@@ -4415,6 +4415,8 @@ function sidekickComposedRows(
         `  ${reading.agent}: `,
         item.text,
         styleOf("output"),
+        "",
+        { showDestinations: true },
       ),
     );
     metadata();
@@ -4480,23 +4482,27 @@ function chatBody(
   gutter = "",
   marked: {
     readonly mark?: ReplOriginMark;
+    readonly showDestinations?: boolean;
     readonly action?: { readonly [name: string]: Json };
   } = {},
 ): ReplChatComposed {
-  const lines = (formatted?.lines(body, style.role) ?? markdownLines(body, style.role)).map(
-    (one, at) => {
-      const before = at === 0 ? `${gutter}${lead}` : gutter;
-      const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
-      return Object.freeze({ text: `${before}${one.text}`, runs });
-    },
-  );
+  const showDestinations = marked.showDestinations === true;
+  const lines = (
+    formatted?.lines(body, style.role, showDestinations) ??
+    markdownLines(body, style.role, showDestinations)
+  ).map((one, at) => {
+    const before = at === 0 ? `${gutter}${lead}` : gutter;
+    const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
+    return Object.freeze({ text: `${before}${one.text}`, runs });
+  });
   return Object.freeze({
     kind: "text" as const,
     key,
     text: lines.map((one) => one.text).join("\n"),
     style,
     lines: Object.freeze(lines),
-    ...marked,
+    mark: marked.mark,
+    action: marked.action,
   });
 }
 
@@ -13187,6 +13193,7 @@ function workspaceChatComposed(
           `${CONTROL_ROOM}${MARKER_ROOM}`,
           {
             mark: SIDEKICK_MARK,
+            showDestinations: true,
             action:
               item.request !== undefined && saved !== undefined
                 ? inspectionAction("exchange", saved.key)
