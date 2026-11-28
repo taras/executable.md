@@ -4490,25 +4490,23 @@ function chatBody(
   const lines = (
     formatted?.lines(body, style.role, showDestinations) ??
     markdownLines(body, style.role, showDestinations)
-  ).map(
-    (one, at) => {
-      const before = at === 0 ? `${gutter}${lead}` : gutter;
-      const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
-      const text = `${before}${one.text}`;
-      return Object.freeze(
-        one.table === undefined
-          ? { text, runs }
-          : {
-              text,
-              runs,
-              table: Object.freeze({
-                table: one.table.table,
-                prefix: before.length + one.table.prefix,
-              }),
-            },
-      );
-    },
-  );
+  ).map((one, at) => {
+    const before = at === 0 ? `${gutter}${lead}` : gutter;
+    const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
+    const text = `${before}${one.text}`;
+    return Object.freeze(
+      one.table === undefined
+        ? { text, runs }
+        : {
+            text,
+            runs,
+            table: Object.freeze({
+              table: one.table.table,
+              prefix: before.length + one.table.prefix,
+            }),
+          },
+    );
+  });
   return Object.freeze({
     kind: "text" as const,
     key,

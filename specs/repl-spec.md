@@ -2315,8 +2315,10 @@ each column follows its delimiter row's alignment. A short row is filled with
 empty cells, and a long row's extra cells stay as columns of their own. Each
 column is as wide as its widest cell where the room holds them all. Otherwise
 the narrow columns keep their width, the others share what is left, and a long
-cell wraps at word boundaries inside its own column; rules then separate body
-rows. Where a column would be narrower than eight cells and its own width, the
+cell wraps at word boundaries inside its own column. Once any body row takes
+more than one line, rules separate the body rows. A label in front of the
+table's first row is padded with the rows after it to one width, so every row
+of the table starts in the same column. Where a column would be narrower than eight cells and its own width, the
 table is stacked instead: each body row lists its headings, each with its
 nonempty value set in under it, and rules separate rows. A resize lays the
 table out again. In an entry's Output a table is drawn as the text it is.

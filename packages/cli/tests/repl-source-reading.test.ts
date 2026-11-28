@@ -1991,4 +1991,29 @@ describe("1535 a written table as cells and as a measured layout", () => {
         "> extra",
       ]);
     }));
+
+  it("starts every row in one column behind an unequal label and aligns a wrapped cell's words", () =>
+    withRenderer(function* (renderer) {
+      const source = [
+        "| Key | Right | Middle |",
+        "| --- | ---: | :---: |",
+        "| k | alpha beta gamma | one two three |",
+      ].join("\n");
+      const table = markdownLines(source, "output")[0].table?.table;
+      if (table === undefined) {
+        throw new Error("the table was not read");
+      }
+      const lead = tokenRuns([{ text: "agent (preview): ", token: "waiting" }]);
+      const fitted = yield* fitTable(renderer, WIDE, table, 43, lead, []);
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      expect(fitted.value.map((one) => one.text)).toEqual([
+        "agent (preview): Key │     Right │  Middle",
+        "                 ────┼───────────┼─────────",
+        "                 k   │     alpha │ one two",
+        "                     │      beta │  three",
+        "                     │     gamma │ ",
+      ]);
+    }));
 });

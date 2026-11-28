@@ -6042,6 +6042,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
 describe("1535 — a Markdown table in a Sidekick reply", () => {
   beforeEach(journalBeforeEach(OWNER));
   const WIDE_SIZE = { columns: 160, rows: 36 };
+  const MEDIUM_SIZE = { columns: 120, rows: 30 };
   const NARROW_SIZE = { columns: 72, rows: 20 };
   const TABLE = [
     "| Section | Acceptance criteria |",
@@ -6157,7 +6158,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
   /**
    * One body row reads as two columns: its bold value under the first heading,
    * and the acceptance cell, read down its own column to the end of the row,
-   * exactly the sentence written in it.
+   * exactly the sentence written in it. Answers how many rows it took.
    */
   function* readsRow(
     page: ReplPage,
@@ -6165,7 +6166,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     value: string,
     sentence: string,
     last: string,
-  ): Operation<void> {
+  ): Operation<number> {
     yield* reveal(
       page,
       `the row for ${value}`,
@@ -6184,12 +6185,22 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       down.push(cellText(page, row, separator + 2));
     }
     expect(down.join(" ")).toBe(sentence);
+    return down.length;
   }
 
-  /** The whole table, then the same Markdown inside a fence as the text it is. */
-  function* readsAsTable(page: ReplPage): Operation<void> {
+  /**
+   * The whole table, then the same Markdown inside a fence as the text it is.
+   * Answers how many rows the first body row took.
+   */
+  function* readsAsTable(page: ReplPage): Operation<number> {
     const header = yield* readsHeader(page);
-    yield* readsRow(page, header, "Compose a message", ACCEPTANCE[0], "draft unsent.");
+    const height = yield* readsRow(
+      page,
+      header,
+      "Compose a message",
+      ACCEPTANCE[0],
+      "draft unsent.",
+    );
     yield* readsRow(page, header, "Follow a response", ACCEPTANCE[1], "time.");
     const code = cellOf(page, "working");
     expect(screenOf(page).styleAt(code.column, code.row).foreground).toBe(REPL_PALETTE.quoted);
@@ -6200,6 +6211,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       "down",
     );
     expect(page.screen().rows.filter((row) => row.includes("| --- | --- |"))).toHaveLength(1);
+    return height;
   }
 
   it("1535 T1: draws headed columns at wide and narrow sizes and after reopening, saving the Markdown", function* () {
@@ -6219,7 +6231,12 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       expect(responses).toHaveLength(1);
       expect(responses[0]).toContain(CHAT_MARKDOWN);
 
-      yield* readsAsTable(page);
+      const wide = yield* readsAsTable(page);
+
+      // Beside the reading at this width the chat is narrower than at 160
+      // columns, so the long cell takes more rows inside its column.
+      yield* page.resize(MEDIUM_SIZE);
+      expect(yield* readsAsTable(page)).toBeGreaterThan(wide);
 
       yield* page.resize(NARROW_SIZE);
       yield* readsAsTable(page);
@@ -6239,5 +6256,45 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     yield* cold.until("the reopened reply", (one) => one.shows("Tableend marker."));
     yield* readsAsTable(cold);
     expect(host.fake.prompts).toHaveLength(before);
+  });
+
+  it("1535 T2: a table-first preview keeps its label on the header row and every table row in one column", function* () {
+    const page = yield* useReplPage({ size: WIDE_SIZE });
+    const repl = page.repl;
+    const reply = `<Output>\n${[...TABLE, "Previewend marker."].map((line) => `  ${line}`).join("\n")}\n</Output>\n`;
+    const held = reply.indexOf("Previewend");
+    repl.fake.script({ deltas: [reply.slice(0, held), reply.slice(held)], holdsEachPiece: true });
+    yield* sendMessage(page, "Show the table fixture.");
+    yield* repl.fake.streamingTurns(1);
+
+    // The preview's label is wider than the empty gutter of its later rows.
+    const label = `${MOUNTED_AGENT} (preview): `;
+    yield* page.until("the table-first preview", (one) => one.shows(`${label}Section`));
+    const labelled = cellOf(page, `${label}Section`);
+    // The Transcript's headline holds the written source; the chat's label is
+    // one cell per character, so the header cell follows it directly.
+    const section = { row: labelled.row, column: labelled.column + label.length };
+    expect(screenOf(page).styleAt(section.column, section.row).attrs).toContain(1);
+    const heading = cellOf(page, "Acceptance criteria");
+    expect(heading.row).toBe(section.row);
+    const separator = heading.column - 2;
+    const cells = screenOf(page).cells();
+    expect(cells[section.row][separator]).toBe("│");
+    // The rule starts in the header's column and crosses the same separator.
+    expect(cells[section.row + 1][section.column]).toBe("─");
+    expect(cells[section.row + 1][section.column - 1]).toBe(" ");
+    expect(cells[section.row + 1][separator]).toBe("┼");
+    for (const value of ["Compose a message", "Follow a response"]) {
+      const at = cellOf(page, value);
+      expect(at.column).toBe(section.column);
+      expect(cells[at.row][separator]).toBe("│");
+    }
+
+    repl.fake.releaseDeltas();
+    yield* page.until(
+      "the reply",
+      (one) => one.shows("Previewend marker.") && !one.shows("(preview)"),
+    );
+    yield* page.until("the pane at rest", sidekickIdle);
   });
 });

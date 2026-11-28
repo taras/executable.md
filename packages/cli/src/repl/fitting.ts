@@ -1273,8 +1273,10 @@ const NARROWEST_COLUMN = 8;
  * with no heading stands alone. Those lines wrap like any other, a value
  * hanging under its indent.
  *
- * `lead` goes in front of the first row and `gutter` in front of every other;
- * both take their cells out of the room the table has.
+ * `lead` goes in front of the first row and `gutter` in front of every other.
+ * The narrower of the two is padded to the wider's measured width, so a label
+ * on the first row stays there and every row of the table starts in the same
+ * column.
  */
 export function* fitTable(
   renderer: ReplRenderer,
@@ -1297,7 +1299,12 @@ export function* fitTable(
     return measured;
   }
   const [leadCells, gutterCells, separator, rule, ...cellWidths] = measured.value;
-  const space = room - Math.max(leadCells, gutterCells);
+  const prefix = Math.max(leadCells, gutterCells);
+  const padded = (runs: readonly ReplTokenRun[], width: number): readonly ReplTokenRun[] =>
+    tokenRuns([...runs, { text: " ".repeat(prefix - width), token: "punctuation" }]);
+  const first = padded(lead, leadCells);
+  const others = padded(gutter, gutterCells);
+  const space = room - prefix;
   const natural = Array.from({ length: columns }, (_, column) =>
     Math.max(0, ...cells.map((_row, at) => cellWidths[at * columns + column])),
   );
@@ -1315,7 +1322,7 @@ export function* fitTable(
   return Ok(
     Object.freeze(
       rows.map((parts, at) => {
-        const runs = tokenRuns([...(at === 0 ? lead : gutter), ...parts]);
+        const runs = tokenRuns([...(at === 0 ? first : others), ...parts]);
         return Object.freeze({ text: runText(runs), runs });
       }),
     ),
@@ -1371,11 +1378,13 @@ function* gridTable(
   if (!cut.ok) {
     return cut;
   }
+  // A wrapped piece keeps the space it broke after; it is not part of what
+  // the column aligns.
   const pieces = cells.map((cell, at) =>
-    cut.value[at].map((one) => ({
-      text: cell.text.slice(one.from, one.from + one.length),
-      runs: slicedRuns(cell.runs, one.from, one.from + one.length),
-    })),
+    cut.value[at].map((one) => {
+      const kept = cell.text.slice(one.from, one.from + one.length).trimEnd();
+      return { text: kept, runs: slicedRuns(cell.runs, one.from, one.from + kept.length) };
+    }),
   );
   const measured = yield* widths(
     renderer,
@@ -1403,7 +1412,14 @@ function* gridTable(
         const pad = given[column] - (shown?.width ?? 0);
         const last = column === columns - 1;
         const align = table.align[column];
-        const before = align === "right" ? pad : align === "center" ? Math.floor(pad / 2) : 0;
+        const before =
+          shown === undefined && last
+            ? 0
+            : align === "right"
+              ? pad
+              : align === "center"
+                ? Math.floor(pad / 2)
+                : 0;
         if (before > 0) {
           line.push({ text: " ".repeat(before), token: "punctuation" });
         }

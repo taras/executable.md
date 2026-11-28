@@ -49,7 +49,7 @@ export interface ReplMarkdownLine {
 }
 
 /** One table cell as formatted runs, its delimiters and surrounding spaces left out. */
-export interface ReplMarkdownCell {
+interface ReplMarkdownCell {
   readonly text: string;
   readonly runs: readonly ReplTokenRun[];
 }
@@ -64,7 +64,7 @@ export interface ReplMarkdownTable {
   readonly rows: readonly (readonly ReplMarkdownCell[])[];
 }
 
-export type ReplMarkdownAlignment = "left" | "center" | "right";
+type ReplMarkdownAlignment = "left" | "center" | "right";
 
 /**
  * The formatted lines one preparation owner is holding on to.
