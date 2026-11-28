@@ -11,11 +11,9 @@
  * the body into a syntax tree whose every node is a span of the body. A line is
  * drawn from those spans: delimiters are left out, headings, emphasis, list
  * markers, link labels and code become styled runs, and everything else is the
- * text as written. So no character appears that the body did not hold, and a
- * delimiter that never closed, raw HTML, a component-like tag, an image or a
- * table is drawn as the text it is. A link shows its label; its target is never
- * drawn, opened or written to the terminal as anything. A reference link is a
- * link only where the body defines its label.
+ * text as written. Raw HTML, component-like tags, images, tables and delimiters
+ * that never closed stay literal. Output and settled replies can also show the
+ * destination of a validated web link as ordinary text.
  *
  * Fenced code keeps every payload line as written, indentation and blank lines
  * included. Controls are made inert before the grammar reads the text, so a
@@ -46,13 +44,17 @@ export interface ReplMarkdownLine {
  * A frame formats the same bodies as the frame before it unless one of them
  * changed: a Draft keystroke changes none, and a streamed delta changes one.
  * This answers a body asked for before with the lines it was formatted into,
- * compared by exact text and role, and keeps only what the owner's latest
+ * compared by exact text, role and destination display, and keeps only what the owner's latest
  * preparation asked for — so a body that changed, closed or went out of view is
  * dropped at the next {@link settle}, and nothing outlives the owner.
  */
 export interface ReplMarkdownStore {
   /** This body's lines, formatted once while the owner keeps asking for it. */
-  lines(source: string, role: ReplPresentationRole): readonly ReplMarkdownLine[];
+  lines(
+    source: string,
+    role: ReplPresentationRole,
+    showDestinations?: boolean,
+  ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
 }
@@ -61,9 +63,10 @@ export function createMarkdownStore(): ReplMarkdownStore {
   let held = new Map<string, readonly ReplMarkdownLine[]>();
   let asked = new Map<string, readonly ReplMarkdownLine[]>();
   return {
-    lines(source, role) {
-      const key = `${role}\u0000${source}`;
-      const found = asked.get(key) ?? held.get(key) ?? markdownLines(source, role);
+    lines(source, role, showDestinations = false) {
+      const key = `${role}\u0000${showDestinations}\u0000${source}`;
+      const found =
+        asked.get(key) ?? held.get(key) ?? markdownLines(source, role, showDestinations);
       asked.set(key, found);
       return found;
     },
@@ -82,10 +85,11 @@ export function createMarkdownStore(): ReplMarkdownStore {
 export function markdownLines(
   source: string,
   role: ReplPresentationRole,
+  showDestinations = false,
 ): readonly ReplMarkdownLine[] {
   const text = inertCommandText(source);
   const top = parseMarkdown(text).topNode;
-  const reading: Reading = { text, role, defined: definedLabels(text, top) };
+  const reading: Reading = { text, role, showDestinations, defined: definedLinks(text, top) };
   return Object.freeze(
     blockLines(reading, blocksOf(reading, childrenOf(top)), [], true, 0, text.length).map(
       (parts) => {
@@ -157,8 +161,8 @@ type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
 interface Reading {
   readonly text: string;
   readonly role: ReplPresentationRole;
-  /** Every reference label the body defines, normalized. */
-  readonly defined: ReadonlySet<string>;
+  readonly showDestinations: boolean;
+  readonly defined: ReadonlyMap<string, SyntaxNode | null>;
 }
 
 interface Part {
@@ -189,6 +193,7 @@ type Block =
       readonly base: ReplPresentationRole;
       readonly styles: readonly Style[];
       readonly hidden: readonly Span[];
+      readonly destinations: ReadonlyMap<number, { readonly from: number; readonly url: string }>;
     }
   | { readonly kind: "code"; readonly from: number; readonly to: number; readonly fenced: boolean }
   | {
@@ -237,8 +242,8 @@ function normalized(label: string): string {
   return label.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function definedLabels(text: string, top: SyntaxNode): ReadonlySet<string> {
-  const defined = new Set<string>();
+function definedLinks(text: string, top: SyntaxNode): ReadonlyMap<string, SyntaxNode | null> {
+  const defined = new Map<string, SyntaxNode | null>();
   if (!text.includes("]:")) {
     return defined;
   }
@@ -246,7 +251,10 @@ function definedLabels(text: string, top: SyntaxNode): ReadonlySet<string> {
     if (ref.name === "LinkReference") {
       const label = ref.node.getChild("LinkLabel");
       if (label !== null) {
-        defined.add(normalized(text.slice(label.from, label.to)));
+        const key = normalized(text.slice(label.from, label.to));
+        if (!defined.has(key)) {
+          defined.set(key, ref.node.getChild("URL"));
+        }
       }
       return false;
     }
@@ -284,6 +292,7 @@ function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole):
   const { text } = reading;
   const hidden: Span[] = [];
   const styles: Style[] = [];
+  const destinations = new Map<number, { from: number; url: string }>();
   const style = (span: Span, role: ReplPresentationRole, depth: number) => {
     styles.push({ from: span.from, to: span.to, role, depth });
   };
@@ -303,13 +312,36 @@ function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole):
           }
           walk(childrenOf(one), depth + 1);
           break;
-        case "Link":
-          if (linked(reading, one)) {
-            style(one, "markdown-link", depth + 1);
-            hidden.push(...one.getChildren("URL"));
+        case "Link": {
+          const marks = one.getChildren("LinkMark");
+          const close = marks[1];
+          if (close === undefined || close.from === one.from + 1) {
+            break;
+          }
+          const urls = one.getChildren("URL");
+          const reference =
+            urls.length === 0 || (reading.showDestinations && marks.length === 2)
+              ? reading.defined.get(referenceKey(text, one, close))
+              : undefined;
+          if (urls.length === 0 && reference === undefined) {
+            break;
+          }
+          style(one, "markdown-link", depth + 1);
+          const target = marks.length > 2 ? urls.find((url) => url.from >= close.to) : reference;
+          const url = reading.showDestinations ? webDestination(text, target) : undefined;
+          if (url === undefined) {
+            hidden.push(...urls);
             walk(childrenOf(one), depth + 1);
+          } else {
+            hidden.push({ from: close.from, to: one.to });
+            walk(
+              childrenOf(one).filter((child) => child.from < close.from),
+              depth + 1,
+            );
+            destinations.set(close.from, { from: one.from + 1, url });
           }
           break;
+        }
         case "Autolink":
           style(one, "markdown-link", depth + 1);
           hidden.push(...one.getChildren("LinkMark"));
@@ -355,30 +387,42 @@ function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole):
   // A setext heading ends where its underline line begins.
   const underline = node.name.startsWith("Setext") ? node.getChild("HeaderMark") : null;
   const until = underline === null ? node.to : lineStart(text, underline.from);
-  return { kind: "inline", from: node.from, to: node.to, until, base, styles, hidden };
+  return {
+    kind: "inline",
+    from: node.from,
+    to: node.to,
+    until,
+    base,
+    styles,
+    hidden,
+    destinations,
+  };
 }
 
-/**
- * Whether a link is drawn as one: an inline link with a label, or a reference
- * whose label this body defines. Anything else is the text it was written as.
- * Inside a drawn link, the target, its title and the reference label are
- * hidden with the brackets.
- */
-function linked(reading: Reading, link: SyntaxNode): boolean {
-  const marks = link.getChildren("LinkMark");
-  const close = marks[1];
-  if (close === undefined || close.from === link.from + 1) {
-    return false;
-  }
-  if (link.getChild("URL") !== null) {
-    return true;
-  }
+function referenceKey(text: string, link: SyntaxNode, close: SyntaxNode): string {
   const label = link.getChild("LinkLabel");
-  const written =
+  return normalized(
     label === null || label.to - label.from === 2
-      ? reading.text.slice(link.from, close.to)
-      : reading.text.slice(label.from, label.to);
-  return reading.defined.has(normalized(written));
+      ? text.slice(link.from, close.to)
+      : text.slice(label.from, label.to),
+  );
+}
+
+function webDestination(text: string, target: SyntaxNode | null | undefined): string | undefined {
+  if (target == null) {
+    return undefined;
+  }
+  const raw = text.slice(target.from, target.to).replace(/^<(.*)>$/s, "$1");
+  const url = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  // Inert control spellings retain a backslash. Entity spellings are ambiguous
+  // here because the display grammar supplies spans, not decoded destinations.
+  if (
+    !/^https?:\/\/[^/?#]/i.test(url) ||
+    /[\s\\<>\p{Cc}]|&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);|%(?![\da-f]{2})/iu.test(url)
+  ) {
+    return undefined;
+  }
+  return URL.parse(url)?.hostname ? url : undefined;
 }
 
 /** What an ATX heading's `#` marks take, with the spacing between them and its text. */
@@ -667,6 +711,18 @@ function inlineLines(
       at += 1;
     }
     for (; at < lineEnd; at += 1) {
+      const destination = block.destinations.get(at);
+      if (destination !== undefined) {
+        let label = "";
+        for (let index = destination.from; index < at; index += 1) {
+          if (hidden[index - begin] !== 1) {
+            label += text[index];
+          }
+        }
+        if (label !== destination.url) {
+          push(line, ` (${destination.url})`, block.base);
+        }
+      }
       if (hidden[at - begin] !== 1) {
         push(line, text[at], roles[at - begin]);
       }

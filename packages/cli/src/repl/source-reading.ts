@@ -328,16 +328,17 @@ function written(
   formatted: ReplMarkdownStore | undefined,
 ): readonly ReplReadingLine[] {
   return Object.freeze(
-    (formatted?.lines(text, style.role) ?? markdownLines(text, style.role)).map((one, index) =>
-      Object.freeze({
-        key: `${prefix}:${index}`,
-        text: one.text,
-        runs: one.runs,
-        rail: "rail-pending" as const,
-        depth: 0,
-        badge: undefined,
-        style,
-      }),
+    (formatted?.lines(text, style.role, true) ?? markdownLines(text, style.role, true)).map(
+      (one, index) =>
+        Object.freeze({
+          key: `${prefix}:${index}`,
+          text: one.text,
+          runs: one.runs,
+          rail: "rail-pending" as const,
+          depth: 0,
+          badge: undefined,
+          style,
+        }),
     ),
   );
 }

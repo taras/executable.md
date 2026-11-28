@@ -28,7 +28,7 @@ import { Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 
 import { inertCommandText } from "../src/repl/command-output.ts";
-import { markdownLines } from "../src/repl/markdown.ts";
+import { createMarkdownStore, markdownLines } from "../src/repl/markdown.ts";
 import {
   createSourceInspectionStore,
   entryReading,
@@ -1781,6 +1781,36 @@ describe("1342 written Markdown as display lines", () => {
     expect(JSON.stringify(lines)).not.toContain("example.test");
   });
 
+  it("shows only validated web destinations in the fallback", function* () {
+    const url = "https://example.test/path?q=one&next=two#end";
+    const source = [
+      `See [the **label**](<${url}> "title") now`,
+      `[${url}](${url}) [\`${url}\`](${url}) <${url}> ${url}`,
+      "[escaped](https://example.test/\\(path\\))",
+      "[ref][KEY] [key][] [key] [missing][x]",
+      "[unsafe](javascript:alert(1)) [local](/path) [mail](mailto:a@example.test)",
+      "[bad](https:///no-host) [bad-port](https://example.test:99x)",
+      "[control](https://example.test/\x1b\x07) [entity](https://example.test/&#27;)",
+      "",
+      "[key]: https://example.test/ref",
+      "[KEY]: https://example.test/second",
+    ].join("\n");
+    const store = createMarkdownStore();
+    expect(store.lines(source, "output", true).map((line) => line.text)).toEqual([
+      `See the label (${url}) now`,
+      `${url} ${url} ${url} ${url}`,
+      "escaped (https://example.test/(path))",
+      "ref (https://example.test/ref) key (https://example.test/ref) key (https://example.test/ref) [missing][x]",
+      "unsafe local mail",
+      "bad bad-port",
+      "control entity",
+      "",
+      "[key]: https://example.test/ref",
+      "[KEY]: https://example.test/second",
+    ]);
+    expect(store.lines(source, "output")[0].text).toBe("See the label  now");
+  });
+
   it("keeps a task's marker, checkbox and first text on one line", function* () {
     // Tight, loose and ordered items, each written once as itself.
     expect(markdownRoles("- [ ] todo\n- [x] done")).toEqual([
@@ -1857,7 +1887,7 @@ describe("1342 written Markdown as display lines", () => {
         "",
         literal.replaceAll("\\*", "*"),
         "",
-        "after",
+        "after (https://example.test/retained)",
       ]);
       expect(reading.output.lines[0].runs[0].token).toBe("markdown-strong");
       expect(reading.output.lines[4].runs[0].token).toBe("markdown-link");

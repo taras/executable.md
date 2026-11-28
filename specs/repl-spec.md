@@ -2272,10 +2272,24 @@ around it; inline and fenced code take the code colour. An ordered item keeps th
 number it was written with, a bullet is drawn as `•`, and an item's further
 lines and nested items are set in under its marker. A task item's marker, its
 `[ ]` or `[x]` and the start of its text share one row, tight, loose or
-ordered. A link shows its label and nothing of its target: the target is not
-drawn, cannot be activated, and reaches the terminal as no hyperlink or other
-control sequence. A reference is a link only where the body defines its label,
-and a bare web or mail address is a link drawn as written.
+ordered. A reference is a link only where the body defines its label. A bare
+web or mail address is drawn as written.
+
+Rendered entry Output and settled Sidekick replies show an inline or resolved
+reference link to a validated web destination as `label (URL)` in every
+terminal. When the visible label is the URL, it appears once. The URL is
+ordinary text without a terminal hyperlink or an action. It fits with the body,
+including across rows when it exceeds the pane width. A single-row destination
+can be selected using the terminal's text selection. For a wrapped URL, copy
+the visible fragments in order or use raw inspection for the original Markdown.
+Terminal selection across rows can include newlines, padding or neighboring
+pane text.
+
+The destination must be an absolute HTTP(S) URL with a host. Markdown
+backslash escapes and surrounding angle delimiters are removed before
+validation. A destination with controls, whitespace, or a Markdown character
+reference remains hidden. Invalid and non-web destinations and links in other
+chat bodies keep their existing label display.
 
 An emphasis run of more than 256 consecutive `*` or `_` characters stays
 literal. An inline section with more than 1,024 of those characters in shorter
@@ -2303,7 +2317,7 @@ Output, saved messages and replies, their raw inspection and copy routes, and
 every read keep that body exactly as it was supplied, link targets included.
 Evaluation can make a reply differ from the source the agent wrote, and
 settlement can supply computed text the preview never held; each stage is
-drawn from its own body, and the same body is drawn the same way at every stage.
+drawn from its own body.
 A cold reopen draws the retained body. Source, command stdout and stderr,
 recorded feedback, title and headline
 previews, an entry's work rows in the chat, the Draft and the composer keep their

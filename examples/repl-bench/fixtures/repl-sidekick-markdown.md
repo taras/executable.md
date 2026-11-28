@@ -41,7 +41,7 @@ Show the Markdown fixture.
   **entry strong** plain
   *entry slant* plain
   `entry code` plain
-  [entry fixture label](https://example.test/entry-target) plain
+  [entry fixture label](https://e.test/e) plain
   Entry prose keeps going long enough to wrap inside the wide centre pane, so its **entry wrapped strong** run lands after a measured break.
 
   1. entry first step
