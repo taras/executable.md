@@ -127,9 +127,9 @@ import type { SidekickFeedback } from "./sidekick/model.ts";
 import { inertCommandText } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
-import { fitCells, readingRuns, fitPlain, slicedRuns } from "./fitting.ts";
+import { fitCells, fitTable, readingRuns, fitPlain, slicedRuns } from "./fitting.ts";
 import { createMarkdownStore, markdownLines } from "./markdown.ts";
-import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
+import type { ReplMarkdownLine, ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
 import type { ReplPlainFitStore } from "./fitting.ts";
 import type { ReplRenderer } from "./renderer.ts";
 import type { Operation } from "effection";
@@ -4490,11 +4490,25 @@ function chatBody(
   const lines = (
     formatted?.lines(body, style.role, showDestinations) ??
     markdownLines(body, style.role, showDestinations)
-  ).map((one, at) => {
-    const before = at === 0 ? `${gutter}${lead}` : gutter;
-    const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
-    return Object.freeze({ text: `${before}${one.text}`, runs });
-  });
+  ).map(
+    (one, at) => {
+      const before = at === 0 ? `${gutter}${lead}` : gutter;
+      const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
+      const text = `${before}${one.text}`;
+      return Object.freeze(
+        one.table === undefined
+          ? { text, runs }
+          : {
+              text,
+              runs,
+              table: Object.freeze({
+                table: one.table.table,
+                prefix: before.length + one.table.prefix,
+              }),
+            },
+      );
+    },
+  );
   return Object.freeze({
     kind: "text" as const,
     key,
@@ -4738,6 +4752,7 @@ export function createChatPreparationStore(
         readonly statusFits: ReadonlyMap<string, { text: string; tail: string; fitted: string }>;
       }
     | undefined;
+  const tables: ReplChatTables = new WeakMap();
   return {
     sessions: createSessionPreparationStore(),
     materialize: materializeChatRow,
@@ -4792,7 +4807,11 @@ export function createChatPreparationStore(
           fittedChat.push(one);
         }
       }
-      const lines = fittedChat.flatMap((one) => (one.kind === "text" ? chatLinesOf(one) : []));
+      const laid = yield* layChatTables(renderer, view.size, fittedChat, room, tables);
+      if (!laid.ok) {
+        return laid;
+      }
+      const lines = laid.value.flatMap((one) => (one.kind === "text" ? chatLinesOf(one) : []));
       // Prune before suspension too: a refused or cancelled fit owns no old candidates.
       cuts.settle(
         lines.map((one) => one.text),
@@ -4805,7 +4824,7 @@ export function createChatPreparationStore(
         if (!fitted.ok) {
           return fitted;
         }
-        const sequence = chatSequence(fittedChat, fitted.value);
+        const sequence = chatSequence(laid.value, fitted.value);
         held = {
           facts,
           room,
@@ -4823,6 +4842,85 @@ export function createChatPreparationStore(
       }
     },
   };
+}
+
+/**
+ * Each laid-out table, by the formatted table it was laid out from, with the
+ * room, terminal size and prefixes it was laid out behind. A table's body
+ * holds it only while the chat's formatted bodies do.
+ */
+type ReplChatTables = WeakMap<
+  ReplMarkdownTable,
+  { readonly at: string; readonly lines: readonly ReplMarkdownLine[] }
+>;
+
+/**
+ * The chat with every written table laid out in the room it is drawn in.
+ *
+ * A table's lines are replaced by the rows {@link fitTable} lays it out as,
+ * behind the prefixes its first and second written rows were given, so a
+ * table under a speaker's lead or inside a quote keeps them.
+ */
+function* layChatTables(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  composed: readonly ReplChatComposed[],
+  room: number,
+  tables: ReplChatTables,
+): Operation<Result<readonly ReplChatComposed[]>> {
+  const laid: ReplChatComposed[] = [];
+  for (const one of composed) {
+    if (one.kind !== "text" || one.lines?.some((each) => each.table !== undefined) !== true) {
+      laid.push(one);
+      continue;
+    }
+    const lines: ReplMarkdownLine[] = [];
+    const source = one.lines;
+    for (let at = 0; at < source.length; ) {
+      const mark = source[at].table;
+      if (mark === undefined) {
+        lines.push(source[at]);
+        at += 1;
+        continue;
+      }
+      let end = at + 1;
+      while (end < source.length && source[end].table?.table === mark.table) {
+        end += 1;
+      }
+      const lead = slicedRuns(source[at].runs, 0, mark.prefix);
+      const second = source[at + 1];
+      const gutter =
+        end > at + 1 && second.table !== undefined
+          ? slicedRuns(second.runs, 0, second.table.prefix)
+          : lead;
+      const key = JSON.stringify([
+        room,
+        size.columns,
+        size.rows,
+        lead.map((run) => [run.text, run.token]),
+        gutter.map((run) => [run.text, run.token]),
+      ]);
+      let held = tables.get(mark.table);
+      if (held?.at !== key) {
+        const table = yield* fitTable(renderer, size, mark.table, room, lead, gutter);
+        if (!table.ok) {
+          return table;
+        }
+        held = { at: key, lines: table.value };
+        tables.set(mark.table, held);
+      }
+      lines.push(...held.lines);
+      at = end;
+    }
+    laid.push(
+      Object.freeze({
+        ...one,
+        text: lines.map((each) => each.text).join("\n"),
+        lines: Object.freeze(lines),
+      }),
+    );
+  }
+  return Ok(laid);
 }
 
 /**

@@ -2300,11 +2300,26 @@ A fence is drawn line for line. Its delimiter rows stay, as punctuation, and its
 payload keeps every indentation, blank line and line break, with any Markdown
 inside it left unformatted. A fence that has not closed holds everything after
 its opening row, and indented code is drawn the same way. Raw HTML, a
-component-like tag, a table, an image and a delimiter that never closed are drawn
-as the text they are. Each written line stays one logical line, so text with no
+component-like tag, an image and a delimiter that never closed are drawn as the
+text they are. Each written line stays one logical line, so text with no
 Markdown in it is drawn line for line in the body's own style, and the measured
 wrapping in [Everything on this screen was measured](#everything-on-this-screen-was-measured)
 fits every row.
+
+A table in a chat body is drawn as columns laid out in the chat's measured
+room, behind the same gutter, lead and container prefixes as the rest of the
+body. Its pipes and delimiter row are not drawn: header cells are strong, every
+cell's Markdown is formatted as surrounding text is, and an escaped pipe is
+drawn as the pipe. A rule follows the header, columns are separated by `│`, and
+each column follows its delimiter row's alignment. A short row is filled with
+empty cells, and a long row's extra cells stay as columns of their own. Each
+column is as wide as its widest cell where the room holds them all. Otherwise
+the narrow columns keep their width, the others share what is left, and a long
+cell wraps at word boundaries inside its own column; rules then separate body
+rows. Where a column would be narrower than eight cells and its own width, the
+table is stacked instead: each body row lists its headings, each with its
+nonempty value set in under it, and rules separate rows. A resize lays the
+table out again. In an entry's Output a table is drawn as the text it is.
 
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and

@@ -46,7 +46,7 @@ import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-readin
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";
 import { runText, tokenRuns } from "./description.ts";
 import { createMarkdownStore } from "./markdown.ts";
-import type { ReplMarkdownStore } from "./markdown.ts";
+import type { ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
 import type { ReplTokenRun } from "./description.ts";
 
 /** What a reading could not be fitted into. */
@@ -1245,6 +1245,219 @@ export function readingRuns(
     parts.push({ text: run.text, token: run.token });
   }
   return tokenRuns(parts);
+}
+
+const TABLE_SEPARATOR = " │ ";
+const TABLE_RULE = "─";
+const TABLE_CROSSING = "─┼─";
+
+/**
+ * The fewest cells a column is narrowed to before the table is stacked instead:
+ * below it, a cell of two short words already breaks inside a word.
+ */
+const NARROWEST_COLUMN = 8;
+
+/**
+ * A table laid out in `room`, behind the prefix its containers gave each row.
+ *
+ * Columns take the width the engine measured their widest cell at. Where the
+ * room cannot hold them all, the narrow columns keep their width and the rest
+ * share what is left, each cell wrapped at word boundaries inside its own
+ * column, so a long cell stays under its heading. A rule follows the header,
+ * and separates body rows once any of them takes more than one line.
+ *
+ * A room that cannot give every column {@link NARROWEST_COLUMN} cells, or its
+ * whole width where that is less, stacks the table instead: each body row
+ * becomes its headings, each with its value set in beneath it, the rows
+ * separated by a rule. An empty cell is left out with its heading, and a value
+ * with no heading stands alone. Those lines wrap like any other, a value
+ * hanging under its indent.
+ *
+ * `lead` goes in front of the first row and `gutter` in front of every other;
+ * both take their cells out of the room the table has.
+ */
+export function* fitTable(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  table: ReplMarkdownTable,
+  room: number,
+  lead: readonly ReplTokenRun[],
+  gutter: readonly ReplTokenRun[],
+): Operation<Result<readonly { readonly text: string; readonly runs: readonly ReplTokenRun[] }[]>> {
+  const columns = table.header.length;
+  const cells = [table.header, ...table.rows];
+  const measured = yield* widths(renderer, size, [
+    runText(lead),
+    runText(gutter),
+    TABLE_SEPARATOR,
+    TABLE_RULE,
+    ...cells.flat().map((cell) => cell.text),
+  ]);
+  if (!measured.ok) {
+    return measured;
+  }
+  const [leadCells, gutterCells, separator, rule, ...cellWidths] = measured.value;
+  const space = room - Math.max(leadCells, gutterCells);
+  const natural = Array.from({ length: columns }, (_, column) =>
+    Math.max(0, ...cells.map((_row, at) => cellWidths[at * columns + column])),
+  );
+  const given = columnWidths(natural, space - separator * Math.max(0, columns - 1));
+  let rows: readonly (readonly TablePart[])[];
+  if (given === undefined) {
+    rows = stackedTable(table, Math.floor(Math.max(1, space) / Math.max(1, rule)));
+  } else {
+    const grid = yield* gridTable(renderer, size, table, given, Math.max(1, rule));
+    if (!grid.ok) {
+      return grid;
+    }
+    rows = grid.value;
+  }
+  return Ok(
+    Object.freeze(
+      rows.map((parts, at) => {
+        const runs = tokenRuns([...(at === 0 ? lead : gutter), ...parts]);
+        return Object.freeze({ text: runText(runs), runs });
+      }),
+    ),
+  );
+}
+
+type TablePart = { readonly text: string; readonly token: ReplTokenRun["token"] };
+
+/**
+ * Each column's width in `available` cells, or none where one would be
+ * narrower than {@link NARROWEST_COLUMN} and its own width.
+ */
+function columnWidths(natural: readonly number[], available: number): number[] | undefined {
+  const given = [...natural];
+  if (natural.reduce((sum, one) => sum + one, 0) > available) {
+    let wide = natural.map((_, column) => column);
+    let left = available;
+    while (wide.length > 0) {
+      const share = Math.floor(left / wide.length);
+      const narrow = wide.filter((column) => natural[column] <= share);
+      if (narrow.length === 0) {
+        const extra = left - share * wide.length;
+        for (const [at, column] of wide.entries()) {
+          given[column] = share + (at < extra ? 1 : 0);
+        }
+        break;
+      }
+      for (const column of narrow) {
+        left -= natural[column];
+      }
+      wide = wide.filter((column) => natural[column] > share);
+    }
+  }
+  return given.every((width, column) => width >= Math.min(natural[column], NARROWEST_COLUMN))
+    ? given
+    : undefined;
+}
+
+function* gridTable(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  table: ReplMarkdownTable,
+  given: readonly number[],
+  rule: number,
+): Operation<Result<readonly (readonly TablePart[])[]>> {
+  const columns = given.length;
+  const cells = [table.header, ...table.rows].flat();
+  const cut = yield* cutLines(
+    renderer,
+    size,
+    cells.map((cell, at) => ({ text: cell.text, room: Math.max(1, given[at % columns]) })),
+  );
+  if (!cut.ok) {
+    return cut;
+  }
+  const pieces = cells.map((cell, at) =>
+    cut.value[at].map((one) => ({
+      text: cell.text.slice(one.from, one.from + one.length),
+      runs: slicedRuns(cell.runs, one.from, one.from + one.length),
+    })),
+  );
+  const measured = yield* widths(
+    renderer,
+    size,
+    pieces.flat().map((one) => one.text),
+  );
+  if (!measured.ok) {
+    return measured;
+  }
+  let next = 0;
+  const sized = pieces.map((list) =>
+    list.map((one) => ({ ...one, width: measured.value[next++] })),
+  );
+  const rowLines = (at: number): TablePart[][] => {
+    const lines: TablePart[][] = [];
+    const own = sized.slice(at * columns, at * columns + columns);
+    const height = Math.max(1, ...own.map((list) => list.length));
+    for (let index = 0; index < height; index += 1) {
+      const line: TablePart[] = [];
+      for (const [column, list] of own.entries()) {
+        if (column > 0) {
+          line.push({ text: TABLE_SEPARATOR, token: "punctuation" });
+        }
+        const shown = list[index];
+        const pad = given[column] - (shown?.width ?? 0);
+        const last = column === columns - 1;
+        const align = table.align[column];
+        const before = align === "right" ? pad : align === "center" ? Math.floor(pad / 2) : 0;
+        if (before > 0) {
+          line.push({ text: " ".repeat(before), token: "punctuation" });
+        }
+        line.push(...(shown?.runs ?? []));
+        if (!last && pad - before > 0) {
+          line.push({ text: " ".repeat(pad - before), token: "punctuation" });
+        }
+      }
+      lines.push(line);
+    }
+    return lines;
+  };
+  const ruleLine = (): TablePart[] => [
+    {
+      text: given.map((width) => TABLE_RULE.repeat(Math.floor(width / rule))).join(TABLE_CROSSING),
+      token: "punctuation",
+    },
+  ];
+  const lines = [...rowLines(0), ruleLine()];
+  const body = table.rows.map((_row, at) => rowLines(at + 1));
+  const ruled = body.some((one) => one.length > 1);
+  for (const [at, one] of body.entries()) {
+    if (ruled && at > 0) {
+      lines.push(ruleLine());
+    }
+    lines.push(...one);
+  }
+  return Ok(lines);
+}
+
+function stackedTable(table: ReplMarkdownTable, rules: number): readonly (readonly TablePart[])[] {
+  if (table.rows.length === 0) {
+    return table.header.filter((one) => one.text.length > 0).map((one) => one.runs);
+  }
+  const lines: TablePart[][] = [];
+  for (const [at, cells] of table.rows.entries()) {
+    if (at > 0) {
+      lines.push([{ text: TABLE_RULE.repeat(rules), token: "punctuation" }]);
+    }
+    for (const [column, cell] of cells.entries()) {
+      const heading = table.header[column];
+      if (cell.text.length === 0) {
+        continue;
+      }
+      if (heading.text.length > 0) {
+        lines.push([...heading.runs]);
+      }
+      lines.push([
+        { text: heading.text.length > 0 ? "  " : "", token: "punctuation" },
+        ...cell.runs,
+      ]);
+    }
+  }
+  return lines;
 }
 
 export interface ReplEditor {
