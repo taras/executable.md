@@ -8412,7 +8412,7 @@ function drawerFor(
           from,
           count,
         );
-  const admitted = held.roundsWindowed
+  const admitted = held.historyWindowed
     ? content.map((one) => one.described)
     : windowed(content, context, entering, view.focused, asking, reveals);
   const readings =
@@ -8826,7 +8826,7 @@ function inspectionContent(
 
 /** What one drawer reading holds, before any window decides what is shown. */
 interface DrawerContent {
-  readonly roundsWindowed?: true;
+  readonly historyWindowed?: true;
   readonly title: string;
   /**
    * What the title is, which is not the same for every drawer.
@@ -8894,7 +8894,7 @@ function drawerContent(
   preview?: readonly ReplFittedLine[] | undefined,
   notices?: ReplPreparedNotices,
   details?: readonly ReplFittedLine[],
-  roundWindow?: Pick<ReplWindow, "from" | "count">,
+  historyWindow?: Pick<ReplWindow, "from" | "count">,
 ): DrawerContent | undefined {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
   if (open === undefined && presentedCatalog(view)) {
@@ -8921,7 +8921,7 @@ function drawerContent(
   // its own text would let what it is in front of show through from where that
   // text stopped, because a renderer writes what changed and nothing else.
   const content: DrawerRow[] = [];
-  let roundsWindowed: true | undefined;
+  let historyWindowed: true | undefined;
   let title: string;
   /** What the title reads as. Ordinary unless this drawer is a question. */
   let titleStyle: ReplRowStyle = styleOf("drawer-title");
@@ -9011,12 +9011,29 @@ function drawerContent(
     // the selected prefix, without reading their payloads.
     const rounds = historyRounds(view);
     if (rounds === undefined) {
-      for (const one of [...numbered(view.navigation)].reverse()) {
+      const points = numbered(view.navigation);
+      historyWindowed = historyWindow !== undefined && points.length > 0 ? true : undefined;
+      const from = historyWindow?.from ?? 0;
+      const end = Math.min(points.length, from + (historyWindow?.count ?? points.length));
+      for (let index = from; index < end; index++) {
+        const position = points.length - 1 - index;
+        const one = points[position];
+        const newer = index === from ? points[position + 1] : undefined;
+        const older = index === end - 1 ? points[position - 1] : undefined;
+        const up = newer === undefined ? undefined : `drawer:marker:${newer.point.marker}`;
+        const down = older === undefined ? undefined : `drawer:marker:${older.point.marker}`;
         content.push({
           described: row(
             `drawer:marker:${one.point.marker}`,
             padControl(pointLabel(one.point, one.ordinal, one.entry), width),
-            { select: "marker", marker: one.point.marker },
+            {
+              select: "marker",
+              marker: one.point.marker,
+              reveal: {
+                ...(up === undefined ? {} : { ArrowUp: up, "Alt+ArrowUp": up }),
+                ...(down === undefined ? {} : { ArrowDown: down, "Alt+ArrowDown": down }),
+              },
+            },
             styleOf("history", {
               selected: view.state.route.at === one.point.marker,
               inspected: true,
@@ -9027,10 +9044,10 @@ function drawerContent(
       }
     } else {
       const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
-      roundsWindowed = roundWindow === undefined ? undefined : true;
-      const from = roundWindow?.from ?? 0;
+      historyWindowed = historyWindow === undefined ? undefined : true;
+      const from = historyWindow?.from ?? 0;
       const visible =
-        roundWindow === undefined ? rounds : rounds.slice(from, from + roundWindow.count);
+        historyWindow === undefined ? rounds : rounds.slice(from, from + historyWindow.count);
       const numberWidth = String(rounds[0].input.entry).length;
       // Keyboard neighbours still come from the whole list.
       for (const [offset, round] of visible.entries()) {
@@ -9131,7 +9148,7 @@ function drawerContent(
     content.push(...built.content);
   }
 
-  if (content.length === 0 && roundsWindowed !== true) {
+  if (content.length === 0 && historyWindowed !== true) {
     content.push({ described: drawerLine("drawer:empty", " ", width, styleOf("metadata")) });
   }
   return {
@@ -9140,7 +9157,7 @@ function drawerContent(
     dismissing,
     entering,
     content,
-    ...(roundsWindowed ? { roundsWindowed } : {}),
+    ...(historyWindowed ? { historyWindowed } : {}),
   };
 }
 
@@ -12612,16 +12629,22 @@ function offsetFor(
     return held;
   }
   const requested = view.state.restore;
-  const rounds = window === DRAWER_WINDOW ? historyRounds(view) : undefined;
-  if (rounds !== undefined) {
+  if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     if (requested?.kind === "reveal" && capacity > 0) {
-      const at = rounds.findIndex(
-        (round) =>
-          requested.key === `drawer:marker:${round.input.point.marker}` ||
-          (round.output !== undefined &&
-            requested.key === `drawer:marker:${round.output.point.marker}`),
-      );
-      if (at >= 0) {
+      const rounds = historyRounds(view);
+      const points = view.navigation.checkpoints;
+      const at =
+        rounds === undefined
+          ? points.length -
+            1 -
+            points.findIndex((point) => requested.key === `drawer:marker:${point.marker}`)
+          : rounds.findIndex(
+              (round) =>
+                requested.key === `drawer:marker:${round.input.point.marker}` ||
+                (round.output !== undefined &&
+                  requested.key === `drawer:marker:${round.output.point.marker}`),
+            );
+      if (at >= 0 && at < total) {
         return Math.min(Math.max(held, at - capacity + 1), at);
       }
     }
@@ -12769,12 +12792,10 @@ function totalOf(
   }
   // The same prepared rows the drawing pass consumes, so what this window
   // admits and what it draws cannot disagree about how tall a notice is.
-  const rounds = historyRounds(view);
-  return (
-    rounds?.length ??
-    drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ??
-    0
-  );
+  if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
+    return historyRounds(view)?.length ?? Math.max(1, view.navigation.checkpoints.length);
+  }
+  return drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ?? 0;
 }
 
 /**
