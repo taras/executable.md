@@ -2232,7 +2232,14 @@ the producer: nothing is matched by name or by sibling order.
 
 Replacing what is displayed rewrites no submitted source and no record.
 
-### Current Prompt status beside submitted work
+### Round links and current Prompt status
+
+Each round appears beside the Sidekick message that submitted it as an
+`Entry N · OUTCOME ›` row. Clicking it or pressing Enter while it has focus
+opens the associated round directly in Selected work, including on the narrow
+surface and after reopening. Read the complete round Output in Selected work.
+The conversation retains the round's status, activity and usage rows according
+to their display rules.
 
 At the live head, the Sidekick conversation shows a read-only row for
 each observed Prompt beside the entry that submitted it. Each row reads
@@ -4454,9 +4461,8 @@ feedback that was not sent. Ordinary read-only designated feedback still
 receives its answer with Follow off; a refused Submit creates no round.
 Fatal storage, disclosure and cleanup failures keep their outcome, feedback
 whose acceptance is unknown is never resent, and only explicit evaluated Output
-becomes the Sidekick's chat: the work associated with a message — its entry, its
-state and its output — is shown beside the conversation as work, not as
-something the Sidekick said.
+becomes the Sidekick's chat. Submitted work appears beside its message as a
+[round link](#round-links-and-current-prompt-status).
 
 There are two Stops. The Draft's Stop is Entry Stop: it finishes the running
 entry as interrupted, retains that outcome, and joins the entry's cleanup before

@@ -2031,7 +2031,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
    * other.
    */
   it("M3: each reply's rows carry the entry it admitted, and nothing it did not", function* () {
-    // Fit both submissions, their usage and their outputs in the same frame.
+    // Fit both submissions and their usage in the same frame.
     const size = { columns: 160, rows: 56 };
     // A component the entry below reads, so its preflight has somewhere to
     // wait: between the slot being reserved and the entry actually starting,
@@ -2063,7 +2063,9 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
     yield* scoped(function* (): Operation<void> {
       const page = yield* useReplPage({ host, size });
       const repl = page.repl;
-      repl.fake.script({ reply: entrySource("first", "the first entry ran", "{first}") });
+      repl.fake.script({
+        reply: entrySource("first", "the first entry ran", "{first}\n\nFirst round second line."),
+      });
       repl.fake.script({ reply: "<Output>That is one.</Output>\n" });
       yield* sendMessage(page, "run one");
       yield* page.until("the first receipt", (one) => saidBySidekick(one, "That is one."));
@@ -2084,28 +2086,25 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
         sidekickShows(one, "That is two."),
       );
 
-      // Each reply's work, after the reply that admitted it: the entry the
-      // record names, the state the model holds it in, and what it actually
-      // printed. The entry's own words and the reply's are different strings,
-      // so a row carrying the reply's wording could not pass for either.
       const live = yield* settledReading(repl);
       expect(live.model.entries.map((entry) => entry.key)).toEqual(["entry-1", "entry-2"]);
       const at = (said: string): number => paneRow(page, said);
       const submissions = paneOutputRows(page, "Submitted it.");
       expect(submissions).toHaveLength(2);
-      const first = at("Entry 1 \u00b7 \u2713 COMPLETED");
-      const second = at("Entry 2 \u00b7 \u2713 COMPLETED");
-      const firstOutput = paneOutputRows(page, "the first entry ran");
-      const secondOutput = paneOutputRows(page, "the second entry ran");
-      expect(firstOutput).toHaveLength(1);
-      expect(secondOutput).toHaveLength(1);
+      const first = at("Entry 1 · ✓ COMPLETED ›");
+      const second = at("Entry 2 · ✓ COMPLETED ›");
       expect(first).toBeGreaterThan(submissions[0]);
-      expect(firstOutput[0]).toBeGreaterThan(first);
-      expect(firstOutput[0]).toBeLessThan(at("That is one."));
+      expect(first).toBeLessThan(at("That is one."));
       expect(at("That is one.")).toBeLessThan(submissions[1]);
       expect(second).toBeGreaterThan(submissions[1]);
-      expect(secondOutput[0]).toBeGreaterThan(second);
-      expect(secondOutput[0]).toBeLessThan(at("That is two."));
+      expect(second).toBeLessThan(at("That is two."));
+      for (const output of [
+        "the first entry ran",
+        "First round second line.",
+        "the second entry ran",
+      ]) {
+        expect(paneCount(page, output)).toBe(0);
+      }
       // One row each: a reply is followed by the entry it submitted, not by
       // every entry this execution has admitted.
       for (const said of ENTRY_ROWS) {
@@ -2206,9 +2205,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
         expect([row, paneRow(page, row) < refusedAt, paneCount(page, row)]).toEqual([row, true, 1]);
       }
       // Its output is on the screen once, in the Transcript's own reading of
-      // the entry. Counted over the screen because both readings draw an
-      // entry's output, so one occurrence is the Transcript's and none is the
-      // pane's — which is the credit this refused reply does not get.
+      // the entry. The refused reply gets no associated work row.
       expect(page.screen().occurrences("The manual entry ran.")).toBe(1);
 
       entries = yield* until(readFile(pairedLocation(host.root, execution).entries, "utf8"));
@@ -2237,11 +2234,9 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       // latest entry rather than the record's own coordinates would do here,
       // because this prefix holds exactly one.
       expect(counted("Entry 1 \u00b7 \u2713 COMPLETED")).toBe(1);
-      const output = paneOutputRows(page, "the first entry ran");
-      expect(output).toHaveLength(1);
-      expect(output[0]).toBeGreaterThan(paneRow(page, "Entry 1 \u00b7 \u2713 COMPLETED"));
-      expect(output[0]).toBeLessThan(paneRow(page, "That is one."));
-      expect(paneOutputRows(page, "the second entry ran")).toEqual([]);
+      expect(counted("the first entry ran")).toBe(0);
+      expect(counted("First round second line.")).toBe(0);
+      expect(counted("the second entry ran")).toBe(0);
       expect(counted("Entry 2 \u00b7")).toBe(0);
       repl.terminal.end();
       yield* awaited("the cold command leaving", () => repl.outcome() !== undefined);
@@ -2265,15 +2260,22 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       const refusedAt = paneRow(page, "I did not admit an entry.");
       expect(refusedAt).toBeGreaterThan(0);
       // Its output is on the screen once, in the Transcript's own reading of
-      // the entry. Counted over the screen because both readings draw an
-      // entry's output, so one occurrence is the Transcript's and none is the
-      // pane's — which is the credit this refused reply does not get.
+      // the entry. The refused reply gets no associated work row.
       expect(page.screen().occurrences("The manual entry ran.")).toBe(1);
       // The two replies that really did admit still carry theirs, above the
       // refusal, which is what makes its own absence an answer.
       for (const row of ENTRY_ROWS) {
         expect([row, paneRow(page, row) < refusedAt, paneCount(page, row)]).toEqual([row, true, 1]);
       }
+      yield* page.press("Entry 1 · ✓ COMPLETED ›");
+      yield* page.until(
+        "the exact retained round in Selected work",
+        (one) =>
+          one.shows("Entries › Entry 1") &&
+          one.shows("the first entry ran") &&
+          one.shows("First round second line."),
+      );
+      expect(paneCount(page, "First round second line.")).toBe(0);
       repl.terminal.end();
       yield* awaited("the second cold command leaving", () => repl.outcome() !== undefined);
     });
@@ -5897,8 +5899,14 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       );
       expect(inkAt(page, formatted(page, page.screen(), "entrytail")).attrs).toContain(1);
       expect(page.screen().shows("1. entry first")).toBe(true);
-      expect(page.screen().shows("<span>entry raw html</span>")).toBe(true);
-      expect(page.screen().shows("Entryend marker.")).toBe(true);
+      yield* reveal(
+        page,
+        "the end of Selected work's Output",
+        (one) =>
+          one.shows("<span>entry raw") && one.shows("html</span>") && one.shows("Entryend marker."),
+        (one) => ({ column: 65, row: Math.floor(one.size.rows / 2) }),
+        "down",
+      );
       yield* reveal(
         page,
         "the chat's own heading",
@@ -5956,11 +5964,17 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
         ),
       ).toHaveLength(1);
 
-      yield* page.press("Entries");
-      yield* page.until("the narrow Entries catalog", (one) => one.shows("[close]"));
-      yield* closeDrawer(page);
-      // The shared catalog and reading scroll together below the selected
-      // entry's trail, which stays put.
+      yield* reveal(
+        page,
+        "the narrow chat's round link",
+        (one) => one.shows("Entry 1 · ✓ COMPLETED ›"),
+        inChat,
+        "down",
+      );
+      expect(page.screen().shows("Entrymark heading")).toBe(false);
+      yield* page.press("Entry 1 · ✓ COMPLETED ›");
+      yield* page.until("the narrow Entries surface", (one) => one.shows("* Entries"));
+      // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,
         row: one.rows.findIndex((row) => row.includes("› Entry 1")) + 4,
