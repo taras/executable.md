@@ -286,7 +286,8 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
     descriptions: readonly ReplDescription<Action>[],
     retiring: Node[],
   ): void {
-    const existing = new Map<string, { node: Node; state: Mounted<Action> }>();
+    type MountedSibling = { node: Node; state: Mounted<Action> };
+    const existing = new Map<string, MountedSibling>();
     for (const child of parent.children) {
       const state = held(child);
       if (state !== undefined) {
@@ -296,7 +297,11 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
 
     // Find anchors from the end so new siblings can mount in description order
     // without leaving the same final tree with different stored sibling orders.
-    const prepared = [];
+    const prepared: {
+      described: ReplDescribedView<Action>;
+      survivor: MountedSibling | undefined;
+      before: Node | undefined;
+    }[] = [];
     let before: Node | undefined;
     for (let index = descriptions.length - 1; index >= 0; index--) {
       const described = readDescription(descriptions[index]);
