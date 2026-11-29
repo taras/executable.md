@@ -47,7 +47,12 @@ interface TodoService {
 
 export const Todo = createContext<TodoService | undefined>("executablemd.cli.repl.todo", undefined);
 
-export function* useTodo(workspace: string): Operation<TodoService> {
+export type TodoRefreshSchedule = "startup-only";
+
+export function* useTodo(
+  workspace: string,
+  todoRefresh?: TodoRefreshSchedule,
+): Operation<TodoService> {
   const service = yield* resource<TodoService>(function* (provide) {
     const source = yield* captureTodoSource();
     const changes = createSignal<void, never>();
@@ -263,12 +268,14 @@ export function* useTodo(workspace: string): Operation<TodoService> {
       },
     };
     yield* refresh();
-    yield* spawn(function* () {
-      while (true) {
-        yield* sleep(250);
-        yield* refresh();
-      }
-    });
+    if (todoRefresh !== "startup-only") {
+      yield* spawn(function* () {
+        while (true) {
+          yield* sleep(250);
+          yield* refresh();
+        }
+      });
+    }
     yield* provide(service);
   });
   yield* Todo.set(service);

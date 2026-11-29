@@ -746,3 +746,37 @@ describe("TODO viewport after a long mounted session", () => {
     yield* page.until("wheel reveals a later TODO task", (reading) => reading.shows("TASK-4"));
   });
 });
+
+describe("TODO default launch refresh", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("observes same-length edits, replacement, deletion and source recovery", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+    const read = yield* settledReading(page.repl);
+    const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
+    yield* page.press("TODO", { onRow: "SIDEKICK" });
+
+    yield* writeTextFile(file, "- [ ] first\n");
+    yield* page.until("first outside task", (one) => one.shows("☐ first"));
+    yield* writeTextFile(file, "- [ ] other\n");
+    yield* page.until("same-length edit", (one) => one.shows("☐ other") && !one.shows("☐ first"));
+    yield* replaceOutside(file, "- [ ] third\n");
+    yield* page.until("atomic replacement", (one) => one.shows("☐ third") && !one.shows("☐ other"));
+
+    yield* writeTextFile(file, "invalid task syntax\n");
+    yield* page.until("invalid source", (one) => one.shows("todo.md:1:") && !one.shows("☐ third"));
+    yield* API.Fs.operations.remove(file);
+    yield* API.Fs.operations.ensureDir(file);
+    yield* page.until(
+      "unreadable source",
+      (one) => one.shows("Files operation failed") && !one.shows("todo.md:1:"),
+    );
+    yield* API.Fs.operations.remove(file, { recursive: true });
+    yield* page.until(
+      "missing source",
+      (one) => one.shows("TODO") && !one.shows("Files operation failed"),
+    );
+    yield* writeTextFile(file, "- [ ] final\n");
+    yield* page.until("recreated source", (one) => one.shows("☐ final"));
+    expect(page.repl.fake.prompts).toHaveLength(0);
+  });
+});

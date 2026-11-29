@@ -187,6 +187,11 @@ measures bursts that move the draft window three rows per notch without moving
 the caret. It records
 [scrolling-draft-wheel.baseline.md](baselines/scrolling-draft-wheel.baseline.md).
 
+The three mounted baseline documents use `todoRefresh="startup-only"`. Each
+launch loads its checklist and supports explicit reads and writes. The capture
+exercises typing or scrolling without periodic external-file refresh. Record one
+capture per case and compare it at the default 1% tolerance.
+
 ## Profile a REPL session
 
 A REPL launched with the plugin keeps a capture open across entries, so the

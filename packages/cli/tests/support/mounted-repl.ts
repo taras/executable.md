@@ -30,7 +30,8 @@ import { assembleReplProfile } from "../../src/repl-profile.ts";
 import type { ReplProfileAssembly, ReplProfileFacts } from "../../src/repl-profile.ts";
 import { resolveAgentStack } from "../../src/agent-stack.ts";
 import { NO_PLUGINS, installPlugins } from "../../src/plugin-host.ts";
-import { todoPlugin, todoPluginDeclaresFor } from "../../src/repl/todo/plugin.ts";
+import { createTodoPlugin, todoPlugin } from "../../src/repl/todo/plugin.ts";
+import type { TodoRefreshSchedule } from "../../src/repl/todo/service.ts";
 import { pairedReplRepository } from "../../src/repl/sidekick/repository.ts";
 import { PAIRED_DIRECTORY, pairedLocation } from "../../src/repl/sidekick/history.ts";
 import { executionPath } from "../../src/repl/journal.ts";
@@ -804,6 +805,7 @@ export function* useMountedHost(
     readonly includes?: readonly string[];
     readonly entryInstallation?: ReplEntryInstallation;
     readonly hostFiles?: boolean;
+    readonly todoRefresh?: TodoRefreshSchedule;
     readonly usageAcp?: Pick<
       AcpxProviderDependencies,
       | "promptUsageHost"
@@ -894,7 +896,7 @@ export function* useMountedHost(
   // has the session checklist a real one has, and a case adding contributions
   // composes outside it rather than replacing it.
   const selected = [
-    ...(todoPluginDeclaresFor("repl") ? [todoPlugin] : []),
+    options.todoRefresh === undefined ? todoPlugin : createTodoPlugin(options.todoRefresh),
     ...(options.plugins ?? []),
   ];
   const profile = yield* assembleReplProfile(
@@ -963,6 +965,7 @@ export function* useMountedRepl(
     readonly includes?: readonly string[];
     readonly entryInstallation?: ReplEntryInstallation;
     readonly hostFiles?: boolean;
+    readonly todoRefresh?: TodoRefreshSchedule;
     readonly agentCwd?: AcpxProviderDependencies["agentCwd"];
   } = {},
 ): Operation<MountedRepl> {
@@ -979,6 +982,7 @@ export function* useMountedRepl(
       ...(options.entryInstallation === undefined
         ? {}
         : { entryInstallation: options.entryInstallation }),
+      todoRefresh: options.todoRefresh,
       ...(options.hostFiles === undefined ? {} : { hostFiles: options.hostFiles }),
       ...(options.agentCwd === undefined ? {} : { agentCwd: options.agentCwd }),
     }));
