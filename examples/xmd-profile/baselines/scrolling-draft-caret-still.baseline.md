@@ -18,16 +18,16 @@ The other layers row is recorded for context and never fails the comparison.
 
 | Measure | Value |
 | --- | ---: |
-| calls: total | 22,586,461 |
-| calls: npm @xterm/headless | 14,049,506 |
-| calls: xmd cli | 4,793,573 |
-| calls: npm @termless/xtermjs | 2,058,540 |
-| calls: effection | 900,339 |
-| calls: deno runtime | 495,307 |
-| calls: effectionx | 118,137 |
-| calls: xmd core | 98,974 |
+| calls: total | 22,628,191 |
+| calls: npm @xterm/headless | 15,048,476 |
+| calls: xmd cli | 3,810,812 |
+| calls: npm @termless/xtermjs | 2,185,380 |
+| calls: effection | 879,030 |
+| calls: deno runtime | 437,858 |
+| calls: effectionx | 108,466 |
+| calls: xmd core | 95,211 |
 | calls: npm @secretlint/core | 30,120 |
-| calls: other layers | 41,965 |
+| calls: other layers | 32,838 |
 
 ```json
 {
@@ -39,35 +39,35 @@ The other layers row is recorded for context and never fails the comparison.
   "measures": [
     {
       "name": "calls: total",
-      "value": 22586461
+      "value": 22628191
     },
     {
       "name": "calls: npm @xterm/headless",
-      "value": 14049506
+      "value": 15048476
     },
     {
       "name": "calls: xmd cli",
-      "value": 4793573
+      "value": 3810812
     },
     {
       "name": "calls: npm @termless/xtermjs",
-      "value": 2058540
+      "value": 2185380
     },
     {
       "name": "calls: effection",
-      "value": 900339
+      "value": 879030
     },
     {
       "name": "calls: deno runtime",
-      "value": 495307
+      "value": 437858
     },
     {
       "name": "calls: effectionx",
-      "value": 118137
+      "value": 108466
     },
     {
       "name": "calls: xmd core",
-      "value": 98974
+      "value": 95211
     },
     {
       "name": "calls: npm @secretlint/core",
@@ -75,7 +75,7 @@ The other layers row is recorded for context and never fails the comparison.
     },
     {
       "name": "calls: other layers",
-      "value": 41965
+      "value": 32838
     }
   ]
 }

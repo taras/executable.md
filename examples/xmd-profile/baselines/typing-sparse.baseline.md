@@ -18,17 +18,16 @@ The other layers row is recorded for context and never fails the comparison.
 
 | Measure | Value |
 | --- | ---: |
-| calls: total | 20,434,070 |
-| calls: npm @xterm/headless | 14,066,460 |
-| calls: xmd cli | 2,433,868 |
-| calls: npm @termless/xtermjs | 2,064,375 |
-| calls: effection | 1,235,478 |
-| calls: deno runtime | 231,266 |
-| calls: effectionx | 182,078 |
-| calls: xmd core | 132,780 |
+| calls: total | 21,688,404 |
+| calls: npm @xterm/headless | 15,048,870 |
+| calls: xmd cli | 2,609,826 |
+| calls: npm @termless/xtermjs | 2,184,795 |
+| calls: effection | 1,232,419 |
+| calls: deno runtime | 209,187 |
+| calls: effectionx | 181,976 |
+| calls: xmd core | 132,896 |
 | calls: npm @secretlint/core | 45,180 |
-| calls: xmd durable-streams | 21,060 |
-| calls: other layers | 21,525 |
+| calls: other layers | 43,255 |
 
 ```json
 {
@@ -40,47 +39,43 @@ The other layers row is recorded for context and never fails the comparison.
   "measures": [
     {
       "name": "calls: total",
-      "value": 20434070
+      "value": 21688404
     },
     {
       "name": "calls: npm @xterm/headless",
-      "value": 14066460
+      "value": 15048870
     },
     {
       "name": "calls: xmd cli",
-      "value": 2433868
+      "value": 2609826
     },
     {
       "name": "calls: npm @termless/xtermjs",
-      "value": 2064375
+      "value": 2184795
     },
     {
       "name": "calls: effection",
-      "value": 1235478
+      "value": 1232419
     },
     {
       "name": "calls: deno runtime",
-      "value": 231266
+      "value": 209187
     },
     {
       "name": "calls: effectionx",
-      "value": 182078
+      "value": 181976
     },
     {
       "name": "calls: xmd core",
-      "value": 132780
+      "value": 132896
     },
     {
       "name": "calls: npm @secretlint/core",
       "value": 45180
     },
     {
-      "name": "calls: xmd durable-streams",
-      "value": 21060
-    },
-    {
       "name": "calls: other layers",
-      "value": 21525
+      "value": 43255
     }
   ]
 }
