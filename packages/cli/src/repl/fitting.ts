@@ -46,7 +46,7 @@ import type { ReplReadingLine, ReplSourceInspectionStore } from "./source-readin
 import { createSourceInspectionStore, READING_STATUSES } from "./source-reading.ts";
 import { runText, tokenRuns } from "./description.ts";
 import { createMarkdownStore } from "./markdown.ts";
-import type { ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
+import type { ReplMarkdownLine, ReplMarkdownStore, ReplMarkdownTable } from "./markdown.ts";
 import type { ReplTokenRun } from "./description.ts";
 
 /** What a reading could not be fitted into. */
@@ -142,7 +142,7 @@ export interface ReplRowCut {
  * Everything about a reading that measurement decides.
  *
  * The reservation and one cut list per logical line, in order. It is a
- * function of the lines' text and depth, the room they were fitted to, and
+ * function of the lines' text, depth and table metadata, the room they were fitted to, and
  * the terminal size — and of nothing else. A badge arriving, a phase
  * settling, a selection moving and a position being inspected all leave it
  * exactly as it was, which is why it can be kept and reused.
@@ -150,6 +150,7 @@ export interface ReplRowCut {
 export interface ReplFitGeometry {
   readonly reservation: ReplFitReservation;
   readonly cuts: readonly (readonly ReplRowCut[])[];
+  readonly tables: ReadonlyMap<number, readonly ReplMarkdownLine[]>;
 }
 
 /**
@@ -295,7 +296,7 @@ export function createPlainFitStore(): ReplPlainFitStore {
 export function createFitStore(): ReplFitStore {
   let held:
     | {
-        readonly shape: readonly { readonly text: string; readonly depth: number }[];
+        readonly shape: readonly Pick<ReplReadingLine, "text" | "depth" | "table">[];
         readonly room: number;
         readonly columns: number;
         readonly rows: number;
@@ -308,7 +309,12 @@ export function createFitStore(): ReplFitStore {
     held.columns === size.columns &&
     held.rows === size.rows &&
     held.shape.length === lines.length &&
-    held.shape.every((one, at) => one.text === lines[at].text && one.depth === lines[at].depth);
+    held.shape.every(
+      (one, at) =>
+        one.text === lines[at].text &&
+        one.depth === lines[at].depth &&
+        one.table === lines[at].table,
+    );
   return {
     formatted: createMarkdownStore(),
     sourceInspections: createSourceInspectionStore(),
@@ -317,7 +323,7 @@ export function createFitStore(): ReplFitStore {
     },
     keep(lines, room, size, geometry) {
       held = {
-        shape: lines.map((one) => ({ text: one.text, depth: one.depth })),
+        shape: lines.map(({ text, depth, table }) => ({ text, depth, table })),
         room,
         columns: size.columns,
         rows: size.rows,
@@ -634,10 +640,8 @@ export function* reserveFor(
 /**
  * One reading's logical lines as the rows they are drawn in.
  *
- * Every nonempty iteration consumes source, so this terminates and nothing is
- * dropped: concatenating one logical line's rows recovers exactly its text,
- * whitespace and all. A blank logical line stays one row, because it is a line
- * of somebody's document.
+ * Tables take the reading's measured content width before its rows are cut
+ * and counted for the viewport. A blank logical line stays one row.
  */
 export function* prepareReading(
   renderer: ReplRenderer,
@@ -677,6 +681,23 @@ function* fitGeometry(
     return reserved;
   }
   const reservation = reserved.value;
+  const tables = new Map<number, readonly ReplMarkdownLine[]>();
+  for (let at = 0; at < lines.length; ) {
+    const mark = lines[at].table;
+    if (mark === undefined) {
+      at += 1;
+      continue;
+    }
+    const table = yield* layoutTableAt(renderer, size, lines, at, mark, reservation.content);
+    if (!table.ok) {
+      return table;
+    }
+    tables.set(at, table.value.lines);
+    for (at += 1; at < table.value.end; at += 1) {
+      tables.set(at, []);
+    }
+  }
+  lines = withTableRows(lines, tables);
   // Nesting is drawn inside the content region rather than beside it, so a
   // deeply nested element loses text room rather than pushing the status column
   // off the pane it was measured against.
@@ -731,7 +752,26 @@ function* fitGeometry(
     }
     sized.push(Object.freeze(line));
   }
-  return Ok(Object.freeze({ reservation, cuts: Object.freeze(sized) }));
+  return Ok(Object.freeze({ reservation, cuts: Object.freeze(sized), tables }));
+}
+
+function withTableRows(
+  lines: readonly ReplReadingLine[],
+  tables: ReadonlyMap<number, readonly ReplMarkdownLine[]>,
+): readonly ReplReadingLine[] {
+  if (tables.size === 0) {
+    return lines;
+  }
+  return lines.flatMap((line, at) => {
+    const fitted = tables.get(at);
+    return fitted === undefined
+      ? [line]
+      : fitted.map((row, index) => ({
+          ...line,
+          ...row,
+          key: index === 0 ? line.key : `${line.key}:table:${index}`,
+        }));
+  });
 }
 
 /**
@@ -745,6 +785,7 @@ function decorate(
   lines: readonly ReplReadingLine[],
   geometry: ReplFitGeometry,
 ): ReplPreparedReading {
+  lines = withTableRows(lines, geometry.tables);
   const rows: ReplPreparedRow[] = [];
   for (const [at, one] of geometry.cuts.entries()) {
     const line = lines[at];
@@ -1256,6 +1297,51 @@ const TABLE_CROSSING = "─┼─";
  * below it, a cell of two short words already breaks inside a word.
  */
 const NARROWEST_COLUMN = 8;
+
+/** Layouts retained while the formatted body holds their table. */
+export type ReplTableLayouts = WeakMap<
+  ReplMarkdownTable,
+  { readonly at: string; readonly lines: readonly ReplMarkdownLine[] }
+>;
+
+/** Fit a table behind the prefixes of its first and second written rows. */
+export function* layoutTableAt(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  source: readonly ReplMarkdownLine[],
+  at: number,
+  mark: NonNullable<ReplMarkdownLine["table"]>,
+  room: number,
+  layouts?: ReplTableLayouts,
+): Operation<Result<{ readonly end: number; readonly lines: readonly ReplMarkdownLine[] }>> {
+  let end = at + 1;
+  while (end < source.length && source[end].table?.table === mark.table) {
+    end += 1;
+  }
+  const lead = slicedRuns(source[at].runs, 0, mark.prefix);
+  const second = source[at + 1];
+  const gutter =
+    end > at + 1 && second.table !== undefined
+      ? slicedRuns(second.runs, 0, second.table.prefix)
+      : lead;
+  const key = JSON.stringify([
+    room,
+    size.columns,
+    size.rows,
+    lead.map((run) => [run.text, run.token]),
+    gutter.map((run) => [run.text, run.token]),
+  ]);
+  let held = layouts?.get(mark.table);
+  if (held?.at !== key) {
+    const table = yield* fitTable(renderer, size, mark.table, room, lead, gutter);
+    if (!table.ok) {
+      return table;
+    }
+    held = { at: key, lines: table.value };
+    layouts?.set(mark.table, held);
+  }
+  return Ok({ end, lines: held.lines });
+}
 
 /**
  * A table laid out in `room`, behind the prefix its containers gave each row.

@@ -2306,22 +2306,24 @@ Markdown in it is drawn line for line in the body's own style, and the measured
 wrapping in [Everything on this screen was measured](#everything-on-this-screen-was-measured)
 fits every row.
 
-A table in a chat body is drawn as columns laid out in the chat's measured
-room, behind the same gutter, lead and container prefixes as the rest of the
-body. Its pipes and delimiter row are not drawn: header cells are strong, every
-cell's Markdown is formatted as surrounding text is, and an escaped pipe is
-drawn as the pipe. A rule follows the header, columns are separated by `│`, and
-each column follows its delimiter row's alignment. A short row is filled with
+A table in a chat body or Round Output is drawn as columns laid out in the
+measured room of its own pane, behind the same gutter, lead and container
+prefixes as the rest of the body. The layout replaces the Markdown pipes and
+delimiter row. Header cells are strong, each cell uses the surrounding body's
+Markdown formatting, and escaped pipes appear as pipes. A rule follows the
+header, columns are separated by `│`, and each column follows its delimiter
+row's alignment. A short row is filled with
 empty cells, and a long row's extra cells stay as columns of their own. Each
 column is as wide as its widest cell where the room holds them all. Otherwise
 the narrow columns keep their width, the others share what is left, and a long
 cell wraps at word boundaries inside its own column. Once any body row takes
 more than one line, rules separate the body rows. A label in front of the
 table's first row is padded with the rows after it to one width, so every row
-of the table starts in the same column. Where a column would be narrower than eight cells and its own width, the
-table is stacked instead: each body row lists its headings, each with its
-nonempty value set in under it, and rules separate rows. A resize lays the
-table out again. In an entry's Output a table is drawn as the text it is.
+of the table starts in the same column. If any column would be narrower than
+both eight cells and its natural width, each body row lists its headings with
+their nonempty values indented below them. Rules separate body rows. A resize
+lays the table out again. Live, settled and reopened Round Output use this
+same layout.
 
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and
