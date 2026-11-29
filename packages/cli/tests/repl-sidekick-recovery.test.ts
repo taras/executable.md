@@ -5230,7 +5230,8 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(retryable(failed, held.conversation, request.message)).toEqual(Ok(text));
     expect(page.screen().shows("[retry]")).toBe(true);
     held.host.fake.refuseSessionResume(held.session, "unknown pre-send fault", true);
-    yield* page.press("[X]");
+    yield* page.until("the first failure notice", (one) => one.shows("Click X or press Esc"));
+    yield* page.key("Escape");
     yield* page.until("the dismissed failure", (one) => one.shows("dismissed"));
     yield* page.press("[Resume queue]");
     yield* page.until("the released queue", (one) => !one.shows("[Resume queue]"));
