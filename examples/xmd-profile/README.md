@@ -194,7 +194,7 @@ the caret. It records
 
 The three mounted baseline documents use `todoRefresh="startup-only"`. Each
 launch loads its checklist and supports explicit reads and writes. The capture
-exercises typing or scrolling without periodic external-file refresh. Record one
+exercises typing or scrolling without following external edits. Record one
 capture per case and compare it at the default 1% tolerance.
 
 ## Profile a REPL session

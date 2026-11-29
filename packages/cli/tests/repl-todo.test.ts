@@ -2,10 +2,12 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, spawn, suspend, until, withResolvers } from "effection";
-import type { Operation } from "effection";
+import { call, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
+import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import process from "node:process";
+import { TodoWatchError, useTodoWatch } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
@@ -494,5 +496,207 @@ describe("TODO typed component and historical result", () => {
     if (read.ok) {
       expect(read.value.output).toContain('"text": "generated"');
     }
+  });
+});
+
+describe("TODO change notifications", () => {
+  function* noticed(
+    todo: { readonly changes: Stream<void, never>; read(): Operation<{ source: string }> },
+    change: () => Operation<void>,
+  ): Operation<string> {
+    const changes = yield* todo.changes;
+    yield* change();
+    yield* race([
+      changes.next(),
+      call(function* () {
+        yield* sleep(5000);
+        throw new Error("todo.md changed without a notification");
+      }),
+    ]);
+    return (yield* todo.read()).source;
+  }
+
+  it("notices a missing file appear, an atomic save, removal and recreation without refresh", function* () {
+    const root = yield* fixture();
+    const todo = yield* useTodo(root);
+    const path = `${root}/todo.md`;
+    expect(yield* noticed(todo, () => writeTextFile(path, "- [ ] created\n"))).toBe(
+      "- [ ] created\n",
+    );
+    expect(
+      yield* noticed(todo, function* () {
+        yield* writeTextFile(`${root}/todo.md.tmp`, "- [ ] atomic\n");
+        yield* until(rename(`${root}/todo.md.tmp`, path));
+      }),
+    ).toBe("- [ ] atomic\n");
+    expect(yield* noticed(todo, () => until(rm(path)))).toBe("");
+    expect(yield* noticed(todo, () => writeTextFile(path, "- [ ] recreated\n"))).toBe(
+      "- [ ] recreated\n",
+    );
+    expect(todo.pending).toEqual([]);
+  });
+
+  function* settles(
+    todo: { readonly current: { ok: boolean; value?: { source: string } } },
+    expected: string,
+  ): Operation<string | undefined> {
+    for (let waited = 0; waited < 1500; waited += 25) {
+      const current = todo.current;
+      if (current.ok && current.value?.source === expected) {
+        return expected;
+      }
+      yield* sleep(25);
+    }
+    return todo.current.ok ? todo.current.value?.source : undefined;
+  }
+
+  for (const [name, save] of [
+    [
+      "two in-place writes",
+      (path: string, root: string, text: string) => writeTextFile(path, text),
+    ],
+    [
+      "two rename saves",
+      function* (path: string, root: string, text: string) {
+        yield* writeTextFile(`${root}/todo.md.tmp`, text);
+        yield* until(rename(`${root}/todo.md.tmp`, path));
+      },
+    ],
+    [
+      "a truncate then a write",
+      function* (path: string, _root: string, text: string) {
+        yield* writeTextFile(path, "");
+        yield* sleep(20);
+        yield* writeTextFile(path, text);
+      },
+    ],
+  ] as const) {
+    it(`observes the last of ${name} 20 ms apart`, function* () {
+      const root = yield* fixture();
+      const path = `${root}/todo.md`;
+      yield* writeTextFile(path, "- [ ] initial\n");
+      const todo = yield* useTodo(root);
+      yield* save(path, root, "- [ ] first\n");
+      yield* sleep(20);
+      yield* save(path, root, "- [ ] second\n");
+      expect(yield* settles(todo, "- [ ] second\n")).toBe("- [ ] second\n");
+    });
+  }
+
+  for (const [name, establish] of [
+    ["at once", (root: string) => until(mkdir(`${root}/missing/ws`, { recursive: true }))],
+    [
+      "one level at a time",
+      function* (root: string) {
+        yield* until(mkdir(`${root}/missing`));
+        yield* sleep(20);
+        yield* until(mkdir(`${root}/missing/ws`));
+      },
+    ],
+  ] as const) {
+    it(`follows a nested missing workspace created ${name} without creating it`, function* () {
+      const root = yield* fixture();
+      const workspace = `${root}/missing/ws`;
+      const todo = yield* useTodo(workspace);
+      expect(yield* exists(`${root}/missing`)).toBe(false);
+      yield* establish(root);
+      yield* writeTextFile(`${workspace}/todo.md`, "- [ ] arrived\n");
+      expect(yield* settles(todo, "- [ ] arrived\n")).toBe("- [ ] arrived\n");
+    });
+  }
+
+  for (const [name, workspace] of [
+    ["an existing workspace", (root: string) => root],
+    ["a missing workspace", (root: string) => `${root}/missing/ws`],
+  ] as const) {
+    it(`ends its notifications when the watch of ${name} closes`, function* () {
+      const root = yield* fixture();
+      const watched = withResolvers<Subscription<void, void>>();
+      const owner = yield* spawn(function* () {
+        watched.resolve(yield* useTodoWatch(workspace(root)));
+        yield* suspend();
+      });
+      const notifications = yield* watched.operation;
+      const ended = yield* spawn(() => notifications.next());
+      yield* owner.halt();
+      const result = yield* race([
+        ended,
+        call(function* () {
+          yield* sleep(2000);
+          return "still open" as const;
+        }),
+      ]);
+      expect(result).toEqual({ done: true, value: undefined });
+    });
+  }
+
+  it("follows an external edit by default and not when startup-only", function* () {
+    const root = yield* fixture();
+    yield* until(mkdir(`${root}/default`));
+    yield* until(mkdir(`${root}/startup`));
+    yield* writeTextFile(`${root}/default/todo.md`, "- [ ] initial\n");
+    yield* writeTextFile(`${root}/startup/todo.md`, "- [ ] initial\n");
+    const followed = yield* useTodo(`${root}/default`);
+    const fixed = yield* useTodo(`${root}/startup`, "startup-only");
+    yield* writeTextFile(`${root}/default/todo.md`, "- [ ] edited\n");
+    yield* writeTextFile(`${root}/startup/todo.md`, "- [ ] edited\n");
+    expect(yield* settles(followed, "- [ ] edited\n")).toBe("- [ ] edited\n");
+    expect(fixed.current).toMatchObject({ ok: true, value: { source: "- [ ] initial\n" } });
+  });
+
+  it("ignores other files in the workspace", function* () {
+    const root = yield* fixture();
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] mine\n");
+    const todo = yield* useTodo(root);
+    let sent = 0;
+    const changes = yield* todo.changes;
+    yield* spawn(function* () {
+      while (true) {
+        yield* changes.next();
+        sent++;
+      }
+    });
+    yield* writeTextFile(`${root}/notes.md`, "other\n");
+    yield* writeTextFile(`${root}/todo.md.bak`, "- [ ] other\n");
+    yield* sleep(300);
+    expect(sent).toBe(0);
+    expect((yield* todo.read()).source).toBe("- [ ] mine\n");
+  });
+
+  it("refuses the polling Chokidar's environment override would select", function* () {
+    const root = yield* fixture();
+    const before = process.env.CHOKIDAR_USEPOLLING;
+    process.env.CHOKIDAR_USEPOLLING = "1";
+    try {
+      const error = yield* failure(() => useTodo(root));
+      expect(error).toBeInstanceOf(TodoWatchError);
+    } finally {
+      if (before === undefined) {
+        delete process.env.CHOKIDAR_USEPOLLING;
+      } else {
+        process.env.CHOKIDAR_USEPOLLING = before;
+      }
+    }
+  });
+
+  it("stays idle with no change and releases the watch with its session", function* () {
+    const root = yield* fixture();
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] idle\n");
+    let sent = 0;
+    yield* scoped(function* () {
+      const todo = yield* useTodo(root);
+      const changes = yield* todo.changes;
+      yield* spawn(function* () {
+        while (true) {
+          yield* changes.next();
+          sent++;
+        }
+      });
+      yield* sleep(500);
+    });
+    expect(sent).toBe(0);
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] after close\n");
+    yield* sleep(200);
+    expect(sent).toBe(0);
   });
 });

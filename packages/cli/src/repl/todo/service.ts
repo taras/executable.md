@@ -23,6 +23,7 @@ import { applyTodoDiff, parseTodo, todoDiff, TodoEditError } from "./document.ts
 import type { TodoDocument, TodoItem } from "./document.ts";
 import { captureTodoSource } from "./source.ts";
 import { TodoSourceError } from "./source.ts";
+import { TODO_WATCH_SETTLE_MS, useTodoWatch } from "./watch.ts";
 import { Agent } from "@executablemd/agent/api";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
 
@@ -267,11 +268,21 @@ export function* useTodo(
         });
       },
     };
+    // Subscribed before the first read, so an edit landing between the two is
+    // either in that read or in a notification still waiting to be taken. A
+    // startup-only checklist reads once and follows no external edit.
+    const notifications =
+      todoRefresh === "startup-only" ? undefined : yield* useTodoWatch(workspace);
     yield* refresh();
-    if (todoRefresh !== "startup-only") {
+    if (notifications !== undefined) {
       yield* spawn(function* () {
-        while (true) {
-          yield* sleep(250);
+        // Until the watch ends its notifications, which it does as it closes.
+        while (!(yield* notifications.next()).done) {
+          yield* refresh();
+          // Chokidar folds a change that closely follows a reported one into
+          // it, so one more read after its window sees the edit it did not
+          // announce.
+          yield* sleep(TODO_WATCH_SETTLE_MS);
           yield* refresh();
         }
       });

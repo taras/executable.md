@@ -86,6 +86,7 @@
     "npm:acpx@0.22.0": "0.22.0",
     "npm:ajv@8.20.0": "8.20.0",
     "npm:ajv@^8.17.1": "8.20.0",
+    "npm:chokidar@4.0.3": "4.0.3",
     "npm:effection@4.1.0": "4.1.0",
     "npm:esbuild-wasm@~0.25.11": "0.25.12",
     "npm:esbuild@0.25.7": "0.25.7",
@@ -3002,6 +3003,12 @@
     "character-entities@2.0.2": {
       "integrity": "sha512-shx7oQ0Awen/BRIdkjkvz54PnEEI/EjwXDSIZp86/KKdbafHh1Df/RYGBhn4hbe2+uKC9FnT5UCEdyPz3ai9hQ=="
     },
+    "chokidar@4.0.3": {
+      "integrity": "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==",
+      "dependencies": [
+        "readdirp"
+      ]
+    },
     "ci-info@4.4.0": {
       "integrity": "sha512-77PSwercCZU2Fc4sX94eF8k8Pxte6JAwL4/ICZLFjJLqegs7kCuAsqqj/70NQF6TvDpgFjkubQB2FW2ZZddvQg=="
     },
@@ -4291,6 +4298,9 @@
         "util-deprecate"
       ]
     },
+    "readdirp@4.1.2": {
+      "integrity": "sha512-GDhwkLfywWL2s6vEjyhri+eXmfH6j1L7JE27WhqLeYzoh/A3DBaYGEj2H/HFZCn/kMfim73FXxEJTw06WtxQwg=="
+    },
     "rehype-sanitize@6.0.0": {
       "integrity": "sha512-CsnhKNsyI8Tub6L4sm5ZFsme4puGfc6pYylvXo1AeqaGbjOYyzNv3qZPwvs0oMJ39eryyeOdmxwUIo94IpEhqg==",
       "dependencies": [
@@ -4925,6 +4935,7 @@
           "npm:@effectionx/stream-helpers@0.8.3",
           "npm:@lezer/markdown@1.8.1",
           "npm:@standard-schema/spec@1",
+          "npm:chokidar@4.0.3",
           "npm:marked@^17.0.4",
           "npm:zod@^4.3.6"
         ],
@@ -4935,6 +4946,7 @@
             "npm:@effectionx/stream-helpers@0.8.3",
             "npm:@lezer/markdown@1.8.1",
             "npm:@standard-schema/spec@1",
+            "npm:chokidar@4.0.3",
             "npm:effection@4.1.0",
             "npm:marked@^17.0.4",
             "npm:semver@^7.8.5",

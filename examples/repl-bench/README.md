@@ -565,7 +565,7 @@ viewport or the `sidekick-composer` region. Every other component refuses. It
 runs the current build.
 
 Inside a `<Test>`, a mounted launch can set `todoRefresh="startup-only"` to
-load the checklist at startup and omit periodic external-file refresh. Explicit
+load the checklist at startup and not follow external edits to it. Explicit
 reads and writes still use the current file. Omit the option for journeys that
 exercise external edits. PTY launches and launches outside `<Test>` refuse it.
 

@@ -1,4 +1,4 @@
-<Test name="mounted launch forwards startup-only and leaves default Todo polling enabled" timeout="60s">
+<Test name="mounted Todo does no idle refresh work with or without startup-only" timeout="60s">
   <XMD.Repl mounted={true} todoRefresh="startup-only">
     <Profile label="todo-startup-only-idle" mode="calls" as="configured">
       <Terminal.Scroll pattern="...." tick={250} />
@@ -12,6 +12,6 @@
       <Terminal.Scroll pattern="...." tick={250} />
     </Profile>
     <File path={ordinary.calls} as="ordinaryCalls" />
-    <AssertMatch actual={ordinaryCalls} expected={/repl\/todo\/service\.ts/} />
+    <AssertNotMatch actual={ordinaryCalls} expected={/repl\/todo\/service\.ts/} />
   </XMD.Repl>
 </Test>
