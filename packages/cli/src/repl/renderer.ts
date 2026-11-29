@@ -194,7 +194,8 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
 
     yield* provide({
       *measure(ops, size) {
-        let attempt = attempted(measuring, ops, undefined);
+        const ids = idsOf(ops);
+        let attempt = attempted(measuring, ops, ids, undefined);
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
             return Err(new ReplRenderError(attempt.reason));
@@ -205,7 +206,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           // about geometry.
           measuring = yield* until(createTerm({ width: size.columns, height: size.rows }));
           built = { ...built, measuring: built.measuring + 1 };
-          const again = attempted(measuring, ops, undefined);
+          const again = attempted(measuring, ops, ids, undefined);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -215,19 +216,12 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           }
           attempt = again;
         }
-        // Copied out of `info` now, because the next render on this instance
-        // invalidates it and measurement is the pass that runs most often.
-        const measured = new Map<string, ReplBounds>();
-        for (const id of idsOf(ops)) {
-          const bounds = attempt.result.info.get(id)?.bounds;
-          if (bounds !== undefined) {
-            measured.set(id, Object.freeze({ ...bounds }));
-          }
-        }
-        return Ok(Object.freeze({ boundsOf: (id: string) => measured.get(id) }));
+        const bounds = attempt.bounds;
+        return Ok(Object.freeze({ boundsOf: (id: string) => bounds.get(id) }));
       },
       *draw(input) {
-        let attempt = attempted(drawing, input.ops, input.pointer);
+        const ids = idsOf(input.ops);
+        let attempt = attempted(drawing, input.ops, ids, input.pointer);
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
@@ -240,7 +234,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             createTerm({ width: input.size.columns, height: input.size.rows }),
           );
           built = { ...built, drawing: built.drawing + 1 };
-          const again = attempted(drawing, input.ops, input.pointer);
+          const again = attempted(drawing, input.ops, ids, input.pointer);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -253,11 +247,11 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
         }
 
         const scrollById = new Map(input.scrolls.map((scroll) => [scroll.id, scroll]));
-        const scrolls = idsOf(input.ops).flatMap((id) => {
+        const scrolls = ids.flatMap((id) => {
           const scroll = scrollById.get(id);
           return scroll === undefined ? [] : [scroll];
         });
-        const map = mapOf(input.boxes, scrolls, input.regions, attempt.result.info);
+        const map = mapOf(input.boxes, scrolls, input.regions, attempt.bounds);
         if (!map.ok) {
           return map;
         }
@@ -306,13 +300,18 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
  * rather than a different outcome.
  */
 type Attempted =
-  | { readonly kind: "drawn"; readonly result: ReturnType<Term["render"]> }
+  | {
+      readonly kind: "drawn";
+      readonly result: ReturnType<Term["render"]>;
+      readonly bounds: ReadonlyMap<string, ReplBounds>;
+    }
   | { readonly kind: "refused"; readonly capacity: boolean; readonly reason: string };
 
 /** One pass at an engine, classifying whatever came back. */
 function attempted(
   term: Term,
   ops: readonly Op[],
+  ids: readonly string[],
   pointer: { readonly x: number; readonly y: number; readonly down: boolean } | undefined,
 ): Attempted {
   let result;
@@ -344,7 +343,17 @@ function attempted(
       reason: result.errors.map((error) => `${error.type}: ${error.message}`).join("; "),
     };
   }
-  return { kind: "drawn", result };
+  const bounds = new Map<string, ReplBounds>();
+  for (const id of ids) {
+    const measured = result.info.get(id);
+    if (measured === undefined) {
+      // Clipped elements still have bounds. A full id table silently omits
+      // geometry for new ids, even when the engine emits their pixels.
+      return { kind: "refused", capacity: true, reason: `no geometry for element ${id}` };
+    }
+    bounds.set(id, Object.freeze({ ...measured.bounds }));
+  }
+  return { kind: "drawn", result, bounds };
 }
 
 /** Every element id one op list opens, which is what measurement can ask about. */
@@ -370,16 +379,16 @@ function mapOf(
   boxes: readonly ReplDrawnBox[],
   scrolls: readonly Pick<ReplTarget, "id" | "node">[],
   regions: readonly string[],
-  info: { get(id: string): { bounds: ReplBounds } | undefined },
+  geometry: ReadonlyMap<string, ReplBounds>,
 ): Result<ReplFrameMap> {
   const targets: ReplTarget[] = [];
   const placed = new Map<string, ReplBounds>();
   for (const box of boxes) {
-    const measured = info.get(box.id);
+    const measured = geometry.get(box.id);
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(box.id, measured.bounds);
+    const checked = integral(box.id, measured);
     if (!checked.ok) {
       return checked;
     }
@@ -395,11 +404,11 @@ function mapOf(
   }
 
   for (const id of regions) {
-    const measured = info.get(id);
+    const measured = geometry.get(id);
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(id, measured.bounds);
+    const checked = integral(id, measured);
     if (!checked.ok) {
       return checked;
     }
@@ -408,11 +417,11 @@ function mapOf(
 
   const scrolling: ReplTarget[] = [];
   for (const scroll of scrolls) {
-    const measured = info.get(scroll.id);
+    const measured = geometry.get(scroll.id);
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(scroll.id, measured.bounds);
+    const checked = integral(scroll.id, measured);
     if (!checked.ok) {
       return checked;
     }

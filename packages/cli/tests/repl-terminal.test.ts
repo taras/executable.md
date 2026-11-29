@@ -1058,6 +1058,46 @@ describe("REPL terminal: frame and renderer ownership", () => {
     expect(after.committed.rendered.map.targets.length).toBeGreaterThan(0);
   });
 
+  it("H1: both engines recover geometry when historical element ids fill the table", function* () {
+    const renderer = yield* useReplRenderer(WIDE);
+    const frames = 140;
+    for (let frame = 0; frame < frames; frame += 1) {
+      const ids = Array.from({ length: 32 }, (_, row) => `saturation-${frame}-${row}`);
+      const ops = [
+        open("root", { layout: { direction: "ttb" } }),
+        ...ids.flatMap((id) => [
+          open(id, { layout: { width: fixed(8), height: fixed(1) } }),
+          text("target"),
+          close(),
+        ]),
+        close(),
+      ];
+      const measured = yield* renderer.measure(ops, WIDE);
+      if (!measured.ok) {
+        throw measured.error;
+      }
+      expect(ids.filter((id) => measured.value.boundsOf(id) === undefined)).toEqual([]);
+
+      const drawn = yield* renderer.draw({
+        ops,
+        boxes: ids.map((id) => ({ id, node: id, control: true })),
+        scrolls: [],
+        regions: ["root"],
+        tree: frame,
+        size: WIDE,
+        deltaTime: 0,
+        pointer: undefined,
+      });
+      if (!drawn.ok) {
+        throw drawn.error;
+      }
+      expect(drawn.value.map.targets.map((target) => target.id)).toEqual(ids);
+      expect(drawn.value.map.regionOf("root")).toBeDefined();
+      expect(drawn.value.tree).toBe(frame);
+    }
+    expect(renderer.engines()).toEqual({ measuring: 2, drawing: 2 });
+  });
+
   it("H1: capacity replacement redraws the identical logical frame", function* () {
     // Deliberately more than any of the supported profiles produces: the
     // engine's measurement arenas are sized from the dimensions it was built
