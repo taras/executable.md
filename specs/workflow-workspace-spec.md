@@ -2464,13 +2464,19 @@ A failed later page publishes no successful partial result.
 #### GitHub project items
 
 `<Project.Items>` is a self-closing component from the bundled Git Plugin.
-Deno and compiled REPL entries provide the read. The component requires `as`
+Deno and compiled hosts provide snapshots in ordinary runs, workflows and
+REPL entries. Only REPL entries accept `watch`. The component requires `as`
 and an HTTPS GitHub project URL of the form
 `https://github.com/orgs/OWNER/projects/NUMBER` or
 `https://github.com/users/OWNER/projects/NUMBER`.
 
-The host admits exact project URLs from the operator's
-`XMD_REPL_GITHUB_PROJECTS` JSON array. An unset list admits no projects.
+The host admits exact project URLs from the operator's configuration.
+Ordinary runs and workflows read `XMD_WORKFLOW_GITHUB_PROJECTS`, a JSON object
+such as `{"allowed":["https://github.com/orgs/acme/projects/7"]}`. The object
+accepts an optional `endpoint` for the GitHub API base. REPL entries read
+`XMD_REPL_GITHUB_PROJECTS`, a JSON array of project URLs, and use the shared
+REPL GitHub API base URL override (`XMD_REPL_GITHUB_BASE_URL` or
+`--github-base-url`). An unset list admits no projects.
 Matching ignores case and an optional trailing slash. Admission precedes
 credential access, including when reopening a retained entry. The provider
 uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the GitHub CLI's stored login
@@ -2483,14 +2489,18 @@ The provider sends GET to the corresponding `/orgs/OWNER/projectsV2/NUMBER/items
 or `/users/OWNER/projectsV2/NUMBER/items` REST endpoint. It passes the optional
 `query` as GitHub's native `q` filter. Omitting it reads all accessible item
 kinds. The project's visibility under the credential governs which items are
-available, including items from other repositories. The provider does not
-follow item content URLs or mutate the project.
+available, including items from other repositories. To retrieve project
+field values such as Status, supply `fields={[123, 456]}` with the project's
+numeric field IDs. The provider passes the IDs as GitHub's `fields` parameter.
+GitHub returns the title field by default. The provider issues only listing
+requests.
 
 A snapshot binds an array of original item objects in GitHub's order,
 including an empty array when a complete read finds no matches. The reader
-follows cursor pagination within the same project and query. Redirects,
-unusable continuation links or failed pages fail the entire snapshot without
-binding a partial array.
+uses the next cursor from GitHub's Link header, which can name the owner
+by numeric ID. Every page request keeps the original endpoint, project, query
+and fields. Redirects, unusable continuations, repeated cursors and failed
+pages fail the entire snapshot without binding a partial array.
 
 With `watch`, the entry reads immediately and polls every ten seconds after
 each complete empty observation. The first complete nonempty observation
@@ -2500,9 +2510,11 @@ set to `read-error` or `timeout`. An optional positive number `timeoutSeconds`
 is valid with `watch` and bounds polling and in-flight reads. Without it,
 the watch has no deadline.
 
-Cancellation stops reads and polling without binding a result. Replaying an
-acknowledged snapshot or watch restores its binding without a GitHub request.
-An unfinished observation can be attempted again when the entry continues.
+Cancellation stops reads and polling without binding a result. Workflows and
+REPL entries retain acknowledged snapshots. REPL entries also retain
+acknowledged watch outcomes. Replaying a retained result restores its binding
+without a GitHub request. An unfinished observation can be attempted again
+when execution continues.
 
 ### 7.8 Local repository reads
 

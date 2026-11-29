@@ -10,6 +10,7 @@ export const PROJECT_ITEMS_ELEMENT = "<Project.Items>";
 export interface ProjectItemsRequest {
   readonly url: string;
   readonly query: string | null;
+  readonly fields?: readonly number[];
   readonly watch: boolean;
   readonly timeoutSeconds: number | null;
 }
@@ -27,7 +28,7 @@ export const ProjectItems = createApi<ProjectItemsApi>("executablemd.git.project
   *read(): Operation<ProjectItemsResult> {
     throw new GitOperationAdmissionError(
       PROJECT_ITEMS_ELEMENT,
-      "this host has no Project Items provider. Use a Deno or compiled REPL entry.",
+      "this host has no Project Items provider.",
     );
   },
 });
@@ -74,9 +75,11 @@ function* read(props: Record<string, Json>): Operation<ProjectItemsResult> {
       "timeoutSeconds requires watch and a positive number.",
     );
   }
+  const fields = props.fields;
   return yield* ProjectItems.operations.read({
     url: target.url,
     query: typeof props.query === "string" ? props.query : null,
+    ...(Array.isArray(fields) && fields.every((id) => typeof id === "number") ? { fields } : {}),
     watch,
     timeoutSeconds: timeoutSeconds ?? null,
   });
@@ -93,6 +96,11 @@ export const projectItemsRegistration: ComponentRegistration = {
     properties: {
       url: { type: "string", minLength: 1 },
       query: { type: "string" },
+      fields: {
+        type: "array",
+        minItems: 1,
+        items: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+      },
       watch: { type: "boolean" },
       timeoutSeconds: { type: "number", exclusiveMinimum: 0 },
     },
@@ -128,7 +136,7 @@ export const projectItemsRegistration: ComponentRegistration = {
   }),
   ...documented({
     description:
-      'Read work from a GitHub project in a REPL entry. `<Project.Items url="https://github.com/orgs/acme/projects/7" query="status:Ready" as="ready" />` reads the Ready items. Add `watch` to wait for a match.',
+      'Read work from a GitHub project. Supply fields as an array of numeric project field IDs to retrieve their values. `<Project.Items url="https://github.com/orgs/acme/projects/7" query="status:Ready" as="ready" />` reads the Ready items. In a REPL entry, add `watch` to wait for a match.',
     as: "Required. Binds the array of project items, or a watch outcome with items and a reason if incomplete.",
     context: null,
   }),

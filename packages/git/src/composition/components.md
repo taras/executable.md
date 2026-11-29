@@ -357,26 +357,30 @@ most ten requests. [GitHub REST search rate limits](https://docs.github.com/en/r
 
 ## Project.Items
 
-Read a snapshot of matching GitHub project items in a Deno or compiled REPL
-entry. Use the project URL, including for items from other repositories.
+Read a snapshot of matching GitHub project items in a Deno or compiled
+ordinary run, workflow or REPL entry. Use the project URL, including for items
+from other repositories.
 
 ```xmd
 <Project.Items url="https://github.com/orgs/acme/projects/7" query="is:issue is:open status:Ready" as="readyItems" />
 ```
 
 Omit `query` for all accessible issues, pull requests and draft items. The
-snapshot binds an array, which is empty if GitHub reports no matches.
+snapshot binds an array, which is empty if GitHub reports no matches. To include
+a project field such as Status, add `fields={[123]}` using that field’s
+numeric ID from GitHub’s project fields listing.
 
 ```xmd
 <Project.Items url="https://github.com/users/octocat/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
 ```
 
-Watch checks immediately, then polls while the result is empty. Use
+In a REPL entry, `watch` checks immediately, then polls while the result is empty. Use
 `timeoutSeconds` with `watch` to set a deadline. Branch on `outcome` to
 distinguish `matched` from `incomplete`. An incomplete result has a `reason`
 of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
 
-The operator lists available project URLs in `XMD_REPL_GITHUB_PROJECTS`.
+The operator configures project URLs in `XMD_WORKFLOW_GITHUB_PROJECTS` for
+ordinary runs and workflows, or `XMD_REPL_GITHUB_PROJECTS` for REPL entries.
 See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
 for credential requirements.
 

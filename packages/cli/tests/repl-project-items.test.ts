@@ -1,8 +1,11 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createServer } from "node:http";
 import { join } from "node:path";
+import { exec } from "@effectionx/process";
 import { rm, writeTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
+import { runCli } from "@executablemd/test-support/launch";
 import { expect } from "@executablemd/test-support/expect";
 import { collect } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -17,13 +20,14 @@ import {
   type ReplRecordingOptions,
 } from "../src/repl/repositories/deno/provider.ts";
 
-const ORG = "https://github.com/orgs/acme/projects/7";
+const ORG = "https://github.com/orgs/github/projects/4247";
 const USER = "https://github.com/users/octocat/projects/7";
 const QUERY = "is:issue is:open status:Ready no:assignee";
 const ENDPOINT = "https://api.github.com";
 const ISSUE = {
   id: 1,
   content_type: "Issue",
+  fields: [{ id: 67890, name: "Status", data_type: "single_select", value: { name: "Ready" } }],
   content: { html_url: "https://github.com/elsewhere/other-repo/issues/9", title: "Ready" },
 };
 const PULL = { id: 2, content_type: "PullRequest", content: { title: "Pull request" } };
@@ -118,11 +122,19 @@ function rendered(output: string): unknown {
 
 describe("Project.Items in a REPL entry", () => {
   it("binds all accessible item kinds from a user project, including another repository", function* () {
-    const host = yield* fixture(function* () {
-      return page([ISSUE, PULL, DRAFT]);
+    const host = yield* fixture(function* (url) {
+      if (url.searchParams.has("after")) {
+        return page([PULL, DRAFT]);
+      }
+      return page(
+        [ISSUE],
+        `<${ENDPOINT}/users/583231/projectsV2/7/items?per_page=100&after=two>; rel="next"`,
+      );
     });
     expect(rendered(yield* host.run(attributes(USER)))).toEqual([ISSUE, PULL, DRAFT]);
-    expect(host.calls.map((url) => url.pathname)).toEqual(["/users/octocat/projectsV2/7/items"]);
+    expect(host.calls.map((url) => url.pathname)).toEqual(
+      Array(2).fill("/users/octocat/projectsV2/7/items"),
+    );
     expect(host.calls[0]?.searchParams.has("q")).toBe(false);
   });
 
@@ -137,16 +149,32 @@ describe("Project.Items in a REPL entry", () => {
   for (const watch of [false, true]) {
     it(`reads a later-page match and restores the acknowledged ${watch ? "watch" : "snapshot"}`, function* () {
       const host = yield* fixture(function* (url) {
-        return url.searchParams.has("after") ? page([ISSUE]) : page([], nextPage(url, "two"));
+        return url.searchParams.has("after")
+          ? page([ISSUE])
+          : page(
+              [],
+              `<${ENDPOINT}/organizations/9919/projectsV2/4247/items?per_page=100&amp;fields=67890,12345&amp;q=${encodeURIComponent(QUERY)}&amp;after=Y3Vyc29yOjI%3D>; rel="next"`,
+            );
       });
-      const input = attributes(ORG, `query="${QUERY}" ${watch ? "watch" : ""}`);
+      const input = attributes(
+        ORG,
+        `query="${QUERY}" fields={[67890, 12345]} ${watch ? "watch" : ""}`,
+      );
       const expected = watch ? { outcome: "matched", items: [ISSUE] } : [ISSUE];
       const stream = new InMemoryStream();
       expect(rendered(yield* host.run(input, stream))).toEqual(expected);
       expect(host.calls.map((url) => url.pathname)).toEqual(
-        Array(2).fill("/orgs/acme/projectsV2/7/items"),
+        Array(2).fill("/orgs/github/projectsV2/4247/items"),
       );
       expect(host.calls.map((url) => url.searchParams.get("q"))).toEqual([QUERY, QUERY]);
+      expect(host.calls.map((url) => url.searchParams.get("fields"))).toEqual([
+        "67890,12345",
+        "67890,12345",
+      ]);
+      expect(host.calls.map((url) => url.searchParams.get("after"))).toEqual([
+        null,
+        "Y3Vyc29yOjI=",
+      ]);
       const events = yield* stream.readAll();
       const prefix = events.filter(
         (event) => event.type !== "close" || event.coroutineId !== "root",
@@ -185,7 +213,7 @@ describe("Project.Items in a REPL entry", () => {
     const host = yield* fixture(function* (url) {
       return url.searchParams.has("after")
         ? { status: 503, body: "" }
-        : page([], nextPage(url, "two"));
+        : page([ISSUE], nextPage(url, "two"));
     });
     expect(rendered(yield* host.run(attributes(ORG, "watch")))).toEqual({
       outcome: "incomplete",
@@ -271,11 +299,25 @@ describe("Project.Items in a REPL entry", () => {
     expect(host.credentials()).toBe(0);
   });
 
-  it("rejects cursor links that change the project or filter", function* () {
-    for (const changedPart of ["project", "query"]) {
+  it("fails a cursor loop without returning the partial match", function* () {
+    const host = yield* fixture(function* (url) {
+      return page([ISSUE], nextPage(url, "two"));
+    });
+    expect(rendered(yield* host.run(attributes(ORG, "watch")))).toEqual({
+      outcome: "incomplete",
+      reason: "read-error",
+      items: [],
+    });
+    expect(host.calls).toHaveLength(2);
+  });
+
+  it("rejects cursor links that change the host, project or filter", function* () {
+    for (const changedPart of ["host", "project", "query"]) {
       const host = yield* fixture(function* (url) {
         const changed = new URL(url);
-        if (changedPart === "project") {
+        if (changedPart === "host") {
+          changed.hostname = "example.invalid";
+        } else if (changedPart === "project") {
           changed.pathname = "/orgs/acme/projectsV2/8/items";
         } else {
           changed.searchParams.set("q", "is:pr");
@@ -289,5 +331,80 @@ describe("Project.Items in a REPL entry", () => {
       });
       expect(host.calls).toHaveLength(1);
     }
+  });
+});
+
+describe("Project.Items in the shipped Deno command", () => {
+  it("admits ordinary and workflow snapshots and refuses watches before HTTP", function* () {
+    const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
+    yield* ensure(() => rm(root, { recursive: true, force: true }));
+    const calls: {
+      method: string | undefined;
+      url: string | undefined;
+      auth: string | undefined;
+    }[] = [];
+    const server = createServer((request, response) => {
+      calls.push({ method: request.method, url: request.url, auth: request.headers.authorization });
+      response.writeHead(200, { "content-type": "application/json", connection: "close" });
+      response.end(JSON.stringify([ISSUE]));
+    });
+    yield* ensure(function* () {
+      server.closeAllConnections();
+      yield* until(new Promise<void>((resolve) => server.close(() => resolve())));
+    });
+    yield* until(new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve)));
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("Expected a TCP listener");
+    }
+    const endpoint = `http://127.0.0.1:${address.port}`;
+    const env = {
+      HOME: root,
+      GH_TOKEN: "projects-read-test-token",
+      XMD_EXPERIMENTAL_WORKFLOW: "1",
+      XMD_WORKFLOW_RUNS: join(root, "runs"),
+      XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [ORG], endpoint }),
+    };
+    const snapshot = `<Project.Items ${attributes(ORG, "fields={[67890]}")} />
+
+<Json value={result} />
+`;
+    yield* writeTextFile(join(root, "snapshot.md"), snapshot);
+    yield* writeTextFile(
+      join(root, "watch.md"),
+      `<Project.Items ${attributes(ORG, "watch")} />
+`,
+    );
+    yield* exec("git", { cwd: root, arguments: ["init", "-q"] }).expect();
+    yield* exec("git", { cwd: root, arguments: ["add", "snapshot.md", "watch.md"] }).expect();
+    yield* exec("git", {
+      cwd: root,
+      arguments: [
+        "-c",
+        "user.name=Project Test",
+        "-c",
+        "user.email=project@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "Define project reads",
+      ],
+    }).expect();
+
+    for (const command of [["run"], ["workflow", "start"]]) {
+      const completed = yield* runCli([...command, "snapshot.md"], { cwd: root, env }).expect();
+      expect(JSON.parse(completed.stdout)).toEqual([ISSUE]);
+      const refused = yield* runCli([...command, "watch.md"], { cwd: root, env }).join();
+      expect(refused.code).not.toBe(0);
+      expect(refused.stderr).toContain("watch requires a REPL entry");
+    }
+    expect(calls).toEqual(
+      Array(2).fill({
+        method: "GET",
+        url: "/orgs/github/projectsV2/4247/items?per_page=100&fields=67890",
+        auth: "Bearer projects-read-test-token",
+      }),
+    );
   });
 });

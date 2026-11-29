@@ -1,6 +1,7 @@
 import { getExpansion, isJsonObject, parseJson, sourceDescription } from "@executablemd/core";
 import type { Json, JsonObject } from "@executablemd/core";
 import { createDurableOperation, StaleInputError } from "@executablemd/durable-streams";
+import { getWorkflowRun } from "@executablemd/workflow";
 import { env } from "@executablemd/runtime";
 import { race, scoped } from "effection";
 import type { Operation } from "effection";
@@ -18,30 +19,53 @@ import {
 } from "../../composition/pull-request-checks-watch.ts";
 import {
   authorizedHeaders,
+  member,
   nextPage,
   readJson,
   type GitHubAccess,
   type GitHubSource,
 } from "./github.ts";
+import { GitOperationAdmissionError } from "../../composition/errors.ts";
+import { replGitHubBaseUrl } from "../issue/configuration.ts";
+import { canonicalEndpoint } from "./pull-request-configuration.ts";
 import { denoGitHubSource } from "./github-host.ts";
 import { gitOperationFingerprint } from "./operations.ts";
 import { joinedReadCoordinator } from "./pull-request-read-retention.ts";
 
-const ALLOWED_PROJECTS = "XMD_REPL_GITHUB_PROJECTS";
+const REPL_PROJECTS = "XMD_REPL_GITHUB_PROJECTS";
+const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 
 export function useReplProjectItems(
   owner: string,
-  source: () => GitHubSource = denoGitHubSource,
+  source: (endpoint?: string) => GitHubSource = denoGitHubSource,
+): Operation<void> {
+  return useProjectItems({ entryOwner: owner }, source);
+}
+
+export function useProjectItems(
+  host: "run" | "workflow" | { readonly entryOwner: string },
+  source: (endpoint?: string) => GitHubSource = denoGitHubSource,
 ): Operation<void> {
   return ProjectItems.around({
     *read([request]): Operation<ProjectItemsResult> {
-      const path = yield* admittedPath(request.url);
+      const repl = typeof host === "object";
+      if (request.watch && !repl) {
+        throw new GitOperationAdmissionError(PROJECT_ITEMS_ELEMENT, "watch requires a REPL entry");
+      }
+      const { path, endpoint } = yield* admitProject(request.url, repl);
+      const read = () => perform(request, path, () => source(endpoint));
+      if (host === "run") {
+        return yield* read();
+      }
+      const owner = repl ? host.entryOwner : (yield* getWorkflowRun()).runId;
       const expansion = yield* getExpansion();
+      const { fields, ...input } = request;
       const configuration = gitOperationFingerprint([
         owner,
         request.url,
         request.query,
         String(request.watch),
+        ...(fields === undefined ? [] : [fields.join(",")]),
         request.timeoutSeconds === null ? null : String(request.timeoutSeconds),
       ]);
       return yield* scoped(function* () {
@@ -50,10 +74,15 @@ export function useReplProjectItems(
             type: "github_project_items",
             name: `${expansion.id}:${configuration}`,
             configuration,
-            input: { ...request, entryOwner: owner, expansionId: expansion.id },
+            input: {
+              ...input,
+              ...(fields === undefined ? {} : { fields: [...fields] }),
+              ...(repl ? { entryOwner: owner } : { runId: owner }),
+              expansionId: expansion.id,
+            },
             ...sourceDescription(expansion.position),
           },
-          () => perform(request, path, source),
+          read,
           { coordinator: joinedReadCoordinator },
         );
         return restore(stored, request);
@@ -62,19 +91,30 @@ export function useReplProjectItems(
   });
 }
 
-function* admittedPath(url: string): Operation<string> {
+function* admitProject(
+  url: string,
+  repl: boolean,
+): Operation<{ path: string; endpoint: string | undefined }> {
   const target = projectTarget(url);
-  const written = yield* env(ALLOWED_PROJECTS);
-  const allowed = readJson(written ?? "[]");
+  const variable = repl ? REPL_PROJECTS : WORKFLOW_PROJECTS;
+  const written = yield* env(variable);
+  const config = readJson(written || (repl ? "[]" : '{"allowed":[]}'));
+  const allowed = repl ? config : member(config, "allowed");
   if (!Array.isArray(allowed) || !allowed.every((entry) => projectTarget(entry) !== undefined)) {
     throw new Error(
-      `${PROJECT_ITEMS_ELEMENT} requires ${ALLOWED_PROJECTS} to be a JSON array of GitHub project URLs.`,
+      `${PROJECT_ITEMS_ELEMENT} requires ${variable} to contain a list of GitHub project URLs` +
+        (repl ? "." : ' in a JSON object with an "allowed" array.'),
     );
   }
   if (target === undefined || !allowed.some((entry) => projectTarget(entry)?.url === target.url)) {
-    throw new Error(`${PROJECT_ITEMS_ELEMENT} URL must be listed in ${ALLOWED_PROJECTS}.`);
+    throw new Error(`${PROJECT_ITEMS_ELEMENT} URL must be listed in ${variable}.`);
   }
-  return target.path;
+  const base = repl ? yield* replGitHubBaseUrl() : member(config, "endpoint");
+  const endpoint = canonicalEndpoint(base);
+  if (base !== undefined && endpoint === undefined) {
+    throw new Error(`${PROJECT_ITEMS_ELEMENT} requires a valid GitHub API base URL.`);
+  }
+  return { path: target.path, endpoint };
 }
 
 function* perform(
@@ -83,14 +123,14 @@ function* perform(
   source: () => GitHubSource,
 ): Operation<ProjectItemsResult> {
   if (!request.watch) {
-    return yield* observe(yield* source().open(), path, request.query);
+    return yield* observe(yield* source().open(), path, request);
   }
 
   function* poll(): Operation<ProjectItemsResult> {
     try {
       const access = yield* source().open();
       for (;;) {
-        const items = yield* observe(access, path, request.query);
+        const items = yield* observe(access, path, request);
         if (items.length > 0) {
           return { outcome: "matched", items };
         }
@@ -126,7 +166,7 @@ function unreadable(): Error {
 function* observe(
   access: GitHubAccess,
   path: string,
-  query: string | null,
+  { query, fields }: ProjectItemsRequest,
 ): Operation<JsonObject[]> {
   const headers = yield* authorizedHeaders(access, false);
   if (headers === undefined) {
@@ -139,12 +179,19 @@ function* observe(
     first.searchParams.set("q", query);
   }
 
-  first.searchParams.sort();
+  if (fields !== undefined) {
+    first.searchParams.set("fields", fields.join(","));
+  }
   const items: JsonObject[] = [];
   const visited = new Set<string>();
-  let url = first.href;
+  const url = new URL(first);
   for (;;) {
-    const response = yield* access.send({ method: "GET", url, headers, redirect: "error" });
+    const response = yield* access.send({
+      method: "GET",
+      url: url.href,
+      headers,
+      redirect: "error",
+    });
     if (response.status !== 200) {
       throw new Error(
         `${PROJECT_ITEMS_ELEMENT} GitHub project listing returned HTTP ${response.status}.`,
@@ -153,7 +200,7 @@ function* observe(
     for (const item of parseItems(readJson(response.body))) {
       items.push(item);
     }
-    const next = nextPage(response.link, access.endpoint);
+    const next = nextPage(response.link?.replaceAll("&amp;", "&"), access.endpoint);
     if (next.kind === "complete") {
       return items;
     }
@@ -163,14 +210,38 @@ function* observe(
     const target = new URL(next.url);
     const cursors = target.searchParams.getAll("after");
     const cursor = cursors[0];
-    target.searchParams.delete("after");
-    target.searchParams.sort();
-    if (target.href !== first.href || cursors.length !== 1 || !cursor || visited.has(cursor)) {
+    const filters = target.searchParams.getAll("q");
+    if (
+      !projectContinuation(first, target) ||
+      filters.some((filter) => filter !== query) ||
+      cursors.length !== 1 ||
+      !cursor?.trim() ||
+      visited.has(cursor)
+    ) {
       throw unreadable();
     }
     visited.add(cursor);
-    url = next.url;
+    url.searchParams.set("after", cursor);
   }
+}
+
+function projectContinuation(first: URL, target: URL): boolean {
+  if (target.pathname === first.pathname) {
+    return true;
+  }
+  // GitHub can write an owner ID in the Link header. Only the cursor goes
+  // back to GitHub, on the original login-based request.
+  const original = /^(.*)\/(orgs|users)\/[^/]+(\/projectsV2\/[0-9]+\/items)$/.exec(first.pathname);
+  const alias = /^(.*)\/(organizations|users|user)\/[1-9][0-9]*(\/projectsV2\/[0-9]+\/items)$/.exec(
+    target.pathname,
+  );
+  return (
+    original !== null &&
+    alias !== null &&
+    original[1] === alias[1] &&
+    original[3] === alias[3] &&
+    (original[2] === "orgs" ? alias[2] === "organizations" : alias[2] !== "organizations")
+  );
 }
 
 function parseItems(value: unknown): JsonObject[] {

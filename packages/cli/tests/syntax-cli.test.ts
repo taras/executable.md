@@ -271,6 +271,13 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entries.find((entry) => entry.name === "Git.Commit")?.as).toContain("object id");
     expect(entries.find((entry) => entry.name === "PullRequest.Reviews")?.as).toContain("Required");
     expect(entries.find((entry) => entry.name === "Git.Push")?.as).toBe(undefined);
+    const projectItems = entries.find((entry) => entry.name === "Project.Items");
+    expect(projectItems?.props).toMatchObject({
+      properties: {
+        fields: { type: "array", items: { type: "integer" } },
+        timeoutSeconds: { type: "number", exclusiveMinimum: 0 },
+      },
+    });
   });
 
   it("ORC1: a repository component of the same name shadows the default", function* () {

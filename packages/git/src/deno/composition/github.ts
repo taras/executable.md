@@ -582,7 +582,7 @@ export function nextPage(link: string | undefined, endpoint: string): PageWalk {
   if (link === undefined) {
     return COMPLETE;
   }
-  for (const entry of link.split(",")) {
+  for (const entry of link.split(/,(?=\s*<)/)) {
     const found = /^\s*<([^>]+)>\s*;\s*rel\s*=\s*"?next"?\s*$/.exec(entry);
     const candidate = found?.[1];
     if (candidate === undefined) {

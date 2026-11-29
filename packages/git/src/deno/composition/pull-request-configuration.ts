@@ -65,7 +65,7 @@ export class GitHubPullRequestsConfigError extends Error {
  * reason they are refused everywhere else — none of them is part of naming a
  * place, and none is guessed at or stripped.
  */
-function canonicalEndpoint(value: unknown): string | undefined {
+export function canonicalEndpoint(value: unknown): string | undefined {
   if (typeof value !== "string" || value === "") {
     return undefined;
   }

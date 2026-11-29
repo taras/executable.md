@@ -58,7 +58,7 @@ export const gitPluginWithIssueOptions: Plugin = {
       ...args,
       githubBaseUrl: {
         owner: gitPlugin.name,
-        description: "GitHub API base URL for REPL issues and pull-request reads",
+        description: "GitHub API base URL for REPL issues, pull-request reads and project items",
         schema: gitHubBaseUrl,
       },
     });

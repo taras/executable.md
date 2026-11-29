@@ -26,6 +26,7 @@ import { sameRepositoryRecord } from "../composition/records.ts";
 import { SEARCH_ELEMENT } from "../composition/components/GitHubSearch.ts";
 import { GitOperationAdmissionError } from "../composition/errors.ts";
 import { agreedStored } from "./composition/identity.ts";
+import { useProjectItems } from "./composition/project-items.ts";
 import { useGitHubSearch } from "./composition/github-search.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import { useRetainedIssueOperations } from "../issue/effect.ts";
@@ -122,6 +123,7 @@ export function gitWorkspaceAttachment(
     // it matches a destination from the request alone, reads configuration only
     // once a destination is its own, and passes an unauthorized one on to
     // `IssueApi`'s base — the same answer installing nothing used to give.
+    yield* useProjectItems("workflow");
     yield* useGitHubIssues({ host: denoGitHubSource, ...options.gitHubIssues });
     // The retained lifecycle for both service-reaching vocabularies, above
     // whichever transport middleware this host installed for them.

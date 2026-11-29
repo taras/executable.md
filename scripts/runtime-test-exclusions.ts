@@ -811,7 +811,7 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
   {
     path: "packages/cli/tests/repl-project-items.test.ts",
     reason:
-      "exercises the production REPL entry installation, whose Deno Git provider imports the Workflow node:sqlite adapter. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
+      "exercises the production REPL entry installation and launches the Deno ordinary and workflow commands against a loopback GitHub. The Deno Git provider imports the Workflow node:sqlite adapter. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
     issue: "https://github.com/taras/executable.md/issues/1552",
   },
   {
