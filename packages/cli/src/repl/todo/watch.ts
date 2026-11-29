@@ -27,15 +27,26 @@ export class TodoWatchError extends Error {
  * The subscription exists before the watcher reports ready, so a read taken
  * after this returns sees every edit that no later notification announces.
  */
-export function* useTodoWatch(workspace: string): Operation<Subscription<void, never>> {
-  return yield* resource<Subscription<void, never>>(function* (provide) {
-    const changes = createSignal<void, never>();
+export function* useTodoWatch(workspace: string): Operation<Subscription<void, void>> {
+  return yield* resource<Subscription<void, void>>(function* (provide) {
+    const changes = createSignal<void, void>();
     const subscription = yield* changes;
-    const arrivals = createSignal<void, never>();
+    const arrivals = createSignal<void, void>();
     const arrived = yield* arrivals;
     const failed = withResolvers<never>();
     const directory = resolve(workspace);
     const target = join(directory, "todo.md");
+    let current: { readonly final: boolean; close(): Operation<void> } | undefined;
+    // Registered before any watcher or transition exists, so it runs after
+    // all of them have stopped: closing a watcher removes its listeners at
+    // once, and only then do both streams end, with nothing left to send.
+    yield* ensure(function* () {
+      if (current !== undefined) {
+        yield* current.close();
+      }
+      arrivals.close();
+      changes.close();
+    });
 
     // One non-recursive watch of the nearest existing directory on the way to
     // the workspace, passing only the one path that moves this watch forward:
@@ -103,14 +114,14 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
       return { final: next === undefined, close };
     }
 
-    let current = yield* arm();
-    yield* ensure(function* () {
-      yield* current.close();
-    });
+    current = yield* arm();
     if (!current.final) {
       yield* spawn(function* () {
-        while (!current.final) {
-          yield* race([arrived.next(), failed.operation]);
+        while (current !== undefined && !current.final) {
+          const arrival = yield* race([arrived.next(), failed.operation]);
+          if (arrival.done) {
+            return;
+          }
           // The deeper watch is ready before the shallower one closes, and
           // the notification after it covers whatever the workspace gained
           // while neither watch was looking at it.

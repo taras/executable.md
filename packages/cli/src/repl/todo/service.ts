@@ -268,8 +268,8 @@ export function* useTodo(workspace: string): Operation<TodoService> {
     const notifications = yield* useTodoWatch(workspace);
     yield* refresh();
     yield* spawn(function* () {
-      while (true) {
-        yield* notifications.next();
+      // Until the watch ends its notifications, which it does as it closes.
+      while (!(yield* notifications.next()).done) {
         yield* refresh();
         // Chokidar folds a change that closely follows a reported one into it,
         // so one more read after its window sees the edit it did not announce.

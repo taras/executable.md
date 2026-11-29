@@ -3,11 +3,11 @@ import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/
 
 import { expect } from "@executablemd/test-support/expect";
 import { call, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
-import type { Operation, Stream } from "effection";
+import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import process from "node:process";
-import { TodoWatchError } from "../src/repl/todo/watch.ts";
+import { TodoWatchError, useTodoWatch } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
@@ -585,6 +585,31 @@ describe("TODO change notifications", () => {
       yield* establish(root);
       yield* writeTextFile(`${workspace}/todo.md`, "- [ ] arrived\n");
       expect(yield* settles(todo, "- [ ] arrived\n")).toBe("- [ ] arrived\n");
+    });
+  }
+
+  for (const [name, workspace] of [
+    ["an existing workspace", (root: string) => root],
+    ["a missing workspace", (root: string) => `${root}/missing/ws`],
+  ] as const) {
+    it(`ends its notifications when the watch of ${name} closes`, function* () {
+      const root = yield* fixture();
+      const watched = withResolvers<Subscription<void, void>>();
+      const owner = yield* spawn(function* () {
+        watched.resolve(yield* useTodoWatch(workspace(root)));
+        yield* suspend();
+      });
+      const notifications = yield* watched.operation;
+      const ended = yield* spawn(() => notifications.next());
+      yield* owner.halt();
+      const result = yield* race([
+        ended,
+        call(function* () {
+          yield* sleep(2000);
+          return "still open" as const;
+        }),
+      ]);
+      expect(result).toEqual({ done: true, value: undefined });
     });
   }
 
