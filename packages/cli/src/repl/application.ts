@@ -12668,7 +12668,11 @@ function bindingsWindow(view: ReplView, widths: ReplMeasuredWidths, capacity: nu
  * the column by exactly one row.
  */
 export function entriesRowCount(model: ReplModel): number {
-  return entryContent(model, undefined, undefined, undefined).length;
+  return model.entries.reduce((count, entry) => count + scopeRowCount(entry.scope), 0);
+}
+
+function scopeRowCount(scope: ReplScope): number {
+  return scope.scopes.reduce((count, child) => count + scopeRowCount(child), 1);
 }
 
 /**
