@@ -704,6 +704,10 @@ function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean)
   const { hidden, roles } = inlineRoles(block, cell.from, cell.to);
   const line: Line = [];
   for (let at = cell.from; at < cell.to; at += 1) {
+    const destination = block.destinations.get(at);
+    if (destination !== undefined) {
+      appendLinkDestination(line, destination, text, hidden, cell.from, at, block.base);
+    }
     const escapedPipe = text[at] === "\\" && at + 1 < cell.to && text[at + 1] === "|";
     if (hidden[at - cell.from] !== 1 && !escapedPipe) {
       push(line, text[at], roles[at - cell.from]);
@@ -870,15 +874,7 @@ function inlineLines(
     for (; at < lineEnd; at += 1) {
       const destination = block.destinations.get(at);
       if (destination !== undefined) {
-        let label = "";
-        for (let index = destination.from; index < at; index += 1) {
-          if (hidden[index - begin] !== 1) {
-            label += text[index];
-          }
-        }
-        if (label !== destination.url) {
-          push(line, ` (${destination.url})`, block.base);
-        }
+        appendLinkDestination(line, destination, text, hidden, begin, at, block.base);
       }
       if (hidden[at - begin] !== 1) {
         push(line, text[at], roles[at - begin]);
@@ -891,6 +887,26 @@ function inlineLines(
     start = next + 1;
   }
   return lines;
+}
+
+function appendLinkDestination(
+  line: Line,
+  destination: { readonly from: number; readonly url: string },
+  text: string,
+  hidden: Uint8Array,
+  begin: number,
+  at: number,
+  base: ReplPresentationRole,
+): void {
+  let label = "";
+  for (let index = destination.from; index < at; index += 1) {
+    if (hidden[index - begin] !== 1) {
+      label += text[index];
+    }
+  }
+  if (label !== destination.url) {
+    push(line, ` (${destination.url})`, base);
+  }
 }
 
 /** Over `begin` to `end`, which characters are hidden and what role each of the rest takes. */

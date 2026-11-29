@@ -1917,6 +1917,25 @@ describe("1342 written Markdown as display lines", () => {
  * the same table; {@link fitTable} answers for that table at a measured width.
  */
 describe("1535 a written table as cells and as a measured layout", () => {
+  it("shows inline and reference link destinations in table cells when requested", function* () {
+    const source = [
+      "| Inline | Reference |",
+      "| --- | --- |",
+      "| [docs](https://example.com/docs) | [guide][ref] |",
+      "",
+      "[ref]: https://example.com/guide",
+    ].join("\n");
+    const cells = (showDestinations: boolean) =>
+      markdownLines(source, "output", showDestinations)[0]?.table?.table.rows[0]?.map(
+        (cell) => cell.text,
+      );
+    expect(cells(false)).toEqual(["docs", "guide"]);
+    expect(cells(true)).toEqual([
+      "docs (https://example.com/docs)",
+      "guide (https://example.com/guide)",
+    ]);
+  });
+
   const TABLE = [
     "> | Name | Count | Note |",
     "> | :--- | ---: | :---: |",
