@@ -18,10 +18,10 @@ The other layers row is recorded for context and never fails the comparison.
 
 | Measure | Value |
 | --- | ---: |
-| calls: total | 22,390,146 |
-| calls: npm @xterm/headless | 15,198,025 |
-| calls: xmd cli | 4,365,912 |
-| calls: npm @termless/xtermjs | 2,217,270 |
+| calls: total | 21,365,946 |
+| calls: npm @xterm/headless | 14,490,865 |
+| calls: xmd cli | 4,133,052 |
+| calls: npm @termless/xtermjs | 2,133,090 |
 | calls: effection | 289,980 |
 | calls: deno runtime | 262,242 |
 | calls: npm @xterm/addon-unicode11 | 45,390 |
@@ -37,19 +37,19 @@ The other layers row is recorded for context and never fails the comparison.
   "measures": [
     {
       "name": "calls: total",
-      "value": 22390146
+      "value": 21365946
     },
     {
       "name": "calls: npm @xterm/headless",
-      "value": 15198025
+      "value": 14490865
     },
     {
       "name": "calls: xmd cli",
-      "value": 4365912
+      "value": 4133052
     },
     {
       "name": "calls: npm @termless/xtermjs",
-      "value": 2217270
+      "value": 2133090
     },
     {
       "name": "calls: effection",
