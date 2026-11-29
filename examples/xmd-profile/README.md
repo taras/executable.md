@@ -181,11 +181,21 @@ typing comparison in ReplBench still supplies milliseconds.
 
 [scrolling.md](baselines/scrolling.md) measures entry-reading wheel bursts at sparse,
 full, long-history and long-entry sizes, plus spaced notches at the full size.
+After history setup, each case resizes from 200×52 to 199×52 and back before
+positioning the reading. This clears the layout engine's accumulated element
+IDs before the capture. The wheel exercise runs at 200×52 from the verified
+starting window.
+
 [scrolling-draft.md](baselines/scrolling-draft.md) measures arrow keys with a still
 window, a window moved by warm-up, and a longer draft. Its `draft-wheel` case
 measures bursts that move the draft window three rows per notch without moving
 the caret. It records
 [scrolling-draft-wheel.baseline.md](baselines/scrolling-draft-wheel.baseline.md).
+
+The three mounted baseline documents use `todoRefresh="startup-only"`. Each
+launch loads its checklist and supports explicit reads and writes. The capture
+exercises typing or scrolling without following external edits. Record one
+capture per case and compare it at the default 1% tolerance.
 
 ## Profile a REPL session
 

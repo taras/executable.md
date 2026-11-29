@@ -48,7 +48,12 @@ interface TodoService {
 
 export const Todo = createContext<TodoService | undefined>("executablemd.cli.repl.todo", undefined);
 
-export function* useTodo(workspace: string): Operation<TodoService> {
+export type TodoRefreshSchedule = "startup-only";
+
+export function* useTodo(
+  workspace: string,
+  todoRefresh?: TodoRefreshSchedule,
+): Operation<TodoService> {
   const service = yield* resource<TodoService>(function* (provide) {
     const source = yield* captureTodoSource();
     const changes = createSignal<void, never>();
@@ -264,19 +269,24 @@ export function* useTodo(workspace: string): Operation<TodoService> {
       },
     };
     // Subscribed before the first read, so an edit landing between the two is
-    // either in that read or in a notification still waiting to be taken.
-    const notifications = yield* useTodoWatch(workspace);
+    // either in that read or in a notification still waiting to be taken. A
+    // startup-only checklist reads once and follows no external edit.
+    const notifications =
+      todoRefresh === "startup-only" ? undefined : yield* useTodoWatch(workspace);
     yield* refresh();
-    yield* spawn(function* () {
-      // Until the watch ends its notifications, which it does as it closes.
-      while (!(yield* notifications.next()).done) {
-        yield* refresh();
-        // Chokidar folds a change that closely follows a reported one into it,
-        // so one more read after its window sees the edit it did not announce.
-        yield* sleep(TODO_WATCH_SETTLE_MS);
-        yield* refresh();
-      }
-    });
+    if (notifications !== undefined) {
+      yield* spawn(function* () {
+        // Until the watch ends its notifications, which it does as it closes.
+        while (!(yield* notifications.next()).done) {
+          yield* refresh();
+          // Chokidar folds a change that closely follows a reported one into
+          // it, so one more read after its window sees the edit it did not
+          // announce.
+          yield* sleep(TODO_WATCH_SETTLE_MS);
+          yield* refresh();
+        }
+      });
+    }
     yield* provide(service);
   });
   yield* Todo.set(service);

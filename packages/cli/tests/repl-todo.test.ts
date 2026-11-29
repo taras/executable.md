@@ -66,6 +66,23 @@ function* failure(work: () => Operation<unknown>): Operation<Error> {
 }
 
 describe("TODO strict source and serialized edits", () => {
+  it("loads startup-only Todo and still reads and writes the current source explicitly", function* () {
+    const root = yield* fixture();
+    const path = `${root}/todo.md`;
+    yield* writeTextFile(path, "- [ ] initial\n");
+    const todo = yield* useTodo(root, "startup-only");
+    expect(todo.current).toMatchObject({ ok: true, value: { source: "- [ ] initial\n" } });
+
+    yield* writeTextFile(path, "- [ ] outside\n");
+    const current = yield* todo.read();
+    expect(current.source).toBe("- [ ] outside\n");
+    yield* todo.save(current.source, "- [x] outside\n");
+    expect(yield* readTextFile(path)).toBe("- [x] outside\n");
+
+    yield* until(writeFile(path, new Uint8Array([0xff])));
+    expect((yield* failure(() => todo.read())).message).toContain("Repair its UTF-8");
+  });
+
   it("reads absence without creation and retains inline source through a real replacement", function* () {
     const root = yield* fixture();
     const todo = yield* useTodo(root);
@@ -612,6 +629,20 @@ describe("TODO change notifications", () => {
       expect(result).toEqual({ done: true, value: undefined });
     });
   }
+
+  it("follows an external edit by default and not when startup-only", function* () {
+    const root = yield* fixture();
+    yield* until(mkdir(`${root}/default`));
+    yield* until(mkdir(`${root}/startup`));
+    yield* writeTextFile(`${root}/default/todo.md`, "- [ ] initial\n");
+    yield* writeTextFile(`${root}/startup/todo.md`, "- [ ] initial\n");
+    const followed = yield* useTodo(`${root}/default`);
+    const fixed = yield* useTodo(`${root}/startup`, "startup-only");
+    yield* writeTextFile(`${root}/default/todo.md`, "- [ ] edited\n");
+    yield* writeTextFile(`${root}/startup/todo.md`, "- [ ] edited\n");
+    expect(yield* settles(followed, "- [ ] edited\n")).toBe("- [ ] edited\n");
+    expect(fixed.current).toMatchObject({ ok: true, value: { source: "- [ ] initial\n" } });
+  });
 
   it("ignores other files in the workspace", function* () {
     const root = yield* fixture();

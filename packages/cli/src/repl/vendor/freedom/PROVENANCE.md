@@ -49,7 +49,7 @@ the patched copy rather than inheriting the claim.
 
 ## The two local patches
 
-### `executablemd/caller-owned-root` — `lib/mod.ts`, `lib/node.ts`, `lib/root.ts`
+### `executablemd/node-ownership-and-batch-placement` — `lib/mod.ts`, `lib/node.ts`, `lib/root.ts`
 
 Upstream offers only `createRoot()`, whose root node is
 `new NodeImpl(id, "", undefined)` and whose scope is therefore parented to
@@ -63,6 +63,12 @@ The patch adds an optional owner to `NodeImpl`, threads it through
 that parents the root to the calling scope, inherits its contexts and destroys
 the tree when that scope ends. `createRoot()` remains as the explicitly unowned
 escape hatch for an integration with no Effection scope to belong to.
+
+The same patch provides `placeChildrenBefore` for the REPL reconciler. The
+reconciler mounts new siblings in description order, then groups anchored
+additions and rebuilds the parent's insertion order in one pass. Anchors are
+surviving direct children. The existing `createChild` API and comparator,
+including tie-breaking and clearing, retain their upstream behavior.
 
 ### `executablemd/containment-aware-removal` — `lib/focus.ts`
 

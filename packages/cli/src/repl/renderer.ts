@@ -221,7 +221,8 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
       },
       *draw(input) {
         const ids = idsOf(input.ops);
-        let attempt = attempted(drawing, input.ops, ids, input.pointer);
+        const published = publishedGeometry(input);
+        let attempt = attempted(drawing, input.ops, ids, input.pointer, undefined, published);
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
@@ -234,7 +235,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             createTerm({ width: input.size.columns, height: input.size.rows }),
           );
           built = { ...built, drawing: built.drawing + 1 };
-          const again = attempted(drawing, input.ops, ids, input.pointer);
+          const again = attempted(drawing, input.ops, ids, input.pointer, undefined, published);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -251,7 +252,17 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           const scroll = scrollById.get(id);
           return scroll === undefined ? [] : [scroll];
         });
-        const map = mapOf(input.boxes, scrolls, input.regions, attempt.result.info);
+        const info = attempt.result.info;
+        const map = mapOf(
+          input.boxes,
+          scrolls,
+          input.regions,
+          published === undefined
+            ? info
+            : {
+                get: (id) => published.get(id) ?? info.get(id),
+              },
+        );
         if (!map.ok) {
           return map;
         }
@@ -303,6 +314,25 @@ type Attempted =
   | { readonly kind: "drawn"; readonly result: ReturnType<Term["render"]> }
   | { readonly kind: "refused"; readonly capacity: boolean; readonly reason: string };
 
+type PublishedGeometry = Map<string, { bounds: ReplBounds } | undefined>;
+
+function publishedGeometry(input: ReplDrawRequest): PublishedGeometry | undefined {
+  if (input.boxes.length === 0 && input.regions.length === 0 && input.scrolls.length === 0) {
+    return undefined;
+  }
+  const published: PublishedGeometry = new Map();
+  for (const box of input.boxes) {
+    published.set(box.id, undefined);
+  }
+  for (const id of input.regions) {
+    published.set(id, undefined);
+  }
+  for (const scroll of input.scrolls) {
+    published.set(scroll.id, undefined);
+  }
+  return published;
+}
+
 /** One pass at an engine, classifying whatever came back. */
 function attempted(
   term: Term,
@@ -310,6 +340,7 @@ function attempted(
   ids: readonly string[],
   pointer: { readonly x: number; readonly y: number; readonly down: boolean } | undefined,
   measuredBounds?: Map<string, ReplBounds>,
+  published?: PublishedGeometry,
 ): Attempted {
   let result;
   try {
@@ -348,6 +379,11 @@ function attempted(
       return { kind: "refused", capacity: true, reason: `no geometry for element ${id}` };
     }
     measuredBounds?.set(id, Object.freeze({ ...measured.bounds }));
+    // A successful retry visits every explicit id again, replacing any
+    // geometry collected before the first refusal.
+    if (published?.has(id)) {
+      published.set(id, measured);
+    }
   }
   return { kind: "drawn", result };
 }

@@ -562,7 +562,12 @@ inherits nothing from the journey, including its testing session.
 body runs. A mounted launch answers `Terminal.Focus`, `Terminal.Type`,
 `Terminal.Key`, `Terminal.Resize`, and `Terminal.WaitForText` by text in the
 viewport or the `sidekick-composer` region. Every other component refuses. It
-runs the current build and takes none of the other launch options.
+runs the current build.
+
+Inside a `<Test>`, a mounted launch can set `todoRefresh="startup-only"` to
+load the checklist at startup and not follow external edits to it. Explicit
+reads and writes still use the current file. Omit the option for journeys that
+exercise external edits. PTY launches and launches outside `<Test>` refuse it.
 
 Each Terminal hosts one active launch. The bench owns its driver, REPL
 process, attached Sidekick, and output capture. Its cleanup joins the child

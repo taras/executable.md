@@ -8,13 +8,14 @@
 
       <ReplBench.EntryOutput entry={1} as="entry" />
       <AssertEquals actual={entry.status} expected="completed" />
-      <AssertStringIncludes actual={entry.text} expected="[entry fixture label](https://example.test/entry-target) plain" />
+      <AssertStringIncludes actual={entry.text} expected="[entry fixture label](https://e.test/e) plain" />
       <AssertStringIncludes actual={entry.text} expected="**entry strong** plain" />
       <AssertStringIncludes actual={entry.text} expected="```text" />
 
       <ReplBench.WaitForText text="Entry fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />
-      <ReplBench.WaitForText text="entry fixture label plain" />
+      <ReplBench.WaitForText text="entry fixture label" />
+      <ReplBench.WaitForText text="(https://e.test/e)" />
       <ReplBench.WaitForText text="3. [x] entry task step" />
       <ReplBench.WaitForText text="  entry fence indent" />
       <ReplBench.WaitForText text="Entry fixture end." />
@@ -23,7 +24,8 @@
       <ReplBench.Scroll delta={-30} at={receipt} />
       <ReplBench.WaitForText text="Sidekick fixture heading" bold={true} />
       <ReplBench.WaitForText text="sidekick strong plain" bold={true} />
-      <ReplBench.WaitForText text="sidekick fixture label plain" />
+      <ReplBench.WaitForText text="sidekick fixture label" />
+      <ReplBench.WaitForText text="(https://example.test/sidekick-target)" />
       <ReplBench.WaitForText text="• sidekick first item" />
       <ReplBench.WaitForText text="• [ ] sidekick task item" />
       <ReplBench.WaitForText text="Sidekick fixture end." />

@@ -15,9 +15,11 @@ import {
   generateTypingDraft,
   generateTypingHistory,
 } from "../../../packages/cli/tests/support/typing-history.ts";
+import type { TodoRefreshSchedule } from "../../../packages/cli/src/repl/todo/service.ts";
 import type { Command, Region, Size } from "./protocol.ts";
 
 export interface MountedOptions extends Size {
+  readonly todoRefresh?: TodoRefreshSchedule;
   readonly draft?: { readonly lines: number };
   readonly history?: { readonly rounds: number; readonly linesPerRound: number };
 }
@@ -158,7 +160,10 @@ export function* connectMounted(
   const ready = withResolvers<ReplPage>();
   scope.run(function* () {
     try {
-      const page = yield* useReplPage({ size: { columns: options.columns, rows: options.rows } });
+      const page = yield* useReplPage({
+        size: { columns: options.columns, rows: options.rows },
+        todoRefresh: options.todoRefresh,
+      });
       if (options.history !== undefined) {
         const { rounds, linesPerRound } = options.history;
         yield* generateTypingHistory(page, rounds, linesPerRound, true);

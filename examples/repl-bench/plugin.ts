@@ -125,6 +125,7 @@ const bench = size.partial().extend({
   mount: z.array(z.string().min(1)).default([]),
   plugins: z.array(z.string().min(1)).default([]),
   mounted: z.boolean().default(false),
+  todoRefresh: z.literal("startup-only").optional(),
   draft: z.object({ lines: z.int().positive() }).optional(),
   history: z.object({ rounds: z.int().positive(), linesPerRound: z.int().positive() }).optional(),
   allowAbsolute: z.boolean().default(false),
@@ -159,7 +160,6 @@ const XmdBuild: FunctionComponent = function* (props, invocation) {
 function* mountedRepl(
   wanted: z.infer<typeof bench>,
   enclosing: ReturnType<typeof createTerminal> | undefined,
-  reservation: { dispatch?: Execute } | undefined,
   waitTimeout: number | undefined,
 ) {
   if (
@@ -175,7 +175,7 @@ function* mountedRepl(
     (yield* Build.get()) !== undefined
   ) {
     throw new Error(
-      "A mounted <XMD.Repl> takes dimensions, waitTimeout, history and draft, and runs the current build.",
+      "A mounted <XMD.Repl> takes dimensions, waitTimeout, history, draft and todoRefresh, and runs the current build.",
     );
   }
   const terminal =
@@ -184,12 +184,13 @@ function* mountedRepl(
       columns: wanted.columns ?? defaultSize.columns,
       rows: wanted.rows ?? defaultSize.rows,
     });
-  const active = reservation ?? (yield* terminal.claim());
+  const active = yield* terminal.claim();
   const { connectMounted } = yield* until(import("./lib/driver-mounted.ts"));
   active.dispatch = yield* connectMounted({
     ...terminal.dimensions,
     history: wanted.history,
     draft: wanted.draft,
+    todoRefresh: wanted.todoRefresh,
   });
   yield* ensure(() => {
     delete active.dispatch;
@@ -207,12 +208,15 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   if (!invocation.hasContent()) {
     throw new Error("Use a paired <XMD.Repl>");
   }
+  const wanted = bench.parse(props);
   const test = yield* Test.operations.testScope;
+  if (wanted.todoRefresh !== undefined && (test === undefined || !wanted.mounted)) {
+    throw new Error("todoRefresh is supported only on mounted <XMD.Repl> inside <Test>");
+  }
   if (test === undefined && !(yield* EntryBench.expect())) {
     throw new Error("<XMD.Repl> needs an enclosing <Test> or a development REPL entry");
   }
   const directory = yield* cwd();
-  const wanted = bench.parse(props);
   const build = yield* Build.get();
   if (
     test === undefined &&
@@ -239,14 +243,14 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   if (enclosing !== undefined && (wanted.columns !== undefined || wanted.rows !== undefined)) {
     throw new Error("Set viewport dimensions on the enclosing <Terminal>");
   }
-  const reservation = enclosing === undefined ? undefined : yield* enclosing.claim();
   const waitTimeout =
     wanted.waitTimeout === undefined
       ? undefined
       : parseDuration(wanted.waitTimeout, "<XMD.Repl waitTimeout>");
   if (wanted.mounted) {
-    return yield* mountedRepl(wanted, enclosing, reservation, waitTimeout);
+    return yield* mountedRepl(wanted, enclosing, waitTimeout);
   }
+  const reservation = enclosing === undefined ? undefined : yield* enclosing.claim();
   const captured = (yield* hasCapture("resume")) ? yield* capture("resume") : undefined;
   const allocateTestHome = function* () {
     const resumes = (yield* Resumes.get()) ?? (yield* Resumes.set(new WeakMap()));
@@ -463,6 +467,7 @@ const replLaunch = {
     mount: strings,
     plugins: strings,
     mounted: boolean,
+    todoRefresh: { type: "string", enum: ["startup-only"] },
     draft: {
       type: "object",
       properties: { lines: integer },

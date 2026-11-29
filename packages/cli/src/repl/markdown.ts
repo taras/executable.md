@@ -11,11 +11,13 @@
  * the body into a syntax tree whose every node is a span of the body. A line is
  * drawn from those spans: delimiters are left out, headings, emphasis, list
  * markers, link labels and code become styled runs, and everything else is the
- * text as written. So no character appears that the body did not hold, and a
- * delimiter that never closed, raw HTML, a component-like tag, an image or a
- * table is drawn as the text it is. A link shows its label; its target is never
- * drawn, opened or written to the terminal as anything. A reference link is a
- * link only where the body defines its label.
+ * text as written. Raw HTML, component-like tags, images and delimiters
+ * that never closed stay literal. Output and settled replies can also show the
+ * destination of a validated web link as ordinary text.
+ *
+ * A table's rows are drawn as written, each one carrying the table read into
+ * formatted cells. Its columns depend on the room it is drawn in, so a reading
+ * that knows that room lays the table out in their place.
  *
  * Fenced code keeps every payload line as written, indentation and blank lines
  * included. Controls are made inert before the grammar reads the text, so a
@@ -38,7 +40,31 @@ import type { ReplPresentationRole } from "./presentation-style.ts";
 export interface ReplMarkdownLine {
   readonly text: string;
   readonly runs: readonly ReplTokenRun[];
+  /**
+   * The table this line is one written row of, and how many code units of
+   * `text` its containers put in front of that row. Every line of one table
+   * carries the same table.
+   */
+  readonly table?: { readonly table: ReplMarkdownTable; readonly prefix: number };
 }
+
+/** One table cell as formatted runs, its delimiters and surrounding spaces left out. */
+interface ReplMarkdownCell {
+  readonly text: string;
+  readonly runs: readonly ReplTokenRun[];
+}
+
+/**
+ * A table as formatted cells, every row as wide as the widest one written, so
+ * no cell the body holds is dropped. A header cell is strong.
+ */
+export interface ReplMarkdownTable {
+  readonly header: readonly ReplMarkdownCell[];
+  readonly align: readonly ReplMarkdownAlignment[];
+  readonly rows: readonly (readonly ReplMarkdownCell[])[];
+}
+
+type ReplMarkdownAlignment = "left" | "center" | "right";
 
 /**
  * The formatted lines one preparation owner is holding on to.
@@ -46,13 +72,17 @@ export interface ReplMarkdownLine {
  * A frame formats the same bodies as the frame before it unless one of them
  * changed: a Draft keystroke changes none, and a streamed delta changes one.
  * This answers a body asked for before with the lines it was formatted into,
- * compared by exact text and role, and keeps only what the owner's latest
+ * compared by exact text, role and destination display, and keeps only what the owner's latest
  * preparation asked for — so a body that changed, closed or went out of view is
  * dropped at the next {@link settle}, and nothing outlives the owner.
  */
 export interface ReplMarkdownStore {
   /** This body's lines, formatted once while the owner keeps asking for it. */
-  lines(source: string, role: ReplPresentationRole): readonly ReplMarkdownLine[];
+  lines(
+    source: string,
+    role: ReplPresentationRole,
+    showDestinations?: boolean,
+  ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
 }
@@ -61,9 +91,10 @@ export function createMarkdownStore(): ReplMarkdownStore {
   let held = new Map<string, readonly ReplMarkdownLine[]>();
   let asked = new Map<string, readonly ReplMarkdownLine[]>();
   return {
-    lines(source, role) {
-      const key = `${role}\u0000${source}`;
-      const found = asked.get(key) ?? held.get(key) ?? markdownLines(source, role);
+    lines(source, role, showDestinations = false) {
+      const key = `${role}\u0000${showDestinations}\u0000${source}`;
+      const found =
+        asked.get(key) ?? held.get(key) ?? markdownLines(source, role, showDestinations);
       asked.set(key, found);
       return found;
     },
@@ -82,15 +113,32 @@ export function createMarkdownStore(): ReplMarkdownStore {
 export function markdownLines(
   source: string,
   role: ReplPresentationRole,
+  showDestinations = false,
 ): readonly ReplMarkdownLine[] {
   const text = inertCommandText(source);
   const top = parseMarkdown(text).topNode;
-  const reading: Reading = { text, role, defined: definedLabels(text, top) };
+  const reading: Reading = {
+    text,
+    role,
+    showDestinations,
+    defined: definedLinks(text, top),
+    tables: new WeakMap(),
+  };
   return Object.freeze(
     blockLines(reading, blocksOf(reading, childrenOf(top)), [], true, 0, text.length).map(
       (parts) => {
         const runs = tokenRuns(parts);
-        return Object.freeze({ text: runs.map((run) => run.text).join(""), runs });
+        const drawn = runs.map((run) => run.text).join("");
+        const row = reading.tables.get(parts);
+        return Object.freeze(
+          row === undefined
+            ? { text: drawn, runs }
+            : {
+                text: drawn,
+                runs,
+                table: Object.freeze({ table: row.table, prefix: drawn.length - row.own }),
+              },
+        );
       },
     ),
   );
@@ -157,8 +205,10 @@ type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
 interface Reading {
   readonly text: string;
   readonly role: ReplPresentationRole;
-  /** Every reference label the body defines, normalized. */
-  readonly defined: ReadonlySet<string>;
+  readonly showDestinations: boolean;
+  readonly defined: ReadonlyMap<string, SyntaxNode | null>;
+  /** The table each written table row belongs to, and how long the row's own text is. */
+  readonly tables: WeakMap<Line, { readonly table: ReplMarkdownTable; readonly own: number }>;
 }
 
 interface Part {
@@ -189,6 +239,7 @@ type Block =
       readonly base: ReplPresentationRole;
       readonly styles: readonly Style[];
       readonly hidden: readonly Span[];
+      readonly destinations: ReadonlyMap<number, { readonly from: number; readonly url: string }>;
     }
   | { readonly kind: "code"; readonly from: number; readonly to: number; readonly fenced: boolean }
   | {
@@ -208,6 +259,12 @@ type Block =
       readonly from: number;
       readonly to: number;
       readonly children: readonly SyntaxNode[];
+    }
+  | {
+      readonly kind: "table";
+      readonly from: number;
+      readonly to: number;
+      readonly node: SyntaxNode;
     };
 
 /**
@@ -237,8 +294,8 @@ function normalized(label: string): string {
   return label.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function definedLabels(text: string, top: SyntaxNode): ReadonlySet<string> {
-  const defined = new Set<string>();
+function definedLinks(text: string, top: SyntaxNode): ReadonlyMap<string, SyntaxNode | null> {
+  const defined = new Map<string, SyntaxNode | null>();
   if (!text.includes("]:")) {
     return defined;
   }
@@ -246,7 +303,10 @@ function definedLabels(text: string, top: SyntaxNode): ReadonlySet<string> {
     if (ref.name === "LinkReference") {
       const label = ref.node.getChild("LinkLabel");
       if (label !== null) {
-        defined.add(normalized(text.slice(label.from, label.to)));
+        const key = normalized(text.slice(label.from, label.to));
+        if (!defined.has(key)) {
+          defined.set(key, ref.node.getChild("URL"));
+        }
       }
       return false;
     }
@@ -269,10 +329,12 @@ function blocksOf(reading: Reading, nodes: readonly SyntaxNode[]): Block[] {
       blocks.push({ kind: "list", from, to, items: node.getChildren("ListItem") });
     } else if (name === "Blockquote") {
       blocks.push({ kind: "quote", from, to, children: childrenOf(node) });
+    } else if (name === "Table") {
+      blocks.push({ kind: "table", from, to, node });
     } else if (name === "HorizontalRule") {
       blocks.push({ kind: "literal", from, to, token: "punctuation" });
     } else if (name !== "ListMark" && name !== "QuoteMark") {
-      // HTML, a table, a reference definition: drawn as written.
+      // HTML, a reference definition: drawn as written.
       blocks.push({ kind: "literal", from, to, token: reading.role });
     }
   }
@@ -280,10 +342,15 @@ function blocksOf(reading: Reading, nodes: readonly SyntaxNode[]): Block[] {
 }
 
 /** A paragraph, heading or task: its span less the delimiters, styled. */
-function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole): Block {
+function inline(
+  reading: Reading,
+  node: SyntaxNode,
+  base: ReplPresentationRole,
+): Extract<Block, { kind: "inline" }> {
   const { text } = reading;
   const hidden: Span[] = [];
   const styles: Style[] = [];
+  const destinations = new Map<number, { from: number; url: string }>();
   const style = (span: Span, role: ReplPresentationRole, depth: number) => {
     styles.push({ from: span.from, to: span.to, role, depth });
   };
@@ -303,13 +370,36 @@ function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole):
           }
           walk(childrenOf(one), depth + 1);
           break;
-        case "Link":
-          if (linked(reading, one)) {
-            style(one, "markdown-link", depth + 1);
-            hidden.push(...one.getChildren("URL"));
+        case "Link": {
+          const marks = one.getChildren("LinkMark");
+          const close = marks[1];
+          if (close === undefined || close.from === one.from + 1) {
+            break;
+          }
+          const urls = one.getChildren("URL");
+          const reference =
+            urls.length === 0 || (reading.showDestinations && marks.length === 2)
+              ? reading.defined.get(referenceKey(text, one, close))
+              : undefined;
+          if (urls.length === 0 && reference === undefined) {
+            break;
+          }
+          style(one, "markdown-link", depth + 1);
+          const target = marks.length > 2 ? urls.find((url) => url.from >= close.to) : reference;
+          const url = reading.showDestinations ? webDestination(text, target) : undefined;
+          if (url === undefined) {
+            hidden.push(...urls);
             walk(childrenOf(one), depth + 1);
+          } else {
+            hidden.push({ from: close.from, to: one.to });
+            walk(
+              childrenOf(one).filter((child) => child.from < close.from),
+              depth + 1,
+            );
+            destinations.set(close.from, { from: one.from + 1, url });
           }
           break;
+        }
         case "Autolink":
           style(one, "markdown-link", depth + 1);
           hidden.push(...one.getChildren("LinkMark"));
@@ -355,30 +445,42 @@ function inline(reading: Reading, node: SyntaxNode, base: ReplPresentationRole):
   // A setext heading ends where its underline line begins.
   const underline = node.name.startsWith("Setext") ? node.getChild("HeaderMark") : null;
   const until = underline === null ? node.to : lineStart(text, underline.from);
-  return { kind: "inline", from: node.from, to: node.to, until, base, styles, hidden };
+  return {
+    kind: "inline",
+    from: node.from,
+    to: node.to,
+    until,
+    base,
+    styles,
+    hidden,
+    destinations,
+  };
 }
 
-/**
- * Whether a link is drawn as one: an inline link with a label, or a reference
- * whose label this body defines. Anything else is the text it was written as.
- * Inside a drawn link, the target, its title and the reference label are
- * hidden with the brackets.
- */
-function linked(reading: Reading, link: SyntaxNode): boolean {
-  const marks = link.getChildren("LinkMark");
-  const close = marks[1];
-  if (close === undefined || close.from === link.from + 1) {
-    return false;
-  }
-  if (link.getChild("URL") !== null) {
-    return true;
-  }
+function referenceKey(text: string, link: SyntaxNode, close: SyntaxNode): string {
   const label = link.getChild("LinkLabel");
-  const written =
+  return normalized(
     label === null || label.to - label.from === 2
-      ? reading.text.slice(link.from, close.to)
-      : reading.text.slice(label.from, label.to);
-  return reading.defined.has(normalized(written));
+      ? text.slice(link.from, close.to)
+      : text.slice(label.from, label.to),
+  );
+}
+
+function webDestination(text: string, target: SyntaxNode | null | undefined): string | undefined {
+  if (target == null) {
+    return undefined;
+  }
+  const raw = text.slice(target.from, target.to).replace(/^<(.*)>$/s, "$1");
+  const url = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  // Inert control spellings retain a backslash. Entity spellings are ambiguous
+  // here because the display grammar supplies spans, not decoded destinations.
+  if (
+    !/^https?:\/\/[^/?#]/i.test(url) ||
+    /[\s\\<>\p{Cc}]|&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);|%(?![\da-f]{2})/iu.test(url)
+  ) {
+    return undefined;
+  }
+  return URL.parse(url)?.hostname ? url : undefined;
 }
 
 /** What an ATX heading's `#` marks take, with the spacing between them and its text. */
@@ -495,10 +597,124 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
         false,
         block.from,
         block.to,
-      ).map((one) => [{ text: "│ ", token: "punctuation" }, ...one]);
+      ).map((one) => carried(reading, one, [{ text: "│ ", token: "punctuation" }, ...one]));
     case "list":
       return listLines(reading, block.items, containers);
+    case "table": {
+      const table = tableOf(reading, block.node);
+      return writtenLines(reading.text, block, containers).map((one) => {
+        const line: Line = [{ text: one, token: reading.role }];
+        reading.tables.set(line, { table, own: one.length });
+        return line;
+      });
+    }
   }
+}
+
+/** A line with a container's prefix in front, still the table row it was. */
+function carried(reading: Reading, inner: Line, line: Line): Line {
+  const row = reading.tables.get(inner);
+  if (row !== undefined) {
+    reading.tables.set(line, row);
+  }
+  return line;
+}
+
+/**
+ * A table's header, alignments and rows as formatted cells.
+ *
+ * A cell is the text between two of its row's delimiters, so an empty one is
+ * still a column. A row shorter than the widest is filled with empty cells.
+ */
+function tableOf(reading: Reading, node: SyntaxNode): ReplMarkdownTable {
+  const header = node.getChild("TableHeader");
+  const written = [
+    header === null ? [] : cellsOf(header).map((cell) => cellOf(reading, cell, true)),
+    ...node
+      .getChildren("TableRow")
+      .map((row) => cellsOf(row).map((cell) => cellOf(reading, cell, false))),
+  ];
+  const columns = Math.max(0, ...written.map((row) => row.length));
+  const filled = written.map((row) =>
+    Object.freeze(Array.from({ length: columns }, (_, at) => row[at] ?? EMPTY_CELL)),
+  );
+  const delimiter = node.getChild("TableDelimiter");
+  const marks =
+    delimiter === null ? [] : delimiterCells(reading.text.slice(delimiter.from, delimiter.to));
+  return Object.freeze({
+    header: filled[0],
+    align: Object.freeze(
+      Array.from({ length: columns }, (_, at): ReplMarkdownAlignment => {
+        const mark = marks[at] ?? "";
+        if (mark.endsWith(":")) {
+          return mark.startsWith(":") ? "center" : "right";
+        }
+        return "left";
+      }),
+    ),
+    rows: Object.freeze(filled.slice(1)),
+  });
+}
+
+const EMPTY_CELL: ReplMarkdownCell = Object.freeze({ text: "", runs: Object.freeze([]) });
+
+/** Each cell of one row, or `undefined` where the space between two delimiters holds none. */
+function cellsOf(row: SyntaxNode): (SyntaxNode | undefined)[] {
+  const delimiters = row.getChildren("TableDelimiter");
+  const cells = row.getChildren("TableCell");
+  const spans: Span[] = [];
+  let start = row.from;
+  for (const one of delimiters) {
+    spans.push({ from: start, to: one.from });
+    start = one.to;
+  }
+  spans.push({ from: start, to: row.to });
+  if (delimiters[0]?.from === row.from) {
+    spans.shift();
+  }
+  if (delimiters.length > 0 && delimiters[delimiters.length - 1].to === row.to) {
+    spans.pop();
+  }
+  return spans.map((span) => cells.find((cell) => cell.from >= span.from && cell.to <= span.to));
+}
+
+/** The trimmed text between the pipes of a delimiter row. */
+function delimiterCells(row: string): string[] {
+  const cells = row.split("|").map((one) => one.trim());
+  if (row.trimStart().startsWith("|")) {
+    cells.shift();
+  }
+  if (row.trimEnd().endsWith("|")) {
+    cells.pop();
+  }
+  return cells;
+}
+
+/**
+ * One cell's text, formatted as a paragraph is. The backslash of an escaped
+ * pipe is left out, code spans included, because inside a table that pipe is
+ * the cell's text rather than a delimiter.
+ */
+function cellOf(reading: Reading, cell: SyntaxNode | undefined, header: boolean): ReplMarkdownCell {
+  if (cell === undefined) {
+    return EMPTY_CELL;
+  }
+  const { text } = reading;
+  const block = inline(reading, cell, header ? "markdown-strong" : reading.role);
+  const { hidden, roles } = inlineRoles(block, cell.from, cell.to);
+  const line: Line = [];
+  for (let at = cell.from; at < cell.to; at += 1) {
+    const destination = block.destinations.get(at);
+    if (destination !== undefined) {
+      appendLinkDestination(line, destination, text, hidden, cell.from, at, block.base);
+    }
+    const escapedPipe = text[at] === "\\" && at + 1 < cell.to && text[at + 1] === "|";
+    if (hidden[at - cell.from] !== 1 && !escapedPipe) {
+      push(line, text[at], roles[at - cell.from]);
+    }
+  }
+  const runs = tokenRuns(line);
+  return Object.freeze({ text: runs.map((run) => run.text).join(""), runs });
 }
 
 /** The text of each source line a block spans, inside its containers. */
@@ -596,10 +812,12 @@ function listLines(
         lines.push([]);
         continue;
       }
-      lines.push([
-        { text: offset === 0 ? marker : " ".repeat(marker.length), token: "punctuation" },
-        ...one,
-      ]);
+      lines.push(
+        carried(reading, one, [
+          { text: offset === 0 ? marker : " ".repeat(marker.length), token: "punctuation" },
+          ...one,
+        ]),
+      );
     }
     previous = withoutTrailingBreaks(text, item.to);
   }
@@ -642,6 +860,61 @@ function inlineLines(
   const { text } = reading;
   const begin = lineStart(text, block.from);
   const end = withoutTrailingBreaks(text, block.until);
+  const { hidden, roles } = inlineRoles(block, begin, end);
+  const lines: Line[] = [];
+  for (let start = begin; start < end || lines.length === 0; ) {
+    const next = text.indexOf("\n", start);
+    const lineEnd = next < 0 || next > end ? end : next;
+    const line: Line = [];
+    let at = contentStart(text, start, containers);
+    while (at < lineEnd && (text[at] === " " || text[at] === "\t")) {
+      push(line, text[at], block.base);
+      at += 1;
+    }
+    for (; at < lineEnd; at += 1) {
+      const destination = block.destinations.get(at);
+      if (destination !== undefined) {
+        appendLinkDestination(line, destination, text, hidden, begin, at, block.base);
+      }
+      if (hidden[at - begin] !== 1) {
+        push(line, text[at], roles[at - begin]);
+      }
+    }
+    lines.push(line);
+    if (next < 0 || next >= end) {
+      break;
+    }
+    start = next + 1;
+  }
+  return lines;
+}
+
+function appendLinkDestination(
+  line: Line,
+  destination: { readonly from: number; readonly url: string },
+  text: string,
+  hidden: Uint8Array,
+  begin: number,
+  at: number,
+  base: ReplPresentationRole,
+): void {
+  let label = "";
+  for (let index = destination.from; index < at; index += 1) {
+    if (hidden[index - begin] !== 1) {
+      label += text[index];
+    }
+  }
+  if (label !== destination.url) {
+    push(line, ` (${destination.url})`, base);
+  }
+}
+
+/** Over `begin` to `end`, which characters are hidden and what role each of the rest takes. */
+function inlineRoles(
+  block: Extract<Block, { kind: "inline" }>,
+  begin: number,
+  end: number,
+): { readonly hidden: Uint8Array; readonly roles: readonly ReplPresentationRole[] } {
   const hidden = new Uint8Array(end - begin);
   for (const one of block.hidden) {
     hidden.fill(1, Math.max(one.from, begin) - begin, Math.max(0, Math.min(one.to, end) - begin));
@@ -656,28 +929,7 @@ function inlineLines(
       }
     }
   }
-  const lines: Line[] = [];
-  for (let start = begin; start < end || lines.length === 0; ) {
-    const next = text.indexOf("\n", start);
-    const lineEnd = next < 0 || next > end ? end : next;
-    const line: Line = [];
-    let at = contentStart(text, start, containers);
-    while (at < lineEnd && (text[at] === " " || text[at] === "\t")) {
-      push(line, text[at], block.base);
-      at += 1;
-    }
-    for (; at < lineEnd; at += 1) {
-      if (hidden[at - begin] !== 1) {
-        push(line, text[at], roles[at - begin]);
-      }
-    }
-    lines.push(line);
-    if (next < 0 || next >= end) {
-      break;
-    }
-    start = next + 1;
-  }
-  return lines;
+  return { hidden, roles };
 }
 
 function push(line: Line, character: string, token: ReplPresentationRole): void {

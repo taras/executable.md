@@ -1,44 +1,59 @@
 <Test name="wheel scrolling stays at its baseline calls" timeout="1800s">
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 2, linesPerRound: 32}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 2, linesPerRound: 32}}>
+      <Terminal.Resize columns={199} rows={52} />
+      <Terminal.Resize columns={200} rows={52} />
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="d." />
       <Terminal.WaitForText text="TAIL-BEGIN-000" count={1} />
+      <Terminal.WaitForText text="TAIL-LINE-002" present={true} />
       <Profile label="baseline-scrolling-reading-sparse" mode="calls" as="capture0">
         <Terminal.Scroll at={{row: 10, column: 60}} pattern="ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu." />
       </Profile>
     </XMD.Repl>
   </Terminal>
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}}>
+      <Terminal.Resize columns={199} rows={52} />
+      <Terminal.Resize columns={200} rows={52} />
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="d." />
       <Terminal.WaitForText text="TAIL-BEGIN-000" count={1} />
+      <Terminal.WaitForText text="TAIL-LINE-002" present={true} />
       <Profile label="baseline-scrolling-reading-full" mode="calls" as="capture1">
         <Terminal.Scroll at={{row: 10, column: 60}} pattern="ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu." />
       </Profile>
     </XMD.Repl>
   </Terminal>
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}}>
+      <Terminal.Resize columns={199} rows={52} />
+      <Terminal.Resize columns={200} rows={52} />
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="d." />
       <Terminal.WaitForText text="TAIL-BEGIN-000" count={1} />
+      <Terminal.WaitForText text="TAIL-LINE-002" present={true} />
       <Profile label="baseline-scrolling-reading-full-spaced" mode="calls" as="capture2">
         <Terminal.Scroll at={{row: 10, column: 60}} pattern="d.d.d.u.u.u.d.d.d.u.u.u.d.d.d.u.u.u.d.d.d.u.u.u.d.d.d.u.u.u." />
       </Profile>
     </XMD.Repl>
   </Terminal>
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 52, linesPerRound: 32}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 52, linesPerRound: 32}}>
+      <Terminal.Resize columns={199} rows={52} />
+      <Terminal.Resize columns={200} rows={52} />
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="d." />
       <Terminal.WaitForText text="TAIL-BEGIN-000" count={1} />
+      <Terminal.WaitForText text="TAIL-LINE-002" present={true} />
       <Profile label="baseline-scrolling-reading-long-history" mode="calls" as="capture3">
         <Terminal.Scroll at={{row: 10, column: 60}} pattern="ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu." />
       </Profile>
     </XMD.Repl>
   </Terminal>
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 368}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 368}}>
+      <Terminal.Resize columns={199} rows={52} />
+      <Terminal.Resize columns={200} rows={52} />
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="d." />
       <Terminal.WaitForText text="TAIL-BEGIN-000" count={0} />
+      <Terminal.WaitForText text="TAIL-LINE-002" present={true} />
       <Profile label="baseline-scrolling-reading-long-entry" mode="calls" as="capture4">
         <Terminal.Scroll at={{row: 10, column: 60}} pattern="ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu.ddd.uuu." />
       </Profile>

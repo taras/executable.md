@@ -5567,15 +5567,21 @@ describe("1183 — a follow-up sent during live automatic feedback", () => {
  */
 describe("1342 — written Markdown in the chat and in entry Output", () => {
   beforeEach(journalBeforeEach(OWNER));
-  const WIDE_SIZE = { columns: 160, rows: 36 };
+  const WIDE_SIZE = { columns: 160, rows: 44 };
   const NARROW_SIZE = { columns: 72, rows: 20 };
+  const longPath = `${"0123456789".repeat(13)}-end`;
+  const longUrls = {
+    entry: `https://example.test/entry-long/${longPath}`,
+    chat: `https://example.test/chat-long/${longPath}`,
+  };
   const ENTRY_MARKDOWN = [
     "# Entrymark heading",
     "",
     "**entrybold** plain",
     "*entryslant* plain",
     "`entrycode` plain",
-    "[entrylabel](https://example.test/entry-target) plain",
+    "[entrylabel](https://e.test/e) plain",
+    `[entrylong](${longUrls.entry}) tail`,
     "Entry prose keeps going past the edge of the reading so that the measured fit wraps it, with **entrytail** plain after the wrap and 界 é at the end.",
     "",
     "1. entry first",
@@ -5596,7 +5602,8 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
     "**chatbold** plain",
     "*chatslant* plain",
     "`chatcode` plain",
-    "[chatlabel](https://example.test/chat-target) plain",
+    "[chatlabel](https://e.test/c) plain",
+    `[chatlong](${longUrls.chat}) tail`,
     "chatctl \x1b\x07 done",
     "",
     "- chat first",
@@ -5737,6 +5744,28 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
     return { column: composer.column, row: composer.row - 3 };
   }
 
+  function readsWrappedDestination(page: ReplPage, word: "chat" | "entry") {
+    const reading = page.screen();
+    const start = formatted(page, reading, `${word}long`);
+    const continuation = reading.rows.slice(start.row, start.row + 9);
+    const fragments: string[] = [];
+    for (const row of continuation) {
+      const match =
+        fragments.length === 0
+          ? row.match(/https:\/\/example\.test\/(?:chat|entry)-long\/[0-9]+/)
+          : row.match(/^[ │]*([0-9]+(?:-end)?)/);
+      if (match !== null) {
+        fragments.push(match[1] ?? match[0]);
+        if (match[0].endsWith("-end")) {
+          break;
+        }
+      }
+    }
+    if (fragments.length < 2 || fragments.join("") !== longUrls[word]) {
+      throw new Error(`Incomplete ${word} destination:\n${continuation.join("\n")}`);
+    }
+  }
+
   /** One formatted body, read off the cells: `word` is `chat` or `entry`. */
   function* readsFormatted(page: ReplPage, word: "chat" | "entry"): Operation<void> {
     const reading = page.screen();
@@ -5757,15 +5786,22 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
     expect(inkAt(page, code).foreground).toBe(REPL_PALETTE.quoted);
     expect(plainAfter(page, reading, code).foreground).not.toBe(REPL_PALETTE.quoted);
 
-    // A label and nothing of its target, and no action of its own: the row is
-    // read, not activated.
+    // The label keeps its underline while the destination is ordinary text.
     const label = formatted(page, reading, `${word}label`);
     expect(inkAt(page, label).attrs).toContain(4);
-    expect(plainAfter(page, reading, label).attrs).not.toContain(4);
+    const url = `https://e.test/${word[0]}`;
+    const destination = cellsOf(page, reading, url, (_style, row, at) => row[at - 1] === "(");
+    expect(
+      destination.some(
+        (spot) =>
+          spot.row >= label.row &&
+          spot.row <= label.row + 1 &&
+          !inkAt(page, spot).attrs.includes(4),
+      ),
+    ).toBe(true);
     // Within the label's own pane: the staged chat's entry work rows beside it
     // show that entry's Output raw, as they always have.
     const pane = fromColumn(page, label.row, label.column).split("│")[0];
-    expect(pane).not.toContain(`${word}-target`);
     expect(pane).not.toContain("](");
 
     // A task's marker, checkbox and text are one row.
@@ -5836,6 +5872,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       expect(closing.shows("**chatbold")).toBe(false);
       expect(closing.shows(`${MOUNTED_AGENT} (preview)`)).toBe(true);
       expect(closing.shows("chatfence")).toBe(false);
+      expect(closing.shows("chatlabel plain")).toBe(true);
 
       repl.fake.releaseDeltas();
       yield* page.until("the receipt", (one) => saidBySidekick(one, "Receipt read."));
@@ -5856,10 +5893,9 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       // The long line starts on the row after the label, so a bold run past
       // its first fitted row was carried onto a continuation.
       expect(formatted(page, page.screen(), "entrytail").row).toBeGreaterThan(
-        formatted(page, page.screen(), "entrylabel").row + 1,
+        formatted(page, page.screen(), "entrylong").row + 1,
       );
       expect(inkAt(page, formatted(page, page.screen(), "entrytail")).attrs).toContain(1);
-      expect(page.screen().shows("• chat first")).toBe(false);
       expect(page.screen().shows("1. entry first")).toBe(true);
       expect(page.screen().shows("<span>entry raw html</span>")).toBe(true);
       expect(page.screen().shows("Entryend marker.")).toBe(true);
@@ -5879,7 +5915,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       const drawer = yield* page.until("the exchange inspection", (one) =>
         one.shows("**chatbold** plain"),
       );
-      expect(drawer.shows("[chatlabel](https://example.test/chat-target) plain")).toBe(true);
+      expect(drawer.shows("[chatlabel](https://e.test/c) plain")).toBe(true);
       expect(drawer.shows("Sidekick · 2 saved turns")).toBe(true);
       yield* closeDrawer(page);
 
@@ -5896,6 +5932,14 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       expect(inkAt(page, narrowHeading).attrs).toContain(1);
       const narrowBold = formatted(page, page.screen(), "chatbold");
       expect(inkAt(page, narrowBold).attrs).toContain(1);
+      yield* reveal(
+        page,
+        "the end of the narrow chat destination",
+        (one) => one.shows("-end)"),
+        inChat,
+        "down",
+      );
+      readsWrappedDestination(page, "chat");
       yield* reveal(
         page,
         "the narrow chat's fence",
@@ -5924,13 +5968,21 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the narrow entry heading",
-        (one) => one.shows("Entrymark heading") && one.shows("entrylabel plain"),
+        (one) =>
+          one.shows("Entrymark heading") && one.shows("entrylabel") && one.shows("entry-long/"),
         output,
         "down",
       );
       const entryLabel = formatted(page, page.screen(), "entrylabel");
       expect(inkAt(page, entryLabel).attrs).toContain(4);
-      expect(page.screen().rows[entryLabel.row]).not.toContain("entry-target");
+      yield* reveal(
+        page,
+        "the end of the narrow Output destination",
+        (one) => one.shows("-end)"),
+        output,
+        "down",
+      );
+      readsWrappedDestination(page, "entry");
       yield* reveal(
         page,
         "the narrow entry fence",
@@ -5952,6 +6004,11 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       ).toBe("  ");
 
       yield* page.resize(WIDE_SIZE);
+      const decoder = new TextDecoder();
+      const frames = page.repl.terminal.presented.slice(0, page.repl.terminal.drawn);
+      const ansi = frames.map((frame) => decoder.decode(frame)).join("");
+      expect(ansi).not.toContain("\x1b]8;");
+      expect(ansi).not.toContain("\x9d8;");
       page.repl.terminal.end();
       yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
       const result = page.repl.outcome();
@@ -5979,5 +6036,265 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
     const reopened = yield* settledReading(cold.repl);
     expect(reopened.execution).toBe(execution);
     expect(reopened.model.entries.map((entry) => entry.terminal?.output)).toEqual([ENTRY_MARKDOWN]);
+  });
+});
+
+describe("1535 — a Markdown table in a Sidekick reply", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  const WIDE_SIZE = { columns: 160, rows: 36 };
+  const MEDIUM_SIZE = { columns: 120, rows: 30 };
+  const NARROW_SIZE = { columns: 72, rows: 20 };
+  const TABLE = [
+    "| Section | Acceptance criteria |",
+    "| --- | --- |",
+    "| **Compose a message** | Shift+Enter inserts a newline and keeps the draft unsent. |",
+    "| **Follow a response** | The pending reply shows `working` and elapsed time. |",
+  ];
+  const CHAT_MARKDOWN = [
+    "Tablestart marker.",
+    "",
+    ...TABLE,
+    "",
+    "```text",
+    "| Fenced | literal |",
+    "| --- | --- |",
+    "```",
+    "Tableend marker.",
+  ].join("\n");
+  const REPLY = `<Output>\n${CHAT_MARKDOWN.split("\n")
+    .map((line) => (line === "" ? line : `  ${line}`))
+    .join("\n")}\n</Output>\n`;
+  const ACCEPTANCE = [
+    "Shift+Enter inserts a newline and keeps the draft unsent.",
+    "The pending reply shows working and elapsed time.",
+  ];
+
+  function screenOf(page: ReplPage) {
+    const screen = page.repl.terminal.screen;
+    if (screen === undefined) {
+      throw new Error("the mounted terminal has no screen");
+    }
+    return screen;
+  }
+
+  /** Where this text starts, as a cell, on the one row that draws it. */
+  function cellOf(page: ReplPage, text: string): { readonly column: number; readonly row: number } {
+    const cells = screenOf(page).cells();
+    const found: { column: number; row: number }[] = [];
+    for (const [row, line] of cells.entries()) {
+      const joined = line.join("");
+      for (let at = joined.indexOf(text); at !== -1; at = joined.indexOf(text, at + 1)) {
+        let offset = 0;
+        for (const [column, cell] of line.entries()) {
+          if (cell === "") {
+            continue;
+          }
+          if (offset === at) {
+            found.push({ column, row });
+            break;
+          }
+          offset += cell.length;
+        }
+      }
+    }
+    if (found.length !== 1) {
+      throw new Error(`${found.length} ${JSON.stringify(text)}:\n${page.screen().rows.join("\n")}`);
+    }
+    return found[0];
+  }
+
+  /** The cells from one column to the next separator or pane edge, on one row. */
+  function cellText(page: ReplPage, row: number, from: number): string {
+    const line = screenOf(page).cells()[row] ?? [];
+    let text = "";
+    for (let column = from; column < line.length && line[column] !== "│"; column += 1) {
+      text += line[column];
+    }
+    return text.trim();
+  }
+
+  /** Wheel the chat until this holds. */
+  function* reveal(
+    page: ReplPage,
+    what: string,
+    holds: (reading: ScreenReading) => boolean,
+    direction: "up" | "down",
+  ): Operation<void> {
+    for (let step = 0; step < 40 && !holds(page.screen()); step += 1) {
+      const index = page.screen().index;
+      const composer = composerAt(page.screen());
+      yield* page.wheel(direction, { column: composer.column, row: composer.row - 3 });
+      yield* page.until(what, (one) => one.index > index || holds(one));
+    }
+    yield* page.until(what, holds);
+  }
+
+  /** No row on screen holds the table's Markdown source. */
+  function noSource(page: ReplPage): void {
+    for (const marker of ["**Compose", "**Follow", "`working`", "| Section", "| **", "|---"]) {
+      expect(page.screen().rows.some((row) => row.includes(marker))).toBe(false);
+    }
+  }
+
+  /** The header row in strong text, a rule under it crossing the column separator. */
+  function* readsHeader(page: ReplPage): Operation<{ readonly column: number }> {
+    yield* reveal(
+      page,
+      "the table's header",
+      (one) => one.shows("Acceptance criteria") && one.shows("Compose a message"),
+      "up",
+    );
+    noSource(page);
+    const section = cellOf(page, "Section");
+    const heading = cellOf(page, "Acceptance criteria");
+    expect(heading.row).toBe(section.row);
+    expect(screenOf(page).styleAt(section.column, section.row).attrs).toContain(1);
+    expect(screenOf(page).styleAt(heading.column, heading.row).attrs).toContain(1);
+    expect(screenOf(page).cells()[section.row][heading.column - 2]).toBe("│");
+    expect(screenOf(page).cells()[section.row + 1][heading.column - 2]).toBe("┼");
+    return { column: section.column };
+  }
+
+  /**
+   * One body row reads as two columns: its bold value under the first heading,
+   * and the acceptance cell, read down its own column to the end of the row,
+   * exactly the sentence written in it. Answers how many rows it took.
+   */
+  function* readsRow(
+    page: ReplPage,
+    header: { readonly column: number },
+    value: string,
+    sentence: string,
+    last: string,
+  ): Operation<number> {
+    yield* reveal(
+      page,
+      `the row for ${value}`,
+      (one) => one.shows(value) && one.shows(last),
+      "down",
+    );
+    noSource(page);
+    const at = cellOf(page, value);
+    expect(at.column).toBe(header.column);
+    expect(screenOf(page).styleAt(at.column, at.row).attrs).toContain(1);
+    const cells = screenOf(page).cells();
+    const separator = cells[at.row].indexOf("│", at.column);
+    expect(separator).toBeGreaterThan(at.column);
+    const down: string[] = [];
+    for (let row = at.row; cells[row]?.[separator] === "│"; row += 1) {
+      down.push(cellText(page, row, separator + 2));
+    }
+    expect(down.join(" ")).toBe(sentence);
+    return down.length;
+  }
+
+  /**
+   * The whole table, then the same Markdown inside a fence as the text it is.
+   * Answers how many rows the first body row took.
+   */
+  function* readsAsTable(page: ReplPage): Operation<number> {
+    const header = yield* readsHeader(page);
+    const height = yield* readsRow(
+      page,
+      header,
+      "Compose a message",
+      ACCEPTANCE[0],
+      "draft unsent.",
+    );
+    yield* readsRow(page, header, "Follow a response", ACCEPTANCE[1], "time.");
+    const code = cellOf(page, "working");
+    expect(screenOf(page).styleAt(code.column, code.row).foreground).toBe(REPL_PALETTE.quoted);
+    yield* reveal(
+      page,
+      "the fenced table",
+      (one) => one.shows("| Fenced | literal |") && one.shows("| --- | --- |"),
+      "down",
+    );
+    expect(page.screen().rows.filter((row) => row.includes("| --- | --- |"))).toHaveLength(1);
+    return height;
+  }
+
+  it("1535 T1: draws headed columns at wide and narrow sizes and after reopening, saving the Markdown", function* () {
+    const host = yield* useMountedHost();
+    let location = "";
+    yield* scoped(function* (): Operation<void> {
+      const page = yield* useReplPage({ host, size: WIDE_SIZE });
+      page.repl.fake.script({ reply: REPLY });
+      yield* sendMessage(page, "Show the table fixture.");
+      yield* page.until("the reply", (one) => one.shows("Tableend marker."));
+      yield* page.until("the pane at rest", sidekickIdle);
+
+      const read = yield* settledReading(page.repl);
+      const responses = read.chat.flatMap((record) =>
+        record.kind === "response" && record.output !== undefined ? [record.output] : [],
+      );
+      expect(responses).toHaveLength(1);
+      expect(responses[0]).toContain(CHAT_MARKDOWN);
+
+      const wide = yield* readsAsTable(page);
+
+      // Beside the reading at this width the chat is narrower than at 160
+      // columns, so the long cell takes more rows inside its column.
+      yield* page.resize(MEDIUM_SIZE);
+      expect(yield* readsAsTable(page)).toBeGreaterThan(wide);
+
+      yield* page.resize(NARROW_SIZE);
+      yield* readsAsTable(page);
+
+      yield* page.resize(WIDE_SIZE);
+      page.repl.terminal.end();
+      yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
+      const result = page.repl.outcome();
+      if (result === undefined || !result.ok) {
+        throw new Error("the first command failed");
+      }
+      location = result.value.location;
+    });
+
+    const before = host.fake.prompts.length;
+    const cold = yield* useReplPage({ host, size: WIDE_SIZE, location });
+    yield* cold.until("the reopened reply", (one) => one.shows("Tableend marker."));
+    yield* readsAsTable(cold);
+    expect(host.fake.prompts).toHaveLength(before);
+  });
+
+  it("1535 T2: a table-first preview keeps its label on the header row and every table row in one column", function* () {
+    const page = yield* useReplPage({ size: WIDE_SIZE });
+    const repl = page.repl;
+    const reply = `<Output>\n${[...TABLE, "Previewend marker."].map((line) => `  ${line}`).join("\n")}\n</Output>\n`;
+    const held = reply.indexOf("Previewend");
+    repl.fake.script({ deltas: [reply.slice(0, held), reply.slice(held)], holdsEachPiece: true });
+    yield* sendMessage(page, "Show the table fixture.");
+    yield* repl.fake.streamingTurns(1);
+
+    // The preview's label is wider than the empty gutter of its later rows.
+    const label = `${MOUNTED_AGENT} (preview): `;
+    yield* page.until("the table-first preview", (one) => one.shows(`${label}Section`));
+    const labelled = cellOf(page, `${label}Section`);
+    // The Transcript's headline holds the written source; the chat's label is
+    // one cell per character, so the header cell follows it directly.
+    const section = { row: labelled.row, column: labelled.column + label.length };
+    expect(screenOf(page).styleAt(section.column, section.row).attrs).toContain(1);
+    const heading = cellOf(page, "Acceptance criteria");
+    expect(heading.row).toBe(section.row);
+    const separator = heading.column - 2;
+    const cells = screenOf(page).cells();
+    expect(cells[section.row][separator]).toBe("│");
+    // The rule starts in the header's column and crosses the same separator.
+    expect(cells[section.row + 1][section.column]).toBe("─");
+    expect(cells[section.row + 1][section.column - 1]).toBe(" ");
+    expect(cells[section.row + 1][separator]).toBe("┼");
+    for (const value of ["Compose a message", "Follow a response"]) {
+      const at = cellOf(page, value);
+      expect(at.column).toBe(section.column);
+      expect(cells[at.row][separator]).toBe("│");
+    }
+
+    repl.fake.releaseDeltas();
+    yield* page.until(
+      "the reply",
+      (one) => one.shows("Previewend marker.") && !one.shows("(preview)"),
+    );
+    yield* page.until("the pane at rest", sidekickIdle);
   });
 });

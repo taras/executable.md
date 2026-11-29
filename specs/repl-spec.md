@@ -2272,10 +2272,24 @@ around it; inline and fenced code take the code colour. An ordered item keeps th
 number it was written with, a bullet is drawn as `•`, and an item's further
 lines and nested items are set in under its marker. A task item's marker, its
 `[ ]` or `[x]` and the start of its text share one row, tight, loose or
-ordered. A link shows its label and nothing of its target: the target is not
-drawn, cannot be activated, and reaches the terminal as no hyperlink or other
-control sequence. A reference is a link only where the body defines its label,
-and a bare web or mail address is a link drawn as written.
+ordered. A reference is a link only where the body defines its label. A bare
+web or mail address is drawn as written.
+
+Rendered entry Output and settled Sidekick replies show an inline or resolved
+reference link to a validated web destination as `label (URL)` in every
+terminal. When the visible label is the URL, it appears once. The URL is
+ordinary text without a terminal hyperlink or an action. It fits with the body,
+including across rows when it exceeds the pane width. A single-row destination
+can be selected using the terminal's text selection. For a wrapped URL, copy
+the visible fragments in order or use raw inspection for the original Markdown.
+Terminal selection across rows can include newlines, padding or neighboring
+pane text.
+
+The destination must be an absolute HTTP(S) URL with a host. Markdown
+backslash escapes and surrounding angle delimiters are removed before
+validation. A destination with controls, whitespace, or a Markdown character
+reference remains hidden. Invalid and non-web destinations and links in other
+chat bodies keep their existing label display.
 
 An emphasis run of more than 256 consecutive `*` or `_` characters stays
 literal. An inline section with more than 1,024 of those characters in shorter
@@ -2286,11 +2300,28 @@ A fence is drawn line for line. Its delimiter rows stay, as punctuation, and its
 payload keeps every indentation, blank line and line break, with any Markdown
 inside it left unformatted. A fence that has not closed holds everything after
 its opening row, and indented code is drawn the same way. Raw HTML, a
-component-like tag, a table, an image and a delimiter that never closed are drawn
-as the text they are. Each written line stays one logical line, so text with no
+component-like tag, an image and a delimiter that never closed are drawn as the
+text they are. Each written line stays one logical line, so text with no
 Markdown in it is drawn line for line in the body's own style, and the measured
 wrapping in [Everything on this screen was measured](#everything-on-this-screen-was-measured)
 fits every row.
+
+A table in a chat body is drawn as columns laid out in the chat's measured
+room, behind the same gutter, lead and container prefixes as the rest of the
+body. Its pipes and delimiter row are not drawn: header cells are strong, every
+cell's Markdown is formatted as surrounding text is, and an escaped pipe is
+drawn as the pipe. A rule follows the header, columns are separated by `│`, and
+each column follows its delimiter row's alignment. A short row is filled with
+empty cells, and a long row's extra cells stay as columns of their own. Each
+column is as wide as its widest cell where the room holds them all. Otherwise
+the narrow columns keep their width, the others share what is left, and a long
+cell wraps at word boundaries inside its own column. Once any body row takes
+more than one line, rules separate the body rows. A label in front of the
+table's first row is padded with the rows after it to one width, so every row
+of the table starts in the same column. Where a column would be narrower than eight cells and its own width, the
+table is stacked instead: each body row lists its headings, each with its
+nonempty value set in under it, and rules separate rows. A resize lays the
+table out again. In an entry's Output a table is drawn as the text it is.
 
 The command-text conversion above makes every displayed run of both bodies inert
 before the Markdown is read, so a carriage return cannot become a line break and
@@ -2303,7 +2334,7 @@ Output, saved messages and replies, their raw inspection and copy routes, and
 every read keep that body exactly as it was supplied, link targets included.
 Evaluation can make a reply differ from the source the agent wrote, and
 settlement can supply computed text the preview never held; each stage is
-drawn from its own body, and the same body is drawn the same way at every stage.
+drawn from its own body.
 A cold reopen draws the retained body. Source, command stdout and stderr,
 recorded feedback, title and headline
 previews, an entry's work rows in the chat, the Draft and the composer keep their
