@@ -50,7 +50,7 @@ import type { ReplTokenRun } from "./description.ts";
 import { sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { inertCommandText } from "./command-output.ts";
 import { markdownLines } from "./markdown.ts";
-import type { ReplMarkdownStore } from "./markdown.ts";
+import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import type { ReplCommandChunk } from "./command-output.ts";
 
 /** What this terminal draws for each phase, glyph and word together. */
@@ -88,13 +88,9 @@ export const READING_STATUSES: readonly string[] = Object.freeze([
 ]);
 
 /** One line of a reading, before anything has been fitted to a width. */
-export interface ReplReadingLine {
+export interface ReplReadingLine extends ReplMarkdownLine {
   /** Stable within one reading, so a window and a target agree on a row. */
   readonly key: string;
-  /** The logical text of this line. Never trimmed, never shortened. */
-  readonly text: string;
-  /** What each part of that text is. Concatenates to exactly `text`. */
-  readonly runs: readonly ReplTokenRun[];
   /** Which region this line is in, as a rail role. */
   readonly rail: ReplPresentationRole;
   /** How deeply nested the region is, counted from the entry's own source. */
@@ -332,8 +328,7 @@ function written(
       (one, index) =>
         Object.freeze({
           key: `${prefix}:${index}`,
-          text: one.text,
-          runs: one.runs,
+          ...one,
           rail: "rail-pending" as const,
           depth: 0,
           badge: undefined,

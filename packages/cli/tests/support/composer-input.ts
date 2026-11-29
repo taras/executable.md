@@ -31,9 +31,11 @@ export function composerInput(
 ): ComposerInput | undefined {
   for (let last = bottom - 1; last > 0; last -= 1) {
     const line = cells[last] ?? [];
-    for (let left = 0; left < line.length; left += 1) {
+    // The glyph is read first: asking a cell its colour costs far more than
+    // asking what it holds, and only a corner's colour can decide anything.
+    for (let left = line.indexOf("└"); left >= 0; left = line.indexOf("└", left + 1)) {
       const colour = edge(last, left);
-      if (line[left] !== "└" || (colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted)) {
+      if (colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
         continue;
       }
       const found = closedBox(cells, edge, colour, last, left);
