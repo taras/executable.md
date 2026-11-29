@@ -60,10 +60,17 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
         atomic: true,
       });
       const close = () => until(watcher.close());
+      // Closed by the scope that armed it unless it is handed back, because a
+      // failure or a halt before then leaves it with no other owner.
+      let armed = false;
+      yield* ensure(function* () {
+        if (!armed) {
+          yield* close();
+        }
+      });
       // Chokidar lets CHOKIDAR_USEPOLLING override the option above for every
       // watcher in the process; polling is what this watch exists to replace.
       if (watcher.options.usePolling) {
-        yield* close();
         throw new TodoWatchError(
           "CHOKIDAR_USEPOLLING enables polling, which the TODO watch does not use. " +
             "Unset it or set it to false and start the REPL again.",
@@ -86,22 +93,13 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
           arrivals.send();
         }
       });
-      // Closed here unless it is handed back, because a failure or a halt
-      // before then leaves it with no other owner.
-      let armed = false;
-      try {
-        yield* race([ready.operation, failed.operation]);
-        // Initial entries are not reported, so a component created between
-        // the existence check and readiness would otherwise never arrive.
-        if (next !== undefined && (yield* present(next))) {
-          arrivals.send();
-        }
-        armed = true;
-      } finally {
-        if (!armed) {
-          yield* close();
-        }
+      yield* race([ready.operation, failed.operation]);
+      // Initial entries are not reported, so a component created between the
+      // existence check and readiness would otherwise never arrive.
+      if (next !== undefined && (yield* present(next))) {
+        arrivals.send();
       }
+      armed = true;
       return { final: next === undefined, close };
     }
 

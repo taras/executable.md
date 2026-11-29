@@ -503,9 +503,9 @@ describe("TODO change notifications", () => {
     const root = yield* fixture();
     const todo = yield* useTodo(root);
     const path = `${root}/todo.md`;
-    expect(
-      yield* noticed(todo, () => writeTextFile(path, "- [ ] created\n")),
-    ).toBe("- [ ] created\n");
+    expect(yield* noticed(todo, () => writeTextFile(path, "- [ ] created\n"))).toBe(
+      "- [ ] created\n",
+    );
     expect(
       yield* noticed(todo, function* () {
         yield* writeTextFile(`${root}/todo.md.tmp`, "- [ ] atomic\n");
@@ -513,13 +513,16 @@ describe("TODO change notifications", () => {
       }),
     ).toBe("- [ ] atomic\n");
     expect(yield* noticed(todo, () => until(rm(path)))).toBe("");
-    expect(
-      yield* noticed(todo, () => writeTextFile(path, "- [ ] recreated\n")),
-    ).toBe("- [ ] recreated\n");
+    expect(yield* noticed(todo, () => writeTextFile(path, "- [ ] recreated\n"))).toBe(
+      "- [ ] recreated\n",
+    );
     expect(todo.pending).toEqual([]);
   });
 
-  function* settles(todo: { readonly current: { ok: boolean; value?: { source: string } } }, expected: string): Operation<string | undefined> {
+  function* settles(
+    todo: { readonly current: { ok: boolean; value?: { source: string } } },
+    expected: string,
+  ): Operation<string | undefined> {
     for (let waited = 0; waited < 1500; waited += 25) {
       const current = todo.current;
       if (current.ok && current.value?.source === expected) {
@@ -531,16 +534,25 @@ describe("TODO change notifications", () => {
   }
 
   for (const [name, save] of [
-    ["two in-place writes", (path: string, root: string, text: string) => writeTextFile(path, text)],
-    ["two rename saves", function* (path: string, root: string, text: string) {
-      yield* writeTextFile(`${root}/todo.md.tmp`, text);
-      yield* until(rename(`${root}/todo.md.tmp`, path));
-    }],
-    ["a truncate then a write", function* (path: string, _root: string, text: string) {
-      yield* writeTextFile(path, "");
-      yield* sleep(20);
-      yield* writeTextFile(path, text);
-    }],
+    [
+      "two in-place writes",
+      (path: string, root: string, text: string) => writeTextFile(path, text),
+    ],
+    [
+      "two rename saves",
+      function* (path: string, root: string, text: string) {
+        yield* writeTextFile(`${root}/todo.md.tmp`, text);
+        yield* until(rename(`${root}/todo.md.tmp`, path));
+      },
+    ],
+    [
+      "a truncate then a write",
+      function* (path: string, _root: string, text: string) {
+        yield* writeTextFile(path, "");
+        yield* sleep(20);
+        yield* writeTextFile(path, text);
+      },
+    ],
   ] as const) {
     it(`observes the last of ${name} 20 ms apart`, function* () {
       const root = yield* fixture();
@@ -556,11 +568,14 @@ describe("TODO change notifications", () => {
 
   for (const [name, establish] of [
     ["at once", (root: string) => until(mkdir(`${root}/missing/ws`, { recursive: true }))],
-    ["one level at a time", function* (root: string) {
-      yield* until(mkdir(`${root}/missing`));
-      yield* sleep(20);
-      yield* until(mkdir(`${root}/missing/ws`));
-    }],
+    [
+      "one level at a time",
+      function* (root: string) {
+        yield* until(mkdir(`${root}/missing`));
+        yield* sleep(20);
+        yield* until(mkdir(`${root}/missing/ws`));
+      },
+    ],
   ] as const) {
     it(`follows a nested missing workspace created ${name} without creating it`, function* () {
       const root = yield* fixture();
