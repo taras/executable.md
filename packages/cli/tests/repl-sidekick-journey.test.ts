@@ -6258,6 +6258,93 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     expect(host.fake.prompts).toHaveLength(before);
   });
 
+  it("lays out live, settled and reopened Round Output at the reading's width", function* () {
+    const wide = { columns: 240, rows: 36 };
+    const markdown = [
+      "| Work item | Assignee | Progress | Evidence | Decision |",
+      "| --- | --- | --- | --- | --- |",
+      "| **Ship it** | reviewer | complete | [docs](https://e.test) | approved |",
+      "",
+      "```text",
+      "| Fenced | example |",
+      "| --- | --- |",
+      "```",
+    ].join("\n");
+    const release = withResolvers<void>();
+    yield* Elicitation.around({
+      *elicit() {
+        yield* release.operation;
+        return { ready: true };
+      },
+    });
+    const host = yield* useMountedHost();
+    const output = markdown + "\n\n";
+    const source =
+      output +
+      '<Elicit schema={{type:"object",properties:{ready:{type:"boolean"}},required:["ready"]}} as="answer">Hold the round.</Elicit>';
+
+    function* columns(page: ReplPage) {
+      yield* page.until("Round Output table grid", (one) =>
+        one.rows.some((row) => /Work item +│ Assignee/.test(row)),
+      );
+      const cells = screenOf(page).cells();
+      const headingRow = cells.findIndex((row) => /Work item +│ Assignee/.test(row.join("")));
+      const itemRow = headingRow + 2;
+      const column = cells[headingRow].join("").indexOf("Work item");
+      expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer/);
+      const docs = cellOf(page, "docs (https://e.test)");
+      expect(screenOf(page).styleAt(column, headingRow).attrs).toContain(1);
+      expect(screenOf(page).styleAt(column, itemRow).attrs).toContain(1);
+      expect(screenOf(page).styleAt(docs.column, docs.row).attrs).toContain(4);
+      expect(page.screen().rows[headingRow + 5]).toContain("| Fenced | example |");
+    }
+
+    const location = yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: wide });
+      yield* ensure(() => release.resolve());
+      yield* intoDraft(page);
+      yield* page.type(source);
+      yield* page.until("the draft", (one) => one.shows("| Fenced | example |"));
+      yield* page.press("Send", { onRow: "✎ draft" });
+      yield* page.until("live Round Output", (one) => one.shows("Output · live"));
+      yield* columns(page);
+
+      release.resolve();
+      yield* page.until("the round settles", (one) => one.shows("HEAD · SETTLED"));
+      expect((yield* settledReading(page.repl)).model.entries[0]?.terminal?.output).toBe(output);
+      yield* columns(page);
+
+      yield* page.resize(NARROW_SIZE);
+      yield* page.press("Entries");
+      yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
+      yield* closeDrawer(page);
+      const stacked = (one: ScreenReading) =>
+        one.rows.some(
+          (row, at) =>
+            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
+        );
+      for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
+        const index = page.screen().index;
+        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
+        yield* page.wheel("up", { column: 4, row: trail + 4 });
+        yield* page.until("the scrolled Round reading", (one) => one.index > index);
+      }
+      yield* page.until("Round Output table stacked by heading", stacked);
+
+      page.repl.terminal.end();
+      yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
+      const result = page.repl.outcome();
+      if (result === undefined || !result.ok) {
+        throw new Error("the first command failed");
+      }
+      return result.value.location;
+    });
+
+    const cold = yield* useReplPage({ host, size: wide, location });
+    yield* columns(cold);
+    expect((yield* settledReading(cold.repl)).model.entries[0]?.terminal?.output).toBe(output);
+  });
+
   it("1535 T2: a table-first preview keeps its label on the header row and every table row in one column", function* () {
     const page = yield* useReplPage({ size: WIDE_SIZE });
     const repl = page.repl;
