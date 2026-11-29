@@ -194,7 +194,9 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
 
     yield* provide({
       *measure(ops, size) {
-        let attempt = attempted(measuring, ops, undefined);
+        const ids = idsOf(ops);
+        const bounds = new Map<string, ReplBounds>();
+        const attempt = attempted(measuring, ops, ids, undefined, bounds);
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
             return Err(new ReplRenderError(attempt.reason));
@@ -205,7 +207,8 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           // about geometry.
           measuring = yield* until(createTerm({ width: size.columns, height: size.rows }));
           built = { ...built, measuring: built.measuring + 1 };
-          const again = attempted(measuring, ops, undefined);
+          bounds.clear();
+          const again = attempted(measuring, ops, ids, undefined, bounds);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -213,21 +216,12 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
               ),
             );
           }
-          attempt = again;
         }
-        // Copied out of `info` now, because the next render on this instance
-        // invalidates it and measurement is the pass that runs most often.
-        const measured = new Map<string, ReplBounds>();
-        for (const id of idsOf(ops)) {
-          const bounds = attempt.result.info.get(id)?.bounds;
-          if (bounds !== undefined) {
-            measured.set(id, Object.freeze({ ...bounds }));
-          }
-        }
-        return Ok(Object.freeze({ boundsOf: (id: string) => measured.get(id) }));
+        return Ok(Object.freeze({ boundsOf: (id: string) => bounds.get(id) }));
       },
       *draw(input) {
-        let attempt = attempted(drawing, input.ops, input.pointer);
+        const ids = idsOf(input.ops);
+        let attempt = attempted(drawing, input.ops, ids, input.pointer);
         let recovered = false;
         if (attempt.kind === "refused") {
           if (!attempt.capacity) {
@@ -240,7 +234,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             createTerm({ width: input.size.columns, height: input.size.rows }),
           );
           built = { ...built, drawing: built.drawing + 1 };
-          const again = attempted(drawing, input.ops, input.pointer);
+          const again = attempted(drawing, input.ops, ids, input.pointer);
           if (again.kind === "refused") {
             return Err(
               new ReplRenderError(
@@ -253,7 +247,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
         }
 
         const scrollById = new Map(input.scrolls.map((scroll) => [scroll.id, scroll]));
-        const scrolls = idsOf(input.ops).flatMap((id) => {
+        const scrolls = ids.flatMap((id) => {
           const scroll = scrollById.get(id);
           return scroll === undefined ? [] : [scroll];
         });
@@ -313,7 +307,9 @@ type Attempted =
 function attempted(
   term: Term,
   ops: readonly Op[],
+  ids: readonly string[],
   pointer: { readonly x: number; readonly y: number; readonly down: boolean } | undefined,
+  measuredBounds?: Map<string, ReplBounds>,
 ): Attempted {
   let result;
   try {
@@ -344,6 +340,15 @@ function attempted(
       reason: result.errors.map((error) => `${error.type}: ${error.message}`).join("; "),
     };
   }
+  for (const id of ids) {
+    const measured = result.info.get(id);
+    if (measured === undefined) {
+      // Clipped elements still have bounds. A full id table silently omits
+      // geometry for new ids, even when the engine emits their pixels.
+      return { kind: "refused", capacity: true, reason: `no geometry for element ${id}` };
+    }
+    measuredBounds?.set(id, Object.freeze({ ...measured.bounds }));
+  }
   return { kind: "drawn", result };
 }
 
@@ -370,7 +375,7 @@ function mapOf(
   boxes: readonly ReplDrawnBox[],
   scrolls: readonly Pick<ReplTarget, "id" | "node">[],
   regions: readonly string[],
-  info: { get(id: string): { bounds: ReplBounds } | undefined },
+  info: ReturnType<Term["render"]>["info"],
 ): Result<ReplFrameMap> {
   const targets: ReplTarget[] = [];
   const placed = new Map<string, ReplBounds>();

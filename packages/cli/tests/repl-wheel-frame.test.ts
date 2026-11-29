@@ -16,7 +16,7 @@ import type { ReplInputEvent } from "../src/repl/description.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { open, close, fixed } from "../generated/tty/mod.js";
+import { open, close, fixed, snapshot } from "../generated/tty/mod.js";
 import { describe as node } from "../src/repl/description.ts";
 import { VIEWPORT } from "../src/repl/components/viewport.ts";
 import { useReplTree } from "../src/repl/reconcile.ts";
@@ -26,6 +26,36 @@ import type { ReplAction } from "../src/repl/components/actions.ts";
 const SIZE = { columns: 30, rows: 10 };
 
 describe("wheel committed frame", () => {
+  it("publishes a snapshot-backed target and zero-height region", function* () {
+    const renderer = yield* useReplRenderer(SIZE);
+    const drawn = yield* renderer.draw({
+      ops: [
+        snapshot([
+          open("root", { layout: { direction: "ttb" } }),
+          open("target", { layout: { width: fixed(4), height: fixed(2) } }),
+          close(),
+          open("empty", { layout: { width: fixed(4), height: fixed(0) } }),
+          close(),
+          close(),
+        ]),
+      ],
+      boxes: [{ id: "target", node: "snapshot-node", control: true }],
+      regions: ["empty"],
+      scrolls: [],
+      tree: 1,
+      size: SIZE,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    if (!drawn.ok) {
+      throw drawn.error;
+    }
+    expect(drawn.value.map.boundsOf("target")).toEqual({ x: 0, y: 0, width: 4, height: 2 });
+    expect(drawn.value.map.at(3, 1)).toBe("snapshot-node");
+    expect(drawn.value.map.regionOf("empty")).toEqual({ x: 0, y: 2, width: 4, height: 0 });
+    expect(drawn.value.recovered).toBe(false);
+  });
+
   it("copies empty viewport geometry separately from activation and dispatches through live modal ancestry", function* () {
     const tree = yield* useReplTree<ReplAction>();
     const renderer = yield* useReplRenderer(SIZE);

@@ -15,6 +15,7 @@ import {
   TRAY_CONTROLS,
 } from "./support/screen-journeys.ts";
 import { settledReading } from "./support/mounted-history.ts";
+import { generateTypingHistory } from "./support/typing-history.ts";
 import { awaitedFact } from "./support/mounted-repl.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
@@ -718,5 +719,30 @@ describe("TODO background task focus", () => {
       return page.repl.outcome() !== undefined;
     });
     expect(page.repl.outcome()?.ok).toBe(true);
+  });
+});
+
+describe("TODO viewport after a long mounted session", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("scrolls wrapped tasks after history has churned the renderer's element ids", function* () {
+    const page = yield* useReplPage({ size: { columns: 160, rows: 64 } });
+    const read = yield* generateTypingHistory(page, 20, 32, true);
+    const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
+    const tasks =
+      Array.from(
+        { length: 16 },
+        (_, index) => `- [ ] TASK-${index} ${"wrapped label ".repeat(4)} END-${index}`,
+      ).join("\n") + "\n";
+    yield* replaceOutside(file, tasks);
+    yield* page.until("the updated TODO tab", (reading) => reading.shows("TODO 16"));
+    yield* page.press("TODO", { onRow: "SIDEKICK" });
+    const before = yield* page.until("four wrapped TODO tasks", (reading) =>
+      reading.shows("END-3"),
+    );
+    expect(before.shows("TASK-4")).toBe(false);
+
+    yield* page.wheel("down", before.locate("TASK-1"));
+    yield* page.until("wheel reveals a later TODO task", (reading) => reading.shows("TASK-4"));
   });
 });
