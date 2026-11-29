@@ -40,6 +40,7 @@ import {
   createFitStore,
   createPlainFitStore,
   fitPlain,
+  fitTable,
   prepareReading,
   readingRuns,
   reserveFor,
@@ -1907,4 +1908,131 @@ describe("1342 written Markdown as display lines", () => {
   it("keeps a code span's line break as a line break", function* () {
     expect(markdownRoles("`one\ntwo`")).toEqual([["markdown-code:one"], ["markdown-code:two"]]);
   });
+});
+
+/**
+ * #1535 — a table reads as its cells, laid out in the room it is drawn in.
+ *
+ * Its written rows stay what a reading without room draws, each one carrying
+ * the same table; {@link fitTable} answers for that table at a measured width.
+ */
+describe("1535 a written table as cells and as a measured layout", () => {
+  it("shows inline and reference link destinations in table cells when requested", function* () {
+    const source = [
+      "| Inline | Reference |",
+      "| --- | --- |",
+      "| [docs](https://example.com/docs) | [guide][ref] |",
+      "",
+      "[ref]: https://example.com/guide",
+    ].join("\n");
+    const cells = (showDestinations: boolean) =>
+      markdownLines(source, "output", showDestinations)[0]?.table?.table.rows[0]?.map(
+        (cell) => cell.text,
+      );
+    expect(cells(false)).toEqual(["docs", "guide"]);
+    expect(cells(true)).toEqual([
+      "docs (https://example.com/docs)",
+      "guide (https://example.com/guide)",
+    ]);
+  });
+
+  const TABLE = [
+    "> | Name | Count | Note |",
+    "> | :--- | ---: | :---: |",
+    "> | **bold** `a \\| b` | 7 |",
+    "> | x | 12 | wide note | extra |",
+  ].join("\n");
+
+  it("reads every cell as formatted text and keeps each written row as written", function* () {
+    const lines = markdownLines(TABLE, "output");
+    expect(lines.map((line) => line.text)).toEqual(
+      TABLE.split("\n").map((line) => `│ ${line.slice(2)}`),
+    );
+    const marks = lines.map((line) => line.table);
+    expect(marks.every((one) => one !== undefined && one.prefix === 2)).toBe(true);
+    const table = marks[0]?.table;
+    expect(marks.every((one) => one?.table === table)).toBe(true);
+    if (table === undefined) {
+      throw new Error("the table was not read");
+    }
+    expect(table.align).toEqual(["left", "right", "center", "left"]);
+    expect(table.header.map((cell) => cell.text)).toEqual(["Name", "Count", "Note", ""]);
+    expect(table.header[0].runs).toEqual([{ text: "Name", token: "markdown-strong" }]);
+    // An escaped pipe is the cell's text, code span included, and a short row
+    // is filled while a long one keeps its extra cell.
+    expect(table.rows.map((row) => row.map((cell) => cell.text))).toEqual([
+      ["bold a | b", "7", "", ""],
+      ["x", "12", "wide note", "extra"],
+    ]);
+    expect(table.rows[0][0].runs.map((run) => `${run.token}:${run.text}`)).toEqual([
+      "markdown-strong:bold",
+      "output: ",
+      "markdown-code:a | b",
+    ]);
+    expect(
+      markdownLines("```\n| a | b |\n| - | - |\n```", "output").map((one) => one.table),
+    ).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("lays out aligned columns where they fit and stacks headings over values where they do not", () =>
+    withRenderer(function* (renderer) {
+      const table = markdownLines(TABLE, "output")[0].table?.table;
+      if (table === undefined) {
+        throw new Error("the table was not read");
+      }
+      const lead = tokenRuns([{ text: "> ", token: "punctuation" }]);
+      const wide = yield* fitTable(renderer, WIDE, table, 60, lead, lead);
+      if (!wide.ok) {
+        throw wide.error;
+      }
+      expect(wide.value.map((one) => one.text)).toEqual([
+        "> Name       │ Count │   Note    │ ",
+        "> ───────────┼───────┼───────────┼──────",
+        "> bold a | b │     7 │           │ ",
+        "> x          │    12 │ wide note │ extra",
+      ]);
+      const narrow = yield* fitTable(renderer, WIDE, table, 24, lead, lead);
+      if (!narrow.ok) {
+        throw narrow.error;
+      }
+      expect(narrow.value.map((one) => one.text)).toEqual([
+        "> Name",
+        ">   bold a | b",
+        "> Count",
+        ">   7",
+        "> ──────────────────────",
+        "> Name",
+        ">   x",
+        "> Count",
+        ">   12",
+        "> Note",
+        ">   wide note",
+        "> extra",
+      ]);
+    }));
+
+  it("starts every row in one column behind an unequal label and aligns a wrapped cell's words", () =>
+    withRenderer(function* (renderer) {
+      const source = [
+        "| Key | Right | Middle |",
+        "| --- | ---: | :---: |",
+        "| k | alpha beta gamma | one two three |",
+      ].join("\n");
+      const table = markdownLines(source, "output")[0].table?.table;
+      if (table === undefined) {
+        throw new Error("the table was not read");
+      }
+      const lead = tokenRuns([{ text: "agent (preview): ", token: "waiting" }]);
+      const fitted = yield* fitTable(renderer, WIDE, table, 43, lead, []);
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      expect(fitted.value.map((one) => one.text)).toEqual([
+        "agent (preview): Key │     Right │  Middle",
+        "                 ────┼───────────┼─────────",
+        "                 k   │     alpha │ one two",
+        "                     │      beta │  three",
+        "                     │     gamma │ ",
+      ]);
+    }));
 });
