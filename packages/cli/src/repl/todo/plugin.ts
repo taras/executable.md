@@ -15,7 +15,7 @@ import { Plugin } from "@executablemd/core/api";
 import type { PluginInstallRequest } from "@executablemd/core/api";
 import type { ReplPluginInstallation } from "../../repl-api.ts";
 import { installTodoDocumentation, todoDeclaration } from "./component.ts";
-import { Todo, useTodo } from "./service.ts";
+import { Todo, useTodo, type TodoRefreshSchedule } from "./service.ts";
 
 /**
  * Whether this Plugin answers for a command.
@@ -28,34 +28,38 @@ export function todoPluginDeclaresFor(command: string): boolean {
   return command === "repl";
 }
 
+export function createTodoPlugin(todoRefresh?: TodoRefreshSchedule): Plugin {
+  return Plugin({
+    name: "repl-todo",
+    *install(request: PluginInstallRequest): Operation<ReplPluginInstallation | undefined> {
+      if (!todoPluginDeclaresFor(request.command)) {
+        return undefined;
+      }
+      yield* installTodoDocumentation();
+      return {
+        repl: {
+          *initialize({ workspace }): Operation<void> {
+            yield* useTodo(workspace, todoRefresh);
+          },
+          components: [todoDeclaration()],
+          *sidekick(): Operation<void> {
+            // Initialization established the service before any conversation
+            // opened, so its absence here is a setup order defect rather than a
+            // session without a checklist — composing nothing would hide it.
+            const todo = yield* Todo.get();
+            if (todo === undefined) {
+              throw new Error(
+                "a Sidekick conversation opened before this session's TODO service was " +
+                  "initialized, so there is no checklist to compose its turns from.",
+              );
+            }
+            yield* todo.installPrompt();
+          },
+        },
+      };
+    },
+  });
+}
+
 /** The checklist Plugin a `repl` command runs with. */
-export const todoPlugin: Plugin = Plugin({
-  name: "repl-todo",
-  *install(request: PluginInstallRequest): Operation<ReplPluginInstallation | undefined> {
-    if (!todoPluginDeclaresFor(request.command)) {
-      return undefined;
-    }
-    yield* installTodoDocumentation();
-    return {
-      repl: {
-        *initialize({ workspace }): Operation<void> {
-          yield* useTodo(workspace);
-        },
-        components: [todoDeclaration()],
-        *sidekick(): Operation<void> {
-          // Initialization established the service before any conversation
-          // opened, so its absence here is a setup order defect rather than a
-          // session without a checklist — composing nothing would hide it.
-          const todo = yield* Todo.get();
-          if (todo === undefined) {
-            throw new Error(
-              "a Sidekick conversation opened before this session's TODO service was " +
-                "initialized, so there is no checklist to compose its turns from.",
-            );
-          }
-          yield* todo.installPrompt();
-        },
-      },
-    };
-  },
-});
+export const todoPlugin = createTodoPlugin();

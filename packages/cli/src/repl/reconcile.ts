@@ -37,6 +37,7 @@ import {
   focus,
   focusable,
   focusPush,
+  placeChildrenBefore,
   useFocus,
   useRoot,
 } from "./vendor/freedom/patched/index.ts";
@@ -56,6 +57,7 @@ import type { ReplFocusLayout, ReplPlacement, ReplStop } from "./focus-navigatio
 import type {
   ReplComponent,
   ReplDescription,
+  ReplDescribedView,
   ReplInputEvent,
   ReplNode,
   ReplLayout,
@@ -213,8 +215,7 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
     return node.data.get(MOUNTED);
   }
 
-  function mount(parent: Node, description: ReplDescription<Action>): Node {
-    const described = readDescription(description);
+  function mount(parent: Node, described: ReplDescribedView<Action>): Node {
     const definition = readComponent(described.component);
     const node = parent.createChild(definition.name);
     const state: Mounted<Action> = {
@@ -285,28 +286,43 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
     descriptions: readonly ReplDescription<Action>[],
     retiring: Node[],
   ): void {
-    const existing = new Map<string, Node>();
+    type MountedSibling = { node: Node; state: Mounted<Action> };
+    const existing = new Map<string, MountedSibling>();
     for (const child of parent.children) {
       const state = held(child);
       if (state !== undefined) {
-        existing.set(state.key, child);
+        existing.set(state.key, { node: child, state });
+      }
+    }
+
+    // Find anchors from the end so new siblings can mount in description order
+    // without leaving the same final tree with different stored sibling orders.
+    const prepared: {
+      described: ReplDescribedView<Action>;
+      survivor: MountedSibling | undefined;
+      before: Node | undefined;
+    }[] = [];
+    let before: Node | undefined;
+    for (let index = descriptions.length - 1; index >= 0; index--) {
+      const described = readDescription(descriptions[index]);
+      const previous = existing.get(described.key);
+      const survivor = previous?.state.component === described.component ? previous : undefined;
+      prepared.push({ described, survivor, before });
+      if (survivor !== undefined) {
+        before = survivor.node;
       }
     }
 
     // Added and updated first, removed after: a replacement exists before the
     // branch it replaces goes, so a region is never momentarily empty and focus
     // always has a valid survivor to move to.
-    const kept = new Map<string, Node>();
-    const ordered: Node[] = [];
-    for (const description of descriptions) {
-      const described = readDescription(description);
-      const previous = existing.get(described.key);
-      const state = previous === undefined ? undefined : held(previous);
-      if (
-        previous !== undefined &&
-        state !== undefined &&
-        state.component === described.component
-      ) {
+    const positions = new Map<Node, number>();
+    let insertions: Map<Node, Node> | undefined;
+    for (let index = prepared.length - 1; index >= 0; index--) {
+      const entry = prepared[index];
+      const { described, survivor } = entry;
+      if (survivor !== undefined) {
+        const { node, state } = survivor;
         state.input.value = described.input;
         state.layout = described.layout;
         state.claimsFocus = described.focus;
@@ -317,13 +333,15 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
         // Inside the commit: after it, the node draws the input it was just
         // given, not the one before it.
         state.onInput.handle?.(described.input);
-        kept.set(described.key, previous);
-        ordered.push(previous);
-        prepare(previous, described.children, retiring);
+        positions.set(node, positions.size);
+        prepare(node, described.children, retiring);
         continue;
       }
-      const node = mount(parent, description);
-      ordered.push(node);
+      const node = mount(parent, described);
+      if (entry.before !== undefined) {
+        (insertions ??= new Map()).set(node, entry.before);
+      }
+      positions.set(node, positions.size);
       prepare(node, described.children, retiring);
     }
 
@@ -331,14 +349,11 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
     // tree reaches its new shape in one turn and no cancellation can leave it
     // halfway. Finishing with these branches is the tree's own work, after the
     // commit boundary.
-    for (const [key, node] of existing) {
-      if (kept.get(key) === node) {
+    for (const { node, state } of existing.values()) {
+      if (positions.has(node)) {
         continue;
       }
-      const departing = held(node);
-      if (departing !== undefined) {
-        departing.retiring = true;
-      }
+      state.retiring = true;
       for (const descendant of allBeneath(node)) {
         const beneath = held(descendant);
         if (beneath !== undefined) {
@@ -348,10 +363,12 @@ export function* useReplTree<Action>(): Operation<ReplTree<Action>> {
       retiring.push(node);
     }
 
+    if (insertions !== undefined) {
+      placeChildrenBefore(parent, insertions);
+    }
+
     // Canonical order last, from the described positions rather than from the
     // order nodes happened to be created in.
-    const positions = new Map<Node, number>();
-    ordered.forEach((node, index) => positions.set(node, index));
     parent.sort((a, b) => (positions.get(a) ?? 0) - (positions.get(b) ?? 0));
   }
 

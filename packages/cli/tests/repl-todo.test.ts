@@ -64,6 +64,23 @@ function* failure(work: () => Operation<unknown>): Operation<Error> {
 }
 
 describe("TODO strict source and serialized edits", () => {
+  it("loads startup-only Todo and still reads and writes the current source explicitly", function* () {
+    const root = yield* fixture();
+    const path = `${root}/todo.md`;
+    yield* writeTextFile(path, "- [ ] initial\n");
+    const todo = yield* useTodo(root, "startup-only");
+    expect(todo.current).toMatchObject({ ok: true, value: { source: "- [ ] initial\n" } });
+
+    yield* writeTextFile(path, "- [ ] outside\n");
+    const current = yield* todo.read();
+    expect(current.source).toBe("- [ ] outside\n");
+    yield* todo.save(current.source, "- [x] outside\n");
+    expect(yield* readTextFile(path)).toBe("- [x] outside\n");
+
+    yield* until(writeFile(path, new Uint8Array([0xff])));
+    expect((yield* failure(() => todo.read())).message).toContain("Repair its UTF-8");
+  });
+
   it("reads absence without creation and retains inline source through a real replacement", function* () {
     const root = yield* fixture();
     const todo = yield* useTodo(root);

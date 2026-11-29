@@ -14,7 +14,7 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { createContext, ensure, sleep, spawn, suspend, until, scoped } from "effection";
+import { createContext, ensure, sleep, spawn, suspend, until, scoped, useScope } from "effection";
 import type { Operation } from "effection";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -270,15 +270,23 @@ describe("REPL composition: reconciling a described tree", () => {
     const journal: Journal = [];
     const tree = yield* useReplTree<Act>();
 
-    committed(yield* tree.apply([child(panel(journal), "one", "a")]));
-    const original = tree.mounted();
+    const kind = panel(journal);
+    const left = child(kind, "left", "left");
+    const right = child(kind, "right", "right");
+    committed(yield* tree.apply([left, child(kind, "one", "a"), right]));
+    const [leftId, original, rightId] = tree.mounted();
     journal.length = 0;
 
-    committed(yield* tree.apply([child(banner(journal), "one", "a")]));
+    committed(yield* tree.apply([left, child(banner(journal), "one", "b"), right]));
 
-    expect(tree.mounted()).not.toEqual(original);
+    const [leftAfter, replacement, rightAfter] = tree.mounted();
+    expect([leftAfter, rightAfter]).toEqual([leftId, rightId]);
+    expect(replacement).not.toBe(original);
+    expect(cells(tree)).toEqual(["[left]", "<b>", "[right]"]);
     expect(journal.filter((entry) => !entry.startsWith("running:"))).toEqual([
+      "update:left",
       "mount:one",
+      "update:right",
       "unmount:one",
     ]);
   });
@@ -305,10 +313,81 @@ describe("REPL composition: reconciling a described tree", () => {
     const tree = yield* useReplTree<Act>();
 
     committed(yield* tree.apply([child(kind, "one", "a"), child(kind, "two", "b")]));
+    const [one, two] = tree.mounted();
+    journal.length = 0;
     committed(yield* tree.apply([child(kind, "two", "b"), child(kind, "one", "a")]));
 
+    expect(tree.mounted()).toEqual([two, one]);
+    expect(journal).toEqual(["update:two", "update:one"]);
     expect(cells(tree)).toEqual(["[b]", "[a]"]);
     expect(tree.mounted().map((id) => tree.keyOf(id))).toEqual(["two", "one"]);
+  });
+
+  it("C1: late front and middle insertions read in canonical order with the same work", function* () {
+    const journal: Journal = [];
+    const kind = panel(journal);
+    const descriptions = Array.from({ length: 48 }, (_, index) =>
+      child(kind, `row-${index}`, String(index)),
+    );
+    const keys = descriptions.map((description) => readDescription(description).key);
+
+    function measure(late: readonly ReplDescription<Act>[]) {
+      return scoped(function* () {
+        const scope = yield* useScope();
+        let comparisons = 0;
+        const batchVisits: number[] = [];
+        scope.around(patched.NodeApi, {
+          placeChildrenBefore([parent, insertions], next) {
+            let visits = 0;
+            const children = parent._children;
+            const iterate = children[Symbol.iterator].bind(children);
+            children[Symbol.iterator] = function* () {
+              for (const child of { [Symbol.iterator]: iterate }) {
+                visits++;
+                yield child;
+              }
+              return undefined;
+            };
+            try {
+              return next(parent, insertions);
+            } finally {
+              Reflect.deleteProperty(children, Symbol.iterator);
+              batchVisits.push(visits);
+            }
+          },
+          sort([node, compare], next) {
+            return next(
+              node,
+              compare &&
+                ((left, right) => {
+                  comparisons += 1;
+                  return compare(left, right);
+                }),
+            );
+          },
+        });
+        const tree = yield* useReplTree<Act>();
+        committed(yield* tree.apply(late));
+        const survivors = tree.mountedKeys();
+        committed(yield* tree.apply(descriptions));
+        comparisons = 0;
+        const final = tree.mountedKeys();
+        const work = comparisons;
+        expect([...final.values()]).toEqual(keys);
+        for (const [node, key] of survivors) {
+          expect(final.get(node)).toBe(key);
+        }
+        return { work, batchVisits };
+      });
+    }
+
+    const together = yield* measure([]);
+    const front = yield* measure(descriptions.slice(10));
+    const mixed = yield* measure([...descriptions.slice(3, 20), ...descriptions.slice(30, 46)]);
+    expect(together.work).toBeGreaterThan(0);
+    expect(together.batchVisits).toEqual([]);
+    expect(front).toEqual({ work: together.work, batchVisits: [descriptions.length] });
+    expect(mixed).toEqual({ work: together.work, batchVisits: [descriptions.length] });
   });
 
   it("C1: mounted keys agree with individual lookups in canonical ancestry order", function* () {
@@ -830,8 +909,8 @@ describe("REPL composition: the vendored snapshot", () => {
 
     expect(differing.sort()).toEqual(["lib/focus.ts", "lib/mod.ts", "lib/node.ts", "lib/root.ts"]);
     expect(recorded.patches.map((patch) => patch.name).sort()).toEqual([
-      "executablemd/caller-owned-root",
       "executablemd/containment-aware-removal",
+      "executablemd/node-ownership-and-batch-placement",
     ]);
   });
 

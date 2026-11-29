@@ -1,6 +1,6 @@
 <Test name="draft caret movement stays at its baseline calls" timeout="1800s">
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
       <Each in={["Up", "Up", "Up"]} let="key">
         <Terminal.Key key={key} />
         <Terminal.Scroll pattern="." />
@@ -22,7 +22,7 @@
     title="Thirty arrow keys in the draft, window initially still, 120 lines"
     captures={[{calls: capture0.calls}]} />
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
       <Each in={["Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up"]} let="key">
         <Terminal.Key key={key} />
         <Terminal.Scroll pattern="." />
@@ -40,7 +40,7 @@
     title="Thirty arrow keys in the draft, window moved by warm-up, 120 lines"
     captures={[{calls: capture1.calls}]} />
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}} draft={{lines: 368}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}} draft={{lines: 368}}>
       <Each in={["Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up", "Up"]} let="key">
         <Terminal.Key key={key} />
         <Terminal.Scroll pattern="." />
@@ -61,7 +61,7 @@
 
 <Test name="draft-wheel" timeout="1800s">
   <Terminal columns={200} rows={52}>
-    <XMD.Repl mounted={true} history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
+    <XMD.Repl mounted={true} todoRefresh="startup-only" history={{rounds: 12, linesPerRound: 32}} draft={{lines: 120}}>
       <Terminal.Scroll at={{row: 10, column: 60}} pattern="u." />
       <Terminal.WaitForText text="DRAFT-LINE-072" />
       <Profile label="draft-wheel" mode="calls" as="draftWheel">

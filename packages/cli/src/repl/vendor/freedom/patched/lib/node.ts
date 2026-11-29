@@ -48,7 +48,7 @@ export class NodeImpl implements Node {
   scope: Scope;
   #dispose: () => Promise<void>;
 
-  // PATCH executablemd/caller-owned-root: `owner` added. Upstream parents a
+  // PATCH executablemd/node-ownership-and-batch-placement: `owner` added. Upstream parents a
   // root node's scope to Effection's `global`, so the tree outlives whoever
   // created it, host context never reaches it, and a failure inside node work
   // raises into a no-op boundary. A child still parents to its own parent; only
@@ -179,6 +179,41 @@ export const NodeApi = createApi("freedom:node", {
     state.markDirty();
     return child;
   },
+  // PATCH executablemd/node-ownership-and-batch-placement: group appended
+  // children by surviving anchor, then rebuild insertion order once.
+  placeChildrenBefore(node: NodeImpl, insertions: ReadonlyMap<Node, Node>): void {
+    const groups = new Map<Node, NodeImpl[]>();
+    for (const [child, anchor] of insertions) {
+      if (
+        !(child instanceof NodeImpl) || !node._children.has(child) ||
+        !(anchor instanceof NodeImpl) || !node._children.has(anchor) ||
+        insertions.has(anchor)
+      ) {
+        throw new Error("placeChildrenBefore: expected direct children and surviving anchors");
+      }
+      const siblings = groups.get(anchor);
+      if (siblings === undefined) {
+        groups.set(anchor, [child]);
+      } else {
+        siblings.push(child);
+      }
+    }
+
+    const reordered = new Set<NodeImpl>();
+    for (const child of node._children) {
+      const siblings = groups.get(child);
+      if (siblings !== undefined) {
+        for (const inserted of siblings) {
+          reordered.add(inserted);
+        }
+      }
+      if (!insertions.has(child)) {
+        reordered.add(child);
+      }
+    }
+    node._children = reordered;
+    node.scope.expect(TreeContext).markDirty();
+  },
   sort(node: NodeImpl, fn: ((a: Node, b: Node) => number) | undefined): void {
     node._sortFn = fn;
     node.scope.expect(TreeContext).markDirty();
@@ -194,6 +229,19 @@ export const NodeApi = createApi("freedom:node", {
     return node.destroy();
   },
 });
+
+export function placeChildrenBefore(
+  parent: Node,
+  insertions: ReadonlyMap<Node, Node>,
+): void {
+  if (insertions.size === 0) {
+    return;
+  }
+  if (!(parent instanceof NodeImpl)) {
+    throw new Error("placeChildrenBefore: expected a Freedom node");
+  }
+  NodeApi.invoke(parent.scope, "placeChildrenBefore", [parent, insertions]);
+}
 
 export const NodeContext: Context<NodeImpl> = createContext<NodeImpl>(
   "freedom:current-node",
