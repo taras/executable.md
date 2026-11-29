@@ -76,6 +76,7 @@ export function* generateTypingHistory(
   rounds: number,
   lines: number,
   rich = false,
+  replyLines = 0,
 ): Operation<MountedHistory> {
   for (let round = 0; round < rounds; round++) {
     const payload = typingPayload(round, rounds, lines);
@@ -85,13 +86,10 @@ export function* generateTypingHistory(
     });
     const settled =
       round === rounds - 1 ? "Settled TAIL." : `Settled R${String(round).padStart(3, "0")}.`;
-    page.repl.fake.script({
-      reply: rich
-        ? `<Output>${"x".repeat(90)}
- 
-${settled} 界 é 🙂</Output>`
-        : `<Output>${settled}</Output>`,
-    });
+    const reply = rich ? `${"x".repeat(90)}\n \n${settled} 界 é 🙂` : settled;
+    const authored =
+      replyLines === 0 ? reply : `${typingPayload(round, rounds, replyLines)}\n\n${reply}`;
+    page.repl.fake.script({ reply: `<Output>${authored}</Output>` });
     const prompts = page.repl.fake.prompts.length;
     const request = round === rounds - 1 ? "Ask TAIL" : `Ask R${String(round).padStart(3, "0")}`;
     yield* intoComposer(page);

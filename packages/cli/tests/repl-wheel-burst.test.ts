@@ -209,7 +209,7 @@ describe("wheel bursts in one input chunk", () => {
     function* endpoints(move: typeof burst) {
       return yield* scoped(function* () {
         const page = yield* useReplPage({ size: SIZE });
-        yield* generateTypingHistory(page, 2, 80);
+        yield* generateTypingHistory(page, 2, 1, false, 80);
         // The name alone wraps the staged refusal past the searched paths, which
         // vary by platform, so clearing it frees more rows than one tick moves.
         yield* intoDraft(page);
