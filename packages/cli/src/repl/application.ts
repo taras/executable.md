@@ -8721,10 +8721,6 @@ interface ReplInspectionRow {
   readonly wrap?: boolean;
 }
 
-function linkedEntryAction(key: string) {
-  return { select: "scope", scopes: [key], revealEntries: true };
-}
-
 function inspectionReading(
   view: ReplView,
   inspection: ReplInspection,
@@ -8742,7 +8738,7 @@ function inspectionReading(
     rows.push({ key: `drawer:inspection:${key}`, text, style: styleOf("action"), action, wrap });
   };
   const link = (key: string, round: number) => {
-    choose(`entry:${key}`, `linked entry Round ${round} ›`, linkedEntryAction(key));
+    choose(`entry:${key}`, `linked entry Round ${round} ›`, { select: "scope", scopes: [key] });
   };
   const block = (key: string, text: string) => {
     if (text !== "") {
@@ -13083,7 +13079,7 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
         text: `${CONTROL_ROOM}${MARKER_ROOM}Entry ${entry.order} · ${state.word} ›`,
         style: state.style,
         mark: WORK_MARK,
-        action: linkedEntryAction(entry.key),
+        action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
     for (const status of staging.activity) {
