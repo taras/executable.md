@@ -1,6 +1,7 @@
-import { createSignal, ensure, race, resource, until, withResolvers } from "effection";
+import { createSignal, ensure, race, resource, spawn, until, withResolvers } from "effection";
 import type { Operation, Subscription } from "effection";
-import { join, resolve } from "node:path";
+import { access } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { watch } from "chokidar";
 
 /**
@@ -18,7 +19,11 @@ export class TodoWatchError extends Error {
  * Notifications that `todo.md` in one workspace may have changed.
  *
  * The file may be missing when the watch starts and appear, be replaced
- * atomically, disappear and reappear later.
+ * atomically, disappear and reappear later. The workspace directory itself may
+ * be missing too: a legacy execution has no paired directory until its first
+ * explicit Sidekick message publishes one, and creating it here would turn that
+ * execution into a broken pair. Until it exists, the nearest existing ancestor
+ * is watched for the next missing component, one level at a time.
  * The subscription exists before the watcher reports ready, so a read taken
  * after this returns sees every edit that no later notification announces.
  */
@@ -26,46 +31,111 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
   return yield* resource<Subscription<void, never>>(function* (provide) {
     const changes = createSignal<void, never>();
     const subscription = yield* changes;
-    const ready = withResolvers<void>();
+    const arrivals = createSignal<void, never>();
+    const arrived = yield* arrivals;
     const failed = withResolvers<never>();
-    // The workspace directory, not the file: a watch on a missing path or on
-    // a file replaced by rename can be left on a parent subscription or an old
-    // inode, while the directory sees every create, rename and removal of it.
     const directory = resolve(workspace);
     const target = join(directory, "todo.md");
-    const watcher = watch(directory, {
-      depth: 0,
-      ignored: (path) => path !== directory && path !== target,
-      ignoreInitial: true,
-      persistent: true,
-      usePolling: false,
-      atomic: true,
-    });
-    yield* ensure(function* () {
-      yield* until(watcher.close());
-    });
-    // Chokidar lets CHOKIDAR_USEPOLLING override the option above for every
-    // watcher in the process; polling is what this watch exists to replace.
-    if (watcher.options.usePolling) {
-      throw new TodoWatchError(
-        "CHOKIDAR_USEPOLLING enables polling, which the TODO watch does not use. " +
-          "Unset it or set it to false and start the REPL again.",
-      );
-    }
-    watcher.on("error", (error) => {
-      failed.reject(
-        new TodoWatchError("todo.md can no longer be watched for changes.", { cause: error }),
-      );
-    });
-    watcher.on("ready", () => ready.resolve());
-    watcher.on("all", (_event, path) => {
-      if (path === target) {
-        changes.send();
+
+    // One non-recursive watch of the nearest existing directory on the way to
+    // the workspace, passing only the one path that moves this watch forward:
+    // todo.md once the workspace exists, the next missing component before.
+    function* arm(): Operation<{ readonly final: boolean; close(): Operation<void> }> {
+      let base = directory;
+      let next: string | undefined;
+      while (!(yield* present(base))) {
+        next = base;
+        base = dirname(base);
+        if (base === next) {
+          throw new TodoWatchError(`no ancestor of ${directory} exists to watch.`);
+        }
       }
+      const awaited = next ?? target;
+      const watcher = watch(base, {
+        depth: 0,
+        ignored: (path) => path !== base && path !== awaited,
+        ignoreInitial: true,
+        persistent: true,
+        usePolling: false,
+        atomic: true,
+      });
+      const close = () => until(watcher.close());
+      // Chokidar lets CHOKIDAR_USEPOLLING override the option above for every
+      // watcher in the process; polling is what this watch exists to replace.
+      if (watcher.options.usePolling) {
+        yield* close();
+        throw new TodoWatchError(
+          "CHOKIDAR_USEPOLLING enables polling, which the TODO watch does not use. " +
+            "Unset it or set it to false and start the REPL again.",
+        );
+      }
+      const ready = withResolvers<void>();
+      watcher.on("error", (error) => {
+        failed.reject(
+          new TodoWatchError("todo.md can no longer be watched for changes.", { cause: error }),
+        );
+      });
+      watcher.on("ready", () => ready.resolve());
+      watcher.on("all", (_event, path) => {
+        if (path !== awaited) {
+          return;
+        }
+        if (next === undefined) {
+          changes.send();
+        } else {
+          arrivals.send();
+        }
+      });
+      // Closed here unless it is handed back, because a failure or a halt
+      // before then leaves it with no other owner.
+      let armed = false;
+      try {
+        yield* race([ready.operation, failed.operation]);
+        // Initial entries are not reported, so a component created between
+        // the existence check and readiness would otherwise never arrive.
+        if (next !== undefined && (yield* present(next))) {
+          arrivals.send();
+        }
+        armed = true;
+      } finally {
+        if (!armed) {
+          yield* close();
+        }
+      }
+      return { final: next === undefined, close };
+    }
+
+    let current = yield* arm();
+    yield* ensure(function* () {
+      yield* current.close();
     });
-    yield* race([ready.operation, failed.operation]);
+    if (!current.final) {
+      yield* spawn(function* () {
+        while (!current.final) {
+          yield* race([arrived.next(), failed.operation]);
+          // The deeper watch is ready before the shallower one closes, and
+          // the notification after it covers whatever the workspace gained
+          // while neither watch was looking at it.
+          const previous = current;
+          current = yield* arm();
+          yield* previous.close();
+          if (current.final) {
+            changes.send();
+          }
+        }
+      });
+    }
     yield* provide({
       next: () => race([subscription.next(), failed.operation]),
     });
   });
+}
+
+function present(path: string): Operation<boolean> {
+  return until(
+    access(path).then(
+      () => true,
+      () => false,
+    ),
+  );
 }

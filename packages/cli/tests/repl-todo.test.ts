@@ -5,7 +5,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { call, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Stream } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import process from "node:process";
 import { TodoWatchError } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
@@ -551,6 +551,25 @@ describe("TODO change notifications", () => {
       yield* sleep(20);
       yield* save(path, root, "- [ ] second\n");
       expect(yield* settles(todo, "- [ ] second\n")).toBe("- [ ] second\n");
+    });
+  }
+
+  for (const [name, establish] of [
+    ["at once", (root: string) => until(mkdir(`${root}/missing/ws`, { recursive: true }))],
+    ["one level at a time", function* (root: string) {
+      yield* until(mkdir(`${root}/missing`));
+      yield* sleep(20);
+      yield* until(mkdir(`${root}/missing/ws`));
+    }],
+  ] as const) {
+    it(`follows a nested missing workspace created ${name} without creating it`, function* () {
+      const root = yield* fixture();
+      const workspace = `${root}/missing/ws`;
+      const todo = yield* useTodo(workspace);
+      expect(yield* exists(`${root}/missing`)).toBe(false);
+      yield* establish(root);
+      yield* writeTextFile(`${workspace}/todo.md`, "- [ ] arrived\n");
+      expect(yield* settles(todo, "- [ ] arrived\n")).toBe("- [ ] arrived\n");
     });
   }
 
