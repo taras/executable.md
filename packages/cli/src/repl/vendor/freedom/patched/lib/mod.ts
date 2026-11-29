@@ -8,9 +8,9 @@ export type {
 
 export { createNodeData } from "./types.ts";
 
-// PATCH executablemd/caller-owned-root: `useRoot` added.
+// PATCH executablemd/node-ownership-and-batch-placement: `useRoot` added.
 export { createRoot, useRoot } from "./root.ts";
-export { NodeApi } from "./node.ts";
+export { NodeApi, placeChildrenBefore } from "./node.ts";
 
 export { type Dispatch, DispatchApi } from "./dispatch.ts";
 

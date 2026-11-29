@@ -5,7 +5,7 @@ import { NodeImpl } from "./node.ts";
 import { TreeContext, type TreeState } from "./state.ts";
 import { DispatchApi } from "./dispatch.ts";
 
-// PATCH executablemd/caller-owned-root: `options.scope`. Without an owner the
+// PATCH executablemd/node-ownership-and-batch-placement: `options.scope`. Without an owner the
 // root scope is parented to Effection's `global`.
 export function createRoot(options?: { scope?: Scope }): Root {
   const output = createSignal<void, never>();
@@ -59,7 +59,7 @@ export function createRoot(options?: { scope?: Scope }): Root {
 }
 
 /**
- * PATCH executablemd/caller-owned-root: the owned surface.
+ * PATCH executablemd/node-ownership-and-batch-placement: the owned surface.
  *
  * The root is a child of the scope that asked for it, so it inherits that
  * scope's contexts, node work that fails raises into an owner that can see it,
