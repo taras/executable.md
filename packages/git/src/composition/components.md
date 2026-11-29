@@ -355,6 +355,31 @@ most ten requests. [GitHub REST search rate limits](https://docs.github.com/en/r
 <Query value={pages} yq="[.[].items[].html_url]" as="pullRequestUrls" />
 ```
 
+## Project.Items
+
+Read a snapshot of matching GitHub project items in a Deno or compiled REPL
+entry. Use the project URL, including for items from other repositories.
+
+```xmd
+<Project.Items url="https://github.com/orgs/acme/projects/7" query="is:issue is:open status:Ready" as="readyItems" />
+```
+
+Omit `query` for all accessible issues, pull requests and draft items. The
+snapshot binds an array, which is empty if GitHub reports no matches.
+
+```xmd
+<Project.Items url="https://github.com/users/octocat/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
+```
+
+Watch checks immediately, then polls while the result is empty. Use
+`timeoutSeconds` with `watch` to set a deadline. Branch on `outcome` to
+distinguish `matched` from `incomplete`. An incomplete result has a `reason`
+of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
+
+The operator lists available project URLs in `XMD_REPL_GITHUB_PROJECTS`.
+See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
+for credential requirements.
+
 ## IssueTracker
 
 Selects the issue tracker its content works with.

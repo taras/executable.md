@@ -119,3 +119,5 @@ export { selectCheckout } from "./src/deno/run-composition/operations.ts";
 export type { RegisteredCheckout } from "./src/deno/run-composition/operations.ts";
 export { selectionRegistry } from "./src/deno/selections.ts";
 export type { SelectionRegistry } from "./src/deno/selections.ts";
+
+export { useReplProjectItems } from "./src/deno/composition/project-items.ts";

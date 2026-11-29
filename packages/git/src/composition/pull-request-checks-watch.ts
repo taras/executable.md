@@ -425,7 +425,7 @@ function* withinDeadline(state: CheckWatchState, body: () => Operation<void>): O
   }
 }
 
-function* untilDeadline(deadline: bigint): Operation<void> {
+export function* untilDeadline(deadline: bigint): Operation<void> {
   for (;;) {
     const left = yield* remaining(deadline);
     if (left <= 0n) {

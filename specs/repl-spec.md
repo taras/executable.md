@@ -2961,6 +2961,21 @@ credential, rather than the document's. A URL outside what this host authorized
 refuses — including on reopening, so permission withdrawn while you were away is
 withdrawn for the continuation too.
 
+### Reading and watching GitHub project items
+
+Read the ready issues in a project or wait for work to become available:
+
+```xmd
+<Project.Items url="https://github.com/orgs/acme/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
+```
+
+The operator authorizes the project URL. The entry checks immediately and
+waits after a complete empty observation. The binding reports a match,
+timeout, or read error. Omit `watch` for an array of the items visible now.
+Draft **Stop** cancels the pending read or wait. Reopening an acknowledged
+result restores that observation without a GitHub read.
+See the [project items contract](workflow-workspace-spec.md#github-project-items).
+
 ### Watching a pull request's checks
 
 Wait for CI in the same entry that needs the answer:

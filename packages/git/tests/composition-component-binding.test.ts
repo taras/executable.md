@@ -240,13 +240,14 @@ describe("one registry for every repository operation, and the policy an executi
     }
   });
 
-  it("A1: one registry carries all seventeen names, the six operations included", function* (): Operation<void> {
+  it("A1: one registry carries all eighteen names, the six declarations included", function* (): Operation<void> {
     // There is no second catalog and no reduced one. Every command that carries
-    // this vocabulary registers the same seventeen, which is what says the names
+    // this vocabulary registers the same eighteen, which is what says the names
     // exist — to a run, to validation and to `xmd syntax` alike.
     const registered = COMPOSITION_REGISTRATIONS.map((entry) => entry.name);
-    expect(registered).toHaveLength(17);
-    expect(new Set(registered).size).toBe(17);
+    expect(registered).toHaveLength(18);
+    expect(new Set(registered).size).toBe(18);
+    expect(registered).toContain("Project.Items");
     for (const name of OPERATIONS) {
       expect(registered).toContain(name);
     }

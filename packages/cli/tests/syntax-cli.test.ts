@@ -166,6 +166,7 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
+  "Project.Items",
   "IssueTracker",
   "Issue",
 ] as const;
@@ -225,7 +226,7 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entry.as).toBe("Optional. Captures the rendered text instead of emitting it.");
   });
 
-  it("ORC1: names all twelve repository-composition components, with contracts", function* () {
+  it("ORC1: names the repository-composition components with their contracts", function* () {
     // Described because the profile carries the Plugin that declares them.
     // `xmd syntax` renders the run profile's vocabulary, and the repository
     // components are the bundled Plugin's rather than the engine's own.

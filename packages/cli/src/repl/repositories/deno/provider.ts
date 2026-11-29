@@ -62,6 +62,7 @@ import {
   useDenoRepositoryOperations,
   useReplGitHubCheckLogs,
   useReplGitHubSearch,
+  useReplProjectItems,
 } from "@executablemd/git/deno";
 import type { DenoPullRequestOperations, DenoRepositoryOperations } from "@executablemd/git/deno";
 import { Repository } from "@executablemd/git/api";
@@ -120,6 +121,7 @@ export interface ReplRecordingOptions {
   readonly mounts?: WorkspaceMountTable;
   readonly projectCwd?: string;
   readonly workspace?: string;
+  readonly projectItemsSource?: Parameters<typeof useReplProjectItems>[1];
   /**
    * How this entry performs native repository work.
    *
@@ -305,6 +307,7 @@ export function* replRepositoryInstallation(
     admissions: [...admissions, ...(filesystem.admissions ?? [])],
     *install() {
       yield* useEntryIssueTransport({});
+      yield* useReplProjectItems(owner, options.projectItemsSource);
       yield* useReplGitHubSearch(owner, function* (selection) {
         const refuse = () =>
           new GitOperationAdmissionError(

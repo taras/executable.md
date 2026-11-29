@@ -69,8 +69,8 @@ every other invocation does.
 - Agent permissions remain caller-selected.
 
 Repository operations are part of that environment under Deno and inside the
-compiled binary. The ordinary provider gives a document the same seventeen
-repository components a workflow run has, over the caller's own filesystem:
+compiled binary. Ordinary runs register the same components as workflow runs.
+The ordinary provider operates over the caller's own filesystem:
 
 - The **ambient Repository** is the Git checkout the command was run in,
   discovered when the first element asks for one — never at installation — and
@@ -103,7 +103,7 @@ repository components a workflow run has, over the caller's own filesystem:
 - `<Issue>`, pull-request reads and `<GitHub.Search>` reach the same configured transports under the same host ceilings, retaining
   nothing.
 
-Node and Bun register the same seventeen declarations and install no operational
+Node and Bun register the same eighteen declarations and install no operational
 repository provider, so `xmd syntax` describes one language everywhere and
 every repository operation there reports an absent provider before a lock, a
 credential, a subprocess or a request exists. `<Dir>` is canonical core's
@@ -2460,6 +2460,49 @@ request and full result as one `github_search` read. Pagination mode is part
 of the request identity. Replay validates every retained page against the
 admitted request and restores the result without opening a GitHub session.
 A failed later page publishes no successful partial result.
+
+#### GitHub project items
+
+`<Project.Items>` is a self-closing component from the bundled Git Plugin.
+Deno and compiled REPL entries provide the read. The component requires `as`
+and an HTTPS GitHub project URL of the form
+`https://github.com/orgs/OWNER/projects/NUMBER` or
+`https://github.com/users/OWNER/projects/NUMBER`.
+
+The host admits exact project URLs from the operator's
+`XMD_REPL_GITHUB_PROJECTS` JSON array. An unset list admits no projects.
+Matching ignores case and an optional trailing slash. Admission precedes
+credential access, including when reopening a retained entry. The provider
+uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the GitHub CLI's stored login
+when neither variable is set. Use a Projects read credential supported by
+the endpoint. Organization reads support tokens with the organization's
+Projects read permission. User project reads require a classic token or
+OAuth credential with `read:project` access.
+
+The provider sends GET to the corresponding `/orgs/OWNER/projectsV2/NUMBER/items`
+or `/users/OWNER/projectsV2/NUMBER/items` REST endpoint. It passes the optional
+`query` as GitHub's native `q` filter. Omitting it reads all accessible item
+kinds. The project's visibility under the credential governs which items are
+available, including items from other repositories. The provider does not
+follow item content URLs or mutate the project.
+
+A snapshot binds an array of original item objects in GitHub's order,
+including an empty array when a complete read finds no matches. The reader
+follows cursor pagination within the same project and query. Redirects,
+unusable continuation links or failed pages fail the entire snapshot without
+binding a partial array.
+
+With `watch`, the entry reads immediately and polls every ten seconds after
+each complete empty observation. The first complete nonempty observation
+binds `{ outcome: "matched", items }`. A failed observation or an expired
+deadline binds `{ outcome: "incomplete", reason, items: [] }` with `reason`
+set to `read-error` or `timeout`. An optional positive number `timeoutSeconds`
+is valid with `watch` and bounds polling and in-flight reads. Without it,
+the watch has no deadline.
+
+Cancellation stops reads and polling without binding a result. Replaying an
+acknowledged snapshot or watch restores its binding without a GitHub request.
+An unfinished observation can be attempted again when the entry continues.
 
 ### 7.8 Local repository reads
 
