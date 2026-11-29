@@ -2,10 +2,12 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, spawn, suspend, until, withResolvers } from "effection";
-import type { Operation } from "effection";
+import { call, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
+import type { Operation, Stream } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import process from "node:process";
+import { TodoWatchError } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
@@ -477,5 +479,80 @@ describe("TODO typed component and historical result", () => {
     if (read.ok) {
       expect(read.value.output).toContain('"text": "generated"');
     }
+  });
+});
+
+describe("TODO change notifications", () => {
+  function* noticed(
+    todo: { readonly changes: Stream<void, never>; read(): Operation<{ source: string }> },
+    change: () => Operation<void>,
+  ): Operation<string> {
+    const changes = yield* todo.changes;
+    yield* change();
+    yield* race([
+      changes.next(),
+      call(function* () {
+        yield* sleep(5000);
+        throw new Error("todo.md changed without a notification");
+      }),
+    ]);
+    return (yield* todo.read()).source;
+  }
+
+  it("notices a missing file appear, an atomic save, removal and recreation without refresh", function* () {
+    const root = yield* fixture();
+    const todo = yield* useTodo(root);
+    const path = `${root}/todo.md`;
+    expect(
+      yield* noticed(todo, () => writeTextFile(path, "- [ ] created\n")),
+    ).toBe("- [ ] created\n");
+    expect(
+      yield* noticed(todo, function* () {
+        yield* writeTextFile(`${root}/todo.md.tmp`, "- [ ] atomic\n");
+        yield* until(rename(`${root}/todo.md.tmp`, path));
+      }),
+    ).toBe("- [ ] atomic\n");
+    expect(yield* noticed(todo, () => until(rm(path)))).toBe("");
+    expect(
+      yield* noticed(todo, () => writeTextFile(path, "- [ ] recreated\n")),
+    ).toBe("- [ ] recreated\n");
+    expect(todo.pending).toEqual([]);
+  });
+
+  it("refuses the polling Chokidar's environment override would select", function* () {
+    const root = yield* fixture();
+    const before = process.env.CHOKIDAR_USEPOLLING;
+    process.env.CHOKIDAR_USEPOLLING = "1";
+    try {
+      const error = yield* failure(() => useTodo(root));
+      expect(error).toBeInstanceOf(TodoWatchError);
+    } finally {
+      if (before === undefined) {
+        delete process.env.CHOKIDAR_USEPOLLING;
+      } else {
+        process.env.CHOKIDAR_USEPOLLING = before;
+      }
+    }
+  });
+
+  it("stays idle with no change and releases the watch with its session", function* () {
+    const root = yield* fixture();
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] idle\n");
+    let sent = 0;
+    yield* scoped(function* () {
+      const todo = yield* useTodo(root);
+      const changes = yield* todo.changes;
+      yield* spawn(function* () {
+        while (true) {
+          yield* changes.next();
+          sent++;
+        }
+      });
+      yield* sleep(500);
+    });
+    expect(sent).toBe(0);
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] after close\n");
+    yield* sleep(200);
+    expect(sent).toBe(0);
   });
 });

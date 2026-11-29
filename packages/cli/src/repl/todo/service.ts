@@ -6,7 +6,6 @@ import {
   Ok,
   resource,
   scoped,
-  sleep,
   spawn,
   suspend,
   withResolvers,
@@ -23,6 +22,7 @@ import { applyTodoDiff, parseTodo, todoDiff, TodoEditError } from "./document.ts
 import type { TodoDocument, TodoItem } from "./document.ts";
 import { captureTodoSource } from "./source.ts";
 import { TodoSourceError } from "./source.ts";
+import { useTodoWatch } from "./watch.ts";
 import { Agent } from "@executablemd/agent/api";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
 
@@ -262,10 +262,13 @@ export function* useTodo(workspace: string): Operation<TodoService> {
         });
       },
     };
+    // Subscribed before the first read, so an edit landing between the two is
+    // either in that read or in a notification still waiting to be taken.
+    const notifications = yield* useTodoWatch(workspace);
     yield* refresh();
     yield* spawn(function* () {
       while (true) {
-        yield* sleep(250);
+        yield* notifications.next();
         yield* refresh();
       }
     });
