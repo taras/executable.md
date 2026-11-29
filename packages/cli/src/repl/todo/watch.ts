@@ -1,7 +1,14 @@
 import { createSignal, ensure, race, resource, until, withResolvers } from "effection";
 import type { Operation, Subscription } from "effection";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { watch } from "chokidar";
+
+/**
+ * How long after a notification a second read still catches an edit Chokidar
+ * folded into it: it drops a change within 50 ms of the last one it reported,
+ * and holds an unlink up to 100 ms waiting for a replacing add.
+ */
+export const TODO_WATCH_SETTLE_MS = 150;
 
 export class TodoWatchError extends Error {
   override name = "TodoWatchError";
@@ -10,8 +17,8 @@ export class TodoWatchError extends Error {
 /**
  * Notifications that `todo.md` in one workspace may have changed.
  *
- * The file is watched by its direct path so it may be missing when the watch
- * starts and appear, be replaced atomically, disappear and reappear later.
+ * The file may be missing when the watch starts and appear, be replaced
+ * atomically, disappear and reappear later.
  * The subscription exists before the watcher reports ready, so a read taken
  * after this returns sees every edit that no later notification announces.
  */
@@ -21,7 +28,14 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
     const subscription = yield* changes;
     const ready = withResolvers<void>();
     const failed = withResolvers<never>();
-    const watcher = watch(join(workspace, "todo.md"), {
+    // The workspace directory, not the file: a watch on a missing path or on
+    // a file replaced by rename can be left on a parent subscription or an old
+    // inode, while the directory sees every create, rename and removal of it.
+    const directory = resolve(workspace);
+    const target = join(directory, "todo.md");
+    const watcher = watch(directory, {
+      depth: 0,
+      ignored: (path) => path !== directory && path !== target,
       ignoreInitial: true,
       persistent: true,
       usePolling: false,
@@ -44,7 +58,11 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, n
       );
     });
     watcher.on("ready", () => ready.resolve());
-    watcher.on("all", () => changes.send());
+    watcher.on("all", (_event, path) => {
+      if (path === target) {
+        changes.send();
+      }
+    });
     yield* race([ready.operation, failed.operation]);
     yield* provide({
       next: () => race([subscription.next(), failed.operation]),

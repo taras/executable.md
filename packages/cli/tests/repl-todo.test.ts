@@ -519,6 +519,60 @@ describe("TODO change notifications", () => {
     expect(todo.pending).toEqual([]);
   });
 
+  function* settles(todo: { readonly current: { ok: boolean; value?: { source: string } } }, expected: string): Operation<string | undefined> {
+    for (let waited = 0; waited < 1500; waited += 25) {
+      const current = todo.current;
+      if (current.ok && current.value?.source === expected) {
+        return expected;
+      }
+      yield* sleep(25);
+    }
+    return todo.current.ok ? todo.current.value?.source : undefined;
+  }
+
+  for (const [name, save] of [
+    ["two in-place writes", (path: string, root: string, text: string) => writeTextFile(path, text)],
+    ["two rename saves", function* (path: string, root: string, text: string) {
+      yield* writeTextFile(`${root}/todo.md.tmp`, text);
+      yield* until(rename(`${root}/todo.md.tmp`, path));
+    }],
+    ["a truncate then a write", function* (path: string, _root: string, text: string) {
+      yield* writeTextFile(path, "");
+      yield* sleep(20);
+      yield* writeTextFile(path, text);
+    }],
+  ] as const) {
+    it(`observes the last of ${name} 20 ms apart`, function* () {
+      const root = yield* fixture();
+      const path = `${root}/todo.md`;
+      yield* writeTextFile(path, "- [ ] initial\n");
+      const todo = yield* useTodo(root);
+      yield* save(path, root, "- [ ] first\n");
+      yield* sleep(20);
+      yield* save(path, root, "- [ ] second\n");
+      expect(yield* settles(todo, "- [ ] second\n")).toBe("- [ ] second\n");
+    });
+  }
+
+  it("ignores other files in the workspace", function* () {
+    const root = yield* fixture();
+    yield* writeTextFile(`${root}/todo.md`, "- [ ] mine\n");
+    const todo = yield* useTodo(root);
+    let sent = 0;
+    const changes = yield* todo.changes;
+    yield* spawn(function* () {
+      while (true) {
+        yield* changes.next();
+        sent++;
+      }
+    });
+    yield* writeTextFile(`${root}/notes.md`, "other\n");
+    yield* writeTextFile(`${root}/todo.md.bak`, "- [ ] other\n");
+    yield* sleep(300);
+    expect(sent).toBe(0);
+    expect((yield* todo.read()).source).toBe("- [ ] mine\n");
+  });
+
   it("refuses the polling Chokidar's environment override would select", function* () {
     const root = yield* fixture();
     const before = process.env.CHOKIDAR_USEPOLLING;

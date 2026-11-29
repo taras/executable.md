@@ -6,6 +6,7 @@ import {
   Ok,
   resource,
   scoped,
+  sleep,
   spawn,
   suspend,
   withResolvers,
@@ -22,7 +23,7 @@ import { applyTodoDiff, parseTodo, todoDiff, TodoEditError } from "./document.ts
 import type { TodoDocument, TodoItem } from "./document.ts";
 import { captureTodoSource } from "./source.ts";
 import { TodoSourceError } from "./source.ts";
-import { useTodoWatch } from "./watch.ts";
+import { TODO_WATCH_SETTLE_MS, useTodoWatch } from "./watch.ts";
 import { Agent } from "@executablemd/agent/api";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
 
@@ -269,6 +270,10 @@ export function* useTodo(workspace: string): Operation<TodoService> {
     yield* spawn(function* () {
       while (true) {
         yield* notifications.next();
+        yield* refresh();
+        // Chokidar folds a change that closely follows a reported one into it,
+        // so one more read after its window sees the edit it did not announce.
+        yield* sleep(TODO_WATCH_SETTLE_MS);
         yield* refresh();
       }
     });
