@@ -217,6 +217,52 @@ describe("History over a long retained history", () => {
     expect(presenter.renderer.engines()).toEqual({ measuring: 1, drawing: 1 });
   });
 
+  it("reveals the adjacent position past either viewport edge without selecting it", function* () {
+    const model = yield* largeHistory();
+    const presenter = yield* usePresenter(NARROW);
+    const closed = initialState("positions-keyboard");
+    const first = yield* presenter.commit(viewOf(closed, model, NARROW));
+    const opened = yield* pressHistory(presenter, first, closed, model);
+    const reading = yield* presenter.commit(viewOf(opened, model, NARROW));
+    const order = model.checkpoints.toReversed().map(({ marker }) => "drawer:marker:" + marker);
+    const bottom = markers(reading).length;
+    for (const [index, key, step] of [
+      [bottom - 1, "ArrowDown", 1],
+      [bottom, "Alt+ArrowUp", -1],
+    ] satisfies readonly (readonly [number, "ArrowDown" | "Alt+ArrowUp", number])[]) {
+      const scrolled = reduceRepl(
+        opened,
+        { kind: "scroll", delta: step === 1 ? 0 : bottom },
+        model,
+        LIVE,
+        reading.committed.admission,
+      ).state;
+      const focused = reduceRepl(
+        scrolled,
+        { kind: "reveal", key: order[index] },
+        model,
+        LIVE,
+      ).state;
+      const before = yield* presenter.commit(viewOf(focused, model, NARROW));
+      expect(markers(before)).not.toContain(order[index + step]);
+      const result = yield* presenter.tree.dispatch({ kind: "key", key });
+      if (!result.ok || result.value.outcome !== "action") {
+        throw new Error("The adjacent position was not requested");
+      }
+      expect(result.value.action).toEqual({ kind: "reveal", key: order[index + step] });
+      const moved = reduceRepl(
+        focused,
+        result.value.action,
+        model,
+        LIVE,
+        before.committed.admission,
+      ).state;
+      const after = yield* presenter.commit(viewOf(moved, model, NARROW));
+      expect(markers(after)).toContain(order[index + step]);
+      expect(moved.route.at).toBeUndefined();
+    }
+  });
+
   it("wheel reaches both ends without selecting and activates the scrolled row", function* () {
     const model = yield* largeHistory();
     const presenter = yield* usePresenter(NARROW);
