@@ -372,13 +372,14 @@ numeric ID from `Project.Fields`.
 <Project.Items url="https://github.com/users/octocat/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
 ```
 
-In a REPL entry, `watch` checks immediately, then polls while the result is empty. Use
-`timeoutSeconds` with `watch` to set a deadline. Branch on `outcome` to
+Use `watch` only in a REPL entry. It checks immediately, then polls while the
+result is empty. Use `timeoutSeconds` with `watch` to set a deadline. Branch on `outcome` to
 distinguish `matched` from `incomplete`. An incomplete result has a `reason`
 of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
 
-The operator configures project URLs in `XMD_WORKFLOW_GITHUB_PROJECTS` for
-ordinary runs and workflows, or `XMD_REPL_GITHUB_PROJECTS` for REPL entries.
+In a REPL entry, use a GitHub organization or user project URL that your
+credential can read. In ordinary runs and workflows, the URL must also be
+listed in `XMD_WORKFLOW_GITHUB_PROJECTS`.
 See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
 for credential requirements.
 
@@ -386,7 +387,7 @@ for credential requirements.
 
 Look up the numeric ID for Status, then use it to include Status values in
 items from the same project. Set `projectUrl` to a project that has a Status
-field and that your operator has authorized.
+field. The same project access rules apply to both reads.
 
 ```xmd
 <Let as="projectUrl" value="https://github.com/orgs/acme/projects/7" />

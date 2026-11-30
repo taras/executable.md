@@ -2465,20 +2465,22 @@ A failed later page publishes no successful partial result.
 
 `<Project.Items>` is a self-closing component from the bundled Git Plugin.
 Deno and compiled hosts provide snapshots in ordinary runs, workflows and
-REPL entries. Only REPL entries accept `watch`. The component requires `as`
+REPL entries. Use `watch` only in a REPL entry. The component requires `as`
 and an HTTPS GitHub project URL of the form
 `https://github.com/orgs/OWNER/projects/NUMBER` or
 `https://github.com/users/OWNER/projects/NUMBER`.
 
-The host admits exact project URLs from the operator's configuration.
-Ordinary runs and workflows read `XMD_WORKFLOW_GITHUB_PROJECTS`, a JSON object
-such as `{"allowed":["https://github.com/orgs/acme/projects/7"]}`. The object
-accepts an optional `endpoint` for the GitHub API base. REPL entries read
-`XMD_REPL_GITHUB_PROJECTS`, a JSON array of project URLs, and use the shared
-REPL GitHub API base URL override (`XMD_REPL_GITHUB_BASE_URL` or
-`--github-base-url`). An unset list admits no projects.
-Matching ignores case and an optional trailing slash. Admission precedes
-credential access, including when reopening a retained entry. The provider
+REPL entries accept eligible organization and user project URLs without a
+project allowlist. They use the shared REPL GitHub API base URL override
+(`XMD_REPL_GITHUB_BASE_URL` or `--github-base-url`).
+
+Ordinary runs and workflows require the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`,
+a JSON object such as `{"allowed":["https://github.com/orgs/acme/projects/7"]}`.
+The object accepts an optional `endpoint` for the GitHub API base. An unset
+list admits no projects. Matching ignores case and an optional trailing slash.
+Workflow replay checks the allowlist again.
+
+The host validates the URL and API base before credential access. The provider
 uses `GH_TOKEN`, then `GITHUB_TOKEN`, then the GitHub CLI's stored login
 when neither variable is set. Use a Projects read credential supported by
 the endpoint. Organization reads support tokens with the organization's
@@ -2534,8 +2536,8 @@ for the same project.
 The snapshot follows the same cursor and failure rules as `Project.Items`.
 Malformed definitions and failed pages fail the read without binding a partial
 array. Workflows and REPL entries retain acknowledged field snapshots. Replay
-checks URL admission and validates the retained array before restoring it
-without a GitHub request.
+applies the host’s project URL admission rules and validates the retained array
+before restoring it without a GitHub request.
 
 ### 7.8 Local repository reads
 

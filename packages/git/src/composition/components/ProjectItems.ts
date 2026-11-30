@@ -136,7 +136,7 @@ export const projectItemsRegistration: ComponentRegistration = {
   }),
   ...documented({
     description:
-      'Read work from a GitHub project. Supply fields as an array of numeric project field IDs to retrieve their values. `<Project.Items url="https://github.com/orgs/acme/projects/7" query="status:Ready" as="ready" />` reads the Ready items. In a REPL entry, add `watch` to wait for a match.',
+      'Read work from a GitHub project. Supply fields as an array of numeric project field IDs to retrieve their values. `<Project.Items url="https://github.com/orgs/acme/projects/7" query="status:Ready" as="ready" />` reads the Ready items. Use `watch` only in a REPL entry to wait for a match.',
     as: "Required. Binds the array of project items, or a watch outcome with items and a reason if incomplete.",
     context: null,
   }),

@@ -83,7 +83,6 @@ function* fixture(answer: Answer) {
     run(
       markup: string,
       stream = new InMemoryStream(),
-      allowed = [ORG, USER],
       component = "Project.Items",
     ): Operation<string> {
       return scoped(function* () {
@@ -92,11 +91,8 @@ function* fixture(answer: Answer) {
           *cwd() {
             return root;
           },
-          *env([name], next) {
-            if (name === "XMD_REPL_GITHUB_PROJECTS") {
-              return JSON.stringify(allowed);
-            }
-            return yield* next(name);
+          *env() {
+            return undefined;
           },
         });
         yield* API.Files.around({
@@ -290,13 +286,10 @@ describe("Project.Items in a REPL entry", () => {
     ).toBe(false);
   });
 
-  it("refuses invalid props and unlisted projects before opening a credential session", function* () {
+  it("refuses invalid props and project URLs before opening a credential session", function* () {
     const host = yield* fixture(function* () {
       return page([]);
     });
-    expect(yield* host.run(attributes(ORG), new InMemoryStream(), [USER])).toContain(
-      "must be listed",
-    );
     expect(yield* host.run(attributes(ORG, "timeoutSeconds={3}"))).toContain("requires watch");
     expect(yield* host.run(`url="${ORG}"`)).toContain("as");
     expect(yield* host.run(attributes(ORG + "/views/1"))).toContain("project URL");
@@ -353,7 +346,7 @@ describe("Project.Fields in a REPL entry", () => {
     configuration: { duration: 14 },
   };
 
-  it("retains the complete listing and checks admission again on replay", function* () {
+  it("restores the complete organization field listing without a new GitHub session", function* () {
     const host = yield* fixture(function* (url) {
       return url.searchParams.has("after")
         ? page([status])
@@ -363,21 +356,26 @@ describe("Project.Fields in a REPL entry", () => {
           );
     });
     const stream = new InMemoryStream();
-    const run = (recording: InMemoryStream, allowed = [ORG]) =>
-      host.run(attributes(ORG), recording, allowed, "Project.Fields");
+    const run = (recording: InMemoryStream) =>
+      host.run(attributes(ORG), recording, "Project.Fields");
     expect(rendered(yield* run(stream))).toEqual([sprint, status]);
     const prefix = (yield* stream.readAll()).filter(
       (event) => event.type !== "close" || event.coroutineId !== "root",
     );
     expect(rendered(yield* run(new InMemoryStream([...prefix])))).toEqual([sprint, status]);
-    expect(yield* run(new InMemoryStream(), [USER])).toContain("must be listed");
-    expect(yield* run(new InMemoryStream([...prefix]), [USER])).toContain(
-      "first unreached entry is github_project_fields",
-    );
     expect(host.calls.map((url) => url.pathname)).toEqual(
       Array(2).fill("/orgs/github/projectsV2/4247/fields"),
     );
     expect(host.opens()).toBe(1);
+  });
+
+  it("reads field definitions from a user project", function* () {
+    const host = yield* fixture(function* () {
+      return page([status]);
+    });
+    const result = yield* host.run(attributes(USER), new InMemoryStream(), "Project.Fields");
+    expect(rendered(result)).toEqual([status]);
+    expect(host.calls.map((url) => url.pathname)).toEqual(["/users/octocat/projectsV2/7/fields"]);
   });
 
   it("fails the snapshot on an HTTP error, malformed field, or cross-resource continuation", function* () {
@@ -394,12 +392,7 @@ describe("Project.Fields in a REPL entry", () => {
         }
         return page([sprint], nextPage(next, "two"));
       });
-      const result = yield* host.run(
-        attributes(USER),
-        new InMemoryStream(),
-        [USER],
-        "Project.Fields",
-      );
+      const result = yield* host.run(attributes(USER), new InMemoryStream(), "Project.Fields");
       expect(result).toContain(failure === "http" ? "HTTP 503" : "complete project listing");
       expect(host.calls).toHaveLength(failure === "resource" ? 1 : 2);
     }
@@ -407,7 +400,7 @@ describe("Project.Fields in a REPL entry", () => {
 });
 
 describe("GitHub project reads in the shipped Deno command", () => {
-  it("admits ordinary and workflow snapshots and refuses watches before HTTP", function* () {
+  it("enforces project admission and refuses watches in ordinary runs and workflows", function* () {
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
     yield* ensure(() => rm(root, { recursive: true, force: true }));
     const calls: {
@@ -494,11 +487,31 @@ describe("GitHub project reads in the shipped Deno command", () => {
     }).expect();
 
     for (const command of [["run"], ["workflow", "start"]]) {
+      const before = calls.length;
+      for (const [file, component] of [
+        ["snapshot.md", "Project.Items"],
+        ["org.md", "Project.Fields"],
+      ]) {
+        const refused = yield* runCli([...command, file], {
+          cwd: root,
+          env: {
+            ...env,
+            XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [USER], endpoint }),
+          },
+        }).join();
+        expect(refused.code).not.toBe(0);
+        expect(refused.stderr).toContain(
+          `<${component}> URL must be listed in XMD_WORKFLOW_GITHUB_PROJECTS`,
+        );
+      }
+      expect(calls).toHaveLength(before);
       const completed = yield* runCli([...command, "snapshot.md"], { cwd: root, env }).expect();
       expect(JSON.parse(completed.stdout)).toEqual([ISSUE]);
+      const afterSnapshot = calls.length;
       const refused = yield* runCli([...command, "watch.md"], { cwd: root, env }).join();
       expect(refused.code).not.toBe(0);
       expect(refused.stderr).toContain("watch requires a REPL entry");
+      expect(calls).toHaveLength(afterSnapshot);
     }
     for (const [command, owner, path, id] of [
       [["run"], "org", "/orgs/github/projectsV2/4247", 67890],

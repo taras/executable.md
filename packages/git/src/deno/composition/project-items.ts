@@ -36,7 +36,6 @@ import { denoGitHubSource } from "./github-host.ts";
 import { gitOperationFingerprint } from "./operations.ts";
 import { joinedReadCoordinator } from "./pull-request-read-retention.ts";
 
-const REPL_PROJECTS = "XMD_REPL_GITHUB_PROJECTS";
 const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 
 export function useReplProjectItems(
@@ -139,20 +138,25 @@ function* admitProject(
   element: string,
 ): Operation<{ path: string; endpoint: string | undefined }> {
   const target = projectTarget(url);
-  const variable = repl ? REPL_PROJECTS : WORKFLOW_PROJECTS;
-  const written = yield* env(variable);
-  const config = readJson(written || (repl ? "[]" : '{"allowed":[]}'));
-  const allowed = repl ? config : member(config, "allowed");
-  if (!Array.isArray(allowed) || !allowed.every((entry) => projectTarget(entry) !== undefined)) {
-    throw new Error(
-      `${element} requires ${variable} to contain a list of GitHub project URLs` +
-        (repl ? "." : ' in a JSON object with an "allowed" array.'),
-    );
+  if (target === undefined) {
+    throw new GitOperationAdmissionError(element, "use a GitHub organization or user project URL.");
   }
-  if (target === undefined || !allowed.some((entry) => projectTarget(entry)?.url === target.url)) {
-    throw new Error(`${element} URL must be listed in ${variable}.`);
+  let base: unknown;
+  if (repl) {
+    base = yield* replGitHubBaseUrl();
+  } else {
+    const config = readJson((yield* env(WORKFLOW_PROJECTS)) || '{"allowed":[]}');
+    const allowed = member(config, "allowed");
+    if (!Array.isArray(allowed) || !allowed.every((entry) => projectTarget(entry) !== undefined)) {
+      throw new Error(
+        `${element} requires ${WORKFLOW_PROJECTS} to contain a list of GitHub project URLs in a JSON object with an "allowed" array.`,
+      );
+    }
+    if (!allowed.some((entry) => projectTarget(entry)?.url === target.url)) {
+      throw new Error(`${element} URL must be listed in ${WORKFLOW_PROJECTS}.`);
+    }
+    base = member(config, "endpoint");
   }
-  const base = repl ? yield* replGitHubBaseUrl() : member(config, "endpoint");
   const endpoint = canonicalEndpoint(base);
   if (base !== undefined && endpoint === undefined) {
     throw new Error(`${element} requires a valid GitHub API base URL.`);
