@@ -74,9 +74,9 @@ export function moveCaret(
   key: ReplCaretKey,
   rows: readonly ReplCaretRow[],
 ): ReplCaret {
-  const stops = boundaries(caret.value);
-  const at = stops.indexOf(caret.offset);
   if (key === "ArrowLeft" || key === "ArrowRight") {
+    const stops = boundaries(caret.value);
+    const at = stops.indexOf(caret.offset);
     return {
       value: caret.value,
       offset: stops[at + (key === "ArrowLeft" ? -1 : 1)] ?? caret.offset,
