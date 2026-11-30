@@ -1974,14 +1974,7 @@ function* drive(
               if (!read.ok) {
                 return read;
               }
-              return Ok(
-                read.value.model.entries.map((entry) => ({
-                  key: entry.key,
-                  source: entry.source,
-                  placement: entry.placement,
-                  ...(entry.terminal === undefined ? {} : { terminal: entry.terminal }),
-                })),
-              );
+              return Ok(read.value.model.entries);
             },
             admits: () => current.admits(),
             // The start check travels through to the session, which is the only

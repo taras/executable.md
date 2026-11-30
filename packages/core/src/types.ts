@@ -23,9 +23,18 @@ export type Segment =
   | ExecOutputSegment
   | ErrorSegment;
 
+export const scannedTextSource = Symbol.for("@executablemd/core:scanned-text-source");
+
+export interface RenderSource {
+  readonly start: SourcePosition;
+  readonly end: SourcePosition;
+  readonly lowercaseOutput?: SourcePosition;
+}
+
 export interface TextSegment {
   type: "text";
   content: string;
+  [scannedTextSource]?: RenderSource;
   /** Passive fence ranges in content, after removing structural prefixes. */
   passiveFences?: { start: number; end: number }[];
 }

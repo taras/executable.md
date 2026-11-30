@@ -1,0 +1,170 @@
+import { INLINE_SOURCE_PATH } from "@executablemd/core";
+import type { DocumentObservations } from "@executablemd/core/host";
+import { z } from "zod";
+import type { SourcePosition } from "@executablemd/core";
+import type { ReplRecord } from "../model.ts";
+
+const location = z.object({
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+});
+
+export const EntryDiagnostics = z.array(
+  z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("suppressed"),
+      start: location,
+      endLine: z.number().int().positive(),
+      lowercaseOutput: location.optional(),
+    }),
+    z.object({
+      kind: z.literal("captured-exit"),
+      at: location.optional(),
+      exitCode: z.number().int(),
+      marker: z.string().optional(),
+      channels: z.array(z.enum(["stdout", "stderr"])),
+    }),
+    z.object({
+      kind: z.literal("command-failure"),
+      at: location.optional(),
+      marker: z.string(),
+    }),
+    z.object({
+      kind: z.literal("entry-failure"),
+      at: location,
+    }),
+  ]),
+);
+
+export type EntryDiagnostic = z.infer<typeof EntryDiagnostics>[number];
+
+function inlineLocation(
+  position: SourcePosition | undefined,
+): z.infer<typeof location> | undefined {
+  return position?.path === INLINE_SOURCE_PATH
+    ? { line: position.line, column: position.column }
+    : undefined;
+}
+
+export function entryDiagnostics(
+  observed: DocumentObservations | undefined,
+  records: readonly ReplRecord[],
+  failure: Error | undefined,
+): EntryDiagnostic[] {
+  const diagnostics: EntryDiagnostic[] = [];
+  for (const source of observed?.suppressed ?? []) {
+    const start = inlineLocation(source.start);
+    if (start !== undefined) {
+      const lowercaseOutput = inlineLocation(source.lowercaseOutput);
+      diagnostics.push({
+        kind: "suppressed",
+        start,
+        endLine: source.end.line,
+        ...(lowercaseOutput === undefined ? {} : { lowercaseOutput }),
+      });
+    }
+  }
+
+  for (const { position, exitCode } of observed?.captured ?? []) {
+    const record = records.find(
+      (candidate) =>
+        candidate.exec?.exitCode === exitCode &&
+        candidate.position?.offset === position.offset &&
+        candidate.position.path === position.path &&
+        candidate.position.generatedSource === position.generatedSource,
+    );
+    const at = inlineLocation(position);
+    diagnostics.push({
+      kind: "captured-exit",
+      ...(at === undefined ? {} : { at }),
+      exitCode,
+      ...(record === undefined ? {} : { marker: record.marker }),
+      channels: (["stdout", "stderr"] as const).filter(
+        (channel) => record?.exec?.[channel] !== undefined,
+      ),
+    });
+  }
+
+  for (const record of records
+    .filter((candidate) => candidate.type === "exec" && candidate.status === "err")
+    .slice(0, 8)) {
+    const at = inlineLocation(record.position);
+    diagnostics.push({
+      kind: "command-failure",
+      ...(at === undefined ? {} : { at }),
+      marker: record.marker,
+    });
+  }
+  const at = failure === undefined ? undefined : inlineLocation(observed?.failure(failure));
+  if (at !== undefined) {
+    diagnostics.push({ kind: "entry-failure", at });
+  }
+  return diagnostics;
+}
+
+export function renderEntryDiagnostics(
+  diagnostics: readonly EntryDiagnostic[],
+  entry: number,
+): string[] {
+  const lines: string[] = [];
+  let readSource = false;
+  let readJournal = false;
+  for (const diagnostic of diagnostics) {
+    switch (diagnostic.kind) {
+      case "suppressed": {
+        readSource = true;
+        const { start, endLine, lowercaseOutput } = diagnostic;
+        const range =
+          start.line === endLine
+            ? describeLocation(start)
+            : `${describeLocation(start)} through line ${endLine}`;
+        lines.push(
+          `- The person did not see rendered text at ${range}, suppressed by explicit Output selection.`,
+        );
+        if (lowercaseOutput !== undefined) {
+          lines.push(
+            `- At ${describeLocation(lowercaseOutput)}, lowercase \`<output>\` was treated as HTML. If you intended an output region, \`<Output>\` is case-sensitive.`,
+          );
+        }
+        break;
+      }
+      case "captured-exit": {
+        readJournal = true;
+        const at = diagnostic.at === undefined ? "" : ` at ${describeLocation(diagnostic.at)}`;
+        const evidence =
+          diagnostic.marker === undefined ? "" : ` Journal record \`${diagnostic.marker}\`.`;
+        const channels = diagnostic.channels.length === 0 ? "none" : diagnostic.channels.join(", ");
+        lines.push(
+          `- Captured command exit ${diagnostic.exitCode}${at} was bound as data.${evidence} Retained channels: ${channels}.`,
+        );
+        break;
+      }
+      case "command-failure": {
+        readJournal = true;
+        const at = diagnostic.at === undefined ? "" : ` at ${describeLocation(diagnostic.at)}`;
+        lines.push(
+          `- Command execution failed${at}. Journal record \`${diagnostic.marker}\` has no settled exit or captured channels.`,
+        );
+        break;
+      }
+      case "entry-failure":
+        readSource = true;
+        readJournal = true;
+        lines.push(`- Execution failed at ${describeLocation(diagnostic.at)}.`);
+        break;
+    }
+  }
+  if (readSource) {
+    lines.push(`Inspect the authored source with <REPL.Entry.Source entry={${entry}} />.`);
+  }
+  if (readJournal) {
+    lines.push(
+      `Inspect command and effect records with <REPL.Entry.Journal entry={${entry}} yq=".records" />.`,
+    );
+  }
+  return lines;
+}
+
+function describeLocation(at: z.infer<typeof location>): string {
+  return `line ${at.line}, column ${at.column}`;
+}

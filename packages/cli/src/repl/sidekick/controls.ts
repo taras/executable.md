@@ -69,6 +69,8 @@ import type {
 } from "@executablemd/core";
 import type { Json } from "@executablemd/durable-streams";
 
+import { EntryDiagnostics, renderEntryDiagnostics } from "./entry-diagnostics.ts";
+import type { EntryDiagnostic } from "./entry-diagnostics.ts";
 import type { RetainedPrefix } from "./history.ts";
 import type { OutputRead, OutputReadRequest } from "./output.ts";
 import type {
@@ -170,13 +172,14 @@ export interface SubmitReceipt {
   readonly status: "completed" | "failed" | "cancelled";
   readonly durationSeconds?: number;
   readonly outputLength?: number;
+  readonly diagnostics?: readonly EntryDiagnostic[];
   readonly failure?: string;
   readonly read?: string;
 }
 
 export function submitObservation(
   value: unknown,
-): Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength"> | undefined {
+): Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength" | "diagnostics"> | undefined {
   const details =
     typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
   const status = details !== undefined && "status" in details ? details.status : value;
@@ -184,11 +187,16 @@ export function submitObservation(
     details !== undefined && "durationSeconds" in details ? details.durationSeconds : undefined;
   const outputLength =
     details !== undefined && "outputLength" in details ? details.outputLength : undefined;
+  const diagnostics =
+    details !== undefined && "diagnostics" in details
+      ? EntryDiagnostics.safeParse(details.diagnostics)
+      : undefined;
   if (status !== "completed" && status !== "failed" && status !== "cancelled") {
     return undefined;
   }
   return {
     status,
+    ...(diagnostics?.success ? { diagnostics: diagnostics.data } : {}),
     ...(typeof durationSeconds === "number" &&
     Number.isFinite(durationSeconds) &&
     durationSeconds >= 0
@@ -202,7 +210,7 @@ export function submitObservation(
 
 export function submitReceipt(
   entry: string,
-  observation: Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength">,
+  observation: Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength" | "diagnostics">,
   failure: string | undefined,
 ): SubmitReceipt {
   const admitted = admissionNumber(entry);
@@ -987,6 +995,10 @@ export function renderReceipt(receipt: SubmitReceipt): string {
     const instruction =
       receipt.status === "completed" ? "Read what it printed" : "Inspect its saved evidence";
     lines.push(`${instruction} with ${receipt.read}.`);
+  }
+  const admitted = admissionNumber(receipt.entry);
+  if (receipt.diagnostics !== undefined && admitted !== undefined) {
+    lines.push("", ...renderEntryDiagnostics(receipt.diagnostics, admitted));
   }
   return lines.join("\n");
 }

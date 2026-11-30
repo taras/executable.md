@@ -4408,15 +4408,36 @@ instruction pinned to the admitted entry number. A completed entry points to
 `REPL.Entry.Output`. A failed or cancelled entry points to `REPL.Entry.Journal`.
 
 With `as`, Submit binds an object with `entry`, `status`, `read` and, when
-available, `durationSeconds`, `outputLength` and `failure`. Without `as`, it
-renders readable receipt text. Designated feedback carries the readable
-receipt in either case. Older status-only observations remain readable and omit
-metrics they never recorded. A recovered reservation can establish admission
-before a terminal is known. Its feedback reports admission and points to the
-entry's journal. Only explicit output reads deliver entry output
-to Sidekick. A response can pass either bound object as a whole to
-`<Json value={binding} />`. Response expressions support bindings and JSON-like
-composition. Property access and indexing require an ordinary entry.
+available, `durationSeconds`, `outputLength`, `failure` and `diagnostics`.
+Without `as`, it renders readable receipt text. Designated feedback carries
+the same readable receipt in either case. A response can pass the bound receipt
+to `<Json value={receipt} />`. Property access and indexing require an ordinary
+entry.
+
+Diagnostics describe the execution that answered this submission. They report
+the one-based source locations of rendered text discarded by the entry's
+explicit Output selection, including when the selected output is empty.
+The receipt tells Sidekick the person did not see that text. When a discarded
+range contains a standalone lowercase `<output>` wrapping a command channel
+interpolation, the receipt explains that the spelling is HTML and offers
+`<Output>` if the author intended to select the text. Ordinary prose and HTML
+retain their authored meaning.
+
+A captured nonzero exit reports the observed exit as bound data, independently
+of the entry's status. The receipt states which channels exist in the matching
+journal record and names that record. An exec record that failed has no settled
+exit or captured channels. An entry failure identifies its authored source
+location when the execution has one. Journal reads show the failed command and
+any earlier completed effects. None of these facts establishes the intent of
+the entry or how it used a captured result.
+
+Diagnostics contain locations, exit codes and evidence references. Read entry
+text with `REPL.Entry.Source` or `REPL.Entry.Output`, and retained command
+channels with `REPL.Entry.Journal`. These reads and the Submit outcome use their
+existing disclosure rules. Cancellation retains its existing receipt. Older
+observations omit facts they never recorded. A recovered reservation with
+admission evidence and no settled receipt points to the journal. Reading
+retained observations starts no execution or feedback exchange.
 
 These reads are of the validated journal projection and of this process's own
 observed output, and of nothing else. They reach no provider session file, and

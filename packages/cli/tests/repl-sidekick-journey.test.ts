@@ -30,6 +30,7 @@ import { scoped } from "effection";
 import { z } from "zod";
 import { ensureDir, writeTextFile, readTextFile, rm, exists } from "@effectionx/fs";
 import { API, cwd, useHostFiles, Permissions } from "@executablemd/runtime";
+import { Stdio } from "@effectionx/process";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { readGuideChapter } from "../src/repl/sidekick/guide.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
@@ -640,6 +641,113 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     // And one entry ran, not two: being told about a submission is not
     // submitting again.
     expect(held.session.model.entries).toHaveLength(1);
+  });
+
+  it("1205: reports selected rendering and execution evidence in the existing Submit feedback", function* () {
+    let commands = 0;
+    yield* API.Process.around({
+      *exec() {
+        commands++;
+        if (commands === 3) {
+          throw new Error("controlled process could not start");
+        }
+        yield* Stdio.operations.stdout(new TextEncoder().encode("CAPTURED-PRIVATE-STDOUT"));
+        yield* Stdio.operations.stderr(new TextEncoder().encode("CAPTURED-PRIVATE-STDERR"));
+        return { exitCode: [1, 7, 0, 0][commands - 1]!, stdout: undefined, stderr: undefined };
+      },
+    });
+    const held = yield* useHarness();
+    const captured = '```sh exec as="result"\ncontrolled\n```';
+    const sources = [
+      [
+        captured,
+        "",
+        "Intentional documentation.",
+        "{result.stdout}",
+        "<output>{result.stderr}</output>",
+        "",
+        "<Output><If condition={result.exitCode === 1}>EXPECTED-AND-VISIBLE</If></Output>",
+      ].join("\n"),
+      `${captured}\n\n<output class="meter">Intentional HTML</output>`,
+      `${captured.replace('as="result"', 'as="unbound"')}\n\n<Output>UNREACHED</Output>`,
+      `${captured}\n\n<Fail message="controlled failure after command" />`,
+    ];
+    for (const [first, second] of [
+      [sources[0]!, sources[1]!],
+      [sources[2]!, sources[3]!],
+    ]) {
+      held.fake.script({ reply: followSubmission(first) });
+      held.fake.script({ reply: followSubmission(second) });
+      if (second === sources[3]) {
+        held.fake.script({ reply: '<REPL.Entry.Journal entry={4} yq=".records" />' });
+      }
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message("run controlled entries");
+      if (!answer.ok) {
+        throw answer.error;
+      }
+    }
+    const entries = held.session.model.entries;
+    expect(entries.map((entry) => entry.terminal?.status)).toEqual(["ok", "ok", "err", "err"]);
+    expect(entries[0]?.terminal?.output).toContain("EXPECTED-AND-VISIBLE");
+    expect(entries[0]?.terminal?.output).not.toContain("CAPTURED-PRIVATE");
+    expect(entries[1]?.terminal?.output).toContain(
+      '<output class="meter">Intentional HTML</output>',
+    );
+    expect(entries[2]?.bindings.some((binding) => binding.name === "unbound")).toBe(false);
+    expect(entries[3]?.records.filter((record) => record.exec !== undefined)).toHaveLength(1);
+    expect(commands).toBe(4);
+    expect(held.fake.prompts).toHaveLength(7);
+    const [, selected, html, , beforeBinding, afterEffect, evidence] = held.fake.prompts;
+    expect(JSON.parse(evidence ?? "").value).toContainEqual(
+      expect.objectContaining({
+        type: "exec",
+        status: "ok",
+        exec: expect.objectContaining({ exitCode: 0 }),
+      }),
+    );
+    const saved = yield* records(held.execution);
+    const cold = yield* held.repository.open(held.execution.id);
+    const reopened = yield* records(cold);
+    expect(reopened).toEqual(saved);
+    const projectedHistory = yield* projected(reopened);
+    expect(projectedHistory.submits).toHaveLength(4);
+    const firstSubmit = reopened.find(
+      (record) => record.kind === "control" && record.submit?.entry === "entry-1",
+    );
+    if (firstSubmit?.kind !== "control") {
+      throw new Error("Expected the saved Submit intent.");
+    }
+    expect(
+      designatedResults(reopened, firstSubmit).find((result) => result.component === "REPL.Submit")
+        ?.text,
+    ).toContain("suppressed by explicit Output selection");
+    expect(yield* records(held.execution)).toEqual(saved);
+    expect(commands).toBe(4);
+    expect(held.fake.prompts).toHaveLength(7);
+    expect([selected, html, beforeBinding, afterEffect]).toEqual([
+      expect.stringContaining("suppressed by explicit Output selection"),
+      expect.stringContaining("Captured command exit 7"),
+      expect.stringContaining("Command execution failed at line 1"),
+      expect.stringContaining("Execution failed at line 5"),
+    ]);
+    expect(selected).toContain("line 5");
+    expect(selected).toContain("line 7");
+    expect(selected).toContain("case-sensitive");
+    expect(html).not.toContain("case-sensitive");
+    expect(html).not.toContain("suppressed");
+    expect(selected).toContain("Captured command exit 1");
+    expect(selected).toContain("stdout, stderr");
+    expect(selected).toContain("<REPL.Entry.Journal entry={1}");
+    expect(beforeBinding).not.toContain("Captured command exit");
+    expect(afterEffect).not.toContain("Captured command exit");
+    expect(afterEffect).toContain('entry={4} yq=".records"');
+    expect(afterEffect).toContain("<REPL.Entry.Journal entry={4}");
+    for (const prompt of [selected, html, beforeBinding, afterEffect]) {
+      expect(prompt).not.toContain("CAPTURED-PRIVATE");
+      expect(prompt).not.toContain("EXPECTED-AND-VISIBLE");
+      expect(prompt).not.toContain("Intentional documentation.");
+    }
   });
 
   it("feeds back one requested window and consumes the receipt and window as JSON data", function* () {

@@ -166,6 +166,8 @@ import { SchemaValidationError, validateProps } from "./validate.ts";
 import { isJsonObject, parseJson } from "./json.ts";
 import { healSegment } from "./heal.ts";
 import { scanSegments, splitTextFences } from "./scanner.ts";
+import { scannedTextSource } from "./types.ts";
+import { ExpansionObservations, OBSERVATION_LIMIT } from "./document-observations.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
 import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
@@ -418,6 +420,27 @@ function selectedOutput(frame: OutputFrame | undefined, segments: Segment[]): Se
   return frame === undefined || !frame.declared || frame.active
     ? segments
     : segments.filter((segment) => frame.marks.get(segment)?.includes(frame.source));
+}
+
+function* locateExpansionFailure<T>(
+  operation: Operation<T>,
+  position: SourcePosition | undefined,
+  observations: ExpansionObservations | undefined,
+): Operation<T> {
+  try {
+    return yield* operation;
+  } catch (error) {
+    if (
+      observations !== undefined &&
+      position !== undefined &&
+      typeof error === "object" &&
+      error !== null &&
+      !observations.failures.has(error)
+    ) {
+      observations.failures.set(error, position);
+    }
+    throw error;
+  }
 }
 
 function projectedOutput(
@@ -1216,6 +1239,7 @@ function* expandListSegments(
   // Read once: `<Loop>` publishes its frame for the nested call that expands
   // its body, so the frame ambient here cannot change while this list runs.
   const loop = yield* ActiveLoop.get();
+  const observations = yield* ExpansionObservations.get();
 
   for (const [index, segment] of segments.entries()) {
     // A checked failure the document did not authorize ends the work: whatever
@@ -1253,10 +1277,14 @@ function* expandListSegments(
             return bound.replaceAll(ESCAPED_BRACE_PLACEHOLDER, "{");
           })
           .join("");
-        result.push({
-          type: "text",
-          content: final,
-        });
+        const rendered: Segment = { type: "text", content: final };
+        result.push(rendered);
+        if (observations !== undefined && outputFrame?.declared && !outputFrame.active) {
+          const source = segment[scannedTextSource];
+          if (source !== undefined) {
+            observations.sources.set(rendered, source);
+          }
+        }
         break;
       }
 
@@ -1689,27 +1717,31 @@ function* expandListSegments(
           break;
         }
 
-        const expanded = yield* expandComponent(
-          segment.name,
-          segment.props,
-          segment.expressions,
-          segment.authoredExpressions ?? {},
-          segment.children,
-          segment.selfClosing,
-          hideSet,
-          counter,
-          segment.projectedEnv,
+        const expanded = yield* locateExpansionFailure(
+          expandComponent(
+            segment.name,
+            segment.props,
+            segment.expressions,
+            segment.authoredExpressions ?? {},
+            segment.children,
+            segment.selfClosing,
+            hideSet,
+            counter,
+            segment.projectedEnv,
+            segment.position,
+            parentMeta,
+            parentProps,
+            result,
+            elementPath,
+            checkedFailures,
+            environment,
+            imports,
+            returnBody,
+            filesystem,
+            outputFrame,
+          ),
           segment.position,
-          parentMeta,
-          parentProps,
-          result,
-          elementPath,
-          checkedFailures,
-          environment,
-          imports,
-          returnBody,
-          filesystem,
-          outputFrame,
+          observations,
         );
         // A printed error the callee produced is data, and stays data here: it
         // was decided once, where it was raised, under the error mode governing
@@ -1840,6 +1872,19 @@ function* expandListSegments(
             break;
           }
           if (settled.status === "produced") {
+            const { exitCode } = settled.outcome;
+            const position = segment.position;
+            if (
+              observations !== undefined &&
+              position !== undefined &&
+              exitCode !== 0 &&
+              observations.captured.length < OBSERVATION_LIMIT &&
+              !observations.captured.some(
+                (exit) => exit.position === position && exit.exitCode === exitCode,
+              )
+            ) {
+              observations.captured.push({ position, exitCode });
+            }
             evalEnv.values[bindingName] = {
               exitCode: settled.outcome.exitCode,
               stdout: settled.outcome.stdout,
@@ -1941,6 +1986,22 @@ function* expandListSegments(
         }
         if (segment.lineEnd !== undefined && !rendered.endsWith("\n")) {
           result.push({ type: "text", content: segment.lineEnd === true ? "\n" : segment.lineEnd });
+        }
+      }
+    }
+
+    if (
+      observations !== undefined &&
+      outputFrame?.declared &&
+      !outputFrame.active &&
+      (segment.type === "component" || segment.type === "codeBlock") &&
+      segment.position !== undefined
+    ) {
+      const position = segment.position;
+      for (let index = produced; index < result.length; index++) {
+        const rendered = result[index]!;
+        if (!observations.sources.has(rendered)) {
+          observations.sources.set(rendered, { start: position, end: position });
         }
       }
     }
@@ -5303,6 +5364,8 @@ export function* expandBody(
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<Segment[]> {
   const frame = bodyOutput(bodySegments, path, outputFrame);
+  const observations =
+    frame.declared && path === "" ? yield* ExpansionObservations.get() : undefined;
   const output = owner ?? [];
   const start = output.length;
   const substituted = substituteContent(bodySegments, children, callerEnv, claim);
@@ -5345,7 +5408,25 @@ export function* expandBody(
       );
     });
   } finally {
-    const selected = selectedOutput(frame, output.slice(start));
+    const rendered = output.slice(start);
+    const selected = selectedOutput(frame, rendered);
+    if (observations !== undefined && rendered.length !== selected.length) {
+      const kept = new Set(selected);
+      for (const segment of rendered) {
+        if (observations.suppressed.length >= OBSERVATION_LIMIT) {
+          break;
+        }
+        const source = observations.sources.get(segment);
+        if (
+          source !== undefined &&
+          !kept.has(segment) &&
+          !observations.suppressed.includes(source) &&
+          renderSegment(segment).trim() !== ""
+        ) {
+          observations.suppressed.push(source);
+        }
+      }
+    }
     markSelection(frame, selected, selectionSources(frame, selected));
     output.splice(start, output.length - start, ...selected);
   }

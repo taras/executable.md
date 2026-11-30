@@ -16,6 +16,7 @@ import type { Result } from "effection";
 import { validateBindingName } from "./live-env.ts";
 import type { SourceRange } from "./document-targets.ts";
 import { bindsByReference, isStructural } from "./structural.ts";
+import { scannedTextSource } from "./types.ts";
 import type {
   Segment,
   TextSegment,
@@ -387,10 +388,35 @@ function scanTrackedBody(
   let codeSpanEnd = -1;
   const unfinishedTail: UnfinishedConstruct[] = [];
 
+  let lowercaseOutput: number | undefined;
+  const appendText = (start: number, end: number, content: string, passive = false): void => {
+    const segment = pushText(segments, content, passive);
+    if (segment === undefined || walk.index.origin === undefined) {
+      return;
+    }
+    const authored = text.slice(start, end);
+    const first = authored.search(/\S/);
+    if (first === -1) {
+      return;
+    }
+    const previous = segment[scannedTextSource];
+    const hint =
+      previous?.lowercaseOutput ??
+      (lowercaseOutput === undefined ? undefined : positionAt(walk.index, lowercaseOutput));
+    Object.defineProperty(segment, scannedTextSource, {
+      configurable: true,
+      value: {
+        start: previous?.start ?? positionAt(walk.index, start + first),
+        end: positionAt(walk.index, start + authored.trimEnd().length - 1),
+        ...(hint === undefined ? {} : { lowercaseOutput: hint }),
+      },
+    });
+  };
   const flush = (end: number): void => {
     if (end > textStart) {
-      pushText(segments, text.slice(textStart, end));
+      appendText(textStart, end, text.slice(textStart, end));
     }
+    lowercaseOutput = undefined;
   };
 
   function feedPhysical(rawLine: number, fenceScope: "all" | "container" = "all") {
@@ -456,8 +482,9 @@ function scanTrackedBody(
             position: positionAt(walk.index, pos),
           } satisfies ExecutableCodeBlock);
         } else {
-          pushText(
-            segments,
+          appendText(
+            pos,
+            fenceEnd,
             text.slice(pos, contentStart) + dedentLines(text, contentStart, fenceEnd, prefix),
             true,
           );
@@ -498,6 +525,18 @@ function scanTrackedBody(
       // A span that never closes is a span this text has not finished
       // delivering, not prose that happens to contain a backtick.
       recordUnfinished(walk, { start: pos });
+    }
+
+    if (
+      lowercaseOutput === undefined &&
+      walk.index.origin !== undefined &&
+      text.startsWith("<output>{", pos) &&
+      beginsLine(text, lineContent, pos) &&
+      /^<output>\{[$\w]+\.(?:stdout|stderr)\}<\/output>[ \t\r]*$/.test(
+        text.slice(pos, endOfLine(text, pos)),
+      )
+    ) {
+      lowercaseOutput = pos;
     }
 
     if (text[pos] === "<" && pos + 1 < text.length && /[A-Z]/.test(text[pos + 1]!)) {
@@ -1421,7 +1460,7 @@ function skipWhitespace(text: string, pos: number): number {
   return pos;
 }
 
-function pushText(segments: Segment[], content: string, passive = false): void {
+function pushText(segments: Segment[], content: string, passive = false): TextSegment | undefined {
   if (content.length === 0) {
     return;
   }
@@ -1432,13 +1471,15 @@ function pushText(segments: Segment[], content: string, passive = false): void {
     if (passive) {
       (last.passiveFences ??= []).push({ start, end: last.content.length });
     }
-    return;
+    return last;
   }
-  segments.push({
+  const segment: TextSegment = {
     type: "text",
     content,
     ...(passive ? { passiveFences: [{ start: 0, end: content.length }] } : {}),
-  });
+  };
+  segments.push(segment);
+  return segment;
 }
 
 export function readHeader(text: string, start: number): number | undefined {
