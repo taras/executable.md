@@ -309,3 +309,80 @@
     </XMD.Build>
   </TempDir>
 </Test>
+
+<Test name="Clicking any editable row focuses the visible Sidekick composer" timeout="60s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <XMD.Repl columns={160} rows={36}>
+      <Each in={[0, 1, 2]} let="offset">
+        <Terminal.Key key="Tab" />
+        <Terminal.Region name="sidekick-composer" focused={false}>
+          <Terminal.WaitForText text="Send sidekick a message" as="placeholder" />
+          <Let as="input" value={{row: placeholder.row + offset, column: placeholder.column}} />
+          <Terminal.WaitForText text={offset === 0 ? "Send" : " "} at={input} />
+        </Terminal.Region>
+        <Terminal.Screenshot name={"composer-blurred-" + offset} />
+        <Terminal.Click at={input} />
+        <Terminal.Region name="sidekick-composer" focused={true}>
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+        <Terminal.Key key="x" />
+        <Terminal.Region name="sidekick-composer" focused={true}>
+          <Terminal.WaitForText text="x" />
+        </Terminal.Region>
+        <Terminal.Screenshot name={"composer-typed-" + offset} />
+        <Terminal.Key key="Backspace" />
+        <Terminal.Region name="sidekick-composer" focused={true}>
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+      </Each>
+      <Terminal.WaitForText text="No messages yet." />
+    </XMD.Repl>
+  </XMD.Build>
+</Test>
+
+<Test name="Clicking the composer on TODO edits the same unsent Sidekick draft" timeout="60s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <XMD.Repl columns={160} rows={36} plugins={["./examples/repl-bench/fixtures/todo-composer.ts"]}>
+      <Terminal.Type text="TODO draft A." />
+      <Terminal.Key key="Ctrl+J" />
+      <Terminal.Type text="TODO draft B" />
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.WaitForText text="TODO 1" row={1} as="todo" />
+      <Terminal.Click at={todo} />
+      <Terminal.WaitForText text="TODO 1" row={1} bold={true} />
+      <Terminal.WaitForText text="☐ Run the checkout tests" />
+
+      <Repl.Focus.Todo />
+      <Terminal.Region name="sidekick-composer" focused={false}>
+        <Terminal.WaitForText text="TODO draft B" as="second" />
+        <Terminal.WaitForText text="TODO draft A." row={second.row - 1} />
+        <Let as="input" value={{row: second.row, column: second.column + "TODO draft B".length + 1}} />
+        <Terminal.WaitForText text=" " at={input} />
+      </Terminal.Region>
+      <Terminal.Screenshot name="todo-composer-blurred" />
+      <Terminal.Click at={input} />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="TODO draft B" at={second} />
+      </Terminal.Region>
+      <Terminal.Key key="!" />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="TODO draft B!" at={second} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="TODO 1" row={1} bold={true} />
+      <Terminal.WaitForText text="☐ Run the checkout tests" />
+      <Terminal.Screenshot name="todo-composer-edited" />
+
+      <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekick" />
+      <Terminal.Click at={sidekick} />
+      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="TODO draft A." row={second.row - 1} />
+        <Terminal.WaitForText text="TODO draft B!" at={second} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.Screenshot name="todo-composer-returned" />
+    </XMD.Repl>
+  </XMD.Build>
+</Test>

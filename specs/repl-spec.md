@@ -1501,10 +1501,12 @@ label or focus marker of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
 edge at the box's measured inner width. Explicit newlines and soft wraps
 both count toward its displayed rows. The box keeps three editable rows
-including blank space. An empty message shows the muted placeholder
-`Send sidekick a message` in the first row. The placeholder never enters the
-message value. The first character typed replaces the placeholder, and
-clearing the message brings it back without sending anything.
+including blank space. Clicking an editable cell focuses Message on either the
+Sidekick or TODO tab and keeps the selected tab and draft. An empty message
+shows the muted placeholder `Send sidekick a message` in the first row. The
+placeholder never enters the message value. The first character typed replaces
+the placeholder, and clearing the message brings it back without sending
+anything.
 
 The box grows upward one editable row at a time to six. The borders sit
 outside those rows. The box shrinks as displayed rows disappear, including
