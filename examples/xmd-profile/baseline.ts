@@ -16,6 +16,7 @@ import {
   renderBaseline,
   renderCheck,
   renderPaired,
+  runtimes,
   type Baseline,
   type LayerValues,
 } from "./lib/baseline.ts";
@@ -135,7 +136,7 @@ interface Side {
   readonly side: string;
   readonly captures: readonly {
     readonly label: string;
-    readonly runtime: string;
+    readonly runtime: string | null;
     readonly counts: CallCounts;
     readonly units?: number;
   }[];
@@ -164,14 +165,9 @@ function* readSide(
     if (receipt.mode !== "calls") {
       throw new Error(`The ${side} receipt ${beside} is not for a call-count capture.`);
     }
-    if (receipt.runtime === undefined) {
-      throw new Error(
-        `The ${side} receipt ${beside} records no runtime. Capture it again with this plugin.`,
-      );
-    }
     read.push({
       label: receipt.label,
-      runtime: receipt.runtime,
+      runtime: receipt.runtime ?? null,
       counts: CallCounts.parse(JSON.parse(yield* readTextFile(calls))),
       units: capture.units,
     });
@@ -185,13 +181,6 @@ function sideValues(path: string, baseline: Baseline, side: Side): LayerValues {
     throw new Error(
       `The ${side.side} captures were taken at units ${JSON.stringify(values.units)}, and the baseline at ${path} at ${JSON.stringify(baseline.units)}.`,
     );
-  }
-  for (const one of side.captures) {
-    if (one.runtime !== baseline.runtime) {
-      throw new Error(
-        `The ${side.side} capture ${one.label} ran on ${one.runtime}, and the baseline at ${path} was recorded on ${baseline.runtime}.`,
-      );
-    }
   }
   return values;
 }
@@ -224,10 +213,16 @@ export const ProfileCompareBaseline: FunctionComponent = function* (props) {
   if (disagreement !== null) {
     throw new Error(`The captures define layers differently: ${disagreement}.`);
   }
+  const compared = runtimes(
+    baseline.runtime,
+    [base, candidate].flatMap(({ side, captures: read }) =>
+      read.map(({ label, runtime }) => ({ side, label, runtime })),
+    ),
+  );
   const rows = paired(baseline, before, after);
   if (yield* hasBinding()) {
-    const { title, runtime: recorded, units } = baseline;
-    return { path: wanted.path, title, runtime: recorded, units, rows };
+    const { title, units } = baseline;
+    return { path: wanted.path, title, units, ...compared, rows };
   }
-  return renderPaired(wanted.path, baseline, rows);
+  return renderPaired(wanted.path, baseline, compared, rows);
 };

@@ -288,16 +288,96 @@ export function layerDisagreement(
   return null;
 }
 
-export function renderPaired(path: string, baseline: Baseline, rows: readonly Paired[]): string {
+export interface Runtimes {
+  // `base` and `candidate` are null when a receipt on that side records no
+  // runtime, as receipts written before captures recorded it do.
+  readonly runtime: {
+    readonly baseline: string;
+    readonly base: string | null;
+    readonly candidate: string | null;
+  };
+  readonly status: {
+    readonly fresh: "verified" | "unverified";
+    readonly saved: "verified" | "unverified" | "not comparable";
+  };
+}
+
+// A receipt without a runtime neither confirms nor contradicts anything, so it
+// leaves the comparison unverified. Runtimes that receipts do record must agree
+// across both sides, because counts include runtime internals. A saved baseline
+// from another runtime cannot be set against fresh counts, but the fresh base
+// and candidate still compare with each other.
+export function runtimes(
+  baseline: string,
+  captures: readonly { readonly side: string; readonly label: string; readonly runtime: string | null }[],
+): Runtimes {
+  let known: { side: string; label: string; runtime: string } | null = null;
+  for (const { side, label, runtime } of captures) {
+    if (runtime === null) {
+      continue;
+    }
+    if (known === null) {
+      known = { side, label, runtime };
+    } else if (known.runtime !== runtime) {
+      throw new Error(
+        `The ${known.side} capture ${known.label} ran on ${known.runtime}, and the ${side} capture ${label} ran on ${runtime}.`,
+      );
+    }
+  }
+  const sideRuntime = (side: string) => {
+    const read = captures.filter((one) => one.side === side);
+    return read.every((one) => one.runtime !== null) ? (read[0]?.runtime ?? null) : null;
+  };
+  const base = sideRuntime("base");
+  const candidate = sideRuntime("candidate");
+  const fresh = base !== null && candidate !== null ? "verified" : "unverified";
+  let saved: Runtimes["status"]["saved"] = fresh;
+  if (known !== null && known.runtime !== baseline) {
+    saved = "not comparable";
+  }
+  return { runtime: { baseline, base, candidate }, status: { fresh, saved } };
+}
+
+function runtimeLines({ runtime, status }: Runtimes): string[] {
+  const ran = (value: string | null) =>
+    value === null ? "runtime not recorded in every receipt, so unverified" : `ran on ${value}`;
+  let summary = "Every receipt records the runtime the baseline was recorded on.";
+  if (status.saved === "not comparable") {
+    const fresh = runtime.base ?? runtime.candidate;
+    summary = `The saved baseline was recorded on ${runtime.baseline} and the fresh captures ran on ${fresh}, so the saved column is not comparable with them. The fresh base and candidate columns still compare with each other${status.fresh === "verified" ? "" : ", though not every receipt confirms their runtime"}.`;
+  } else if (status.fresh === "unverified") {
+    summary =
+      "Not every receipt records a runtime, so this comparison does not verify that the columns ran on the same runtime. Capture the side again with this plugin to verify it.";
+  }
+  return [
+    `- Saved baseline: recorded on ${runtime.baseline}`,
+    `- Fresh base: ${ran(runtime.base)}`,
+    `- Fresh candidate: ${ran(runtime.candidate)}`,
+    "",
+    summary,
+  ];
+}
+
+export function renderPaired(
+  path: string,
+  baseline: Baseline,
+  compared: Runtimes,
+  rows: readonly Paired[],
+): string {
   const [small, large] = baseline.units;
   const captures =
     small === undefined || large === undefined
       ? "one capture per side"
       : `two captures per side, at ${number(small)} and ${number(large)} units`;
+  const { runtime, status } = compared;
+  const saved = status.saved === "verified" ? "" : ` (${status.saved})`;
+  const fresh = (value: string | null) => (value === null ? " (runtime unverified)" : "");
   return [
-    `Baseline \`${path}\` (${baseline.title}) beside fresh base and candidate captures: ${captures}, on ${baseline.runtime}. This comparison reads only; it neither passes nor fails, and writes nothing. A count shows how much work was asked for, not how long it took.`,
+    `Baseline \`${path}\` (${baseline.title}) beside fresh base and candidate captures: ${captures}. This comparison reads only; it neither passes nor fails, and writes nothing. A count shows how much work was asked for, not how long it took.`,
     "",
-    "| Measure | Saved baseline | Fresh base | Fresh candidate |",
+    ...runtimeLines(compared),
+    "",
+    `| Measure | Saved baseline${saved} | Fresh base${fresh(runtime.base)} | Fresh candidate${fresh(runtime.candidate)} |`,
     "| --- | ---: | ---: | ---: |",
     ...rows.map(
       (row) =>

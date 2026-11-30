@@ -11,6 +11,7 @@ import {
   renderBaseline,
   renderCheck,
   renderPaired,
+  runtimes,
 } from "../lib/baseline.ts";
 import type { CallCounts } from "../lib/calls.ts";
 
@@ -155,7 +156,15 @@ Deno.test("a paired comparison lays the saved, base and candidate values side by
     { name: "calls: xmd core", saved: 399, base: 399, candidate: 399 },
     { name: "calls: other layers", saved: 1, base: 1, candidate: 40 },
   ]);
-  const text = renderPaired("baselines/loop.md", baseline, rows);
+  const text = renderPaired(
+    "baselines/loop.md",
+    baseline,
+    runtimes("deno 2.9.7", [
+      { side: "base", label: "loop", runtime: "deno 2.9.7" },
+      { side: "candidate", label: "loop", runtime: "deno 2.9.7" },
+    ]),
+    rows,
+  );
   assert.match(text, /\| Measure \| Saved baseline \| Fresh base \| Fresh candidate \|/);
   assert.match(text, /\| calls: other layers \| 1 \| 1 \| 40 \|/);
   assert.match(text, /reads only; it neither passes nor fails, and writes nothing/);
@@ -170,6 +179,83 @@ Deno.test("a layer the baseline named but a side never ran reads as zero", () =>
   assert.deepEqual(
     rows.find((row) => row.name === "calls: xmd core"),
     { name: "calls: xmd core", saved: 399, base: 399, candidate: 0 },
+  );
+});
+
+Deno.test("receipts that record the baseline's runtime on both sides verify every column", () => {
+  assert.deepEqual(
+    runtimes("deno 2.9.7", [
+      { side: "base", label: "a", runtime: "deno 2.9.7" },
+      { side: "base", label: "b", runtime: "deno 2.9.7" },
+      { side: "candidate", label: "a", runtime: "deno 2.9.7" },
+    ]),
+    {
+      runtime: { baseline: "deno 2.9.7", base: "deno 2.9.7", candidate: "deno 2.9.7" },
+      status: { fresh: "verified", saved: "verified" },
+    },
+  );
+});
+
+Deno.test("an older receipt without a runtime is unknown, not verified", () => {
+  assert.deepEqual(
+    runtimes("deno 2.9.7", [
+      { side: "base", label: "a", runtime: null },
+      { side: "base", label: "b", runtime: "deno 2.9.7" },
+      { side: "candidate", label: "a", runtime: "deno 2.9.7" },
+    ]),
+    {
+      runtime: { baseline: "deno 2.9.7", base: null, candidate: "deno 2.9.7" },
+      status: { fresh: "unverified", saved: "unverified" },
+    },
+  );
+  assert.deepEqual(
+    runtimes("deno 2.9.7", [
+      { side: "base", label: "a", runtime: null },
+      { side: "candidate", label: "a", runtime: null },
+    ]).status,
+    { fresh: "unverified", saved: "unverified" },
+  );
+});
+
+Deno.test("fresh captures on a common runtime other than the baseline's leave only the saved column not comparable", () => {
+  const upgraded = runtimes("deno 2.9.7", [
+    { side: "base", label: "a", runtime: "deno 2.10.0" },
+    { side: "candidate", label: "a", runtime: "deno 2.10.0" },
+  ]);
+  assert.deepEqual(upgraded, {
+    runtime: { baseline: "deno 2.9.7", base: "deno 2.10.0", candidate: "deno 2.10.0" },
+    status: { fresh: "verified", saved: "not comparable" },
+  });
+  const text = renderPaired("baselines/loop.md", recorded(), upgraded, [
+    { name: "calls: total", saved: 1000, base: 1000, candidate: 1059 },
+  ]);
+  assert.match(
+    text,
+    /\| Measure \| Saved baseline \(not comparable\) \| Fresh base \| Fresh candidate \|/,
+  );
+  assert.match(text, /\| calls: total \| 1,000 \| 1,000 \| 1,059 \|/);
+  assert.match(text, /recorded on deno 2.9.7 and the fresh captures ran on deno 2.10.0/);
+  assert.deepEqual(
+    runtimes("deno 2.9.7", [
+      { side: "base", label: "a", runtime: null },
+      { side: "candidate", label: "a", runtime: "deno 2.10.0" },
+    ]).status,
+    { fresh: "unverified", saved: "not comparable" },
+  );
+});
+
+Deno.test("recorded runtimes that disagree across the fresh captures are refused", () => {
+  assert.throws(
+    () =>
+      runtimes("deno 2.9.7", [
+        { side: "base", label: "a", runtime: "deno 2.9.7" },
+        { side: "base", label: "b", runtime: null },
+        { side: "candidate", label: "a", runtime: "deno 2.10.0" },
+      ]),
+    {
+      message:
+        "The base capture a ran on deno 2.9.7, and the candidate capture a ran on deno 2.10.0.",
+    },
   );
 });
 
