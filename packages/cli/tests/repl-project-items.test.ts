@@ -152,9 +152,8 @@ describe("Project.Items in a REPL entry", () => {
     expect(host.calls).toHaveLength(1);
   });
 
-  it("passes the configured endpoint to the scoped source and restores the default outside the entry", function* () {
-    const defaultSource = yield* ProjectGitHubSource.expect();
-    expect(defaultSource().endpoint).toBe(ENDPOINT);
+  it("passes the configured endpoint to the scoped override and leaves the context unset outside the entry", function* () {
+    expect(yield* ProjectGitHubSource.get()).toBeUndefined();
     const host = yield* fixture(function* () {
       return page([]);
     }, "https://projects.example.test/api/");
@@ -162,7 +161,7 @@ describe("Project.Items in a REPL entry", () => {
     expect(host.calls.map((url) => url.href)).toEqual([
       "https://projects.example.test/api/orgs/github/projectsV2/4247/items?per_page=100",
     ]);
-    expect(yield* ProjectGitHubSource.expect()).toBe(defaultSource);
+    expect(yield* ProjectGitHubSource.get()).toBeUndefined();
   });
 
   for (const watch of [false, true]) {
@@ -420,7 +419,9 @@ describe("Project.Fields in a REPL entry", () => {
 });
 
 describe("GitHub project reads in the shipped Deno command", () => {
-  it("reads both components in ordinary runs and applies project admission only to workflows", function* () {
+  it("uses the private fallback for ordinary runs and admitted workflows", function* () {
+    expect(ProjectGitHubSource.defaultValue).toBeUndefined();
+    expect(yield* ProjectGitHubSource.get()).toBeUndefined();
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
     yield* ensure(() => rm(root, { recursive: true, force: true }));
     const calls: {

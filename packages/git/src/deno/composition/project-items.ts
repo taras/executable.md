@@ -42,7 +42,6 @@ type ProjectReadHost = "run" | "workflow" | { readonly entryOwner: string };
 
 export const ProjectGitHubSource = createContext<(endpoint?: string) => GitHubSource>(
   "executablemd.git.projectGitHubSource",
-  denoGitHubSource,
 );
 
 export function useReplProjectItems(owner: string): Operation<void> {
@@ -50,7 +49,7 @@ export function useReplProjectItems(owner: string): Operation<void> {
 }
 
 export function* useProjectItems(host: ProjectReadHost): Operation<void> {
-  const source = yield* ProjectGitHubSource.expect();
+  const source = (yield* ProjectGitHubSource.get()) ?? denoGitHubSource;
   const repl = typeof host === "object";
   yield* ProjectItems.around({
     *read([request]): Operation<ProjectItemsResult> {
