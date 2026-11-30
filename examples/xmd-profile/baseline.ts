@@ -3,28 +3,44 @@ import { hasBinding, type FunctionComponent } from "@executablemd/core";
 import { cwd } from "@executablemd/runtime";
 import { dirname, resolve } from "node:path";
 import process from "node:process";
+import type { Operation } from "effection";
 import { z } from "zod";
 import {
   check,
+  layerDisagreement,
   layerValues,
   measures,
   namedLayers,
+  paired,
   parseBaseline,
   renderBaseline,
   renderCheck,
+  renderPaired,
   type Baseline,
+  type LayerValues,
 } from "./lib/baseline.ts";
-import { CallCounts } from "./lib/calls.ts";
+import { CALLS, CallCounts } from "./lib/calls.ts";
 
 const UPDATE = "XMD_PROFILE_UPDATE";
+const captures = z
+  .array(z.object({ calls: z.string().min(1), units: z.number().positive().optional() }))
+  .min(1)
+  .max(2);
 const baselineProps = z.object({
   path: z.string().min(1),
   title: z.string().min(1).optional(),
   tolerance: z.number().positive().default(1),
-  captures: z
-    .array(z.object({ calls: z.string().min(1), units: z.number().positive().optional() }))
-    .min(1)
-    .max(2),
+  captures,
+});
+const compareProps = z.object({
+  path: z.string().min(1),
+  base: captures,
+  candidate: captures,
+});
+const Receipt = z.object({
+  label: z.string(),
+  mode: z.string(),
+  runtime: z.string().min(1).optional(),
 });
 const Versions = z.object({
   deno: z.string().optional(),
@@ -34,24 +50,30 @@ const Versions = z.object({
 
 const string = { type: "string" };
 const number = { type: "number" };
+const capturesProperty = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { calls: string, units: number },
+    required: ["calls"],
+    additionalProperties: false,
+  },
+};
 export const baselineProperties = {
   path: string,
   title: string,
   tolerance: number,
-  captures: {
-    type: "array",
-    items: {
-      type: "object",
-      properties: { calls: string, units: number },
-      required: ["calls"],
-      additionalProperties: false,
-    },
-  },
+  captures: capturesProperty,
+};
+export const compareBaselineProperties = {
+  path: string,
+  base: capturesProperty,
+  candidate: capturesProperty,
 };
 
 // Runtime internals are counted too, and they differ by engine and platform, so
 // a baseline is compared only where it was recorded.
-function runtime(): string {
+export function runtime(): string {
   const versions = Versions.parse(process.versions);
   let engine = `node ${versions.node ?? "unknown"}`;
   if (versions.deno !== undefined) {
@@ -107,4 +129,105 @@ export const ProfileBaseline: FunctionComponent = function* (props) {
     );
   }
   return (yield* hasBinding()) ? result : renderCheck(wanted.path, result);
+};
+
+interface Side {
+  readonly side: string;
+  readonly captures: readonly {
+    readonly label: string;
+    readonly runtime: string;
+    readonly counts: CallCounts;
+    readonly units?: number;
+  }[];
+}
+
+function* readSide(
+  directory: string,
+  side: string,
+  wanted: z.infer<typeof captures>,
+): Operation<Side> {
+  const read = [];
+  for (const capture of wanted) {
+    if (!capture.calls.endsWith(CALLS)) {
+      throw new Error(`The ${side} capture ${capture.calls} is not a call-count capture.`);
+    }
+    const beside = `${capture.calls.slice(0, -CALLS.length)}.json`;
+    const calls = resolve(directory, capture.calls);
+    const receiptFile = resolve(directory, beside);
+    if (!(yield* exists(calls))) {
+      throw new Error(`There is no ${side} capture at ${capture.calls}.`);
+    }
+    if (!(yield* exists(receiptFile))) {
+      throw new Error(`The ${side} capture ${capture.calls} has no receipt at ${beside}.`);
+    }
+    const receipt = Receipt.parse(JSON.parse(yield* readTextFile(receiptFile)));
+    if (receipt.mode !== "calls") {
+      throw new Error(`The ${side} receipt ${beside} is not for a call-count capture.`);
+    }
+    if (receipt.runtime === undefined) {
+      throw new Error(
+        `The ${side} receipt ${beside} records no runtime. Capture it again with this plugin.`,
+      );
+    }
+    read.push({
+      label: receipt.label,
+      runtime: receipt.runtime,
+      counts: CallCounts.parse(JSON.parse(yield* readTextFile(calls))),
+      units: capture.units,
+    });
+  }
+  return { side, captures: read };
+}
+
+function sideValues(path: string, baseline: Baseline, side: Side): LayerValues {
+  const values = layerValues(side.captures);
+  if (JSON.stringify(values.units) !== JSON.stringify(baseline.units)) {
+    throw new Error(
+      `The ${side.side} captures were taken at units ${JSON.stringify(values.units)}, and the baseline at ${path} at ${JSON.stringify(baseline.units)}.`,
+    );
+  }
+  for (const one of side.captures) {
+    if (one.runtime !== baseline.runtime) {
+      throw new Error(
+        `The ${side.side} capture ${one.label} ran on ${one.runtime}, and the baseline at ${path} was recorded on ${baseline.runtime}.`,
+      );
+    }
+  }
+  return values;
+}
+
+// It reads and never writes, so XMD_PROFILE_UPDATE has no effect on it.
+export const ProfileCompareBaseline: FunctionComponent = function* (props) {
+  const wanted = compareProps.parse(props);
+  const directory = yield* cwd();
+  if (!(yield* exists(resolve(directory, wanted.path)))) {
+    throw new Error(`There is no baseline at ${wanted.path}.`);
+  }
+  const baseline = parseBaseline(yield* readTextFile(resolve(directory, wanted.path)));
+  const base = yield* readSide(directory, "base", wanted.base);
+  const candidate = yield* readSide(directory, "candidate", wanted.candidate);
+  const before = sideValues(wanted.path, baseline, base);
+  const after = sideValues(wanted.path, baseline, candidate);
+  base.captures.forEach((one, at) => {
+    const other = candidate.captures[at]?.label;
+    if (one.label !== other) {
+      throw new Error(
+        `The base capture ${one.label} and the candidate capture ${other} name different workloads.`,
+      );
+    }
+  });
+  const disagreement = layerDisagreement(
+    [base, candidate].flatMap(({ side, captures: read }) =>
+      read.map(({ counts }) => ({ side, counts })),
+    ),
+  );
+  if (disagreement !== null) {
+    throw new Error(`The captures define layers differently: ${disagreement}.`);
+  }
+  const rows = paired(baseline, before, after);
+  if (yield* hasBinding()) {
+    const { title, runtime: recorded, units } = baseline;
+    return { path: wanted.path, title, runtime: recorded, units, rows };
+  }
+  return renderPaired(wanted.path, baseline, rows);
 };

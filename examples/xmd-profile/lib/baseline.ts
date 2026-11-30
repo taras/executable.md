@@ -242,6 +242,71 @@ export function parseBaseline(document: string): Baseline {
   return Baseline.parse(JSON.parse(document.slice(from + FENCE.length + 5, to)));
 }
 
+export interface Paired {
+  readonly name: string;
+  readonly saved: number | null;
+  readonly base: number | null;
+  readonly candidate: number | null;
+}
+
+// Rows follow the baseline's own order, and both sides are measured with the
+// layers it named, so the three columns always describe the same measures.
+export function paired(baseline: Baseline, base: LayerValues, candidate: LayerValues): Paired[] {
+  const named = namedLayers(baseline);
+  const fresh = (values: LayerValues) =>
+    new Map(measures(values, named).map((one) => [one.name, one.value] as const));
+  const before = fresh(base);
+  const after = fresh(candidate);
+  const names = [...baseline.measures.map((one) => one.name), ...before.keys(), ...after.keys()];
+  const saved = new Map(baseline.measures.map((one) => [one.name, one.value] as const));
+  return [...new Set(names)].map((name) => ({
+    name,
+    saved: saved.get(name) ?? null,
+    base: before.get(name) ?? null,
+    candidate: after.get(name) ?? null,
+  }));
+}
+
+// A layer is assigned when a capture is counted. A function that two captures
+// place in different layers means the revisions define layers differently, and
+// their layer rows would not measure the same thing.
+export function layerDisagreement(
+  captures: readonly { readonly side: string; readonly counts: CallCounts }[],
+): string | null {
+  const seen = new Map<string, { side: string; layer: string }>();
+  for (const { side, counts } of captures) {
+    for (const row of counts.functions) {
+      const key = `${row.name} ${row.source}`;
+      const held = seen.get(key);
+      if (held === undefined) {
+        seen.set(key, { side, layer: row.layer });
+      } else if (held.layer !== row.layer) {
+        return `\`${key}\` is in layer \`${held.layer}\` in the ${held.side} capture and \`${row.layer}\` in the ${side} capture`;
+      }
+    }
+  }
+  return null;
+}
+
+export function renderPaired(path: string, baseline: Baseline, rows: readonly Paired[]): string {
+  const [small, large] = baseline.units;
+  const captures =
+    small === undefined || large === undefined
+      ? "one capture per side"
+      : `two captures per side, at ${number(small)} and ${number(large)} units`;
+  return [
+    `Baseline \`${path}\` (${baseline.title}) beside fresh base and candidate captures: ${captures}, on ${baseline.runtime}. This comparison reads only; it neither passes nor fails, and writes nothing. A count shows how much work was asked for, not how long it took.`,
+    "",
+    "| Measure | Saved baseline | Fresh base | Fresh candidate |",
+    "| --- | ---: | ---: | ---: |",
+    ...rows.map(
+      (row) =>
+        `| ${row.name} | ${number(row.saved)} | ${number(row.base)} | ${number(row.candidate)} |`,
+    ),
+    "",
+  ].join("\n");
+}
+
 export function renderCheck(path: string, result: CheckResult): string {
   if (!result.comparable) {
     return `Baseline \`${path}\` was not compared: ${result.reason}.`;

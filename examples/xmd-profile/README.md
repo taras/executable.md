@@ -5,7 +5,7 @@ the work you want measured in `<Profile>`, then read the capture with
 `<Profile.Report>` or set two captures side by side with `<Profile.Compare>`.
 Start from a checkout prepared with `deno task setup`.
 
-[Capture and report](#capture-a-profile-and-read-it) · [Between two points](#capture-between-two-points) · [Calls](#count-function-calls) · [Baseline](#keep-a-call-count-baseline) · [REPL](#profile-a-repl-session) · [Compare](#compare-two-captures) · [REPL changes](#evaluate-a-repl-performance-change) · [Evidence](#read-the-evidence) · [Limits](#what-a-profile-shows-and-what-it-leaves-out) · [Exercises](#write-an-exercise) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
+[Capture and report](#capture-a-profile-and-read-it) · [Between two points](#capture-between-two-points) · [Calls](#count-function-calls) · [Baseline](#keep-a-call-count-baseline) · [Baseline beside revisions](#compare-a-baseline-with-base-and-candidate-counts) · [REPL](#profile-a-repl-session) · [Compare](#compare-two-captures) · [REPL changes](#evaluate-a-repl-performance-change) · [Evidence](#read-the-evidence) · [Limits](#what-a-profile-shows-and-what-it-leaves-out) · [Exercises](#write-an-exercise) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
 
 ## Capture a profile and read it
 
@@ -197,6 +197,47 @@ launch loads its checklist and supports explicit reads and writes. The capture
 exercises typing or scrolling without following external edits. Record one
 capture per case and compare it at the default 1% tolerance.
 
+## Compare a baseline with base and candidate counts
+
+`<Profile.CompareBaseline>` sets a saved baseline beside fresh call counts from
+two revisions. Each measure gets three columns: the saved baseline, the fresh
+base and the fresh candidate. The other layers row adds up every layer the
+baseline did not name. The comparison reads only. It never fails because a
+value moved, and it writes nothing, even with `XMD_PROFILE_UPDATE=1`.
+
+1. In each revision's checkout, run the baseline document with
+   `XMD_PROFILE_UPDATE` unset. The captures are written before the document
+   compares them, so a measure outside its tolerance still leaves them.
+2. Copy each `.calls.json` capture and the receipt beside it. Copy the base
+   revision's files into `.bench/compare/base` and the candidate's into
+   `.bench/compare/candidate`, in the checkout that holds the saved baseline.
+3. From the root of that checkout, name the baseline and both sides:
+
+```text
+deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+  packages/cli/src/deno.ts run --plugin ./examples/xmd-profile/plugin.ts -e '
+<Profile.CompareBaseline
+  path="examples/xmd-profile/baselines/loop-json.baseline.md"
+  base={[{calls: ".bench/compare/base/baseline-loop-50.calls.json", units: 50}, {calls: ".bench/compare/base/baseline-loop-200.calls.json", units: 200}]}
+  candidate={[{calls: ".bench/compare/candidate/baseline-loop-50.calls.json", units: 50}, {calls: ".bench/compare/candidate/baseline-loop-200.calls.json", units: 200}]}
+/>'
+```
+
+Each side takes the captures in the same form as `<Profile.Baseline>`.
+The comparison stops with a reason when the inputs do not describe the same
+work:
+
+- The baseline, a capture or the receipt beside a capture is missing.
+- A side's units differ from the baseline's.
+- A capture's receipt records no runtime, or a runtime other than the
+  baseline's. A receipt written before this plugin recorded the runtime
+  cannot be compared, so capture it again.
+- The base and candidate captures at the same position have different labels.
+- A function falls in one layer in one capture and in another layer elsewhere.
+
+Both sides use the layers the baseline named. A layer that a side never ran
+reads 0.
+
 ## Profile a REPL session
 
 A REPL launched with the plugin keeps a capture open across entries, so the
@@ -273,8 +314,10 @@ under the contextual working directory.
   Performance panel for a flame chart.
 - `<label>.calls.json` takes the profile's place in calls mode: the total, and
   for each function its name, source, layer and count.
-- `<label>.json` is the receipt: `label`, `profile`, `startedAt`, `durationMs`,
-  `intervalUs`, `samples`, `nodes`, `bytes` and `loadAverage`.
+- `<label>.json` is the receipt: `label`, `runtime`, `profile`, `startedAt`,
+  `durationMs`, `intervalUs`, `samples`, `nodes`, `bytes` and `loadAverage`.
+  `runtime` names the engine, its version and the platform, in the form a
+  baseline records.
 
 A capture whose content fails still writes both files, and the failure
 continues to the caller.
@@ -339,3 +382,4 @@ The plugin registers its components for `xmd run`, `xmd test` and `xmd repl`.
 | `Profile.Start` | Starts a capture named `label` that stays open after this element. It takes the same `label`, `dir` and `interval` as `Profile`. A label that is already open fails. |
 | `Profile.Stop` | Stops the open capture named `label` and writes its files. `as` binds the receipt. A label with no open capture fails. |
 | `Profile.Baseline` | Compares call counts with the baseline document at `path`. `captures` is one or two objects, each with `calls` naming a call-count capture and, for two, `units` giving the size of the work. `title` and `tolerance`, a percentage that defaults to 1, are recorded when the baseline is written. A measure beyond the tolerance fails; a missing baseline fails and says how to record one. `as` binds the result. |
+| `Profile.CompareBaseline` | Reads the baseline document at `path` and the call-count captures in `base` and `candidate`, each one or two objects shaped like `Profile.Baseline`'s `captures`, with the receipt beside each capture. Renders each measure with its saved, fresh base and fresh candidate values. Inputs that do not describe the same work fail with the reason. It never writes. `as` binds `path`, `title`, `runtime`, `units` and `rows`, each row with `name`, `saved`, `base` and `candidate`. |

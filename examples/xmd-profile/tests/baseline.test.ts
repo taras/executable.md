@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import {
   Baseline,
   check,
+  layerDisagreement,
   layerValues,
   measures,
   namedLayers,
+  paired,
   parseBaseline,
   renderBaseline,
   renderCheck,
+  renderPaired,
 } from "../lib/baseline.ts";
 import type { CallCounts } from "../lib/calls.ts";
 
@@ -137,6 +140,58 @@ Deno.test("the rendered check lists only the shifted measures", () => {
   assert.match(text, /A count is not a duration, so measure the time/);
   assert.match(text, /\| calls: effection \| 600 \| 620 \| \+3\.33% \|/);
   assert.doesNotMatch(text, /xmd core/);
+});
+
+Deno.test("a paired comparison lays the saved, base and candidate values side by side", () => {
+  const baseline = recorded();
+  const rows = paired(
+    baseline,
+    layerValues([{ counts: SMALL }]),
+    layerValues([{ counts: counts(620, 399, 40) }]),
+  );
+  assert.deepEqual(rows, [
+    { name: "calls: total", saved: 1000, base: 1000, candidate: 1059 },
+    { name: "calls: effection", saved: 600, base: 600, candidate: 620 },
+    { name: "calls: xmd core", saved: 399, base: 399, candidate: 399 },
+    { name: "calls: other layers", saved: 1, base: 1, candidate: 40 },
+  ]);
+  const text = renderPaired("baselines/loop.md", baseline, rows);
+  assert.match(text, /\| Measure \| Saved baseline \| Fresh base \| Fresh candidate \|/);
+  assert.match(text, /\| calls: other layers \| 1 \| 1 \| 40 \|/);
+  assert.match(text, /reads only; it neither passes nor fails, and writes nothing/);
+});
+
+Deno.test("a layer the baseline named but a side never ran reads as zero", () => {
+  const rows = paired(
+    recorded(),
+    layerValues([{ counts: SMALL }]),
+    layerValues([{ counts: counts(600, 0, 1) }]),
+  );
+  assert.deepEqual(
+    rows.find((row) => row.name === "calls: xmd core"),
+    { name: "calls: xmd core", saved: 399, base: 399, candidate: 0 },
+  );
+});
+
+Deno.test("a function placed in two layers is reported as a layer disagreement", () => {
+  const both = [
+    { side: "base", counts: SMALL },
+    { side: "candidate", counts: LARGE },
+  ];
+  assert.equal(layerDisagreement(both), null);
+  const moved: CallCounts = {
+    ...SMALL,
+    functions: SMALL.functions.map((row) =>
+      row.name === "parse" ? { ...row, layer: "npm zod v4" } : row,
+    ),
+  };
+  assert.equal(
+    layerDisagreement([
+      { side: "base", counts: SMALL },
+      { side: "candidate", counts: moved },
+    ]),
+    "`parse npm:zod/index.js` is in layer `npm zod` in the base capture and `npm zod v4` in the candidate capture",
+  );
 });
 
 Deno.test("other layers remain visible but cannot fail a comparison", () => {

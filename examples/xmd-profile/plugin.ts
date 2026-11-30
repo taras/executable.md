@@ -14,8 +14,14 @@ import { Session } from "node:inspector";
 import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { baselineProperties, ProfileBaseline } from "./baseline.ts";
-import { CallCounts, callsByLayer, countCalls, Coverage, renderCalls } from "./lib/calls.ts";
+import {
+  baselineProperties,
+  compareBaselineProperties,
+  ProfileBaseline,
+  ProfileCompareBaseline,
+  runtime,
+} from "./baseline.ts";
+import { CALLS, CallCounts, callsByLayer, countCalls, Coverage, renderCalls } from "./lib/calls.ts";
 import {
   callers,
   compare,
@@ -26,7 +32,6 @@ import {
   summarize,
 } from "./lib/report.ts";
 
-const CALLS = ".calls.json";
 const top = z.number().int().positive().default(12);
 const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
 const captureProps = z.object({
@@ -125,6 +130,7 @@ function* finish(open: Open, captures: Captures) {
   const shared = {
     label: wanted.label,
     mode: wanted.mode,
+    runtime: runtime(),
     startedAt: open.startedAt,
     loadAverage: open.loadAverage,
   };
@@ -315,6 +321,11 @@ export default Plugin({
         registration("Profile.Start", Start, capture, ["label"]),
         registration("Profile.Stop", Stop, { label: string }, ["label"]),
         registration("Profile.Baseline", ProfileBaseline, baselineProperties, ["path", "captures"]),
+        registration("Profile.CompareBaseline", ProfileCompareBaseline, compareBaselineProperties, [
+          "path",
+          "base",
+          "candidate",
+        ]),
         registration("Profile.Report", Report, { path: string, top: integer, focus: string }, [
           "path",
         ]),
