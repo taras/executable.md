@@ -229,11 +229,18 @@ work:
 
 - The baseline, a capture or the receipt beside a capture is missing.
 - A side's units differ from the baseline's.
-- A capture's receipt records no runtime, or a runtime other than the
-  baseline's. A receipt written before this plugin recorded the runtime
-  cannot be compared, so capture it again.
+- Two receipts record different runtimes, on the same side or across sides.
 - The base and candidate captures at the same position have different labels.
 - A function falls in one layer in one capture and in another layer elsewhere.
+
+Counts include runtime internals, so the output states the runtime of each
+column. A receipt written before captures recorded the runtime, such as one from
+an older base revision, records none. That side reads as unverified, and the
+comparison still runs: its columns are marked unverified, and nothing claims the
+columns ran on the same runtime. When every fresh receipt that records a runtime
+names one other than the baseline's, as after a runtime upgrade, the saved
+column is marked not comparable and the fresh base and candidate columns still
+compare with each other.
 
 Both sides use the layers the baseline named. A layer that a side never ran
 reads 0.
@@ -382,4 +389,4 @@ The plugin registers its components for `xmd run`, `xmd test` and `xmd repl`.
 | `Profile.Start` | Starts a capture named `label` that stays open after this element. It takes the same `label`, `dir` and `interval` as `Profile`. A label that is already open fails. |
 | `Profile.Stop` | Stops the open capture named `label` and writes its files. `as` binds the receipt. A label with no open capture fails. |
 | `Profile.Baseline` | Compares call counts with the baseline document at `path`. `captures` is one or two objects, each with `calls` naming a call-count capture and, for two, `units` giving the size of the work. `title` and `tolerance`, a percentage that defaults to 1, are recorded when the baseline is written. A measure beyond the tolerance fails; a missing baseline fails and says how to record one. `as` binds the result. |
-| `Profile.CompareBaseline` | Reads the baseline document at `path` and the call-count captures in `base` and `candidate`, each one or two objects shaped like `Profile.Baseline`'s `captures`, with the receipt beside each capture. Renders each measure with its saved, fresh base and fresh candidate values. Inputs that do not describe the same work fail with the reason. It never writes. `as` binds `path`, `title`, `runtime`, `units` and `rows`, each row with `name`, `saved`, `base` and `candidate`. |
+| `Profile.CompareBaseline` | Reads the baseline document at `path` and the call-count captures in `base` and `candidate`, each one or two objects shaped like `Profile.Baseline`'s `captures`, with the receipt beside each capture. Renders each measure with its saved, fresh base and fresh candidate values. Inputs that do not describe the same work fail with the reason. It never writes. `as` binds `path`, `title`, `units`, `runtime`, `status` and `rows`. `runtime` has `baseline`, `base` and `candidate`, where a side is `null` when a receipt on it records no runtime. `status` has `fresh`, `verified` or `unverified`, and `saved`, `verified`, `unverified` or `not comparable`. Each row has `name`, `saved`, `base` and `candidate`. |

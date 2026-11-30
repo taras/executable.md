@@ -25,6 +25,7 @@ const SMALL = counts(100, 50, 1);
 const BASE_LARGE = counts(400, 200, 1);
 const CANDIDATE_LARGE = counts(490, 200, 31);
 const SAVED_LARGE = counts(370, 200, 1);
+const ELSEWHERE = "deno 0.0.0 on plan9 mips";
 
 interface Capture {
   readonly label: string;
@@ -72,14 +73,18 @@ function fixtures(root: string): Map<string, string> {
     ["w.baseline.md", baseline],
     ...captureFiles("base", pair(BASE_LARGE)),
     ...captureFiles("candidate", pair(CANDIDATE_LARGE)),
-    ...captureFiles("stale", [{ label: "w-10", counts: SMALL }]),
-    ...captureFiles("elsewhere", pair(BASE_LARGE, { runtime: "deno 0.0.0 on plan9 mips" })),
+    // Receipts written before captures recorded the runtime.
+    ...captureFiles("legacy", pair(BASE_LARGE, { runtime: undefined })),
+    ...captureFiles("elsewhere", pair(BASE_LARGE, { runtime: ELSEWHERE })),
+    ...captureFiles("upgraded", pair(CANDIDATE_LARGE, { runtime: ELSEWHERE })),
     ...captureFiles("relayered", pair(CANDIDATE_LARGE, { layer: "npm zod v4" })),
     ...captureFiles("renamed", [
       { label: "w-10", counts: SMALL, runtime: here },
       { label: "other-40", counts: CANDIDATE_LARGE, runtime: here },
     ]),
     ["render.md", RENDER],
+    ["legacy.md", render(sides("legacy"), CANDIDATE)],
+    ["upgraded.md", render(sides("elsewhere"), sides("upgraded"))],
     ["bind.test.md", bind(root)],
   ]);
 }
@@ -90,8 +95,10 @@ const single = (dir: string) => `[{calls: "${dir}/w-10.calls.json"}]`;
 const BASE = sides("base");
 const CANDIDATE = sides("candidate");
 
-const RENDER = `<Profile.CompareBaseline path="w.baseline.md" base={${BASE}} candidate={${CANDIDATE}} />
+const render = (base: string, candidate: string) =>
+  `<Profile.CompareBaseline path="w.baseline.md" base={${base}} candidate={${candidate}} />
 `;
+const RENDER = render(BASE, CANDIDATE);
 
 // AssertThrows sits inside TempDir, as in the journeys, so the refusals name
 // their fixtures by absolute path.
@@ -121,6 +128,29 @@ function bind(root: string): string {
   <AssertEquals actual={compared.rows[0].candidate} expected={19} />
   <AssertEquals actual={compared.rows[3].name} expected="calls per unit: other layers" />
   <AssertEquals actual={compared.rows[3].candidate} expected={1} />
+  <AssertEquals actual={compared.runtime} expected={{baseline: "${runtime()}", base: "${runtime()}", candidate: "${runtime()}"}} />
+  <AssertEquals actual={compared.status} expected={{fresh: "verified", saved: "verified"}} />
+</Test>
+<Test name="an older base receipt without a runtime leaves the comparison unverified">
+  <Profile.CompareBaseline path="w.baseline.md" base={${sides("legacy")}} candidate={${CANDIDATE}} as="compared" />
+  <AssertEquals actual={compared.runtime} expected={{baseline: "${runtime()}", base: null, candidate: "${runtime()}"}} />
+  <AssertEquals actual={compared.status} expected={{fresh: "unverified", saved: "unverified"}} />
+  <AssertEquals actual={compared.rows[0].saved} expected={14} />
+  <AssertEquals actual={compared.rows[0].base} expected={15} />
+  <AssertEquals actual={compared.rows[0].candidate} expected={19} />
+</Test>
+<Test name="an older base and a candidate on another runtime leave the saved baseline not comparable">
+  <Profile.CompareBaseline path="w.baseline.md" base={${sides("legacy")}} candidate={${sides("upgraded")}} as="compared" />
+  <AssertEquals actual={compared.runtime} expected={{baseline: "${runtime()}", base: null, candidate: "${ELSEWHERE}"}} />
+  <AssertEquals actual={compared.status} expected={{fresh: "unverified", saved: "not comparable"}} />
+</Test>
+<Test name="fresh captures on a common runtime other than the baseline's still compare">
+  <Profile.CompareBaseline path="w.baseline.md" base={${sides("elsewhere")}} candidate={${sides("upgraded")}} as="compared" />
+  <AssertEquals actual={compared.runtime} expected={{baseline: "${runtime()}", base: "${ELSEWHERE}", candidate: "${ELSEWHERE}"}} />
+  <AssertEquals actual={compared.status} expected={{fresh: "verified", saved: "not comparable"}} />
+  <AssertEquals actual={compared.rows[0].saved} expected={14} />
+  <AssertEquals actual={compared.rows[0].base} expected={15} />
+  <AssertEquals actual={compared.rows[0].candidate} expected={19} />
 </Test>
 `,
     refused(
@@ -134,19 +164,19 @@ function bind(root: string): string {
       `${saved} ${base} candidate={${sides(at("gone"))}}`,
     ),
     refused(
-      "receipt without runtime",
-      `"The candidate receipt ${at("stale/w-10.json")} records no runtime. Capture it again with this plugin."`,
-      `${saved} ${base} candidate={${single(at("stale"))}}`,
-    ),
-    refused(
       "different units",
       `"The candidate captures were taken at units [], and the baseline at ${at("w.baseline.md")} at [10,40]."`,
       `${saved} ${base} candidate={${single(at("candidate"))}}`,
     ),
     refused(
-      "different runtime",
-      `"The base capture w-10 ran on deno 0.0.0 on plan9 mips, and the baseline at ${at("w.baseline.md")} was recorded on ${runtime()}."`,
+      "base and candidate on different runtimes",
+      `"The base capture w-10 ran on ${ELSEWHERE}, and the candidate capture w-10 ran on ${runtime()}."`,
       `${saved} base={${sides(at("elsewhere"))}} ${candidate}`,
+    ),
+    refused(
+      "an older base beside candidates on different runtimes",
+      `"The candidate capture w-10 ran on ${runtime()}, and the candidate capture w-40 ran on ${ELSEWHERE}."`,
+      `${saved} base={${sides(at("legacy"))}} candidate={[{calls: "${at("candidate")}/w-10.calls.json", units: 10}, {calls: "${at("upgraded")}/w-40.calls.json", units: 40}]}`,
     ),
     refused(
       "different workload",
@@ -217,6 +247,36 @@ Deno.test("Profile.CompareBaseline renders and binds three columns and writes no
     ]) {
       assert.ok(rendered.stdout.includes(row), `${row} in:\n${rendered.stdout}`);
     }
+
+    assert.ok(rendered.stdout.includes(`- Fresh base: ran on ${runtime()}`), rendered.stdout);
+    assert.match(rendered.stdout, /Every receipt records the runtime the baseline was recorded on/);
+
+    const legacy = await xmd(root, "run", "--plugin", PLUGIN, "legacy.md");
+    assert.equal(legacy.code, 0, legacy.stderr);
+    assert.match(
+      legacy.stdout,
+      /\| Measure \| Saved baseline \(unverified\) \| Fresh base \(runtime unverified\) \| Fresh candidate \|/,
+    );
+    assert.match(
+      legacy.stdout,
+      /- Fresh base: runtime not recorded in every receipt, so unverified/,
+    );
+    assert.match(legacy.stdout, /does not verify that the columns ran on the same runtime/);
+    assert.ok(legacy.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"), legacy.stdout);
+
+    const upgraded = await xmd(root, "run", "--plugin", PLUGIN, "upgraded.md");
+    assert.equal(upgraded.code, 0, upgraded.stderr);
+    assert.match(
+      upgraded.stdout,
+      /\| Measure \| Saved baseline \(not comparable\) \| Fresh base \| Fresh candidate \|/,
+    );
+    assert.ok(
+      upgraded.stdout.includes(
+        `The saved baseline was recorded on ${runtime()} and the fresh captures ran on ${ELSEWHERE}, so the saved column is not comparable with them. The fresh base and candidate columns still compare with each other.`,
+      ),
+      upgraded.stdout,
+    );
+    assert.ok(upgraded.stdout.includes("| calls per unit: total | 14 | 15 | 19 |"), upgraded.stdout);
 
     const bound = await xmd(root, "test", "--plugin", PLUGIN, "bind.test.md");
     assert.equal(bound.code, 0, `${bound.stdout}\n${bound.stderr}`);
