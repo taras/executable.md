@@ -1,5 +1,5 @@
 import {
-  PLUGIN_TAB_WINDOW,
+  SIDEKICK_TAB_WINDOW,
   openReplTab,
   tabHeader,
   tabRevealKey,
@@ -81,11 +81,11 @@ import type { ReplExecutionProfile, ReplProfileAssembly } from "../repl-profile.
 
 import {
   admissionFor,
-  PLUGIN_TAB_PROBE,
-  PLUGIN_TAB_TEXT,
-  pluginControlProbe,
-  pluginTabsEligible,
-  pluginTabPresented,
+  SIDEKICK_TAB_PROBE,
+  SIDEKICK_TAB_TEXT,
+  tabControlProbe,
+  sidekickTabsEligible,
+  sidekickTabPresented,
   admitsSubmission,
   admitted,
   nextChatActivitySecond,
@@ -1531,19 +1531,19 @@ function* drive(
   const tabsById = new Map(tabs.map((tab) => [tab.id, tab]));
 
   function withTabs(view: ReplView, prepare: boolean): ReplView {
-    if (tabs.length === 0 || !pluginTabsEligible(view)) {
+    if (tabs.length === 0 || !sidekickTabsEligible(view)) {
       return view;
     }
-    const selected = view.state.pluginTab;
+    const selected = view.state.sidekickTab;
     const tab =
       prepare &&
       options.headless?.view.connected !== false &&
       selected !== undefined &&
-      pluginTabPresented(view)
+      sidekickTabPresented(view)
         ? tabsById.get(selected)
         : undefined;
     return withView(view, {
-      pluginTabs: tabs.map((one) => ({ id: one.id, label: tabText(one.label()) })),
+      sidekickTabs: tabs.map((one) => ({ id: one.id, label: tabText(one.label()) })),
       ...(tab === undefined ? {} : projectedTab(tab)),
     });
   }
@@ -1552,10 +1552,10 @@ function* drive(
     const body = tab.body();
     const fit = tabFits.get(tab.id);
     return {
-      pluginBody: body,
-      fitPluginList: fit?.fit,
-      pluginEditors: fit?.editors,
-      adoptPluginBody() {
+      tabBody: body,
+      fitTabList: fit?.fit,
+      tabEditors: fit?.editors,
+      adoptTabBody() {
         tab.adopt(body.revision);
       },
     };
@@ -2546,14 +2546,14 @@ function* drive(
       if (!applied.ok) {
         throw applied.error;
       }
-      view.adoptPluginBody?.();
+      view.adoptTabBody?.();
     }
 
     function tabShortcut(view: ReplView) {
-      const last = state.lastPluginTab;
-      const legacy = stagedWorkspace(view)?.todo !== undefined && pluginTabsEligible(view);
-      const remembered = view.pluginTabs?.find((tab) => tab.id === last);
-      return remembered ?? (legacy ? undefined : view.pluginTabs?.[0]);
+      const last = state.lastSidekickTab;
+      const legacy = stagedWorkspace(view)?.todo !== undefined && sidekickTabsEligible(view);
+      const remembered = view.sidekickTabs?.find((tab) => tab.id === last);
+      return remembered ?? (legacy ? undefined : view.sidekickTabs?.[0]);
     }
 
     function* focusShortcut(digit: string, starting = false): Operation<boolean | undefined> {
@@ -2574,13 +2574,13 @@ function* drive(
       const revealWork = shortcutRevealsWork(showing, digit);
       const tab = digit === "7" && tabs.length > 0 ? tabShortcut(showing) : undefined;
       const todoOpen = digit === "7" ? tab === undefined : digit === "6" ? false : state.todoOpen;
-      const pluginTab = digit === "7" ? tab?.id : digit === "6" ? undefined : state.pluginTab;
+      const sidekickTab = digit === "7" ? tab?.id : digit === "6" ? undefined : state.sidekickTab;
       if (
         starting ||
         revealWork ||
         route !== state.route ||
         todoOpen !== state.todoOpen ||
-        pluginTab !== state.pluginTab ||
+        sidekickTab !== state.sidekickTab ||
         rendered?.size.columns !== at.columns ||
         rendered.size.rows !== at.rows
       ) {
@@ -2588,7 +2588,7 @@ function* drive(
           ...state,
           route,
           todoOpen,
-          ...(tabs.length === 0 ? {} : { pluginTab }),
+          ...(tabs.length === 0 ? {} : { sidekickTab }),
           inspection: revealWork ? undefined : state.inspection,
           draftOpen: digit === "3" ? false : state.draftOpen,
           restore: undefined,
@@ -2614,7 +2614,7 @@ function* drive(
         if (!applied.ok) {
           throw applied.error;
         }
-        view.adoptPluginBody?.();
+        view.adoptTabBody?.();
         state = candidate;
       }
       const dispatched = yield* tree.dispatch({ kind: "key", key: `Focus${Number(digit)}` });
@@ -2647,9 +2647,9 @@ function* drive(
           }
         }
         const todoOpen = digit === "7" ? true : digit === "6" ? false : state.todoOpen;
-        const pluginTab = digit === "6" || digit === "7" ? undefined : state.pluginTab;
+        const sidekickTab = digit === "6" || digit === "7" ? undefined : state.sidekickTab;
         const changeTab =
-          (todoOpen === true) !== (state.todoOpen === true) || pluginTab !== state.pluginTab;
+          (todoOpen === true) !== (state.todoOpen === true) || sidekickTab !== state.sidekickTab;
         const revealWork = shortcutRevealsWork(view, digit);
         if (route === current && !changeTab && !revealWork) {
           hints.set(digit, undefined);
@@ -2670,7 +2670,7 @@ function* drive(
               ...state,
               route,
               todoOpen,
-              ...(tabs.length === 0 ? {} : { pluginTab }),
+              ...(tabs.length === 0 ? {} : { sidekickTab }),
               inspection: revealWork ? undefined : state.inspection,
               draftOpen: digit === "3" ? false : state.draftOpen,
               restore: undefined,
@@ -2782,7 +2782,7 @@ function* drive(
         action?.kind === "viewport-wheel" &&
         (action.window === SESSIONS_WINDOW ||
           action.window === SIDEKICK_WINDOW ||
-          action.window === PLUGIN_TAB_WINDOW)
+          action.window === SIDEKICK_TAB_WINDOW)
           ? action
           : undefined;
       const carried = wheelGeometry;
@@ -2799,8 +2799,8 @@ function* drive(
         // Control-C that no focused control handled is leaving.
         return event.kind === "key" && event.key === "Interrupt";
       }
-      if (action?.kind === "plugin-tab-input") {
-        const tab = state.pluginTab === action.tab ? tabsById.get(action.tab) : undefined;
+      if (action?.kind === "sidekick-tab-input") {
+        const tab = state.sidekickTab === action.tab ? tabsById.get(action.tab) : undefined;
         const transition = tab?.update(action.input);
         if (tab !== undefined && transition !== undefined) {
           const id = tab.id;
@@ -2811,11 +2811,11 @@ function* drive(
             }
             if (
               update.reveal !== undefined &&
-              state.pluginTab === id &&
+              state.sidekickTab === id &&
               liveScreen?.connected !== false
             ) {
               const showing = yield* inputView(state, yield* screen.size(), false);
-              if (pluginTabPresented(showing)) {
+              if (sidekickTabPresented(showing)) {
                 state = {
                   ...state,
                   restore: { kind: "reveal", key: tabRevealKey(id, update.reveal) },
@@ -2834,9 +2834,9 @@ function* drive(
         }
         return false;
       }
-      if (action?.kind === "select-plugin-tab") {
+      if (action?.kind === "select-sidekick-tab") {
         const showing = yield* inputView(state, yield* screen.size(), false);
-        if (!pluginTabsEligible(showing) || !tabsById.has(action.tab) || modalOpen(showing)) {
+        if (!sidekickTabsEligible(showing) || !tabsById.has(action.tab) || modalOpen(showing)) {
           return false;
         }
       }
@@ -3365,7 +3365,7 @@ function* drive(
       if (
         performed.remounted === true ||
         (tabs.length > 0 &&
-          (state.pluginTab !== before.pluginTab || action?.kind === "select-plugin-tab")) ||
+          (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
@@ -3389,8 +3389,8 @@ function* drive(
           movedOnlyAWindow(before, state)
         ) {
           const from =
-            wheeled.window === PLUGIN_TAB_WINDOW && state.pluginTab !== undefined
-              ? (state.pluginOffsets?.get(state.pluginTab) ?? window.from)
+            wheeled.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined
+              ? (state.tabOffsets?.get(state.sidekickTab) ?? window.from)
               : wheelDestination(window, wheeled.direction);
           const count = Math.min(window.capacity, Math.max(0, window.total - from));
           const windows = new Map(geometry.windows);
@@ -4121,7 +4121,7 @@ function movedOnlyAWindow(before: ReplState, after: ReplState): boolean {
   return [...earlier.keys(), ...later.keys()].every(
     (key) =>
       key === "viewports" ||
-      key === "pluginOffsets" ||
+      key === "tabOffsets" ||
       key === "revealing" ||
       earlier.get(key) === later.get(key),
   );
@@ -5803,7 +5803,7 @@ export function* commitReplFrame(
     return applied;
   }
 
-  view.adoptPluginBody?.();
+  view.adoptTabBody?.();
 
   // Bind the admitted manifest to the revision just reconciled, and draw its
   // contributed cells. What an element says is the cell its own mounted node
@@ -6143,38 +6143,38 @@ export function* prepareFrame(
   if (!todoRows.ok) {
     return todoRows;
   }
-  const plugin = view.pluginBody;
+  const plugin = view.tabBody;
   const list = plugin?.list;
-  let pluginTextWidth: number | undefined;
-  let pluginControls: Map<string, number> | undefined;
-  let pluginList: FittedTabList | undefined;
-  if (plugin !== undefined && list !== undefined && view.fitPluginList !== undefined) {
-    pluginControls = new Map();
-    const available = widthOf(first.value, PLUGIN_TAB_PROBE);
-    const measuredText = widthOf(first.value, PLUGIN_TAB_TEXT);
-    pluginTextWidth = available;
+  let tabTextWidth: number | undefined;
+  let tabControls: Map<string, number> | undefined;
+  let tabList: FittedTabList | undefined;
+  if (plugin !== undefined && list !== undefined && view.fitTabList !== undefined) {
+    tabControls = new Map();
+    const available = widthOf(first.value, SIDEKICK_TAB_PROBE);
+    const measuredText = widthOf(first.value, SIDEKICK_TAB_TEXT);
+    tabTextWidth = available;
     for (const control of list.controls ?? []) {
-      const width = widthOf(first.value, pluginControlProbe(control.name));
-      if (width < 1 || pluginTextWidth - width - 1 <= FOCUS_MARKER) {
+      const width = widthOf(first.value, tabControlProbe(control.name));
+      if (width < 1 || tabTextWidth - width - 1 <= FOCUS_MARKER) {
         break;
       }
-      pluginControls.set(control.name, width);
-      pluginTextWidth -= width + 1;
+      tabControls.set(control.name, width);
+      tabTextWidth -= width + 1;
     }
-    if (pluginControls.size === (list.controls?.length ?? 0)) {
-      pluginTextWidth = measuredText;
+    if (tabControls.size === (list.controls?.length ?? 0)) {
+      tabTextWidth = measuredText;
     }
-    const fitted = yield* view.fitPluginList(
+    const fitted = yield* view.fitTabList(
       plugin.id,
       list,
-      Math.max(0, pluginTextWidth - FOCUS_MARKER),
+      Math.max(0, tabTextWidth - FOCUS_MARKER),
       view.size,
       renderer,
     );
     if (!fitted.ok) {
       return fitted;
     }
-    pluginList = fitted.value;
+    tabList = fitted.value;
   }
   // The Transcript's selector, fitted once. Before the header rows below,
   // because what this answers is how wide that control is and the wrap decision
@@ -6254,7 +6254,7 @@ export function* prepareFrame(
     headerRefusalWindow,
     drawerHelp,
     todo: todoRows.value,
-    ...(pluginList === undefined ? {} : { pluginList, pluginTextWidth, pluginControls }),
+    ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
     queueStatus: queueStatus.value,
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
@@ -6436,7 +6436,7 @@ export function* prepareFrame(
   const messageBox = `box:${inspection}:sidekick:message`;
   const hasMessage = third.value.boundsOf(messageBox) !== undefined;
   const readingViewport = measured.manifest.viewports.find(
-    (slot) => slot.window === SIDEKICK_WINDOW || slot.window === PLUGIN_TAB_WINDOW,
+    (slot) => slot.window === SIDEKICK_WINDOW || slot.window === SIDEKICK_TAB_WINDOW,
   );
   const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
   const room = third.value.boundsOf(messageRoom);
@@ -6721,7 +6721,7 @@ export function* prepareFrame(
     chatSequence: chat.value,
     queue: queued.value,
     todo: todoRows.value,
-    ...(pluginList === undefined ? {} : { pluginList }),
+    ...(tabList === undefined ? {} : { tabList }),
     notices: notices.value,
     details: details.value,
     headerRefusalWindow,
@@ -6763,7 +6763,7 @@ export function* prepareFrame(
     noticeReason: reason,
     details: details.value,
     todo: todoRows.value,
-    ...(pluginList === undefined ? {} : { pluginList, pluginTextWidth, pluginControls }),
+    ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     queue: queued.value,
     queueStatus: queueStatus.value,
     headers: wrapped.size === 0 ? undefined : wrapped,
@@ -6781,10 +6781,10 @@ export function* prepareFrame(
     if (typeof value !== "string" || typeof prompt !== "string" || typeof offset !== "number") {
       return Ok(undefined);
     }
-    const pluginEditors = input?.["purpose"] === "plugin-tab" ? view.pluginEditors : undefined;
+    const tabEditors = input?.["purpose"] === "sidekick-tab" ? view.tabEditors : undefined;
     const backward = input?.["backward"] === true;
     const inputs =
-      pluginEditors === undefined
+      tabEditors === undefined
         ? undefined
         : JSON.stringify([
             value,
@@ -6797,7 +6797,7 @@ export function* prepareFrame(
             view.size.columns,
             view.size.rows,
           ]);
-    const cached = pluginEditors?.get(field.key);
+    const cached = tabEditors?.get(field.key);
     if (cached !== undefined && cached.inputs === inputs) {
       editors.set(field.key, cached.value);
       return Ok(undefined);
@@ -6831,7 +6831,7 @@ export function* prepareFrame(
     }
     editors.set(field.key, editor.value);
     if (inputs !== undefined) {
-      pluginEditors?.set(field.key, { inputs, value: editor.value });
+      tabEditors?.set(field.key, { inputs, value: editor.value });
     }
     return Ok(undefined);
   };
@@ -6843,9 +6843,9 @@ export function* prepareFrame(
       }
     }
   }
-  for (const key of view.pluginEditors?.keys() ?? []) {
+  for (const key of view.tabEditors?.keys() ?? []) {
     if (!editors.has(key)) {
-      view.pluginEditors?.delete(key);
+      view.tabEditors?.delete(key);
     }
   }
   const collect = function* (

@@ -287,21 +287,21 @@ function validateParts<Action>(id: string, parts: readonly TabPart<Action>[]) {
   return list;
 }
 
-export const PLUGIN_TAB_HEADER = "plugin-tab-header:";
-export const PLUGIN_TAB_PART = "plugin-tab-part:";
-export const PLUGIN_TAB_ITEM = "plugin-tab-item:";
-export const PLUGIN_TAB_WINDOW = "plugin-tab-window";
+export const SIDEKICK_TAB_HEADER = "sidekick-tab-header:";
+export const SIDEKICK_TAB_PART = "sidekick-tab-part:";
+export const SIDEKICK_TAB_ITEM = "sidekick-tab-item:";
+export const SIDEKICK_TAB_WINDOW = "sidekick-tab-window";
 
 export function tabHeader(id: string): string {
-  return PLUGIN_TAB_HEADER + id;
+  return SIDEKICK_TAB_HEADER + id;
 }
 
 export function tabPart(id: string, key: string): string {
-  return PLUGIN_TAB_PART + JSON.stringify([id, key]);
+  return SIDEKICK_TAB_PART + JSON.stringify([id, key]);
 }
 
 export function tabItem(id: string, list: string, item: string): string {
-  return PLUGIN_TAB_ITEM + JSON.stringify([id, list, item]);
+  return SIDEKICK_TAB_ITEM + JSON.stringify([id, list, item]);
 }
 
 export function tabRevealKey(id: string, reveal: TabReveal): string {
@@ -315,9 +315,9 @@ export function tabRevealKey(id: string, reveal: TabReveal): string {
   }
 }
 
-export const PLUGIN_TAB_TRAILING = "plugin-tab-trailing:";
-export const PLUGIN_TAB_CONTINUATION = "plugin-tab-continuation:";
+export const SIDEKICK_TAB_TRAILING = "sidekick-tab-trailing:";
+export const SIDEKICK_TAB_CONTINUATION = "sidekick-tab-continuation:";
 
 export function tabTrailing(id: string, list: string, item: string, name: string): string {
-  return PLUGIN_TAB_TRAILING + JSON.stringify([id, list, item, name]);
+  return SIDEKICK_TAB_TRAILING + JSON.stringify([id, list, item, name]);
 }

@@ -1245,7 +1245,7 @@ the region at the same fixed control as Tab and dismisses the hints.
 | 4 | Round editor, or **+ New Round** when the editor is closed |
 | 5 | Tabs/Configure |
 | 6 | Right reading |
-| 7 | Plugin tab or TODO |
+| 7 | Sidekick tab or TODO |
 | 8 | History |
 | 9 | Narrow surface bar |
 
@@ -1254,9 +1254,9 @@ attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
 and pressing one leaves the hints open. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
-either field. Digit 7 opens the last explicitly selected eligible Plugin tab.
+either field. Digit 7 opens the last explicitly selected eligible Sidekick tab.
 If there is no such selection, it opens TODO when available or the first
-eligible Plugin tab in contribution order. Selecting TODO restores it as the
+eligible Sidekick tab in contribution order. Selecting TODO restores it as the
 shortcut destination. The hint names the same tab, and the shortcut focuses
 its header.
 Digit 6 continues to enter the right reading, and activating Sidekick focuses
@@ -1805,16 +1805,16 @@ History highlights the draft with `✎` while the editor is open and shows
 the running round with a spinner glyph after admission. Unfiltered Transcript
 shows the round's `── Round n ──` separator alongside the conversation rows.
 
-The right column opens on **Sidekick**. Eligible Plugin tabs appear between
+The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick
-outlet offers the same Plugin tabs. A selected Plugin tab uses the reading area
+outlet offers the same Sidekick tabs. A selected Sidekick tab uses the reading area
 above the shared Message composer. Fixed rows and fields appear in declaration
 order. A list fills the space between the fixed parts around it, starting from
 the top even when it is empty or shorter than its viewport. The live session
 retains each tab's state and viewport position across selection, route changes
 and screen attachment. An inactive or covered body offers no controls.
 
-With the shared checklist enabled, **TODO** appears before the Plugin tabs.
+With the shared checklist enabled, **TODO** appears before the Sidekick tabs.
 With open tasks, the TODO label includes their count, as in
 **TODO 2**. With zero open tasks it reads **TODO**. The TODO tab shows the
 shared checklist in the reading area, with Message and its actions below.

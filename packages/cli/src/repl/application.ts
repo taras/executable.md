@@ -1,10 +1,10 @@
 import {
-  PLUGIN_TAB_CONTINUATION,
-  PLUGIN_TAB_HEADER,
-  PLUGIN_TAB_ITEM,
-  PLUGIN_TAB_PART,
-  PLUGIN_TAB_TRAILING,
-  PLUGIN_TAB_WINDOW,
+  SIDEKICK_TAB_CONTINUATION,
+  SIDEKICK_TAB_HEADER,
+  SIDEKICK_TAB_ITEM,
+  SIDEKICK_TAB_PART,
+  SIDEKICK_TAB_TRAILING,
+  SIDEKICK_TAB_WINDOW,
   tabHeader,
   tabItem,
   tabPart,
@@ -1126,9 +1126,9 @@ export interface ReplState {
   readonly showUsage?: boolean;
   readonly inspection?: ReplInspection;
   readonly sidekickNotice?: ReplSidekickNotice;
-  readonly pluginTab?: string;
-  readonly lastPluginTab?: string;
-  readonly pluginOffsets?: ReadonlyMap<string, number>;
+  readonly sidekickTab?: string;
+  readonly lastSidekickTab?: string;
+  readonly tabOffsets?: ReadonlyMap<string, number>;
   readonly todoOpen?: boolean;
   readonly todoOffset?: number;
   readonly todoSelected?: string;
@@ -1441,11 +1441,11 @@ interface ReplRestoreView {
 
 /** One complete reading of the product, ready to describe. */
 export interface ReplView {
-  readonly pluginTabs?: readonly { readonly id: string; readonly label: string }[];
-  readonly pluginBody?: TabBody;
-  readonly fitPluginList?: ReturnType<typeof createTabListFit>;
-  readonly pluginEditors?: Map<string, TabEditorFit>;
-  readonly adoptPluginBody?: () => void;
+  readonly sidekickTabs?: readonly { readonly id: string; readonly label: string }[];
+  readonly tabBody?: TabBody;
+  readonly fitTabList?: ReturnType<typeof createTabListFit>;
+  readonly tabEditors?: Map<string, TabEditorFit>;
+  readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
   readonly restore?: ReplRestoreView;
   readonly restorationNotice?: string;
@@ -1767,7 +1767,7 @@ function showingTodo(view: ReplView): boolean {
   );
 }
 
-export function pluginTabsEligible(view: ReplView): boolean {
+export function sidekickTabsEligible(view: ReplView): boolean {
   return (
     staged(view) !== undefined &&
     view.live.sidekick !== undefined &&
@@ -1776,8 +1776,8 @@ export function pluginTabsEligible(view: ReplView): boolean {
   );
 }
 
-export function pluginTabPresented(view: ReplView): boolean {
-  return pluginTabsEligible(view) && showingSidekick(view) && !modalOpen(view);
+export function sidekickTabPresented(view: ReplView): boolean {
+  return sidekickTabsEligible(view) && showingSidekick(view) && !modalOpen(view);
 }
 
 /** The staged presentation one view carries, for a caller outside this module. */
@@ -2380,8 +2380,8 @@ export function reduceRepl(
           refusalPosition: { reason: given.refusal, from: next },
         });
       }
-      if (action.window === PLUGIN_TAB_WINDOW && state.pluginTab !== undefined) {
-        return settled(withPluginOffset(state, state.pluginTab, next));
+      if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
+        return settled(withTabOffset(state, state.sidekickTab, next));
       }
       if (action.window === "todo") {
         return settled({ ...state, todoOffset: next });
@@ -2589,9 +2589,9 @@ export function reduceRepl(
         live,
       );
     }
-    case "plugin-tab-input":
+    case "sidekick-tab-input":
       return settled(given);
-    case "select-plugin-tab":
+    case "select-sidekick-tab":
     case "select-pane": {
       // Selecting the Sidekick selects it as the reading too, because that is
       // what a person who activated it asked to see — and the saved surface,
@@ -2601,8 +2601,8 @@ export function reduceRepl(
       // Bindings is a pane and not a reading, so selecting it puts the saved
       // surface back in front of whoever was reading the Sidekick rather than
       // leaving them on a reading they just navigated away from.
-      const viewingPluginTab = action.kind === "select-plugin-tab";
-      const sidekick = viewingPluginTab || action.pane !== "bindings";
+      const viewingSidekickTab = action.kind === "select-sidekick-tab";
+      const sidekick = viewingSidekickTab || action.pane !== "bindings";
       const moved = navigate(
         hidingAsking(state),
         model,
@@ -2618,17 +2618,17 @@ export function reduceRepl(
       // actually happened: a refused route leaves focus where it was.
       if (
         !sidekick ||
-        (viewingPluginTab && moved.state.refusal !== undefined) ||
+        (viewingSidekickTab && moved.state.refusal !== undefined) ||
         moved.state.route.right !== "sidekick"
       ) {
         return moved;
       }
-      if (action.kind === "select-plugin-tab") {
+      if (action.kind === "select-sidekick-tab") {
         return settled({
           ...moved.state,
           todoOpen: false,
-          pluginTab: action.tab,
-          lastPluginTab: action.tab,
+          sidekickTab: action.tab,
+          lastSidekickTab: action.tab,
           restore: { kind: "reveal", key: tabHeader(action.tab) },
         });
       }
@@ -2636,14 +2636,14 @@ export function reduceRepl(
         ? settled({
             ...moved.state,
             todoOpen: true,
-            pluginTab: undefined,
-            lastPluginTab: undefined,
+            sidekickTab: undefined,
+            lastSidekickTab: undefined,
             restore: { kind: "reveal", key: "todo:header" },
           })
         : settled({
             ...moved.state,
             todoOpen: false,
-            pluginTab: undefined,
+            sidekickTab: undefined,
             restore: { kind: "message" },
           });
     }
@@ -5562,10 +5562,10 @@ export function focusClaim(view: ReplView): string | undefined {
  * traversal is not an action, so a request nobody retired would pull somebody back
  * after every Tab and traversal would never move.
  */
-function withPluginOffset(state: ReplState, id: string, from: number): ReplState {
-  const pluginOffsets = new Map(state.pluginOffsets);
-  pluginOffsets.set(id, from);
-  return Object.freeze({ ...state, pluginOffsets });
+function withTabOffset(state: ReplState, id: string, from: number): ReplState {
+  const tabOffsets = new Map(state.tabOffsets);
+  tabOffsets.set(id, from);
+  return Object.freeze({ ...state, tabOffsets });
 }
 
 export function focusSettled(
@@ -5593,13 +5593,13 @@ export function focusSettled(
       todoSelected: todoTaskKeys(todoDocument).find((key) => todoOwns(key, focused)),
     });
   }
-  const pluginFrom = admission?.windows.get(PLUGIN_TAB_WINDOW)?.from;
+  const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
   if (
-    pluginFrom !== undefined &&
-    state.pluginTab !== undefined &&
-    pluginFrom !== (state.pluginOffsets?.get(state.pluginTab) ?? 0)
+    tabFrom !== undefined &&
+    state.sidekickTab !== undefined &&
+    tabFrom !== (state.tabOffsets?.get(state.sidekickTab) ?? 0)
   ) {
-    state = withPluginOffset(state, state.pluginTab, pluginFrom);
+    state = withTabOffset(state, state.sidekickTab, tabFrom);
   }
   const todoFrom = admission?.windows.get("todo")?.from;
   if (todoFrom !== undefined && todoFrom !== state.todoOffset) {
@@ -6714,7 +6714,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     workspace !== undefined &&
     showSidekick &&
     !showingTodo(view) &&
-    view.pluginBody === undefined &&
+    view.tabBody === undefined &&
     state.showUsage === true &&
     live.sidekick?.usageTotal !== undefined
   ) {
@@ -6802,7 +6802,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         key: "tab:sidekick",
         pane: "sidekick",
         label: workspace === undefined ? "Sidekick" : "SIDEKICK",
-        active: showSidekick && !showingTodo(view) && view.pluginBody === undefined,
+        active: showSidekick && !showingTodo(view) && view.tabBody === undefined,
       },
       ...(todo === undefined || !currentChat(view)
         ? []
@@ -6825,19 +6825,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
             },
           ]),
     ];
-    if (view.pluginTabs !== undefined) {
+    if (view.sidekickTabs !== undefined) {
       const entry =
-        view.pluginTabs.find((tab) => showSidekick && tab.id === state.pluginTab) ??
-        (todo === undefined ? view.pluginTabs[0] : undefined);
-      for (const tab of view.pluginTabs) {
+        view.sidekickTabs.find((tab) => showSidekick && tab.id === state.sidekickTab) ??
+        (todo === undefined ? view.sidekickTabs[0] : undefined);
+      for (const tab of view.sidekickTabs) {
         const key = tabHeader(tab.id);
-        const active = showSidekick && view.state.pluginTab === tab.id;
+        const active = showSidekick && view.state.sidekickTab === tab.id;
         items.push(
           row(
             key,
             tabText(tab.label),
             {
-              select: "plugin-tab-header",
+              select: "sidekick-tab-header",
               tab: tab.id,
               entry: entry === tab,
             },
@@ -6857,7 +6857,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           {
             select: "pane",
             pane: tab.pane,
-            ...(tab.pane === "todo" && view.pluginBody !== undefined ? { entry: false } : {}),
+            ...(tab.pane === "todo" && view.tabBody !== undefined ? { entry: false } : {}),
           },
           styleOf(tab.active ? "pane-heading" : "metadata"),
           { here: view.focused },
@@ -6885,7 +6885,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (live.sidekick === undefined) {
       items.push(line("sidekick:absent", "  This screen has no Sidekick.", styleOf("metadata")));
     } else {
-      if (!showingTodo(view) && view.pluginBody === undefined) {
+      if (!showingTodo(view) && view.tabBody === undefined) {
         items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
       }
       items.push(
@@ -10982,9 +10982,9 @@ export interface ReplPresentationContext {
    * count is the geometry question and the text would be fitted to nothing.
    */
   readonly todo?: readonly ReplFittedLine[] | undefined;
-  readonly pluginList?: FittedTabList;
-  readonly pluginTextWidth?: number;
-  readonly pluginControls?: ReadonlyMap<string, number>;
+  readonly tabList?: FittedTabList;
+  readonly tabTextWidth?: number;
+  readonly tabControls?: ReadonlyMap<string, number>;
   readonly queue?: readonly ReplFittedLine[] | undefined;
   readonly queueStatus?: readonly ReplFittedLine[] | undefined;
   /**
@@ -11365,13 +11365,13 @@ function slotOf(key: string): ReplSlot | undefined {
   }
 
   if (
-    key.startsWith(PLUGIN_TAB_ITEM) ||
-    key.startsWith(PLUGIN_TAB_TRAILING) ||
-    key.startsWith(PLUGIN_TAB_CONTINUATION)
+    key.startsWith(SIDEKICK_TAB_ITEM) ||
+    key.startsWith(SIDEKICK_TAB_TRAILING) ||
+    key.startsWith(SIDEKICK_TAB_CONTINUATION)
   ) {
     return "plugin-list";
   }
-  if (key.startsWith(PLUGIN_TAB_PART) || key.startsWith(PLUGIN_TAB_HEADER)) {
+  if (key.startsWith(SIDEKICK_TAB_PART) || key.startsWith(SIDEKICK_TAB_HEADER)) {
     return "workspace";
   }
 
@@ -11749,16 +11749,16 @@ export function presentationFor(
     ...(chat ? [{ slot: "inspection", window: SIDEKICK_WINDOW }] : []),
   ];
   const grouped = new Set(owners.map((one) => one.slot));
-  const pluginList = view.pluginBody?.list;
-  const pluginChildren: ReplDescription<ReplAction>[] = [];
-  const pluginOwner = () =>
+  const tabList = view.tabBody?.list;
+  const tabChildren: ReplDescription<ReplAction>[] = [];
+  const tabOwner = () =>
     describeNode<ReplAction>({
-      key: `viewport:${PLUGIN_TAB_WINDOW}`,
+      key: `viewport:${SIDEKICK_TAB_WINDOW}`,
       component: VIEWPORT,
-      input: { window: PLUGIN_TAB_WINDOW },
-      children: pluginChildren,
+      input: { window: SIDEKICK_TAB_WINDOW },
+      children: tabChildren,
     });
-  let pluginAt: number | undefined;
+  let tabAt: number | undefined;
   let todoMounted = false;
   let queueMounted = false;
   for (const item of screen.items) {
@@ -11774,9 +11774,9 @@ export function presentationFor(
       continue;
     }
 
-    if (pluginList !== undefined && slotOf(item.key) === "plugin-list") {
-      pluginAt ??= composed.length;
-      pluginChildren.push(item.description);
+    if (tabList !== undefined && slotOf(item.key) === "plugin-list") {
+      tabAt ??= composed.length;
+      tabChildren.push(item.description);
       continue;
     }
     if (chat && slotOf(item.key) === "todo") {
@@ -11815,8 +11815,8 @@ export function presentationFor(
       composed.push(editorDescription(item.description, context));
     }
   }
-  if (pluginList !== undefined) {
-    composed.splice(pluginAt ?? composed.length, 0, pluginOwner());
+  if (tabList !== undefined) {
+    composed.splice(tabAt ?? composed.length, 0, tabOwner());
   }
   for (const owner of owners) {
     composed.push(
@@ -12628,7 +12628,7 @@ export function presentationFor(
  */
 export function admissionFor(input: {
   readonly todo?: readonly ReplFittedLine[];
-  readonly pluginList?: FittedTabList;
+  readonly tabList?: FittedTabList;
   readonly view: ReplView;
   readonly manifest: ReplLayoutManifest;
   readonly widths: ReplMeasuredWidths;
@@ -12663,9 +12663,9 @@ export function admissionFor(input: {
       }
       continue;
     }
-    if (slot.window === PLUGIN_TAB_WINDOW) {
-      const id = view.pluginBody?.id;
-      const list = input.pluginList;
+    if (slot.window === SIDEKICK_TAB_WINDOW) {
+      const id = view.tabBody?.id;
+      const list = input.tabList;
       const total = list?.rows.length ?? 0;
       const itemAt = (key: string | undefined) => {
         const owner = key === undefined ? undefined : list?.owners.get(key);
@@ -12674,7 +12674,7 @@ export function admissionFor(input: {
       const focused = itemAt(view.focused);
       const requested =
         view.state.restore?.kind === "reveal" ? itemAt(view.state.restore.key) : focused;
-      let offset = id === undefined ? 0 : (view.state.pluginOffsets?.get(id) ?? 0);
+      let offset = id === undefined ? 0 : (view.state.tabOffsets?.get(id) ?? 0);
       if (requested !== undefined && capacity > 0) {
         offset = Math.min(Math.max(offset, requested.to - capacity), requested.from);
       }
@@ -13906,14 +13906,14 @@ function compactSidekickTurn(
  *
  * Queue actions carry only exact pending keys to the root.
  */
-function pluginTabDescriptions(
+function sidekickTabDescriptions(
   body: TabBody,
   view: ReplView,
   context: ReplPresentationContext,
   claim: string | undefined,
 ): readonly Described[] {
   const items: Described[] = [];
-  const input = { select: "plugin-tab", tab: body.id, revision: body.revision };
+  const input = { select: "sidekick-tab", tab: body.id, revision: body.revision };
   const options = { here: view.focused, claim };
   for (const [partIndex, part] of body.parts.entries()) {
     const key = tabPart(body.id, part.key);
@@ -13937,7 +13937,7 @@ function pluginTabDescriptions(
       }
       case "field":
         items.push(
-          field(key, tabText(part.prompt), part.value, "plugin-tab", style, {
+          field(key, tabText(part.prompt), part.value, "sidekick-tab", style, {
             ...options,
             caret: part.caret,
             field: part.key,
@@ -13947,8 +13947,8 @@ function pluginTabDescriptions(
         );
         break;
       case "list": {
-        const fitted = context.pluginList;
-        const window = context.admission.windows.get(PLUGIN_TAB_WINDOW);
+        const fitted = context.tabList;
+        const window = context.admission.windows.get(SIDEKICK_TAB_WINDOW);
         if (fitted === undefined || window === undefined) {
           break;
         }
@@ -13976,7 +13976,7 @@ function pluginTabDescriptions(
           if (piece.continuation) {
             const indent = "  " + " ".repeat(piece.indent);
             items.push(
-              line(PLUGIN_TAB_CONTINUATION + piece.key, indent + piece.text, style, [
+              line(SIDEKICK_TAB_CONTINUATION + piece.key, indent + piece.text, style, [
                 { text: indent, token: style.role },
                 ...piece.runs,
               ]),
@@ -14006,7 +14006,7 @@ function pluginTabDescriptions(
           if (focused === group) {
             for (const control of part.controls ?? []) {
               if (
-                !context.pluginControls?.has(control.name) ||
+                !context.tabControls?.has(control.name) ||
                 !Object.hasOwn(item.trailing ?? {}, control.name)
               ) {
                 continue;
@@ -14138,8 +14138,8 @@ function workspaceControls(
       items.push(line("queue-overflow", more, styleOf("metadata")));
     }
   }
-  if (view.pluginBody !== undefined) {
-    items.push(...pluginTabDescriptions(view.pluginBody, view, context, claim));
+  if (view.tabBody !== undefined) {
+    items.push(...sidekickTabDescriptions(view.tabBody, view, context, claim));
   }
   if (workspace.todo !== undefined && showingTodo(view)) {
     const document = workspace.todo.document;
@@ -14433,20 +14433,20 @@ function nextRound(view: ReplView): number {
 
 /** The text column of the staged queue's first message, which its width is read from. */
 export const QUEUE_TEXT = "box:queue:text:0";
-function pluginControlWidth(
+function tabControlWidth(
   key: string,
   widths: ReadonlyMap<string, number> | undefined,
 ): number | undefined {
-  const parts: unknown = JSON.parse(key.slice(PLUGIN_TAB_TRAILING.length));
+  const parts: unknown = JSON.parse(key.slice(SIDEKICK_TAB_TRAILING.length));
   return Array.isArray(parts) && typeof parts[3] === "string" ? widths?.get(parts[3]) : undefined;
 }
 
-export const PLUGIN_TAB_VIEWPORT = "box:plugin-tab:viewport";
-export const PLUGIN_TAB_PROBE = "box:plugin-tab:probe";
-export const PLUGIN_TAB_TEXT = "box:plugin-tab:text";
+export const SIDEKICK_TAB_VIEWPORT = "box:sidekick-tab:viewport";
+export const SIDEKICK_TAB_PROBE = "box:sidekick-tab:probe";
+export const SIDEKICK_TAB_TEXT = "box:sidekick-tab:text";
 
-export function pluginControlProbe(name: string): string {
-  return `box:plugin-tab:control:${JSON.stringify(name)}`;
+export function tabControlProbe(name: string): string {
+  return `box:sidekick-tab:control:${JSON.stringify(name)}`;
 }
 
 /** The measured editor body below the Round heading. */
@@ -14938,7 +14938,7 @@ const WORKSPACE_HEADERS: readonly {
   Object.freeze({
     id: "conversation",
     gap: TAB_GAP,
-    left: Object.freeze(["tab:sidekick", "todo:header", PLUGIN_TAB_HEADER + "*", "tab:bindings"]),
+    left: Object.freeze(["tab:sidekick", "todo:header", SIDEKICK_TAB_HEADER + "*", "tab:bindings"]),
     right: Object.freeze(["notice:state", "sidekick:configure"]),
   }),
   Object.freeze({
@@ -15195,7 +15195,7 @@ function workspacePresentation(input: {
         candidate.key === "todo:header" ||
         candidate.key === "todo:add" ||
         /^todo:task:.*:action:(up|down|remove)$/.test(candidate.key) ||
-        (candidate.key.startsWith(PLUGIN_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
+        (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
           ? statedPartProps(candidate.text.length)
           : fittedPartProps(surface),
       text: candidate.text,
@@ -15599,13 +15599,13 @@ function workspacePresentation(input: {
         }),
       );
     }
-    const plugin = view.pluginBody;
+    const plugin = view.tabBody;
     if (plugin?.list !== undefined) {
       viewports.push({
-        id: PLUGIN_TAB_VIEWPORT,
+        id: SIDEKICK_TAB_VIEWPORT,
         region,
-        window: PLUGIN_TAB_WINDOW,
-        owner: `viewport:${PLUGIN_TAB_WINDOW}`,
+        window: SIDEKICK_TAB_WINDOW,
+        owner: `viewport:${SIDEKICK_TAB_WINDOW}`,
       });
     }
     if (todo && (context.todo?.length ?? 0) > 0) {
@@ -15671,7 +15671,7 @@ function workspacePresentation(input: {
           queueRows.length +
           (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
         : "fit");
-    const pluginColumn =
+    const tabColumn =
       plugin === undefined
         ? undefined
         : plugin.parts.flatMap((one): readonly ReplBox[] => {
@@ -15679,8 +15679,8 @@ function workspacePresentation(input: {
               const rows = of("plugin-list");
               const byOwner = new Map<string, ReplCandidate[]>();
               for (const candidate of rows) {
-                const owner = context.pluginList?.owners.get(candidate.key);
-                if (candidate.key.startsWith(PLUGIN_TAB_TRAILING) && owner !== undefined) {
+                const owner = context.tabList?.owners.get(candidate.key);
+                if (candidate.key.startsWith(SIDEKICK_TAB_TRAILING) && owner !== undefined) {
                   const group = byOwner.get(owner) ?? [];
                   group.push(candidate);
                   byOwner.set(owner, group);
@@ -15688,21 +15688,21 @@ function workspacePresentation(input: {
               }
               return [
                 box({
-                  id: PLUGIN_TAB_VIEWPORT,
+                  id: SIDEKICK_TAB_VIEWPORT,
                   region,
                   props: viewportProps(),
                   children:
                     context.widths === undefined
                       ? [
                           box({
-                            id: PLUGIN_TAB_PROBE,
+                            id: SIDEKICK_TAB_PROBE,
                             region,
                             props: partsRowProps(1, 1),
                             children: [
-                              box({ id: PLUGIN_TAB_TEXT, region, props: SPACER_PROPS }),
+                              box({ id: SIDEKICK_TAB_TEXT, region, props: SPACER_PROPS }),
                               ...(one.controls ?? []).map((control) =>
                                 box({
-                                  id: pluginControlProbe(control.name),
+                                  id: tabControlProbe(control.name),
                                   region,
                                   props: fittedPartProps(),
                                   text: focusPrefixed(tabText(control.label), false),
@@ -15712,7 +15712,7 @@ function workspacePresentation(input: {
                           }),
                         ]
                       : rows
-                          .filter((candidate) => !candidate.key.startsWith(PLUGIN_TAB_TRAILING))
+                          .filter((candidate) => !candidate.key.startsWith(SIDEKICK_TAB_TRAILING))
                           .map((candidate) =>
                             box({
                               id: `box:${region}:${candidate.key}:row`,
@@ -15722,14 +15722,11 @@ function workspacePresentation(input: {
                                 box({
                                   id: `box:${region}:${candidate.key}:text`,
                                   region,
-                                  props: statedPartProps(context.pluginTextWidth ?? 0),
-                                  children: [rowBox(candidate, region, context.pluginTextWidth)],
+                                  props: statedPartProps(context.tabTextWidth ?? 0),
+                                  children: [rowBox(candidate, region, context.tabTextWidth)],
                                 }),
                                 ...(byOwner.get(candidate.key) ?? []).map((control) => {
-                                  const width = pluginControlWidth(
-                                    control.key,
-                                    context.pluginControls,
-                                  );
+                                  const width = tabControlWidth(control.key, context.tabControls);
                                   return box({
                                     ...part(control, region),
                                     props: statedPartProps(width ?? 0),
@@ -15759,7 +15756,7 @@ function workspacePresentation(input: {
             region,
             props: paneContentProps(),
             children: [
-              ...(pluginColumn ??
+              ...(tabColumn ??
                 (todo
                   ? [
                       ...byKey("todo:add").map((one) => part(one, region)),
