@@ -264,6 +264,32 @@ describe("Tier AP — ACPX provider", () => {
     });
   });
 
+  it("keeps the logical name when a string-named Prompt's Session is reused", function* () {
+    const harness = createFakeRuntime();
+    yield* installProvider(harness);
+
+    const first = yield* collectPrompt("first", { session: "coder" });
+    const started = first.events[0];
+    if (started?.type !== "started") {
+      throw new Error("The string-named Prompt did not start");
+    }
+    expect(started.sessionName).toBe("coder");
+
+    const other = yield* collectPrompt("separate conversation", { session: "reviewer" });
+    expect(other.events[0]).toMatchObject({ type: "started", sessionName: "reviewer" });
+    const unnamed = yield* collectPrompt("default conversation");
+    expect(unnamed.events[0]).toMatchObject({ type: "started" });
+    expect(unnamed.events[0]).not.toHaveProperty("sessionName");
+
+    const reused = yield* collectPrompt("continue", { session: started.session });
+    const resumed = reused.events[0];
+    if (resumed?.type !== "started") {
+      throw new Error("The Prompt using the returned Session did not start");
+    }
+    expect(resumed.session).toBe(started.session);
+    expect(resumed.sessionName).toBe("coder");
+  });
+
   it("AP2: a non-end_turn stop reason fails the turn but keeps partial text", function* () {
     const harness = createFakeRuntime();
     harness.script({

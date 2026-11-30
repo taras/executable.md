@@ -3342,9 +3342,13 @@ function* useAcpxProviderState(
             }
           }
 
+          const name = asName(context.session);
+          if (name !== undefined) {
+            sessionNames.set(entry.session, name);
+          }
+          const sessionName = sessionNames.get(entry.session);
           const channel = createChannel<AgentPromptEvent, string>();
           const subscription = yield* channel;
-          const sessionName = asName(options?.session) ?? sessionNames.get(entry.session);
           yield* spawn(() =>
             consumeTurn(
               turn,
