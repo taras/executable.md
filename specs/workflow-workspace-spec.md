@@ -100,10 +100,10 @@ The ordinary provider operates over the caller's own filesystem:
 - `<Git.Push>` keeps the observe/adopt/fast-forward/refuse rules and stores
   private evidence of what it published. A paired `<PullRequest>` write is
   authorized by that evidence, so a new run must publish again before writing.
-- `<Issue>`, pull-request reads and `<GitHub.Search>` reach the same configured transports under the same host ceilings, retaining
-  nothing.
+- `<Issue>`, pull-request reads, `<GitHub.Search>` and project snapshots reach
+  the configured transports under the same host ceilings and retain nothing.
 
-Node and Bun register the same eighteen declarations and install no operational
+Node and Bun register the same nineteen declarations and install no operational
 repository provider, so `xmd syntax` describes one language everywhere and
 every repository operation there reports an absent provider before a lock, a
 credential, a subprocess or a request exists. `<Dir>` is canonical core's
@@ -2515,6 +2515,27 @@ REPL entries retain acknowledged snapshots. REPL entries also retain
 acknowledged watch outcomes. Replaying a retained result restores its binding
 without a GitHub request. An unfinished observation can be attempted again
 when execution continues.
+
+#### GitHub project fields
+
+`<Project.Fields url="https://github.com/orgs/acme/projects/7" as="definitions" />`
+is a self-closing component from the bundled Git Plugin and requires both
+`url` and `as`. It uses the same hosts, project URL admission, API base and
+credentials as [Project.Items](#github-project-items).
+
+The provider sends GET to `/orgs/OWNER/projectsV2/NUMBER/fields` or
+`/users/OWNER/projectsV2/NUMBER/fields`. It binds one array of original field
+definitions across all pages in GitHub's order. Each definition includes a
+positive safe-integer `id`, string `name` and string `data_type`, with
+type-specific properties such as single-select `options` preserved. A complete
+empty listing binds `[]`. The numeric IDs can be passed to `Project.Items`
+for the same project.
+
+The snapshot follows the same cursor and failure rules as `Project.Items`.
+Malformed definitions and failed pages fail the read without binding a partial
+array. Workflows and REPL entries retain acknowledged field snapshots. Replay
+checks URL admission and validates the retained array before restoring it
+without a GitHub request.
 
 ### 7.8 Local repository reads
 

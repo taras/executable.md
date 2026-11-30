@@ -357,9 +357,7 @@ most ten requests. [GitHub REST search rate limits](https://docs.github.com/en/r
 
 ## Project.Items
 
-Read a snapshot of matching GitHub project items in a Deno or compiled
-ordinary run, workflow or REPL entry. Use the project URL, including for items
-from other repositories.
+Read open issues in a GitHub project’s Ready status.
 
 ```xmd
 <Project.Items url="https://github.com/orgs/acme/projects/7" query="is:issue is:open status:Ready" as="readyItems" />
@@ -368,7 +366,7 @@ from other repositories.
 Omit `query` for all accessible issues, pull requests and draft items. The
 snapshot binds an array, which is empty if GitHub reports no matches. To include
 a project field such as Status, add `fields={[123]}` using that field’s
-numeric ID from GitHub’s project fields listing.
+numeric ID from `Project.Fields`.
 
 ```xmd
 <Project.Items url="https://github.com/users/octocat/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
@@ -383,6 +381,26 @@ The operator configures project URLs in `XMD_WORKFLOW_GITHUB_PROJECTS` for
 ordinary runs and workflows, or `XMD_REPL_GITHUB_PROJECTS` for REPL entries.
 See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
 for credential requirements.
+
+## Project.Fields
+
+Look up the numeric ID for Status, then use it to include Status values in
+items from the same project. Set `projectUrl` to a project that has a Status
+field and that your operator has authorized.
+
+```xmd
+<Let as="projectUrl" value="https://github.com/orgs/acme/projects/7" />
+
+<Project.Fields url={projectUrl} as="definitions" />
+
+<Query value={definitions} yq='[.[] | select(.name == "Status") | .id]' as="statusIds" />
+
+<Project.Items url={projectUrl} fields={statusIds} as="items" />
+```
+
+`definitions` contains the field names, numeric IDs, data types, and
+type-specific data such as Status options. `items` contains the project items
+with their Status values where set.
 
 ## IssueTracker
 

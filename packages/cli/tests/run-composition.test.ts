@@ -4,11 +4,11 @@
  * Three requirements, and they are about opposite things. Describing the vocabulary
  * must reach nothing; one runtime *operates* it; and one only *describes* it.
  * All three have to be true at once, so a document written for `xmd run`
- * resolves the same eighteen names everywhere, and on a runtime that operates
+ * resolves the same nineteen names everywhere, and on a runtime that operates
  * none of them every one reports an absent provider before a lock, a
  * credential, a subprocess or a request exists. `<Dir>` is canonical core's
  * rather than the Plugin's, so it is here for the opposite reason: it keeps
- * working where every one of those eighteen refuses.
+ * working where every one of those nineteen refuses.
  *
  * The declarations are the same array in every case, which is why there is no
  * fourth thing to keep in agreement.
@@ -65,6 +65,10 @@ const OPERATIONS: readonly { readonly name: string; readonly source: string }[] 
     source: `<PullRequest.Checks url="https://github.com/o/r/pull/1" as="v" />`,
   },
   {
+    name: "Project.Fields",
+    source: `<Project.Fields url="https://github.com/orgs/acme/projects/7" as="v" />`,
+  },
+  {
     name: "Project.Items",
     source: `<Project.Items url="https://github.com/orgs/acme/projects/7" as="v" />`,
   },
@@ -72,7 +76,7 @@ const OPERATIONS: readonly { readonly name: string; readonly source: string }[] 
 ];
 
 /**
- * The eighteen names that need a provider, as a document writes them.
+ * The nineteen names that need a provider, as a document writes them.
  *
  * #643 settled twelve; #940 added the four reads beside the four transitions.
  */
@@ -92,6 +96,7 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
+  "Project.Fields",
   "Project.Items",
   "IssueTracker",
   "Issue",
@@ -213,11 +218,10 @@ describe("ORC1 — describing the vocabulary reaches nothing", () => {
 
 describe("ORC2 — one language, described everywhere and operated somewhere", () => {
   beforeEach(journalBeforeEach("packages/cli/tests/run-composition.test.ts"));
-  it("registers the same eighteen declarations the syntax catalog describes", function* () {
+  it("registers the same nineteen declarations the syntax catalog describes", function* () {
     // The array itself, rather than a second list: the Plugin's own
     // registration and the catalog both consume this one, so there is nothing
     // for a runtime to disagree about.
-    expect(COMPOSITION_REGISTRATIONS).toHaveLength(18);
     expect([...COMPOSITION_REGISTRATIONS].map((registration) => registration.name).sort()).toEqual(
       [...COMPOSITION_NAMES].sort(),
     );
@@ -245,7 +249,7 @@ describe("ORC2 — one language, described everywhere and operated somewhere", (
       // element reported something else.
       const reported = `${operation.name}: ${String(failure)}`;
       expect(reported).toMatch(
-        /provider is not installed|no Repository composition provider|no Git composition provider|no issue provider|no Issue provider|no pull-request provider|no Project Items provider/,
+        /provider is not installed|no Repository composition provider|no Git composition provider|no issue provider|no Issue provider|no pull-request provider|no Project (Items|Fields) provider/,
       );
     }
   });

@@ -49,7 +49,7 @@ export function projectTarget(value: unknown) {
   const number = match[3];
   return {
     url: `https://github.com/${ownerType}/${owner}/projects/${number}`,
-    path: `/${ownerType}/${owner}/projectsV2/${number}/items`,
+    path: `/${ownerType}/${owner}/projectsV2/${number}`,
   };
 }
 

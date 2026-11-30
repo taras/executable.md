@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { exec } from "@effectionx/process";
-import { rm, writeTextFile } from "@effectionx/fs";
+import { readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { runCli } from "@executablemd/test-support/launch";
 import { expect } from "@executablemd/test-support/expect";
@@ -80,9 +80,14 @@ function* fixture(answer: Answer) {
     calls,
     opens: () => opens,
     credentials: () => credentials,
-    run(markup: string, stream = new InMemoryStream(), allowed = [ORG, USER]): Operation<string> {
+    run(
+      markup: string,
+      stream = new InMemoryStream(),
+      allowed = [ORG, USER],
+      component = "Project.Items",
+    ): Operation<string> {
       return scoped(function* () {
-        yield* writeTextFile(path, `<Project.Items ${markup} />\n\n<Json value={result} />\n`);
+        yield* writeTextFile(path, `<${component} ${markup} />\n\n<Json value={result} />\n`);
         yield* API.Env.around({
           *cwd() {
             return root;
@@ -334,7 +339,74 @@ describe("Project.Items in a REPL entry", () => {
   });
 });
 
-describe("Project.Items in the shipped Deno command", () => {
+describe("Project.Fields in a REPL entry", () => {
+  const status = {
+    id: 67890,
+    name: "Status",
+    data_type: "single_select",
+    options: [{ id: "ready", name: { raw: "Ready", html: "Ready" } }],
+  };
+  const sprint = {
+    id: 12345,
+    name: "Sprint",
+    data_type: "iteration",
+    configuration: { duration: 14 },
+  };
+
+  it("retains the complete listing and checks admission again on replay", function* () {
+    const host = yield* fixture(function* (url) {
+      return url.searchParams.has("after")
+        ? page([status])
+        : page(
+            [sprint],
+            `<${ENDPOINT}/organizations/9919/projectsV2/4247/fields?per_page=100&amp;after=two>; rel="next"`,
+          );
+    });
+    const stream = new InMemoryStream();
+    const run = (recording: InMemoryStream, allowed = [ORG]) =>
+      host.run(attributes(ORG), recording, allowed, "Project.Fields");
+    expect(rendered(yield* run(stream))).toEqual([sprint, status]);
+    const prefix = (yield* stream.readAll()).filter(
+      (event) => event.type !== "close" || event.coroutineId !== "root",
+    );
+    expect(rendered(yield* run(new InMemoryStream([...prefix])))).toEqual([sprint, status]);
+    expect(yield* run(new InMemoryStream(), [USER])).toContain("must be listed");
+    expect(yield* run(new InMemoryStream([...prefix]), [USER])).toContain(
+      "first unreached entry is github_project_fields",
+    );
+    expect(host.calls.map((url) => url.pathname)).toEqual(
+      Array(2).fill("/orgs/github/projectsV2/4247/fields"),
+    );
+    expect(host.opens()).toBe(1);
+  });
+
+  it("fails the snapshot on an HTTP error, malformed field, or cross-resource continuation", function* () {
+    for (const failure of ["http", "field", "resource"]) {
+      const host = yield* fixture(function* (url) {
+        if (url.searchParams.has("after")) {
+          return failure === "http"
+            ? { status: 503, body: "" }
+            : page([{ ...status, id: "67890" }]);
+        }
+        const next = new URL(url);
+        if (failure === "resource") {
+          next.pathname = "/users/583231/projectsV2/7/items";
+        }
+        return page([sprint], nextPage(next, "two"));
+      });
+      const result = yield* host.run(
+        attributes(USER),
+        new InMemoryStream(),
+        [USER],
+        "Project.Fields",
+      );
+      expect(result).toContain(failure === "http" ? "HTTP 503" : "complete project listing");
+      expect(host.calls).toHaveLength(failure === "resource" ? 1 : 2);
+    }
+  });
+});
+
+describe("GitHub project reads in the shipped Deno command", () => {
   it("admits ordinary and workflow snapshots and refuses watches before HTTP", function* () {
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
     yield* ensure(() => rm(root, { recursive: true, force: true }));
@@ -343,10 +415,19 @@ describe("Project.Items in the shipped Deno command", () => {
       url: string | undefined;
       auth: string | undefined;
     }[] = [];
+    const userStatusId = 98765;
     const server = createServer((request, response) => {
       calls.push({ method: request.method, url: request.url, auth: request.headers.authorization });
       response.writeHead(200, { "content-type": "application/json", connection: "close" });
-      response.end(JSON.stringify([ISSUE]));
+      const url = new URL(request.url ?? "/", ENDPOINT);
+      const id = url.pathname.startsWith("/users/") ? userStatusId : 67890;
+      response.end(
+        JSON.stringify(
+          url.pathname.endsWith("/fields")
+            ? [{ id, name: "Status", data_type: "single_select" }]
+            : [{ ...ISSUE, fields: ISSUE.fields.map((field) => ({ ...field, id })) }],
+        ),
+      );
     });
     yield* ensure(function* () {
       server.closeAllConnections();
@@ -363,20 +444,40 @@ describe("Project.Items in the shipped Deno command", () => {
       GH_TOKEN: "projects-read-test-token",
       XMD_EXPERIMENTAL_WORKFLOW: "1",
       XMD_WORKFLOW_RUNS: join(root, "runs"),
-      XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [ORG], endpoint }),
+      XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [ORG, USER], endpoint }),
     };
     const snapshot = `<Project.Items ${attributes(ORG, "fields={[67890]}")} />
 
 <Json value={result} />
 `;
     yield* writeTextFile(join(root, "snapshot.md"), snapshot);
+    const guide = yield* readTextFile(
+      new URL("../../git/src/composition/components.md", import.meta.url).pathname,
+    );
+    const example = guide
+      .split("## Project.Fields")[1]
+      ?.split("```")[1]
+      ?.replace(/^xmd\n/, "");
+    if (!example) {
+      throw new Error("Expected the Project.Fields guide example");
+    }
+    for (const [owner, url] of Object.entries({ org: ORG, user: USER })) {
+      yield* writeTextFile(
+        join(root, `${owner}.md`),
+        example.replace("https://github.com/orgs/acme/projects/7", url) +
+          "\n<Json value={items} />\n",
+      );
+    }
     yield* writeTextFile(
       join(root, "watch.md"),
       `<Project.Items ${attributes(ORG, "watch")} />
 `,
     );
     yield* exec("git", { cwd: root, arguments: ["init", "-q"] }).expect();
-    yield* exec("git", { cwd: root, arguments: ["add", "snapshot.md", "watch.md"] }).expect();
+    yield* exec("git", {
+      cwd: root,
+      arguments: ["add", "snapshot.md", "watch.md", "org.md", "user.md"],
+    }).expect();
     yield* exec("git", {
       cwd: root,
       arguments: [
@@ -399,7 +500,20 @@ describe("Project.Items in the shipped Deno command", () => {
       expect(refused.code).not.toBe(0);
       expect(refused.stderr).toContain("watch requires a REPL entry");
     }
-    expect(calls).toEqual(
+    for (const [command, owner, path, id] of [
+      [["run"], "org", "/orgs/github/projectsV2/4247", 67890],
+      [["workflow", "start"], "user", "/users/octocat/projectsV2/7", userStatusId],
+    ] satisfies [string[], string, string, number][]) {
+      const completed = yield* runCli([...command, `${owner}.md`], { cwd: root, env }).expect();
+      expect(JSON.parse(completed.stdout)).toEqual([
+        { ...ISSUE, fields: ISSUE.fields.map((field) => ({ ...field, id })) },
+      ]);
+      expect(calls.slice(-2).map((call) => call.url)).toEqual([
+        `${path}/fields?per_page=100`,
+        `${path}/items?per_page=100&fields=${id}`,
+      ]);
+    }
+    expect(calls.slice(0, 2)).toEqual(
       Array(2).fill({
         method: "GET",
         url: "/orgs/github/projectsV2/4247/items?per_page=100&fields=67890",

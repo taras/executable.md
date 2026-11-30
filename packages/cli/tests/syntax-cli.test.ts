@@ -166,6 +166,7 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
+  "Project.Fields",
   "Project.Items",
   "IssueTracker",
   "Issue",
