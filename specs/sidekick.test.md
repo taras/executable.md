@@ -715,3 +715,69 @@
     </TempDir>
   </Test>
 </Each>
+
+<Cwd as="checkout" />
+<Each in={[{name: "empty", waiting: false, message: "Observation barrier."}, {name: "waiting", waiting: true, message: "Check the tax first."}]} let="mode">
+  <Test name={"Turning Follow off lets the Round finish with the " + mode.name + " queue"} timeout="90s">
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s" expectExit={true} as="closed">
+          <Terminal.Type text="Start the held checkout round." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Round 1 · ● running" />
+          <Terminal.WaitForText text="Queue gate held" />
+          <If condition={mode.waiting}>
+            <Terminal.Type text={mode.message} />
+            <Terminal.WaitForText text="Enqueue" as="enqueue" />
+            <Terminal.Click at={enqueue} />
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="notice" />
+            <Terminal.WaitForText text={mode.message} row={notice.row + 1} />
+          </If>
+
+          <Terminal.WaitForText text="∞" as="toggle" />
+          <Terminal.Click at={toggle} />
+          <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
+          <Terminal.Screenshot name={mode.name + "-running-off"} format="png" />
+
+
+          <File path="queue-release">release</File>
+          <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
+          <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" />
+          <Terminal.WaitForText text="[X]" present={false} />
+          <If condition={mode.waiting}>
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+            <Terminal.WaitForText text={"[U] " + mode.message} />
+          </If>
+          <Terminal.Screenshot name={mode.name + "-completed"} format="png" />
+          <Terminal.WaitForText text="+ New Round" as="newRound" />
+          <Terminal.Click at={newRound} />
+          <Terminal.WaitForText text="Round 2 · draft" />
+          <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="round" />
+          <Terminal.Click at={round} />
+          <Terminal.WaitForText text="Command stdout" as="stdout" />
+          <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
+          <Terminal.Screenshot name={mode.name + "-inspected"} format="png" />
+
+          <If condition={!mode.waiting}>
+            <Repl.Focus.Message />
+            <Terminal.Type text={mode.message} />
+            <Terminal.Key key="Enter" />
+          </If>
+          <File path="acknowledge-request">release</File>
+          <Terminal.WaitForText text="[S] Ordinary request received." />
+          <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+          <Terminal.WaitForText text="[X]" present={false} />
+          <Terminal.Screenshot name={mode.name + "-acknowledged"} format="png" />
+          <Repl.Focus.Message />
+          <Terminal.Key key="Ctrl+C" />
+        </XMD.Repl>
+        <AssertEquals actual={closed.exitCode} expected={0} />
+        <File path="requests.json" as="records" />
+        <Let as="requests" value={JSON.parse(records)} />
+        <AssertEquals actual={requests.map(request => request.split("The person says:\n\n").at(-1))} expected={["Start the held checkout round.", mode.message]} />
+        <AssertEquals actual={requests.some(request => request.includes("Entry entry-1 completed.") || request.includes("Queue gate released"))} expected={false} />
+        <Json value={requests} />
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
