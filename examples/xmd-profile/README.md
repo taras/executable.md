@@ -5,7 +5,7 @@ the work you want measured in `<Profile>`, then read the capture with
 `<Profile.Report>` or set two captures side by side with `<Profile.Compare>`.
 Start from a checkout prepared with `deno task setup`.
 
-[Capture and report](#capture-a-profile-and-read-it) · [Between two points](#capture-between-two-points) · [Calls](#count-function-calls) · [Baseline](#keep-a-call-count-baseline) · [REPL](#profile-a-repl-session) · [Compare](#compare-two-captures) · [Evidence](#read-the-evidence) · [Limits](#what-a-profile-shows-and-what-it-leaves-out) · [Exercises](#write-an-exercise) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
+[Capture and report](#capture-a-profile-and-read-it) · [Between two points](#capture-between-two-points) · [Calls](#count-function-calls) · [Baseline](#keep-a-call-count-baseline) · [REPL](#profile-a-repl-session) · [Compare](#compare-two-captures) · [REPL changes](#evaluate-a-repl-performance-change) · [Evidence](#read-the-evidence) · [Limits](#what-a-profile-shows-and-what-it-leaves-out) · [Exercises](#write-an-exercise) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
 
 ## Capture a profile and read it
 
@@ -227,6 +227,42 @@ first.
 Compare captures taken on the same host at similar load, with the same
 workload and sampling interval. The receipt beside each profile records the
 load average at the start of its capture.
+
+## Evaluate a REPL performance change
+
+1. **Run both revisions under the same conditions.** Record the full commit
+   SHAs, any probe patches, the runtime version and platform. Give both
+   revisions the same terminal size, history, draft and starting viewport.
+   Repeat the same warm-up, inputs, screen reads and waits. To measure how cost
+   grows with draft length, vary only draft length and compare calls per input
+   at each size.
+2. **Check whether the base reproduces the saved counts.** On the base
+   revision, run the affected baseline documents with `XMD_PROFILE_UPDATE`
+   unset. Save the results, including failures. If a measurement falls outside
+   its tolerance, compare fresh captures from the base and candidate to see
+   what changed between them.
+3. **Keep the capture and receipt from every run.** Give each run its own
+   directory or label, including repeated runs of the same workload. If you
+   reuse a directory and label, copy both files before starting the next run.
+4. **Show where the call count changed.** Group the function rows in each
+   `.calls.json` capture by source: CLI production code, test harness, terminal
+   emulator, and other. Count test-only helpers with the harness even when
+   they live under `src/`. Check that the groups add up to each capture’s total,
+   then compare the groups across revisions.
+5. **Measure what you want to claim.** Use call counts to show how often code
+   ran. Use CPU samples to estimate time spent in a function, and say whether
+   that includes functions it called. To measure latency, name the start and
+   end of the interaction, such as
+   [a keypress and the completed terminal write](../repl-bench/README.md#compare-mounted-typing-latency).
+   Time both revisions on the same host with the profiler off. Repeat in pairs,
+   alternate which revision runs first, and report the median, p95, and how
+   much the results varied across pairs.
+6. **Update a baseline once you can explain why it changed.** Run the affected
+   baseline document with `XMD_PROFILE_UPDATE=1` and inspect the diff. Keep only
+   the changes your comparison explains. Record any unrelated drift alongside
+   the base capture that shows it. Unset `XMD_PROFILE_UPDATE`, rerun the
+   document, and verify that the updated measurements pass at their existing
+   tolerances.
 
 ## Read the evidence
 
