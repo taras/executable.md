@@ -33,33 +33,10 @@ export const ProjectItems = createApi<ProjectItemsApi>("executablemd.git.project
   },
 });
 
-export function projectTarget(value: unknown) {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const match =
-    /^https:\/\/github\.com\/(orgs|users)\/([a-z0-9]+(?:-[a-z0-9]+)*)\/projects\/([1-9][0-9]*)\/?$/i.exec(
-      value,
-    );
-  if (match === null || !Number.isSafeInteger(Number(match[3]))) {
-    return undefined;
-  }
-  const ownerType = match[1]?.toLowerCase();
-  const owner = match[2]?.toLowerCase();
-  const number = match[3];
-  return {
-    url: `https://github.com/${ownerType}/${owner}/projects/${number}`,
-    path: `/${ownerType}/${owner}/projectsV2/${number}`,
-  };
-}
-
 function* read(props: Record<string, Json>): Operation<ProjectItemsResult> {
-  const target = projectTarget(props.url);
-  if (target === undefined) {
-    throw new GitOperationAdmissionError(
-      PROJECT_ITEMS_ELEMENT,
-      "use a GitHub organization or user project URL.",
-    );
+  const url = props.url;
+  if (typeof url !== "string" || url === "") {
+    throw new GitOperationAdmissionError(PROJECT_ITEMS_ELEMENT, "supply a project URL.");
   }
   const watch = props.watch === true;
   const timeoutSeconds = props.timeoutSeconds;
@@ -77,7 +54,7 @@ function* read(props: Record<string, Json>): Operation<ProjectItemsResult> {
   }
   const fields = props.fields;
   return yield* ProjectItems.operations.read({
-    url: target.url,
+    url,
     query: typeof props.query === "string" ? props.query : null,
     ...(Array.isArray(fields) && fields.every((id) => typeof id === "number") ? { fields } : {}),
     watch,
@@ -136,7 +113,7 @@ export const projectItemsRegistration: ComponentRegistration = {
   }),
   ...documented({
     description:
-      'Read work from a GitHub project. Supply fields as an array of numeric project field IDs to retrieve their values. `<Project.Items url="https://github.com/orgs/acme/projects/7" query="status:Ready" as="ready" />` reads the Ready items. Use `watch` only in a REPL entry to wait for a match.',
+      'Read items from a project. Use `<Project.Items url={projectUrl} query={filter} as="items" />` with a project URL and a filter supported by your provider. Supply numeric IDs from Project.Fields to retrieve field values. Use `watch` only in a REPL entry to wait for a match.',
     as: "Required. Binds the array of project items, or a watch outcome with items and a reason if incomplete.",
     context: null,
   }),

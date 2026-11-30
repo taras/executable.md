@@ -4,7 +4,6 @@ import type { ComponentRegistration, JsonObject } from "@executablemd/core";
 import type { Operation } from "effection";
 import { COMPOSITION_ORIGIN } from "../definitions.ts";
 import { GitOperationAdmissionError } from "../errors.ts";
-import { projectTarget } from "./ProjectItems.ts";
 
 export const PROJECT_FIELDS_ELEMENT = "<Project.Fields>";
 
@@ -44,22 +43,19 @@ export const projectFieldsRegistration: ComponentRegistration = {
   fn: formDispatcher({
     forms: "self-closing",
     *fn(props) {
-      const target = projectTarget(props.url);
-      if (target === undefined) {
-        throw new GitOperationAdmissionError(
-          PROJECT_FIELDS_ELEMENT,
-          "use a GitHub organization or user project URL.",
-        );
+      const url = props.url;
+      if (typeof url !== "string" || url === "") {
+        throw new GitOperationAdmissionError(PROJECT_FIELDS_ELEMENT, "supply a project URL.");
       }
-      return yield* ProjectFields.operations.read(target.url);
+      return yield* ProjectFields.operations.read(url);
     },
     refuse: () =>
       new GitOperationAdmissionError(PROJECT_FIELDS_ELEMENT, "write it as a self-closing element."),
   }),
   ...documented({
     description:
-      'Look up the numeric field IDs you can pass to Project.Items. `<Project.Fields url="https://github.com/orgs/acme/projects/7" as="definitions" />` reads the project’s field definitions, including options for fields such as Status.',
-    as: "Required. Binds an array of GitHub project field definitions.",
+      'Look up the numeric field IDs you can pass to Project.Items. `<Project.Fields url={projectUrl} as="definitions" />` reads the project’s field definitions, including options for single-select fields.',
+    as: "Required. Binds an array of project field definitions.",
     context: null,
   }),
 };

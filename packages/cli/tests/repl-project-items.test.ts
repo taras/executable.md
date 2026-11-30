@@ -175,7 +175,7 @@ describe("Project.Items in a REPL entry", () => {
             );
       });
       const input = attributes(
-        ORG,
+        ORG.toUpperCase() + "/",
         `query="${QUERY}" fields={[67890, 12345]} ${watch ? "watch" : ""}`,
       );
       const expected = watch ? { outcome: "matched", items: [ISSUE] } : [ISSUE];
@@ -194,6 +194,15 @@ describe("Project.Items in a REPL entry", () => {
         "Y3Vyc29yOjI=",
       ]);
       const events = yield* stream.readAll();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "yield",
+          description: expect.objectContaining({
+            type: "github_project_items",
+            input: expect.objectContaining({ url: ORG }),
+          }),
+        }),
+      );
       const prefix = events.filter(
         (event) => event.type !== "close" || event.coroutineId !== "root",
       );
@@ -376,11 +385,19 @@ describe("Project.Fields in a REPL entry", () => {
     });
     const stream = new InMemoryStream();
     const run = (recording: InMemoryStream) =>
-      host.run(attributes(ORG), recording, "Project.Fields");
+      host.run(attributes(ORG.toUpperCase() + "/"), recording, "Project.Fields");
     expect(rendered(yield* run(stream))).toEqual([sprint, status]);
-    const prefix = (yield* stream.readAll()).filter(
-      (event) => event.type !== "close" || event.coroutineId !== "root",
+    const events = yield* stream.readAll();
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "yield",
+        description: expect.objectContaining({
+          type: "github_project_fields",
+          input: expect.objectContaining({ url: ORG }),
+        }),
+      }),
     );
+    const prefix = events.filter((event) => event.type !== "close" || event.coroutineId !== "root");
     expect(rendered(yield* run(new InMemoryStream([...prefix])))).toEqual([sprint, status]);
     expect(host.calls.map((url) => url.pathname)).toEqual(
       Array(2).fill("/orgs/github/projectsV2/4247/fields"),

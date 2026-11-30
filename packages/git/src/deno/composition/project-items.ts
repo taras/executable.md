@@ -12,7 +12,6 @@ import {
 import {
   PROJECT_ITEMS_ELEMENT,
   ProjectItems,
-  projectTarget,
   type ProjectItemsRequest,
   type ProjectItemsResult,
 } from "../../composition/components/ProjectItems.ts";
@@ -56,7 +55,7 @@ export function* useProjectItems(host: ProjectReadHost): Operation<void> {
       if (request.watch && !repl) {
         throw new GitOperationAdmissionError(PROJECT_ITEMS_ELEMENT, "watch requires a REPL entry");
       }
-      const { path, endpoint } = yield* admitProject(request.url, host, PROJECT_ITEMS_ELEMENT);
+      const { url, path, endpoint } = yield* admitProject(request.url, host, PROJECT_ITEMS_ELEMENT);
       const read = () => perform(request, path + "/items", () => source(endpoint));
       if (host === "run") {
         return yield* read();
@@ -66,21 +65,21 @@ export function* useProjectItems(host: ProjectReadHost): Operation<void> {
         host,
         "github_project_items",
         [
-          request.url,
+          url,
           request.query,
           String(request.watch),
           ...(fields === undefined ? [] : [fields.join(",")]),
           request.timeoutSeconds === null ? null : String(request.timeoutSeconds),
         ],
-        { ...input, ...(fields === undefined ? {} : { fields: [...fields] }) },
+        { ...input, url, ...(fields === undefined ? {} : { fields: [...fields] }) },
         read,
       );
       return restore(stored, request);
     },
   });
   yield* ProjectFields.around({
-    *read([url]) {
-      const { path, endpoint } = yield* admitProject(url, host, PROJECT_FIELDS_ELEMENT);
+    *read([projectUrl]) {
+      const { url, path, endpoint } = yield* admitProject(projectUrl, host, PROJECT_FIELDS_ELEMENT);
       const read = function* () {
         return yield* observe(
           yield* source(endpoint).open(),
@@ -133,11 +132,31 @@ function* retainProjectRead<T extends Json>(
   });
 }
 
+function projectTarget(value: unknown) {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const match =
+    /^https:\/\/github\.com\/(orgs|users)\/([a-z0-9]+(?:-[a-z0-9]+)*)\/projects\/([1-9][0-9]*)\/?$/i.exec(
+      value,
+    );
+  if (match === null || !Number.isSafeInteger(Number(match[3]))) {
+    return undefined;
+  }
+  const ownerType = match[1]?.toLowerCase();
+  const owner = match[2]?.toLowerCase();
+  const number = match[3];
+  return {
+    url: `https://github.com/${ownerType}/${owner}/projects/${number}`,
+    path: `/${ownerType}/${owner}/projectsV2/${number}`,
+  };
+}
+
 function* admitProject(
   url: string,
   host: ProjectReadHost,
   element: string,
-): Operation<{ path: string; endpoint: string | undefined }> {
+): Operation<{ url: string; path: string; endpoint: string | undefined }> {
   const target = projectTarget(url);
   if (target === undefined) {
     throw new GitOperationAdmissionError(element, "use a GitHub organization or user project URL.");
@@ -162,7 +181,7 @@ function* admitProject(
   if (base !== undefined && endpoint === undefined) {
     throw new Error(`${element} requires a valid GitHub API base URL.`);
   }
-  return { path: target.path, endpoint };
+  return { ...target, endpoint };
 }
 
 function* perform(
