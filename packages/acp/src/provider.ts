@@ -1204,6 +1204,7 @@ function* useAcpxProviderState(
   const owned = new Set<ManagedSession>();
   const validatedAgents = new Set<string>();
   const managed = new Map<string, ManagedSession | DetachedSession>();
+  const sessionNames = new WeakMap<Session, string>();
   /**
    * How each exact managed conversation is configured.
    *
@@ -3343,6 +3344,7 @@ function* useAcpxProviderState(
 
           const channel = createChannel<AgentPromptEvent, string>();
           const subscription = yield* channel;
+          const sessionName = asName(options?.session) ?? sessionNames.get(entry.session);
           yield* spawn(() =>
             consumeTurn(
               turn,
@@ -3352,7 +3354,11 @@ function* useAcpxProviderState(
               // under. A record is written from this, so it has to be what
               // actually ran rather than what an element once held. A name
               // resolves to the session it named, which carries no settings.
-              { agent: agentName, session: ranIn ?? entry.session },
+              {
+                agent: agentName,
+                session: ranIn ?? entry.session,
+                ...(sessionName === undefined ? {} : { sessionName }),
+              },
               channel,
               () => {
                 completed = true;
@@ -5231,6 +5237,9 @@ function* useAcpxProviderState(
       // <Session.Launch> nested inside this very element.
       requireAssembly(agentName, prepared.sessionKey);
       const pending = issuePendingSession(prepared);
+      if (typeof named === "string") {
+        sessionNames.set(pending, named);
+      }
       // Nothing has been constructed, so there is nothing to put under
       // anything: the setup settles as new and stays inert until its
       // first consumer builds the conversation and applies the settings.
@@ -5281,6 +5290,9 @@ function* useAcpxProviderState(
               // configured in place, and one that cannot refuses before
               // anything prompts it. Settling the setup says how, and core
               // applies it before the element's resolution returns.
+              if (typeof named === "string") {
+                sessionNames.set(entry.session, named);
+              }
               if (setup === undefined) {
                 return entry.session;
               }

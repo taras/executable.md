@@ -142,6 +142,7 @@ export type ReplPresentationRole =
   | "origin-agent"
   | "origin-attachment"
   | "origin-repl"
+  | "round-chip"
   /** A message waiting behind the active exchange. */
   | "queued";
 
@@ -342,6 +343,8 @@ export const REPL_PALETTE = Object.freeze({
   originAgent: 0xebb890,
   originAttachment: 0xd4b6eb,
   originRepl: 0x9fd3a9,
+  /** The Round marker’s green at 14% over the Sidekick reading surface. */
+  roundChipSurface: 0x1f2824,
 });
 
 /**
@@ -569,6 +572,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.originAgent;
     case "origin-attachment":
       return REPL_PALETTE.originAttachment;
+    case "round-chip":
     case "origin-repl":
       return REPL_PALETTE.originRepl;
     case "queued":

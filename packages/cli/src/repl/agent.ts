@@ -160,6 +160,7 @@ export interface ReplLivePermission {
  */
 export interface ReplPromptActivity {
   readonly agent?: string;
+  readonly sessionName?: string;
   readonly toolCallId?: string;
   readonly label: string;
   readonly started: number;
@@ -622,9 +623,9 @@ export function useReplAgent(
 
     /** Copy one provider event's facts into the reading, changing nothing else. */
     function finish(slot: Slot, label: string, at: number): void {
-      const { agent, started, finished } = slot.activity;
-      if (finished === undefined) {
-        slot.activity = { agent, label, started, finished: at };
+      const { toolCallId: _, ...activity } = slot.activity;
+      if (activity.finished === undefined) {
+        slot.activity = { ...activity, label, finished: at };
       }
     }
 
@@ -633,7 +634,11 @@ export function useReplAgent(
       if (event.type === "started") {
         turn.state = "active";
         turn.agent = event.agent;
-        slot.activity = { ...slot.activity, agent: event.agent };
+        slot.activity = {
+          ...slot.activity,
+          agent: event.agent,
+          ...(event.sessionName === undefined ? {} : { sessionName: event.sessionName }),
+        };
         turn.sessionKey = event.session.sessionKey;
         turn.agentSessionId = event.session.agentSessionId;
       } else if (event.type === "tool_activity") {
@@ -641,7 +646,7 @@ export function useReplAgent(
         const activity = slot.activity;
         if (activity.finished === undefined) {
           slot.activity = {
-            agent: activity.agent,
+            ...activity,
             toolCallId: event.toolCallId,
             label: event.label,
             started: activity.toolCallId === event.toolCallId ? activity.started : at,
@@ -649,6 +654,15 @@ export function useReplAgent(
         }
       } else if (event.type === "text_delta") {
         turn.state = "active";
+        const activity = slot.activity;
+        if (
+          activity.finished === undefined &&
+          activity.toolCallId === undefined &&
+          turn.text.length === 0 &&
+          event.text.length > 0
+        ) {
+          slot.activity = { ...activity, label: "streaming" };
+        }
         turn.text += event.text;
       } else if (
         event.type === "question_answer_result" ||

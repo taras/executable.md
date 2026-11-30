@@ -184,6 +184,7 @@ import type {
   ReplLivePermission,
   ReplLiveTurn,
   ReplLiveTurnState,
+  ReplPromptActivity,
 } from "./agent.ts";
 import type { ExpansionState } from "./expansion.ts";
 import type { ReplTree } from "./reconcile.ts";
@@ -4718,7 +4719,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     );
   }
   for (const slot of staging?.activity ?? []) {
-    facts.push(slot.key, slot.entry, slot.agent, slot.label, slot.elapsed);
+    facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.elapsed);
   }
   return facts;
 }
@@ -12891,7 +12892,7 @@ const ATTACHMENT_MARK: ReplOriginMark = Object.freeze({
   role: "origin-attachment",
 });
 const FEEDBACK_MARK: ReplOriginMark = { text: "[X] ", role: "metadata" };
-const WORK_MARK: ReplOriginMark = Object.freeze({ text: "[R] ", role: "origin-repl" });
+const WORK_MARK: ReplOriginMark = Object.freeze({ text: "[R] ", role: "round-chip" });
 
 /** The mark a message's own origin earns: a person here, or an attached client. */
 function originMark(origin: MessageOrigin | undefined): ReplOriginMark {
@@ -12925,11 +12926,28 @@ function chatActivity(view: ReplView, workspace: ReplWorkspace) {
   const entries = new Set(
     workspace.work.filter((work) => messages.has(work.message)).map((work) => work.entry),
   );
-  return view.live.agent.slots.flatMap((slot) =>
-    slot.activity !== undefined && entries.has(slot.entry)
-      ? [{ slot, activity: slot.activity }]
-      : [],
-  );
+  const running = view.live.running ? view.model.entries.at(-1)?.key : undefined;
+  const shown: { slot: ReplAgentSlot; activity: ReplPromptActivity }[] = [];
+  let current: (typeof shown)[number] | undefined;
+  for (const slot of view.live.agent.slots) {
+    const activity = slot.activity;
+    if (activity === undefined || !entries.has(slot.entry)) {
+      continue;
+    }
+    if (slot.entry !== running) {
+      shown.push({ slot, activity });
+    } else if (
+      activity.finished === undefined ||
+      current?.activity.finished !== undefined ||
+      current === undefined
+    ) {
+      current = { slot, activity };
+    }
+  }
+  if (current !== undefined) {
+    shown.push(current);
+  }
+  return shown;
 }
 
 export function nextChatActivitySecond(
@@ -12959,7 +12977,7 @@ interface ReplChatStaging {
   readonly activity: readonly {
     key: string;
     entry: string;
-    agent: string;
+    identity: string;
     label: string;
     elapsed: number;
   }[];
@@ -12981,7 +12999,12 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
-      agent: headline(inertCommandText(activity.agent ?? "Agent")) || "Agent",
+      identity: [
+        headline(inertCommandText(activity.agent ?? "Agent")) || "Agent",
+        headline(inertCommandText(activity.sessionName ?? "")),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       label: activity.label,
       elapsed: Math.max(
         0,
@@ -13042,11 +13065,15 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
       continue;
     }
     const state = workState(entry, staging.model, staging.live);
+    const running = state.style.role === "lifecycle-active";
+    const label = running
+      ? `Round ${entry.order} · ● running`
+      : `Entry ${entry.order} · ${state.word} ›`;
     found.push(
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}Entry ${entry.order} · ${state.word} ›`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${label}`,
         style: state.style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
@@ -13057,7 +13084,7 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
         found.push({
           kind: "text",
           key: `sidekick:work:${entry.key}:activity:${status.key}`,
-          text: `${CONTROL_ROOM}${MARKER_ROOM}Entry ${entry.order} · ${status.agent} · ${status.label}`,
+          text: `${CONTROL_ROOM}${MARKER_ROOM}${status.identity} · ${status.label}`,
           tail: ` · ${status.elapsed}s`,
           style: styleOf("metadata"),
         });

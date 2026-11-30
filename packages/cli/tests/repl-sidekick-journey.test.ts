@@ -1418,7 +1418,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     yield* page.until("the Sidekick composer", (screen) => composerShown(screen));
     yield* typed(page, "review");
     yield* page.press(SEND, TRAY_CONTROLS);
-    const identity = `Entry 1 · ${MOUNTED_AGENT} · `;
+    const identity = `${MOUNTED_AGENT} · `;
     yield* page.until("the waiting status beside Entry 1", (screen) =>
       screen.shows(identity + "Waiting for agent update · 0s"),
     );
@@ -4045,6 +4045,7 @@ describe("Joined output API", () => {
       throw submitted.error;
     }
     yield* fake.consumedTurns(2);
+    const [first, second] = session.agent.turns.map((turn) => turn.prompt);
     expect(session.agent.slots.map((slot) => slot.activity?.label)).toEqual([
       "Waiting for agent update",
       "Waiting for agent update",
@@ -4053,8 +4054,14 @@ describe("Joined output API", () => {
     fake.releaseTurn();
     yield* fake.streamingTurns(1);
     expect(session.agent.slots.map((slot) => slot.activity)).toEqual([
-      { agent: AGENT, toolCallId: "shared", label: "Inspecting", started: 14 },
-      { agent: AGENT, label: "Waiting for agent update", started: 10 },
+      {
+        agent: AGENT,
+        sessionName: first,
+        toolCallId: "shared",
+        label: "Inspecting",
+        started: 14,
+      },
+      { agent: AGENT, sessionName: second, label: "Waiting for agent update", started: 10 },
     ]);
     time = 17;
     fake.releaseDeltas();
@@ -4068,8 +4075,8 @@ describe("Joined output API", () => {
     const stopping = yield* spawn(() => session.stopEntry(submitted.value.entry));
     yield* cleanup.reached;
     expect(session.agent.slots.map((slot) => slot.activity)).toEqual([
-      { agent: AGENT, label: "Failed", started: 14, finished: 17 },
-      { agent: AGENT, label: "Stopped", started: 10, finished: 20 },
+      { agent: AGENT, sessionName: first, label: "Failed", started: 14, finished: 17 },
+      { agent: AGENT, sessionName: second, label: "Stopped", started: 10, finished: 20 },
     ]);
     time = 30;
     cleanup.release();

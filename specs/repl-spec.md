@@ -2245,25 +2245,29 @@ Replacing what is displayed rewrites no submitted source and no record.
 
 ### Round links and current Prompt status
 
-Each round appears beside the Sidekick message that submitted it as an
-`Entry N · OUTCOME ›` row. Clicking it or pressing Enter while it has focus
-opens the associated round directly in Selected work, including on the narrow
-surface and after reopening. Read the complete round Output in Selected work.
-The conversation retains the round's status, activity and usage rows according
-to their display rules.
+Each round appears beside the Sidekick message that submitted it. An active
+round has one teal `Round N · ● running` heading with a green `[R]` chip on a
+14% green tint. Other rounds use the `Entry N · OUTCOME ›` heading. Clicking
+the heading or pressing Enter while it has focus opens that round directly in
+Selected work, including on the narrow surface and after reopening. Read the
+complete round Output in Selected work.
 
-At the live head, the Sidekick conversation shows a read-only row for
-each observed Prompt beside the entry that submitted it. Each row reads
-`Entry 6 · Reviewer · Waiting for agent update · 3s`, using that entry's
-number and the turn's agent. At 72×20 the row fits on one line and elides
-long text while keeping the entry, agent identity, and elapsed time visible.
+The running round has no activity row until its first canonical Prompt begins.
+At the live head its heading shows one read-only child with the current Prompt's
+agent, logical session name when reported by the provider, activity and elapsed
+seconds. The muted child begins under the first letter of the heading. At 72×20
+it fits on one line and elides long text while keeping the elapsed time visible.
+When Prompts overlap, the most recently begun unfinished Prompt supplies the row.
+If they have all finished, the most recently begun Prompt supplies the row until
+the round settles.
 
-Waiting begins when the canonical Prompt begins. The first eligible
-[ACP activity event](acp-client-spec.md#live-tool-activity) replaces the
-waiting phrase with its label, including `Working` when supplied. The REPL
-uses receipt time on its frame clock. Another update with the same current
-call ID replaces the label and keeps the start time. A different ID resets
-the start time. Overlapping Prompts track these values independently.
+Waiting begins when the canonical Prompt begins. The first nonempty text delta
+changes the waiting label to `streaming` and keeps the Prompt’s elapsed time.
+Further text keeps the same stage. An eligible
+[ACP activity event](acp-client-spec.md#live-tool-activity) shows its label,
+including `Working` when supplied, and takes precedence over streaming text.
+The REPL uses receipt time on its frame clock. An update with the same current
+call ID replaces the label and keeps the start time. A different ID resets it. Overlapping Prompts track these values independently.
 The REPL schedules timer redraws while the conversation window is visible.
 
 `Completed`, `Failed`, and `Stopped` replace the current label and freeze
@@ -2271,8 +2275,8 @@ its elapsed seconds, including when that stage was waiting. Publication supplies
 the canonical outcome and keeps the duration frozen at the provider's terminal
 event when one arrived. Entry Stop freezes unfinished Prompt rows when it begins
 stopping the entry. A sibling already terminal keeps its outcome and duration. The
-open REPL keeps each frozen row beside the originating entry through the
-entry's cleanup and subsequent submissions. The cancelled-entry Close
+open REPL keeps frozen Prompt rows beside the originating entry after the
+round settles and through subsequent submissions. The cancelled-entry Close
 and the absence of an interrupted Prompt publication are unchanged.
 Status has no history position or focus target and is absent on cold reopen.
 

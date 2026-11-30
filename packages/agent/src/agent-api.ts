@@ -131,7 +131,7 @@ export type ChildAnswerPromptEvent =
 
 export type AgentPromptEvent =
   | ChildAnswerPromptEvent
-  | { type: "started"; agent: Agent; session: Session }
+  | { type: "started"; agent: Agent; session: Session; sessionName?: string }
   | { type: "text_delta"; text: string }
   | { type: "tool_activity"; toolCallId: string; label: string }
   | {
