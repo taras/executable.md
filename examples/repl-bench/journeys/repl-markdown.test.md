@@ -37,8 +37,19 @@
     <AssertEquals actual={closed.exitCode} expected={0} />
 
     <ReplBench resume={closed.resume} expectExit={true} as="reopened">
+      <ReplBench.Region name="sidekick-composer" focused={true}>
+        <ReplBench.WaitForText text="Send sidekick a message" />
+      </ReplBench.Region>
+      <ReplBench.Screenshot name="markdown-reopen-composer" />
+
+      <ReplBench.WaitForText text="Entries" row={1} as="entriesTab" />
+      <ReplBench.Click at={entriesTab} />
+      <ReplBench.WaitForText text="* Entries" row={1} />
+      <ReplBench.WaitForText text="1. [ok] entry-1" as="retainedEntry" />
+      <ReplBench.Click at={retainedEntry} />
       <ReplBench.WaitForText text="Entry fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />
+      <ReplBench.Screenshot name="markdown-reopen-output" />
       <ReplBench.Key key="Ctrl+C" />
     </ReplBench>
     <AssertEquals actual={reopened.exitCode} expected={0} />
