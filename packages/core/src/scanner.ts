@@ -16,7 +16,7 @@ import type { Result } from "effection";
 import { validateBindingName } from "./live-env.ts";
 import type { SourceRange } from "./document-targets.ts";
 import { bindsByReference, isStructural } from "./structural.ts";
-import { scannedTextSource } from "./types.ts";
+import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import type {
   Segment,
   TextSegment,
@@ -26,7 +26,11 @@ import type {
   ParsedInfoString,
   Json,
   SourcePosition,
+  RenderSource,
 } from "./types.ts";
+
+// Receipt ranges belong to the scanner, outside the component definition.
+export const scannedTextSources = new WeakMap<TextSegment, RenderSource>();
 
 /**
  * The one spelling a binding annotation has: trailing, and quoted.
@@ -388,10 +392,11 @@ function scanTrackedBody(
   let codeSpanEnd = -1;
   const unfinishedTail: UnfinishedConstruct[] = [];
 
+  const trackTextSource = walk.index.origin?.path === INLINE_SOURCE_PATH;
   let lowercaseOutput: number | undefined;
   const appendText = (start: number, end: number, content: string, passive = false): void => {
     const segment = pushText(segments, content, passive);
-    if (segment === undefined || walk.index.origin === undefined) {
+    if (segment === undefined || !trackTextSource) {
       return;
     }
     const authored = text.slice(start, end);
@@ -399,17 +404,14 @@ function scanTrackedBody(
     if (first === -1) {
       return;
     }
-    const previous = segment[scannedTextSource];
+    const previous = scannedTextSources.get(segment);
     const hint =
       previous?.lowercaseOutput ??
       (lowercaseOutput === undefined ? undefined : positionAt(walk.index, lowercaseOutput));
-    Object.defineProperty(segment, scannedTextSource, {
-      configurable: true,
-      value: {
-        start: previous?.start ?? positionAt(walk.index, start + first),
-        end: positionAt(walk.index, start + authored.trimEnd().length - 1),
-        ...(hint === undefined ? {} : { lowercaseOutput: hint }),
-      },
+    scannedTextSources.set(segment, {
+      start: previous?.start ?? positionAt(walk.index, start + first),
+      end: positionAt(walk.index, start + authored.trimEnd().length - 1),
+      ...(hint === undefined ? {} : { lowercaseOutput: hint }),
     });
   };
   const flush = (end: number): void => {
@@ -529,7 +531,7 @@ function scanTrackedBody(
 
     if (
       lowercaseOutput === undefined &&
-      walk.index.origin !== undefined &&
+      trackTextSource &&
       text.startsWith("<output>{", pos) &&
       beginsLine(text, lineContent, pos) &&
       /^<output>\{[$\w]+\.(?:stdout|stderr)\}<\/output>[ \t\r]*$/.test(

@@ -165,8 +165,7 @@ import { SourceOwner } from "./source-owner.ts";
 import { SchemaValidationError, validateProps } from "./validate.ts";
 import { isJsonObject, parseJson } from "./json.ts";
 import { healSegment } from "./heal.ts";
-import { scanSegments, splitTextFences } from "./scanner.ts";
-import { scannedTextSource } from "./types.ts";
+import { scannedTextSources, scanSegments, splitTextFences } from "./scanner.ts";
 import { ExpansionObservations, OBSERVATION_LIMIT } from "./document-observations.ts";
 import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
@@ -1289,7 +1288,7 @@ function* expandListSegments(
         const rendered: Segment = { type: "text", content: final };
         result.push(rendered);
         if (observations !== undefined && outputFrame?.declared && !outputFrame.active) {
-          const source = segment[scannedTextSource];
+          const source = scannedTextSources.get(segment);
           if (source !== undefined) {
             observations.sources.set(rendered, source);
           }
@@ -1889,7 +1888,11 @@ function* expandListSegments(
               exitCode !== 0 &&
               observations.captured.length < OBSERVATION_LIMIT &&
               !observations.captured.some(
-                (exit) => exit.position === position && exit.exitCode === exitCode,
+                (exit) =>
+                  exit.exitCode === exitCode &&
+                  exit.position.offset === position.offset &&
+                  exit.position.path === position.path &&
+                  exit.position.generatedSource === position.generatedSource,
               )
             ) {
               observations.captured.push({ position, exitCode });

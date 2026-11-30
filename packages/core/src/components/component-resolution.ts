@@ -19,7 +19,14 @@
  */
 
 import { definitionGeneratedRefusal } from "./generated-metadata.ts";
-import type { ComponentDefinition, FunctionComponentDefinition, SourcePosition } from "../types.ts";
+import { INLINE_SOURCE_PATH } from "../root-source.ts";
+import { scannedTextSources } from "../scanner.ts";
+import type {
+  ComponentDefinition,
+  FunctionComponentDefinition,
+  Segment,
+  SourcePosition,
+} from "../types.ts";
 
 /** A definition an import may answer with. */
 export type ImportedDefinition = ComponentDefinition | FunctionComponentDefinition;
@@ -89,6 +96,20 @@ export function retain(definition: ImportedDefinition): ImportedDefinition | und
     return structuredClone(definition);
   } catch {
     return undefined;
+  }
+}
+
+function copyScannedTextSources(source: Segment[], target: Segment[]): void {
+  for (const [index, segment] of source.entries()) {
+    const copy = target[index];
+    if (segment.type === "text" && copy?.type === "text") {
+      const range = scannedTextSources.get(segment);
+      if (range !== undefined) {
+        scannedTextSources.set(copy, range);
+      }
+    } else if (segment.type === "component" && copy?.type === "component") {
+      copyScannedTextSources(segment.children, copy.children);
+    }
   }
 }
 
@@ -710,7 +731,16 @@ export class CanonicalImports {
     if (held !== undefined && held.name === name) {
       return definition;
     }
-    this.#issued.set(definition, { name, canonical: retain(definition) });
+    const canonical = retain(definition);
+    if (
+      name === "__root__" &&
+      definition.kind === "markdown" &&
+      definition.path === INLINE_SOURCE_PATH &&
+      canonical?.kind === "markdown"
+    ) {
+      copyScannedTextSources(definition.bodySegments, canonical.bodySegments);
+    }
+    this.#issued.set(definition, { name, canonical });
     return definition;
   }
 

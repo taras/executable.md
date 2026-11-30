@@ -773,6 +773,48 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     ]);
   });
 
+  it("1205: bounds captured loop exits by distinct command locations and codes", function* () {
+    const codes = [0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    let commands = 0;
+    yield* API.Process.around({
+      *exec() {
+        return { exitCode: codes[commands++]!, stdout: undefined, stderr: undefined };
+      },
+    });
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: followSubmission(
+        [
+          "<Loop max={12}>",
+          '```sh exec as="result"',
+          "controlled",
+          "```",
+          "</Loop>",
+          "<Output>Visible.</Output>",
+        ].join("\n"),
+      ),
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>" });
+    const answer = yield* held.owner.message("run the entry with changing captured exits");
+    if (!answer.ok) {
+      throw answer.error;
+    }
+    const entry = held.session.model.entries[0];
+    expect(entry?.terminal).toMatchObject({ status: "ok", output: "Visible." });
+    expect(commands).toBe(codes.length);
+    const effects = entry?.records.filter((record) => record.type === "exec");
+    expect(effects?.map((record) => record.exec?.exitCode)).toEqual(codes);
+    expect(
+      held.fake.prompts[1]?.split("\n").filter((line) => line.includes("Captured command exit")),
+    ).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((code) =>
+        expect.stringContaining(
+          `Captured command exit ${code} at line 2, column 1 was bound as data. Journal record \`${effects?.[codes.indexOf(code)]?.marker}\`.`,
+        ),
+      ),
+    );
+  });
+
   for (const { type, earlier, failing, reason, recordStatus } of [
     {
       type: "exec",

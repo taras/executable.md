@@ -4425,9 +4425,12 @@ interpolation, the receipt explains that the spelling is HTML and offers
 `<Output>` if the author intended to select the text. Ordinary prose and HTML
 retain their authored meaning.
 
-A captured nonzero exit reports the observed exit as bound data, independently
-of the entry's status. The receipt states which channels exist in the matching
-journal record and names that record. An exec record that failed has no settled
+The receipt reports the first eight distinct pairs of authored source location
+and captured nonzero exit code, in observation order. Repeating a code at the
+same command site uses one slot, and a different nonzero code at that site
+uses another. Each reported exit was bound as data independently of the
+entry's status. When a matching journal record is available, the receipt names
+it and lists its retained channels. An exec record that failed has no settled
 exit or captured channels. An entry failure identifies its authored source
 location when the execution has one. When available, the receipt names the
 matching retained record for a thrown `eval` or an uncaptured nonzero `exec`.
