@@ -111,6 +111,74 @@
   </XMD.Build>
 </Test>
 
+## Running Round activity
+
+<Test name="One Sidekick Round shows its agent's live activity and opens in Selected work" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} plugins={[fixtures + "/running-round.ts"]} scenario={fixtures + "/running-round.md"}>
+        <Terminal.Type text="Review checkout." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[R] Round 1 · ● running" count={1} />
+        <Terminal.WaitForText text="Round 1 · ● running" as="round" />
+        <Terminal.WaitForText text="claude · coder ·" present={false} />
+        <Terminal.WaitForText text="Waiting for agent update" present={false} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 2} />
+        <Terminal.Screenshot name="round-before-prompt" />
+
+        <File path="start">release</File>
+        <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
+        <Terminal.Screenshot name="round-waiting" />
+
+        <File path="stream">release</File>
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Inspecting the checkout." />
+          <Terminal.WaitForText text="claude · coder · streaming" present={false} />
+        </Terminal.Region>
+        <Terminal.WaitForText text="claude · coder · streaming · " at={{row: round.row + 1, column: round.column}} />
+        <Terminal.WaitForText text="claude · coder ·" count={1} />
+        <Terminal.Screenshot name="round-streaming" />
+
+        <File path="tool">release</File>
+        <Terminal.WaitForText text="claude · coder · Reading cart.md. · 0s" at={{row: round.row + 1, column: round.column}} />
+        <Terminal.WaitForText text="claude · coder ·" count={1} />
+        <Terminal.WaitForText text="Round 1 · ● running" at={round} />
+        <Terminal.Screenshot name="round-tool-update" />
+        <Terminal.WaitForText text="Reading cart.md. · 2s" />
+        <Terminal.Screenshot name="round-tool-elapsed" />
+
+        <Terminal.Resize columns={72} rows={20} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="Round 1 · ● running" as="link" />
+        <Terminal.Screenshot name="round-narrow-conversation" />
+        <Terminal.Click at={link} />
+        <Terminal.WaitForText text="* Entries" row={1} />
+        <Terminal.WaitForText text="› Entry 1" row={2} />
+        <Terminal.WaitForText text='name="coder"' />
+        <Terminal.Screenshot name="round-selected-by-pointer" />
+
+        <Repl.Focus.RightReading />
+        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.Key key="Alt+ArrowDown" />
+        <Terminal.Screenshot name="round-reading-focus" />
+        <Terminal.WaitForText text="> [R] Round 1 · ● running" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="* Entries" row={1} />
+        <Terminal.WaitForText text="› Entry 1" row={2} />
+        <Terminal.WaitForText text='name="coder"' />
+        <Terminal.Screenshot name="round-selected-by-keyboard" />
+
+        <File path="finish">release</File>
+        <Terminal.WaitForText text="1 ✓" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Saved message draft
 
 <Test name="Exit saves the Sidekick draft, and Clear or Send removes it before the next exit" timeout="120s">

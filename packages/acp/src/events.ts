@@ -67,6 +67,7 @@ function* activityLabel(value: unknown): Operation<string> {
 export interface TurnIdentity {
   agent: string;
   session: Session;
+  sessionName?: string;
 }
 
 /**
@@ -98,7 +99,7 @@ export function* consumeTurn(
   closeFailed?: () => Operation<void>,
   usage?: TurnUsage,
 ): Operation<void> {
-  yield* channel.send({ type: "started", agent: identity.agent, session: identity.session });
+  yield* channel.send({ type: "started", ...identity });
   let text = "";
   let terminal: AgentPromptEvent;
   let named: AgentPromptCheckpoint | undefined;

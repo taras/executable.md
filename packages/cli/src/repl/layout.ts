@@ -1097,6 +1097,18 @@ function appendWritten(ops: Op[], content: string, box: ReplBox, focused: boolea
       continue;
     }
     const { colour, attrs } = runStyleOf(run.token, style, focused);
+    if (run.token === "round-chip") {
+      const chip = run.text.trimEnd();
+      ops.push(
+        text(chip, {
+          color: terminalColour(colour),
+          bg: terminalColour(REPL_PALETTE.roundChipSurface),
+          attrs,
+        }),
+        drawn(run.text.slice(chip.length), colour, attrs),
+      );
+      continue;
+    }
     appendDrawn(ops, run.text, colour, attrs, padded);
   }
 }

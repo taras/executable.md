@@ -1154,6 +1154,10 @@ back.
 
 ### Live tool activity
 
+For a named session, the ACP provider includes the resolved logical name in the
+Prompt's live `started` event. The name is for display. Session identity and
+the retained Prompt record use the same values as for an unnamed session.
+
 ACP maps normalized `tool_call` and `tool_call_update` events to
 `{ type: "tool_activity", toolCallId, label }`. The call ID is the exact ACP wire
 string, including surrounding whitespace. It must contain non-whitespace text, fit
