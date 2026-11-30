@@ -238,9 +238,12 @@ const messages = {
  */
 const Q = `\\\\?["']?`;
 
-/** `Authorization: Bearer <opaque>`, and the bare `Bearer <token>` form. */
+/**
+ * `Authorization: Bearer <opaque>`, and the bare `Bearer <token>` form.
+ * A token starts on a non-space. Check that before looking back across header whitespace.
+ */
 const BEARER = new RegExp(
-  `(?<=authorization${Q}\\s*[:=]\\s*${Q}|\\bBearer\\s)(?:Bearer\\s+)?([A-Za-z0-9._~+/=-]{16,})`,
+  `(?!\\s)(?<=authorization${Q}\\s*[:=]\\s*${Q}|\\bBearer\\s)(?:Bearer\\s+)?([A-Za-z0-9._~+/=-]{16,})`,
   "gi",
 );
 
