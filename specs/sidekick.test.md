@@ -205,3 +205,42 @@
     </XMD.Build>
   </TempDir>
 </Test>
+
+<Test name="Reopening a completed Sidekick exchange focuses the empty composer" timeout="80s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
+  <TempDir>
+    <File path="agent.cjs">{peer}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
+        <Terminal.Type text="Check saved exchange." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <AssertEquals actual={closed.exitCode} expected={0} />
+      <XMD.Repl resume={closed.resume}>
+        <Terminal.WaitForText text="[U] Check saved exchange." count={2} />
+        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+        <Terminal.Screenshot name="reopen-empty-composer" />
+        <Terminal.Region name="sidekick-composer" focused={true}>
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+        <Terminal.Type text="Back again" />
+        <Terminal.Region name="sidekick-composer" focused={true}>
+          <Terminal.WaitForText text="Back again" />
+        </Terminal.Region>
+        <Terminal.WaitForText text="[U] Check saved exchange." count={2} />
+        <Terminal.WaitForText text="[U]" count={2} />
+        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+        <Terminal.Screenshot name="reopen-unsent-draft" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>

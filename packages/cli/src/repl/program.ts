@@ -82,6 +82,7 @@ import {
   entriesRowCount,
   filled,
   focusSettled,
+  initialRoute,
   initialState,
   instructed,
   acceptedInstruction,
@@ -3386,8 +3387,23 @@ function* drive(
       observedPass++;
       observePass("start");
     }
-    if (liveScreen === undefined && options.location === undefined) {
-      yield* focusShortcut("1", true);
+    if (liveScreen === undefined) {
+      const saved = sidekick.reading;
+      const latest = saved.ok ? saved.value.turns.at(-1) : undefined;
+      const reopeningExchange =
+        state.message === "" &&
+        encodeLocation(state.route) === encodeLocation(initialRoute(execution.id)) &&
+        reading.model.entries.at(-1)?.settled !== false &&
+        unresolved.length === 0 &&
+        !sidekick.recoveryPending &&
+        saved.ok &&
+        latest?.status === "completed" &&
+        latest.conversation === saved.value.active &&
+        latest.reply !== undefined &&
+        latest.reply.failure === undefined;
+      if (options.location === undefined || reopeningExchange) {
+        yield* focusShortcut("1", true);
+      }
     }
     let first: ReplPainted | undefined;
     try {
