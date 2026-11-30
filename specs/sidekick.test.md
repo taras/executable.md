@@ -399,6 +399,8 @@
   </XMD.Build>
 </Test>
 
+## Focused Message across resize
+
 <Test name="Narrowing keeps the Sidekick composer focused and editable through widening" timeout="80s">
   <Cwd as="checkout" />
   <XMD.Build checkout={checkout}>
