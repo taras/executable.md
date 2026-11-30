@@ -79,6 +79,8 @@ for (const size of [
       capture(page, "composer-no-task-icons");
       yield* page.until("task tab focused", (one) => one.shows("> TODO 2"));
       yield* page.key("ArrowDown");
+      yield* page.until("add task focused", (one) => one.shows("> +"));
+      yield* page.key("ArrowDown");
       yield* page.until("completed task focused", (one) => one.shows("> ☑ done code"));
       const focused = page.screen().locate("done code");
       const taskStyle = page.repl.terminal.screen?.styleAt(focused.column, focused.row);

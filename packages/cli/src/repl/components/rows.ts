@@ -195,43 +195,9 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         if (event.text === " " && input?.["select"] === "sidekick-tab-header") {
           return activation(node.input);
         }
-        if (event.text === " " && input?.["select"] === "pane" && input["pane"] === "todo") {
-          return { kind: "select-pane", pane: "todo" };
-        }
-        if (event.text === " " && input?.["select"] === "todo-edit" && input["text"] === "") {
-          return activation(node.input);
-        }
-        if (
-          event.text === " " &&
-          input?.["select"] === "todo-edit" &&
-          typeof input["source"] === "string" &&
-          typeof input["index"] === "number"
-        ) {
-          return {
-            kind: "todo-mutate",
-            source: input["source"],
-            index: input["index"],
-            action: "toggle",
-          };
-        }
         return undefined;
       }
       if (event.kind === "key") {
-        const owned = fields(node.input);
-        if (
-          event.key === "ArrowDown" &&
-          owned?.["select"] === "todo-edit" &&
-          owned["last"] === true &&
-          typeof owned["source"] === "string" &&
-          typeof owned["index"] === "number"
-        ) {
-          return {
-            kind: "todo-edit",
-            source: owned["source"],
-            index: owned["index"] + 1,
-            text: "",
-          };
-        }
         const beyond = revealed(node.input, event.key);
         if (beyond !== undefined) {
           return { kind: "reveal", key: beyond };
@@ -264,36 +230,6 @@ function activation(input: ReplViewData): ReplAction | undefined {
     return undefined;
   }
   const select = named["select"];
-  if (
-    select === "todo-edit" ||
-    select === "todo-toggle" ||
-    select === "todo-remove" ||
-    select === "todo-up" ||
-    select === "todo-down"
-  ) {
-    const source = named["source"];
-    const index = named["index"];
-    const text = named["text"];
-    if (typeof source !== "string" || typeof index !== "number") {
-      return undefined;
-    }
-    if (select === "todo-edit") {
-      return typeof text === "string" ? { kind: "todo-edit", source, index, text } : undefined;
-    }
-    return {
-      kind: "todo-mutate",
-      source,
-      index,
-      action:
-        select === "todo-toggle"
-          ? "toggle"
-          : select === "todo-remove"
-            ? "remove"
-            : select === "todo-up"
-              ? "up"
-              : "down",
-    };
-  }
   if (select === "surface") {
     const surface = named["surface"];
     return surface === "entries" || surface === "sessions"
@@ -397,9 +333,7 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (select === "pane") {
     const pane = named["pane"];
-    return pane === "bindings" || pane === "sidekick" || pane === "todo"
-      ? { kind: "select-pane", pane }
-      : undefined;
+    return pane === "bindings" || pane === "sidekick" ? { kind: "select-pane", pane } : undefined;
   }
   if (select === "send-message") {
     return { kind: "send-message" };
@@ -638,7 +572,6 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
         return { kind: "reveal", key: node.key };
       }
       if (
-        purpose !== "todo" &&
         purpose !== "draft" &&
         purpose !== "message" &&
         purpose !== "answer" &&
@@ -661,9 +594,6 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       }
       if (event.kind !== "key") {
         return undefined;
-      }
-      if (event.key === "Escape" && purpose === "todo") {
-        return { kind: "todo-cancel" };
       }
       if (event.key === "Backspace") {
         return { kind: "erase", ...owns };
@@ -719,9 +649,6 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
 /** What submitting this field asks for. */
 function submission(input: ReplViewData): ReplAction | undefined {
   const purpose = optional(input, "purpose");
-  if (purpose === "todo") {
-    return { kind: "todo-save" };
-  }
   if (purpose === "draft") {
     return { kind: "submit" };
   }

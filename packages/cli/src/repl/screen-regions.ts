@@ -319,23 +319,6 @@ function screenPlacement(
       ...(typeof group === "string" ? { groups: [{ key: group, axis: "horizontal" }] } : {}),
     };
   }
-  if (key === "todo:header" && fields(input)?.["entry"] === false) {
-    return { region: TABS_REGION };
-  }
-  if (key.startsWith("todo:")) {
-    const task = key.startsWith("todo:task:")
-      ? key.replace(/:action:(up|down|remove)$/, "")
-      : undefined;
-    return {
-      region: SIDEKICK_TAB_REGION,
-      ...(key === "todo:header" ? { entry: 0 } : {}),
-      ...(key === "todo:header" || key === "todo:add"
-        ? { groups: [{ key: "task-tabs", axis: "horizontal" }] }
-        : task === undefined
-          ? {}
-          : { groups: [{ key: task, axis: "horizontal" }] }),
-    };
-  }
   if (key === "sidekick:message") {
     return { region: MESSAGE_REGION, entry: 0 };
   }

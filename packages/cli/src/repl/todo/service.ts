@@ -23,6 +23,7 @@ import { applyTodoDiff, parseTodo, todoDiff, TodoEditError } from "./document.ts
 import type { TodoDocument, TodoItem } from "./document.ts";
 import { captureTodoSource } from "./source.ts";
 import { TodoSourceError } from "./source.ts";
+import { wakeSidekick } from "./wake.ts";
 import { TODO_WATCH_SETTLE_MS, useTodoWatch } from "./watch.ts";
 import { Agent } from "@executablemd/agent/api";
 import type { AgentPromptEvent } from "@executablemd/agent/api";
@@ -39,7 +40,11 @@ interface TodoService {
   readonly pending: readonly TodoObservation[];
   read(): Operation<TodoDocument>;
   apply(patch: string): Operation<readonly TodoItem[]>;
-  save(opening: string, replacement: string): Operation<readonly TodoItem[]>;
+  save(
+    opening: string,
+    replacement: string,
+    sendWhenIdle?: (text: string) => Operation<void>,
+  ): Operation<readonly TodoItem[]>;
   refresh(): Operation<void>;
   installPrompt(): Operation<void>;
   finishPrompt(succeeded: boolean): void;
@@ -134,9 +139,9 @@ export function* useTodo(
           }
           const failure = error instanceof Error ? error : new Error(String(error));
           const changed = current.ok || current.error.message !== failure.message;
-          current = Err(failure);
           observed = undefined;
           if (changed) {
+            current = Err(failure);
             changes.send();
           }
         }
@@ -147,9 +152,9 @@ export function* useTodo(
       before: TodoDocument,
       next: TodoDocument,
       origin: TodoObservation["origin"],
-    ): Operation<readonly TodoItem[]> {
+    ): Operation<{ items: readonly TodoItem[]; committed: boolean }> {
       if (before.source === next.source) {
-        return before.items;
+        return { items: before.items, committed: false };
       }
       yield* scoped(function* () {
         yield* API.Fs.around({
@@ -183,7 +188,7 @@ export function* useTodo(
         Object.freeze({ origin, diff: todoDiff(before.source, next.source), items: next.items }),
       );
       changes.send();
-      return next.items;
+      return { items: next.items, committed: true };
     }
 
     const service: TodoService = {
@@ -201,10 +206,10 @@ export function* useTodo(
       apply: (patch) =>
         ordered(function* () {
           const before = yield* read();
-          return yield* commit(before, applyTodoDiff(before, patch), "sidekick");
+          return (yield* commit(before, applyTodoDiff(before, patch), "sidekick")).items;
         }),
-      save: (opening, replacement) =>
-        ordered(function* () {
+      *save(opening, replacement, sendWhenIdle) {
+        const result = yield* ordered(function* () {
           const before = yield* read();
           if (before.source !== opening) {
             throw new TodoEditError(
@@ -212,7 +217,12 @@ export function* useTodo(
             );
           }
           return yield* commit(before, parseTodo(replacement), "human");
-        }),
+        });
+        if (result.committed && sendWhenIdle !== undefined) {
+          yield* wakeSidekick(sendWhenIdle);
+        }
+        return result.items;
+      },
       refresh,
       finishPrompt(succeeded) {
         if (succeeded && prompting !== undefined) {

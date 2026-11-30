@@ -1,7 +1,7 @@
+import { tabHeader } from "../src/repl/tabs.ts";
 import { presentationFor } from "../src/repl/application.ts";
 import type { ReplBox } from "../src/repl/layout.ts";
 import { createChatPreparationStore } from "../src/repl/application.ts";
-import { parseTodo } from "../src/repl/todo/document.ts";
 /**
  * Semantic presentation, in the cells a frame actually wrote.
  *
@@ -1135,8 +1135,8 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
     expect(inkOf(grid, placed(catalog, "entry:entry-1")).foreground).toBe(SEMANTIC.tick);
     expect(inkOf(grid, placed(catalog, "entry:entry-3")).foreground).toBe(REPL_PALETTE.waiting);
     expect(inkOf(grid, placed(catalog, "entry:entry-3")).foreground).not.toBe(SEMANTIC.tick);
-    const viewOf = (editing = false): ReplView =>
-      withWorkspace(
+    const viewOf = (editing = false): ReplView => ({
+      ...withWorkspace(
         reading(
           editing
             ? {
@@ -1152,9 +1152,10 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
         ),
         {
           ...workspaceOf(model),
-          todo: { document: parseTodo("") },
         },
-      );
+      ),
+      sidekickTabs: [{ id: "todo", label: "TODO" }],
+    });
     const work = yield* presenter.commit(viewOf());
     expect(inkIn(work, grid, "box:transcript:header", "● ACTIVE").foreground).toBe(
       LIFECYCLE.active.colour,
@@ -5427,8 +5428,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       entry.key,
       nested.key,
     );
-    const viewOf = (editing = false): ReplView =>
-      withWorkspace(
+    const viewOf = (editing = false): ReplView => ({
+      ...withWorkspace(
         reading(
           editing
             ? {
@@ -5444,9 +5445,10 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         ),
         {
           ...workspaceOf(model),
-          todo: { document: parseTodo("") },
         },
-      );
+      ),
+      sidekickTabs: [{ id: "todo", label: "TODO" }],
+    });
     const observed = yield* presenter.commit(viewOf());
     const { grid } = presenter;
 
@@ -5503,7 +5505,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(within(placed(observed, "draft:stop"), bar)).toBe(true);
 
     const sidekickTab = placed(observed, "tab:sidekick");
-    const todo = placed(observed, "todo:header");
+    const todo = placed(observed, tabHeader("todo"));
     const bindings = placed(observed, "tab:bindings");
     expect([todo.y, bindings.y]).toEqual([sidekickTab.y, sidekickTab.y]);
     expect(sidekickTab.x).toBeLessThan(todo.x);

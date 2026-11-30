@@ -1,22 +1,24 @@
-import { sleep } from "effection";
+import { scoped, sleep } from "effection";
 import type { Operation } from "effection";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
+import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import {
   composerAt,
   composerFocused,
   intoComposer,
   sidekickIdle,
+  asked,
   LOOP,
   TRAY_CONTROLS,
 } from "./support/screen-journeys.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { generateTypingHistory } from "./support/typing-history.ts";
-import { awaitedFact } from "./support/mounted-repl.ts";
+import { awaitedFact, useMountedHost } from "./support/mounted-repl.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { TODO_WAKE } from "../src/repl/todo/wake.ts";
@@ -266,16 +268,6 @@ for (const size of [
       yield* page.until("external task rows", (one) => one.shows("task-0"));
       expect(page.repl.fake.prompts).toHaveLength(0);
       capture(page, "overflow-wrapped");
-      const header = page.screen().locate("TODO", { onRow: "SIDEKICK" });
-      const composer = page.screen().locate(LOOP, TRAY_CONTROLS);
-      const actions = page.screen().locate("task-0");
-      const bodyRows = page
-        .screen()
-        .rows.slice(actions.row, composer.row)
-        .filter((row) => row.slice(header.column).trim().length > 0);
-      expect(bodyRows.length).toBeLessThanOrEqual(
-        size.columns >= 160 ? 8 : size.columns >= 120 ? 6 : 3,
-      );
       const task = page.screen().locate("task-0");
       expect(page.repl.terminal.screen?.styleAt(task.column, task.row).attrs).toContain(9);
       yield* page.press("task-0");
@@ -398,8 +390,7 @@ for (const size of [
       // offscreen ones. Its text and occurrence are unchanged, so its semantic
       // key is unchanged and it must stay the focused task — while the checkbox
       // it is drawn with changes, which is what makes adoption observable at
-      // every profile. The renamed tasks are offscreen under these caps, so a
-      // further write or rereading the file would say nothing about adoption.
+      // every profile, even when the renamed tasks are outside the window.
       const changed = source
         .replace("task-0", "background-0")
         .replace("task-1 ", "background-1 ")
@@ -537,6 +528,7 @@ describe("TODO human semantic actions", () => {
     inputCount++;
     yield* page.type("renamed ");
     yield* page.resize({ columns: 120, rows: 30 });
+    yield* page.until("Configure is visible after resize", (one) => one.shows("[configure scribe]"));
     inputCount++;
     yield* page.press("[configure scribe]");
     yield* page.until("Configure covers task editor", (one) => one.shows("Agent:"));
@@ -722,6 +714,65 @@ describe("TODO background task focus", () => {
   });
 });
 
+describe("TODO fills the mounted Sidekick reading slot", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("shows all sixteen wrapped tasks on tall and reaches both endpoints after shrinking", function* () {
+    const host = yield* useMountedHost();
+    const profile = yield* host.profile.finalize();
+    expect(profile.repl?.flatMap((one) => one.tabs?.map((tab) => tab.id) ?? [])).toContain("todo");
+    const page = yield* useReplPage({ host, size: { columns: 112, rows: 64 } });
+    const read = yield* settledReading(page.repl);
+    const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
+    const tasks =
+      Array.from(
+        { length: 16 },
+        (_, index) => `- [ ] TASK-${index} ${"wrapped label ".repeat(10)} END-${index}`,
+      ).join("\n") + "\n";
+    yield* replaceOutside(file, tasks);
+    yield* page.until("sixteen TODOs", (one) => one.shows("TODO 16"));
+    yield* page.press("TODO", { onRow: "SIDEKICK" });
+    const tall = yield* page.until("the head of the tall checklist", (one) => one.shows("TASK-0"));
+    expect(tall.shows("END-15")).toBe(true);
+
+    for (const size of [
+      { columns: 112, rows: 20 },
+      { columns: 160, rows: 20 },
+    ]) {
+      yield* page.resize(size);
+      const first = yield* page.until(
+        "resized checklist head",
+        (one) =>
+          one.size.columns === size.columns && one.size.rows === size.rows && one.shows("TASK-0"),
+      );
+      const composer = composerAt(first);
+      const task = first.locate("TASK-0");
+      expect(first.shows("END-15")).toBe(false);
+      expect(first.rows.at(-1)).toContain("[History]");
+      const rows = first.rows
+        .slice(task.row, composer.row)
+        .filter((row) => row.slice(task.column).includes("wrapped label"));
+      expect(rows.length).toBeGreaterThan(3);
+      yield* page.wheel("down", task);
+      const stepped = yield* page.until(
+        "one notch moves off the first task",
+        (one) => !one.shows("TASK-0"),
+      );
+      expect(stepped.rows[task.row].slice(task.column)).toBe(
+        first.rows[task.row + 3].slice(task.column),
+      );
+      yield* page.wheel("down", task, 40);
+      const last = yield* page.until("the final wrapped row", (one) => one.shows("END-15"));
+      expect(composerAt(last)).toEqual(composer);
+      expect(last.rows.at(-1)).toContain("[History]");
+      expect(last.locate("END-15").row).toBeLessThan(composer.row);
+      expect(last.rows[last.locate("END-15").row]).not.toContain("TASK-15");
+      yield* page.wheel("up", task, 40);
+      yield* page.until("the first task returns", (one) => one.shows("TASK-0"));
+    }
+  });
+});
+
 describe("TODO viewport after a long mounted session", () => {
   beforeEach(journalBeforeEach(OWNER));
 
@@ -731,24 +782,90 @@ describe("TODO viewport after a long mounted session", () => {
     const file = pairedLocation(page.repl.root, read.execution).directory + "/todo.md";
     const tasks =
       Array.from(
-        { length: 16 },
+        { length: 40 },
         (_, index) => `- [ ] TASK-${index} ${"wrapped label ".repeat(4)} END-${index}`,
       ).join("\n") + "\n";
     yield* replaceOutside(file, tasks);
-    yield* page.until("the updated TODO tab", (reading) => reading.shows("TODO 16"));
+    yield* page.until("the updated TODO tab", (reading) => reading.shows("TODO 40"));
     yield* page.press("TODO", { onRow: "SIDEKICK" });
-    const before = yield* page.until("four wrapped TODO tasks", (reading) =>
-      reading.shows("END-3"),
-    );
-    expect(before.shows("TASK-4")).toBe(false);
+    const before = yield* page.until("wrapped TODO tasks", (reading) => reading.shows("TASK-0"));
+    expect(before.shows("END-39")).toBe(false);
 
-    yield* page.wheel("down", before.locate("TASK-1"));
-    yield* page.until("wheel reveals a later TODO task", (reading) => reading.shows("TASK-4"));
+    yield* page.wheel("down", before.locate("TASK-1 wrapped"));
+    yield* page.until(
+      "wheel scrolls the wrapped viewport",
+      (reading) => !reading.shows("TASK-0 wrapped") && reading.shows("TASK-2 wrapped"),
+    );
   });
 });
 
 describe("TODO default launch refresh", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("reopens the acknowledged TODO origin without the Todo Plugin", function* () {
+    const dataRoot = yield* useTemporary("xmd-repl-todo-origin-");
+    const { execution, messages } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      const initial = yield* settledReading(page.repl);
+      const file = pairedLocation(page.repl.root, initial.execution).directory + "/todo.md";
+      yield* page.press("TODO", { onRow: "SIDEKICK" });
+      yield* writeTextFile(file, "- [ ] externally refreshed\n");
+      yield* page.until("outside task without a wake", (one) =>
+        one.shows("☐ externally refreshed"),
+      );
+      expect(page.repl.fake.prompts).toEqual([]);
+      expect(
+        (yield* settledReading(page.repl)).chat.filter((one) => one.kind === "message"),
+      ).toEqual([]);
+
+      page.repl.fake.script({ reply: "<Output>Human edit acknowledged.</Output>" });
+      for (let at = 0; at < 4 && !page.screen().shows("> ☐ externally refreshed"); at++) {
+        const before = page.screen().index;
+        yield* page.key("ArrowDown");
+        yield* page.until("task navigation", (one) => one.index > before);
+      }
+      yield* page.until("task focused", (one) => one.shows("> ☐ externally refreshed"));
+      yield* page.type(" ");
+      yield* page.until("task checked", (one) => one.shows("☑ externally refreshed"));
+      yield* page.press("SIDEKICK");
+      yield* page.until("Todo wake answered", (one) => one.shows("Human edit acknowledged."));
+      expect(page.repl.fake.prompts[0]).toContain(TODO_WAKE);
+      page.repl.fake.script({ reply: "<Output>Ordinary message acknowledged.</Output>" });
+      yield* asked(page, "ordinary message", "Ordinary message acknowledged.");
+      const { execution, chat } = yield* settledReading(page.repl);
+      const messages = chat.filter((one) => one.kind === "message");
+      expect(messages.map((one) => one.origin)).toEqual([{ kind: "todo" }, { kind: "ui" }]);
+      expect(messages[0].id).not.toBe(messages[1].id);
+      expect(page.repl.fake.prompts).toHaveLength(2);
+      page.repl.terminal.end();
+      yield* awaitedFact("joined shutdown before reopen", function* () {
+        return page.repl.outcome() !== undefined;
+      });
+      expect(page.repl.outcome()?.ok).toBe(true);
+      return { execution, messages };
+    });
+
+    const cold = yield* useMountedHost({
+      dataRoot,
+      withoutTodo: true,
+    });
+    const reopened = yield* useReplPage({
+      host: cold,
+      location: `xmd://repl/${execution}/entries?view=sidekick`,
+    });
+    yield* reopened.until("retained Todo origin", (one) => one.shows("[T] TODO change"));
+    expect(reopened.screen().found("TODO", { onRow: "SIDEKICK" })).toBe(0);
+    yield* reopened.key("Ctrl+G");
+    const hints = yield* reopened.until("focus hints without a Todo tab", (one) =>
+      one.shows("move focus"),
+    );
+    expect(hints.shows("[7]")).toBe(false);
+    expect(
+      (yield* settledReading(reopened.repl)).chat.filter((one) => one.kind === "message"),
+    ).toEqual(messages);
+    expect(reopened.repl.fake.prompts).toEqual([]);
+  });
+
   it("observes same-length edits, replacement, deletion and source recovery", function* () {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     const read = yield* settledReading(page.repl);

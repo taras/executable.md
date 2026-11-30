@@ -19,13 +19,7 @@ import { Elicitation } from "@executablemd/core";
 import { replRoot } from "./storage.ts";
 import type { ReplChatPreparationStore } from "./application.ts";
 import { recoveryReference } from "./sidekick/recovery-record.ts";
-import { TODO_WAKE, todoWakeEligible } from "./todo/wake.ts";
-import { todoLinesOf, todoTaskKeys } from "./application.ts";
-import { TodoEditError, parseTodo } from "./todo/document.ts";
-import { TodoSourceError } from "./todo/source.ts";
-import { parseFilesFailure } from "@executablemd/runtime";
-import { Todo } from "./todo/service.ts";
-import { SidekickOrigin, SidekickRecoveryCurrent } from "./sidekick/dispatch.ts";
+import { SidekickIdleSend, SidekickRecoveryCurrent } from "./sidekick/dispatch.ts";
 import { useSidekickAttachment } from "../sidekick-acp/server.ts";
 import { SidekickTransport } from "../sidekick-acp/protocol.ts";
 import { testForSidekick } from "./sidekick/admission.ts";
@@ -2127,37 +2121,22 @@ function* drive(
         }
       });
     }
-    const todo = yield* Todo.get();
-    if (todo !== undefined) {
-      const changes = yield* todo.changes;
-      yield* spawn(function* () {
-        while (!(yield* changes.next()).done) {
-          wakes.send({ kind: "session" });
-        }
-      });
-    }
-    function todoIdle(): boolean {
-      return todoWakeEligible({
-        live: !ending && state.route.at === undefined,
-        // A held reservation is a list rather than one optional finding, so
-        // emptiness is what says storage has nothing unanswered waiting.
-        storage: upgrading === undefined && unresolved.length === 0,
-        entry: current.admits().ok,
-        reservation:
-          admitting.held === undefined &&
-          admitting.testing !== true &&
-          admissions.message === undefined,
-        dispatch:
-          !sidekick.busy &&
-          dispatch.current === undefined &&
-          dispatch.queue.pending.length === 0 &&
-          dispatch.queue.held === undefined,
-        configuration: admissions.configuration === undefined,
-        questions:
-          current.elicitation.pending === undefined && sidekick.questions.pending === undefined,
-        permissions: current.agent.requests.length === 0,
-        conversation: sidekick.reading.ok,
-      });
+    function idleMessageEligible(): boolean {
+      return (
+        !ending &&
+        state.route.at === undefined &&
+        upgrading === undefined &&
+        unresolved.length === 0 &&
+        current.admits().ok &&
+        admitting.held === undefined &&
+        admitting.testing !== true &&
+        admissions.message === undefined &&
+        admissions.configuration === undefined &&
+        current.elicitation.pending === undefined &&
+        sidekick.questions.pending === undefined &&
+        current.agent.requests.length === 0 &&
+        sidekick.reading.ok
+      );
     }
     /**
      * Settle the entry writer and retain every finding of the complete
@@ -2188,7 +2167,7 @@ function* drive(
     }
 
     const dispatch = yield* useSidekickDispatch({
-      todoEligible: todoIdle,
+      idleEligible: idleMessageEligible,
       owner: sidekick,
       admission: admissions,
       execution: execution.id,
@@ -2198,6 +2177,18 @@ function* drive(
         return yield* reconcileSubmits();
       },
     });
+    function* sendWhenIdle(text: string): Operation<void> {
+      const sent = yield* dispatch.sendWhenIdle(text);
+      if (sent.ok) {
+        renderingOwner.run(function* () {
+          const result = yield* sent.value.completion;
+          if (!result.ok) {
+            sidekickReports.push({ kind: "refused", refusal: result.error.message });
+          }
+          wakes.send({ kind: "session" });
+        });
+      }
+    }
     const direct: DirectRepl = {
       submit(source, onAdmitted) {
         return scoped(function* () {
@@ -2499,7 +2490,7 @@ function* drive(
       if (attended !== undefined && !attended.ok) {
         return refusedView(candidate, attended.error.message, at);
       }
-      const view = yield* build(
+      const view = build(
         candidate,
         attended?.value ?? reading,
         current,
@@ -2569,7 +2560,6 @@ function* drive(
         (selected && roundEditorVisible(view)) ||
         ((selected || region === DRAFT_REGION.key) && inlineInspectionOpen(view));
       let sidekickTab = from.sidekickTab;
-      let todoOpen = from.todoOpen;
       let tabHint: Extract<ReplFocusHint, object> | undefined;
 
       if (region === SIDEKICK_TAB_REGION.key) {
@@ -2578,36 +2568,26 @@ function* drive(
         if (destination.refusal !== undefined || modalOpen(destination)) {
           return undefined;
         }
-        const legacy = stagedWorkspace(destination)?.todo !== undefined;
         const eligible = destination.sidekickTabs;
-        const tab =
-          eligible?.find((entry) => entry.id === from.lastSidekickTab) ??
-          (legacy ? undefined : eligible?.[0]);
-        todoOpen = tab === undefined && legacy;
-        if (tab === undefined && !todoOpen) {
+        const tab = eligible?.find((entry) => entry.id === from.lastSidekickTab) ?? eligible?.[0];
+        if (tab === undefined) {
           return undefined;
         }
         tabHint = {
-          label: tab?.label ?? "TODO",
-          anchor: tab === undefined ? "todo:header" : tabHeader(tab.id),
+          label: tab.label,
+          anchor: tabHeader(tab.id),
           ...(route === from.route ? {} : { route: focusRouteHint(route, narrow) }),
         };
-        sidekickTab = tab?.id;
+        sidekickTab = tab.id;
       } else if (region === READING_REGION.key) {
         sidekickTab = undefined;
-        todoOpen = false;
       }
 
       return {
-        changed:
-          route !== from.route ||
-          revealWork ||
-          (todoOpen === true) !== (from.todoOpen === true) ||
-          sidekickTab !== from.sidekickTab,
+        changed: route !== from.route || revealWork || sidekickTab !== from.sidekickTab,
         candidate: {
           ...from,
           route,
-          todoOpen,
           sidekickTab,
           inspection: revealWork ? undefined : from.inspection,
           draftOpen: selected ? false : from.draftOpen,
@@ -2697,7 +2677,6 @@ function* drive(
           route.surface,
           route.view,
           route.right,
-          candidate.todoOpen,
           candidate.sidekickTab,
           revealWork,
           candidate.draftOpen,
@@ -2851,7 +2830,7 @@ function* drive(
           }
           yield* apply(transition);
           if (transition.perform !== undefined) {
-            yield* apply(yield* transition.perform());
+            yield* apply(yield* SidekickIdleSend.with(sendWhenIdle, transition.perform));
           }
           if (liveScreen?.connected !== false) {
             yield* remount();
@@ -3215,28 +3194,6 @@ function* drive(
             follow = !follow;
           },
           dispatch,
-          *todoWake() {
-            const eligible = todoIdle;
-            if (!eligible()) {
-              return;
-            }
-            const sent = yield* scoped(function* () {
-              yield* SidekickOrigin.set({ kind: "todo" });
-              if (!eligible()) {
-                return undefined;
-              }
-              return yield* dispatch.send(TODO_WAKE);
-            });
-            if (sent?.ok) {
-              yield* spawn(function* () {
-                const result = yield* sent.value.completion;
-                if (!result.ok) {
-                  sidekickReports.push({ kind: "refused", refusal: result.error.message });
-                }
-                wakes.send({ kind: "session" });
-              });
-            }
-          },
           refuse(refusal: string): void {
             sidekickReports.push({ kind: "refused", refusal });
           },
@@ -3316,18 +3273,6 @@ function* drive(
           sidekickReports.push({ kind: "refused", refusal });
         },
       );
-      if (performed.todoSaved === true) {
-        state = Object.freeze({
-          ...state,
-          todoEditor: undefined,
-          todoSelected: performed.todoSelected ?? state.todoSelected,
-          restore: {
-            kind: "reveal",
-            key: performed.todoSelected === undefined ? "todo:header" : performed.todoSelected,
-          },
-          refusal: undefined,
-        } satisfies ReplState);
-      }
       if (performed.answered !== undefined) {
         // The question took it, so the drawer that was asking is over. The model
         // here is the history without this answer in it yet, which is what makes
@@ -3485,7 +3430,7 @@ function* drive(
       const candidate = route === state.route ? state : { ...state, route };
       const rawView =
         broken === undefined
-          ? yield* build(
+          ? build(
               candidate,
               reading,
               current,
@@ -4808,7 +4753,7 @@ function preparingOf(admitting: Admitting): ReplPreparing | undefined {
 }
 
 /** The view for the state that stands, or a refusal naming why there is none. */
-function* build(
+function build(
   state: ReplState,
   reading: ReplReading,
   session: ReplSession,
@@ -4825,7 +4770,7 @@ function* build(
   sidekick?: ReplSidekickReading,
   queue?: SidekickDispatch["queue"],
   follow?: boolean,
-): Operation<ReplView> {
+): ReplView {
   // Both halves from the reading that was resolved, never from the session
   // again. A resize recomposes at a new size, not at a new snapshot.
   const view = viewFor(
@@ -4840,15 +4785,6 @@ function* build(
   // What it shows is read from this execution rather than supplied — the
   // reading this frame was resolved at, and what this execution's Sidekick
   // acknowledged doing to it: see `workspaceOf`.
-  const todo = yield* Todo.get();
-  const workspaceTodo =
-    todo === undefined
-      ? {}
-      : {
-          todo: todo.current.ok
-            ? { document: todo.current.value }
-            : { error: todo.current.error.message },
-        };
   return view.ok
     ? withWorkspace(view.value, {
         ...workspaceOf(
@@ -4864,7 +4800,6 @@ function* build(
           },
           follow,
         ),
-        ...workspaceTodo,
       })
     : refusedView(state, view.error.message, size);
 }
@@ -4963,8 +4898,6 @@ function isObject(value: Json): value is { [key: string]: Json } {
 
 /** What performing one intent produced. */
 interface Performed {
-  readonly todoSaved?: true;
-  readonly todoSelected?: string;
   /**
    * The exact object a question took, when one did and is now over.
    *
@@ -5073,7 +5006,6 @@ function* perform(
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
-    todoWake(): Operation<void>;
     toggleFollow(): void;
     readonly dispatch: SidekickDispatch;
     /** Say why the Sidekick refused, on the next pass of the loop. */
@@ -5141,33 +5073,6 @@ function* perform(
     case "recovery-reference":
       chat.reference(intent.accept, intent.reference);
       return {};
-    case "todo-save": {
-      const todo = yield* Todo.get();
-      if (todo === undefined) {
-        return { refusal: "The TODO session is not initialized." };
-      }
-      const before = todo.pending.length;
-      try {
-        yield* todo.save(intent.source, intent.replacement);
-      } catch (error) {
-        if (
-          !(error instanceof TodoEditError) &&
-          !(error instanceof TodoSourceError) &&
-          parseFilesFailure(error) === undefined
-        ) {
-          throw error;
-        }
-        return { refusal: error instanceof Error ? error.message : String(error) };
-      }
-      if (todo.pending.length !== before) {
-        yield* chat.todoWake();
-      }
-      return {
-        todoSaved: true,
-        todoSelected: todoTaskKeys(parseTodo(intent.replacement))[intent.selected ?? 0],
-        remounted: true,
-      };
-    }
     case "none":
       return {};
     case "exit":
@@ -6153,15 +6058,6 @@ export function* prepareFrame(
   if (!queueStatus.ok) {
     return queueStatus;
   }
-  const todoRows = yield* fitPlain(
-    renderer,
-    view.size,
-    todoLinesOf(view),
-    Math.max(1, widths.inspection - 18),
-  );
-  if (!todoRows.ok) {
-    return todoRows;
-  }
   const plugin = view.tabBody;
   const list = plugin?.list;
   let tabTextWidth: number | undefined;
@@ -6272,7 +6168,6 @@ export function* prepareFrame(
     headerRefusal,
     headerRefusalWindow,
     drawerHelp,
-    todo: todoRows.value,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
     queueStatus: queueStatus.value,
@@ -6550,7 +6445,7 @@ export function* prepareFrame(
   //
   // Soft wrapping is display only: the string below is the one the person is
   // editing, and the cuts put no newline into it.
-  // TODO replaces the chat viewport and leaves the composer mounted.
+  // A Sidekick tab shares this composer with the conversation.
   const messageWidth = widthOf(third.value, messageBox);
   const editors = new Map<string, ReplEditor>();
   const message =
@@ -6569,24 +6464,6 @@ export function* prepareFrame(
   }
   if (message.value !== undefined) {
     editors.set("sidekick:message", message.value);
-  }
-  if (
-    view.state.todoEditor !== undefined &&
-    chatRoom > 0 &&
-    third.value.boundsOf(`box:${inspection}:todo:editor`) !== undefined
-  ) {
-    const editor = view.state.todoEditor;
-    const fitted = yield* fitEditor(
-      renderer,
-      view.size,
-      caretFor(editor.text, editor.caret),
-      Math.max(1, chatRoom - 8),
-      view.focused === "todo:editor",
-    );
-    if (!fitted.ok) {
-      return fitted;
-    }
-    editors.set("todo:editor", fitted.value);
   }
   // The measured viewport can spare all but one row for composer growth.
   const maxRows = capacity === 0 ? 1 : measuredRows + capacity - 1;
@@ -6739,7 +6616,6 @@ export function* prepareFrame(
     preview: preview.value,
     chatSequence: chat.value,
     queue: queued.value,
-    todo: todoRows.value,
     ...(tabList === undefined ? {} : { tabList }),
     notices: notices.value,
     details: details.value,
@@ -6781,7 +6657,6 @@ export function* prepareFrame(
     notices: notices.value,
     noticeReason: reason,
     details: details.value,
-    todo: todoRows.value,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     queue: queued.value,
     queueStatus: queueStatus.value,
@@ -6888,13 +6763,12 @@ export function* prepareFrame(
     }
     return Ok(undefined);
   };
-  // The shared composer, Draft and the legacy TODO editor need their own fitted rows.
+  // Drawer fields can appear only after admission.
   const editorsPrepared =
     workspace &&
     !modalOpen(view) &&
     editors.has("sidekick:message") &&
-    (!view.state.draftOpen || editors.has("footer:input")) &&
-    (view.state.todoEditor === undefined || editors.has("todo:editor"));
+    (!view.state.draftOpen || editors.has("footer:input"));
   if (!editorsPrepared) {
     const edited = yield* collect(presentationFor(view, context).descriptions);
     if (!edited.ok) {

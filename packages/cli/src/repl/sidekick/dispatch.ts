@@ -17,6 +17,10 @@ import { SidekickOwnerError } from "./owner.ts";
 import type { SidekickMessageOptions, SidekickOwner, SidekickTurn } from "./owner.ts";
 import type { RecoveryDecisionRecord } from "./recovery-record.ts";
 
+export const SidekickIdleSend = createContext<(text: string) => Operation<void>>(
+  "executablemd.cli.repl.sidekick-idle-send",
+);
+
 export const SidekickOrigin = createContext<MessageOrigin>("executablemd.repl.sidekick-origin", {
   kind: "ui",
 });
@@ -140,6 +144,7 @@ export interface SidekickQueueSnapshot {
 }
 export interface SidekickDispatch {
   send(text: string, instruction?: Instruction): Operation<Result<SidekickExchange>>;
+  sendWhenIdle(text: string): Operation<Result<SidekickExchange>>;
   readonly current: SidekickExchange | undefined;
   readonly queue: SidekickQueueSnapshot;
   hold(): void;
@@ -149,7 +154,7 @@ export interface SidekickDispatch {
 
 export function* useSidekickDispatch(options: {
   owner: SidekickOwner;
-  todoEligible?: () => boolean;
+  idleEligible?: () => boolean;
   admission: SidekickAdmission;
   execution: string;
   workspace: string;
@@ -258,7 +263,24 @@ export function* useSidekickDispatch(options: {
     }
     messages.clear();
   });
-  return {
+  function idleEligible(): boolean {
+    return (
+      live &&
+      !owner.busy &&
+      !explicitRecovery &&
+      preparing === undefined &&
+      current === undefined &&
+      held === undefined &&
+      pending.length === 0 &&
+      options.idleEligible?.() === true
+    );
+  }
+
+  function idleRefusal(): Result<SidekickExchange> {
+    return Err(new Error("The Sidekick is not available for an idle message."));
+  }
+
+  const dispatch = {
     get current() {
       return current;
     },
@@ -294,17 +316,27 @@ export function* useSidekickDispatch(options: {
         ? Ok(exchange)
         : Err(new Error("This live owner has no established association for that message."));
     },
-    *send(text, instruction): Operation<Result<SidekickExchange>> {
+    sendWhenIdle: (text): Operation<Result<SidekickExchange>> =>
+      dispatch.send(text, undefined, true),
+    *send(
+      text: string,
+      instruction?: Instruction,
+      idleOnly = false,
+    ): Operation<Result<SidekickExchange>> {
       if (explicitRecovery) {
         return Err(new Error("The Sidekick is preparing a recovery message."));
       }
+      if (idleOnly && !idleEligible()) {
+        return idleRefusal();
+      }
       const origin = Object.freeze({ ...(yield* SidekickOrigin.expect()) });
-      if (origin.kind === "todo" && options.todoEligible?.() !== true) {
-        return Err(
-          new Error("TODO changes remain pending until another independently eligible prompt."),
-        );
+      if (idleOnly && !idleEligible()) {
+        return idleRefusal();
       }
       const recoveryCurrent = yield* SidekickRecoveryCurrent.get();
+      if (idleOnly && !idleEligible()) {
+        return idleRefusal();
+      }
       if (recoveryCurrent !== undefined && !owner.recoveryPending) {
         return Err(new Error("The recovery message is no longer current."));
       }
@@ -753,5 +785,6 @@ export function* useSidekickDispatch(options: {
       advance();
       return Ok(exchange);
     },
-  };
+  } satisfies SidekickDispatch;
+  return dispatch;
 }

@@ -12,6 +12,8 @@ import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
 import { captureTodoSource } from "../src/repl/todo/source.ts";
+import { SidekickOrigin } from "../src/repl/sidekick/dispatch.ts";
+import { TODO_WAKE } from "../src/repl/todo/wake.ts";
 import { useTodo } from "../src/repl/todo/service.ts";
 import { applyTodoDiff, editTodo, parseTodo, todoDiff } from "../src/repl/todo/document.ts";
 import { todoDeclaration } from "../src/repl/todo/component.ts";
@@ -187,6 +189,36 @@ describe("TODO strict source and serialized edits", () => {
     expect(todo.pending).toHaveLength(before);
     yield* todo.save(committed, committed);
     expect(todo.pending).toHaveLength(before);
+  });
+
+  it("requests a wake from the acknowledged human replacement only", function* () {
+    const root = yield* fixture();
+    const file = root + "/todo.md";
+    const outside = "- [ ] outside\n";
+    const human = "- [x] outside\n";
+    const component = "- [ ] component\n";
+    const todo = yield* useTodo(root);
+    const requests: { text: string; origin: unknown; source: string }[] = [];
+    function* sendWhenIdle(text: string) {
+      requests.push({
+        text,
+        origin: yield* SidekickOrigin.expect(),
+        source: yield* readTextFile(file),
+      });
+    }
+
+    yield* writeTextFile(file, outside);
+    yield* todo.refresh();
+    yield* todo.save(outside, outside, sendWhenIdle);
+    yield* failure(() => todo.save("", human, sendWhenIdle));
+    expect(requests).toEqual([]);
+
+    yield* todo.save(outside, human, sendWhenIdle);
+    yield* todo.apply(todoDiff(human, component));
+    yield* todo.save(component, component, sendWhenIdle);
+    expect(requests).toEqual([{ text: TODO_WAKE, origin: { kind: "todo" }, source: human }]);
+    expect(todo.pending.map((one) => one.origin)).toEqual(["human", "sidekick"]);
+    expect(yield* SidekickOrigin.expect()).toEqual({ kind: "ui" });
   });
 
   it("holds a competing mutation behind the owned replacement before checking its opening source", function* () {

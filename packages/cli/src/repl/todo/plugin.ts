@@ -1,3 +1,4 @@
+import { todoTab } from "./tab.ts";
 /**
  * The shared session checklist, as the Plugin a `repl` command selects.
  *
@@ -41,6 +42,7 @@ export function createTodoPlugin(todoRefresh?: TodoRefreshSchedule): Plugin {
           *initialize({ workspace }): Operation<void> {
             yield* useTodo(workspace, todoRefresh);
           },
+          tabs: [todoTab],
           components: [todoDeclaration()],
           *sidekick(): Operation<void> {
             // Initialization established the service before any conversation

@@ -23,8 +23,6 @@ import { rgba } from "../../generated/tty/mod.js";
 export type ReplPresentationRole =
   | "subdued-strikethrough"
   | "emphasis"
-  | "todo-completed"
-  | "todo-em"
   /** A pane's own name. */
   | "pane-heading"
   /** Document text and ordinary prose, and whatever has no stronger reading. */
@@ -387,7 +385,7 @@ export function runStyleOf(
   row: ReplRowStyle,
   focused: boolean,
 ): ReplTextStyle {
-  const struck = row.role === "todo-completed" || row.role === "subdued-strikethrough";
+  const struck = row.role === "subdued-strikethrough";
   return Object.freeze({
     colour:
       focused && (role === "field-label" || role === "metadata" || role === "field-hint")
@@ -458,10 +456,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
   }
   switch (role) {
     case "subdued-strikethrough":
-    case "todo-completed":
       return REPL_PALETTE.historical;
     case "emphasis":
-    case "todo-em":
     case "markdown-strong":
     case "markdown-em":
     case "output":
@@ -589,13 +585,11 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
 function attrsOf(role: ReplPresentationRole): number {
   switch (role) {
     case "emphasis":
-    case "todo-em":
     case "markdown-em":
       return ITALIC;
     case "markdown-link":
       return UNDERLINE;
     case "subdued-strikethrough":
-    case "todo-completed":
       return 64 | 2;
     case "pane-heading":
     case "drawer-title":

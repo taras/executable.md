@@ -1701,6 +1701,7 @@ function messageOrigin(value: unknown): MessageOrigin | undefined {
   if (!("kind" in value)) {
     return undefined;
   }
+  // Retained Todo wake origins decode even when the current profile omits the checklist.
   if ((value.kind === "ui" || value.kind === "todo") && Object.keys(value).length === 1) {
     return { kind: value.kind };
   }

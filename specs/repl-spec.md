@@ -361,13 +361,17 @@ without reordering. The TODO tab is its fixed entry between the conversation
 and Message. Background changes preserve focus, composer text and reading
 positions.
 
-The list uses its natural displayed height up to eight, six and three task rows
-at 160x36, 120x30 and 72x20. Wrapped labels consume rows. Empty and short lists
-reserve no unused task rows. The header and `+` stay fixed, and Message normally
-shows three value rows. Completed rows retain position and use subdued
-strikethrough with readable focus. Markdown labels are inert terminal text;
-links display labels, braces and component-like text execute nothing, and source
-terminal escapes never reach the terminal.
+The list fills the reading space allocated between the fixed controls and the
+composer tray. Each fitted row of a wrapped label occupies one row of that
+space. Short and empty lists leave inert space below their content and keep
+Message in the same place. The header and `+` stay fixed, and Message normally
+shows three value rows. Each wheel notch moves three fitted rows, clamped to
+the list ends and the displayed extent of the focused task. Focus outside the
+list allows scrolling to either end without moving focus.
+
+Completed rows retain position and use subdued strikethrough with readable
+focus. Markdown links display their labels. Braces and component-like text
+execute nothing. Source terminal escapes never reach the terminal.
 
 The live TODO service owns external refresh independently of frame demand.
 Explicit reads reread current source. Outside edits refresh views without
@@ -396,8 +400,9 @@ Review the committed TODO changes supplied with this request and continue
 appropriately. Read Sidekick.Todo if you need the current checklist.
 ```
 
-The checklist is one selected Plugin's `repl` contribution: the service one live
-logical session owns, the single `Sidekick.Todo` declaration both surfaces read
+The checklist is a selected Plugin's `repl.tabs` contribution. Its tab owns
+the checklist content and edit transitions. The session provides the measured
+list and field, focus and viewport position. The same Plugin contributes the live session service, the single `Sidekick.Todo` declaration both surfaces read
 it through, and the default-max `Agent.prompt` content and resource middleware
 that carries committed changes into a held turn's content. That middleware is
 not a feature-owned provider rewrite: a held turn's own terminal keeps the
@@ -1245,7 +1250,7 @@ the region at the same fixed control as Tab and dismisses the hints.
 | 4 | Round editor, or **+ New Round** when the editor is closed |
 | 5 | Tabs/Configure |
 | 6 | Right reading |
-| 7 | Sidekick tab or TODO |
+| 7 | Sidekick tab |
 | 8 | History |
 | 9 | Narrow surface bar |
 
@@ -1254,11 +1259,9 @@ attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
 and pressing one leaves the hints open. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
-either field. Digit 7 opens the last explicitly selected eligible Sidekick tab.
-If there is no such selection, it opens TODO when available or the first
-eligible Sidekick tab in contribution order. Selecting TODO restores it as the
-shortcut destination. The hint names the same tab, and the shortcut focuses
-its header.
+either field. Digit 7 opens the last explicitly selected eligible Sidekick tab
+or the first eligible tab in contribution order. Its hint names the same tab.
+The shortcut focuses the tab header. With only TODO eligible, it opens TODO.
 Digit 6 continues to enter the right reading, and activating Sidekick focuses
 Message.
 
@@ -1814,8 +1817,7 @@ the top even when it is empty or shorter than its viewport. The live session
 retains each tab's state and viewport position across selection, route changes
 and screen attachment. An inactive or covered body offers no controls.
 
-With the shared checklist enabled, **TODO** appears before the Sidekick tabs.
-With open tasks, the TODO label includes their count, as in
+The bundled checklist contributes **TODO** to the tab strip. With open tasks, the TODO label includes their count, as in
 **TODO 2**. With zero open tasks it reads **TODO**. The TODO tab shows the
 shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
