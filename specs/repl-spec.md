@@ -2454,14 +2454,19 @@ provider or execution capability: a stored location is no right to continue an
 old conversation. It is encoded after every member that was canonical before it,
 so a location written before it existed still comes back out spelled exactly as
 it went in. A fresh ordinary REPL opens with focus in Message when the
-composer is available. A narrow frame reveals Sidekick for that initial focus.
-An opening dialog keeps its focus. An explicit location opens the reading it
-names. The pane shows one of its two readings at a time. Only the visible
-reading contributes cells and focus targets. Activating the Sidekick tab
-focuses Message when available. Selecting the Sidekick sets both and
-changes nothing else; selecting Entries or Sessions clears the reading and
-selects that surface; selecting Bindings retains the pane and puts the saved
-surface back. Each of those keeps the selected chat available for returning to.
+composer is available. The Entries landing location, with or without
+`view=sidekick` from a narrow start, focuses Message on reopen when the latest
+request in the active conversation completed successfully with a reply and
+the composer is empty. A pending recovery or entry continuation, a
+saved draft, or a location that selects an entry keeps its usual focus. A
+narrow frame reveals Sidekick for the initial Message focus. An opening dialog
+keeps its focus.
+A location that selects a reading opens that reading. The pane shows one of
+its two readings at a time. Only the visible reading contributes cells and
+focus targets. Activating the Sidekick tab focuses Message when available.
+Selecting the Sidekick sets both and changes nothing else; selecting Entries
+or Sessions clears the reading and selects that surface; selecting Bindings
+retains the pane and puts the saved surface back. Each of those keeps the selected chat available for returning to.
 Resizing rewrites none of them. It never carries focus, pause state,
 how far a window is scrolled, form internals, rendered cells, this process's
 overlay, or the Sidekick's own question and Configure drawers, which belong to

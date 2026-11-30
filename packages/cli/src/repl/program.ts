@@ -82,6 +82,7 @@ import {
   entriesRowCount,
   filled,
   focusSettled,
+  initialRoute,
   initialState,
   instructed,
   acceptedInstruction,
@@ -3386,8 +3387,35 @@ function* drive(
       observedPass++;
       observePass("start");
     }
-    if (liveScreen === undefined && options.location === undefined) {
-      yield* focusShortcut("1", true);
+    if (liveScreen === undefined) {
+      let focusMessage = options.location === undefined;
+      if (
+        !focusMessage &&
+        state.message === "" &&
+        // A narrow start reveals Sidekick on the same Entries landing route.
+        encodeLocation({ ...state.route, view: undefined }) ===
+          encodeLocation(initialRoute(execution.id)) &&
+        reading.model.entries.at(-1)?.settled !== false &&
+        unresolved.length === 0 &&
+        !sidekick.recoveryPending
+      ) {
+        const saved = sidekick.reading;
+        if (saved.ok) {
+          const { active, requests, turns } = saved.value;
+          const request = requests.findLast((one) => one.conversation === active);
+          const turn =
+            request?.turn === undefined
+              ? undefined
+              : turns.findLast((one) => one.conversation === active && one.turn === request.turn);
+          focusMessage =
+            turn?.status === "completed" &&
+            turn.reply !== undefined &&
+            turn.reply.failure === undefined;
+        }
+      }
+      if (focusMessage) {
+        yield* focusShortcut("1", true);
+      }
     }
     let first: ReplPainted | undefined;
     try {

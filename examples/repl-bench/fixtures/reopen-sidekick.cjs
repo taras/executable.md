@@ -40,6 +40,9 @@ function handle(line) {
       }
       const text = params.prompt.map((block) => block.text ?? "").join("");
       const message = text.split("The person says:\n\n").at(-1);
+      if (message === "Hold this exchange.") {
+        break;
+      }
       const response =
         message === "Check saved exchange."
           ? "Saved reply confirmed."
