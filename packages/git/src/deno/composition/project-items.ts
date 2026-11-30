@@ -4,7 +4,7 @@ import { createDurableOperation, StaleInputError } from "@executablemd/durable-s
 import { getWorkflowRun } from "@executablemd/workflow";
 import { env } from "@executablemd/runtime";
 import { createContext, race, scoped } from "effection";
-import type { Operation } from "effection";
+import type { Context, Operation } from "effection";
 import {
   PROJECT_FIELDS_ELEMENT,
   ProjectFields,
@@ -39,7 +39,7 @@ const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 
 type ProjectReadHost = "run" | "workflow" | { readonly entryOwner: string };
 
-export const ProjectGitHubSource = createContext<(endpoint?: string) => GitHubSource>(
+export const ProjectGitHubSource: Context<(endpoint?: string) => GitHubSource> = createContext(
   "executablemd.git.projectGitHubSource",
 );
 
