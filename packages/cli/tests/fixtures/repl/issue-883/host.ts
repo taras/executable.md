@@ -88,7 +88,7 @@ export function* useReplHostAt(
   yield* installReplHost({
     dataRoot: () => root.data,
     identify: () => randomBytes(8).toString("hex"),
-    createExclusive: (path) => open(path, "wx").then((handle) => handle.close()),
+    createExclusive: (path, mode) => open(path, "wx", mode).then((handle) => handle.close()),
     appendRecord: (path, record) => appendRecord(gate, path, record),
   });
   return gate;

@@ -1435,6 +1435,7 @@ function* drive(
   workspace: string,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
+  let savedMessage = start.message;
   let follow = true;
   /**
    * The execution as it stands, which an upgrade replaces.
@@ -1489,6 +1490,13 @@ function* drive(
   // other's lines on every keystroke.
   const draftFits = createPlainFitStore();
   const draftWindow: ReplDraftWindow = {};
+
+  function* discardSavedMessage(): Operation<void> {
+    if (savedMessage !== "") {
+      yield* repository.saveMessageDraft(execution, "");
+      savedMessage = "";
+    }
+  }
 
   const outcome = yield* scoped(function* (): Operation<Result<ReplOutcome>> {
     const liveScreen = options.headless?.view;
@@ -1831,7 +1839,7 @@ function* drive(
         }
     )[] = [];
 
-    function applySidekickReports(): void {
+    function* applySidekickReports(): Operation<void> {
       for (const report of recoveryReports.splice(0)) {
         if (sidekick.reading.ok && sidekick.reading.value.active === report.conversation) {
           const restore = report.restoreMessage;
@@ -1853,6 +1861,9 @@ function* drive(
       }
       for (const report of sidekickReports.splice(0)) {
         if (report.kind === "acknowledged") {
+          if (report.held.from === "composer") {
+            yield* discardSavedMessage();
+          }
           state = instructed(
             report.recovery ? acceptedInstruction(state, report.held) : state,
             report.held,
@@ -2728,6 +2739,13 @@ function* drive(
         geometry,
         presenting,
       );
+      if (
+        action?.kind === "interrupt-message" &&
+        before.message !== "" &&
+        transition.state.message === ""
+      ) {
+        yield* discardSavedMessage();
+      }
       state = transition.state;
       const performed = yield* perform(
         transition.intent,
@@ -3611,7 +3629,7 @@ function* drive(
           state = { ...state, recovering: undefined };
         }
       }
-      applySidekickReports();
+      yield* applySidekickReports();
       const sidekickOutcome = latestSidekickOutcome();
       if (
         sidekickOutcome?.conversation !== lastSidekickOutcome?.conversation ||
@@ -3828,7 +3846,7 @@ function* drive(
     }
   });
 
-  if (outcome.ok && state.message !== start.message) {
+  if (outcome.ok && state.message !== savedMessage) {
     yield* repository.saveMessageDraft(execution, state.message);
   }
   return outcome;

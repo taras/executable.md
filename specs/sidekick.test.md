@@ -109,14 +109,20 @@
   </XMD.Build>
 </Test>
 
-<Test name="Clicking Exit saves an unsent Sidekick draft for reopening" timeout="120s">
+<Test name="Exit saves the Sidekick draft, and Clear or Send removes it before the next exit" timeout="120s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
   <TempDir>
     <File path="agent.cjs">{peer}</File>
     <Let as="agent" value="node ./agent.cjs" />
     <XMD.Build checkout={checkout}>
-      <Each in={["clear", "send"]} let="action">
+      <Each in={[
+        {action: "clear", clean: true},
+        {action: "send", clean: true},
+        {action: "clear", clean: false},
+        {action: "send", clean: false}
+      ]} let="branch">
+        <Let as="checkpoint" value={branch.action + (branch.clean ? "-exit" : "-stop")} />
         <XMD.Repl columns={160} rows={36} sidekick-agent={agent} expectExit={true} as="closed">
           <Terminal.Type text="Check saved exchange." />
           <Terminal.Key key="Enter" />
@@ -138,13 +144,13 @@
           <Terminal.WaitForText text="> Round 1 · draft" />
           <Terminal.Type text={"Round draft &?="} />
           <Terminal.WaitForText text={"Round draft &?="} />
-          <Terminal.Screenshot name={"exit-draft-saved-" + action} />
+          <Terminal.Screenshot name={"exit-draft-saved-" + checkpoint} />
           <Terminal.WaitForText text="[exit]" row={35} as="exit" />
           <Terminal.Click at={exit} />
         </XMD.Repl>
         <AssertEquals actual={closed.exitCode} expected={0} />
         <AssertEquals actual={closed.location.split("?").slice(1)} expected={["draft=Round%20draft%20%26%3F%3D"]} />
-        <XMD.Repl resume={closed.resume} sidekick-agent={agent} expectExit={true} as="afterRemoval">
+        <XMD.Repl resume={closed.resume} sidekick-agent={agent} expectExit={branch.clean} as="afterRemoval">
           <Terminal.WaitForText text="SIDEKICK" row={1} />
           <Terminal.WaitForText text={"Round draft &?="} />
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
@@ -165,32 +171,35 @@
             <Terminal.WaitForText text="Local draft B #%+  !" />
           </Terminal.Region>
           <Terminal.WaitForText text="[U]" count={2} />
-          <Terminal.Screenshot name={"exit-draft-restored-" + action} />
+          <Terminal.Screenshot name={"exit-draft-restored-" + checkpoint} />
           <Terminal.Key key="Backspace" />
-          <If condition={action === "clear"}>
+          <If condition={branch.action === "clear"}>
             <Terminal.Key key="Ctrl+C" />
           </If>
-          <If condition={action === "send"}>
+          <If condition={branch.action === "send"}>
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="[S] Draft received." count={2} />
           </If>
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Send sidekick a message" />
           </Terminal.Region>
-          <Terminal.WaitForText text="[exit]" row={35} as="exit" />
-          <Terminal.Click at={exit} />
+          <If condition={branch.clean}>
+            <Terminal.WaitForText text="[exit]" row={35} as="exit" />
+            <Terminal.Click at={exit} />
+          </If>
         </XMD.Repl>
-        <AssertEquals actual={afterRemoval.exitCode} expected={0} />
-        <AssertEquals actual={afterRemoval.location} expected={closed.location} />
-        <XMD.Repl resume={afterRemoval.resume}>
+        <If condition={branch.clean}>
+          <AssertEquals actual={afterRemoval.exitCode} expected={0} />
+          <AssertEquals actual={afterRemoval.location} expected={closed.location} />
+        </If>
+        <XMD.Repl resume={branch.clean ? afterRemoval.resume : closed.resume}>
           <Terminal.WaitForText text="SIDEKICK" row={1} />
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
-          <Terminal.Region name="sidekick-composer">
-            <Terminal.WaitForText text="Send sidekick a message" />
-          </Terminal.Region>
-          <Terminal.WaitForText text="[U]" count={action === "clear" ? 2 : 4} />
-          <Terminal.WaitForText text="[S] Draft received." count={action === "clear" ? 0 : 2} />
-          <Terminal.Screenshot name={"exit-draft-removed-" + action} />
+          <Repl.Sidekick.ReadComposer as="reopened" />
+          <AssertEquals actual={reopened.rows.map(row => row.trim())} expected={["Send sidekick a message", "", ""]} msg={checkpoint} />
+          <Terminal.WaitForText text="[U]" count={branch.action === "clear" ? 2 : 4} />
+          <Terminal.WaitForText text="[S] Draft received." count={branch.action === "clear" ? 0 : 2} />
+          <Terminal.Screenshot name={"exit-draft-removed-" + checkpoint} />
         </XMD.Repl>
       </Each>
     </XMD.Build>

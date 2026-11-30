@@ -1425,8 +1425,9 @@ through the existing Tab traversal and Ctrl+G hints.
 The Round editor holds this execution's next document. Its Send runs that
 document. Enter in `Message Sidekick` asks the Sidekick. Typing and Backspace reach whichever holds focus and leave the other
 exactly as it was. Both texts survive switching tabs, navigating History and
-resizing; the draft is in the location, and the message is this process's own and
-appears in no location. An empty box sends nothing.
+resizing. The location carries the Round draft. The execution keeps the
+Sidekick message in [private local state](#what-is-retained-and-what-is-not).
+An empty box sends nothing.
 
 Each of the three columns keeps one blank row above its first heading. It is
 layout space rather than a row of content: it holds no text, reaches no pointer
@@ -1528,10 +1529,10 @@ turn is running leaves that draft unsent when the turn finishes.
 
 Control-C while Message has focus and holds any text, whitespace or several lines
 included, clears it: the value is empty, its caret is at the start and Message
-keeps the focus, so typing goes on there. Clearing is a Message edit and nothing
-else. The Draft and its takeover, a question's answer, the queue, the Sidekick's
-exchange and any admitted entry stay as they were. On an empty Message, Control-C
-leaves as it does everywhere else.
+keeps the focus, so typing goes on there. Clearing also removes the saved
+Message snapshot. The Round draft and its takeover, a question's answer, the
+queue, the Sidekick's exchange and any admitted entry stay as they were. On an
+empty Message, Control-C leaves as it does everywhere else.
 
 While the Sidekick is working the box stays editable, because composing the next
 question while a reply comes back is the ordinary case — and what was typed then
@@ -1713,9 +1714,9 @@ is neither an EOF nor a read failure.
 
 The location it prints is the one it was showing, minus the drawers only a running
 process could have mounted: a waiting question and a pending request are in no
-history, so a location naming one is a location nobody could reopen. Everything a
-second process can reconstruct stays — the history position, the surface, the
-selected entry, the conversation filter and the draft.
+history, so a location naming one is a location nobody could reopen. The
+location keeps the history position, the surface, the selected entry, the
+conversation filter and the Round draft.
 
 ## What the screen does at each size
 
@@ -2415,9 +2416,12 @@ the route.
 A clean exit saves the exact unsent Sidekick composer text in private local
 state owned by the execution. Reopening that execution restores the editable
 text, including its whitespace, without appending a history record or
-starting a conversation turn. Clearing the composer or successfully sending
-its contents leaves it empty on the next clean exit and reopen. The Round
-draft remains part of the location.
+starting a conversation turn. An explicit clear removes the saved snapshot
+before the empty composer is shown. An acknowledged message from the composer
+also removes the saved snapshot, before the provider turn starts. In both
+cases the removed snapshot stays gone if the process later stops without Exit.
+Ordinary edits stay in memory until clean exit. The Round draft remains part
+of the location.
 
 Forwarded command presentation belongs to this process and the entry that
 produced it. It remains available after that entry joins, but a frozen history
@@ -3761,8 +3765,8 @@ act. One is acquired per running REPL — for a fresh execution, a cold reopenin
 and either storage shape alike — and selecting a tab, navigating History,
 selecting an entry or resizing reaches that same conversation rather than
 creating another. Reopening restores its conversation and its chat and asks a
-provider for nothing: no handle is opened, no turn is sent and nothing is
-written until somebody says something. An execution still held in the older
+provider for nothing. It opens no handle, sends no turn and appends no
+Sidekick history. An execution still held in the older
 single file is upgraded by that first message and by nothing before it, and
 while that handoff is in progress the screen holds new entry admissions and says
 so — an entry already running continues through the same movable writer, keeps
