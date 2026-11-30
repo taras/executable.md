@@ -8,8 +8,8 @@
  * that describes its rows read the same answer from here, so what a scroll
  * clamps against cannot disagree with what was drawn.
  *
- * Nothing in this module knows a footer height, a column width, an inset or a
- * row count. A capacity that was computed rather than measured is the defect
+ * General admission takes measured geometry. A capacity computed rather than
+ * measured is the defect
  * this replaces: a window sized by subtracting guessed overheads from a region
  * describes rows that land outside the frame, and a row the frame cannot place
  * is a focus stop that draws nothing and a pointer target behind nothing.
@@ -100,6 +100,36 @@ export function admitRows(input: {
     less: from > 0,
     more: from + count < total,
   });
+}
+
+interface ReplWrappedItem {
+  readonly index: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface ReplWrappedItems<Row> {
+  readonly rows: readonly Row[];
+  readonly items: ReadonlyMap<string, ReplWrappedItem>;
+}
+
+/** Index the consecutive fitted rows owned by each source item. */
+export function indexWrappedItems<Row extends { readonly line: string }>(
+  rows: readonly Row[],
+  lines: readonly { readonly key: string }[],
+): ReplWrappedItems<Row> {
+  const items = new Map<string, ReplWrappedItem>();
+  let cursor = 0;
+  for (const [index, { key }] of lines.entries()) {
+    const from = cursor;
+    while (cursor < rows.length && rows[cursor].line === key) {
+      cursor += 1;
+    }
+    if (cursor > from) {
+      items.set(key, { index, from, to: cursor });
+    }
+  }
+  return { rows, items };
 }
 
 /**

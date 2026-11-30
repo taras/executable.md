@@ -1,3 +1,13 @@
+import {
+  PLUGIN_TAB_WINDOW,
+  openReplTab,
+  tabHeader,
+  tabRevealKey,
+  type OpenReplTab,
+  type TabTransition,
+} from "./tabs.ts";
+import { createTabListFit, tabText, type FittedTabList, type TabEditorFit } from "./tab-fitting.ts";
+import type { ReplFocusHint } from "./focus-hints.ts";
 import { ReplHost } from "./host.ts";
 import type { EntryRestoreObserver, EntryRestoreProgress } from "./paged-history.ts";
 import { turnUsage, usageDetails, usageSummary } from "./usage.ts";
@@ -71,6 +81,11 @@ import type { ReplExecutionProfile, ReplProfileAssembly } from "../repl-profile.
 
 import {
   admissionFor,
+  PLUGIN_TAB_PROBE,
+  PLUGIN_TAB_TEXT,
+  pluginControlProbe,
+  pluginTabsEligible,
+  pluginTabPresented,
   admitsSubmission,
   admitted,
   nextChatActivitySecond,
@@ -248,7 +263,7 @@ import {
   shortcutRegion,
   shortcutRoute,
 } from "./screen-regions.ts";
-import type { ReplDescription, ReplInputEvent } from "./description.ts";
+import type { ReplDescribedView, ReplDescription, ReplInputEvent } from "./description.ts";
 import { FIELD, fieldLabel } from "./components/rows.ts";
 import { caretFor } from "./caret.ts";
 import { useReplTree } from "./reconcile.ts";
@@ -1062,12 +1077,18 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       return Err(error instanceof Error ? error : new Error(String(error)));
     }
   }
+  const tabs: OpenReplTab[] = [];
   for (const extension of profile.repl ?? []) {
     const initialize = extension.initialize;
-    if (initialize !== undefined) {
+    if (initialize !== undefined || (extension.tabs?.length ?? 0) > 0) {
       yield* Repl.around({
         *initialize([session], next) {
-          yield* initialize(session);
+          if (initialize !== undefined) {
+            yield* initialize(session);
+          }
+          for (const tab of extension.tabs ?? []) {
+            tabs.push(yield* openReplTab(tab, session));
+          }
           yield* next(session);
         },
       });
@@ -1133,6 +1154,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     repository,
     unresolved,
     workspace,
+    tabs,
   );
 }
 
@@ -1439,6 +1461,7 @@ function* drive(
   repository: PairedReplRepository,
   cold: readonly ColdReservation[],
   workspace: string,
+  tabs: readonly OpenReplTab[],
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
@@ -1496,6 +1519,47 @@ function* drive(
   // other's lines on every keystroke.
   const draftFits = createPlainFitStore();
   const draftWindow: ReplDraftWindow = {};
+  const tabFits = new Map(
+    tabs.map((tab) => [
+      tab.id,
+      {
+        fit: createTabListFit(),
+        editors: new Map<string, TabEditorFit>(),
+      },
+    ]),
+  );
+  const tabsById = new Map(tabs.map((tab) => [tab.id, tab]));
+
+  function withTabs(view: ReplView, prepare: boolean): ReplView {
+    if (tabs.length === 0 || !pluginTabsEligible(view)) {
+      return view;
+    }
+    const selected = view.state.pluginTab;
+    const tab =
+      prepare &&
+      options.headless?.view.connected !== false &&
+      selected !== undefined &&
+      pluginTabPresented(view)
+        ? tabsById.get(selected)
+        : undefined;
+    return withView(view, {
+      pluginTabs: tabs.map((one) => ({ id: one.id, label: tabText(one.label()) })),
+      ...(tab === undefined ? {} : projectedTab(tab)),
+    });
+  }
+
+  function projectedTab(tab: OpenReplTab) {
+    const body = tab.body();
+    const fit = tabFits.get(tab.id);
+    return {
+      pluginBody: body,
+      fitPluginList: fit?.fit,
+      pluginEditors: fit?.editors,
+      adoptPluginBody() {
+        tab.adopt(body.revision);
+      },
+    };
+  }
 
   function* discardSavedMessage(): Operation<void> {
     if (savedMessage !== "") {
@@ -2044,6 +2108,14 @@ function* drive(
     }
     let lastSidekickOutcome = latestSidekickOutcome();
 
+    for (const tab of tabs) {
+      const changes = yield* tab.changes;
+      yield* spawn(function* () {
+        while (!(yield* changes.next()).done) {
+          wakes.send({ kind: "session" });
+        }
+      });
+    }
     const todo = yield* Todo.get();
     if (todo !== undefined) {
       const changes = yield* todo.changes;
@@ -2408,7 +2480,7 @@ function* drive(
       }
     }
 
-    function* inputView(candidate: ReplState, at: ReplTerminalSize) {
+    function* inputView(candidate: ReplState, at: ReplTerminalSize, prepareTabs = false) {
       const attended =
         current.attend === undefined
           ? undefined
@@ -2429,7 +2501,8 @@ function* drive(
       );
       // The footer this screen draws, so a geometry question is asked of the
       // frame that is actually painted.
-      return liveScreen === undefined ? view : withView(view, { detachable: true });
+      const showing = tabs.length === 0 ? view : withTabs(view, prepareTabs);
+      return liveScreen === undefined ? showing : withView(showing, { detachable: true });
     }
 
     function prepareInput(view: ReplView, renderer: ReplRenderer) {
@@ -2461,10 +2534,8 @@ function* drive(
      * what answers the second of them.
      */
     function* remount(): Operation<void> {
-      const ready = yield* prepareInput(
-        yield* inputView(state, yield* screen.size()),
-        yield* rendering(),
-      );
+      const view = yield* inputView(state, yield* screen.size(), true);
+      const ready = yield* prepareInput(view, yield* rendering());
       if (!ready.ok) {
         throw ready.error;
       }
@@ -2475,6 +2546,14 @@ function* drive(
       if (!applied.ok) {
         throw applied.error;
       }
+      view.adoptPluginBody?.();
+    }
+
+    function tabShortcut(view: ReplView) {
+      const last = state.lastPluginTab;
+      const legacy = stagedWorkspace(view)?.todo !== undefined && pluginTabsEligible(view);
+      const remembered = view.pluginTabs?.find((tab) => tab.id === last);
+      return remembered ?? (legacy ? undefined : view.pluginTabs?.[0]);
     }
 
     function* focusShortcut(digit: string, starting = false): Operation<boolean | undefined> {
@@ -2484,7 +2563,7 @@ function* drive(
       if (profile === "too-small" || broken !== undefined) {
         return undefined;
       }
-      const showing = yield* inputView(state, at);
+      const showing = yield* inputView(state, at, false);
       if (modalOpen(showing)) {
         return undefined;
       }
@@ -2493,12 +2572,15 @@ function* drive(
       }
       const route = shortcutRoute(state.route, region, profile === "narrow");
       const revealWork = shortcutRevealsWork(showing, digit);
-      const todoOpen = digit === "7" ? true : digit === "6" ? false : state.todoOpen;
+      const tab = digit === "7" && tabs.length > 0 ? tabShortcut(showing) : undefined;
+      const todoOpen = digit === "7" ? tab === undefined : digit === "6" ? false : state.todoOpen;
+      const pluginTab = digit === "7" ? tab?.id : digit === "6" ? undefined : state.pluginTab;
       if (
         starting ||
         revealWork ||
         route !== state.route ||
         todoOpen !== state.todoOpen ||
+        pluginTab !== state.pluginTab ||
         rendered?.size.columns !== at.columns ||
         rendered.size.rows !== at.rows
       ) {
@@ -2506,11 +2588,12 @@ function* drive(
           ...state,
           route,
           todoOpen,
+          ...(tabs.length === 0 ? {} : { pluginTab }),
           inspection: revealWork ? undefined : state.inspection,
           draftOpen: digit === "3" ? false : state.draftOpen,
           restore: undefined,
         };
-        const view = yield* inputView(candidate, at);
+        const view = yield* inputView(candidate, at, true);
         if (view.refusal !== undefined || modalOpen(view)) {
           return false;
         }
@@ -2531,6 +2614,7 @@ function* drive(
         if (!applied.ok) {
           throw applied.error;
         }
+        view.adoptPluginBody?.();
         state = candidate;
       }
       const dispatched = yield* tree.dispatch({ kind: "key", key: `Focus${Number(digit)}` });
@@ -2542,15 +2626,30 @@ function* drive(
       return true;
     }
 
-    function* offeredShortcuts(view: ReplView): Operation<ReadonlyMap<string, string | undefined>> {
-      const hints = new Map<string, string | undefined>();
+    function* offeredShortcuts(view: ReplView): Operation<ReadonlyMap<string, ReplFocusHint>> {
+      const hints = new Map<string, ReplFocusHint>();
       const narrow = profileFor(view.size) === "narrow";
       const current = view.state.route;
       const routes = new Map<string, readonly ReplDescription<ReplAction>[]>();
       for (const [digit, region] of FOCUS_SHORTCUTS) {
         const route = shortcutRoute(current, region, narrow);
+        if (digit === "7" && tabs.length > 0) {
+          const destination =
+            route === current ? view : yield* inputView({ ...state, route }, view.size, false);
+          const tab = tabShortcut(destination);
+          if (tab !== undefined && destination.refusal === undefined && !modalOpen(destination)) {
+            hints.set(digit, {
+              label: tab.label,
+              anchor: tabHeader(tab.id),
+              ...(route === current ? {} : { route: focusRouteHint(route, narrow) }),
+            });
+            continue;
+          }
+        }
         const todoOpen = digit === "7" ? true : digit === "6" ? false : state.todoOpen;
-        const changeTab = (todoOpen === true) !== (state.todoOpen === true);
+        const pluginTab = digit === "6" || digit === "7" ? undefined : state.pluginTab;
+        const changeTab =
+          (todoOpen === true) !== (state.todoOpen === true) || pluginTab !== state.pluginTab;
         const revealWork = shortcutRevealsWork(view, digit);
         if (route === current && !changeTab && !revealWork) {
           hints.set(digit, undefined);
@@ -2571,11 +2670,13 @@ function* drive(
               ...state,
               route,
               todoOpen,
+              ...(tabs.length === 0 ? {} : { pluginTab }),
               inspection: revealWork ? undefined : state.inspection,
               draftOpen: digit === "3" ? false : state.draftOpen,
               restore: undefined,
             },
             view.size,
+            false,
           );
           descriptions = [];
           if (destination.refusal === undefined && !modalOpen(destination)) {
@@ -2679,7 +2780,9 @@ function* drive(
       }
       const wheeled =
         action?.kind === "viewport-wheel" &&
-        (action.window === SESSIONS_WINDOW || action.window === SIDEKICK_WINDOW)
+        (action.window === SESSIONS_WINDOW ||
+          action.window === SIDEKICK_WINDOW ||
+          action.window === PLUGIN_TAB_WINDOW)
           ? action
           : undefined;
       const carried = wheelGeometry;
@@ -2695,6 +2798,47 @@ function* drive(
         }
         // Control-C that no focused control handled is leaving.
         return event.kind === "key" && event.key === "Interrupt";
+      }
+      if (action?.kind === "plugin-tab-input") {
+        const tab = state.pluginTab === action.tab ? tabsById.get(action.tab) : undefined;
+        const transition = tab?.update(action.input);
+        if (tab !== undefined && transition !== undefined) {
+          const id = tab.id;
+          function* apply(update: TabTransition) {
+            if (update.refusal !== undefined || update.clearRefusal === true) {
+              state = { ...state, refusal: update.refusal, refusalPosition: undefined };
+              refusedByReadiness = false;
+            }
+            if (
+              update.reveal !== undefined &&
+              state.pluginTab === id &&
+              liveScreen?.connected !== false
+            ) {
+              const showing = yield* inputView(state, yield* screen.size(), false);
+              if (pluginTabPresented(showing)) {
+                state = {
+                  ...state,
+                  restore: { kind: "reveal", key: tabRevealKey(id, update.reveal) },
+                };
+              }
+            }
+          }
+          yield* apply(transition);
+          if (transition.perform !== undefined) {
+            yield* apply(yield* transition.perform());
+          }
+          if (liveScreen?.connected !== false) {
+            yield* remount();
+            focused = keyOfFocus(tree);
+          }
+        }
+        return false;
+      }
+      if (action?.kind === "select-plugin-tab") {
+        const showing = yield* inputView(state, yield* screen.size(), false);
+        if (!pluginTabsEligible(showing) || !tabsById.has(action.tab) || modalOpen(showing)) {
+          return false;
+        }
       }
       // Measured for the size and the reading this action is being answered at,
       // before the action runs. A scroll moves from the clamp the screen is
@@ -2722,7 +2866,7 @@ function* drive(
       } else if (readsGeometry(dispatched.value.action)) {
         const ready = yield* prepareFrame(
           yield* rendering(),
-          yield* inputView(state, size),
+          yield* inputView(state, size, true),
           fits,
           chatFits,
           messageFits,
@@ -3220,6 +3364,8 @@ function* drive(
       }
       if (
         performed.remounted === true ||
+        (tabs.length > 0 &&
+          (state.pluginTab !== before.pluginTab || action?.kind === "select-plugin-tab")) ||
         (state.draftOpen === true) !== (before.draftOpen === true)
       ) {
         // Before this call returns, so the next event of the burst is dispatched
@@ -3229,6 +3375,9 @@ function* drive(
         // Opening or closing the Round editor changes the offer in the
         // reduction alone, with nothing performed to report it.
         yield* remount();
+        if (tabs.length > 0) {
+          focused = keyOfFocus(tree);
+        }
       } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
         // Read after `perform`, so anything it changed is a miss.
         const window = geometry.windows.get(wheeled.window);
@@ -3239,7 +3388,10 @@ function* drive(
           window !== undefined &&
           movedOnlyAWindow(before, state)
         ) {
-          const from = wheelDestination(window, wheeled.direction);
+          const from =
+            wheeled.window === PLUGIN_TAB_WINDOW && state.pluginTab !== undefined
+              ? (state.pluginOffsets?.get(state.pluginTab) ?? window.from)
+              : wheelDestination(window, wheeled.direction);
           const count = Math.min(window.capacity, Math.max(0, window.total - from));
           const windows = new Map(geometry.windows);
           windows.set(
@@ -3305,7 +3457,7 @@ function* drive(
           ? shortcutRoute(state.route, MESSAGE_REGION.key, true)
           : state.route;
       const candidate = route === state.route ? state : { ...state, route };
-      const view =
+      const rawView =
         broken === undefined
           ? yield* build(
               candidate,
@@ -3319,6 +3471,7 @@ function* drive(
               follow,
             )
           : refusedView(state, broken, at, focused);
+      const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
       const canShowHints =
         view.refusal === undefined && profileFor(at) !== "too-small" && !modalOpen(view);
       const focusHints = focusPrefix && canShowHints ? yield* offeredShortcuts(view) : undefined;
@@ -3966,7 +4119,11 @@ function movedOnlyAWindow(before: ReplState, after: ReplState): boolean {
   const earlier = new Map(Object.entries(before));
   const later = new Map(Object.entries(after));
   return [...earlier.keys(), ...later.keys()].every(
-    (key) => key === "viewports" || key === "revealing" || earlier.get(key) === later.get(key),
+    (key) =>
+      key === "viewports" ||
+      key === "pluginOffsets" ||
+      key === "revealing" ||
+      earlier.get(key) === later.get(key),
   );
 }
 
@@ -5646,6 +5803,8 @@ export function* commitReplFrame(
     return applied;
   }
 
+  view.adoptPluginBody?.();
+
   // Bind the admitted manifest to the revision just reconciled, and draw its
   // contributed cells. What an element says is the cell its own mounted node
   // produced; a box whose node is not mounted is not drawn at all.
@@ -5984,6 +6143,39 @@ export function* prepareFrame(
   if (!todoRows.ok) {
     return todoRows;
   }
+  const plugin = view.pluginBody;
+  const list = plugin?.list;
+  let pluginTextWidth: number | undefined;
+  let pluginControls: Map<string, number> | undefined;
+  let pluginList: FittedTabList | undefined;
+  if (plugin !== undefined && list !== undefined && view.fitPluginList !== undefined) {
+    pluginControls = new Map();
+    const available = widthOf(first.value, PLUGIN_TAB_PROBE);
+    const measuredText = widthOf(first.value, PLUGIN_TAB_TEXT);
+    pluginTextWidth = available;
+    for (const control of list.controls ?? []) {
+      const width = widthOf(first.value, pluginControlProbe(control.name));
+      if (width < 1 || pluginTextWidth - width - 1 <= FOCUS_MARKER) {
+        break;
+      }
+      pluginControls.set(control.name, width);
+      pluginTextWidth -= width + 1;
+    }
+    if (pluginControls.size === (list.controls?.length ?? 0)) {
+      pluginTextWidth = measuredText;
+    }
+    const fitted = yield* view.fitPluginList(
+      plugin.id,
+      list,
+      Math.max(0, pluginTextWidth - FOCUS_MARKER),
+      view.size,
+      renderer,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    pluginList = fitted.value;
+  }
   // The Transcript's selector, fitted once. Before the header rows below,
   // because what this answers is how wide that control is and the wrap decision
   // is made against it — and before every pass after that, because a label one
@@ -6062,6 +6254,7 @@ export function* prepareFrame(
     headerRefusalWindow,
     drawerHelp,
     todo: todoRows.value,
+    ...(pluginList === undefined ? {} : { pluginList, pluginTextWidth, pluginControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
     queueStatus: queueStatus.value,
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
@@ -6242,8 +6435,10 @@ export function* prepareFrame(
   const inspection = profileFor(view.size) === "narrow" ? "content" : "inspection";
   const messageBox = `box:${inspection}:sidekick:message`;
   const hasMessage = third.value.boundsOf(messageBox) !== undefined;
-  const chatViewport = measured.manifest.viewports.find((slot) => slot.window === SIDEKICK_WINDOW);
-  const messageRoom = chatViewport?.id ?? SIDEKICK_BODY;
+  const readingViewport = measured.manifest.viewports.find(
+    (slot) => slot.window === SIDEKICK_WINDOW || slot.window === PLUGIN_TAB_WINDOW,
+  );
+  const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
   const room = third.value.boundsOf(messageRoom);
   let capacity = capacityOf(room);
   // A collapsed viewport loses the overflow amount. Measure with one editor
@@ -6319,7 +6514,7 @@ export function* prepareFrame(
   // every keystroke. Showing or revealing the chat publishes that window again,
   // and this is the pass that fits it against the geometry it has now.
   const chat =
-    chatRoom < 1 || chatViewport === undefined
+    chatRoom < 1 || readingViewport?.window !== SIDEKICK_WINDOW
       ? Ok(undefined)
       : yield* (chatStore ?? createChatPreparationStore(createPlainFitStore())).prepare(
           view,
@@ -6526,6 +6721,7 @@ export function* prepareFrame(
     chatSequence: chat.value,
     queue: queued.value,
     todo: todoRows.value,
+    ...(pluginList === undefined ? {} : { pluginList }),
     notices: notices.value,
     details: details.value,
     headerRefusalWindow,
@@ -6567,52 +6763,103 @@ export function* prepareFrame(
     noticeReason: reason,
     details: details.value,
     todo: todoRows.value,
+    ...(pluginList === undefined ? {} : { pluginList, pluginTextWidth, pluginControls }),
     queue: queued.value,
     queueStatus: queueStatus.value,
     headers: wrapped.size === 0 ? undefined : wrapped,
   };
+  const prepareField = function* (
+    field: ReplDescribedView<ReplAction>,
+    room: number,
+  ): Operation<Result<void>> {
+    const input = fields(field.input);
+    const value = input?.["text"];
+    const prompt = input?.["prompt"];
+    const offset = input?.["caret"];
+    const column = input?.["column"];
+    const focused = input?.["focused"] === true;
+    if (typeof value !== "string" || typeof prompt !== "string" || typeof offset !== "number") {
+      return Ok(undefined);
+    }
+    const pluginEditors = input?.["purpose"] === "plugin-tab" ? view.pluginEditors : undefined;
+    const backward = input?.["backward"] === true;
+    const inputs =
+      pluginEditors === undefined
+        ? undefined
+        : JSON.stringify([
+            value,
+            prompt,
+            offset,
+            column,
+            focused,
+            backward,
+            room,
+            view.size.columns,
+            view.size.rows,
+          ]);
+    const cached = pluginEditors?.get(field.key);
+    if (cached !== undefined && cached.inputs === inputs) {
+      editors.set(field.key, cached.value);
+      return Ok(undefined);
+    }
+    const prefix = yield* fitCells(
+      renderer,
+      view.size,
+      fieldLabel(prompt, focused),
+      "",
+      Number.POSITIVE_INFINITY,
+    );
+    if (!prefix.ok) {
+      return prefix;
+    }
+    const editor = yield* fitEditor(
+      renderer,
+      view.size,
+      {
+        value,
+        offset,
+        ...(typeof column === "number" ? { column } : {}),
+        ...(input?.["backward"] === true ? { backward: true } : {}),
+      },
+      room - prefix.value.cells,
+      focused,
+      undefined,
+      input?.["purpose"] === "draft" ? sourceRuns : undefined,
+    );
+    if (!editor.ok) {
+      return editor;
+    }
+    editors.set(field.key, editor.value);
+    if (inputs !== undefined) {
+      pluginEditors?.set(field.key, { inputs, value: editor.value });
+    }
+    return Ok(undefined);
+  };
+  if (placed.inlineFields !== undefined) {
+    for (const { id, field } of placed.inlineFields) {
+      const edited = yield* prepareField(field, widthOf(geometry.value, id));
+      if (!edited.ok) {
+        return edited;
+      }
+    }
+  }
+  for (const key of view.pluginEditors?.keys() ?? []) {
+    if (!editors.has(key)) {
+      view.pluginEditors?.delete(key);
+    }
+  }
   const collect = function* (
     descriptions: readonly ReplDescription<ReplAction>[],
   ): Operation<Result<void>> {
     for (const description of descriptions) {
       const read = readDescription(description);
-      const input = fields(read.input);
       if (read.component === FIELD && !editors.has(read.key)) {
-        const value = input?.["text"];
-        const prompt = input?.["prompt"];
-        const offset = input?.["caret"];
-        const column = input?.["column"];
-        const focused = input?.["focused"] === true;
-        if (typeof value === "string" && typeof prompt === "string" && typeof offset === "number") {
-          const prefix = yield* fitCells(
-            renderer,
-            view.size,
-            fieldLabel(prompt, focused),
-            "",
-            Number.POSITIVE_INFINITY,
-          );
-          if (!prefix.ok) {
-            return prefix;
-          }
-          const room = read.key.startsWith("drawer:") ? widths.drawer : widths.surfaceBody;
-          const editor = yield* fitEditor(
-            renderer,
-            view.size,
-            {
-              value,
-              offset,
-              ...(typeof column === "number" ? { column } : {}),
-              ...(input?.["backward"] === true ? { backward: true } : {}),
-            },
-            room - prefix.value.cells,
-            focused,
-            undefined,
-            input?.["purpose"] === "draft" ? sourceRuns : undefined,
-          );
-          if (!editor.ok) {
-            return editor;
-          }
-          editors.set(read.key, editor.value);
+        const edited = yield* prepareField(
+          read,
+          read.key.startsWith("drawer:") ? widths.drawer : widths.surfaceBody,
+        );
+        if (!edited.ok) {
+          return edited;
         }
       }
       const result = yield* collect(read.children);
@@ -6622,8 +6869,7 @@ export function* prepareFrame(
     }
     return Ok(undefined);
   };
-  // Outside drawers, staged fields are Message, Draft and TODO. Require their
-  // actual fits; focus alone says nothing about the other mounted editors.
+  // The shared composer, Draft and the legacy TODO editor need their own fitted rows.
   const editorsPrepared =
     workspace &&
     !modalOpen(view) &&

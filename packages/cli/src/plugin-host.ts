@@ -1,3 +1,4 @@
+import { captureTabs } from "./repl/tabs.ts";
 /**
  * Installing the Plugins one command runs with.
  *
@@ -169,6 +170,7 @@ export function* installPlugins(
   const installations: ExecutionInstallation[] = [];
   const declared: ExecutionDeclaration[] = [];
   const repl: ReplPluginExtension[] = [];
+  const tabIds = new Set<string>();
   for (const plugin of plugins) {
     if (plugin.install === undefined) {
       continue;
@@ -180,7 +182,7 @@ export function* installPlugins(
     if (installed === undefined) {
       continue;
     }
-    const extension = captureRepl(installed, plugin.name);
+    const extension = captureRepl(installed, plugin.name, tabIds);
     if (extension !== undefined) {
       repl.push(extension);
     }
@@ -231,7 +233,11 @@ export function* installPlugins(
   };
 }
 
-function captureRepl(installed: object, plugin: string): ReplPluginExtension | undefined {
+function captureRepl(
+  installed: object,
+  plugin: string,
+  tabIds: Set<string>,
+): ReplPluginExtension | undefined {
   const extension: unknown = Reflect.get(installed, "repl");
   if (extension === undefined) {
     return undefined;
@@ -264,6 +270,7 @@ function captureRepl(installed: object, plugin: string): ReplPluginExtension | u
   }
   return Object.freeze({
     components: Object.freeze(components),
+    tabs: captureTabs(Reflect.get(extension, "tabs"), tabIds),
     ...(initialize === undefined
       ? {}
       : {

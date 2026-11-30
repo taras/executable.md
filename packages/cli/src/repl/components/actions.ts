@@ -1,3 +1,4 @@
+import type { TabInput } from "../tabs.ts";
 /**
  * Everything this product can be asked to do.
  *
@@ -20,6 +21,7 @@ import type { ReplBindingsView, ReplDrawerRef, ReplPane, ReplSurface } from "../
 export type ReplCaretKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Home" | "End";
 
 export type ReplFieldPurpose =
+  | "plugin-tab"
   | "todo"
   | "draft"
   | "message"
@@ -47,6 +49,8 @@ export type ReplAction =
       readonly index: number;
       readonly action: "toggle" | "remove" | "up" | "down";
     }
+  | { readonly kind: "select-plugin-tab"; readonly tab: string }
+  | { readonly kind: "plugin-tab-input"; readonly tab: string; readonly input: TabInput }
   | { readonly kind: "todo-save" }
   | { readonly kind: "todo-cancel" }
   | { readonly kind: "viewport-wheel"; readonly window: string; readonly direction: "up" | "down" }

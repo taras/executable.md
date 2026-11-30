@@ -806,6 +806,7 @@ export function* useMountedHost(
     readonly entryInstallation?: ReplEntryInstallation;
     readonly hostFiles?: boolean;
     readonly todoRefresh?: TodoRefreshSchedule;
+    readonly withoutTodo?: boolean;
     readonly usageAcp?: Pick<
       AcpxProviderDependencies,
       | "promptUsageHost"
@@ -891,12 +892,10 @@ export function* useMountedHost(
   if (!stack.ok) {
     throw stack.error;
   }
-  // The command's own prefix first, then whatever a case selected, which is the
-  // order `assembleRunProfile` installs for `xmd repl`: every mounted session
-  // has the session checklist a real one has, and a case adding contributions
-  // composes outside it rather than replacing it.
   const selected = [
-    options.todoRefresh === undefined ? todoPlugin : createTodoPlugin(options.todoRefresh),
+    ...(options.withoutTodo === true
+      ? []
+      : [options.todoRefresh === undefined ? todoPlugin : createTodoPlugin(options.todoRefresh)]),
     ...(options.plugins ?? []),
   ];
   const profile = yield* assembleReplProfile(
@@ -966,6 +965,8 @@ export function* useMountedRepl(
     readonly entryInstallation?: ReplEntryInstallation;
     readonly hostFiles?: boolean;
     readonly todoRefresh?: TodoRefreshSchedule;
+    readonly plugins?: readonly Plugin[];
+    readonly withoutTodo?: boolean;
     readonly agentCwd?: AcpxProviderDependencies["agentCwd"];
   } = {},
 ): Operation<MountedRepl> {
@@ -983,6 +984,8 @@ export function* useMountedRepl(
         ? {}
         : { entryInstallation: options.entryInstallation }),
       todoRefresh: options.todoRefresh,
+      plugins: options.plugins,
+      withoutTodo: options.withoutTodo,
       ...(options.hostFiles === undefined ? {} : { hostFiles: options.hostFiles }),
       ...(options.agentCwd === undefined ? {} : { agentCwd: options.agentCwd }),
     }));
