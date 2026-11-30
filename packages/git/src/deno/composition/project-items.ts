@@ -3,7 +3,7 @@ import type { Json, JsonObject } from "@executablemd/core";
 import { createDurableOperation, StaleInputError } from "@executablemd/durable-streams";
 import { getWorkflowRun } from "@executablemd/workflow";
 import { env } from "@executablemd/runtime";
-import { race, scoped } from "effection";
+import { createContext, race, scoped } from "effection";
 import type { Operation } from "effection";
 import {
   PROJECT_FIELDS_ELEMENT,
@@ -40,17 +40,17 @@ const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 
 type ProjectReadHost = "run" | "workflow" | { readonly entryOwner: string };
 
-export function useReplProjectItems(
-  owner: string,
-  source: (endpoint?: string) => GitHubSource = denoGitHubSource,
-): Operation<void> {
-  return useProjectItems({ entryOwner: owner }, source);
+export const ProjectGitHubSource = createContext<(endpoint?: string) => GitHubSource>(
+  "executablemd.git.projectGitHubSource",
+  denoGitHubSource,
+);
+
+export function useReplProjectItems(owner: string): Operation<void> {
+  return useProjectItems({ entryOwner: owner });
 }
 
-export function* useProjectItems(
-  host: ProjectReadHost,
-  source: (endpoint?: string) => GitHubSource = denoGitHubSource,
-): Operation<void> {
+export function* useProjectItems(host: ProjectReadHost): Operation<void> {
+  const source = yield* ProjectGitHubSource.expect();
   const repl = typeof host === "object";
   yield* ProjectItems.around({
     *read([request]): Operation<ProjectItemsResult> {

@@ -12,13 +12,11 @@ import { executeInstalled } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { useCompositionComponents } from "@executablemd/git";
 import { PullRequestWatchClock } from "@executablemd/git/api";
+import { ProjectGitHubSource } from "@executablemd/git/deno";
 import { API, hostFilesHandler } from "@executablemd/runtime";
 import { ensure, scoped, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
-import {
-  replRepositoryInstallation,
-  type ReplRecordingOptions,
-} from "../src/repl/repositories/deno/provider.ts";
+import { replRepositoryInstallation } from "../src/repl/repositories/deno/provider.ts";
 
 const ORG = "https://github.com/orgs/github/projects/4247";
 const USER = "https://github.com/users/octocat/projects/7";
@@ -45,18 +43,22 @@ function nextPage(url: URL, cursor: string) {
 
 type Answer = (url: URL) => Operation<ReturnType<typeof page>>;
 
-function* fixture(answer: Answer) {
+function* fixture(answer: Answer, baseUrl?: string) {
   const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-items-")));
   yield* ensure(() => rm(root, { recursive: true, force: true }));
   const calls: URL[] = [];
   let opens = 0;
   let credentials = 0;
-  const source: ReplRecordingOptions["projectItemsSource"] = () => ({
-    endpoint: ENDPOINT,
+  let closed = 0;
+  const source: Parameters<typeof ProjectGitHubSource.set>[0] = (endpoint = ENDPOINT) => ({
+    endpoint,
     *open() {
       opens += 1;
+      yield* ensure(() => {
+        closed += 1;
+      });
       return {
-        endpoint: ENDPOINT,
+        endpoint,
         *token() {
           credentials += 1;
           return "projects-read-test-token";
@@ -67,7 +69,7 @@ function* fixture(answer: Answer) {
           expect(request.headers.Authorization).toBe("Bearer projects-read-test-token");
           expect(request.headers["X-GitHub-Api-Version"]).toBe("2026-03-10");
           const url = new URL(request.url);
-          expect(url.origin).toBe(ENDPOINT);
+          expect(url.origin).toBe(new URL(endpoint).origin);
           calls.push(url);
           return yield* answer(url);
         },
@@ -79,6 +81,7 @@ function* fixture(answer: Answer) {
   return {
     calls,
     opens: () => opens,
+    closed: () => closed,
     credentials: () => credentials,
     run(
       markup: string,
@@ -95,7 +98,7 @@ function* fixture(answer: Answer) {
             if (name === "XMD_WORKFLOW_GITHUB_PROJECTS") {
               return JSON.stringify({ allowed: ["https://github.com/orgs/elsewhere/projects/1"] });
             }
-            return undefined;
+            return name === "XMD_REPL_GITHUB_BASE_URL" ? baseUrl : undefined;
           },
         });
         yield* API.Files.around({
@@ -103,9 +106,8 @@ function* fixture(answer: Answer) {
           readTextFile: ([input]) => files.readTextFile(input),
         });
         yield* useCompositionComponents();
-        const installation = yield* replRepositoryInstallation("project-items-entry", {
-          projectItemsSource: source,
-        });
+        yield* ProjectGitHubSource.set(source);
+        const installation = yield* replRepositoryInstallation("project-items-entry");
         try {
           return String(yield* collect(yield* executeInstalled({ path, stream }, [installation])));
         } catch (error) {
@@ -150,6 +152,19 @@ describe("Project.Items in a REPL entry", () => {
     expect(host.calls).toHaveLength(1);
   });
 
+  it("passes the configured endpoint to the scoped source and restores the default outside the entry", function* () {
+    const defaultSource = yield* ProjectGitHubSource.expect();
+    expect(defaultSource().endpoint).toBe(ENDPOINT);
+    const host = yield* fixture(function* () {
+      return page([]);
+    }, "https://projects.example.test/api/");
+    expect(rendered(yield* host.run(attributes(ORG)))).toEqual([]);
+    expect(host.calls.map((url) => url.href)).toEqual([
+      "https://projects.example.test/api/orgs/github/projectsV2/4247/items?per_page=100",
+    ]);
+    expect(yield* ProjectGitHubSource.expect()).toBe(defaultSource);
+  });
+
   for (const watch of [false, true]) {
     it(`reads a later-page match and restores the acknowledged ${watch ? "watch" : "snapshot"}`, function* () {
       const host = yield* fixture(function* (url) {
@@ -187,6 +202,7 @@ describe("Project.Items in a REPL entry", () => {
       expect(rendered(yield* host.run(input, new InMemoryStream([...prefix])))).toEqual(expected);
       expect(host.calls).toHaveLength(2);
       expect(host.opens()).toBe(1);
+      expect(host.closed()).toBe(1);
     });
   }
 
@@ -280,6 +296,7 @@ describe("Project.Items in a REPL entry", () => {
     yield* waiting.operation;
     yield* task.halt();
     expect(released).toBe(true);
+    expect(host.closed()).toBe(1);
     expect(host.calls).toHaveLength(1);
     const events = yield* stream.readAll();
     expect(

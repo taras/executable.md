@@ -121,7 +121,6 @@ export interface ReplRecordingOptions {
   readonly mounts?: WorkspaceMountTable;
   readonly projectCwd?: string;
   readonly workspace?: string;
-  readonly projectItemsSource?: Parameters<typeof useReplProjectItems>[1];
   /**
    * How this entry performs native repository work.
    *
@@ -307,7 +306,7 @@ export function* replRepositoryInstallation(
     admissions: [...admissions, ...(filesystem.admissions ?? [])],
     *install() {
       yield* useEntryIssueTransport({});
-      yield* useReplProjectItems(owner, options.projectItemsSource);
+      yield* useReplProjectItems(owner);
       yield* useReplGitHubSearch(owner, function* (selection) {
         const refuse = () =>
           new GitOperationAdmissionError(
