@@ -212,35 +212,100 @@
   <TempDir>
     <File path="agent.cjs">{peer}</File>
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
-        <Terminal.Type text="Check saved exchange." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.Key key="Ctrl+C" />
-      </XMD.Repl>
-      <AssertEquals actual={closed.exitCode} expected={0} />
-      <XMD.Repl resume={closed.resume}>
-        <Terminal.WaitForText text="[U] Check saved exchange." count={2} />
-        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.Screenshot name="reopen-empty-composer" />
-        <Terminal.Region name="sidekick-composer" focused={true}>
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.Type text="Back again" />
-        <Terminal.Region name="sidekick-composer" focused={true}>
-          <Terminal.WaitForText text="Back again" />
-        </Terminal.Region>
-        <Terminal.WaitForText text="[U] Check saved exchange." count={2} />
-        <Terminal.WaitForText text="[U]" count={2} />
-        <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
-        <Terminal.Screenshot name="reopen-unsent-draft" />
-      </XMD.Repl>
+      <Each in={[
+        {columns: 160, rows: 36, copies: 2, landing: "entries"},
+        {columns: 72, rows: 20, copies: 1, landing: "entries?view=sidekick"}
+      ]} let="viewport">
+        <XMD.Repl columns={viewport.columns} rows={viewport.rows} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
+          <Terminal.Type text="Check saved exchange." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={viewport.copies} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
+          <Terminal.Key key="Ctrl+C" />
+        </XMD.Repl>
+        <AssertEquals actual={closed.exitCode} expected={0} />
+        <AssertEquals actual={closed.location.split("/").at(-1)} expected={viewport.landing} />
+        <XMD.Repl resume={closed.resume}>
+          <Terminal.WaitForText text="[U] Check saved exchange." count={viewport.copies} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={viewport.copies} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
+          <Terminal.Screenshot name={"reopen-empty-composer-" + viewport.columns} />
+          <Terminal.Region name="sidekick-composer" focused={true}>
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
+          <Terminal.Type text="Back again" />
+          <Terminal.Region name="sidekick-composer" focused={true}>
+            <Terminal.WaitForText text="Back again" />
+          </Terminal.Region>
+          <Terminal.WaitForText text="[U] Check saved exchange." count={viewport.copies} />
+          <Terminal.WaitForText text="[U]" count={viewport.copies} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={viewport.copies} />
+          <Terminal.Screenshot name={"reopen-unsent-draft-" + viewport.columns} />
+        </XMD.Repl>
+      </Each>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="An interrupted request, saved draft or selected entry keeps its reopen focus" timeout="100s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
+  <TempDir>
+    <File path="agent.cjs">{peer}</File>
+    <XMD.Build checkout={checkout}>
+      <Each in={["interrupted", "saved-draft", "selected-entry"]} let="reason">
+        <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
+          <If condition={reason === "selected-entry"}>
+            <Terminal.WaitForText text="+ New Round" as="round" />
+            <Terminal.Click at={round} />
+            <Terminal.WaitForText text="> Round 1 · draft" />
+            <Terminal.Type text="Selected round." />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> Send" />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="1 ✓" />
+            <Repl.Focus.Message />
+          </If>
+          <Terminal.Type text="Check saved exchange." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+          <Terminal.WaitForText text="Stop" present={false} />
+          <Terminal.Region name="sidekick-composer" focused={true}>
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
+          <If condition={reason === "interrupted"}>
+            <Terminal.Type text="Hold this exchange." />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="[U] Hold this exchange." count={2} />
+            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="Stop" />
+          </If>
+          <If condition={reason === "saved-draft"}>
+            <Terminal.Type text="Keep my draft" />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="Keep my draft" />
+            </Terminal.Region>
+          </If>
+          <Terminal.WaitForText text="[exit]" row={35} as="exit" />
+          <Terminal.Click at={exit} />
+        </XMD.Repl>
+        <AssertEquals actual={closed.exitCode} expected={0} />
+        <AssertEquals actual={closed.location.split("/").slice(4).join("/")} expected={reason === "selected-entry" ? "entries/entry-1" : "entries"} />
+        <XMD.Repl resume={closed.resume}>
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+          <If condition={reason === "interrupted"}>
+            <Terminal.WaitForText text="[U] Hold this exchange." />
+          </If>
+          <Terminal.Screenshot name={"reopen-" + reason} />
+          <Terminal.Region name="sidekick-composer" focused={false}>
+            <Terminal.WaitForText text={reason === "saved-draft" ? "Keep my draft" : "Send sidekick a message"} />
+          </Terminal.Region>
+        </XMD.Repl>
+      </Each>
     </XMD.Build>
   </TempDir>
 </Test>

@@ -3388,20 +3388,32 @@ function* drive(
       observePass("start");
     }
     if (liveScreen === undefined) {
-      const saved = sidekick.reading;
-      const latest = saved.ok ? saved.value.turns.at(-1) : undefined;
-      const reopeningExchange =
+      let focusMessage = options.location === undefined;
+      if (
+        !focusMessage &&
         state.message === "" &&
-        encodeLocation(state.route) === encodeLocation(initialRoute(execution.id)) &&
+        // A narrow start reveals Sidekick on the same Entries landing route.
+        encodeLocation({ ...state.route, view: undefined }) ===
+          encodeLocation(initialRoute(execution.id)) &&
         reading.model.entries.at(-1)?.settled !== false &&
         unresolved.length === 0 &&
-        !sidekick.recoveryPending &&
-        saved.ok &&
-        latest?.status === "completed" &&
-        latest.conversation === saved.value.active &&
-        latest.reply !== undefined &&
-        latest.reply.failure === undefined;
-      if (options.location === undefined || reopeningExchange) {
+        !sidekick.recoveryPending
+      ) {
+        const saved = sidekick.reading;
+        if (saved.ok) {
+          const { active, requests, turns } = saved.value;
+          const request = requests.findLast((one) => one.conversation === active);
+          const turn =
+            request?.turn === undefined
+              ? undefined
+              : turns.findLast((one) => one.conversation === active && one.turn === request.turn);
+          focusMessage =
+            turn?.status === "completed" &&
+            turn.reply !== undefined &&
+            turn.reply.failure === undefined;
+        }
+      }
+      if (focusMessage) {
         yield* focusShortcut("1", true);
       }
     }
