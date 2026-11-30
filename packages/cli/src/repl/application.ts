@@ -184,7 +184,6 @@ import type {
   ReplLivePermission,
   ReplLiveTurn,
   ReplLiveTurnState,
-  ReplPromptActivity,
 } from "./agent.ts";
 import type { ExpansionState } from "./expansion.ts";
 import type { ReplTree } from "./reconcile.ts";
@@ -12926,28 +12925,11 @@ function chatActivity(view: ReplView, workspace: ReplWorkspace) {
   const entries = new Set(
     workspace.work.filter((work) => messages.has(work.message)).map((work) => work.entry),
   );
-  const running = view.live.running ? view.model.entries.at(-1)?.key : undefined;
-  const shown: { slot: ReplAgentSlot; activity: ReplPromptActivity }[] = [];
-  let current: (typeof shown)[number] | undefined;
-  for (const slot of view.live.agent.slots) {
-    const activity = slot.activity;
-    if (activity === undefined || !entries.has(slot.entry)) {
-      continue;
-    }
-    if (slot.entry !== running) {
-      shown.push({ slot, activity });
-    } else if (
-      activity.finished === undefined ||
-      current?.activity.finished !== undefined ||
-      current === undefined
-    ) {
-      current = { slot, activity };
-    }
-  }
-  if (current !== undefined) {
-    shown.push(current);
-  }
-  return shown;
+  return view.live.agent.slots.flatMap((slot) =>
+    slot.activity !== undefined && entries.has(slot.entry)
+      ? [{ slot, activity: slot.activity }]
+      : [],
+  );
 }
 
 export function nextChatActivitySecond(
