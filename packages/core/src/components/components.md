@@ -501,6 +501,22 @@ so the document can branch on which it got. Reach for this when invalid input is
 an expected case — reading something a person typed, or a response from a
 service that may be having a bad day — rather than a reason to stop.
 
+## Scenario
+
+Describe a named test with a Given, a When and one or more Then steps.
+
+```mdx
+<Scenario title="Adding one increases the count">
+  <Given description="Start at two."><Let as="count" value={2} /></Given>
+  <When description="Add one."><Let as="total" value={count + 1} /></When>
+  <Then description="The total is three."><AssertEquals actual={total} expected={3} /></Then>
+</Scenario>
+```
+
+Ordinary rendering lists the descriptions. In testing mode all implementations
+share one test scope. Leaving a step empty reports the missing implementation
+under the scenario title.
+
 ## Test
 
 Declares a test case.

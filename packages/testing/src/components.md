@@ -1,9 +1,7 @@
 Long-form documentation for the components the testing package registers.
 
-Two components, and they work together: `<Testing>` turns testing on for a
-region, and `<AssertThrows>` states that a piece of work is *supposed* to fail.
-The cases themselves are written with core's `<Test>`, which is inert until one
-of these — or `xmd test` — asks for them.
+Write cases with `<Test>` or `<Scenario>`. Use `<Testing>` to run the cases in
+a region and `<AssertThrows>` to check an expected failure.
 
 ## Testing
 
@@ -282,3 +280,17 @@ Captures a child execution's journal so a test can assert on it.
 
 Placed like `<CollectOutput>`, and `as` is required. It reads a journal the run
 already has — pair it with `<DiagnosticJournal>` to create one.
+
+## Given
+
+Establish the starting state inside a Scenario with `<Given description="…">`.
+Bindings created in its body are available to the following steps.
+
+## When
+
+Perform the action with `<When description="…">` after Given.
+
+## Then
+
+Check one outcome in `<Then description="…">`. Add a sibling Then to check a
+second outcome of the same action.

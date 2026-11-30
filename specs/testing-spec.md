@@ -812,10 +812,28 @@ context API middleware or helpers from `@executablemd/runtime/test`. Middleware
 installed within a test applies to subsequent expansion in that test and is
 removed with its scope.
 
+## Named scenarios
+
+A `<Scenario title="…">` declares one test under its behavior title. Write
+one direct Given, one When and one or more Then steps, in order. Each step
+takes a nonblank literal `description`. In ordinary rendering the title and
+indented step descriptions appear in source order. The implementations run
+only in testing mode.
+
+The named test checks all steps for implementations before running any. A
+self-closing step, whitespace, passive prose or an empty code fence supplies
+no implementation. The test fails once with the missing step names and
+descriptions, numbering sibling Then steps in source order. With complete
+steps, their XMD components and executable blocks run in order inside the
+same ordinary Test binding scope. An assertion failure fails that test.
+
+See the [runnable example](../packages/testing/tests/fixtures/scenario.md)
+and the [authoring conventions](../.agents/executable-style.md#writing-gherkin-scenarios).
+
 ## Unsupported Syntax
 
 BDD syntax such as `describe`, `it`, `beforeEach`, and `beforeAll` is not
-supported. Gherkin syntax such as `Given`, `When`, and `Then` is not supported.
+supported.
 
 ## Repository Runtime Suites
 

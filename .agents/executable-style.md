@@ -65,9 +65,8 @@ If any step lacks an implementation, report the scenario as failed under its
 behavior title and identify the missing steps. A placeholder cannot count as
 a passing acceptance test.
 
-The product [testing language](../specs/testing-spec.md#unsupported-syntax)
-uses native `<Test>` blocks. The session review adapter translates a top-level
-`<Scenario>` into a named test. This adapter-only placeholder illustrates two
+The [testing language](../specs/testing-spec.md#named-scenarios) accepts both
+`<Test>` and `<Scenario>`. This placeholder describes two
 observations from the existing
 [focused resize test](../specs/sidekick.test.md#focused-message-across-resize):
 
