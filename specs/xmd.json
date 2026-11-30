@@ -1,0 +1,5 @@
+{
+  "test": {
+    "plugins": ["../examples/repl-bench/plugin.ts"]
+  }
+}

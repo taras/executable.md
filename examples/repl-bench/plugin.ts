@@ -22,6 +22,7 @@ import { MarkdownCapture } from "../../packages/cli/src/test-diagnostics.ts";
 import { snapshotChild } from "./lib/child-capture.ts";
 import { useTempDirectory } from "../../scripts/lib/temp-directory.ts";
 import {
+  composerReading,
   defaultSize,
   exitResult,
   point,
@@ -527,6 +528,9 @@ const focusActions = Object.entries({
 );
 
 const sidekickActions = [
+  registration("Repl.Sidekick.ReadComposer", function* () {
+    return composerReading.parse(yield* action({ action: "read-composer" }));
+  }),
   registration("Repl.Sidekick.Activate", function* () {
     yield* action({ action: "activate-sidekick", timeout: yield* WaitTimeout.get() });
   }),

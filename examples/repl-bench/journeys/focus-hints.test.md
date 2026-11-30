@@ -88,12 +88,12 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.WaitForText text="[1]" present={false} />
       <Terminal.Key key="1" />
       <Terminal.WaitForText text="[close]" />
-      <Terminal.Region name="sidekick-composer" focused={false}>
-        <Terminal.WaitForText text="Send sidekick a message" />
-      </Terminal.Region>
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="[close]" present={false} />
+      <Terminal.Region name="sidekick-composer" focused={false}>
+        <Terminal.WaitForText text="Send sidekick a message" />
+      </Terminal.Region>
     </XMD.Repl>
   </Terminal>
 </Test>

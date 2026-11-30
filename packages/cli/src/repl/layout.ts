@@ -778,10 +778,10 @@ export function trayPartProps(gutter: number, surface?: number): ReplBoxProps {
 /** The rows the composer's edge takes: one above its value rows and one below. */
 export const COMPOSER_EDGES = 2;
 
-/** The composer field's own node inside that edge, as tall as its value rows. */
-export const COMPOSER_INPUT_PROPS: ReplBoxProps = Object.freeze({
-  layout: Object.freeze({ width: grow(), height: fit(), direction: "ttb" as const }),
-});
+/** The composer field inside its edge, including space below its value. */
+export function composerInputProps(rows: number): ReplBoxProps {
+  return { layout: { width: grow(), height: fixed(rows), direction: "ttb" } };
+}
 
 /**
  * One column of the body, stacked. `undefined` grows into what is left.

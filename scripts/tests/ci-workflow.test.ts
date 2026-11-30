@@ -753,6 +753,7 @@ describe("the dedicated ReplBench job", () => {
 
     expect(terminal?.if).toBe("github.event_name == 'push'");
     expect(terminal?.run).toContain("deno test ");
+    expect(terminal?.run).toContain("test specs --reporter=failures");
     expect(tools?.run).toContain(`--ignore=${nativeTests.join(",")}`);
     for (const file of nativeTests) {
       expect(terminal?.run).toContain(file);

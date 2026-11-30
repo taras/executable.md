@@ -85,6 +85,26 @@ export function viewport(backend: TerminalBackend, size: Size) {
     /** A cell inside the composer's input, for a pointer that wants to reach it. */
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
+    readComposer() {
+      if (input === undefined) {
+        return undefined;
+      }
+      const { left, right, top, bottom } = input;
+      const rows: string[] = [];
+      let caret: Point | null = null;
+      for (let row = top; row < bottom; row++) {
+        rows.push(cells[row].slice(left, right).join("").trimEnd());
+        if (caret === null) {
+          for (let column = left; column < right; column++) {
+            if (background(row, column) === REPL_PALETTE.focus) {
+              caret = { row, column };
+              break;
+            }
+          }
+        }
+      }
+      return { top, bottom, rows, caret };
+    },
     focusHints(): string[] | undefined {
       for (const { row, column } of matches(" move focus · Esc closes")) {
         if (row !== 0 && background(row, column + 1) !== REPL_PALETTE.drawerSurface) {

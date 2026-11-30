@@ -5643,18 +5643,14 @@ function drawnBoxesOf(
   return found;
 }
 
-/** The chat window this frame published, or a name nothing measured. */
-function sidekickViewportOf(manifest: ReplLayoutManifest): string {
-  const slot = manifest.viewports.find((one) => one.window === SIDEKICK_WINDOW);
-  return slot === undefined ? "box:no-chat-window" : slot.id;
-}
-
 /** What one bounded preparation measured, and the frame it decided on. */
 export interface ReplPrepared {
   readonly context: ReplPresentationContext;
   readonly presentation: ReplPresentation;
   readonly admission: ReplAdmission;
 }
+
+const MESSAGE_MIN_ROWS = 3;
 
 /** One measuring context, which describes every scrolling viewport empty. */
 function measuringAt(
@@ -5674,8 +5670,7 @@ function measuringAt(
    *
    * Blank rows: their count is the geometry question and their text is not,
    * and a pass still asking how wide the pane is would be fitting text to
-   * nothing. One of them for the minimum composer, which is what the height
-   * below is chosen against.
+   * nothing. Width probes use a single row.
    */
   messageRows = 1,
   /**
@@ -6159,14 +6154,39 @@ export function* prepareFrame(
   // again rather than reusing the probe above — the probe was holding a row
   // inside the tray's viewport so the engine would size that row's control,
   // and a viewport stretched by its own contents reports the room its contents
-  // wanted. Bounded: one pass, never a loop.
-  const measured = presentationFor(
-    view,
-    queuing(measuringAt(widths, windowed, entriesRows, guidanceRows?.length ?? 1, 1, envelope)),
-  );
-  const third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
+  // wanted.
+  const measuringComposerAt = (rows: number): ReplPresentation =>
+    presentationFor(
+      view,
+      queuing(
+        measuringAt(widths, windowed, entriesRows, guidanceRows?.length ?? 1, rows, envelope),
+      ),
+    );
+  // A waiting queue can change its own height as the composer grows.
+  let measuredRows = (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS;
+  let measured = measuringComposerAt(measuredRows);
+  let third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
   if (!third.ok) {
     return third;
+  }
+  const inspection = profileFor(view.size) === "narrow" ? "content" : "inspection";
+  const messageBox = `box:${inspection}:sidekick:message`;
+  const hasMessage = third.value.boundsOf(messageBox) !== undefined;
+  const chatViewport = measured.manifest.viewports.find((slot) => slot.window === SIDEKICK_WINDOW);
+  const messageRoom = chatViewport?.id ?? SIDEKICK_BODY;
+  const room = third.value.boundsOf(messageRoom);
+  let capacity = capacityOf(room);
+  // A collapsed viewport loses the overflow amount. Measure with one editor
+  // row to distinguish a screen that can keep two editable rows from one
+  // that only has room for one.
+  if (measuredRows > 1 && room !== undefined && capacity === 0 && hasMessage) {
+    measuredRows = 1;
+    measured = measuringComposerAt(measuredRows);
+    third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
+    if (!third.ok) {
+      return third;
+    }
+    capacity = capacityOf(third.value.boundsOf(messageRoom));
   }
   // The entry reading, fitted to the transcript's measured inner width. It
   // happens here — after the widths are known and before anything is admitted —
@@ -6228,9 +6248,8 @@ export function* prepareFrame(
   // there measured text nobody was going to draw — and measured it again on
   // every keystroke. Showing or revealing the chat publishes that window again,
   // and this is the pass that fits it against the geometry it has now.
-  const presentsChat = measured.manifest.viewports.some((slot) => slot.window === SIDEKICK_WINDOW);
   const chat =
-    chatRoom < 1 || !presentsChat
+    chatRoom < 1 || chatViewport === undefined
       ? Ok(undefined)
       : yield* (chatStore ?? createChatPreparationStore(createPlainFitStore())).prepare(
           view,
@@ -6248,8 +6267,7 @@ export function* prepareFrame(
   // Soft wrapping is display only: the string below is the one the person is
   // editing, and the cuts put no newline into it.
   // TODO replaces the chat viewport and leaves the composer mounted.
-  const inspection = profileFor(view.size) === "narrow" ? "content" : "inspection";
-  const messageWidth = widthOf(third.value, `box:${inspection}:sidekick:message`);
+  const messageWidth = widthOf(third.value, messageBox);
   const editors = new Map<string, ReplEditor>();
   const message =
     chatRoom < 1 || messageWidth < 1
@@ -6286,19 +6304,13 @@ export function* prepareFrame(
     }
     editors.set("todo:editor", fitted.value);
   }
-  // How tall the composer may be on this screen, and how tall it is.
-  //
-  // `C` is the chat capacity of the frame just measured, which carries the
-  // edge and exactly one value row — the minimum composer. Growing to `h`
-  // value rows takes `h - 1` rows from the chat, so `h` at most `C` leaves it
-  // one row. Six is the accepted cap, and the fitted rows may be fewer.
-  const messageRoom = presentsChat ? sidekickViewportOf(measured.manifest) : SIDEKICK_BODY;
-  const capacity = capacityOf(third.value.boundsOf(messageRoom));
+  // The measured viewport can spare all but one row for composer growth.
+  const maxRows = capacity === 0 ? 1 : measuredRows + capacity - 1;
   const fittedRows = message.value?.display.length ?? 0;
   const height =
     message.value === undefined
       ? 1
-      : Math.max(1, Math.min(fittedRows, MESSAGE_VALUE_ROWS, Math.max(1, capacity)));
+      : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
   // The newest rows, because the end is where somebody is typing.
   const shown =
     message.value === undefined
@@ -6312,25 +6324,7 @@ export function* prepareFrame(
             .map((own) => own.text)
             .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
         );
-  // One more structural measurement when the composer is taller than the
-  // minimum, so the capacity the chat is admitted against is the capacity of
-  // the frame that will actually be drawn. Bounded: one pass, never a loop.
-  const placed =
-    shown === undefined || shown.length <= 1
-      ? measured
-      : presentationFor(
-          view,
-          queuing(
-            measuringAt(
-              widths,
-              windowed,
-              entriesRows,
-              guidanceRows?.length ?? 1,
-              shown.length,
-              envelope,
-            ),
-          ),
-        );
+  const placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
 
   const geometry =
     placed === measured

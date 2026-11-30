@@ -487,6 +487,7 @@ retained session again to verify that the current viewport supplies the size.
 | `Terminal.Scroll` | Supply `delta` or `pattern`. In a pattern, `d` and `u` are wheel notches and `.` waits one tick (default 16 ms, configurable with `tick`). A run of the same mark is one step. The first wait after a key or wheel burst also waits for its frame. Optional `at={{ row, column }}` targets a cell. |
 | `Repl.Sidekick.Activate` | Clicks the visible Sidekick tab and waits for the composer to gain focus. Start with focus elsewhere to exercise tab activation. |
 | `Repl.Sidekick.OpenAnswer` | Clicks the visible Sidekick answer control and waits for focus in the answer editor. |
+| `Repl.Sidekick.ReadComposer` | Reads the visible bordered composer in the active PTY. With `as`, binds its zero-based interior `top` and exclusive `bottom`, the editable `rows` with trailing spaces removed, and the painted `caret` cell or null. |
 
 For builds with numbered focus shortcuts, use the component for the region
 that should receive the next input. For example, use `<Repl.Focus.Draft />`
