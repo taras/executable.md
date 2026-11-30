@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { place } from "./report.ts";
 
+export const CALLS = ".calls.json";
+
 export const Coverage = z.object({
   result: z.array(
     z.object({

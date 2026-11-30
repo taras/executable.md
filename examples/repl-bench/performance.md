@@ -13,3 +13,8 @@ Use this guide when choosing a REPL optimization and checking its effect on the 
    calls. The timing runs showed no consistent speedup.”
 
 3. **Count the whole list. Build only the visible rows.** Use the underlying data to find the next item, even when it is offscreen. Test both edges of the viewport: moving focus past an edge should reveal the next item, and activating it should select that item.
+
+4. **Set the saved counts beside both revisions.** Run
+   [Compare a baseline with base and candidate counts](../xmd-profile/README.md#compare-a-baseline-with-base-and-candidate-counts)
+   on fresh captures from each revision. It shows the saved, base and
+   candidate value of every measure and writes nothing.
