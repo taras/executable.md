@@ -43,9 +43,28 @@ conformance follows from the text - without reading the implementation.
 - Authored syntax, observable behavior, conformance: executable-mdx-spec.md.
   Feature specifications refine their own surfaces and interfaces.
 - Workflow behavior: workflow-workspace-spec.md (single home). REPL behavior
-  including composition: repl-spec.md (single home). Agent conversations:
+  and shared composition contracts: [REPL specification](repl-spec.md).
+  Agent conversations:
   acp-client-spec.md; native handoff: native-agent-session-launch-spec.md.
 - Formatter command and source preservation: [formatter-spec.md](formatter-spec.md).
 - Each rule has exactly one home; other documents link to it. When two
   documents disagree, the owning home wins - fix the stale copy in the same
   change.
+
+### Sidekick outcomes
+
+A named Sidekick scenario owns the outcome it specifies, including when an
+accepted scenario still has steps awaiting implementation. For implemented
+outcomes, read the assertions in the [executable Sidekick spec](sidekick.test.md).
+A passing scenario establishes only what it checks.
+
+In the feature PR, correct any broader REPL prose that conflicts with the
+accepted outcome. Replace clauses that repeat the outcome with a relative link
+to the named scenario’s section. Keep uncovered cases and shared contracts in
+their owning sections. For example, the
+[focused resize scenario](sidekick.test.md#focused-message-across-resize)
+checks continued editing across a resize. The REPL spec still owns which
+location members a resize preserves.
+
+See the [scenario authoring guide](../.agents/executable-style.md#writing-gherkin-scenarios)
+when describing a behavior with Given, When and Then.
