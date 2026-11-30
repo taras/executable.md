@@ -6116,6 +6116,67 @@ function waits(events: readonly DurableEvent[]): DurableEvent[] {
   );
 }
 
+/** A delay nothing but SLPR2's `<Sleep>` arms a host timer for. */
+const WAIT_MS = 61_013;
+
+/** The host timers armed for one delay, and which of them were cleared. */
+interface ObservedTimer {
+  /** Opens when the first timer for the delay is armed. */
+  readonly armed: Operation<void>;
+  readonly ids: unknown[];
+  readonly cleared: unknown[];
+}
+
+/**
+ * A double over the host timer, for the calling scope.
+ *
+ * Effection's `sleep` arms the global `setTimeout` when it is entered and clears
+ * it from its teardown, so this is where a `<Sleep>` that is really waiting can
+ * be seen. Every call is delegated to the host's own functions; only timers armed
+ * for `delay` are recorded. The originals are restored by a cleanup registered
+ * before they are replaced.
+ */
+function* useObservedTimer(delay: number): Operation<ObservedTimer> {
+  const arming = Object.getOwnPropertyDescriptor(globalThis, "setTimeout");
+  const clearing = Object.getOwnPropertyDescriptor(globalThis, "clearTimeout");
+  const set = globalThis.setTimeout;
+  const clear = globalThis.clearTimeout;
+  if (arming === undefined || clearing === undefined) {
+    throw new Error("this host does not define its timers on the global object");
+  }
+  yield* ensure(() => {
+    Object.defineProperty(globalThis, "setTimeout", arming);
+    Object.defineProperty(globalThis, "clearTimeout", clearing);
+  });
+  const armed = gate();
+  const ids: unknown[] = [];
+  const cleared: unknown[] = [];
+  // Deno defines both as accessors; the double is a plain value either way.
+  Object.defineProperty(globalThis, "setTimeout", {
+    configurable: true,
+    writable: true,
+    value(...args: unknown[]): unknown {
+      const id = Reflect.apply(set, globalThis, args);
+      if (args[1] === delay) {
+        ids.push(id);
+        armed.open();
+      }
+      return id;
+    },
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    configurable: true,
+    writable: true,
+    value(id: unknown): void {
+      if (ids.includes(id)) {
+        cleared.push(id);
+      }
+      Reflect.apply(clear, globalThis, [id]);
+    },
+  });
+  return { armed: armed.opened, ids, cleared };
+}
+
 /**
  * `<Sleep>` in an entry (spec §6.24).
  *
@@ -6152,49 +6213,39 @@ describe("REPL entries: an entry that waits with <Sleep>", () => {
     ]);
   });
 
-  it("SLPR2: Stop ends a one-minute wait without committing it", function* () {
-    const reached = gate();
-    /** The session's own stream, opening `reached` once the block before the wait commits. */
-    class Watched extends InMemoryStream {
-      override *append(event: DurableEvent): Operation<void> {
-        yield* super.append(event);
-        if (event.type === "yield" && event.description.type === "eval") {
-          reached.open();
-        }
-      }
-    }
-    const backing = new Watched();
-    const holder: ReplExecution = { id: "entries", stream: backing };
+  it("SLPR2: Stop clears the timer of a wait the entry is suspended in", function* () {
+    const timer = yield* useObservedTimer(WAIT_MS);
+    const holder = replExecution();
 
     yield* scoped(function* () {
       const session = opened(yield* openReplSession({ execution: holder }));
-      accepted(
-        yield* session.submit(
-          [
-            "```js eval",
-            "const ready = true;",
-            "```",
-            "",
-            '<Sleep duration="1min" />',
-            "",
-            "after",
-            "",
-          ].join("\n"),
-        ),
+      accepted(yield* session.submit(`<Sleep duration="${WAIT_MS}ms" />\n\nafter\n`));
+
+      // The barrier is the Sleep's own timer: nothing else arms one for this
+      // delay, so the entry has reached the element and the wait is pending.
+      yield* awaiting("the entry arming its wait", timer.armed);
+      expect(timer.ids).toHaveLength(1);
+      expect(timer.cleared).toEqual([]);
+      const pending = yield* holder.stream.readAll();
+      expect(pending.some((event) => event.type === "close" && event.coroutineId === "root")).toBe(
+        false,
       );
-      yield* awaiting("the entry reaching its wait", reached.opened);
-      const key = "entry-1";
+      expect(waits(pending)).toHaveLength(0);
+
       const answered = gate();
       let stopped: Result<void> | undefined;
       yield* spawn(function* () {
-        stopped = yield* session.stopEntry(key);
+        stopped = yield* session.stopEntry("entry-1");
         answered.open();
       });
       yield* awaiting("Stop answering while the entry waits", answered.opened);
       expect(stopped?.ok).toBe(true);
     });
 
-    const events = yield* backing.readAll();
+    // Stop cleared exactly the timer the wait armed.
+    expect(timer.cleared).toEqual(timer.ids);
+
+    const events = yield* holder.stream.readAll();
     const model = projected(events);
     expect(model.entries[0]?.terminal?.status).toBe("cancelled");
     expect(waits(events)).toHaveLength(0);

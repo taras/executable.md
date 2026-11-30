@@ -92,10 +92,12 @@ describe("Tier WFK — forkability and fork selection", () => {
       { id: "e3", event: retained("workspace_file", "write:x:/notes.md"), root: ROOT_B },
       { id: "e4", event: retained("exec", "exec:echo hi"), root: ROOT_B },
       { id: "e5", event: retained("github_search", "search:octo/project"), root: ROOT_B },
-      { id: "e6", event: closed("root"), root: ROOT_B },
+      { id: "e6", event: retained("sleep", "sleep:abc"), root: ROOT_B },
+      { id: "e7", event: closed("root"), root: ROOT_B },
     ]);
 
     expect(forkability.map((entry) => entry.forkable)).toEqual([
+      true,
       true,
       true,
       true,

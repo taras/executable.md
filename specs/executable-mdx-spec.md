@@ -11204,12 +11204,9 @@ prop is refused by ordinary prop validation (§6.5). `as` is refused by the
 component itself, because a wait produces no value to capture. It renders
 nothing and declares no `returns`.
 
-**The duration** is the shared grammar `parseDuration` reads (§Config): a
-positive whole number with a unit — `ms`, `s`, `m`, `min` — or bare digits,
-which are milliseconds. Every value that grammar refuses — blank, zero,
-negative, signed, fractional, malformed, or so long its digits are not a finite
-number — fails the invocation with the grammar's own sentence, labelled
-`<Sleep duration>`. A duration above `2147483647ms` (2³¹−1, about 24 days) is
+**The duration** is the shared grammar `parseDuration` reads (§Config). A value
+that grammar refuses fails the invocation with the grammar's own sentence,
+labelled `<Sleep duration>`. A duration above `2147483647ms` (2³¹−1, about 24 days) is
 refused as well, naming that limit and suggesting consecutive `<Sleep />`
 elements: a host timer treats a longer delay as one millisecond, so admitting it
 would turn the longest waits into immediate ones. `2147483647ms` itself is
@@ -11235,6 +11232,9 @@ the next sibling starts only after that commit.
 
 - `xmd run` waits live and persists nothing; with `--journal` the event is
   retained under the diagnostic journal's policy.
+- `xmd workflow` retains the event in the run's journal. It holds no resource a
+  fork would have to reattach, so a fork at or after it inherits the recorded
+  wait and does not wait again (workflow-workspace-spec §11.4).
 - A partial replay that reaches the committed event restores it without waiting
   again and continues with the work after it.
 - A wait cancelled or interrupted before its event commits left no record, so
@@ -11242,9 +11242,13 @@ the next sibling starts only after that commit.
 - A completed root replays its retained output without expanding the body, so
   no wait happens at all.
 
-The milliseconds are history, not identity: a continuation whose root prop
-supplies a different duration still restores the recorded wait at that
-position.
+The milliseconds are history, not identity: a continuation or fork whose root
+prop supplies a different valid duration still restores the recorded wait at
+that position. Validation is not skipped by a record: the duration is checked
+before the durable operation on every run, so an invalid one fails before any
+wait even where a wait was recorded. The recorded wait is then never reached,
+so a continuation reports that unreached `sleep` record as its divergence, and
+a fork is refused at preflight as divergent at it.
 
 The registration offers no generated use (§5.3.2), so generated XMD cannot
 write `<Sleep>`, and a host that selects the name for generated use is refused.
@@ -12754,6 +12758,7 @@ fragment's own scanned positions.
 | Sample LLM call | `sample` | `sample:{command_preview}` | Only when `sample` modifier is used; Sample Api middleware determines behavior |
 | Resolve components (glob) | `glob` | `resolve:{dir}` | Only when `useDurableGlobResolver` middleware is installed |
 | Read over HTTP | `fetch` | `fetch:{expansion id}` | Normalized request in `description.input`; status, detached headers and text body in the result (§6.18) |
+| Wait for a duration | `sleep` | `sleep:{expansion id}` | Admitted milliseconds as `description.input`, `{ ms }`; an `ok` result with a `null` value, committed when the timer fires. Replay restores it without waiting, and a changed valid duration restores it too; an invalid duration fails validation before the operation is reached. A workflow fork inherits it (§6.24) |
 | Admit generated XMD | `generated_xmd` | `generated:{fragment id}` | The canonical class selection, retained roots, selected root, every selected entry as a name, identity and admitted forms, and the exact request policy in `description.input`; the admitted source, that same policy, and the identity and form of each element the fragment named in the result (workflow-workspace-spec §8.4) |
 | Read the symbols | `syntax_symbols` | `syntax_symbols:{expansion id}` | One per authored `<Syntax />` occurrence. The payload is closed on exactly one member: `{ symbols: string }`, the rendered Markdown the component returned, or `{ refused: non-empty string }`, a named selection canonical core refused. Both are durable values, interpreted only after publication succeeds, so a retained refusal is classified identically live and on replay while a publication failure prevents interpretation and stays terminal. A continuation restores from the record without consulting the filesystem, registry, bundle, host or lexical reference again; existing `{ symbols }` histories remain readable, a missing, additional, mistyped, empty or simultaneous member is stale input and refuses before output or binding, and a cancelled read completes teardown and commits nothing (§5.3.1) |
 
@@ -15578,11 +15583,13 @@ being gone once the halt returns.
 | SLP3 | The longest wait, cancelled | `2147483647ms` is admitted and still pending after an overflowed timer would have fired; halting commits nothing, starts no later sibling and leaves no timer |
 | SLP4 | Partial replay | The committed wait is restored without waiting and without appending, though the continuation's prop-borne duration asks for a minute |
 | SLP4b | Completed-root replay | The complete journal returns the same output with no `<Mark>` expanded and nothing appended |
+| SLP4c | Invalid duration on a continuation | A prop-borne `0s` fails before the recorded wait is reached; nothing is appended, and the run reports that unreached `sleep` record |
 | SLP5 | Interruption before commit | A wait halted while its event is being appended leaves no record, and the continuation waits live and commits exactly one |
-| SLP6 | Refused durations and forms | Blank, whitespace, zero, negative, fractional, unknown-unit, worded and non-finite durations fail with the grammar's sentence; durations past `2147483647ms` fail naming the limit; content and `as` fail naming the form to write; none waits or reaches the next sibling |
+| SLP6 | Refused durations and forms | One row per class the grammar refuses — blank, zero, negative, malformed and non-finite — fails with its sentence (the grammar's own rows are `packages/runtime/tests/duration.test.ts`'s); durations past `2147483647ms` fail naming the limit; content and `as` fail naming the form to write; none waits or reaches the next sibling |
 | SLP7 | Prop validation | A missing duration, a non-string duration and an unknown prop are refused before any wait |
 | SLPR1 | A REPL entry | The wait commits in the entry's own records and the text after it follows |
-| SLPR2 | Stop in a REPL entry | Stop ends a one-minute wait promptly; the entry closes `cancelled` with no committed wait and no text after it |
+| SLPR2 | Stop in a REPL entry | A double over the host timer delegates to the real one and opens the barrier only once the Sleep's own timer is armed; Stop then clears exactly that timer, and the entry closes `cancelled` with no committed wait and no text after it. Without the element the barrier never opens |
+| WFK1 / WFF12 | Workflow fork (workflow-workspace-spec §11.4) | `sleep` is inheritable; a real fork at the recorded wait asking for ten minutes completes inside a one-minute bound with the wait inherited once and the command after it live, a fork after it inherits both, and a fork asking for `0s` is refused at preflight as divergent at the `sleep` event with no run created |
 
 ### Tier DM — Declared Markdown selection and exact source (§5.3)
 

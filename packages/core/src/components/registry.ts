@@ -211,9 +211,9 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
   }),
   core("Sleep", sleepForm, parseJsonObject(sleepProps), {
     description:
-      "Wait before the work after it starts. " +
-      '`<Sleep duration="5s" />` pauses only the sequence it is written in. Write durations ' +
-      "like `500ms`, `30s` or `5min`.",
+      'Wait before continuing. `<Sleep duration="5s" />` delays the elements after it; a ' +
+      "`<Spawn>` running beside it in `<All>` keeps going. Write durations like `500ms`, " +
+      "`30s` or `5min`.",
     as: null,
     context: null,
   }),

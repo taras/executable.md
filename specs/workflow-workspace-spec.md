@@ -4175,6 +4175,14 @@ one: a prefix that contains it leaves nothing to continue.
 Fork never rewinds external systems, and it never repeats one either. What
 decides an external effect is what the history holds about it.
 
+A recorded wait needs nothing outside the run. A completed `<Sleep>`
+(executable-mdx-spec §6.24) is retained as a `sleep` event and holds no timer, so
+a fork at or after it restores the record and does not wait again, whatever valid
+duration the fork's props now supply. An invalid duration still fails before the
+record is reached, so preflight refuses that fork as divergent at the wait. A
+wait that never committed left no event to select, and a fork that reaches its
+position waits live.
+
 A completed Git-host reconciliation record carries the pre-state, the
 observations, the decision and the result, and replays without installing or
 contacting a provider. A fork inherits it: the remote was mutated once, by the
