@@ -47,3 +47,34 @@ document done. In a test, install `useNormalizedOutput()` — the CLI installs i
 and `execute()` does not, so a raw capture shows whitespace the operator never
 sees.
 
+
+### Writing Gherkin scenarios
+
+Give the Scenario a title that names the behavior a person can observe.
+Use **Given** to establish the starting state. Put assertions in **Then**.
+Use **When** for one action or event, leaving its expected results to the
+steps that follow. Each **Then** states one independently verifiable outcome
+and, when implemented, checks that outcome with one behavioral assertion.
+Use sibling Then steps for multiple outcomes of the same trigger. Use a
+separate scenario when a different trigger has its own outcome.
+
+Reuse the fixture or setup shared by related cases. Check existing assertions
+before adding a step, and keep each description as specific as its check.
+If any step lacks an implementation, report the scenario as failed under its
+behavior title and identify the missing steps. A placeholder cannot count as
+a passing acceptance test.
+
+The product [testing language](../specs/testing-spec.md#unsupported-syntax)
+uses native `<Test>` blocks. The session review adapter translates a top-level
+`<Scenario>` into a named test. This adapter-only placeholder illustrates two
+observations from the existing
+[focused resize test](../specs/sidekick.test.md#focused-message-across-resize):
+
+```xml
+<Scenario title="Narrowing shows Sidekick with its composer caret">
+  <Given description="Message has keyboard focus in a 160×36 REPL." />
+  <When description="Resize the terminal to 72×20." />
+  <Then description="Sidekick is the selected surface." />
+  <Then description="The composer caret is visible." />
+</Scenario>
+```
