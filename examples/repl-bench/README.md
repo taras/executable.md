@@ -4,7 +4,7 @@ Use the ReplBench plugin to verify what a person sees in the REPL. Start from
 a tooling checkout prepared with `deno task setup`. The bench uses Bun with
 PTY support to drive the REPL.
 
-[Visual comparison](#compare-repl-builds-with-screenshots) · [UI handoff](#ui-handoff) · [Typing latency](#compare-mounted-typing-latency) · [Publish evidence](#publish-evidence-on-a-draft) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
+[Improving REPL performance](performance.md) · [Visual comparison](#compare-repl-builds-with-screenshots) · [UI handoff](#ui-handoff) · [Typing latency](#compare-mounted-typing-latency) · [Publish evidence](#publish-evidence-on-a-draft) · [Tests](#run-the-tests) · [Plugin components](#plugin-components)
 
 ## Compare REPL builds with screenshots
 
