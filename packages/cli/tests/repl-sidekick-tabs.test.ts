@@ -194,6 +194,47 @@ function* focusShortcut(page: ReplPage, digit: "1" | "7", label?: string) {
 describe("Public Sidekick tabs", () => {
   beforeEach(journalBeforeEach("packages/cli/tests/repl-sidekick-tabs.test.ts"));
 
+  it("keeps focus hints open when there is no eligible Sidekick tab", function* () {
+    const page = yield* useReplPage({ withoutTodo: true });
+    yield* page.until("Message focused", (screen) => screen.composer?.focused === true);
+    yield* page.key("Ctrl+G");
+    yield* page.until("focus hints", (screen) => screen.shows("move focus"));
+    expect(page.screen().shows("[7]")).toBe(false);
+    const before = page.screen().index;
+    yield* page.key("7");
+    yield* page.after(before);
+    expect(page.screen().shows("move focus")).toBe(true);
+    expect(page.screen().composer?.focused).toBe(true);
+  });
+
+  it("offers and focuses the first eligible tab from another narrow outlet", function* () {
+    const alpha = probe("alpha", 0);
+    const beta = probe("beta", 0);
+    const page = yield* useReplPage({
+      plugins: [alpha.plugin, beta.plugin],
+      withoutTodo: true,
+      size: { columns: 112, rows: 20 },
+    });
+    yield* page.until("narrow Sidekick", (screen) => screen.composer?.focused === true);
+    yield* page.type("\x074");
+    yield* page.until("outside Sidekick", (screen) => screen.composer === undefined);
+    yield* page.key("Ctrl+G");
+    yield* page.until("focus hints", (screen) => screen.shows("move focus"));
+    expect(page.screen().shows("[7] ALPHA · opens Sidekick")).toBe(true);
+    expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
+    yield* page.key("Escape");
+    yield* page.until("focus hints dismissed", (screen) => !screen.shows("move focus"));
+    expect([alpha.counts.view, alpha.counts.itemRuns]).toEqual([0, 0]);
+    yield* page.key("Ctrl+G");
+    yield* page.until("focus hints reopened", (screen) => screen.shows("move focus"));
+    yield* page.key("7");
+    yield* page.until(
+      "Alpha header focused in Sidekick",
+      (screen) => screen.shows("> ALPHA") && screen.shows("alpha status ready"),
+    );
+    expect(beta.counts.view).toBe(0);
+  });
+
   it("mounts selected content, owns measured input, and retains independent state and offsets", function* () {
     const alpha = probe("alpha", 42);
     const beta = probe("beta", 24);

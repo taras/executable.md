@@ -258,8 +258,12 @@ import { useReplScreen } from "./screen.ts";
 import type { ReplScreen, ReplScreenEvent } from "./screen.ts";
 import { fields, readDescription } from "./description.ts";
 import {
+  DRAFT_REGION,
   FOCUS_SHORTCUTS,
   MESSAGE_REGION,
+  READING_REGION,
+  SELECTED_REGION,
+  SIDEKICK_TAB_REGION,
   shortcutRegion,
   shortcutRoute,
 } from "./screen-regions.ts";
@@ -1441,10 +1445,17 @@ interface SidekickRoot extends RootReading {
   applyFills(): void;
 }
 
-function hasRegion(descriptions: readonly ReplDescription<ReplAction>[], region: string): boolean {
+function hasRegion(
+  descriptions: readonly ReplDescription<ReplAction>[],
+  region: string,
+  anchor?: string,
+): boolean {
   return descriptions.some((description) => {
     const read = readDescription(description);
-    return read.navigation?.region.key === region || hasRegion(read.children, region);
+    return (
+      (read.navigation?.region.key === region && (anchor === undefined || read.key === anchor)) ||
+      hasRegion(read.children, region, anchor)
+    );
   });
 }
 
@@ -2549,11 +2560,62 @@ function* drive(
       view.adoptTabBody?.();
     }
 
-    function tabShortcut(view: ReplView) {
-      const last = state.lastSidekickTab;
-      const legacy = stagedWorkspace(view)?.todo !== undefined && sidekickTabsEligible(view);
-      const remembered = view.sidekickTabs?.find((tab) => tab.id === last);
-      return remembered ?? (legacy ? undefined : view.sidekickTabs?.[0]);
+    function* shortcutDestination(view: ReplView, region: string) {
+      const from = view.state;
+      const narrow = profileFor(view.size) === "narrow";
+      const route = shortcutRoute(from.route, region, narrow);
+      const selected = region === SELECTED_REGION.key;
+      const revealWork =
+        (selected && roundEditorVisible(view)) ||
+        ((selected || region === DRAFT_REGION.key) && inlineInspectionOpen(view));
+      let sidekickTab = from.sidekickTab;
+      let todoOpen = from.todoOpen;
+      let tabHint: Extract<ReplFocusHint, object> | undefined;
+
+      if (region === SIDEKICK_TAB_REGION.key) {
+        const destination =
+          route === from.route ? view : yield* inputView({ ...from, route }, view.size);
+        if (destination.refusal !== undefined || modalOpen(destination)) {
+          return undefined;
+        }
+        const legacy = stagedWorkspace(destination)?.todo !== undefined;
+        const eligible = destination.sidekickTabs;
+        const tab =
+          eligible?.find((entry) => entry.id === from.lastSidekickTab) ??
+          (legacy ? undefined : eligible?.[0]);
+        todoOpen = tab === undefined && legacy;
+        if (tab === undefined && !todoOpen) {
+          return undefined;
+        }
+        tabHint = {
+          label: tab?.label ?? "TODO",
+          anchor: tab === undefined ? "todo:header" : tabHeader(tab.id),
+          ...(route === from.route ? {} : { route: focusRouteHint(route, narrow) }),
+        };
+        sidekickTab = tab?.id;
+      } else if (region === READING_REGION.key) {
+        sidekickTab = undefined;
+        todoOpen = false;
+      }
+
+      return {
+        changed:
+          route !== from.route ||
+          revealWork ||
+          (todoOpen === true) !== (from.todoOpen === true) ||
+          sidekickTab !== from.sidekickTab,
+        candidate: {
+          ...from,
+          route,
+          todoOpen,
+          sidekickTab,
+          inspection: revealWork ? undefined : from.inspection,
+          draftOpen: selected ? false : from.draftOpen,
+          restore: undefined,
+        },
+        revealWork,
+        tabHint,
+      };
     }
 
     function* focusShortcut(digit: string, starting = false): Operation<boolean | undefined> {
@@ -2570,29 +2632,18 @@ function* drive(
       if (region === undefined) {
         return false;
       }
-      const route = shortcutRoute(state.route, region, profile === "narrow");
-      const revealWork = shortcutRevealsWork(showing, digit);
-      const tab = digit === "7" && tabs.length > 0 ? tabShortcut(showing) : undefined;
-      const todoOpen = digit === "7" ? tab === undefined : digit === "6" ? false : state.todoOpen;
-      const sidekickTab = digit === "7" ? tab?.id : digit === "6" ? undefined : state.sidekickTab;
+      const destination = yield* shortcutDestination(showing, region);
+      if (destination === undefined) {
+        return false;
+      }
+      const { candidate, changed, tabHint } = destination;
       if (
         starting ||
-        revealWork ||
-        route !== state.route ||
-        todoOpen !== state.todoOpen ||
-        sidekickTab !== state.sidekickTab ||
+        changed ||
+        tabHint !== undefined ||
         rendered?.size.columns !== at.columns ||
         rendered.size.rows !== at.rows
       ) {
-        const candidate = {
-          ...state,
-          route,
-          todoOpen,
-          ...(tabs.length === 0 ? {} : { sidekickTab }),
-          inspection: revealWork ? undefined : state.inspection,
-          draftOpen: digit === "3" ? false : state.draftOpen,
-          restore: undefined,
-        };
         const view = yield* inputView(candidate, at, true);
         if (view.refusal !== undefined || modalOpen(view)) {
           return false;
@@ -2606,7 +2657,7 @@ function* drive(
         if (
           size.columns !== at.columns ||
           size.rows !== at.rows ||
-          !hasRegion(descriptions, region)
+          !hasRegion(descriptions, region, tabHint?.anchor)
         ) {
           return false;
         }
@@ -2632,74 +2683,49 @@ function* drive(
       const current = view.state.route;
       const routes = new Map<string, readonly ReplDescription<ReplAction>[]>();
       for (const [digit, region] of FOCUS_SHORTCUTS) {
-        const route = shortcutRoute(current, region, narrow);
-        if (digit === "7" && tabs.length > 0) {
-          const destination =
-            route === current ? view : yield* inputView({ ...state, route }, view.size, false);
-          const tab = tabShortcut(destination);
-          if (tab !== undefined && destination.refusal === undefined && !modalOpen(destination)) {
-            hints.set(digit, {
-              label: tab.label,
-              anchor: tabHeader(tab.id),
-              ...(route === current ? {} : { route: focusRouteHint(route, narrow) }),
-            });
-            continue;
-          }
+        const destination = yield* shortcutDestination(view, region);
+        if (destination === undefined) {
+          continue;
         }
-        const todoOpen = digit === "7" ? true : digit === "6" ? false : state.todoOpen;
-        const sidekickTab = digit === "6" || digit === "7" ? undefined : state.sidekickTab;
-        const changeTab =
-          (todoOpen === true) !== (state.todoOpen === true) || sidekickTab !== state.sidekickTab;
-        const revealWork = shortcutRevealsWork(view, digit);
-        if (route === current && !changeTab && !revealWork) {
+        const { candidate, changed, revealWork, tabHint } = destination;
+        if (!changed && tabHint === undefined) {
           hints.set(digit, undefined);
           continue;
         }
+        const route = candidate.route;
         const key = JSON.stringify([
           route.surface,
           route.view,
           route.right,
-          todoOpen,
+          candidate.todoOpen,
+          candidate.sidekickTab,
           revealWork,
-          digit === "3",
+          candidate.draftOpen,
         ]);
         let descriptions = routes.get(key);
         if (descriptions === undefined) {
-          const destination = yield* inputView(
-            {
-              ...state,
-              route,
-              todoOpen,
-              ...(tabs.length === 0 ? {} : { sidekickTab }),
-              inspection: revealWork ? undefined : state.inspection,
-              draftOpen: digit === "3" ? false : state.draftOpen,
-              restore: undefined,
-            },
-            view.size,
-            false,
-          );
+          const destinationView = yield* inputView(candidate, view.size);
           descriptions = [];
-          if (destination.refusal === undefined && !modalOpen(destination)) {
-            const prepared = yield* prepareInput(destination, yield* rendering());
-            if (!prepared.ok) {
-              throw prepared.error;
+          if (destinationView.refusal === undefined && !modalOpen(destinationView)) {
+            const frame = yield* prepareInput(destinationView, yield* rendering());
+            if (!frame.ok) {
+              throw frame.error;
             }
-            descriptions = prepared.value.presentation.descriptions;
+            descriptions = frame.value.presentation.descriptions;
           }
           routes.set(key, descriptions);
         }
-        if (hasRegion(descriptions, region)) {
+        if (hasRegion(descriptions, region, tabHint?.anchor)) {
           hints.set(
             digit,
-            digit === "3" && roundEditorVisible(view)
-              ? "shows selected work"
-              : revealWork
-                ? "closes inspection"
-                : route !== current
-                  ? focusRouteHint(route, narrow)
-                  : todoOpen
-                    ? "switches to the TODO tab"
-                    : "switches to the Sidekick tab",
+            tabHint ??
+              (region === SELECTED_REGION.key && roundEditorVisible(view)
+                ? "shows selected work"
+                : revealWork
+                  ? "closes inspection"
+                  : route !== current
+                    ? focusRouteHint(route, narrow)
+                    : "switches to the Sidekick tab"),
           );
         }
       }
@@ -4093,13 +4119,6 @@ function* reproject(
 function keyOfFocus(tree: ReplTree<ReplAction>): string | undefined {
   const node = tree.focused();
   return node === undefined ? undefined : tree.keyOf(node);
-}
-
-function shortcutRevealsWork(view: ReplView, digit: string): boolean {
-  return (
-    (digit === "3" && roundEditorVisible(view)) ||
-    ((digit === "3" || digit === "4") && inlineInspectionOpen(view))
-  );
 }
 
 /**
