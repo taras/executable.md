@@ -5674,8 +5674,7 @@ function measuringAt(
    *
    * Blank rows: their count is the geometry question and their text is not,
    * and a pass still asking how wide the pane is would be fitting text to
-   * nothing. One of them for the minimum composer, which is what the height
-   * below is chosen against.
+   * nothing. One row leaves the largest chat viewport to measure.
    */
   messageRows = 1,
   /**
@@ -6286,19 +6285,15 @@ export function* prepareFrame(
     }
     editors.set("todo:editor", fitted.value);
   }
-  // How tall the composer may be on this screen, and how tall it is.
-  //
-  // `C` is the chat capacity of the frame just measured, which carries the
-  // edge and exactly one value row — the minimum composer. Growing to `h`
-  // value rows takes `h - 1` rows from the chat, so `h` at most `C` leaves it
-  // one row. Six is the accepted cap, and the fitted rows may be fewer.
+  // The probe has one value row. Each additional row takes one from the chat,
+  // so the measured chat capacity caps the composer while leaving one chat row.
   const messageRoom = presentsChat ? sidekickViewportOf(measured.manifest) : SIDEKICK_BODY;
   const capacity = capacityOf(third.value.boundsOf(messageRoom));
   const fittedRows = message.value?.display.length ?? 0;
   const height =
     message.value === undefined
       ? 1
-      : Math.max(1, Math.min(fittedRows, MESSAGE_VALUE_ROWS, Math.max(1, capacity)));
+      : Math.max(1, Math.min(Math.max(3, fittedRows), MESSAGE_VALUE_ROWS, capacity));
   // The newest rows, because the end is where somebody is typing.
   const shown =
     message.value === undefined
@@ -6313,7 +6308,7 @@ export function* prepareFrame(
             .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
         );
   // One more structural measurement when the composer is taller than the
-  // minimum, so the capacity the chat is admitted against is the capacity of
+  // probe, so the capacity the chat is admitted against is the capacity of
   // the frame that will actually be drawn. Bounded: one pass, never a loop.
   const placed =
     shown === undefined || shown.length <= 1

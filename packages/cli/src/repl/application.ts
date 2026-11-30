@@ -13995,15 +13995,15 @@ function workspaceControls(
       ...(claiming ? { focus: true } : {}),
     }),
   );
-  if (state.message.length === 0) {
-    const focused = (claim ?? view.focused) === "sidekick:message";
-    const runs = tokenRuns([
-      ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-      { text: MESSAGE_PLACEHOLDER, token: "metadata" },
-    ]);
-    items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
-  } else {
-    for (const [at, own] of messageValueRows(context).entries()) {
+  for (const [at, own] of messageValueRows(context).entries()) {
+    if (at === 0 && state.message.length === 0) {
+      const focused = (claim ?? view.focused) === "sidekick:message";
+      const runs = tokenRuns([
+        ...(focused ? [{ text: " ", token: "caret" } as const] : []),
+        { text: MESSAGE_PLACEHOLDER, token: "metadata" },
+      ]);
+      items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
+    } else {
       items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
     }
   }

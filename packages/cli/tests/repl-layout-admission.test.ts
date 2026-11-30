@@ -2043,7 +2043,7 @@ describe("shared TODO measured content", () => {
       expect(wrapped.boundsOf("todo:header")?.height).toBe(1);
       expect(wrapped.boundsOf("todo:add")?.height).toBe(1);
       const message = wrapped.boundsOf("sidekick:message");
-      expect(message?.height).toBe(1);
+      expect(message?.height).toBe(3);
       expect(wrapped.keys).toContain("sidekick:message:placeholder");
       expect(
         wrapped.boundsOf(todoTaskKeys(parseTodo("- [ ] " + "word ".repeat(70) + "\n"))[0])?.y,

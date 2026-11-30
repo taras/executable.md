@@ -1498,18 +1498,21 @@ control's first cell and the focus surface over its cells, so nothing moves.
 The box is a thin edge around the message, with no heading,
 label or focus marker of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
-edge in the rows the box's measured inner width cut it into, so a short message
-is one row and the box three rows, its edge included. An empty message
-shows the muted placeholder `Send sidekick a message` on that row. The
-placeholder is presentation and never part of the message: the first character
-typed replaces it, and clearing the message brings it back without sending
-anything. The value grows to at most six rows — the edge is not one of them —
-and then shows its caret's rows. Moving the caret reveals the corresponding part
-of the value; text outside that window remains in the message. On a screen with
-less room the cap is smaller: the composer is measured with its edge and one
-value row, and it grows only as far as leaves the chat a row. Growing it takes
-rows from the chat, which keeps following its own newest messages as that room
-shrinks.
+edge at the box's measured inner width. Explicit newlines and soft wraps
+both count toward its displayed rows. The box keeps three editable rows
+including blank space. An empty message shows the muted placeholder
+`Send sidekick a message` in the first row. The first character typed
+replaces the placeholder, and clearing the message brings it back without
+sending anything.
+
+The box grows upward one editable row at a time to six and shrinks as
+displayed rows disappear, including when deletion removes a wrap. Its
+controls move with the top edge while the bottom edge and footer stay
+anchored. The visible rows follow the caret. With the caret at the end of a
+seven-line message, the box shows lines two through seven. Rows outside the
+visible window remain in the message. Where space is limited, the box uses
+fewer editable rows, down to one, to leave a row of chat. Chat keeps following
+its newest messages as its room shrinks.
 
 Wrapping is display only. The message Send carries is the text you typed, with
 your own line breaks, blank lines and whitespace and none of the breaks the pane

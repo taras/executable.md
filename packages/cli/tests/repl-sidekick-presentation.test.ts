@@ -680,8 +680,8 @@ describe("Flow 1 composer presentation", () => {
     yield* page.until("keyboard focus back in the composer", (one) => composerFocused(one));
     const text = typed.locate("Hello World!", COMPOSER_VALUE);
     expect(ink(text.column + "Hello World!".length, text.row).background).toBe(REPL_PALETTE.focus);
-    // The short draft is one display row between the edges.
-    expect(typed.composer?.bottom).toBe((typed.composer?.top ?? 0) + 1);
+    expect(composerRows(typed, "Hello World!")).toEqual(["Hello World!", "", ""]);
+    expect(typed.composer).toEqual(empty.composer);
 
     yield* page.key("Tab");
     const blurred = yield* page.until(
@@ -2690,10 +2690,10 @@ describe("Sidekick original multiline composer ownership", () => {
     const page = yield* useReplPage();
     yield* populateChat(page, 10);
     yield* intoComposer(page);
-    expect(composerRows(page.screen())).toHaveLength(1);
+    expect(composerRows(page.screen())).toHaveLength(3);
     yield* composerPaste(page, "a question whose words have to wrap onto another row of the pane");
     const wrapped = composerRows(page.screen(), "a question");
-    expect(wrapped.length).toBeGreaterThan(1);
+    expect(wrapped.filter(Boolean).length).toBeGreaterThan(1);
     expect(wrapped.join(" ")).toContain("a question whose words");
     expect(wrapped.join(" ")).toContain("another row of the pane");
     yield* composerPaste(page, "\nx\n\né́ 広い", "い");
@@ -2754,15 +2754,15 @@ describe("Sidekick original multiline composer ownership", () => {
     }
   });
 
-  it("MC6: control — an acknowledged Send leaves one row showing the placeholder", function* () {
+  it("MC6: control — an acknowledged Send restores three rows with the placeholder", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "<Output>Done.</Output>\n" });
     yield* intoComposer(page);
     yield* composerPaste(page, "one\ntwo\nthree");
-    expect(composerRows(page.screen()).length).toBeGreaterThan(1);
+    expect(composerRows(page.screen(), "one")).toEqual(["one", "two", "three"]);
     yield* sendComposed(page);
     yield* page.until("the value acknowledged", (one) => chatHas(one, "Done."));
-    expect(composerRows(page.screen())).toHaveLength(1);
+    expect(composerRows(page.screen())).toHaveLength(3);
     expect(composerRows(page.screen())[0]).toContain(PLACEHOLDER);
     expect(personMessages((yield* settledReading(page.repl)).chat)).toEqual(["one\ntwo\nthree"]);
   });
