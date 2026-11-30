@@ -292,7 +292,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
       }
       keys.push(key);
     }
-    return { kind: "select-scope", scopes: keys };
+    return named["revealEntries"] === true
+      ? { kind: "select-scope", scopes: keys, revealEntries: true }
+      : { kind: "select-scope", scopes: keys };
   }
   if (select === "history-positions") {
     return {
@@ -347,10 +349,7 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "inspect-sidekick") {
     const target = named["target"];
     const key = named["key"];
-    return (target === "feedback" ||
-      target === "exchange" ||
-      target === "person" ||
-      target === "entry") &&
+    return (target === "feedback" || target === "exchange" || target === "person") &&
       typeof key === "string"
       ? { kind: "inspect-sidekick", target, key }
       : undefined;

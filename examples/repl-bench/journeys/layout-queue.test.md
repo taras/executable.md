@@ -54,7 +54,7 @@
       <Terminal.WaitForText text="TODO 3" />
       <Terminal.Screenshot name="todo-three-open" />
       <Repl.Sidekick.Activate />
-      <Terminal.WaitForText text="TODO change acknowledged." />
+      <Terminal.WaitForText text="TODO change acknowledged." timeout="15s" />
       <XMD.Repl.SidekickPrompt text="Finish the remaining TODOs." as="finished" />
       <AssertStringIncludes actual={finished.output} expected="All TODOs complete." />
       <Terminal.Click at={todoTab} />

@@ -1087,7 +1087,7 @@ interface ReplSidekickNotice {
 }
 
 interface ReplInspection {
-  readonly kind: "feedback" | "exchange" | "person" | "entry";
+  readonly kind: "feedback" | "exchange" | "person";
   readonly key: string;
   readonly expanded?: boolean;
   readonly turn?: number;
@@ -2560,7 +2560,8 @@ export function reduceRepl(
         {
           ...state.route,
           surface: "entries",
-          view: state.inspection === undefined ? state.route.view : undefined,
+          view:
+            action.revealEntries || state.inspection !== undefined ? undefined : state.route.view,
           scopes: Object.freeze([...action.scopes]),
           // A drawer named a thing inside the scope that was open. Selecting a
           // different scope cannot keep it.
@@ -4711,7 +4712,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       entry?.key,
       entry?.order,
       entry?.terminal?.status,
-      entry?.terminal?.output,
       entry === undefined || staging === undefined
         ? undefined
         : workState(entry, staging.model, staging.live).word,
@@ -8761,15 +8761,6 @@ function inspectionReading(
     }
     title = person.origin?.kind === "acp" ? "Attached client · Message" : "You · Message";
     block("person", person.text);
-  } else if (inspection.kind === "entry") {
-    const entry = view.model.entries.find((item) => item.key === inspection.key);
-    if (entry === undefined) {
-      return undefined;
-    }
-    title = `Round ${entry.order} · Result`;
-    say("status", workState(entry, view.model, view.live).word);
-    link(entry.key, entry.order);
-    block("entry", entry.terminal?.output ?? "");
   } else {
     const turns = exchangeOf(sidekick, inspection.key);
     if (turns.length === 0) {
@@ -13054,13 +13045,10 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}Entry ${entry.order} · ${state.word}`,
-        style:
-          staging.inspection?.kind === "entry" && staging.inspection.key === entry.key
-            ? { ...state.style, selected: true }
-            : state.style,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}Entry ${entry.order} · ${state.word} ›`,
+        style: state.style,
         mark: WORK_MARK,
-        action: inspectionAction("entry", entry.key),
+        action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
     for (const status of staging.activity) {
@@ -13084,22 +13072,6 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
         }),
       );
     }
-    // The record's own final line break ends its last line rather than adding one.
-    const recorded = trimLeadingBlankLines(inertCommandText(entry.terminal?.output ?? ""));
-    const output = recorded.endsWith("\n") ? recorded.slice(0, -1) : recorded;
-    if (output !== "") {
-      found.push(
-        Object.freeze({
-          kind: "text" as const,
-          key: `sidekick:work:${entry.key}:output`,
-          text: output
-            .split("\n")
-            .map((own) => `${CONTROL_ROOM}${MARKER_ROOM}${own}`)
-            .join("\n"),
-          style: styleOf("output"),
-        }),
-      );
-    }
   }
   return found;
 }
@@ -13108,8 +13080,8 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
  * The staged chat: each message marked with who it came from, and the work a
  * message submitted shown after it as work rather than as something said.
  *
- * Only explicit evaluated Output is the Sidekick's own row. An entry's state and
- * output are read from the model, never from a reply's wording.
+ * Only explicit evaluated Output is the Sidekick's own row. An entry's state is
+ * read from the model, never from a reply's wording.
  */
 function workspaceChatComposed(
   reading: ReplSidekickReading,
