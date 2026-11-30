@@ -65,8 +65,14 @@
       <AssertEquals actual={notification.row < 8} expected={true} />
       <AssertEquals actual={notification.column > 100} expected={true} />
       <Terminal.Screenshot name="failure-notification" />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Send sidekick a message" />
+      </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Repl.Focus.Message />
+      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Send sidekick a message" />
+      </Terminal.Region>
       <Terminal.WaitForText text="Sidekick reply failed" as="narrow" />
       <AssertEquals actual={narrow.row < 5 && narrow.column < 10} expected={true} />
       <Terminal.WaitForText text="[History]" row={19} />
