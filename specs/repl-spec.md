@@ -1501,18 +1501,19 @@ holds focus and neutral grey when it does not. The message is drawn inside the
 edge at the box's measured inner width. Explicit newlines and soft wraps
 both count toward its displayed rows. The box keeps three editable rows
 including blank space. An empty message shows the muted placeholder
-`Send sidekick a message` in the first row. The first character typed
-replaces the placeholder, and clearing the message brings it back without
-sending anything.
+`Send sidekick a message` in the first row. The placeholder never enters the
+message value. The first character typed replaces the placeholder, and
+clearing the message brings it back without sending anything.
 
-The box grows upward one editable row at a time to six and shrinks as
-displayed rows disappear, including when deletion removes a wrap. Its
-controls move with the top edge while the bottom edge and footer stay
-anchored. The visible rows follow the caret. With the caret at the end of a
-seven-line message, the box shows lines two through seven. Rows outside the
-visible window remain in the message. Where space is limited, the box uses
-fewer editable rows, down to one, to leave a row of chat. Chat keeps following
-its newest messages as its room shrinks.
+The box grows upward one editable row at a time to six. The borders sit
+outside those rows. The box shrinks as displayed rows disappear, including
+when deletion removes a wrap. Its controls move with the top edge while
+the bottom edge and footer stay anchored. The visible rows follow the caret.
+With the caret at the end of a seven-line message, the box shows lines two
+through seven. Rows outside the visible window remain in the message. Where
+space is limited, the box uses fewer editable rows, down to one, to leave a
+row of chat. Growth takes rows from chat, which keeps following its newest
+messages as its room shrinks.
 
 Wrapping is display only. The message Send carries is the text you typed, with
 your own line breaks, blank lines and whitespace and none of the breaks the pane

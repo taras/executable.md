@@ -75,7 +75,7 @@ import {
   roundEditorOutlineProps,
   composerOutlineProps,
   COMPOSER_EDGES,
-  COMPOSER_INPUT_PROPS,
+  composerInputProps,
   trayPartProps,
   SPACER_PROPS,
   statedActionRowProps,
@@ -13995,7 +13995,15 @@ function workspaceControls(
       ...(claiming ? { focus: true } : {}),
     }),
   );
-  for (const [at, own] of messageValueRows(context).entries()) {
+  // The input box reserves blank rows without mounting descriptions for them.
+  const rows = messageValueRows(context);
+  const displayed = context.measuring
+    ? 1
+    : context.editors?.get("sidekick:message")?.display.length;
+  for (const [at, own] of rows.entries()) {
+    if (displayed !== undefined && at >= displayed) {
+      break;
+    }
     if (at === 0 && state.message.length === 0) {
       const focused = (claim ?? view.focused) === "sidekick:message";
       const runs = tokenRuns([
@@ -15233,6 +15241,7 @@ function workspacePresentation(input: {
       ...byKey("sidekick:message:placeholder"),
       ...startingWith("sidekick:message:value:"),
     ];
+    const composerHeight = messageValueRows(context).length;
     const composer =
       byKey("sidekick:message").length === 0
         ? []
@@ -15249,7 +15258,7 @@ function workspacePresentation(input: {
                   key: "sidekick:message",
                   control: true,
                   region,
-                  props: COMPOSER_INPUT_PROPS,
+                  props: composerInputProps(composerHeight),
                   // Fitted rather than grown, so each row keeps its runs: the
                   // caret and the muted placeholder are drawn from them.
                   children: composerRows.map((one) =>
@@ -15284,7 +15293,7 @@ function workspacePresentation(input: {
         ? trayHeader.length +
           statusRows.length +
           queueRows.length +
-          (composer.length === 0 ? 0 : composerRows.length + COMPOSER_EDGES)
+          (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
         : "fit");
     return [
       ...headerRows("conversation", region, header),
