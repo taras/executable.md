@@ -48,7 +48,7 @@ export interface ReplHostCapabilities {
   /** A fresh opaque, URL-safe name for one execution. */
   identify(): string;
   /** Create this file, failing if it already exists. */
-  createExclusive(path: string): Promise<void>;
+  createExclusive(path: string, mode?: number): Promise<void>;
   /** Append this already-terminated record to that file. */
   appendRecord(path: string, record: string): Promise<void>;
 }
@@ -87,8 +87,8 @@ export function* installReplHost(host: ReplHostCapabilities): Operation<void> {
       *identify(): Operation<string> {
         return host.identify();
       },
-      *createExclusive([path]: [string]): Operation<void> {
-        yield* until(host.createExclusive(path));
+      *createExclusive([path, mode]): Operation<void> {
+        yield* until(host.createExclusive(path, mode));
       },
       *appendRecord([path, record]: [string, string]): Operation<void> {
         yield* until(host.appendRecord(path, record));

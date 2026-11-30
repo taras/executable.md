@@ -2407,11 +2407,17 @@ Include directories configure the current command. They add no location member,
 manifest or profile record; pass them again when reopening if new work needs
 them. The location remains route state, and existing events retain past work.
 
-Each execution is one file of serialized ordinary `DurableEvent`s — the same
-records any other XMD run writes. There is no manifest, no cache, no materialized
-model, no checkpoint file and no record type of the REPL's own. The file and the
-location are the whole of the state, which is what makes reconstruction from them
-possible at all.
+Entry history is a file of serialized ordinary `DurableEvent`s.
+[Sidekick history](#sessions-two-owners-and-which-conversation-you-are-reading)
+has its own file. The histories and location reconstruct the retained work and
+the route.
+
+A clean exit saves the exact unsent Sidekick composer text in private local
+state owned by the execution. Reopening that execution restores the editable
+text, including its whitespace, without appending a history record or
+starting a conversation turn. Clearing the composer or successfully sending
+its contents leaves it empty on the next clean exit and reopen. The Round
+draft remains part of the location.
 
 Forwarded command presentation belongs to this process and the entry that
 produced it. It remains available after that entry joins, but a frozen history

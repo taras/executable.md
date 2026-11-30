@@ -85,7 +85,7 @@ export interface ReplHostApi {
    * names, so a name already taken is somebody else's history and quietly
    * appending to it would join two executions into one.
    */
-  createExclusive(path: string): Operation<void>;
+  createExclusive(path: string, mode?: number): Operation<void>;
   /**
    * Append one record, returning only once it has reached the file.
    *

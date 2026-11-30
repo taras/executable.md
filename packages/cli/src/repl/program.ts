@@ -1076,6 +1076,15 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       return Err(error instanceof Error ? error : new Error(String(error)));
     }
   }
+  if (startup !== undefined) {
+    try {
+      state = { ...state, message: yield* repository.readMessageDraft(execution) };
+    } catch (error) {
+      const reason =
+        error instanceof Error ? error.message : "The saved Sidekick draft could not be read.";
+      return options.headless === undefined ? yield* refuseOpen(reason) : Err(new Error(reason));
+    }
+  }
   const opened = yield* openReplSession({
     execution,
     projectCwd,
@@ -3819,6 +3828,9 @@ function* drive(
     }
   });
 
+  if (outcome.ok && state.message !== start.message) {
+    yield* repository.saveMessageDraft(execution, state.message);
+  }
   return outcome;
 }
 
