@@ -643,3 +643,75 @@
     </XMD.Build>
   </TempDir>
 </Test>
+
+<Cwd as="checkout" />
+<Each in={[[160, 36, 5, 2], [120, 30, 4, 3], [72, 20, 3, 4]]} let="size">
+  <Test name={"Seven waiting messages show both queue edges at " + size[0] + " columns"} timeout="90s">
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-ui-queue.md"} waitTimeout="10s">
+          <Terminal.Type text="Start the held checkout round." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="1 ●" timeout="45s" />
+          <Repl.Focus.Message />
+          <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.Type text={"Queue witness " + number} />
+              <Terminal.WaitForText text={"Queue witness " + number} />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="Send sidekick a message" />
+            </Terminal.Region>
+          </Each>
+
+          <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="notice" />
+          <Terminal.WaitForText text="Queue witness 1" row={notice.row + 1} as="first" />
+          <Terminal.WaitForText text="Send sidekick a message" as="composer" />
+          <Terminal.WaitForText text="Round 1 · ● running" as="conversation" />
+          <AssertEquals actual={conversation.row < notice.row} expected={true} />
+          <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
+            <If condition={number <= size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number} />
+            </If>
+            <If condition={number > size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} present={false} />
+            </If>
+          </Each>
+          <Terminal.Screenshot name="queue-top" format="png" />
+          <Terminal.WaitForText text="↓ more" row={notice.row} />
+          <Terminal.WaitForText text="↑" row={notice.row} present={false} />
+          <Terminal.Scroll at={first} delta={1} />
+          <Terminal.WaitForText text="Queue witness 1" present={false} />
+          <Terminal.Screenshot name="queue-first-wheel" format="png" />
+          <Terminal.WaitForText text="↑↓ more" row={notice.row} />
+          <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
+            <If condition={number >= size[3] && number < size[3] + size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number - size[3] + 1} />
+            </If>
+            <If condition={number < size[3] || number >= size[3] + size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} present={false} />
+            </If>
+          </Each>
+          <Terminal.Scroll at={first} delta={1} />
+          <Terminal.WaitForText text="Queue witness 7" row={notice.row + size[2]} />
+          <Terminal.Screenshot name="queue-end" format="png" />
+          <Terminal.WaitForText text="↑ more" row={notice.row} />
+
+          <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
+            <If condition={number <= 7 - size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} present={false} />
+            </If>
+            <If condition={number > 7 - size[2]}>
+              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number - 7 + size[2]} />
+            </If>
+          </Each>
+          <Terminal.WaitForText text="Send sidekick a message" row={composer.row} />
+          <Terminal.WaitForText text="Round 1 · ● running" row={conversation.row} />
+          <Terminal.Type text="Still drafting" />
+          <Terminal.Region name="sidekick-composer" focused={true}>
+            <Terminal.WaitForText text="Still drafting" />
+          </Terminal.Region>
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

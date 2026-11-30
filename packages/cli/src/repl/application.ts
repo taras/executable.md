@@ -2180,14 +2180,22 @@ export function readsGeometry(action: ReplAction): boolean {
 }
 
 /**
- * Where one wheel tick moves a measured window: three rows, clamped to the
+ * Where one wheel tick moves a measured window, clamped to the
  * reading and to the focused control's displayed extent.
  *
  * The root carries a wheel batch's geometry forward from this answer, so the
  * reduction and that carry read one destination.
  */
-export function wheelDestination(window: ReplWindow, direction: "up" | "down"): number {
-  const requested = scrolled(window, direction === "up" ? -3 : 3);
+export function wheelDestination(
+  window: ReplWindow,
+  direction: "up" | "down",
+  key: string,
+): number {
+  // A short queue can have hidden rows on both sides even when both edges
+  // are fewer than three rows apart.
+  const step =
+    key === QUEUE_WINDOW ? Math.min(3, Math.max(1, window.total - window.capacity - 1)) : 3;
+  const requested = scrolled(window, direction === "up" ? -step : step);
   const focus = window.focus;
   return focus === undefined
     ? requested
@@ -2291,7 +2299,7 @@ export function reduceRepl(
       if (window === undefined || window.capacity < 1) {
         return settled(given);
       }
-      const next = wheelDestination(window, action.direction);
+      const next = wheelDestination(window, action.direction, action.window);
       if (next === window.from) {
         return settled(given);
       }
@@ -13938,7 +13946,7 @@ function workspaceControls(
       queueWindow !== undefined &&
       (queueWindow.less || queueWindow.more)
     ) {
-      const more = queueWindow.more ? "↓ more" : "↑ more";
+      const more = `${queueWindow.less ? "↑" : ""}${queueWindow.more ? "↓" : ""} more`;
       items.push(line("queue-overflow", more, styleOf("metadata")));
     }
   }

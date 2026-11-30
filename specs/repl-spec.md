@@ -1330,7 +1330,8 @@ page move removes the focused row, Freedom chooses its surviving destination
 using the existing recovery rules.
 
 The wheel scrolls the reading beneath your pointer without moving keyboard
-focus. Each decoded tick requests three displayed rows: up moves toward
+focus. Except for a short waiting queue, each tick requests three displayed
+rows. Up moves toward
 preceding content and down toward following content. Content edges stop movement
 without wrapping or moving another reading. Outside the Round editor, when the
 focused control is inside that reading, the wheel stops before hiding it. Use keyboard navigation to
@@ -1846,8 +1847,10 @@ collapse when the final message leaves. The queue has no tab or count.
 
 At 160, 120 and 72 columns the queue shows up to five, four and three fitted
 rows respectively, as constrained by the available height. Overflow scrolls
-within the list. The notice shows `↓ more` while later rows are below it and
-`↑ more` at the end when earlier rows are above it.
+within the list. The notice shows `↓ more` at the top, `↑↓ more` when
+rows are hidden on both sides, and `↑ more` at the end. When the queue holds
+two or three more rows than fit, a wheel tick moves at most one row fewer
+than that overflow, so the first tick from either end can show both cues.
 
 Message is the fixed entry of its keyboard region. Follow, the composer action,
 Stop, Resume and the vertical group of pending X controls belong to that same
