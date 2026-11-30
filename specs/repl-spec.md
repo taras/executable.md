@@ -4417,7 +4417,9 @@ entry.
 Diagnostics describe the execution that answered this submission. They report
 the one-based source locations of rendered text discarded by the entry's
 explicit Output selection, including when the selected output is empty.
-The receipt tells Sidekick the person did not see that text. When a discarded
+The receipt reports up to eight distinct authored ranges from the submitted
+entry. Repeated rendering of the same range uses one slot. The receipt tells
+Sidekick the person did not see that text. When a discarded
 range contains a standalone lowercase `<output>` wrapping a command channel
 interpolation, the receipt explains that the spelling is HTML and offers
 `<Output>` if the author intended to select the text. Ordinary prose and HTML
@@ -4427,8 +4429,11 @@ A captured nonzero exit reports the observed exit as bound data, independently
 of the entry's status. The receipt states which channels exist in the matching
 journal record and names that record. An exec record that failed has no settled
 exit or captured channels. An entry failure identifies its authored source
-location when the execution has one. Journal reads show the failed command and
-any earlier completed effects. None of these facts establishes the intent of
+location when the execution has one. When available, the receipt names the
+matching retained record for a thrown `eval` or an uncaptured nonzero `exec`.
+An `exec` record can have status `ok` and retain a nonzero exit code that
+fails the entry. Journal reads show the failed command and any earlier
+completed effects. None of these facts establishes the intent of
 the entry or how it used a captured result.
 
 Diagnostics contain locations, exit codes and evidence references. Read entry

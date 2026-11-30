@@ -750,6 +750,82 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     }
   });
 
+  it("1205: a repeated suppressed range leaves room for a later authored range", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: followSubmission(
+        ["<Loop max={12}>", "<Cwd />", "</Loop>", "<Cwd />", "<Output>Visible.</Output>"].join(
+          "\n",
+        ),
+      ),
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>" });
+    const answer = yield* held.owner.message("run the entry with repeated rendering");
+    if (!answer.ok) {
+      throw answer.error;
+    }
+    expect(held.session.model.entries[0]?.terminal?.output.trim()).toBe("Visible.");
+    expect(
+      held.fake.prompts[1]?.split("\n").filter((line) => line.includes("suppressed by explicit")),
+    ).toEqual([
+      "- The person did not see rendered text at line 2, column 1, suppressed by explicit Output selection.",
+      "- The person did not see rendered text at line 4, column 1, suppressed by explicit Output selection.",
+    ]);
+  });
+
+  for (const { type, earlier, failing, reason, recordStatus } of [
+    {
+      type: "exec",
+      earlier: "```sh exec\npass\n```",
+      failing: "```sh exec\nfail\n```",
+      reason: "Command failed (exit 7)",
+      recordStatus: "ok",
+    },
+    {
+      type: "eval",
+      earlier: "```ts eval\nconst previousValue = 1;\n```",
+      failing: '```ts eval\nthrow new Error("controlled eval failure");\n```',
+      reason: "controlled eval failure",
+      recordStatus: "err",
+    },
+  ]) {
+    it(`1205: locates the escaping ${type} failure and cites its retained evidence`, function* () {
+      let commands = 0;
+      yield* API.Process.around({
+        *exec() {
+          return { exitCode: commands++ === 0 ? 0 : 7, stdout: undefined, stderr: undefined };
+        },
+      });
+      const held = yield* useHarness();
+      held.fake.script({
+        reply: followSubmission(`${earlier}\n\n${failing}\n\n<Output>Unreached.</Output>`),
+      });
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message(`run the failing ${type} entry`);
+      if (!answer.ok) {
+        throw answer.error;
+      }
+      const entry = held.session.model.entries[0];
+      expect(entry?.terminal?.status).toBe("err");
+      expect(entry?.terminal?.output).not.toContain("Unreached.");
+      const effects = entry?.records.filter((record) => record.type === type);
+      expect(effects).toHaveLength(2);
+      const record = effects?.[1];
+      expect(record).toMatchObject({ status: recordStatus, position: { line: 5, column: 1 } });
+      if (type === "exec") {
+        expect(record?.exec?.exitCode).toBe(7);
+      }
+      const receipt = held.fake.prompts[1];
+      expect(receipt).toContain("Entry entry-1 failed.");
+      expect(receipt).toContain(reason);
+      expect(receipt).toContain(
+        `Execution failed at line 5, column 1. Journal record \`${record?.marker}\`.`,
+      );
+      expect(receipt).toContain("<REPL.Entry.Source entry={1} />");
+      expect(receipt).toContain('<REPL.Entry.Journal entry={1} yq=".records" />');
+    });
+  }
+
   it("feeds back one requested window and consumes the receipt and window as JSON data", function* () {
     let time = 10;
     yield* ReplClock.around({

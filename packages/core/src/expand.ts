@@ -168,6 +168,7 @@ import { healSegment } from "./heal.ts";
 import { scanSegments, splitTextFences } from "./scanner.ts";
 import { scannedTextSource } from "./types.ts";
 import { ExpansionObservations, OBSERVATION_LIMIT } from "./document-observations.ts";
+import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
 import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
@@ -430,16 +431,24 @@ function* locateExpansionFailure<T>(
   try {
     return yield* operation;
   } catch (error) {
-    if (
-      observations !== undefined &&
-      position !== undefined &&
-      typeof error === "object" &&
-      error !== null &&
-      !observations.failures.has(error)
-    ) {
-      observations.failures.set(error, position);
-    }
+    recordFailurePosition(error, position, observations);
     throw error;
+  }
+}
+
+function recordFailurePosition(
+  failure: unknown,
+  position: SourcePosition | undefined,
+  observations: ExpansionObservations | undefined,
+): void {
+  if (
+    observations !== undefined &&
+    position !== undefined &&
+    typeof failure === "object" &&
+    failure !== null &&
+    !observations.failures.has(failure)
+  ) {
+    observations.failures.set(failure, position);
   }
 }
 
@@ -1922,18 +1931,20 @@ function* expandListSegments(
           }
 
           if (codeResult.exitCode !== 0) {
+            const failure: ErrorSegment = {
+              type: "error",
+              // stderr was already displayed on its way past, so the
+              // diagnostic quotes it only when this run retained it — and
+              // what it quotes is what reached this run's boundary (#441).
+              message: codeResult.stderr
+                ? `Command failed (exit ${codeResult.exitCode}): ${codeResult.stderr}`
+                : `Command failed (exit ${codeResult.exitCode})`,
+              source: segment.content,
+            };
+            recordFailurePosition(failure, segment.position, observations);
             result.push(
               yield* checkedCommandFailure(
-                {
-                  type: "error",
-                  // stderr was already displayed on its way past, so the
-                  // diagnostic quotes it only when this run retained it — and
-                  // what it quotes is what reached this run's boundary (#441).
-                  message: codeResult.stderr
-                    ? `Command failed (exit ${codeResult.exitCode}): ${codeResult.stderr}`
-                    : `Command failed (exit ${codeResult.exitCode})`,
-                  source: segment.content,
-                },
+                failure,
                 checkedFailures,
                 environment,
                 imports,
@@ -1953,13 +1964,13 @@ function* expandListSegments(
           if (fatal !== undefined) {
             throw fatal;
           }
-          result.push(
-            yield* raise({
-              type: "error",
-              message: error instanceof Error ? error.message : String(error),
-              source: segment.content,
-            }),
-          );
+          const failure: ErrorSegment = {
+            type: "error",
+            message: error instanceof Error ? error.message : String(error),
+            source: segment.content,
+          };
+          recordFailurePosition(failure, segment.position, observations);
+          result.push(yield* raise(failure));
         }
         break;
       }
@@ -5418,9 +5429,12 @@ export function* expandBody(
         }
         const source = observations.sources.get(segment);
         if (
-          source !== undefined &&
+          source?.start.path === INLINE_SOURCE_PATH &&
           !kept.has(segment) &&
-          !observations.suppressed.includes(source) &&
+          !observations.suppressed.some(
+            (range) =>
+              range.start.offset === source.start.offset && range.end.offset === source.end.offset,
+          ) &&
           renderSegment(segment).trim() !== ""
         ) {
           observations.suppressed.push(source);

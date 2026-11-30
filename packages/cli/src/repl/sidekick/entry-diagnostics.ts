@@ -32,6 +32,7 @@ export const EntryDiagnostics = z.array(
     z.object({
       kind: z.literal("entry-failure"),
       at: location,
+      marker: z.string().optional(),
     }),
   ]),
 );
@@ -44,6 +45,14 @@ function inlineLocation(
   return position?.path === INLINE_SOURCE_PATH
     ? { line: position.line, column: position.column }
     : undefined;
+}
+
+function samePosition(candidate: SourcePosition | undefined, position: SourcePosition): boolean {
+  return (
+    candidate?.offset === position.offset &&
+    candidate.path === position.path &&
+    candidate.generatedSource === position.generatedSource
+  );
 }
 
 export function entryDiagnostics(
@@ -68,10 +77,7 @@ export function entryDiagnostics(
   for (const { position, exitCode } of observed?.captured ?? []) {
     const record = records.find(
       (candidate) =>
-        candidate.exec?.exitCode === exitCode &&
-        candidate.position?.offset === position.offset &&
-        candidate.position.path === position.path &&
-        candidate.position.generatedSource === position.generatedSource,
+        candidate.exec?.exitCode === exitCode && samePosition(candidate.position, position),
     );
     const at = inlineLocation(position);
     diagnostics.push({
@@ -95,9 +101,16 @@ export function entryDiagnostics(
       marker: record.marker,
     });
   }
-  const at = failure === undefined ? undefined : inlineLocation(observed?.failure(failure));
-  if (at !== undefined) {
-    diagnostics.push({ kind: "entry-failure", at });
+  const position = failure === undefined ? undefined : observed?.failure(failure);
+  const at = inlineLocation(position);
+  if (position !== undefined && at !== undefined) {
+    const record = records.findLast(
+      (candidate) =>
+        samePosition(candidate.position, position) &&
+        ((candidate.type === "eval" && candidate.status === "err") ||
+          (candidate.exec !== undefined && candidate.exec.exitCode !== 0)),
+    );
+    diagnostics.push({ kind: "entry-failure", at, ...(record && { marker: record.marker }) });
   }
   return diagnostics;
 }
@@ -147,11 +160,14 @@ export function renderEntryDiagnostics(
         );
         break;
       }
-      case "entry-failure":
+      case "entry-failure": {
         readSource = true;
         readJournal = true;
-        lines.push(`- Execution failed at ${describeLocation(diagnostic.at)}.`);
+        const evidence =
+          diagnostic.marker === undefined ? "" : ` Journal record \`${diagnostic.marker}\`.`;
+        lines.push(`- Execution failed at ${describeLocation(diagnostic.at)}.${evidence}`);
         break;
+      }
     }
   }
   if (readSource) {
