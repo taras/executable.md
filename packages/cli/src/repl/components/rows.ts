@@ -167,7 +167,7 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
     node.render(marked(node.input, textOf(node.input, "label")));
     node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
-      if (fields(node.input)?.["select"] === "plugin-tab") {
+      if (fields(node.input)?.["select"] === "sidekick-tab") {
         if (event.kind === "text" && event.text === " ") {
           return tabAction(node.input, "space");
         }
@@ -192,7 +192,7 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         if (event.text === " " && input?.["select"] === "toggle-follow") {
           return { kind: "toggle-follow" };
         }
-        if (event.text === " " && input?.["select"] === "plugin-tab-header") {
+        if (event.text === " " && input?.["select"] === "sidekick-tab-header") {
           return activation(node.input);
         }
         if (event.text === " " && input?.["select"] === "pane" && input["pane"] === "todo") {
@@ -392,8 +392,8 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "exit") {
     return { kind: "exit" };
   }
-  if (select === "plugin-tab-header" && typeof named["tab"] === "string") {
-    return { kind: "select-plugin-tab", tab: named["tab"] };
+  if (select === "sidekick-tab-header" && typeof named["tab"] === "string") {
+    return { kind: "select-sidekick-tab", tab: named["tab"] };
   }
   if (select === "pane") {
     const pane = named["pane"];
@@ -621,7 +621,7 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
           return { kind: "reveal", key: beyond };
         }
       }
-      if (optional(node.input, "purpose") === "plugin-tab") {
+      if (optional(node.input, "purpose") === "sidekick-tab") {
         return event.kind === "pointer"
           ? { kind: "reveal", key: node.key }
           : tabField(node.input, event);
@@ -890,7 +890,7 @@ function tabAction(input: ReplViewData, binding: string): ReplAction | undefined
   const data = named?.[binding];
   if (typeof tab === "string" && typeof revision === "number" && data !== undefined) {
     return {
-      kind: "plugin-tab-input",
+      kind: "sidekick-tab-input",
       tab,
       input: { kind: "action", revision, data, ...(typeof item === "string" ? { item } : {}) },
     };
@@ -934,7 +934,7 @@ function tabField(input: ReplViewData, event: ReplInputEvent): ReplAction | unde
   return caret === undefined
     ? undefined
     : {
-        kind: "plugin-tab-input",
+        kind: "sidekick-tab-input",
         tab,
         input: { kind: "field", revision, key, caret },
       };

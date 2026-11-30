@@ -191,7 +191,7 @@ function* focusShortcut(page: ReplPage, digit: "1" | "7", label?: string) {
   yield* page.key(digit);
 }
 
-describe("Public Sidekick plugin tabs", () => {
+describe("Public Sidekick tabs", () => {
   beforeEach(journalBeforeEach("packages/cli/tests/repl-sidekick-tabs.test.ts"));
 
   it("mounts selected content, owns measured input, and retains independent state and offsets", function* () {

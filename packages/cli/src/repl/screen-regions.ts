@@ -1,8 +1,8 @@
 import {
-  PLUGIN_TAB_HEADER,
-  PLUGIN_TAB_ITEM,
-  PLUGIN_TAB_PART,
-  PLUGIN_TAB_TRAILING,
+  SIDEKICK_TAB_HEADER,
+  SIDEKICK_TAB_ITEM,
+  SIDEKICK_TAB_PART,
+  SIDEKICK_TAB_TRAILING,
 } from "./tabs.ts";
 /**
  * Which keyboard region and group each control of this screen belongs to.
@@ -77,8 +77,8 @@ const SURFACE_REGION: ReplFocusRegion = Object.freeze({
   rank: 0,
   axis: "horizontal",
 });
-const PLUGIN_TAB_REGION: ReplFocusRegion = Object.freeze({
-  key: "plugin-tab",
+const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
+  key: "sidekick-tab",
   rank: 5.5,
   axis: "vertical",
 });
@@ -90,7 +90,7 @@ export const FOCUS_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["4", DRAFT_REGION.key],
   ["5", TABS_REGION.key],
   ["6", READING_REGION.key],
-  ["7", PLUGIN_TAB_REGION.key],
+  ["7", SIDEKICK_TAB_REGION.key],
   ["8", HISTORY_REGION.key],
   ["9", SURFACE_REGION.key],
 ]);
@@ -102,7 +102,7 @@ export function shortcutRegion(digit: string): string | undefined {
 export function shortcutRoute(route: ReplRoute, region: string, narrow: boolean): ReplRoute {
   if (
     region === MESSAGE_REGION.key ||
-    region === PLUGIN_TAB_REGION.key ||
+    region === SIDEKICK_TAB_REGION.key ||
     (narrow && region === READING_REGION.key)
   ) {
     if (narrow) {
@@ -303,19 +303,19 @@ function screenPlacement(
   ) {
     return { region: reading };
   }
-  if (key.startsWith(PLUGIN_TAB_HEADER)) {
+  if (key.startsWith(SIDEKICK_TAB_HEADER)) {
     return fields(input)?.["entry"] === true
-      ? { region: PLUGIN_TAB_REGION, entry: 0 }
+      ? { region: SIDEKICK_TAB_REGION, entry: 0 }
       : { region: TABS_REGION };
   }
   if (
-    key.startsWith(PLUGIN_TAB_ITEM) ||
-    key.startsWith(PLUGIN_TAB_TRAILING) ||
-    key.startsWith(PLUGIN_TAB_PART)
+    key.startsWith(SIDEKICK_TAB_ITEM) ||
+    key.startsWith(SIDEKICK_TAB_TRAILING) ||
+    key.startsWith(SIDEKICK_TAB_PART)
   ) {
     const group = fields(input)?.["group"];
     return {
-      region: PLUGIN_TAB_REGION,
+      region: SIDEKICK_TAB_REGION,
       ...(typeof group === "string" ? { groups: [{ key: group, axis: "horizontal" }] } : {}),
     };
   }
@@ -327,7 +327,7 @@ function screenPlacement(
       ? key.replace(/:action:(up|down|remove)$/, "")
       : undefined;
     return {
-      region: PLUGIN_TAB_REGION,
+      region: SIDEKICK_TAB_REGION,
       ...(key === "todo:header" ? { entry: 0 } : {}),
       ...(key === "todo:header" || key === "todo:add"
         ? { groups: [{ key: "task-tabs", axis: "horizontal" }] }
