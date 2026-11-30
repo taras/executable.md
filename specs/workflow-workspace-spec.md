@@ -2470,11 +2470,12 @@ and an HTTPS GitHub project URL of the form
 `https://github.com/orgs/OWNER/projects/NUMBER` or
 `https://github.com/users/OWNER/projects/NUMBER`.
 
-REPL entries accept eligible organization and user project URLs without a
-project allowlist. They use the shared REPL GitHub API base URL override
-(`XMD_REPL_GITHUB_BASE_URL` or `--github-base-url`).
+Ordinary runs and REPL entries accept eligible organization and user project
+URLs without a project allowlist and ignore `XMD_WORKFLOW_GITHUB_PROJECTS`.
+Ordinary runs use `https://api.github.com`. REPL entries can override that
+base with `XMD_REPL_GITHUB_BASE_URL` or `--github-base-url`.
 
-Ordinary runs and workflows require the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`,
+Workflow starts require the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`,
 a JSON object such as `{"allowed":["https://github.com/orgs/acme/projects/7"]}`.
 The object accepts an optional `endpoint` for the GitHub API base. An unset
 list admits no projects. Matching ignores case and an optional trailing slash.

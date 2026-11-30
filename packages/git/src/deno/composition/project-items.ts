@@ -38,6 +38,8 @@ import { joinedReadCoordinator } from "./pull-request-read-retention.ts";
 
 const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 
+type ProjectReadHost = "run" | "workflow" | { readonly entryOwner: string };
+
 export function useReplProjectItems(
   owner: string,
   source: (endpoint?: string) => GitHubSource = denoGitHubSource,
@@ -46,7 +48,7 @@ export function useReplProjectItems(
 }
 
 export function* useProjectItems(
-  host: "run" | "workflow" | { readonly entryOwner: string },
+  host: ProjectReadHost,
   source: (endpoint?: string) => GitHubSource = denoGitHubSource,
 ): Operation<void> {
   const repl = typeof host === "object";
@@ -55,7 +57,7 @@ export function* useProjectItems(
       if (request.watch && !repl) {
         throw new GitOperationAdmissionError(PROJECT_ITEMS_ELEMENT, "watch requires a REPL entry");
       }
-      const { path, endpoint } = yield* admitProject(request.url, repl, PROJECT_ITEMS_ELEMENT);
+      const { path, endpoint } = yield* admitProject(request.url, host, PROJECT_ITEMS_ELEMENT);
       const read = () => perform(request, path + "/items", () => source(endpoint));
       if (host === "run") {
         return yield* read();
@@ -79,7 +81,7 @@ export function* useProjectItems(
   });
   yield* ProjectFields.around({
     *read([url]) {
-      const { path, endpoint } = yield* admitProject(url, repl, PROJECT_FIELDS_ELEMENT);
+      const { path, endpoint } = yield* admitProject(url, host, PROJECT_FIELDS_ELEMENT);
       const read = function* () {
         return yield* observe(
           yield* source(endpoint).open(),
@@ -134,7 +136,7 @@ function* retainProjectRead<T extends Json>(
 
 function* admitProject(
   url: string,
-  repl: boolean,
+  host: ProjectReadHost,
   element: string,
 ): Operation<{ path: string; endpoint: string | undefined }> {
   const target = projectTarget(url);
@@ -142,9 +144,9 @@ function* admitProject(
     throw new GitOperationAdmissionError(element, "use a GitHub organization or user project URL.");
   }
   let base: unknown;
-  if (repl) {
+  if (typeof host === "object") {
     base = yield* replGitHubBaseUrl();
-  } else {
+  } else if (host === "workflow") {
     const config = readJson((yield* env(WORKFLOW_PROJECTS)) || '{"allowed":[]}');
     const allowed = member(config, "allowed");
     if (!Array.isArray(allowed) || !allowed.every((entry) => projectTarget(entry) !== undefined)) {

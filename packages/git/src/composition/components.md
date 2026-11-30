@@ -377,9 +377,8 @@ result is empty. Use `timeoutSeconds` with `watch` to set a deadline. Branch on 
 distinguish `matched` from `incomplete`. An incomplete result has a `reason`
 of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
 
-In a REPL entry, use a GitHub organization or user project URL that your
-credential can read. In ordinary runs and workflows, the URL must also be
-listed in `XMD_WORKFLOW_GITHUB_PROJECTS`.
+Use a GitHub organization or user project URL that your credential can read.
+When starting a workflow, also list the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`.
 See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
 for credential requirements.
 

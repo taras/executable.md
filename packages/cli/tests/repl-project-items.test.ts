@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { exec } from "@effectionx/process";
 import { readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { describe, it } from "@executablemd/test-support/bdd";
-import { runCli } from "@executablemd/test-support/launch";
+import { cliCommand, launchEnvironment } from "@executablemd/test-support/launch";
 import { expect } from "@executablemd/test-support/expect";
 import { collect } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
@@ -91,7 +91,10 @@ function* fixture(answer: Answer) {
           *cwd() {
             return root;
           },
-          *env() {
+          *env([name]) {
+            if (name === "XMD_WORKFLOW_GITHUB_PROJECTS") {
+              return JSON.stringify({ allowed: ["https://github.com/orgs/elsewhere/projects/1"] });
+            }
             return undefined;
           },
         });
@@ -400,7 +403,7 @@ describe("Project.Fields in a REPL entry", () => {
 });
 
 describe("GitHub project reads in the shipped Deno command", () => {
-  it("enforces project admission and refuses watches in ordinary runs and workflows", function* () {
+  it("reads both components in ordinary runs and applies project admission only to workflows", function* () {
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-project-command-")));
     yield* ensure(() => rm(root, { recursive: true, force: true }));
     const calls: {
@@ -437,7 +440,6 @@ describe("GitHub project reads in the shipped Deno command", () => {
       GH_TOKEN: "projects-read-test-token",
       XMD_EXPERIMENTAL_WORKFLOW: "1",
       XMD_WORKFLOW_RUNS: join(root, "runs"),
-      XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [ORG, USER], endpoint }),
     };
     const snapshot = `<Project.Items ${attributes(ORG, "fields={[67890]}")} />
 
@@ -486,52 +488,104 @@ describe("GitHub project reads in the shipped Deno command", () => {
       ],
     }).expect();
 
-    for (const command of [["run"], ["workflow", "start"]]) {
-      const before = calls.length;
+    const entry = new URL("../src/deno.ts", import.meta.url);
+    const config = new URL("../../../deno.json", import.meta.url);
+    const launcher = join(root, "cli.mjs");
+    // Keep the shipped command assembly and route its GitHub transport to the fixture.
+    yield* writeTextFile(
+      launcher,
+      `const send = globalThis.fetch;
+globalThis.fetch = (input, options) => {
+  const url = new URL(input);
+  const endpoint = ${JSON.stringify(endpoint)};
+  if (Deno.args[0] === "run" && url.origin === ${JSON.stringify(ENDPOINT)}) {
+    return send(endpoint + url.pathname + url.search, options);
+  }
+  if (Deno.args[0] === "workflow" && url.origin === endpoint) {
+    return send(input, options);
+  }
+  throw new Error("Unexpected GitHub endpoint: " + url.origin);
+};
+await import(${JSON.stringify(entry.href)});
+`,
+    );
+    const { command } = cliCommand([]);
+    const launch = (args: string[], configuration?: string) =>
+      exec(command, {
+        cwd: root,
+        arguments: [
+          "run",
+          "--quiet",
+          "--allow-all",
+          "--deny-net=api.github.com",
+          "--config",
+          config.pathname,
+          launcher,
+          ...args,
+        ],
+        env: launchEnvironment({
+          ...env,
+          ...(configuration === undefined ? {} : { XMD_WORKFLOW_GITHUB_PROJECTS: configuration }),
+        }),
+      });
+
+    const otherProject = JSON.stringify({ allowed: [USER], endpoint });
+    const allowed = JSON.stringify({ allowed: [ORG, USER], endpoint });
+
+    for (const configuration of [undefined, otherProject]) {
+      const completed = yield* launch(["run", "org.md"], configuration).expect();
+      expect(JSON.parse(completed.stdout)).toEqual([ISSUE]);
+      expect(calls.splice(0)).toEqual([
+        {
+          method: "GET",
+          url: "/orgs/github/projectsV2/4247/fields?per_page=100",
+          auth: "Bearer projects-read-test-token",
+        },
+        {
+          method: "GET",
+          url: "/orgs/github/projectsV2/4247/items?per_page=100&fields=67890",
+          auth: "Bearer projects-read-test-token",
+        },
+      ]);
+
       for (const [file, component] of [
         ["snapshot.md", "Project.Items"],
         ["org.md", "Project.Fields"],
       ]) {
-        const refused = yield* runCli([...command, file], {
-          cwd: root,
-          env: {
-            ...env,
-            XMD_WORKFLOW_GITHUB_PROJECTS: JSON.stringify({ allowed: [USER], endpoint }),
-          },
-        }).join();
+        const refused = yield* launch(["workflow", "start", file], configuration).join();
         expect(refused.code).not.toBe(0);
         expect(refused.stderr).toContain(
           `<${component}> URL must be listed in XMD_WORKFLOW_GITHUB_PROJECTS`,
         );
+        expect(calls).toHaveLength(0);
       }
-      expect(calls).toHaveLength(before);
-      const completed = yield* runCli([...command, "snapshot.md"], { cwd: root, env }).expect();
-      expect(JSON.parse(completed.stdout)).toEqual([ISSUE]);
-      const afterSnapshot = calls.length;
-      const refused = yield* runCli([...command, "watch.md"], { cwd: root, env }).join();
+    }
+
+    const completed = yield* launch(["workflow", "start", "user.md"], allowed).expect();
+    expect(JSON.parse(completed.stdout)).toEqual([
+      { ...ISSUE, fields: ISSUE.fields.map((field) => ({ ...field, id: userStatusId })) },
+    ]);
+    expect(calls.splice(0)).toEqual([
+      {
+        method: "GET",
+        url: "/users/octocat/projectsV2/7/fields?per_page=100",
+        auth: "Bearer projects-read-test-token",
+      },
+      {
+        method: "GET",
+        url: `/users/octocat/projectsV2/7/items?per_page=100&fields=${userStatusId}`,
+        auth: "Bearer projects-read-test-token",
+      },
+    ]);
+
+    for (const args of [
+      ["run", "watch.md"],
+      ["workflow", "start", "watch.md"],
+    ]) {
+      const refused = yield* launch(args, allowed).join();
       expect(refused.code).not.toBe(0);
       expect(refused.stderr).toContain("watch requires a REPL entry");
-      expect(calls).toHaveLength(afterSnapshot);
+      expect(calls).toHaveLength(0);
     }
-    for (const [command, owner, path, id] of [
-      [["run"], "org", "/orgs/github/projectsV2/4247", 67890],
-      [["workflow", "start"], "user", "/users/octocat/projectsV2/7", userStatusId],
-    ] satisfies [string[], string, string, number][]) {
-      const completed = yield* runCli([...command, `${owner}.md`], { cwd: root, env }).expect();
-      expect(JSON.parse(completed.stdout)).toEqual([
-        { ...ISSUE, fields: ISSUE.fields.map((field) => ({ ...field, id })) },
-      ]);
-      expect(calls.slice(-2).map((call) => call.url)).toEqual([
-        `${path}/fields?per_page=100`,
-        `${path}/items?per_page=100&fields=${id}`,
-      ]);
-    }
-    expect(calls.slice(0, 2)).toEqual(
-      Array(2).fill({
-        method: "GET",
-        url: "/orgs/github/projectsV2/4247/items?per_page=100&fields=67890",
-        auth: "Bearer projects-read-test-token",
-      }),
-    );
   });
 });
