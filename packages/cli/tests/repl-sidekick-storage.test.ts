@@ -83,7 +83,7 @@ function useGatedHost(name: string, gate: Gate): Operation<void> {
       *identify(): Operation<string> {
         return name;
       },
-      *createExclusive([path]: [string]): Operation<void> {
+      *createExclusive([path]): Operation<void> {
         const handle = yield* until(open(path, "wx"));
         yield* until(handle.close());
       },

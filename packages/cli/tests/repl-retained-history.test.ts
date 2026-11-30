@@ -134,7 +134,7 @@ function useHost(name: string, hold?: () => Operation<void> | undefined): Operat
       *identify(): Operation<string> {
         return name;
       },
-      *createExclusive([path]: [string]): Operation<void> {
+      *createExclusive([path]): Operation<void> {
         const handle = yield* until(open(path, "wx"));
         yield* until(handle.close());
       },

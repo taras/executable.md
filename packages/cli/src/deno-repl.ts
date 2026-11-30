@@ -66,7 +66,7 @@ export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<
     // Sixteen random bytes as hex: URL-safe, opaque, and not derived from a
     // path, a clock or a counter, none of which a location should leak.
     identify: () => randomBytes(16).toString("hex"),
-    createExclusive: (path) => open(path, "wx").then((handle) => handle.close()),
+    createExclusive: (path, mode) => open(path, "wx", mode).then((handle) => handle.close()),
     appendRecord: (path, record) => appendFile(path, record),
   });
   yield* useDenoReplTerminal();

@@ -1,11 +1,9 @@
 /**
- * One execution's history, as one append-only file.
+ * One execution's entry history, as one append-only file.
  *
- * The file holds nothing but `serializeDurableEvent` records, one per line. That
- * is the whole storage design: no manifest, no projected model, no cache, no
- * checkpoint index and no UI sidecar. Everything the REPL shows is read back
- * from these records, so there is no second copy of the truth to disagree with
- * them and nothing to migrate when the model changes.
+ * Each line holds one `serializeDurableEvent` record. The entry projection
+ * is reconstructed from these records. Sidekick history and the private
+ * composer draft belong to the execution repository.
  *
  * Reading is hostile. Each line is parsed through `parseDurableEvent`, a file
  * whose last record has no terminating newline is a write that did not finish,

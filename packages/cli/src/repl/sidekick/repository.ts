@@ -18,8 +18,9 @@ import type { EntryRestoreObserver } from "../paged-history.ts";
  * of writes and free of provider work.
  */
 
-import { exists } from "@effectionx/fs";
-import type { Operation } from "effection";
+import { exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { API } from "@executablemd/runtime";
+import { ensure, scoped, type Operation } from "effection";
 
 import { movableWriter, openExecutionFile, readRecords } from "../journal.ts";
 import type { MovableWriter, ReplRepository } from "../journal.ts";
@@ -85,6 +86,8 @@ export interface PairedReplExecution {
 export interface PairedReplRepository extends ReplRepository {
   create(): Operation<PairedReplExecution>;
   open(execution: string): Operation<PairedReplExecution>;
+  readMessageDraft(execution: PairedReplExecution): Operation<string>;
+  saveMessageDraft(execution: PairedReplExecution, text: string): Operation<void>;
   /**
    * Publish a pair for an execution still held in the older single file.
    *
@@ -99,6 +102,9 @@ export function pairedReplRepository(
   paged = false,
   observe?: EntryRestoreObserver,
 ): PairedReplRepository {
+  // Keep the same path when a legacy execution publishes its paired history.
+  const messageDraftPath = (execution: PairedReplExecution): string =>
+    `${executionPath(root, execution.id)}.sidekick-draft`;
   return {
     *create(): Operation<PairedReplExecution> {
       // Published as a pair immediately. Its creator is the only writer that
@@ -150,6 +156,42 @@ export function pairedReplRepository(
         stream: movableWriter(held.stream),
         chat: { form: "legacy", path: legacy },
       };
+    },
+
+    *readMessageDraft(execution): Operation<string> {
+      const path = messageDraftPath(execution);
+      const info = yield* API.Fs.operations.lstat(path);
+      if (!info.exists) {
+        return "";
+      }
+      if (!info.isFile) {
+        throw new Error("The saved Sidekick draft is not a regular file.");
+      }
+      const body = yield* readTextFile(path);
+      try {
+        const text: unknown = JSON.parse(body);
+        if (typeof text === "string") {
+          return text;
+        }
+      } catch {
+        // A parser error can quote the draft.
+      }
+      throw new Error("The saved Sidekick draft is unreadable.");
+    },
+
+    *saveMessageDraft(execution, text): Operation<void> {
+      const path = messageDraftPath(execution);
+      if (text === "") {
+        yield* rm(path, { force: true });
+        return;
+      }
+      yield* scoped(function* () {
+        const temporary = `${path}.${yield* ReplHost.operations.identify()}.tmp`;
+        yield* ReplHost.operations.createExclusive(temporary, 0o600);
+        yield* ensure(() => rm(temporary, { force: true }));
+        yield* writeTextFile(temporary, JSON.stringify(text));
+        yield* API.Fs.operations.rename(temporary, path);
+      });
     },
 
     *upgrade(execution: PairedReplExecution): Operation<PairedReplExecution> {

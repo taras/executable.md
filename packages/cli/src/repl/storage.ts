@@ -6,10 +6,7 @@
  * way the source runtime does but says so for itself. So the path is an Api a
  * runtime-named entrypoint installs, and shared code asks rather than inspects.
  *
- * Nothing here decides *what* is stored. The repository beneath this root holds
- * ordinary serialized DurableEvents and nothing else — no manifest, no cache, no
- * materialized model, no checkpoint file. A reader with the file and the URL has
- * everything, which is only true while that stays true.
+ * The execution repository owns the files beneath this root.
  */
 
 import { type Api, createApi } from "@effectionx/context-api";
