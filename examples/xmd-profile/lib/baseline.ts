@@ -309,7 +309,11 @@ export interface Runtimes {
 // and candidate still compare with each other.
 export function runtimes(
   baseline: string,
-  captures: readonly { readonly side: string; readonly label: string; readonly runtime: string | null }[],
+  captures: readonly {
+    readonly side: string;
+    readonly label: string;
+    readonly runtime: string | null;
+  }[],
 ): Runtimes {
   let known: { side: string; label: string; runtime: string } | null = null;
   for (const { side, label, runtime } of captures) {
@@ -344,7 +348,10 @@ function runtimeLines({ runtime, status }: Runtimes): string[] {
   let summary = "Every receipt records the runtime the baseline was recorded on.";
   if (status.saved === "not comparable") {
     const fresh = runtime.base ?? runtime.candidate;
-    summary = `The saved baseline was recorded on ${runtime.baseline} and the fresh captures ran on ${fresh}, so the saved column is not comparable with them. The fresh base and candidate columns still compare with each other${status.fresh === "verified" ? "" : ", though not every receipt confirms their runtime"}.`;
+    summary =
+      status.fresh === "unverified"
+        ? "A fresh receipt records a runtime different from the saved baseline. Other receipts omit their runtime, so the saved column is not comparable and the fresh comparison is unverified."
+        : `The saved baseline was recorded on ${runtime.baseline} and the fresh captures ran on ${fresh}, so the saved column is not comparable with them. The fresh base and candidate columns still compare with each other.`;
   } else if (status.fresh === "unverified") {
     summary =
       "Not every receipt records a runtime, so this comparison does not verify that the columns ran on the same runtime. Capture the side again with this plugin to verify it.";

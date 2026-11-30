@@ -244,6 +244,18 @@ Deno.test("fresh captures on a common runtime other than the baseline's leave on
   );
 });
 
+Deno.test("partially recorded runtime on both sides explains a saved runtime mismatch", () => {
+  const mixed = runtimes("old", [
+    { side: "base", label: "a", runtime: null },
+    { side: "base", label: "b", runtime: "new" },
+    { side: "candidate", label: "a", runtime: null },
+    { side: "candidate", label: "b", runtime: null },
+  ]);
+  const text = renderPaired("loop.md", recorded(), mixed, []);
+  assert.match(text, /different from the saved baseline/);
+  assert.doesNotMatch(text, /ran on null/);
+});
+
 Deno.test("recorded runtimes that disagree across the fresh captures are refused", () => {
   assert.throws(
     () =>
