@@ -93,6 +93,11 @@ const TESTING = [
   "AssertGreaterOrEqual",
   "AssertLess",
   "AssertLessOrEqual",
+  // Scenario steps. Core's `<Scenario>` reads them as its direct children; a
+  // step invoked anywhere else reaches this registration, which refuses.
+  "Given",
+  "When",
+  "Then",
 ];
 const TEST_AGENT = ["TestAgent", "TestAgent.Scenario"];
 

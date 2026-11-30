@@ -69,6 +69,7 @@ A non-normative table of the selected public vocabulary. In props, `?` marks an 
 | <code>Prompt</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>text?: string; agent?: string; session?: string; timeout?: string; throwOnError?: boolean</code> | <code>text: string</code> |
 | <code>Query</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>value: schema; yq: string</code> | <code>text: string</code> |
 | <code>SafeParse</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>schema: schema</code> | <code>value: schema</code> |
+| <code>Scenario</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>title: string</code> | <code>text: string</code> |
 | <code>Search</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>query: string; after?: object</code> | <code>text: string</code> |
 | <code>Session</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>name?: string; model?: string; effort?: string</code> | <code>text: string</code> |
 | <code>Session.Launch</code> | <code>default component</code> | <code>@executablemd/core</code> | <code>agent?: string; session?: string</code> | <code>text: string</code> |
@@ -100,7 +101,10 @@ A non-normative table of the selected public vocabulary. In props, `?` marks an 
 | <code>CollectOutput</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
 | <code>DiagnosticJournal</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
 | <code>Execution</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>host: string; target?: string; source?: string; action?: string; props?: object</code> | <code>text: string</code> |
+| <code>Given</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 | <code>Testing</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
+| <code>Then</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
+| <code>When</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 | <code>WorkflowRun</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>id?: string</code> | <code>text: string</code> |
 
 ### @executablemd/web
