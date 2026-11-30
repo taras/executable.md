@@ -67,6 +67,10 @@ describe("xmd CLI", () => {
     for (const [source, reason] of [
       ['<Then description="An outcome." />', "belongs directly inside <Scenario>"],
       [
+        '<Scenario title="Misplaced assertion"><Given description="Start."/><When description="Act."/><Then description="Observe."><Assert slot="unused" expr={false}/></Then></Scenario>',
+        "<Then> has no named slots",
+      ],
+      [
         '<Scenario title="Wrong order"><When description="Act." /></Scenario>',
         "expects a direct <Given>",
       ],

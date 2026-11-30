@@ -36,6 +36,15 @@ export function scenarioContent(
     ) {
       throw new Error(`<${expected}> needs a literal description and accepts no other props.`);
     }
+    if (
+      child.children.some(
+        (part) => part.type === "component" && ("slot" in part.props || "slot" in part.expressions),
+      )
+    ) {
+      throw new Error(
+        `<${expected}> has no named slots. Put the implementation in its default body.`,
+      );
+    }
     steps.push(child);
   }
   const missing: string[] = [];

@@ -825,7 +825,9 @@ self-closing step, whitespace, passive prose or an empty code fence supplies
 no implementation. The test fails once with the missing step names and
 descriptions, numbering sibling Then steps in source order. With complete
 steps, their XMD components and executable blocks run in order inside the
-same ordinary Test binding scope. An assertion failure fails that test.
+same ordinary Test binding scope. Write each implementation in its step’s
+default body. An assertion failure fails that test. Scenario uses the same
+`Test` resolution as an authored test at that site.
 
 See the [runnable example](../packages/testing/tests/fixtures/scenario.md)
 and the [authoring conventions](../.agents/executable-style.md#writing-gherkin-scenarios).
