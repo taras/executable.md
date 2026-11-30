@@ -11187,6 +11187,70 @@ An ordinary overridable default, like `<Json>`: inspection reports the
 self-closing form, the `value` capture and text return mode, and the component
 has no durable effect of its own.
 
+### 6.24 Waiting: `<Sleep>`
+
+A document that has to let time pass before its next step says how long:
+
+```md
+<Sleep duration="250ms" />
+```
+
+`<Sleep>` is core's own component (§5.3), an ordinary overridable default: a
+repository `Sleep.md` is chosen ahead of it. Its only authored spelling is
+self-closing, entered through canonical invocation-form dispatch (§5.6), so a
+paired invocation is refused before its children expand. The props schema is
+closed and requires one string, `duration`; a missing, non-string or unknown
+prop is refused by ordinary prop validation (§6.5). `as` is refused by the
+component itself, because a wait produces no value to capture. It renders
+nothing and declares no `returns`.
+
+**The duration** is the shared grammar `parseDuration` reads (§Config): a
+positive whole number with a unit — `ms`, `s`, `m`, `min` — or bare digits,
+which are milliseconds. Every value that grammar refuses — blank, zero,
+negative, signed, fractional, malformed, or so long its digits are not a finite
+number — fails the invocation with the grammar's own sentence, labelled
+`<Sleep duration>`. A duration above `2147483647ms` (2³¹−1, about 24 days) is
+refused as well, naming that limit and suggesting consecutive `<Sleep />`
+elements: a host timer treats a longer delay as one millisecond, so admitting it
+would turn the longest waits into immediate ones. `2147483647ms` itself is
+admitted and waits. Each refusal is an ordinary function-component failure
+(§6.8.1) raised before any timer exists, so under §6.9's default the document
+stops and the siblings after it never begin.
+
+**Only the invoking sequence waits.** An admitted invocation suspends the
+expansion it is written in until the duration has passed; the sibling after it
+starts once the wait completes. Work running beside it — another child of
+`<All>` or `<Spawn>` — carries on. The timer belongs to the invocation's
+Effection scope, so cancelling the document, or the branch it is written in,
+clears it immediately: no timer survives, nothing is committed, and no later
+sibling begins.
+
+#### Retention and replay
+
+The wait is one durable effect of type `sleep`. Its name is `sleep:` followed by
+the expansion's identity (§5.6, §10.1), its input is the admitted
+milliseconds, `{ "ms": 250 }`, and it carries the element's source position.
+The event commits when the timer fires, with an `ok` result and a `null` value;
+the next sibling starts only after that commit.
+
+- `xmd run` waits live and persists nothing; with `--journal` the event is
+  retained under the diagnostic journal's policy.
+- A partial replay that reaches the committed event restores it without waiting
+  again and continues with the work after it.
+- A wait cancelled or interrupted before its event commits left no record, so
+  a continuation waits the whole duration again rather than the remainder.
+- A completed root replays its retained output without expanding the body, so
+  no wait happens at all.
+
+The milliseconds are history, not identity: a continuation whose root prop
+supplies a different duration still restores the recorded wait at that
+position.
+
+The registration offers no generated use (§5.3.2), so generated XMD cannot
+write `<Sleep>`, and a host that selects the name for generated use is refused.
+A REPL entry resolves it through the same core defaults as an ordinary
+document.
+
 ## 7. Entry point
 
 ### 8.1 `execute`
@@ -15496,6 +15560,29 @@ reads back through the existing controls.
 | S6 | A content failure is neither a successful excerpt nor a successful capture |
 | S7 | Cancellation joins the producer's own cleanup, and the component owns no lifetime of its own |
 | S8 | A reply reads a sliced entry's output and its complete root data through the existing controls |
+
+### Tier SLP — `<Sleep>` (§6.24)
+
+Ordering is read from the journal rather than a clock: a registered `<Mark>`
+records how many committed `sleep` events the stream already holds when it
+runs, and each run's stream records what that run appended, which separates a
+wait restored from history from one performed live. A pending wait is proved by
+what has not happened once a sibling beside it has signalled. Where the host
+reports pending timers (Deno, Node), a halted wait is also proved by its timer
+being gone once the halt returns.
+
+| # | Test | Verify |
+|---|------|--------|
+| SLP1 | Sequencing | The sibling after the wait sees one committed `sleep` event, the one before it sees none, at least the duration separates them, nothing is rendered, and the event carries the expansion name, `{ ms }`, the source position and an `ok` `null` result |
+| SLP2 | Only the invoking sequence | A `<Spawn>` beside a one-minute wait in `<All>` runs while the wait is pending, and the sibling after the wait does not |
+| SLP3 | The longest wait, cancelled | `2147483647ms` is admitted and still pending after an overflowed timer would have fired; halting commits nothing, starts no later sibling and leaves no timer |
+| SLP4 | Partial replay | The committed wait is restored without waiting and without appending, though the continuation's prop-borne duration asks for a minute |
+| SLP4b | Completed-root replay | The complete journal returns the same output with no `<Mark>` expanded and nothing appended |
+| SLP5 | Interruption before commit | A wait halted while its event is being appended leaves no record, and the continuation waits live and commits exactly one |
+| SLP6 | Refused durations and forms | Blank, whitespace, zero, negative, fractional, unknown-unit, worded and non-finite durations fail with the grammar's sentence; durations past `2147483647ms` fail naming the limit; content and `as` fail naming the form to write; none waits or reaches the next sibling |
+| SLP7 | Prop validation | A missing duration, a non-string duration and an unknown prop are refused before any wait |
+| SLPR1 | A REPL entry | The wait commits in the entry's own records and the text after it follows |
+| SLPR2 | Stop in a REPL entry | Stop ends a one-minute wait promptly; the entry closes `cancelled` with no committed wait and no text after it |
 
 ### Tier DM — Declared Markdown selection and exact source (§5.3)
 

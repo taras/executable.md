@@ -309,6 +309,25 @@ letting a later step fail obscurely.
 The message is the whole point — write what a reader would need in order to act,
 not that something went wrong.
 
+## Sleep
+
+Waits before the work after it starts.
+
+```mdx
+<Sleep duration="250ms" />
+```
+
+Only the sequence the element is written in waits: work running beside it in
+`<All>` or `<Spawn>` carries on, and the next sibling starts once the duration
+has passed. Cancelling the document ends the wait at once.
+
+The duration is a positive whole number with a unit — `ms`, `s`, `m` or `min` —
+or bare digits, which are milliseconds. A blank, zero, negative, fractional or
+malformed duration fails the element, and so does one above `2147483647ms`
+(about 24 days); write consecutive `<Sleep />` elements for a longer wait.
+
+A completed wait is recorded, so a resumed run passes it without waiting again.
+
 ## Fetch
 
 Reads over HTTP.
