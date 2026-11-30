@@ -62,6 +62,7 @@ import {
   useDenoRepositoryOperations,
   useReplGitHubCheckLogs,
   useReplGitHubSearch,
+  useReplProjectItems,
 } from "@executablemd/git/deno";
 import type { DenoPullRequestOperations, DenoRepositoryOperations } from "@executablemd/git/deno";
 import { Repository } from "@executablemd/git/api";
@@ -305,6 +306,7 @@ export function* replRepositoryInstallation(
     admissions: [...admissions, ...(filesystem.admissions ?? [])],
     *install() {
       yield* useEntryIssueTransport({});
+      yield* useReplProjectItems(owner);
       yield* useReplGitHubSearch(owner, function* (selection) {
         const refuse = () =>
           new GitOperationAdmissionError(

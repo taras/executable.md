@@ -166,6 +166,8 @@ const COMPOSITION_NAMES = [
   "PullRequest.Comments",
   "PullRequest.Checks",
   "GitHub.Search",
+  "Project.Fields",
+  "Project.Items",
   "IssueTracker",
   "Issue",
 ] as const;
@@ -225,7 +227,7 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entry.as).toBe("Optional. Captures the rendered text instead of emitting it.");
   });
 
-  it("ORC1: names all twelve repository-composition components, with contracts", function* () {
+  it("ORC1: names the repository-composition components with their contracts", function* () {
     // Described because the profile carries the Plugin that declares them.
     // `xmd syntax` renders the run profile's vocabulary, and the repository
     // components are the bundled Plugin's rather than the engine's own.
@@ -270,6 +272,13 @@ describe("Tier SX — the run profile the command describes", () => {
     expect(entries.find((entry) => entry.name === "Git.Commit")?.as).toContain("object id");
     expect(entries.find((entry) => entry.name === "PullRequest.Reviews")?.as).toContain("Required");
     expect(entries.find((entry) => entry.name === "Git.Push")?.as).toBe(undefined);
+    const projectItems = entries.find((entry) => entry.name === "Project.Items");
+    expect(projectItems?.props).toMatchObject({
+      properties: {
+        fields: { type: "array", items: { type: "integer" } },
+        timeoutSeconds: { type: "number", exclusiveMinimum: 0 },
+      },
+    });
   });
 
   it("ORC1: a repository component of the same name shadows the default", function* () {

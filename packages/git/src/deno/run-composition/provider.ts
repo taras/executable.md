@@ -39,6 +39,7 @@
  * first operation that needs it.
  */
 
+import { useProjectItems } from "../composition/project-items.ts";
 import { useGitHubSearch } from "../composition/github-search.ts";
 import { useScope } from "effection";
 import type { Operation, Scope } from "effection";
@@ -597,6 +598,7 @@ export function* useRunComposition(options: RunCompositionOptions): Operation<vo
   // The platform's transport, handed to adapters that know the protocol and
   // not the platform. Naming it here is not building one: it is a factory the
   // adapter calls if and when a request turns out to be its own.
+  yield* useProjectItems("run");
   yield* useGitHubIssues({ host: denoGitHubSource, ...options.gitHubIssues });
   const gitHubReads = { host: denoGitHubSource, ...options.gitHubPullRequests };
   yield* useGitHubSearch(

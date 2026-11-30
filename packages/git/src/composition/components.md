@@ -355,6 +355,53 @@ most ten requests. [GitHub REST search rate limits](https://docs.github.com/en/r
 <Query value={pages} yq="[.[].items[].html_url]" as="pullRequestUrls" />
 ```
 
+## Project.Items
+
+Read open issues in a GitHub project’s Ready status.
+
+```xmd
+<Project.Items url="https://github.com/orgs/acme/projects/7" query="is:issue is:open status:Ready" as="readyItems" />
+```
+
+Omit `query` for all accessible issues, pull requests and draft items. The
+snapshot binds an array, which is empty if GitHub reports no matches. To include
+a project field such as Status, add `fields={[123]}` using that field’s
+numeric ID from `Project.Fields`.
+
+```xmd
+<Project.Items url="https://github.com/users/octocat/projects/7" query="is:issue is:open status:Ready no:assignee" watch as="availableWork" />
+```
+
+Use `watch` only in a REPL entry. It checks immediately, then polls while the
+result is empty. Use `timeoutSeconds` with `watch` to set a deadline. Branch on `outcome` to
+distinguish `matched` from `incomplete`. An incomplete result has a `reason`
+of `timeout` or `read-error`. Stop the entry to cancel a pending watch.
+
+Use a GitHub organization or user project URL that your credential can read.
+When starting a workflow, also list the URL in `XMD_WORKFLOW_GITHUB_PROJECTS`.
+See the [project items contract](../../../../specs/workflow-workspace-spec.md#github-project-items)
+for credential requirements.
+
+## Project.Fields
+
+Look up the numeric ID for Status, then use it to include Status values in
+items from the same project. Set `projectUrl` to a project that has a Status
+field. The same project access rules apply to both reads.
+
+```xmd
+<Let as="projectUrl" value="https://github.com/orgs/acme/projects/7" />
+
+<Project.Fields url={projectUrl} as="definitions" />
+
+<Query value={definitions} yq='[.[] | select(.name == "Status") | .id]' as="statusIds" />
+
+<Project.Items url={projectUrl} fields={statusIds} as="items" />
+```
+
+`definitions` contains the field names, numeric IDs, data types, and
+type-specific data such as Status options. `items` contains the project items
+with their Status values where set.
+
 ## IssueTracker
 
 Selects the issue tracker its content works with.

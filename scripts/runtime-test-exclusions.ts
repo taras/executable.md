@@ -809,6 +809,12 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
     issue: "https://github.com/taras/executable.md/issues/967",
   },
   {
+    path: "packages/cli/tests/repl-project-items.test.ts",
+    reason:
+      "exercises the production REPL entry installation and launches the Deno ordinary and workflow commands against a loopback GitHub. The Deno Git provider imports the Workflow node:sqlite adapter. The provider-free Project.Items refusal and registration are covered on all runtimes by packages/cli/tests/run-composition.test.ts.",
+    issue: "https://github.com/taras/executable.md/issues/1552",
+  },
+  {
     path: "packages/cli/tests/repl-pull-request-checks-watch.test.ts",
     reason:
       "the subject is a REPL entry's checks watch through the production per-entry capability, which only Deno and the compiled binary select, against a GitHub model over a loopback listener: its module graph reaches @executablemd/git/deno and with it Workflow's storage adapter and node:sqlite. That workflow and ordinary runs refuse a watch before any request is proven by packages/git/tests/pull-request-read.test.ts and packages/git/tests/run-composition-remote.test.ts",
