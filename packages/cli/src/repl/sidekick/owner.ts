@@ -495,6 +495,7 @@ export interface SidekickOwnerInput {
 
 /** The conversation this execution owns, for as long as the caller holds it. */
 export interface SidekickOwner {
+  readonly followSkipped: ReadonlySet<string>;
   reviewRecovery(): Operation<Result<RecoveryReview>>;
   recoveryStatus(conversation: string): string | undefined;
   inspectContinuation(): Operation<Result<void>>;
@@ -842,6 +843,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     function moved(): void {
       changed.send();
     }
+    let followSkipped: ReadonlySet<string> = new Set();
     let busy = false;
     let stopped: string | undefined;
     /** The cycle in flight, for Stop to halt and for its caller to wait on. */
@@ -2403,6 +2405,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         }
         last = settled;
         if (responded.value.round !== undefined && input.follow?.() === false) {
+          followSkipped = new Set([...followSkipped, responded.value.round]);
+          moved();
           return Ok(settled);
         }
         if (responded.value.round !== undefined && responded.value.next !== undefined) {
@@ -3059,6 +3063,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     }
 
     yield* provide({
+      get followSkipped(): ReadonlySet<string> {
+        return followSkipped;
+      },
       get reading(): Result<SidekickReading> {
         return reading;
       },

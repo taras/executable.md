@@ -2276,6 +2276,13 @@ the heading or pressing Enter while it has focus opens that round directly in
 Selected work, including on the narrow surface and after reopening. Read the
 complete round Output in Selected work.
 
+While a Sidekick Round runs with Follow off, its status ends with the gold
+suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
+skips continuation because Follow is off, the conversation keeps the plain
+note `Round n completed · not sent, because Follow is off` beside the
+inspectable result for the open REPL. The note reflects the decision at
+settlement.
+
 The running round has no activity row until its first canonical Prompt begins.
 At the live head, the heading has one read-only child per observed Prompt, in
 the order the Prompts began. Each muted row begins under the first letter of the

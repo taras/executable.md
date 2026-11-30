@@ -4220,6 +4220,7 @@ function sidekickReadingOf(
     recoveryStatus: reading === undefined ? undefined : owner.recoveryStatus(reading),
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
+    followSkipped: owner.followSkipped,
     inspectUsage: selected !== undefined,
     busy: owner.busy,
     // The agent of the chat being read, which is that chat's own: a

@@ -498,6 +498,7 @@ export interface ReplSidekickSubmit {
 }
 
 export interface ReplSidekickReading {
+  readonly followSkipped?: ReadonlySet<string>;
   readonly feedback?: readonly SidekickFeedback[];
   readonly usageTotal?: string;
   readonly inspectUsage?: boolean;
@@ -4711,6 +4712,8 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       entry?.key,
       entry?.order,
       entry?.terminal?.status,
+      staging?.follow,
+      reading?.followSkipped?.has(one.entry),
       entry === undefined || staging === undefined
         ? undefined
         : workState(entry, staging.model, staging.live).word,
@@ -12976,6 +12979,7 @@ export function nextChatActivitySecond(
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
+  readonly follow?: boolean;
   readonly activity: readonly {
     key: string;
     entry: string;
@@ -13016,6 +13020,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     model: view.model,
     live: view.live,
     work: workspace.work,
+    follow: workspace.follow,
     feedback: workspace.feedback ?? [],
     inspection: presentedInspection(view),
     notice: view.state.sidekickNotice,
@@ -13068,19 +13073,40 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
     }
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
-    const label = running
-      ? `Round ${entry.order} · ● running`
-      : `Entry ${entry.order} · ${state.word} ›`;
+    const label = `${CONTROL_ROOM}${MARKER_ROOM}${
+      running ? `Round ${entry.order} · ● running` : `Entry ${entry.order} · ${state.word} ›`
+    }`;
+    const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
+    const lines = suffix
+      ? [
+          {
+            text: label + suffix,
+            runs: tokenRuns([
+              { text: label, token: state.style.role },
+              { text: suffix, token: "waiting" },
+            ]),
+          },
+        ]
+      : undefined;
     found.push(
       Object.freeze({
         kind: "text" as const,
         key: `sidekick:work:${entry.key}`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}${label}`,
+        text: label + suffix,
+        lines,
         style: state.style,
         mark: WORK_MARK,
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
+    if (entry.terminal?.status === "ok" && staging.live.sidekick?.followSkipped?.has(entry.key)) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:follow-off`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} completed · not sent, because Follow is off`,
+        style: styleOf("metadata"),
+      });
+    }
     for (const status of staging.activity) {
       if (status.entry === entry.key) {
         found.push({
