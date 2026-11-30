@@ -1214,7 +1214,7 @@ before a runtime turn (`prompt-ensure`) or the runtime turn refuses before
 writing the prompt (`runtime-turn`). Identity confirmation, ownership, configuration, permission
 and cancellation keep their existing outcomes.
 
-An established Session also may reconnect while applying its requested settings.
+During eager resolution, an established Session may reconnect to apply its requested settings.
 A typed same-session resume refusal during that write follows the owning ensure's
 diagnostic path after configuration verifies restoration. Failed restoration
 retains the unusable-session outcome.
