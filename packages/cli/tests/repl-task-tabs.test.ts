@@ -12,6 +12,7 @@ import {
   draftText,
   intoComposer,
   intoDraft,
+  ENQUEUE,
   SEND,
   STOP,
   TRAY_CONTROLS,
@@ -143,7 +144,7 @@ for (const size of [
           (one) => !composerHolds(one, "request") && !composerHolds(one, "waiting-"),
         );
         yield* page.type(text);
-        yield* page.press(SEND, TRAY_CONTROLS);
+        yield* page.press(ENQUEUE, TRAY_CONTROLS);
         yield* page.until("the queued message is visible", (one) =>
           one.rows.some((row) => row.includes(text) && /\sX\s*$/.test(row)),
         );
