@@ -13,7 +13,7 @@
     <ReplBench.WaitForText text="Automatic feed… · generating" />
     <ReplBench.Focus target="sidekick-composer" />
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text=">Send" bold={true} />
+    <ReplBench.WaitForText text=">Enqueue" bold={true} />
     <ReplBench.Key key="Alt+ArrowUp" />
     <ReplBench.WaitForText text=">∞" bold={true} />
     <ReplBench.Key key="Alt+ArrowUp" />

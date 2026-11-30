@@ -78,7 +78,7 @@
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.WaitForText text="∞" as="controls" />
         <Terminal.WaitForText text="Stop" row={controls.row} />
-        <Terminal.WaitForText text="Send" row={controls.row} />
+        <Terminal.WaitForText text="Enqueue" row={controls.row} />
         <Each in={["Wait for tax check.", "Send results later."]} let="message">
           <Terminal.Type text={message} />
           <Terminal.Key key="Enter" />
@@ -116,6 +116,7 @@
         <Terminal.Type text="Start the held checkout round." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="1 ●" timeout="45s" />
+        <Terminal.WaitForText text="Stop  ∞  Enqueue" />
         <Terminal.Focus target="sidekick-composer" />
         <Each in={[1, 2, 3, 4, 5, 6, 7]} let="position">
           <Let as="message" value={"Waiting message " + position} />

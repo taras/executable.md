@@ -1214,6 +1214,11 @@ before a runtime turn (`prompt-ensure`) or the runtime turn refuses before
 writing the prompt (`runtime-turn`). Identity confirmation, ownership, configuration, permission
 and cancellation keep their existing outcomes.
 
+During eager resolution, an established Session may reconnect to apply its requested settings.
+A typed same-session resume refusal during that write follows the owning ensure's
+diagnostic path after configuration verifies restoration. Failed restoration
+retains the unusable-session outcome.
+
 When a held conversation's eager ensure refuses with that classification,
 Agent waits for successful unwind and publishes one canonical failed Prompt
 using the job's attempted input, resolved agent and next ordinal. This
