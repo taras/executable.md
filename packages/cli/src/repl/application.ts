@@ -155,7 +155,7 @@ import {
 } from "./sidekick/gate.ts";
 import type { Instruction, Reservation, Revisions, Submitter } from "./sidekick/gate.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
-import { decodeLocation, encodeLocation, resolveLocation, surfaceForDrawer } from "./route.ts";
+import { decodeLocation, locationReader, resolveLocation, surfaceForDrawer } from "./route.ts";
 import type {
   ReplBindingsView,
   ReplDrawerRef,
@@ -1521,7 +1521,22 @@ export interface ReplWorkspace {
 
 /** The same view, drawn as the staged workspace composition where it is wide. */
 export function withWorkspace(view: ReplView, workspace: ReplWorkspace): ReplView {
-  return Object.freeze({ ...view, workspace });
+  return Object.freeze(withView(view, { workspace }));
+}
+
+/** Copy a view for composition without reading its location. */
+export function withView(view: ReplView, changes: Partial<Omit<ReplView, "location">>): ReplView {
+  const descriptors = Object.getOwnPropertyDescriptors(view);
+  for (const descriptor of Object.values(descriptors)) {
+    descriptor.configurable = true;
+    if ("value" in descriptor) {
+      descriptor.writable = true;
+    }
+  }
+  return Object.create(Object.prototype, {
+    ...descriptors,
+    ...Object.getOwnPropertyDescriptors(changes),
+  });
 }
 
 /** Project acknowledged work and detached live queue facts for this frame. */
@@ -2002,6 +2017,7 @@ export function viewFor(
           // History selection.
           ...(live.sidekick === undefined ? {} : { sidekick: live.sidekick }),
         };
+  const location = locationReader(state.route);
   return Ok(
     Object.freeze({
       state,
@@ -2009,7 +2025,9 @@ export function viewFor(
       navigation,
       selection: resolved.value,
       live: shown,
-      location: encodeLocation(state.route),
+      get location() {
+        return location();
+      },
       // Not `state.refusal`: a view exists, and what one action refused is said in
       // the footer rather than in place of everything.
       refusal: undefined,
@@ -2026,6 +2044,7 @@ export function refusedView(
   size: ReplTerminalSize = NARROW,
   focused?: string,
 ): ReplView {
+  const location = locationReader(state.route);
   return Object.freeze({
     state,
     model: EMPTY_MODEL,
@@ -2051,7 +2070,9 @@ export function refusedView(
       agent: NO_AGENT,
       lifecycle: NO_LIFECYCLE,
     }),
-    location: encodeLocation(state.route),
+    get location() {
+      return location();
+    },
     refusal: reason,
     size,
     // Where focus actually is, once a commit has said: this screen has a control

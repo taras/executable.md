@@ -393,6 +393,21 @@ export function surfaceForDrawer(drawer: ReplDrawerRef): ReplSurface {
  * raises instead of emitting something `decodeLocation` would then refuse.
  */
 export function encodeLocation(route: ReplRoute): string {
+  validateEncodableRoute(route);
+  return spellLocation(route);
+}
+
+export function locationReader(route: ReplRoute): () => string {
+  validateEncodableRoute(route);
+  const snapshot: ReplRoute = {
+    ...route,
+    scopes: [...route.scopes],
+    drawers: route.drawers.map((drawer) => ({ ...drawer })),
+  };
+  return () => spellLocation(snapshot);
+}
+
+function validateEncodableRoute(route: ReplRoute): void {
   if (!isOpaqueExecution(route.execution)) {
     throw new TypeError("a REPL location names an execution by its opaque identifier");
   }
@@ -409,7 +424,9 @@ export function encodeLocation(route: ReplRoute): string {
   if (misplaced !== undefined) {
     throw new TypeError(misplaced);
   }
+}
 
+function spellLocation(route: ReplRoute): string {
   const path = [route.execution, route.surface, ...route.scopes].map(encodeSegment);
   for (const drawer of route.drawers) {
     path.push(`+${encodeSegment(spellDrawer(drawer))}`);

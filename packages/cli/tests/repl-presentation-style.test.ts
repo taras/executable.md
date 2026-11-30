@@ -50,6 +50,7 @@ import {
   initialState,
   NO_AGENT,
   reduceRepl,
+  refusedView,
   workspaceOf,
   viewFor,
   withWorkspace,
@@ -1856,6 +1857,58 @@ describe("REPL presentation: the panes a reading is laid out in", () => {
     );
     const text = textOf(presenter.grid, placed(observed, "footer:input"));
     expect(text.startsWith(" > Draft: typed")).toBe(true);
+  });
+
+  it("reads the same saved location after another view is rendered", function* () {
+    const model = yield* settledAndFailed();
+    const presenter = yield* usePresenter(WIDE);
+    const state = selecting(stateWith({}), "entry-1");
+    const draft = "one & two / café 界 🙂\nnext";
+    const saved = withWorkspace(
+      reading({ ...state, draft, route: { ...state.route, draft } }, model),
+      workspaceOf(model),
+    );
+    const location = encodeLocation(saved.state.route);
+    yield* presenter.commit(saved);
+    const original = presenter.grid.rows();
+    const edited = draft + "!";
+    yield* presenter.commit(
+      reading({ ...state, draft: edited, route: { ...state.route, draft: edited } }, model),
+    );
+    yield* presenter.commit(saved);
+    expect(presenter.grid.rows()).toEqual(original);
+    expect(saved.location).toBe(location);
+    expect(saved.location).toBe(location);
+    expect({ ...saved }.location).toBe(location);
+    expect(JSON.stringify(saved, ["location"])).toBe(JSON.stringify({ location }));
+  });
+
+  it("checks encodability while constructing normal and refused views", function* () {
+    const model = yield* settledAndFailed();
+    const state = stateWith({});
+    const badRoute = {
+      ...state,
+      route: { ...state.route, execution: "../escape", inspect: true },
+    };
+    const message = "a REPL location names an execution by its opaque identifier";
+    expect(() => viewFor(badRoute, model, NOTHING_LIVE, WIDE)).toThrow(message);
+    expect(() => refusedView(badRoute, "refusal")).toThrow(message);
+
+    const misplaced = {
+      ...badRoute,
+      route: {
+        ...badRoute.route,
+        drawers: [{ kind: "live-permission" as const }],
+      },
+    };
+    const resolved = viewFor(misplaced, model, NOTHING_LIVE, WIDE);
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) {
+      expect(resolved.error.message).toBe(
+        "a live permission request is answered on the Sessions surface.",
+      );
+    }
+    expect(() => refusedView(misplaced, "refusal")).toThrow(message);
   });
 
   it("P3: the dedicated location is drawn nowhere and reserves nothing", function* () {

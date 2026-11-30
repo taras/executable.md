@@ -132,6 +132,7 @@ import {
   TRANSCRIPT_BODY,
   unavailable,
   viewFor,
+  withView,
   withWorkspace,
   workspaceOf,
   FOCUS_MARKER,
@@ -615,8 +616,7 @@ function* restoreScreen(
           lines = diagnostic.value.slice(0, 2).map((row) => row.text);
         }
       }
-      return {
-        ...refusedView(state, "", size, keyOfFocus(tree)),
+      return withView(refusedView(state, "", size, keyOfFocus(tree)), {
         restore: {
           command,
           started: view.started,
@@ -627,7 +627,7 @@ function* restoreScreen(
           stopped,
           details,
         },
-      };
+      });
     };
 
     while (true) {
@@ -2429,7 +2429,7 @@ function* drive(
       );
       // The footer this screen draws, so a geometry question is asked of the
       // frame that is actually painted.
-      return liveScreen === undefined ? view : { ...view, detachable: true };
+      return liveScreen === undefined ? view : withView(view, { detachable: true });
     }
 
     function prepareInput(view: ReplView, renderer: ReplRenderer) {
@@ -3322,15 +3322,14 @@ function* drive(
       const canShowHints =
         view.refusal === undefined && profileFor(at) !== "too-small" && !modalOpen(view);
       const focusHints = focusPrefix && canShowHints ? yield* offeredShortcuts(view) : undefined;
-      return {
-        ...view,
+      return withView(view, {
         // The inherited renderer has already drawn startup. The live tree still
         // owns an initial focus claim until its first presentation succeeds.
         ...(coldTerminal === undefined ? {} : { initialPresentation: presentedAt === undefined }),
         ...(restorationNotice === undefined ? {} : { restorationNotice }),
         ...(liveScreen === undefined ? {} : { detachable: true }),
         ...(focusHints === undefined ? {} : { focusHints }),
-      };
+      });
     };
     const interrupted = new Error(RESTORE_INTERRUPTED);
     const presentationScreen: ReplScreen =
@@ -5435,7 +5434,7 @@ function* prepared(
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.
-        view = { ...view, frameAt: yield* ReplClock.operations.now() };
+        view = withView(view, { frameAt: yield* ReplClock.operations.now() });
       }
 
       // 1. Measure. 2. Admit. 3. Reconcile exactly what was admitted. 4. Draw.
@@ -5874,10 +5873,9 @@ export function* prepareFrame(
   queueStore?: ReplPlainFitStore,
   draftWindow?: ReplDraftWindow,
 ): Operation<Result<ReplPrepared>> {
-  view = {
-    ...view,
+  view = withView(view, {
     initialPresentation: view.initialPresentation ?? renderer.last() === undefined,
-  };
+  });
   // No widths at all for the pass that answers what the widths are. Every row
   // whose text has to fit a region is left out of it, because a growing column
   // takes its minimum from its widest child: one unbounded row would make the
