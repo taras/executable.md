@@ -174,11 +174,15 @@ export type ReplAction =
   /** Read the selected entry's Input or its Output in the Bindings pane. */
   | { readonly kind: "select-bindings-view"; readonly view: ReplBindingsView }
   /** Select a structural scope by its key path, outermost first. */
-  | { readonly kind: "select-scope"; readonly scopes: readonly string[] }
+  | {
+      readonly kind: "select-scope";
+      readonly scopes: readonly string[];
+      readonly revealEntries?: true;
+    }
   | { readonly kind: "open-drawer"; readonly drawer: ReplDrawerRef }
   | {
       readonly kind: "inspect-sidekick";
-      readonly target: "feedback" | "exchange" | "person" | "entry";
+      readonly target: "feedback" | "exchange" | "person";
       readonly key: string;
     }
   | { readonly kind: "inspect-saved-turn"; readonly turn: number | null }

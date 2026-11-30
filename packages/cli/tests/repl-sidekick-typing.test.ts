@@ -58,7 +58,7 @@ describe("1048 — prepare only admitted chat descriptions", () => {
     for (const rounds of [2, 12]) {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size: WIDE });
-        const read = yield* generateTypingHistory(page, rounds, 32);
+        const read = yield* generateTypingHistory(page, rounds, 1, false, 32);
         const view = typingView(read, WIDE);
         const renderer = yield* useReplRenderer(WIDE);
         const store = createChatPreparationStore(createPlainFitStore());
@@ -399,50 +399,61 @@ describe("1048 — generated retained output", () => {
     yield* intoComposer(page);
     yield* typed(page, "ab界");
     yield* completedKey(page, "ArrowLeft");
-    const seen = new Set<string>();
-    const sentinels = [
-      "R000-BEGIN",
-      "R000-MIDDLE",
-      "R000-END",
-      "TAIL-BEGIN",
-      "TAIL-MIDDLE",
-      "TAIL-END",
-    ];
     for (const size of [WIDE, { columns: 120, rows: 30 }, { columns: 72, rows: 20 }]) {
       if (page.screen().size.columns !== size.columns) {
         yield* page.resize(size);
       }
-      if (size.columns === 72) {
-        yield* page.press("Sidekick", { onRow: "Entries" });
-        yield* page.until("the routed Sidekick", (one) => composerShown(one));
-      }
-      const cell = page.screen().locate("Settled TAIL.", SIDEKICK_CONTROLS);
-      const floor = composerAt(page.screen()).column;
-      for (const direction of ["up", "down"] as const) {
-        for (let step = 0; step < 100; step++) {
-          const text = page
-            .screen()
-            .rows.map((row) => row.slice(floor))
-            .join("\n");
-          for (const sentinel of sentinels) {
-            if (text.includes(sentinel)) {
-              seen.add(sentinel);
+      for (const [entry, label, direction] of [
+        [1, "R000", "up"],
+        [2, "TAIL", "down"],
+      ] as const) {
+        yield* page.key("Ctrl+G");
+        yield* page.key("1");
+        yield* page.until("the Sidekick composer", composerShown);
+        const link = `Entry ${entry} · ✓ COMPLETED ›`;
+        const composer = composerAt(page.screen());
+        for (let step = 0; step < 20 && !page.screen().shows(link); step++) {
+          const before = page.screen().index;
+          yield* page.wheel(direction, { column: composer.column + 4, row: composer.row - 3 });
+          yield* page.until("the completed chat scroll", (one) => one.index > before);
+        }
+        yield* page.press(link);
+        const selected = yield* page.until(`Round ${entry} selected`, (one) =>
+          one.shows(`› Entry ${entry}`),
+        );
+        const trail = selected.locate(`› Entry ${entry}`);
+        for (let step = 0; step < 100 && !page.screen().shows("│  Output"); step++) {
+          const before = page.screen().index;
+          yield* page.wheel("up", { column: trail.column + 4, row: trail.row + 3 });
+          yield* page.until("the completed Output scroll", (one) => one.index > before);
+        }
+        const heading = page.screen().locate("│  Output");
+        const cell = { column: heading.column + 3, row: heading.row + 1 };
+        const remaining = new Set(["BEGIN", "MIDDLE", "END"]);
+        for (let step = 0; step < 100 && remaining.size > 0; step++) {
+          for (const row of page.screen().rows.slice(heading.row)) {
+            const output = row.slice(cell.column, cell.column + 15);
+            if (output.startsWith("Source")) {
+              break;
+            }
+            for (const sentinel of remaining) {
+              if (output.startsWith(`${label}-${sentinel}`)) {
+                remaining.delete(sentinel);
+              }
             }
           }
-          const before = page.screen().index;
-          yield* page.wheel(direction, cell);
-          yield* page.until("the completed scrolling write", (one) => one.index > before);
-          if (direction === "up" && text.includes("R000-BEGIN")) {
-            break;
-          }
-          if (direction === "down" && text.includes("Settled TAIL.")) {
-            break;
+          if (remaining.size > 0) {
+            const before = page.screen().index;
+            yield* page.wheel("down", cell);
+            yield* page.until("the completed Output scroll", (one) => one.index > before);
           }
         }
+        expect([...remaining]).toEqual([]);
       }
     }
-    expect([...seen].sort()).toEqual([...sentinels].sort());
     yield* page.resize(WIDE);
+    yield* page.key("Ctrl+G");
+    yield* page.key("1");
     yield* page.type("!");
     yield* page.until("the saved middle Message caret", (one) => one.shows("ab!界"));
     yield* draftText(page, "draft");
@@ -502,7 +513,7 @@ describe("1048 — generated retained output", () => {
     }
     expect(location.value.draft).toBe("draf!t");
     expect(location.value.at).toBeUndefined();
-    expect(location.value.scopes).toEqual([]);
+    expect(location.value.scopes).toEqual(["entry-2"]);
   });
 });
 
