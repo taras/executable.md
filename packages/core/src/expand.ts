@@ -130,6 +130,7 @@ import type { ImportedDefinition } from "./components/component-resolution.ts";
 import type { ExecutionEnvironment } from "./execution-environment.ts";
 import { DeclaredMarkdownError } from "./components/declared-markdown.ts";
 import type { PrivateImport } from "./components/declared-markdown.ts";
+import Scenario, { scenarioContent } from "./components/Scenario.ts";
 import CoreTest from "./components/Test.ts";
 import { carriesTestActivationDecision } from "./test-activation.ts";
 import { declaredRouting, withRouting } from "./foreground.ts";
@@ -4497,7 +4498,10 @@ function* expandFunctionComponent(
             invocation,
             projecting: issued.projecting,
             enclosing,
-            children,
+            children:
+              definition.fn === Scenario
+                ? scenarioContent(validatedProps.title, children, position)
+                : children,
             narrowedSyntax: undefined,
             caller: {
               sourceOwner,

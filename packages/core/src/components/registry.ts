@@ -45,6 +45,7 @@ import Yaml, { props as yamlProps } from "./Yaml.ts";
 import Parse, { props as parseProps, returns as parseReturns } from "./Parse.ts";
 import SafeParse, { props as safeParseProps, returns as safeParseReturns } from "./SafeParse.ts";
 import Slice, { props as sliceProps } from "./Slice.ts";
+import Scenario, { scenarioProps } from "./Scenario.ts";
 import Test, { props as testProps } from "./Test.ts";
 import { parseJsonObject } from "../json.ts";
 import { declaredForms, formDispatcher } from "../invocation-identity.ts";
@@ -352,6 +353,12 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
     },
     { returns: parseJsonObject(safeParseReturns) },
   ),
+  core("Scenario", Scenario, parseJsonObject(scenarioProps), {
+    description:
+      'Describe a behavior with <Scenario title="…">. Its Given, When and Then steps run together as one named test.',
+    as: null,
+    context: "One Given, one When and one or more Then steps.",
+  }),
   core("Test", Test, parseJsonObject(testProps), {
     description:
       'Define a test. `<Test name="parses a manifest">…</Test>` runs under `xmd test`, or ' +

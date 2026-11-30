@@ -156,6 +156,24 @@ export const TESTING_REGISTRATIONS: readonly ComponentRegistration[] = [
       context: "The Markdown expected to fail.",
     }),
   },
+  ...["Given", "When", "Then"].map((name) => ({
+    name,
+    origin: TESTING_ORIGIN,
+    props: {
+      type: "object",
+      properties: { description: { type: "string" } },
+      required: ["description"],
+      additionalProperties: false,
+    },
+    *fn(): Operation<never> {
+      throw new Error(`<${name}> belongs directly inside <Scenario>.`);
+    },
+    ...documented({
+      description: `Declare a scenario step with <${name} description="…">. Put its executable implementation inside.`,
+      as: null,
+      context: "The XMD implementation of this step.",
+    }),
+  })),
   // The nested-execution harness. Registered like everything else here, and
   // authoritative like nothing else here: each invocation asks canonical
   // `<Test>` for the harness, so registering the name grants none of it and

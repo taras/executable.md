@@ -26,6 +26,57 @@ describe("xmd CLI", () => {
     expect(result.stdout).toContain("Regular content stays.");
   });
 
+  it("discovers one Scenario by title and shares bindings across both Then checks", function* () {
+    const path = "packages/testing/tests/fixtures/scenario.md";
+    const test = yield* runCli(["test", path], RUN).expect();
+    expect(test.stderr.match(/pass test "Adding one increases the count"/g)).toHaveLength(1);
+    expect(test.stdout.match(/AssertEquals\*\* passed/g)).toHaveLength(2);
+
+    const rendered = yield* runCli(["run", path], RUN).expect();
+    expect(rendered.stdout.trim()).toBe(
+      [
+        "Scenario: Adding one increases the count",
+        "  Given: The count starts at two.",
+        "  When: Add one.",
+        "  Then: The total is three.",
+        "  Then: The starting count remains two.",
+      ].join("\n"),
+    );
+  });
+
+  it("reports every missing implementation before effects and contains a real second Then failure", function* () {
+    const run = yield* runCli(
+      ["test", "packages/testing/tests/fixtures/scenario-failures.md"],
+      RUN,
+    ).join();
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain("Test **Partial implementation** failed");
+    expect(run.stdout).toContain("When: Act.; Then 1: First outcome.; Then 2: Second outcome.");
+    expect(run.stdout + run.stderr).not.toContain("PARTIAL BODY RAN");
+    expect(run.stdout).toContain("Test **Real assertion failure** failed");
+    expect(run.stdout).toContain("**AssertEquals** failed");
+    expect(run.stdout).toContain(
+      "Test **Only the second outcome is missing** failed (error): Missing step implementation: Then 2: The second outcome.",
+    );
+    expect(run.stdout + run.stderr).not.toContain("FIRST THEN RAN");
+    expect(run.stderr).toContain("3 of 4 tests failed");
+    expect(run.stderr).toContain('pass test "ordinary sibling"');
+  });
+
+  it("rejects steps outside a Scenario and steps in the wrong order", function* () {
+    for (const [source, reason] of [
+      ['<Then description="An outcome." />', "belongs directly inside <Scenario>"],
+      [
+        '<Scenario title="Wrong order"><When description="Act." /></Scenario>',
+        "expects a direct <Given>",
+      ],
+    ]) {
+      const run = yield* runCli(["run", "--eval", source], RUN).join();
+      expect(run.code).toBe(1);
+      expect(run.stderr + run.stdout).toContain(reason);
+    }
+  });
+
   it("a formatted Markdown test produces the same report", function* () {
     const source = yield* readTextFile("packages/testing/tests/fixtures/passing.md");
     const cwd = yield* useTempDirectory("xmd-fmt-test-");
