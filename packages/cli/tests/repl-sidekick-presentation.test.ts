@@ -75,6 +75,7 @@ import {
   stopSidekick,
   typed,
   trayFound,
+  ENQUEUE,
   SEND,
   STOP,
   TRAY_CONTROLS,
@@ -704,7 +705,7 @@ describe("Flow 1 composer beside waiting messages", () => {
     yield* sendMessage(page, "first message");
     yield* page.repl.fake.holdingTurns(1);
     yield* typed(page, "waiting message");
-    yield* page.press(SEND, TRAY_CONTROLS);
+    yield* page.press(ENQUEUE, TRAY_CONTROLS);
     const queued = yield* page.until("the waiting message", (one) =>
       one.shows("Waiting messages are kept only in this REPL."),
     );
@@ -714,7 +715,7 @@ describe("Flow 1 composer beside waiting messages", () => {
     }
     const notice = queued.locate("Waiting messages are kept only in this REPL.");
     const corner = composerAt(queued);
-    const send = queued.locate(SEND, TRAY_CONTROLS);
+    const enqueue = queued.locate(ENQUEUE, TRAY_CONTROLS);
     // The tray's gutter column and the notice itself keep the shaded tray.
     for (const column of [corner.column - 1, notice.column, WIDE.columns - 1]) {
       expect([column, screen.styleAt(column, notice.row).background]).toEqual([
@@ -723,35 +724,35 @@ describe("Flow 1 composer beside waiting messages", () => {
       ]);
     }
     for (const column of [corner.column - 1, WIDE.columns - 1]) {
-      expect([column, screen.styleAt(column, send.row).background]).toEqual([
+      expect([column, screen.styleAt(column, enqueue.row).background]).toEqual([
         column,
         REPL_PALETTE.conversationSurface,
       ]);
     }
-    // The pictured busy state: a red Stop and a dim Send, each a filled button
+    // The pictured busy state: a red Stop and a dim Enqueue, each a filled button
     // with one unfilled cell between them.
     const ink = (column: number, row: number) => screen.styleAt(column, row);
     const busyRow = (reading: ScreenReading) => {
       const stop = reading.locate(STOP, TRAY_CONTROLS);
-      const sent = reading.locate(SEND, TRAY_CONTROLS);
+      const enqueue = reading.locate(ENQUEUE, TRAY_CONTROLS);
       const loop = reading.locate(LOOP, TRAY_CONTROLS);
-      expect([loop.row, stop.row]).toEqual([sent.row, sent.row]);
-      // Stop, ∞, Send: six-cell fills either side of the toggle's three cells,
+      expect([loop.row, stop.row]).toEqual([enqueue.row, enqueue.row]);
+      // Stop, ∞, Enqueue: filled buttons on either side of the toggle's three cells,
       // so one blank cell separates the glyph from each fill.
       const stopFill = { from: stop.column - 1, to: stop.column + STOP.length };
-      const sendFill = { from: sent.column - 1, to: sent.column + SEND.length };
+      const enqueueFill = { from: enqueue.column - 1, to: enqueue.column + ENQUEUE.length };
       expect(loop.column - stopFill.to).toBe(2);
-      expect(sendFill.from - loop.column).toBe(2);
-      expect(sendFill.to).toBe(reading.composer?.right);
+      expect(enqueueFill.from - loop.column).toBe(2);
+      expect(enqueueFill.to).toBe(reading.composer?.right);
       expect(reading.loop).toBe("pressed");
-      expect(ink(loop.column, sent.row).foreground).toBe(SPEC.loopOn);
+      expect(ink(loop.column, enqueue.row).foreground).toBe(SPEC.loopOn);
       expect(controlInks(ink, stop, STOP)).toEqual(inks(STOP, SPEC.stopCoral));
-      expect(controlInks(ink, sent, SEND)).toEqual(inks(SEND, SPEC.sendMuted));
-      for (let column = stopFill.from - 1; column <= sendFill.to; column += 1) {
+      expect(controlInks(ink, enqueue, ENQUEUE)).toEqual(inks(ENQUEUE, SPEC.sendMuted));
+      for (let column = stopFill.from - 1; column <= enqueueFill.to; column += 1) {
         const filled =
           (column >= stopFill.from && column <= stopFill.to) ||
-          (column >= sendFill.from && column <= sendFill.to);
-        expect([column, ink(column, sent.row).background]).toEqual([
+          (column >= enqueueFill.from && column <= enqueueFill.to);
+        expect([column, ink(column, enqueue.row).background]).toEqual([
           column,
           filled ? SPEC.buttonFill : SPEC.pane,
         ]);
@@ -761,17 +762,21 @@ describe("Flow 1 composer beside waiting messages", () => {
     // The busiest staged row still fits one row at the medium size.
     const medium = yield* page.resize({ columns: 120, rows: 30 });
     busyRow(medium);
-    // The keyboard walks the controls as they are drawn: Send, ∞, then Stop.
+    // The keyboard walks the controls as they are drawn: Enqueue, ∞, then Stop.
     // The waiting message's X comes first from the composer, as it always has.
     yield* focusMessage(page);
-    for (let step = 0; step < 4 && page.screen().found(`>${SEND}`, TRAY_CONTROLS) === 0; step++) {
+    for (
+      let step = 0;
+      step < 4 && page.screen().found(`>${ENQUEUE}`, TRAY_CONTROLS) === 0;
+      step++
+    ) {
       const index = page.screen().index;
       yield* page.key("Alt+ArrowUp");
       yield* page.until("the next keyboard stop", (one) => one.index > index);
     }
     yield* page.until(
-      "keyboard focus on Send",
-      (one) => one.found(`>${SEND}`, TRAY_CONTROLS) === 1,
+      "keyboard focus on Enqueue",
+      (one) => one.found(`>${ENQUEUE}`, TRAY_CONTROLS) === 1,
     );
     for (const control of [LOOP, STOP]) {
       yield* page.key("Alt+ArrowUp");
@@ -974,7 +979,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     }
   });
 
-  it("M5: while generation is held, Send remains beside Stop without starting unrequested work", function* () {
+  it("M5: while generation is held, Enqueue remains beside Stop without starting unrequested work", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ held: true, reply: "<Output>Done.</Output>\n" });
     yield* intoDraft(page);
@@ -985,7 +990,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     expect(personMessages((yield* settledReading(page.repl)).chat)).toEqual(["ask"]);
     yield* page.until("the Sidekick working", (one) => one.shows("[S] working"));
     expect(trayFound(page.screen(), STOP)).toBe(1);
-    expect(trayFound(page.screen(), SEND)).toBe(1);
+    expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
     expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
     yield* compose(page, "then this");
     page.repl.fake.releaseTurn();
