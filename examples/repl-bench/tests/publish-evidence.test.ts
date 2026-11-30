@@ -34,7 +34,7 @@ import {
 } from "../../../packages/git/tests/support/run-composition.ts";
 import { sha256 } from "../lib/publication-receipt.ts";
 import {
-  compareTypingRuns,
+  comparePairedTypingRuns,
   EDITS,
   VIEWPORT,
   WARMUP,
@@ -92,7 +92,12 @@ function typingRun(revision: string, offset: number) {
 }
 
 function timingReport(baseSha: string, headSha: string) {
-  return compareTypingRuns(typingRun(baseSha, 2), typingRun(headSha, 1));
+  return comparePairedTypingRuns([
+    typingRun(baseSha, 2),
+    typingRun(headSha, 1),
+    typingRun(headSha, 1),
+    typingRun(baseSha, 2),
+  ]);
 }
 
 function* useFixture(baseSha = base, headSha = head) {

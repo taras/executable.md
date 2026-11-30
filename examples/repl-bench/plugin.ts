@@ -36,6 +36,8 @@ import {
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
+import { pairedTypingTables } from "./lib/typing-latency-report.ts";
+import { measurePairedTyping } from "./lib/typing-latency-run.ts";
 import { connectDriver } from "./lib/driver-client.ts";
 
 type Execute = (command: Command) => Operation<unknown>;
@@ -156,6 +158,32 @@ const XmdBuild: FunctionComponent = function* (props, invocation) {
   const { checkout, expectedRevision } = buildProps.parse(props);
   yield* Build.set({ checkout: resolve(yield* cwd(), checkout), expectedRevision });
   return yield* content();
+};
+
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const typingProps = z.object({
+  baseline: z.string().min(1),
+  candidate: z.string().min(1),
+  baselineRevision: sha,
+  candidateRevision: sha,
+  report: z.string().min(1),
+});
+
+// Runs only the fixed benchmark in two worktrees pinned to the SHAs the document names.
+const TypingLatency: FunctionComponent = function* (props) {
+  if ((yield* Test.operations.testScope) === undefined && !(yield* EntryBench.expect())) {
+    throw new Error(
+      "<ReplBench.TypingLatency> needs an enclosing <Test> or a development REPL entry",
+    );
+  }
+  const wanted = typingProps.parse(props);
+  const directory = yield* cwd();
+  const report = yield* measurePairedTyping(
+    { checkout: resolve(directory, wanted.baseline), revision: wanted.baselineRevision },
+    { checkout: resolve(directory, wanted.candidate), revision: wanted.candidateRevision },
+    resolve(directory, wanted.report),
+  );
+  return (yield* hasBinding()) ? report : pairedTypingTables(report).join("\n");
 };
 
 function* mountedRepl(
@@ -685,6 +713,18 @@ export default Plugin({
         ]),
         replLaunch,
         { ...replLaunch, name: "ReplBench" },
+        registration(
+          "ReplBench.TypingLatency",
+          TypingLatency,
+          {
+            baseline: string,
+            candidate: string,
+            baselineRevision: string,
+            candidateRevision: string,
+            report: string,
+          },
+          ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
+        ),
         ...launchActions,
         ...launchActions.map((entry) => ({
           ...entry,

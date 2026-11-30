@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {
+  comparePairedTypingRuns,
   compareTypingRuns,
   EDITS,
+  pairedTypingTables,
   VIEWPORT,
   WARMUP,
   WORKLOADS,
@@ -47,4 +49,84 @@ Deno.test("mounted typing report retains raw edits and summarizes only measured 
 Deno.test("mounted typing report fails on missing samples and mismatched revisions", () => {
   assert.throws(() => compareTypingRuns(output(BASE), output(HEAD, EDITS - 1)));
   assert.throws(() => compareTypingRuns(output(BASE), { ...output(HEAD), revision: BASE }));
+});
+
+// Adds 5 ms to every sample, standing in for whichever run came second in an order.
+function later(run: ReturnType<typeof output>) {
+  return {
+    ...run,
+    stdout: run.stdout.replace(
+      /"milliseconds":(\d+)/g,
+      (_, value) => `"milliseconds":${Number(value) + 5}`,
+    ),
+  };
+}
+
+Deno.test("paired typing report keeps each side's SHA and run position in the reversed order", () => {
+  const report = comparePairedTypingRuns([
+    output(BASE),
+    later(output(HEAD)),
+    output(HEAD),
+    later(output(BASE)),
+  ]);
+  assert.deepEqual(report.revisions, { baseline: BASE, candidate: HEAD });
+  assert.deepEqual(
+    report.sequence.map(({ run, side, revision }) => [run, side, revision]),
+    [
+      [1, "baseline", BASE],
+      [2, "candidate", HEAD],
+      [3, "candidate", HEAD],
+      [4, "baseline", BASE],
+    ],
+  );
+  const [first, second] = report.orders;
+  assert.deepEqual(
+    [first.order, first.positions, second.order, second.positions],
+    [
+      "baseline-first",
+      { baseline: 1, candidate: 2 },
+      "candidate-first",
+      { baseline: 4, candidate: 3 },
+    ],
+  );
+  assert.deepEqual(report.workloads, first.workloads);
+  for (const pair of first.workloads) {
+    assert.deepEqual(pair.deltaMs, { median: 7, p95: 7 });
+  }
+  for (const pair of second.workloads) {
+    assert.equal(pair.baseline.revision, BASE);
+    assert.equal(pair.candidate.revision, HEAD);
+    assert.equal(pair.baseline.samples.length, EDITS);
+    assert.equal(pair.baseline.medianMs, 29.5);
+    assert.equal(pair.candidate.medianMs, 26.5);
+    assert.deepEqual(pair.deltaMs, { median: -3, p95: -3 });
+  }
+  const tables = pairedTypingTables(report);
+  assert.ok(
+    tables.includes(
+      `Order candidate-first: run 3 candidate \`${HEAD}\`, then run 4 baseline \`${BASE}\``,
+    ),
+  );
+  assert.ok(
+    tables.includes(
+      "| Workload | Baseline (run 4) median / p95 | Candidate (run 3) median / p95 | Delta median / p95 |",
+    ),
+  );
+  assert.ok(
+    tables.includes(
+      "| small · 2 rounds | 29.50 / 43.00 ms | 26.50 / 40.00 ms | -3.00 / -3.00 ms |",
+    ),
+  );
+});
+
+Deno.test("paired typing report refuses a side whose revision changes between orders", () => {
+  const other = "c".repeat(40);
+  assert.throws(
+    () => comparePairedTypingRuns([output(BASE), output(HEAD), output(other), output(BASE)]),
+    /keep its revision/,
+  );
+  assert.throws(
+    () => comparePairedTypingRuns([output(BASE), output(HEAD), output(HEAD), output(other)]),
+    /keep its revision/,
+  );
 });

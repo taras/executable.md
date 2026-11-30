@@ -203,14 +203,50 @@ deno run --allow-all --cached-only --frozen --node-modules-dir=none \
   examples/repl-bench/typing-latency.ts /path/to/baseline /path/to/candidate /tmp/typing.json
 ```
 
-Both measurements use the mounted REPL at 200×52. Each starts when the test
+The runner measures four times in sequence: baseline, candidate, candidate,
+baseline. It pins each worktree's `HEAD` before the first run and checks that
+both worktrees are still clean at those SHAs before and after every run.
+
+Every measurement uses the mounted REPL at 200×52. Each starts when the test
 dispatches one character and ends when a completed emulator write shows the
 expected new Message value. The small and 52-round wrapping histories are
 generated with a scripted provider before sampling. The report retains all
-40 edits per workload and calculates median and p95 after the first 10.
+40 edits per workload and run and calculates median and p95 after the first 10.
+
+The report lists the four runs with their side and SHA in `sequence`.
+`orders` holds the `baseline-first` comparison (runs 1 and 2) and the
+`candidate-first` comparison (runs 4 and 3). In both, `baseline` is the
+baseline SHA, `candidate` is the candidate SHA, `positions` gives the run
+numbers, and each delta is candidate minus baseline. The printed tables label
+each order the same way. `workloads` repeats the `baseline-first` comparison,
+which is what the evidence publisher reads.
 
 Use the local paired report when publishing timing evidence on a draft.
 Compare the two revisions within each workload when investigating a change.
+If the two orders disagree about which revision is faster, report the
+result as inconclusive.
+
+To run the same comparison from a test or a development REPL entry with the
+ReplBench plugin, pin both worktrees to full commit SHAs. Relative paths
+resolve from the element's contextual directory. The component measures only
+worktree roots that are prepared and clean at the named SHAs. It refuses any
+other worktree before it measures.
+
+```md
+<Test name="paired mounted typing" timeout="60m">
+  <ReplBench.TypingLatency
+    baseline="../baseline"
+    candidate="../candidate"
+    baselineRevision="<40-character baseline SHA>"
+    candidateRevision="<40-character candidate SHA>"
+    report="/tmp/typing.json"
+    as="typing"
+  />
+</Test>
+```
+
+Without `as`, the component renders the order tables. With `as`, it binds the
+report it wrote to `report`.
 
 ## Publish evidence on a draft
 
@@ -472,6 +508,7 @@ retained session again to verify that the current viewport supplies the size.
 | `Terminal` | A paired invocation establishes a viewport with the supplied `columns` and `rows`. Its body uses that viewport for sequential launches. A nested Terminal has its own viewport and launch. |
 | `XMD.Build` | `checkout` selects a prepared source checkout for nested launches. Relative paths resolve from this element’s contextual directory. `expectedRevision` takes a full commit ID. A pinned launch verifies the worktree root, preparation, revision, and clean state before launch and after the child stops. Untracked files count as changes. Evidence goes to the tooling checkout. |
 | `XMD.Repl` | A paired invocation runs its body once after the REPL is usable. The child starts in the invocation's contextual cwd and uses the nearest Terminal's current dimensions. Without an enclosing `XMD.Build`, it uses the current XMD host's command. A standalone bench supplies its own Terminal, with optional `columns` and `rows`. |
+| `ReplBench.TypingLatency` | Runs the [paired typing comparison](#compare-mounted-typing-latency) inside a `<Test>` or a development REPL entry. `baseline` and `candidate` name prepared worktree roots, and `baselineRevision` and `candidateRevision` pin them to full commit SHAs. Paths, including `report`, resolve from the contextual directory. Writes the JSON report to `report`. `as` binds the report. |
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. |
