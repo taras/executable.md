@@ -1,3 +1,19 @@
+import type { ReplTab } from "./repl/tabs.ts";
+export { defineReplTab } from "./repl/tabs.ts";
+export type {
+  ReplTab,
+  TabDefinition,
+  TabEvent,
+  TabKeys,
+  TabPart,
+  TabReveal,
+  TabRow,
+  TabSource,
+  TabUpdate,
+} from "./repl/tabs.ts";
+export type { ReplCaret } from "./repl/caret.ts";
+export type { ReplTokenRun, ReplViewData } from "./repl/description.ts";
+export type { ReplPresentationRole } from "./repl/presentation-style.ts";
 import { createApi } from "@effectionx/context-api";
 import type { Api } from "@effectionx/context-api";
 import type { Operation } from "effection";
@@ -17,6 +33,7 @@ export const Repl: Api<ReplApi> = createApi<ReplApi>("executablemd.cli.repl", {
 /** Contribute session setup, identity components and conversation setup. */
 export interface ReplPluginExtension {
   initialize?(session: { readonly workspace: string }): Operation<void>;
+  readonly tabs?: readonly ReplTab[];
   readonly components?: readonly IdentityComponent[];
   sidekick?(): Operation<void>;
 }

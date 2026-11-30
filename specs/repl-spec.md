@@ -1245,15 +1245,22 @@ the region at the same fixed control as Tab and dismisses the hints.
 | 4 | Round editor, or **+ New Round** when the editor is closed |
 | 5 | Tabs/Configure |
 | 6 | Right reading |
-| 7 | TODO |
+| 7 | Plugin tab or TODO |
 | 8 | History |
 | 9 | Narrow surface bar |
 
-A shortcut reveals the destination's outlet when needed. It preserves both
+A shortcut reveals the destination's outlet when needed, including on an
+attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
 and pressing one leaves the hints open. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
-either field.
+either field. Digit 7 opens the last explicitly selected eligible Plugin tab.
+If there is no such selection, it opens TODO when available or the first
+eligible Plugin tab in contribution order. Selecting TODO restores it as the
+shortcut destination. The hint names the same tab, and the shortcut focuses
+its header.
+Digit 6 continues to enter the right reading, and activating Sidekick focuses
+Message.
 
 Arrows move between local controls along their group's axis. Right enters a
 vertical group from its anchor; Left returns to that anchor. A group always
@@ -1798,8 +1805,17 @@ History highlights the draft with `✎` while the editor is open and shows
 the running round with a spinner glyph after admission. Unfiltered Transcript
 shows the round's `── Round n ──` separator alongside the conversation rows.
 
-The right column opens on **Sidekick**. Its tabs are **Sidekick**, **TODO**, and
-**Bindings**. With open tasks, the TODO label includes their count, as in
+The right column opens on **Sidekick**. Eligible Plugin tabs appear between
+**Sidekick** and **Bindings** in the current conversation. The narrow Sidekick
+outlet offers the same Plugin tabs. A selected Plugin tab uses the reading area
+above the shared Message composer. Fixed rows and fields appear in declaration
+order. A list fills the space between the fixed parts around it, starting from
+the top even when it is empty or shorter than its viewport. The live session
+retains each tab's state and viewport position across selection, route changes
+and screen attachment. An inactive or covered body offers no controls.
+
+With the shared checklist enabled, **TODO** appears before the Plugin tabs.
+With open tasks, the TODO label includes their count, as in
 **TODO 2**. With zero open tasks it reads **TODO**. The TODO tab shows the
 shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
@@ -3429,6 +3445,56 @@ The Sidekick recorder receives its protected-return projection closure
 directly from the conversation-owned privacy installation and retains that
 installation through joined cleanup. Projection changes only the recorder's
 observation, leaving the selected Result and live binding intact.
+
+`repl.tabs` contributes ordered Sidekick tabs, including from an installation
+that contributes only tabs. The CLI API exports `defineReplTab` and its
+authoring types. A tab ID begins with a lowercase ASCII letter and continues
+with lowercase ASCII letters, digits or hyphens. IDs are unique across
+selected contributions. Plugin identity deduplication, Plugin order and
+declaration order also apply to tabs. The CLI validates the selected
+descriptors before opening a session.
+
+After each contributing initializer, the session opens its tabs in declaration
+order with the established workspace. Each retains one source with an initial
+UI state, an immutable current model, a change stream and an effect operation.
+The owner reads the initial snapshot and subscribes once. Change signals request
+a fresh read. A child opens its own sources. A failed open unwinds earlier
+setup in reverse order. Closing joins pending effects and subscriptions before
+releasing the sources. Screen attachment and history inspection open no sources.
+
+A tab's pure, synchronous label depends on its model. Its pure, synchronous
+view depends on the model and the tab's state. Models and unchanged state retain
+their references. The host retains the latest label and body separately and
+prepares only the selected, presented body's view and fitted list. A view
+offers keyed rows, fields and at most one keyed list. Part keys, item keys
+within a list and its declared trailing control names each have unique scope.
+The CLI validates those keys before mounting the body and derives its own
+identities across tabs. Terminal dimensions, parent size, focus and viewport
+position belong to the host.
+
+Enter and literal Space can bind distinct actions on rows and items. An item
+and its trailing controls send the item key. The list mounts controls for the
+admitted rows and offers trailing controls only for the focused item family.
+Wheel moves three fitted rows at a time within the viewport and preserves the
+focused item. Up and Down reach list neighbours before any declared fixed
+destination or boundary action. The host reveals a fitting item as a whole
+and starts with its first row if the item exceeds the viewport. A field sends
+its complete edited caret and can bind Enter and Escape. Freedom owns focus
+and recovers to surviving controls when an item disappears.
+
+A mounted action uses the model that produced its description. The tab
+decodes its detached payload before typed update receives it. A rejected
+payload or a retired target produces no update. Field editing uses the latest
+adopted model. The synchronous update returns state and can request one
+effect, reveal a control, report a refusal or clear it. The session stores the
+state before running the effect on its serialized input path. Completion
+returns once to the originating tab's update with the latest source model
+and can settle state, refusal and reveal. The session performs no further
+effect from that completion. Reveals apply only while the originating body is
+presented. Cancellation joins the work without delivery or retry.
+
+See [Writing a Sidekick tab](../packages/cli/repl-tabs.md) for the CLI API
+and a complete contribution.
 
 Recording correlates intent and outcome by the exact observation object and
 keeps the response owner selected through joined cleanup. Ordinary entries
