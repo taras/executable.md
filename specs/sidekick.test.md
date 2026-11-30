@@ -179,6 +179,45 @@
   </TempDir>
 </Test>
 
+<Test name="One Sidekick Round keeps each overlapping Prompt's activity visible" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} plugins={[fixtures + "/overlapping-prompts.ts"]} scenario={fixtures + "/overlapping-prompts.md"}>
+        <Terminal.Type text="Review checkout." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1 · ● running" as="round" />
+        <File path="start">release</File>
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Alpha one." />
+        </Terminal.Region>
+        <Terminal.WaitForText text="claude · first · streaming · 2s" at={{row: round.row + 1, column: round.column}} />
+
+        <File path="start-second">release</File>
+        <Terminal.WaitForText text="claude · second · Waiting for agent update · 1s" />
+        <Terminal.WaitForText text="[R] Round 1 · ● running" count={1} />
+        <Terminal.Screenshot name="overlapping-prompts" />
+        <Terminal.WaitForText text="claude · first · streaming · " at={{row: round.row + 1, column: round.column}} />
+        <Terminal.WaitForText text="claude · second · Waiting for agent update · " at={{row: round.row + 2, column: round.column}} />
+
+        <File path="finish-first">release</File>
+        <Terminal.WaitForText text="claude · first · Completed · " at={{row: round.row + 1, column: round.column}} />
+        <Terminal.WaitForText text="claude · second · Waiting for agent update · " at={{row: round.row + 2, column: round.column}} />
+        <Terminal.Screenshot name="overlapping-prompts-first-completed" />
+
+        <File path="stream-second">release</File>
+        <Terminal.WaitForText text="claude · second · streaming · " at={{row: round.row + 2, column: round.column}} />
+        <File path="finish-second">release</File>
+        <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="settled" />
+        <Terminal.WaitForText text="claude · first · Completed · " at={{row: settled.row + 1, column: settled.column}} />
+        <Terminal.WaitForText text="claude · second · Completed · " at={{row: settled.row + 2, column: settled.column}} />
+        <Terminal.Screenshot name="overlapping-prompts-settled" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Saved message draft
 
 <Test name="Exit saves the Sidekick draft, and Clear or Send removes it before the next exit" timeout="120s">
