@@ -50,7 +50,8 @@ sees.
 
 ### Writing Gherkin scenarios
 
-Give the Scenario a title that names the behavior a person can observe.
+These rules apply wherever an area uses Gherkin to describe a named acceptance
+scenario. Give the Scenario a title that names the behavior a person can observe.
 Use **Given** to establish the starting state. Put assertions in **Then**.
 Use **When** for one action or event, leaving its expected results to the
 steps that follow. Each **Then** states one independently verifiable outcome
