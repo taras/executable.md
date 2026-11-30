@@ -13,11 +13,22 @@ import { createAcpRuntime } from "../src/acpx-runtime.ts";
 import { AGENT_SOURCE, STANDARD_AGENT_SOURCE, world } from "./released-peer.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, race, scoped, sleep, spawn, until, useScope, withResolvers } from "effection";
+import {
+  allSettled,
+  ensure,
+  race,
+  scoped,
+  sleep,
+  spawn,
+  until,
+  useScope,
+  withResolvers,
+} from "effection";
 import type { Operation } from "effection";
 import { Config } from "@executablemd/core";
 import { Agent, claimsConfiguration, sessionOf } from "@executablemd/agent/api";
 import type { ConfigureAgentSession } from "@executablemd/agent/api";
+import { readPromptDiagnostic } from "@executablemd/agent/host";
 import { openSessionRequest } from "../../agent/src/session-request.ts";
 import { createSessionSetupOwner } from "../../agent/src/session-setup.ts";
 import type {
@@ -2455,6 +2466,34 @@ describe("Tier SC — session configuration", () => {
       // key, and no second conversation was created.
       expect(harness.ensureCalls.length).toBe(ensures + 1);
       expect(harness.ensureCalls.at(-1)?.sessionKey).toBe(first.sessionKey);
+      expect(harness.turns.length).toBe(1);
+    });
+  });
+
+  it("restores the original model before reporting an ordinary Session reconnect refusal", function* () {
+    const harness = configured(createFakeRuntime());
+    yield* scoped(function* () {
+      const coordinator = yield* installProvider(harness);
+      const first = yield* Agent.operations.session("review");
+      yield* collectPrompt("hello", { session: first });
+      harness.writeFailures = {
+        effort: Object.assign(new Error("Refused cold resume"), {
+          detailCode: "SESSION_RESUME_REQUIRED",
+        }),
+      };
+      const [result] = yield* allSettled([
+        configuredSession(coordinator, "review", { model: "gpt-5.4-mini", effort: "high" }),
+      ]);
+      if (result.ok) {
+        throw new Error("Expected the settings reconnect to refuse");
+      }
+      expect(readPromptDiagnostic(result.error)?.stage).toBe("session-ensure");
+      expect(harness.configOptions?.[0]?.currentValue).toBe("gpt-5.4");
+      expect(harness.configCalls.filter((call) => call.startsWith("set "))).toEqual([
+        "set model=gpt-5.4-mini",
+        "set effort=high",
+        "set model=gpt-5.4",
+      ]);
       expect(harness.turns.length).toBe(1);
     });
   });
