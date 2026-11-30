@@ -3417,7 +3417,7 @@ function* drive(
           const from =
             wheeled.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined
               ? (state.tabOffsets?.get(state.sidekickTab) ?? window.from)
-              : wheelDestination(window, wheeled.direction);
+              : wheelDestination(window, wheeled.direction, wheeled.window);
           const count = Math.min(window.capacity, Math.max(0, window.total - from));
           const windows = new Map(geometry.windows);
           windows.set(
