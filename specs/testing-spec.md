@@ -1066,9 +1066,10 @@ build run without preparing the Core runtime.
 
 The required `repl-bench` job runs the ReplBench and XMD Profile tool tests on
 Ubuntu for pull requests. Pushes to `main` run the tools, the driver exit and
-teardown tests, and the ReplBench Markdown terminal journeys on macOS and
-Ubuntu. Those terminal tests exercise the host's pseudo-terminal and retain
-screen and terminal evidence on failure. `green` requires the job on both events.
+teardown tests, and the Markdown terminal journeys in ReplBench and `specs/`
+on macOS and Ubuntu. Those terminal tests exercise the host's pseudo-terminal
+and retain screen and terminal evidence on failure. `green` requires the job
+on both events.
 
 ### Remeasurement and calibration
 

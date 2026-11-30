@@ -326,6 +326,13 @@ export function useDriver(options: Launch) {
                 })(),
               ]);
             }
+            case "read-composer": {
+              const reading = lastFrame().readComposer();
+              if (reading === undefined) {
+                throw new Error("The Sidekick composer is not visible");
+              }
+              return reading;
+            }
             case "focus": {
               const current = lastFrame();
               if (current.composerFocused) {

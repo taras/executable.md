@@ -7,6 +7,12 @@ export function privateDataEnvironment(home: string) {
 
 export const size = z.object({ columns: z.int().min(1).max(500), rows: z.int().min(1).max(200) });
 export const point = z.object({ column: z.int().nonnegative(), row: z.int().nonnegative() });
+export const composerReading = z.object({
+  top: z.int().nonnegative(),
+  bottom: z.int().nonnegative(),
+  rows: z.array(z.string()),
+  caret: point.nullable(),
+});
 export const region = z.enum(["sidekick-composer", "transcript", "history"]);
 export const screenshotName = z
   .string()
@@ -29,6 +35,7 @@ export const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("ready") }),
   z.object({ action: z.literal("attachment-ready"), path: z.string() }),
   z.object({ action: z.literal("focus") }),
+  z.object({ action: z.literal("read-composer") }),
   z.object({
     action: z.literal("focus-shortcut"),
     digit: z.string().regex(/^[1-9]$/),
