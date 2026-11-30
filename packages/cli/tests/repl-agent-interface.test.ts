@@ -4463,4 +4463,84 @@ describe("PV2: Transcript groups and logical reveal", () => {
     expect([state.draft, state.message]).toEqual(["kept draft", "kept message"]);
     expect(stub.outcomes.size).toBe(0);
   });
+
+  it("Right reveals only a turn's own offscreen request, never the next turn's", function* () {
+    const scripts = Object.fromEntries(
+      Array.from({ length: 10 }, (_, at): [string, Script] => [
+        `turn-${at}`,
+        at === 9 ? { streaming: true, permission: { toolCallId: "child", kind: "edit" } } : {},
+      ]),
+    );
+    const source = Array.from(
+      { length: 10 },
+      (_, at) => `<Session name="person-${at}"><Prompt text="turn-${at}" /></Session>`,
+    ).join("");
+    const { session, stub } = yield* asking(scripts, "approve-reads", source);
+    yield* until(
+      session,
+      "ten observed turns and the last one's permission",
+      () => observed(session) === 10 && session.agent.requests.length === 1,
+    );
+    const presenter = yield* usePresenter(NARROW);
+    let state: ReplState = {
+      ...onSessions(session),
+      restore: { kind: "reveal", key: "transcript:selector" },
+    };
+    function currentKey() {
+      const node = presenter.tree.focused();
+      return node === undefined ? undefined : presenter.tree.keyOf(node);
+    }
+    function* commit() {
+      const view = withWorkspace(
+        reading(state, session, NARROW, currentKey()),
+        workspaceOf(session.model),
+      );
+      const frame = yield* presenter.commit(view);
+      state = focusSettled(view, currentKey(), frame.committed.admission);
+      return frame;
+    }
+    function* send(key: ReplKey) {
+      const result = yield* presenter.tree.dispatch({ kind: "key", key });
+      if (!result.ok) {
+        throw result.error;
+      }
+      if (result.value.outcome === "action") {
+        state = reduceRepl(
+          state,
+          result.value.action,
+          session.model,
+          liveReading(session),
+          presenter.last()?.committed.admission,
+        ).state;
+      }
+      return yield* commit();
+    }
+    yield* commit();
+    yield* send("Enter");
+    yield* send("ArrowDown");
+    const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
+    const request = session.agent.requests[0];
+    if (request === undefined) {
+      throw new Error("the request disappeared");
+    }
+    const child = `sessions:request:${request.key}`;
+    expect(turns.indexOf(`sessions:turn:${request.turn}`)).toBe(turns.length - 1);
+    expect(currentKey()).toBe(turns[0]);
+    for (const expected of turns.slice(1, -1)) {
+      yield* send("ArrowDown");
+      expect(currentKey()).toBe(expected);
+    }
+    expect(presenter.last()?.keys).not.toContain(child);
+    yield* send("ArrowRight");
+    expect(currentKey()).toBe(turns.at(-2));
+    expect(presenter.last()?.keys).not.toContain(child);
+    yield* send("ArrowDown");
+    expect(currentKey()).toBe(turns.at(-1));
+    expect(presenter.last()?.keys).not.toContain(child);
+    yield* send("ArrowRight");
+    expect(currentKey()).toBe(child);
+    yield* send("ArrowLeft");
+    expect(currentKey()).toBe(turns.at(-1));
+    expect(stub.outcomes.size).toBe(0);
+  });
 });
