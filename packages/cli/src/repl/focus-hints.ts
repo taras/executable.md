@@ -17,7 +17,7 @@ export type ReplFocusHint =
     };
 
 const DESTINATIONS: Readonly<
-  Record<string, { readonly label: string; readonly anchors: readonly string[] }>
+  Partial<Record<string, { readonly label: string; readonly anchors: readonly string[] }>>
 > = {
   "1": { label: "Message", anchors: ["sidekick:message"] },
   "2": { label: "Transcript", anchors: ["transcript:title", "transcript:heading"] },
@@ -25,7 +25,6 @@ const DESTINATIONS: Readonly<
   "4": { label: "Draft", anchors: ["footer:input"] },
   "5": { label: "Tabs", anchors: ["tab:sidekick", "tab:bindings"] },
   "6": { label: "Reading pane", anchors: ["sidekick:heading:usage:", "binding:anchor"] },
-  "7": { label: "TODO", anchors: ["todo:header"] },
   "8": { label: "History", anchors: ["footer:history"] },
   "9": { label: "View switcher", anchors: ["surface:sidekick", "entries:heading"] },
 };
@@ -96,6 +95,9 @@ export function focusHintOps(
       typeof hint === "object"
         ? { label: hint.label, anchors: [hint.anchor] }
         : DESTINATIONS[digit];
+    if (destination === undefined) {
+      continue;
+    }
     const route = typeof hint === "object" ? hint.route : hint;
     const row =
       route === undefined

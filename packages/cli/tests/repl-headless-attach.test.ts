@@ -532,8 +532,14 @@ describe("headless live UI", () => {
       if (first) {
         yield* visible(terminal, "PROBE");
         yield* held.input.input(terminal, "\x07");
-        yield* visible(terminal, "move focus");
+        yield* visible(terminal, {
+          name: "the shortcut hint for PROBE",
+          on: (attached) =>
+            attached.screen?.rows().some((row) => row.includes("PROBE") && row.includes("[7]")) ===
+            true,
+        });
         yield* held.input.input(terminal, "7");
+        yield* visible(terminal, "> PROBE");
       }
       yield* visible(terminal, "tab on child");
       expect(opened).toHaveLength(2);

@@ -36,12 +36,12 @@ const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
   rank: 1,
   axis: "vertical",
 });
-const SELECTED_REGION: ReplFocusRegion = Object.freeze({
+export const SELECTED_REGION: ReplFocusRegion = Object.freeze({
   key: "selected",
   rank: 2,
   axis: "vertical",
 });
-const DRAFT_REGION: ReplFocusRegion = Object.freeze({
+export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
   key: "draft",
   rank: 3,
   axis: "horizontal",
@@ -56,7 +56,7 @@ const TABS_REGION: ReplFocusRegion = Object.freeze({
   rank: 4,
   axis: "horizontal",
 });
-const READING_REGION: ReplFocusRegion = Object.freeze({
+export const READING_REGION: ReplFocusRegion = Object.freeze({
   key: "reading",
   rank: 5,
   axis: "vertical",
@@ -77,7 +77,7 @@ const SURFACE_REGION: ReplFocusRegion = Object.freeze({
   rank: 0,
   axis: "horizontal",
 });
-const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
+export const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
   key: "sidekick-tab",
   rank: 5.5,
   axis: "vertical",
