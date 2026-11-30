@@ -9944,10 +9944,11 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
       }
     }
     const end = turns[index + 1]?.at ?? rows.length;
-    const childAt = rows.findIndex(
-      (one, at) => at > row.at && at < end && one.key.startsWith("sessions:request:"),
-    );
-    const child = rows[childAt];
+    let childAt = row.at + 1;
+    while (childAt < end && !rows[childAt]?.key.startsWith("sessions:request:")) {
+      childAt += 1;
+    }
+    const child = childAt < end ? rows[childAt] : undefined;
     if (child !== undefined && (childAt < from || childAt >= from + count)) {
       targets["ArrowRight"] = child.key;
     }
