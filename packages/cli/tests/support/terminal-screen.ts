@@ -148,15 +148,14 @@ function openScreen(initial: ReplTerminalSize): TerminalScreen {
     },
     cells() {
       const from = top();
-      const grid: string[][] = [];
-      for (let row = 0; row < size.rows; row += 1) {
-        const line: string[] = [];
-        for (let column = 0; column < size.columns; column += 1) {
-          line.push(cellAt(open(), from + row, column));
-        }
-        grid.push(line);
-      }
-      return grid;
+      const screen = open();
+      return Array.from({ length: size.rows }, (_, row) => {
+        const line = screen.getRow(from + row);
+        return Array.from(
+          { length: size.columns },
+          (_, column) => line[column]?.char || (column > 0 && line[column - 1]?.wide ? "" : " "),
+        );
+      });
     },
     styleAt(column, row) {
       if (column < 0 || column >= size.columns || row < 0 || row >= size.rows) {
