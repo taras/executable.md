@@ -300,7 +300,12 @@ export interface FakeAcp {
    */
   unavailable(agent: string, reason: Error): void;
   missingSession(sessionKey: string): void;
-  refuseSessionResume(sessionKey: string, details?: string, retryable?: boolean): void;
+  refuseSessionResume(
+    sessionKey: string,
+    details?: string,
+    retryable?: boolean,
+    during?: "ensure" | "configure",
+  ): void;
   /**
    * Report this native conversation identity instead of a derived one.
    *
@@ -447,7 +452,7 @@ export function createFakeAcp(): FakeAcp {
   /** Agents whose session this runtime refuses to establish, by reason. */
   const refusals = new Map<string, Error>();
   const missingSessions = new Set<string>();
-  const refusedResumes = new Map<string, Error>();
+  const refusedResumes = new Map<string, { during: "ensure" | "configure"; error: Error }>();
   let advertised: ScriptedConfiguration | undefined;
   /** The native identity every session of this runtime reports, when scripted. */
   let asserted: string | undefined;
@@ -622,18 +627,18 @@ export function createFakeAcp(): FakeAcp {
     missingSession(sessionKey) {
       missingSessions.add(sessionKey);
     },
-    refuseSessionResume(sessionKey, details, retryable) {
+    refuseSessionResume(sessionKey, details, retryable, during = "ensure") {
       const rpc = Object.assign(new Error("Internal error"), {
         code: -32041,
         data: { details, unrelated: "unrelated synthetic RPC payload" },
       });
-      refusedResumes.set(
-        sessionKey,
-        Object.assign(new Error("Raw load failure", { cause: rpc }), {
+      refusedResumes.set(sessionKey, {
+        during,
+        error: Object.assign(new Error("Raw load failure", { cause: rpc }), {
           detailCode: "SESSION_RESUME_REQUIRED",
           ...(retryable === undefined ? {} : { retryable }),
         }),
-      );
+      });
     },
     identity(value) {
       asserted = value;
@@ -766,9 +771,9 @@ export function createFakeAcp(): FakeAcp {
         ensureSession(input) {
           ensured.push(input);
           const resumeRefusal = refusedResumes.get(input.sessionKey);
-          if (resumeRefusal !== undefined) {
+          if (resumeRefusal?.during === "ensure") {
             refusedResumes.delete(input.sessionKey);
-            return Promise.reject(resumeRefusal);
+            return Promise.reject(resumeRefusal.error);
           }
           if (missingSessions.has(input.sessionKey)) {
             return Promise.reject(new Error("The exact retained backend session is missing."));
@@ -1061,6 +1066,11 @@ export function createFakeAcp(): FakeAcp {
           value: string;
         }): Promise<void> {
           configCalls.push(`set ${input.key}=${input.value}`);
+          const refusal = refusedResumes.get(input.handle.sessionKey);
+          if (refusal?.during === "configure") {
+            refusedResumes.delete(input.handle.sessionKey);
+            return Promise.reject(refusal.error);
+          }
           const state = running.get(input.handle.sessionKey) ?? {};
           if (input.key === "model") {
             state.model = input.value;

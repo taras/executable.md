@@ -5269,12 +5269,12 @@ function* useAcpxProviderState(
               // outlives the scope — a handle held past this operation is a
               // second owner of a session a native UI may take.
               yield* ensure(() => releaseHandle(current.sessionKey));
+              const stage = selectedAgent === undefined ? "session-ensure" : "held-session-ensure";
               const entry = yield* ensureFromPrepared(agentName, current, {
                 ...(construction === undefined ? {} : { build: construction.build }),
                 ...(resumeSessionId === undefined ? {} : { attachment: { resumeSessionId } }),
                 state: yield* sessionCreationState(agentName, current),
-                resumeFailureStage:
-                  selectedAgent === undefined ? "session-ensure" : "held-session-ensure",
+                resumeFailureStage: stage,
               });
               // An existing session is reattached here: its route and its
               // identity already exist, so this is a conversation that can be
@@ -5284,10 +5284,16 @@ function* useAcpxProviderState(
               if (setup === undefined) {
                 return entry.session;
               }
-              return yield* setup.finish(entry.session, {
-                kind: "existing",
-                configure: configuringSession(agentName, entry),
-              });
+              try {
+                return yield* setup.finish(entry.session, {
+                  kind: "existing",
+                  configure: configuringSession(agentName, entry),
+                });
+              } catch (error) {
+                // A settings write can reopen a cold transport. Configuration has
+                // already verified restoration or raised its own rollback failure.
+                throw sessionResumeFailure(error, current.sessionKey, { stage });
+              }
             }),
           ),
         );
@@ -5459,7 +5465,7 @@ export class SessionResumeRequiredError extends Error {
   constructor(sessionKey: string, caller: "held" | "ordinary" = "ordinary") {
     super(
       caller === "held"
-        ? `Conversation "${sessionKey}" could not be resumed. Retry the saved request to try the same conversation again.`
+        ? `Conversation "${sessionKey}" could not be resumed.`
         : `Session "${sessionKey}" could not be resumed. Retry this operation with the same <Session> if its caller permits; a different <Session> starts a new conversation.`,
     );
     this.name = "SessionResumeRequiredError";
