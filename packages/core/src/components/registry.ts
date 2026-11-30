@@ -45,6 +45,7 @@ import Yaml, { props as yamlProps } from "./Yaml.ts";
 import Parse, { props as parseProps, returns as parseReturns } from "./Parse.ts";
 import SafeParse, { props as safeParseProps, returns as safeParseReturns } from "./SafeParse.ts";
 import Slice, { props as sliceProps } from "./Slice.ts";
+import { form as sleepForm, props as sleepProps } from "./Sleep.ts";
 import Scenario, { scenarioProps } from "./Scenario.ts";
 import Test, { props as testProps } from "./Test.ts";
 import { parseJsonObject } from "../json.ts";
@@ -207,6 +208,14 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
       "write there rather than in the current one. `<TempDir />` renders the path instead.",
     as: "Optional. Captures the rendered directory path instead of emitting it.",
     context: "Markdown expanded with the temporary directory as its working directory.",
+  }),
+  core("Sleep", sleepForm, parseJsonObject(sleepProps), {
+    description:
+      "Wait before the work after it starts. " +
+      '`<Sleep duration="5s" />` pauses only the sequence it is written in. Write durations ' +
+      "like `500ms`, `30s` or `5min`.",
+    as: null,
+    context: null,
   }),
   core("Fail", failForm, parseJsonObject(failProps), {
     description:

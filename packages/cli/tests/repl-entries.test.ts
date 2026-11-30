@@ -6107,3 +6107,101 @@ describe("REPL entries: a long Input or Output stays reachable (#982)", () => {
     ).toEqual(["24"]);
   });
 });
+
+/** Every committed wait in a history. */
+function waits(events: readonly DurableEvent[]): DurableEvent[] {
+  return events.filter(
+    (event) =>
+      event.type === "yield" && event.description.type === "sleep" && event.result.status === "ok",
+  );
+}
+
+/**
+ * `<Sleep>` in an entry (spec §6.24).
+ *
+ * The entry resolves core's ordinary registration, so these rows hold only what
+ * an entry adds: the wait commits into the entry's own segment, and an explicit
+ * Stop ends a wait the entry is suspended in.
+ */
+describe("REPL entries: an entry that waits with <Sleep>", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("SLPR1: the wait commits inside the entry, and the text after it follows", function* () {
+    const holder = replExecution();
+    yield* scoped(function* () {
+      const session = opened(
+        yield* submitReplEntry({
+          execution: holder,
+          source: 'before\n\n<Sleep duration="30ms" />\n\nafter\n',
+        }),
+      );
+      yield* session.join();
+    });
+
+    const events = yield* holder.stream.readAll();
+    const [wait] = waits(events);
+    const model = projected(events);
+    expect(waits(events)).toHaveLength(1);
+    expect(model.entries[0]?.terminal?.status).toBe("ok");
+    expect(model.entries[0]?.terminal?.output).toContain("before");
+    expect(model.entries[0]?.terminal?.output).toContain("after");
+    // The entry's own records hold the wait, under the name the event carries.
+    const name = wait?.type === "yield" ? wait.description.name : undefined;
+    expect(model.entries[0]?.records.filter((record) => record.type === "sleep")).toMatchObject([
+      { name, status: "ok" },
+    ]);
+  });
+
+  it("SLPR2: Stop ends a one-minute wait without committing it", function* () {
+    const reached = gate();
+    /** The session's own stream, opening `reached` once the block before the wait commits. */
+    class Watched extends InMemoryStream {
+      override *append(event: DurableEvent): Operation<void> {
+        yield* super.append(event);
+        if (event.type === "yield" && event.description.type === "eval") {
+          reached.open();
+        }
+      }
+    }
+    const backing = new Watched();
+    const holder: ReplExecution = { id: "entries", stream: backing };
+
+    yield* scoped(function* () {
+      const session = opened(yield* openReplSession({ execution: holder }));
+      accepted(
+        yield* session.submit(
+          [
+            "```js eval",
+            "const ready = true;",
+            "```",
+            "",
+            '<Sleep duration="1min" />',
+            "",
+            "after",
+            "",
+          ].join("\n"),
+        ),
+      );
+      yield* awaiting("the entry reaching its wait", reached.opened);
+      const key = "entry-1";
+      const answered = gate();
+      let stopped: Result<void> | undefined;
+      yield* spawn(function* () {
+        stopped = yield* session.stopEntry(key);
+        answered.open();
+      });
+      yield* awaiting("Stop answering while the entry waits", answered.opened);
+      expect(stopped?.ok).toBe(true);
+    });
+
+    const events = yield* backing.readAll();
+    const model = projected(events);
+    expect(model.entries[0]?.terminal?.status).toBe("cancelled");
+    expect(waits(events)).toHaveLength(0);
+    expect(
+      model.entries[0]?.transcript.some(
+        (row) => row.kind === "output" && row.text.includes("after"),
+      ),
+    ).toBe(false);
+  });
+});

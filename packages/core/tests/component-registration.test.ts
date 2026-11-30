@@ -387,6 +387,7 @@ describe("Tier CR — resolution order", () => {
       "Json",
       "Parse",
       "SafeParse",
+      "Sleep",
       "Slice",
       "TempDir",
     ]) {
@@ -419,6 +420,7 @@ describe("Tier CR — resolution order", () => {
       "Json",
       "Parse",
       "SafeParse",
+      "Sleep",
       "Slice",
       "TempDir",
     ]) {
