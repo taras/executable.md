@@ -112,3 +112,81 @@ export function compareTypingRuns(
     workloads,
   };
 }
+
+type Measured = { readonly revision: string; readonly stdout: string };
+
+/**
+ * Compares four sequential measurements taken as base, candidate, candidate,
+ * base. Each order keeps base as `baseline` and candidate as `candidate`, so
+ * every delta is candidate minus base; `positions` records which run came first.
+ * `workloads` repeats the base-first order for consumers of the single-pair report.
+ */
+export function comparePairedTypingRuns(runs: readonly [Measured, Measured, Measured, Measured]) {
+  const [base, candidate, candidateAgain, baseAgain] = runs;
+  if (base.revision !== baseAgain.revision || candidate.revision !== candidateAgain.revision) {
+    throw new Error("Each side must keep its revision across both orders.");
+  }
+  const first = compareTypingRuns(base, candidate);
+  const second = compareTypingRuns(baseAgain, candidateAgain);
+  for (const [index, pair] of first.workloads.entries()) {
+    const other = second.workloads[index].baseline;
+    if (
+      JSON.stringify(pair.baseline.runtime) !== JSON.stringify(other.runtime) ||
+      JSON.stringify(pair.baseline.host) !== JSON.stringify(other.host)
+    ) {
+      throw new Error(`The two orders used different runtimes or hosts.`);
+    }
+  }
+  return {
+    ...first,
+    revisions: { baseline: base.revision, candidate: candidate.revision },
+    sequence: runs.map(({ revision }, index) => ({
+      run: index + 1,
+      side: index === 0 || index === 3 ? "baseline" : "candidate",
+      revision,
+    })),
+    orders: [
+      {
+        order: "baseline-first",
+        positions: { baseline: 1, candidate: 2 },
+        workloads: first.workloads,
+      },
+      {
+        order: "candidate-first",
+        positions: { baseline: 4, candidate: 3 },
+        workloads: second.workloads,
+      },
+    ],
+  };
+}
+
+export type PairedTypingReport = ReturnType<typeof comparePairedTypingRuns>;
+
+const ms = (value: number) => value.toFixed(2);
+
+/** Markdown tables for a paired report, one per order, labeled with run positions and SHAs. */
+export function pairedTypingTables(report: PairedTypingReport): string[] {
+  const { baseline, candidate } = report.revisions;
+  const lines = [
+    `Mounted REPL typing at ${report.viewport.columns}×${report.viewport.rows}`,
+    `Baseline \`${baseline}\` and candidate \`${candidate}\``,
+  ];
+  for (const { order, positions, workloads } of report.orders) {
+    const runs = (["baseline", "candidate"] as const)
+      .toSorted((a, b) => positions[a] - positions[b])
+      .map((side) => `run ${positions[side]} ${side} \`${report.revisions[side]}\``);
+    lines.push(
+      "",
+      `Order ${order}: ${runs.join(", then ")}`,
+      "",
+      `| Workload | Baseline (run ${positions.baseline}) median / p95 | Candidate (run ${positions.candidate}) median / p95 | Delta median / p95 |`,
+      "| --- | ---: | ---: | ---: |",
+      ...workloads.map(
+        ({ workload, baseline, candidate, deltaMs }) =>
+          `| ${workload.name} · ${workload.rounds} rounds | ${ms(baseline.medianMs)} / ${ms(baseline.p95Ms)} ms | ` +
+          `${ms(candidate.medianMs)} / ${ms(candidate.p95Ms)} ms | ${ms(deltaMs.median)} / ${ms(deltaMs.p95)} ms |`,
+      ),
+    );
+  }
+  return lines;
+}
