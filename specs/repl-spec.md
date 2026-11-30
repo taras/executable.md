@@ -1499,21 +1499,17 @@ control's first cell and the focus surface over its cells, so nothing moves.
 The box is a thin edge around the message, with no heading,
 label or focus marker of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
-edge at the box's measured inner width. Explicit newlines and soft wraps
-both count toward its displayed rows. The box keeps three editable rows
-including blank space. Clicking an editable cell focuses Message on either the
-Sidekick or TODO tab and keeps the selected tab and draft. An empty message
-shows the muted placeholder `Send sidekick a message` in the first row. The
-placeholder never enters the message value. The first character typed replaces
+edge at the box's measured inner width. For editable-cell pointer focus, see
+[pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick)
+and [pointer focus on TODO](./sidekick.test.md#pointer-focus-on-todo).
+An empty message shows the muted placeholder `Send sidekick a message` in the
+first row. The placeholder never enters the message value. The first character typed replaces
 the placeholder, and clearing the message brings it back without sending
 anything.
 
-The box grows upward one editable row at a time to six. The borders sit
-outside those rows. The box shrinks as displayed rows disappear, including
-when deletion removes a wrap. Its controls move with the top edge while
-the bottom edge and footer stay anchored. The visible rows follow the caret.
-With the caret at the end of a seven-line message, the box shows lines two
-through seven. Rows outside the visible window remain in the message. Where
+The [composer sizing](./sidekick.test.md#composer-sizing) journey defines the default
+editable-row limits for newlines and soft wraps. The visible window follows
+caret movement. Rows outside it remain in the message. Where
 space is limited, the box uses fewer editable rows, down to one, to leave a
 row of chat. Growth takes rows from chat, which keeps following its newest
 messages as its room shrinks.
@@ -1531,8 +1527,9 @@ turn is running leaves that draft unsent when the turn finishes.
 
 Control-C while Message has focus and holds any text, whitespace or several lines
 included, clears it: the value is empty, its caret is at the start and Message
-keeps the focus, so typing goes on there. Clearing also removes the saved
-Message snapshot. The Round draft and its takeover, a question's answer, the
+keeps the focus, so typing goes on there. For its effect on the saved draft, see
+[saved message draft](./sidekick.test.md#saved-message-draft).
+The Round draft and its takeover, a question's answer, the
 queue, the Sidekick's exchange and any admitted entry stay as they were. On an
 empty Message, Control-C leaves as it does everywhere else.
 
@@ -2418,13 +2415,12 @@ Entry history is a file of serialized ordinary `DurableEvent`s.
 has its own file. The histories and location reconstruct the retained work and
 the route.
 
-A clean exit saves the exact unsent Sidekick composer text in private local
-state owned by the execution. Reopening that execution restores the editable
-text, including its whitespace, without appending a history record or
-starting a conversation turn. An explicit clear removes the saved snapshot
-before the empty composer is shown. An acknowledged message from the composer
-also removes the saved snapshot, before the provider turn starts. In both
-cases the removed snapshot stays gone if the process later stops without Exit.
+The execution owns the unsent Sidekick composer text in private local state.
+For exact restoration and removal across exits, see [saved message draft](./sidekick.test.md#saved-message-draft).
+Restoring it starts no conversation turn and appends no history record.
+An explicit clear removes its snapshot
+before the empty composer is shown. An acknowledged message removes the
+snapshot before the provider turn starts.
 Ordinary edits stay in memory until clean exit. The Round draft remains part
 of the location.
 
@@ -2459,13 +2455,13 @@ provider or execution capability: a stored location is no right to continue an
 old conversation. It is encoded after every member that was canonical before it,
 so a location written before it existed still comes back out spelled exactly as
 it went in. A fresh ordinary REPL opens with focus in Message when the
-composer is available. The Entries landing location, with or without
-`view=sidekick` from a narrow start, focuses Message on reopen when the latest
-request in the active conversation completed successfully with a reply and
-the composer is empty. A pending recovery or entry continuation, a
-saved draft, or a location that selects an entry keeps its usual focus. A
-narrow frame reveals Sidekick for the initial Message focus. An opening dialog
-keeps its focus.
+composer is available. On the Entries landing location, use the latest request in
+the active conversation to decide reopen focus. See
+[completed exchange on reopen](./sidekick.test.md#completed-exchange-on-reopen) and
+[reopen focus exceptions](./sidekick.test.md#reopen-focus-exceptions).
+Pending recovery, an entry continuation, a saved draft and a selected entry
+retain their usual focus destination. A narrow frame reveals Sidekick for the
+initial Message focus. An opening dialog keeps its focus.
 A location that selects a reading opens that reading. The pane shows one of
 its two readings at a time. Only the visible reading contributes cells and
 focus targets. Activating the Sidekick tab focuses Message when available.

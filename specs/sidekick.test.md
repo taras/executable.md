@@ -1,3 +1,5 @@
+## Composer sizing
+
 <Test name="The Sidekick composer grows, scrolls and shrinks with its draft" timeout="90s">
   <Cwd as="checkout" />
   <XMD.Build checkout={checkout}>
@@ -109,6 +111,8 @@
   </XMD.Build>
 </Test>
 
+## Saved message draft
+
 <Test name="Exit saves the Sidekick draft, and Clear or Send removes it before the next exit" timeout="120s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
@@ -206,6 +210,8 @@
   </TempDir>
 </Test>
 
+## Completed exchange on reopen
+
 <Test name="Reopening a completed Sidekick exchange focuses the empty composer" timeout="80s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
@@ -250,6 +256,8 @@
     </XMD.Build>
   </TempDir>
 </Test>
+
+## Reopen focus exceptions
 
 <Test name="An interrupted request, saved draft or selected entry keeps its reopen focus" timeout="100s">
   <Cwd as="checkout" />
@@ -310,6 +318,8 @@
   </TempDir>
 </Test>
 
+## Pointer focus on Sidekick
+
 <Test name="Clicking any editable row focuses the visible Sidekick composer" timeout="60s">
   <Cwd as="checkout" />
   <XMD.Build checkout={checkout}>
@@ -340,6 +350,8 @@
     </XMD.Repl>
   </XMD.Build>
 </Test>
+
+## Pointer focus on TODO
 
 <Test name="Clicking the composer on TODO edits the same unsent Sidekick draft" timeout="60s">
   <Cwd as="checkout" />
