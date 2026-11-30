@@ -334,8 +334,10 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     expect(reading.found("Send", { onRow: "✎ draft" })).toBe(1);
   });
 
-  it("routes one visible surface at narrow size and recovers when widened", function* () {
+  it("routes Entries when Message is unfocused and restores Sidekick when widened", function* () {
     const page = yield* useReplPage({ size: WIDE });
+    yield* tab(page);
+    expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
@@ -1087,15 +1089,20 @@ describe("Sidekick texts and reading across every profile", () => {
     expect(yield* finishDraft(page)).toBe("my entry");
   });
 
-  it("M7: a default Sidekick shrinks to narrow Entries, and an explicit one stays", function* () {
+  it("M7: narrowing with focus outside Message follows the selected route", function* () {
     const page = yield* useReplPage();
     expect(composerShown(page.screen())).toBe(true);
+    yield* tab(page);
+    expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("Entries")).toBe(true);
+    expect(narrow.shows("* Entries")).toBe(true);
     expect(composerShown(narrow)).toBe(false);
     yield* page.resize(WIDE);
     yield* compose(page, "kept");
+    yield* tab(page);
+    expect(composerFocused(page.screen())).toBe(false);
     const kept = yield* page.resize(NARROW);
+    expect(kept.shows("* Sidekick")).toBe(true);
     expect(composerShown(kept)).toBe(true);
     expect(composerHolds(kept, "kept")).toBe(true);
     const expanded = yield* page.resize(WIDE);
@@ -3341,6 +3348,8 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(page.screen().shows("BINDINGS")).toBe(true);
     expect(page.screen().shows("SIDEKICK")).toBe(true);
     expect(page.screen().shows("[selected]")).toBe(false);
+    yield* tab(page);
+    expect(composerFocused(page.screen())).toBe(false);
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("BINDINGS")).toBe(false);
     expect(narrow.shows("SIDEKICK")).toBe(false);
