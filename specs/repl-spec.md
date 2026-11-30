@@ -1855,10 +1855,13 @@ you on.
 
 The narrow Tab cycle is Surface bar -> routed content -> composer when present
 -> History. The bar enters Sessions without selecting it. Explicit Sidekick
-selection reaches Message when available; Bindings is absent. If resize removes
-focus, recovery enters surviving routed content, then the bar. Widening retains
-the surviving destination. Below 72x20 no controls are mounted; recovery uses
-the routed content's fixed entry and then the bar, without activating either.
+selection reaches Message when available. Bindings is absent. When the terminal
+narrows with Message focused, the first narrow frame routes Sidekick and keeps
+Message focused. The next ordinary key edits the same unsent draft, and
+widening keeps Message focused. If resize removes focus, recovery enters
+surviving routed content, then the bar. Widening retains the surviving
+destination. Below 72x20 no controls are mounted. Recovery uses the routed
+content's fixed entry and then the bar, without activating either.
 
 A narrow frame has no inspection column, so the bindings and the recorded
 questions are not on it in any sense — not drawn, not something a pointer can
@@ -2469,8 +2472,9 @@ focus targets. Activating the Sidekick tab focuses Message when available.
 Selecting the Sidekick sets both and changes nothing else; selecting Entries
 or Sessions clears the reading and selects that surface; selecting Bindings
 retains the pane and puts the saved surface back. Each of those keeps the selected chat available for returning to.
-Resizing rewrites none of them. It never carries focus, pause state,
-how far a window is scrolled, form internals, rendered cells, this process's
+Narrowing with Message focused sets `view=sidekick` and preserves the other
+location members. The location never carries focus, pause state, how far a
+window is scrolled, form internals, rendered cells, this process's
 overlay, or the Sidekick's own question and Configure drawers, which belong to
 the process that is asking. A copied location restores the chat somebody
 selected and promises no row of it.
