@@ -100,6 +100,7 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
 export const LOOP = "∞";
 
 /** The Sidekick tray's filled buttons. */
+export const ENQUEUE = "Enqueue";
 export const SEND = "Send";
 export const STOP = "Stop";
 
@@ -245,12 +246,15 @@ export function* draftText(
   yield* typed(page, text);
 }
 
-/** Send the composer's text with the Sidekick's own Send, once it is offered. */
+/** Submit the composer's text with the Sidekick action shown in the tray. */
 export function* sendMessage(page: ReplPage, text: string): Operation<void> {
   yield* intoComposer(page);
   yield* typed(page, text);
-  yield* page.until("the Sidekick offering its own Send", (one) => trayFound(one, SEND) === 1);
-  yield* page.press(SEND, TRAY_CONTROLS);
+  const reading = yield* page.until(
+    "the Sidekick composer action",
+    (one) => trayFound(one, SEND) === 1 || trayFound(one, ENQUEUE) === 1,
+  );
+  yield* page.press(trayFound(reading, ENQUEUE) === 1 ? ENQUEUE : SEND, TRAY_CONTROLS);
 }
 
 /** Ask the Sidekick something and wait for a reply that shows this. */

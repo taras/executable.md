@@ -13765,11 +13765,10 @@ function workspaceControls(
       ),
     );
   }
-  // Dim while there is nothing to send, as the Draft's own Send is.
   items.push(
     row(
       "sidekick:send",
-      "Send",
+      reading.busy ? "Enqueue" : "Send",
       { select: "send-message" },
       styleOf(state.message.length === 0 ? "inactive" : "button-title"),
       { here: view.focused, button: true },
@@ -14896,9 +14895,9 @@ function workspacePresentation(input: {
     }
     const left = parts(headerKeysOf(spec.left, candidates), region, surface);
     const grouped = parts(headerKeysOf(spec.right, candidates), region, surface);
-    // The tray's actions in their own order: Stop, the loop toggle, Send. The
-    // toggle's own cells space it from the filled buttons beside it; without
-    // it, the buttons sit one cell apart.
+    // The tray's actions in their own order: Stop, the loop toggle, then the
+    // composer action. The toggle's own cells space it from both buttons.
+    // Without it, the buttons sit one cell apart.
     const actions =
       id === "tray"
         ? ["sidekick:stop", "follow", "sidekick:send"].flatMap((key) =>

@@ -126,6 +126,7 @@ import {
   typed,
   unwrapped,
   trayFound,
+  ENQUEUE,
   SEND,
   STOP,
   TRAY_CONTROLS,
@@ -1528,10 +1529,10 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(draftHolds(page.screen(), "mine")).toBe(true);
     expect(composerHolds(page.screen(), "later")).toBe(true);
     expect(sidekickStopShown(page.screen())).toBe(true);
-    // Busy Send and Stop belong to the Sidekick; Draft retains its own Send.
+    // Enqueue and Stop belong to Sidekick. Draft retains its own Send.
     expect(sidekickIdle(page.screen())).toBe(false);
     expect(trayFound(page.screen(), STOP)).toBe(1);
-    expect(trayFound(page.screen(), SEND)).toBe(1);
+    expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
     expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
 
     // The rest of the text arrives, and the entry the reply submits is held

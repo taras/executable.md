@@ -34,6 +34,7 @@ import {
   DRAFT_VALUE,
   sidekickIdle,
   trayFound,
+  ENQUEUE,
   SEND,
   STOP,
   TRAY_CONTROLS,
@@ -68,10 +69,14 @@ function* queueComposer(page: Parameters<typeof sendMessage>[0]): Operation<void
   yield* page.until("Message region", (one) => composerFocused(one));
 }
 
-function* queueSend(page: Parameters<typeof sendMessage>[0], text: string): Operation<void> {
+function* queueSend(
+  page: Parameters<typeof sendMessage>[0],
+  text: string,
+  action: typeof SEND | typeof ENQUEUE = SEND,
+): Operation<void> {
   yield* queueComposer(page);
   yield* typed(page, text);
-  yield* page.press(SEND, TRAY_CONTROLS);
+  yield* page.press(action, TRAY_CONTROLS);
 }
 
 function fills(source: string): string {
@@ -214,7 +219,7 @@ describe("shared Sidekick dispatch", () => {
     expect(read.chat.filter((one) => one.kind === "response")).toHaveLength(2);
   });
 
-  it("accepts busy UI Send and preserves a newer composer while the queued message starts", function* () {
+  it("accepts busy UI Enqueue and preserves a newer composer while the queued message starts", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "<Output>first answer</Output>", held: true });
     page.repl.fake.script({ reply: fills("<Output>replacement</Output>") });
@@ -222,8 +227,8 @@ describe("shared Sidekick dispatch", () => {
     yield* sendMessage(page, "first request");
     yield* page.repl.fake.startedTurns(1);
     yield* page.until(
-      "busy Send beside Stop",
-      (one) => trayFound(one, SEND) === 1 && trayFound(one, STOP) === 1,
+      "busy Enqueue beside Stop",
+      (one) => trayFound(one, ENQUEUE) === 1 && trayFound(one, STOP) === 1,
     );
     yield* sendMessage(page, "waiting request");
     yield* page.key("Enter");
@@ -264,11 +269,11 @@ describe("shared Sidekick dispatch", () => {
       page.repl.fake.script({ reply: "<Output>appended answer</Output>" });
       yield* queueSend(page, "active request");
       yield* page.repl.fake.startedTurns(1);
-      yield* queueSend(page, "withdraw me");
+      yield* queueSend(page, "withdraw me", ENQUEUE);
       yield* page.until("first waiting row", (one) =>
         one.shows("Waiting messages are kept only in this REPL."),
       );
-      yield* queueSend(page, "remaining request");
+      yield* queueSend(page, "remaining request", ENQUEUE);
       yield* page.until(
         "two waiting rows",
         (one) =>
@@ -315,13 +320,13 @@ describe("shared Sidekick dispatch", () => {
     yield* page.repl.fake.startedTurns(1);
     for (let at = 0; at < 16; at += 1) {
       const message = `waiting-${String(at).padStart(2, "0")}`;
-      yield* queueSend(page, message);
+      yield* queueSend(page, message, ENQUEUE);
       yield* page.until(
         "the admitted text leaves Message",
         (one) => one.found(message, COMPOSER_VALUE) === 0,
       );
     }
-    yield* queueSend(page, "refused seventeenth");
+    yield* queueSend(page, "refused seventeenth", ENQUEUE);
     yield* page.until("full queue refusal", (one) => one.shows("queue is full"));
     expect(page.screen().found("refused seventeenth", COMPOSER_VALUE)).toBe(1);
     expect(page.screen().shows("waiting-15")).toBe(false);
@@ -380,9 +385,9 @@ describe("shared Sidekick dispatch", () => {
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
     expect(page.screen().found("refused seventeenth", COMPOSER_VALUE)).toBe(1);
-    expect(trayFound(page.screen(), SEND)).toBe(1);
+    expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
     expect(trayFound(page.screen(), STOP)).toBe(1);
-    yield* page.press(SEND, TRAY_CONTROLS);
+    yield* page.press(ENQUEUE, TRAY_CONTROLS);
     yield* page.until(
       "freed capacity accepts the previously refused text",
       (one) =>
@@ -407,7 +412,7 @@ describe("shared Sidekick dispatch", () => {
     page.repl.fake.script({ reply: "<Output>next after failure</Output>" });
     yield* queueSend(page, "fails once");
     yield* page.repl.fake.startedTurns(1);
-    yield* queueSend(page, "next request");
+    yield* queueSend(page, "next request", ENQUEUE);
     yield* page.until("pending before failure", (one) =>
       one.shows("Waiting messages are kept only in this REPL."),
     );

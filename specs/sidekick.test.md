@@ -442,3 +442,96 @@
     </XMD.Repl>
   </XMD.Build>
 </Test>
+
+## Waiting messages
+
+<Cwd as="checkout" />
+<Let as="heldSidekick" select="code">
+  ````xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Sidekick fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+  <WhenPrompt template={"{?context}The person says:\n\nHello World!"} />
+
+  ```js eval
+  yield* sleep(60_000);
+  return "";
+  ```
+  ````
+</Let>
+
+<Test name="Enqueue and remove waiting messages during one held Sidekick turn" timeout="60s">
+  <TempDir>
+    <Cwd as="scratch" />
+    <File path="sidekick.md">{heldSidekick}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={scratch + "/sidekick.md"}>
+        <Terminal.WaitForText text="∞" as="controls" />
+        <Terminal.WaitForText text="Send" row={controls.row} />
+        <Terminal.Screenshot name="queue-idle" />
+        <Terminal.Type text="Hello World!" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[S] working" />
+        <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+        <Terminal.WaitForText text="∞" row={controls.row} as="loop" />
+        <Terminal.WaitForText text="Enqueue" row={controls.row} as="emptyEnqueue" />
+        <AssertEquals actual={stop.column < loop.column && loop.column < emptyEnqueue.column} expected={true} />
+        <Terminal.Screenshot name="queue-empty-working" />
+        <Terminal.Key key="Enter" />
+        <Terminal.Click at={emptyEnqueue} />
+        <Terminal.Focus target="sidekick-composer" />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
+
+        <Terminal.Type text="Check the receipt." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[U] Check the receipt." count={1} />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+        <Terminal.Screenshot name="queue-after-enter" />
+
+        <Terminal.Type text="Check the tax." />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Check the tax." />
+        </Terminal.Region>
+        <Terminal.WaitForText text="Enqueue" at={emptyEnqueue} as="enqueue" />
+        <Terminal.Screenshot name="queue-before-click" />
+        <Terminal.Click at={enqueue} />
+        <Terminal.WaitForText text="[U] Check the tax." as="tax" />
+        <Terminal.Screenshot name="queue-two-waiting" />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." as="notice" />
+        <Terminal.WaitForText text="[U] Check the receipt." as="receipt" />
+        <Terminal.WaitForText text="[U] Check the receipt." count={1} />
+        <Terminal.WaitForText text="[U] Check the tax." count={1} />
+        <AssertEquals actual={receipt.row} expected={notice.row + 1} />
+        <AssertEquals actual={tax.row} expected={notice.row + 2} />
+        <AssertEquals actual={tax.row + 1} expected={controls.row} />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" />
+        </Terminal.Region>
+
+        <Terminal.WaitForText text="X" row={receipt.row} as="removeReceipt" />
+        <Terminal.Click at={removeReceipt} />
+        <Terminal.WaitForText text="[U] Check the receipt." present={false} />
+        <Terminal.WaitForText text="[U] Check the tax." as="tax" />
+        <Terminal.Screenshot name="queue-after-remove-first" />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." as="notice" />
+        <AssertEquals actual={tax.row} expected={notice.row + 1} />
+
+        <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
+        <Terminal.Click at={removeTax} />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
+        <Terminal.Screenshot name="queue-after-remove-last" />
+        <Terminal.WaitForText text="[U] Check the tax." present={false} />
+        <Terminal.WaitForText text="[U] Hello World!" count={2} />
+        <Terminal.WaitForText text="[S] working" />
+        <Terminal.WaitForText text="Stop" row={controls.row} />
+        <Terminal.WaitForText text="Enqueue" row={controls.row} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>

@@ -1398,7 +1398,7 @@ keyboard focus is the separate mark it has always been — focus on a tab does n
 select it until it is activated. Each tab is as wide as its own name, so a
 pointer aimed at a name reaches the tab bearing it. When the Sidekick is the one
 showing, the pane holds its acknowledged chat, the one box its messages are typed
-into, and one control: Send while it is idle, Stop while it is working.
+into, and the [composer controls](#message-and-the-sidekick-tray).
 The tabs stay above the reading and the box below it, so the way between the two
 readings and the place a person types do not scroll away with the conversation.
 
@@ -1483,19 +1483,23 @@ window cannot hold are reached with wheel input or the reading keys. The
 narrow profile routes one outlet, has no shared column and is given no inset of
 its own.
 
+<a id="message-and-the-sidekick-tray"></a>
+
 Message is the input box at the foot of the Sidekick pane, above the fixed
 footer. The row above it holds the pane's controls on the pane's own
-unshaded surface (`#0a0c0e`), in the order Stop, loop, Send — Stop only while
-the Sidekick is working. The loop toggle is Follow: it draws only `∞`, is named
+unshaded surface (`#0a0c0e`). When Sidekick is idle, the row shows `∞`
+and **Send**. While Sidekick is working, the order is **Stop**, `∞`,
+**Enqueue**. The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
 is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
 where it has focus. It takes three cells — its marker cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from each button.
-Stop and Send are filled rectangles (`#151d21`) with one cell of fill either
-side of their title, and Send's fill ends on the box's right edge. Stop's title
-is coral (`#c3756e`). Send's is light (`#e6ecf0`) while there is a message to
-send and muted (`#495259`) while there is none. Focus puts the marker in a
-control's first cell and the focus surface over its cells, so nothing moves.
+Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
+on either side of the full title. The composer action's fill ends on the box's
+right edge. Stop's title is coral (`#c3756e`). Send and Enqueue are light
+(`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
+when the composer is empty. Focus puts the marker in a control's first cell
+and the focus surface over its cells, so nothing moves.
 The box is a thin edge around the message, with no heading,
 label or focus marker of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
@@ -1514,14 +1518,13 @@ space is limited, the box uses fewer editable rows, down to one, to leave a
 row of chat. Growth takes rows from chat, which keeps following its newest
 messages as its room shrinks.
 
-Wrapping is display only. The message Send carries is the text you typed, with
-your own line breaks, blank lines and whitespace and none of the breaks the pane
-drew — and long words are broken only between graphemes. The block is one field
-throughout: one focus owner, one value, one Tab stop, and Enter and Send
-mean exactly what they meant on one row.
+Wrapping is display only. The submitted text preserves the line breaks, blank
+lines and whitespace you typed. Long words wrap between graphemes. The block
+has one focus owner, one value and one Tab stop. Submission works the same
+on one row or several.
 
 A multiline paste remains one editable Message and starts no send, waiting
-message, entry or provider work. One deliberate Enter or Send submits the
+message, entry or provider work. Enter or the composer action submits the
 complete value once, including text inserted at a middle caret. Pasting while a
 turn is running leaves that draft unsent when the turn finishes.
 
@@ -1533,12 +1536,13 @@ The Round draft and its takeover, a question's answer, the
 queue, the Sidekick's exchange and any admitted entry stay as they were. On an
 empty Message, Control-C leaves as it does everywhere else.
 
-While the Sidekick is working the box stays editable, because composing the next
-question while a reply comes back is the ordinary case — and what was typed then
-is not sent by the cycle finishing. Send offers nothing to activate while a
-cycle is in flight, Stop is what is offered instead, and Stop joins only the
-Sidekick: an entry it already admitted belongs to the session and goes on
-running.
+While Sidekick is working, you can compose the next message. Enter in Message
+or clicking Enqueue appends the nonempty draft once to the waiting queue and
+clears the composer. The active turn continues and the queue keeps admission
+order. An unsent draft stays in the composer when the turn finishes. Stop
+joins only the Sidekick turn. An entry it already admitted belongs to the
+session and goes on running. See the
+[waiting messages journey](./sidekick.test.md#waiting-messages).
 
 What the response is saying arrives as it is written. The literal `<Output>` of
 the source that has come back so far is shown in the chat as a preview, with
@@ -1800,9 +1804,8 @@ shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
-resizing. Send stays available beside Stop during an active exchange. A held
-queue shows its reason and offers **Resume queue** beside the other fixed
-actions. When the actions cannot fit one row, each control stays whole.
+resizing. A held queue shows its reason and offers **Resume queue** beside
+the other fixed actions. When the actions cannot fit one row, each control stays whole.
 
 A new Sidekick reply failure in the active conversation opens a notification
 without moving focus. Uncertain automatic feedback uses its existing inline
@@ -1827,10 +1830,10 @@ rows respectively, as constrained by the available height. Overflow scrolls
 within the list. The notice shows `↓ more` while later rows are below it and
 `↑ more` at the end when earlier rows are above it.
 
-Message is the fixed entry of its keyboard region. Follow, Send, Stop, Resume
-and the vertical group of pending X controls belong to that same region, adding no Tab
-stop. Local navigation reveals a hidden neighbour before focusing it. Wheel
-scrolls only the queue viewport, preserves focus and stops before hiding its
+Message is the fixed entry of its keyboard region. Follow, the composer action,
+Stop, Resume and the vertical group of pending X controls belong to that same
+region, adding no Tab stop. Local navigation reveals a hidden neighbour before
+focusing it. Wheel scrolls only the queue viewport, preserves focus and stops before hiding its
 focused X. Fixed controls stay reachable during overflow. Background queue
 changes request no focus and change no drafts, selection, History, filter or
 route. Existing modal ownership contains the queue controls.
@@ -3801,8 +3804,8 @@ Sending accepts the exact text, UI revisions and origin into the live owner's
 FIFO across UI, delivered ACP and eligible TODO wake messages. Sixteen messages may wait beside the
 one active exchange. Each message is at most 65536 UTF-8 bytes; a full queue or
 oversize message refuses before clearing text, with no eviction or truncation.
-Successful composer Send clears only its accepted Message revision. Newer typing
-survives; Retry consumes no composer text and ACP changes neither field.
+A successful composer submission clears only its accepted Message revision.
+Newer typing survives; Retry consumes no composer text and ACP changes neither field.
 
 <a id="live-feedback-exception"></a>
 
