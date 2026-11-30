@@ -311,22 +311,23 @@ not that something went wrong.
 
 ## Sleep
 
-Waits before the work after it starts.
+Waits before continuing.
 
 ```mdx
 <Sleep duration="250ms" />
 ```
 
-Only the sequence the element is written in waits: work running beside it in
-`<All>` or `<Spawn>` carries on, and the next sibling starts once the duration
-has passed. Cancelling the document ends the wait at once.
+The elements after it start once the duration has passed. A `<Spawn>` running
+beside it in `<All>` keeps going, and cancelling the document ends the wait at
+once.
 
-The duration is a positive whole number with a unit — `ms`, `s`, `m` or `min` —
-or bare digits, which are milliseconds. A blank, zero, negative, fractional or
-malformed duration fails the element, and so does one above `2147483647ms`
-(about 24 days); write consecutive `<Sleep />` elements for a longer wait.
+Write the duration as a positive whole number with a unit, such as `500ms`, `30s`
+or `5min`. Anything else fails the element, and so does a duration above
+`2147483647ms` (about 24 days); write consecutive `<Sleep />` elements for a
+longer wait.
 
-A completed wait is recorded, so a resumed run passes it without waiting again.
+A completed wait is recorded, so a resumed run or a workflow fork passes it
+without waiting again.
 
 ## Fetch
 

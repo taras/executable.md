@@ -42,14 +42,6 @@ export const props = {
 /** The longest delay a host timer holds, in milliseconds. */
 const LONGEST_SLEEP_MS = 2_147_483_647;
 
-/** An invocation `<Sleep>` will not wait for. */
-class SleepInvocationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SleepInvocationError";
-  }
-}
-
 const LABEL = "<Sleep duration>";
 
 const BINDING = "<Sleep> waits and produces no value, so `as` is not accepted.";
@@ -60,7 +52,7 @@ const PAIRED = '<Sleep> is self-closing and has no content: write <Sleep duratio
 function delay(text: string): number {
   const ms = parseDuration(text, LABEL);
   if (ms > LONGEST_SLEEP_MS) {
-    throw new SleepInvocationError(
+    throw new Error(
       `${LABEL} must be at most ${LONGEST_SLEEP_MS}ms (about 24 days), the longest wait a ` +
         `timer holds, got ${JSON.stringify(text)}. Write consecutive <Sleep /> elements for ` +
         "a longer wait.",
@@ -71,7 +63,7 @@ function delay(text: string): number {
 
 function* Sleep(input: Record<string, Json>): Operation<string> {
   if (yield* hasBinding()) {
-    throw new SleepInvocationError(BINDING);
+    throw new Error(BINDING);
   }
   const ms = delay(String(input.duration));
   const expansion = yield* getExpansion();
@@ -95,7 +87,7 @@ export const form: FormDeclaration = {
   forms: "self-closing",
   fn: Sleep,
   refuse: (_props: Record<string, Json>, written: InvocationForm | undefined) =>
-    new SleepInvocationError(
+    new Error(
       written === "paired"
         ? PAIRED
         : "<Sleep> was called without the invocation the engine issued, so which form it was " +

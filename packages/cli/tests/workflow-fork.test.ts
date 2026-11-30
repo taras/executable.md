@@ -123,6 +123,26 @@ const SLOW = [
   "",
 ].join("\n");
 
+/**
+ * A recorded wait, with its duration a root prop so a fork can ask for another
+ * one at the same position. The command after it is what a fork runs live.
+ */
+const SLEEPING = [
+  "---",
+  "props:",
+  '  wait: { type: string, default: "20ms" }',
+  "---",
+  "",
+  "# Wait",
+  "",
+  "<Sleep duration={props.wait} />",
+  "",
+  "```bash exec",
+  "echo after the wait",
+  "```",
+  "",
+].join("\n");
+
 /** Nothing at all after the heading, so it never reaches the checkpoint. */
 const EMPTY = ["# Release", "", "Nothing happens here.", ""].join("\n");
 
@@ -791,6 +811,83 @@ describe("Tier WFF — xmd workflow fork", () => {
       const live = at(entries, "exec");
       expect(live.inherited).toBe(undefined);
       expect(live.eventId).not.toBe(at(source, "exec").eventId);
+    });
+  });
+
+  it("WFF12: a fork at or after a recorded <Sleep> inherits the wait and does not wait again", function* () {
+    yield* useFixture({ [DEFINITION]: SLEEPING }, function* (fixture) {
+      yield* xmd(fixture, ["workflow", "start", "--id=source-1", DEFINITION]).expect();
+      const source = yield* history(fixture, "source-1");
+      const slept = at(source, "sleep");
+      const after = at(source, "exec");
+      expect(slept.forkability).toEqual({ forkable: true, blockers: [] });
+      expect(after.forkability).toEqual({ forkable: true, blockers: [] });
+
+      // At the wait, asking for ten minutes. The fork completes inside the
+      // launcher's one-minute bound only because the recorded wait answers for
+      // the new duration; the command after it runs live as the fork's own.
+      const atWait = yield* xmd(fixture, [
+        "workflow",
+        "fork",
+        "source-1",
+        `--at=${slept.eventId}`,
+        "--id=fork-at",
+        DEFINITION,
+        "--props-wait=10min",
+      ]).join();
+      expect(atWait.code).toBe(0);
+      expect(atWait.stderr).toContain("workflow status: completed");
+      expect(atWait.stdout).toContain("after the wait");
+      const forked = yield* history(fixture, "fork-at");
+      const waits = forked.filter((entry) => entry.event.description?.type === "sleep");
+      expect(waits).toHaveLength(1);
+      expect(waits[0]?.eventId).toBe(slept.eventId);
+      expect(waits[0]?.event).toEqual(slept.event);
+      expect(waits[0]?.inherited).toEqual({
+        sourceRunId: "source-1",
+        sourceEventId: slept.eventId,
+      });
+      expect(at(forked, "exec").inherited).toBe(undefined);
+
+      // After the wait: everything through the command is inherited.
+      const afterWait = yield* xmd(fixture, [
+        "workflow",
+        "fork",
+        "source-1",
+        `--at=${after.eventId}`,
+        "--id=fork-after",
+        DEFINITION,
+      ]).join();
+      expect(afterWait.code).toBe(0);
+      const later = yield* history(fixture, "fork-after");
+      expect(later.filter((entry) => entry.event.description?.type === "sleep")).toHaveLength(1);
+      expect(at(later, "sleep").inherited).toEqual({
+        sourceRunId: "source-1",
+        sourceEventId: slept.eventId,
+      });
+      expect(at(later, "exec").inherited).toEqual({
+        sourceRunId: "source-1",
+        sourceEventId: after.eventId,
+      });
+
+      // A record does not admit an invalid duration. Validation refuses before
+      // the operation, so the recorded wait is never reached, and preflight
+      // reports that unreached record and admits no fork.
+      const invalid = yield* xmd(fixture, [
+        "workflow",
+        "fork",
+        "source-1",
+        `--at=${slept.eventId}`,
+        "--id=fork-invalid",
+        DEFINITION,
+        "--props-wait=0s",
+      ]).join();
+      expect(invalid.code).not.toBe(0);
+      expect(invalid.stderr).toContain("diverges");
+      expect(invalid.stderr).toContain(`${slept.eventId} (sleep)`);
+      expect(invalid.stderr).toContain("first unreached entry is sleep(");
+      const absent = yield* xmd(fixture, ["workflow", "status", "fork-invalid", "--json"]).join();
+      expect(absent.code).not.toBe(0);
     });
   });
 

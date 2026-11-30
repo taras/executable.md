@@ -84,6 +84,9 @@ const INHERITABLE_EFFECTS: ReadonlySet<string> = new Set([
   "eval",
   "exec",
   "fetch",
+  // A completed `<Sleep>` is a recorded wait and holds no resource a fork
+  // would have to reattach, so the fork restores it without waiting again.
+  "sleep",
   // GitHub reads change nothing at the host. A fork restores the retained
   // evidence or search page without asking the provider.
   "pull_request_read",
