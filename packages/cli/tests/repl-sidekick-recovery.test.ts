@@ -4317,6 +4317,7 @@ function reconciling(
 /** Reply 1 submits one counted entry, and its automatic feedback is held streaming. */
 function* counted(
   feedback: ScriptedTurn = { deltas: ["<Output>Thinking", " further.</Output>"], holdAfter: 1 },
+  afterEffect?: (held: Harness) => void,
 ): Operation<{ held: Harness; chat: PairedChatStorage; effects(): number }> {
   let effects = 0;
   const held = yield* useHarness(undefined, {
@@ -4329,6 +4330,7 @@ function* counted(
           factory: () =>
             function* () {
               effects++;
+              afterEffect?.(held);
               return "counted once";
             },
         },
@@ -5017,6 +5019,48 @@ describe("1183 — the exact live feedback request is the only exception", () =>
     expect(held.session.model.entries).toHaveLength(1);
     expect(effects()).toBe(1);
   });
+});
+
+describe("automatic feedback after a settings reconnect refusal", () => {
+  for (const sensitive of [false, true]) {
+    it(`retains the failed attempt with a ${sensitive ? "screened" : "readable"} reason`, function* () {
+      const detail = sensitive
+        ? ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("")
+        : "The thread already has an active writer.";
+      const offered = (selected: string) => ({
+        model: { selected: "astra", choices: [{ id: "astra" }] },
+        effort: { astra: { selected, choices: [{ id: "low" }, { id: "high" }] } },
+      });
+      const { held, chat, effects } = yield* counted(undefined, ({ fake }) => {
+        const key = fake.ensured.at(-1)?.sessionKey;
+        if (key === undefined) {
+          throw new Error("Expected the established session.");
+        }
+        fake.configuration(offered("high"));
+        fake.refuseSessionResume(key, detail, true, "configure");
+      });
+      held.fake.configuration(offered("low"));
+      expect((yield* held.owner.configure({ model: "astra", effort: "low" })).ok).toBe(true);
+      const result = yield* held.owner.message("Run the counted effect.");
+      const records = yield* chat.writer.readAll();
+      const reading = project(records);
+      const failure = reading.turns.at(-1)?.incomplete?.failure;
+      expect(result.ok).toBe(false);
+      expect(failure).toContain("could not be resumed");
+      expect(result.ok ? undefined : result.error.message).toContain(failure);
+      expect(failure?.includes(detail)).toBe(!sensitive);
+      expect(failure).not.toContain("Retry the saved request");
+      if (sensitive) {
+        expect(JSON.stringify(records)).not.toContain(detail);
+      }
+      expect(held.fake.configCalls).toContain("set effort=low");
+      expect(reading.turns.map((turn) => turn.status)).toEqual(["completed", "failed"]);
+      expect(reading.requests.map((request) => request.kind)).toEqual(["message"]);
+      expect(reading.feedback).toHaveLength(0);
+      expect(held.fake.prompts).toHaveLength(1);
+      expect(effects()).toBe(1);
+    });
+  }
 });
 
 describe("resume retention and mounted retained recovery corrections", () => {

@@ -1115,7 +1115,8 @@ remain explicit.
 
 For a classified resume refusal, chat displays the screened ACP details as
 literal text followed by the saved recovery message. A missing or blank detail
-leaves the recovery message alone. The live exchange, including an original
+leaves the recovery message alone. The message describes the refusal. The Retry
+control belongs to the individual request that is eligible for it. The live exchange, including an original
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.
 
