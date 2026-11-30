@@ -55,7 +55,7 @@ const READING_REGION: ReplFocusRegion = Object.freeze({
   rank: 5,
   axis: "vertical",
 });
-const MESSAGE_REGION: ReplFocusRegion = Object.freeze({
+export const MESSAGE_REGION: ReplFocusRegion = Object.freeze({
   key: "message",
   rank: 6,
   axis: "vertical",

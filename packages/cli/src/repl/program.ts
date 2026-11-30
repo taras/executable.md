@@ -241,7 +241,12 @@ import type { ReplDrawnBox, ReplMeasured, ReplRendered, ReplRenderer } from "./r
 import { useReplScreen } from "./screen.ts";
 import type { ReplScreen, ReplScreenEvent } from "./screen.ts";
 import { fields, readDescription } from "./description.ts";
-import { FOCUS_SHORTCUTS, shortcutRegion, shortcutRoute } from "./screen-regions.ts";
+import {
+  FOCUS_SHORTCUTS,
+  MESSAGE_REGION,
+  shortcutRegion,
+  shortcutRoute,
+} from "./screen-regions.ts";
 import type { ReplDescription, ReplInputEvent } from "./description.ts";
 import { FIELD, fieldLabel } from "./components/rows.ts";
 import { caretFor } from "./caret.ts";
@@ -3291,10 +3296,19 @@ function* drive(
     let focusPrefix = false;
     let restorationNotice: string | undefined;
     const compose: ReplCompose = function* (at): Operation<ReplView> {
+      // Route the first narrow frame before reconciliation can remove Message.
+      const previous = rendered === undefined ? undefined : profileFor(rendered.size);
+      const route =
+        (previous === "wide" || previous === "medium") &&
+        profileFor(at) === "narrow" &&
+        keyOfFocus(tree) === "sidekick:message"
+          ? shortcutRoute(state.route, MESSAGE_REGION.key, true)
+          : state.route;
+      const candidate = route === state.route ? state : { ...state, route };
       const view =
         broken === undefined
           ? yield* build(
-              state,
+              candidate,
               reading,
               current,
               at,

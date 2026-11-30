@@ -386,3 +386,45 @@
     </XMD.Repl>
   </XMD.Build>
 </Test>
+
+<Test name="Narrowing keeps the Sidekick composer focused and editable through widening" timeout="80s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <XMD.Repl columns={160} rows={36}>
+      <Terminal.Type text="Resize witness A." />
+      <Terminal.Key key="Ctrl+J" />
+      <Terminal.Type text="Resize witness B" />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Resize witness B" as="second" />
+        <Terminal.WaitForText text="Resize witness A." row={second.row - 1} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.Screenshot name="message-resize-wide" />
+      <Terminal.Resize columns={72} rows={20} />
+      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="[exit]" row={19} />
+      <Terminal.Screenshot name="message-resize-narrow-before-input" />
+      <Repl.Sidekick.ReadComposer as="narrow" />
+      <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B", ""]} />
+      <AssertEquals actual={narrow.caret?.row} expected={narrow.top + 1} />
+      <Terminal.WaitForText text="* Sidekick" row={1} />
+      <Terminal.Key key="!" />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Resize witness B!" as="second" />
+        <Terminal.WaitForText text="Resize witness A." row={second.row - 1} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.Screenshot name="message-resize-narrow-continued" />
+      <Terminal.Resize columns={160} rows={36} />
+      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Resize witness B!" as="second" />
+        <Terminal.WaitForText text="Resize witness A." row={second.row - 1} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.WaitForText text="[U]" present={false} />
+      <Terminal.WaitForText text="[exit]" row={35} />
+      <Terminal.Screenshot name="message-resize-wide-return" />
+    </XMD.Repl>
+  </XMD.Build>
+</Test>
