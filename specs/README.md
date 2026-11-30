@@ -51,20 +51,25 @@ conformance follows from the text - without reading the implementation.
   documents disagree, the owning home wins - fix the stale copy in the same
   change.
 
-### Sidekick outcomes
+### Ownership of named acceptance scenarios
 
-A named Sidekick scenario owns the outcome it specifies, including when an
-accepted scenario still has steps awaiting implementation. For implemented
-outcomes, read the assertions in the [executable Sidekick spec](sidekick.test.md).
-A passing scenario establishes only what it checks.
+When a specification area adopts an owning test spec, each named, accepted
+scenario owns only the outcome it specifies. An accepted placeholder can
+establish that expectation while its steps await implementation. A passing
+test establishes only what its assertions check.
 
-In the feature PR, correct any broader REPL prose that conflicts with the
-accepted outcome. Replace clauses that repeat the outcome with a relative link
-to the named scenario’s section. Keep uncovered cases and shared contracts in
-their owning sections. For example, the
+Adopt this convention one outcome at a time. When adding or extending the
+area’s owning test spec in a feature PR, correct broader prose that conflicts
+with the accepted outcome. In that same PR, replace clauses that repeat the
+outcome with a relative link to the scenario’s section. Existing contracts
+remain authoritative wherever a named, accepted scenario has yet to cover
+them. Keep shared contracts in their owning sections.
+
+Adoption starts with the REPL specifications. In the
+[Sidekick test spec](sidekick.test.md), the
 [focused resize scenario](sidekick.test.md#focused-message-across-resize)
-checks continued editing across a resize. The REPL spec still owns which
-location members a resize preserves.
+owns continued editing across a resize. The [REPL spec](repl-spec.md) owns
+which location members a resize preserves.
 
 See the [scenario authoring guide](../.agents/executable-style.md#writing-gherkin-scenarios)
 when describing a behavior with Given, When and Then.
