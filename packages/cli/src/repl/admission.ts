@@ -17,6 +17,44 @@
  */
 
 import type { Operation, Subscription } from "effection";
+import type { ExecutionInstallation } from "@executablemd/core/host";
+import { DurableContext, ephemeral } from "@executablemd/durable-streams";
+import { Component } from "@executablemd/core";
+
+/** Admit a cold entry when its authored walk reaches a block past the retained history. */
+export function admitOnResumedBlock(admit: () => void): ExecutionInstallation {
+  let root: DurableContext | undefined;
+  function enteringBlock(): void {
+    if (
+      root !== undefined &&
+      root.durability?.failure === undefined &&
+      root.replayIndex.peekYield(root.coroutineId) === undefined &&
+      root.replayIndex.firstUnaligned(root.coroutineId) === undefined
+    ) {
+      root = undefined;
+      admit();
+    }
+  }
+  return {
+    *prepare() {
+      // A nested execution or a child coroutine can enter a block. The prefix
+      // that must have replayed belongs to the entry's own root.
+      root = yield* ephemeral(DurableContext.expect());
+    },
+    *install() {
+      yield* Component.around({
+        applyModifiers(args, next) {
+          enteringBlock();
+          return next(...args);
+        },
+        applyBoundModifiers(args, next) {
+          enteringBlock();
+          return next(...args);
+        },
+      });
+    },
+  };
+}
 
 /**
  * Drain an already-active subscription, admitting once per value it carries.

@@ -52,9 +52,9 @@ import type { WorkspaceMountTable } from "../workspace-mounts.ts";
  * called, because replay contacts neither until it is past what was retained.
  *
  * Admission is the first thing that proves replay got past the retained prefix:
- * the execution settling, the first new record reaching the file, or the first
- * question reaching this process. Before any of those, a divergence class is a
- * refusal; after them, a failure is an outcome the transcript shows.
+ * settlement, a new record, a question, a queued Agent turn, or an authored
+ * block reached after the retained entry has replayed. Divergence before
+ * admission refuses the open. Later failures belong to the running entry.
  *
  * ## The model is the truth and the overlay says so
  *
@@ -111,7 +111,7 @@ import type { ReplEntryInstallation } from "../repl-entry-installation.ts";
 
 import { useReplAgent } from "./agent.ts";
 import { filter } from "@effectionx/stream-helpers";
-import { consumeAdmissions } from "./admission.ts";
+import { admitOnResumedBlock, consumeAdmissions } from "./admission.ts";
 import type { ReplAgentAuthority, ReplAgentReading } from "./agent.ts";
 import { useReplElicitation } from "./elicitation.ts";
 import { useReplLifecycle } from "./lifecycle.ts";
@@ -2082,6 +2082,17 @@ function* start(
         if (generated !== undefined) {
           yield* useGeneratedFallback(generated);
         }
+        const attachments = [
+          privacy,
+          ...installations,
+          lifecycle.installation,
+          installation,
+          ...owned,
+          disclosure,
+        ];
+        if (!answered && submitted === undefined) {
+          attachments.push(admitOnResumedBlock(reached));
+        }
         const started = yield* executeInstalled(
           {
             ...inlineSource(source),
@@ -2092,11 +2103,8 @@ function* start(
             stream: view,
             ...(includes === undefined ? {} : { includes: [...includes] }),
           },
-          // Installed into this exact execution, and nowhere else: the live
-          // observer and the permission policy are this session's, not the
-          // process's, and the attachment carries the entry whose turns they are.
-          [privacy, ...installations, lifecycle.installation, installation, ...owned, disclosure],
-          { initialBindings, ...(!answered && submitted === undefined ? { onLive: reached } : {}) },
+          attachments,
+          { initialBindings },
         );
         // This entry's own stop, by value, as soon as there is an execution to
         // stop. The handle is this exact run's: it closes over that run's
