@@ -432,6 +432,8 @@ export interface ReplSession {
   readonly lifecycleChanges: Stream<ReplLifecycleReading, never>;
   /** Each reprojection, as the history grows under it. */
   readonly changes: Stream<ReplModel, never>;
+  /** Start the retained unfinished final round once, under this session’s ownership. */
+  resumeUnfinished(): Operation<void>;
   /**
    * The overlay's output, each time the document adds to it.
    *
@@ -632,9 +634,9 @@ export function submitReplEntry(
 /** Reconstruct one execution from the history its file holds. */
 export function openReplSession(
   options: ReplSessionOptions,
-  presented?: Operation<void>,
+  resume: "immediate" | "manual" = "immediate",
 ): Operation<Result<ReplSession>> {
-  return start(options, undefined, presented);
+  return start(options, undefined, resume);
 }
 
 /**
@@ -713,7 +715,7 @@ interface ReplEntryTask {
 function* start(
   options: ReplSessionOptions,
   submitted: string | undefined,
-  presented?: Operation<void>,
+  resume: "immediate" | "manual" = "immediate",
 ): Operation<Result<ReplSession>> {
   const {
     execution,
@@ -1145,6 +1147,35 @@ function* start(
           );
         } catch (error) {
           return Err(error instanceof Error ? error : new Error(String(error)));
+        }
+      },
+      *resumeUnfinished(): Operation<void> {
+        const resumed = pendingResume;
+        pendingResume = undefined;
+        if (resumed === undefined || !admitting) {
+          return;
+        }
+        // Only the one segment that never finished, and only ever that one. A
+        // settled range is read by the projector and handed to nobody: replaying
+        // it would re-run work the file already records, and correlate one entry's
+        // coroutines against another's.
+        const continued = begin(
+          resumed.key,
+          resumed.source,
+          new EntrySegmentStream(stream, { retained: resumed.events, final: true }),
+          resumed.bindings,
+          undefined,
+          options.resumedWorkspaceEntry === resumed.key
+            ? true
+            : options.resumedProjectEntry === resumed.key
+              ? "project"
+              : undefined,
+        );
+        if (resume === "manual") {
+          // The journal already admitted this entry before the original session closed.
+          positioned = true;
+          continued.place();
+          changes.send(model);
         }
       },
       join(): Operation<Result<unknown>> {
@@ -1945,7 +1976,7 @@ function* start(
       let caughtFailure: Error | undefined;
       let cleared: ReplEntryExecution["error"] = null;
       function refuseReplay(error: Error): void {
-        if (presented !== undefined && key === restoredKey) {
+        if (resume === "manual" && key === restoredKey) {
           replayFailure = error;
           changes.send(model);
         }
@@ -2270,35 +2301,8 @@ function* start(
       }
     });
 
-    const resumed = pendingResume;
-    pendingResume = undefined;
-    if (resumed !== undefined) {
-      if (presented !== undefined) {
-        open();
-        yield* presented;
-      }
-      // Only the one segment that never finished, and only ever that one. A
-      // settled range is read by the projector and handed to nobody: replaying
-      // it would re-run work the file already records, and correlate one entry's
-      // coroutines against another's.
-      const continued = begin(
-        resumed.key,
-        resumed.source,
-        new EntrySegmentStream(stream, { retained: resumed.events, final: true }),
-        resumed.bindings,
-        undefined,
-        options.resumedWorkspaceEntry === resumed.key
-          ? true
-          : options.resumedProjectEntry === resumed.key
-            ? "project"
-            : undefined,
-      );
-      if (presented !== undefined) {
-        // The journal already admitted this entry before the original session closed.
-        positioned = true;
-        continued.place();
-        changes.send(model);
-      }
+    if (pendingResume !== undefined && resume === "immediate") {
+      yield* session.resumeUnfinished();
     } else if (submitted !== undefined && newEntry !== undefined) {
       begin(
         newEntry.key,
@@ -2307,8 +2311,7 @@ function* start(
         newEntry.bindings,
       );
     } else {
-      // Nothing to run. Every entry this history holds has settled, so the
-      // reading of them is the whole answer and the session opens at once.
+      // A manual reopen exposes the saved reading before its owner starts the final round.
       open();
     }
 

@@ -1110,8 +1110,6 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       return options.headless === undefined ? yield* refuseOpen(reason) : Err(new Error(reason));
     }
   }
-  const presented =
-    startup !== undefined && options.headless === undefined ? withResolvers<void>() : undefined;
   const opened = yield* openReplSession(
     {
       execution,
@@ -1133,7 +1131,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
         : { entryInstallation: profile.entryInstallation }),
       ...(state.route.at === undefined ? {} : { selection: state.route.at }),
     },
-    presented?.operation,
+    options.headless === undefined ? "manual" : "immediate",
   );
 
   if (!opened.ok) {
@@ -1158,7 +1156,6 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     unresolved,
     workspace,
     tabs,
-    presented?.resolve,
   );
 }
 
@@ -1473,7 +1470,6 @@ function* drive(
   cold: readonly ColdReservation[],
   workspace: string,
   tabs: readonly OpenReplTab[],
-  onPresented?: () => void,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
@@ -3490,7 +3486,7 @@ function* drive(
             },
           };
     function* paintCurrent() {
-      const painted = yield* paint(
+      return yield* paint(
         frames,
         tree,
         yield* rendering(),
@@ -3504,16 +3500,19 @@ function* drive(
         queueFits,
         draftWindow,
       );
-      if (painted !== undefined) {
-        onPresented?.();
-        onPresented = undefined;
+    }
+    let firstPresentation = true;
+    function* draw(): Operation<ReplPainted | undefined> {
+      wheelGeometry = undefined;
+      const painted = yield* liveScreen === undefined
+        ? paintCurrent()
+        : liveScreen.draw(paintCurrent);
+      if (painted !== undefined && firstPresentation) {
+        firstPresentation = false;
+        yield* session.resumeUnfinished();
       }
       return painted;
     }
-    const draw = () => {
-      wheelGeometry = undefined;
-      return liveScreen === undefined ? paintCurrent() : liveScreen.draw(paintCurrent);
-    };
     let observedPass = 0;
     let observedEvents: { event: ReplScreenEvent; accepted: boolean }[] = [];
     const observer = options.headless?.observeInputPass;

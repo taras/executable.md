@@ -906,8 +906,9 @@ record number and the limit.
 An interactive cold reopen identifies the execution and shows its reopen
 command, elapsed time and the status and duration of each restore phase. The
 clock starts when the attempt begins and stops on failure or when the requested
-reading opens. Retry starts a new attempt with fresh timing. The first frame presents the requested reading
-before the engine starts replaying the unfinished final entry. A replay divergence
+reading opens. Retry starts a new attempt with fresh timing. Once the first frame presents
+the requested reading, the interactive owner asks the session to resume its final
+entry. Only an unfinished final entry starts, once per session. A replay divergence
 then displays the refusal. Entry Stop is available while live work continues.
 
 The entry journal is counted through EOF using the same entry boundaries and record
