@@ -1,7 +1,7 @@
 import { beforeEach, describe, it, beforeAll } from "@executablemd/test-support/bdd";
 import { useTempFileCompiler } from "@executablemd/core";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, sleep } from "effection";
+import { scoped } from "effection";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { API } from "@executablemd/runtime";
 import { useFailingExec } from "@executablemd/runtime/test";
@@ -280,18 +280,10 @@ describe("testing mode", () => {
   });
 
   it("a hanging test times out, is torn down, and later tests run", function* () {
-    yield* API.Process.around({
-      *exec(_args, _next) {
-        yield* sleep(10_000);
-        return { exitCode: 0, stdout: "", stderr: "" };
-      },
-    });
     const doc = [
       "<Testing>",
       '<Test name="hangs">',
-      "```bash exec",
-      "sleep 60",
-      "```",
+      '<Sleep duration="60s" />',
       "</Test>",
       '<Test name="fine"><Assert expr={true} /></Test>',
       "</Testing>",

@@ -117,9 +117,7 @@ const SLOW = [
   "",
   '<File path="notes.md">first</File>',
   "",
-  "```bash exec",
-  "sleep 30",
-  "```",
+  '<Sleep duration="30s" />',
   "",
 ].join("\n");
 

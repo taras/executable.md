@@ -178,9 +178,7 @@ describe("Tier CW — Contextual working directory", () => {
         "```bash daemon exec",
         `pwd > ${marker}; sleep 30`,
         "```",
-        "```sh exec",
-        "sleep 0.5",
-        "```",
+        '<Sleep duration="500ms" />',
         "</InDirectory>",
         "```sh exec",
         "echo probe",
@@ -208,9 +206,7 @@ describe("Tier CW — Contextual working directory", () => {
         "```bash daemon exec",
         `pwd > ${marker}; sleep 30`,
         "```",
-        "```sh exec",
-        "sleep 0.5",
-        "```",
+        '<Sleep duration="500ms" />',
       ].join("\n"),
     );
 
