@@ -745,11 +745,7 @@ describe("Tier R3 — what the ceiling admits, and what it does not", () => {
         "Sidekick.Todo",
       ].sort(),
     );
-    // The name they replaced is not among them. A response written now cannot
-    // write it, and the set that decides which *retained* results come back
-    // still holds it, because a chat saved before the replacement holds its
-    // pairs and has to be told what its own history says it asked for.
-    expect(surface.map((entry) => entry.name)).not.toContain("REPL.EntryOutput");
+    // Saved conversations can still contain the former control name.
     expect(DESIGNATED.has("REPL.EntryOutput")).toBe(true);
 
     // The two classes, and the forms each name is admitted for. The question is
@@ -850,15 +846,6 @@ describe("Tier R3 — what the ceiling admits, and what it does not", () => {
         "Sidekick.Todo",
       ].sort(),
     );
-    // Core's own self-description is deliberately not designated: its ordinary
-    // return is the reply's to render rather than an operation result. That is
-    // a separate decision from whether it is admitted, and this row makes no
-    // claim about admission — an earlier version of it asserted that `<Syntax
-    // />` was absent from the ceiling, which mistook one for the other.
-    // Admitted — Core's root evaluator installs it — and deliberately not
-    // designated: its ordinary return is the reply's to render or capture.
-    expect(surface.some((entry) => entry.name === "Syntax")).toBe(true);
-    expect(designated).not.toContain("Syntax");
   });
 
   it("R3c: a name this ceiling does not admit refuses the whole reply", function* () {

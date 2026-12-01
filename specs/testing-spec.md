@@ -1084,12 +1084,13 @@ The required `site` job installs the site's dependency graph from its server,
 client and Vite configuration entry points. The site's checks and production
 build run without preparing the Core runtime.
 
-The required `repl-bench` job runs the ReplBench and XMD Profile tool tests on
-Ubuntu for pull requests. Pushes to `main` run the tools, the driver exit and
-teardown tests, and the Markdown terminal journeys in ReplBench and `specs/`
-on macOS and Ubuntu. Those terminal tests exercise the host's pseudo-terminal
-and retain screen and terminal evidence on failure. `green` requires the job
-on both events.
+The required `repl-bench` job runs the ReplBench and XMD Profile tool tests
+and executes the product acceptance documents in `specs/` through a real PTY.
+Pull requests run on Ubuntu. Pushes to `main` run on Ubuntu and macOS and
+also exercise driver exit, teardown and the ReplBench example journeys.
+Each host uploads its generated SVG checkpoints, terminal transcripts, launch
+and closure records, command output and available failure journals as
+`repl-bench-<host>-attempt-<attempt>`. `green` requires the job on both events.
 
 ### Remeasurement and calibration
 
