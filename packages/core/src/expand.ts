@@ -165,7 +165,7 @@ import { SourceOwner } from "./source-owner.ts";
 import { SchemaValidationError, validateProps } from "./validate.ts";
 import { isJsonObject, parseJson } from "./json.ts";
 import { healSegment } from "./heal.ts";
-import { scannedTextSources, scanSegments, splitTextFences } from "./scanner.ts";
+import { scanSegments, splitTextFences } from "./scanner.ts";
 import { ExpansionObservations, OBSERVATION_LIMIT } from "./document-observations.ts";
 import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
@@ -1288,7 +1288,7 @@ function* expandListSegments(
         const rendered: Segment = { type: "text", content: final };
         result.push(rendered);
         if (observations !== undefined && outputFrame?.declared && !outputFrame.active) {
-          const source = scannedTextSources.get(segment);
+          const source = observations.scannedTextSources.get(segment);
           if (source !== undefined) {
             observations.sources.set(rendered, source);
           }

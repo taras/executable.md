@@ -16,7 +16,6 @@ import type { Result } from "effection";
 import { validateBindingName } from "./live-env.ts";
 import type { SourceRange } from "./document-targets.ts";
 import { bindsByReference, isStructural } from "./structural.ts";
-import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import type {
   Segment,
   TextSegment,
@@ -28,9 +27,6 @@ import type {
   SourcePosition,
   RenderSource,
 } from "./types.ts";
-
-// Receipt ranges belong to the scanner, outside the component definition.
-export const scannedTextSources = new WeakMap<TextSegment, RenderSource>();
 
 /**
  * The one spelling a binding annotation has: trailing, and quoted.
@@ -146,6 +142,7 @@ export interface SourceOrigin {
   baseOffset: number;
   baseColumn?: number;
   baseLine: number;
+  scannedTextSources?: WeakMap<TextSegment, RenderSource>;
 }
 
 /**
@@ -392,11 +389,11 @@ function scanTrackedBody(
   let codeSpanEnd = -1;
   const unfinishedTail: UnfinishedConstruct[] = [];
 
-  const trackTextSource = walk.index.origin?.path === INLINE_SOURCE_PATH;
+  const scannedTextSources = walk.index.origin?.scannedTextSources;
   let lowercaseOutput: number | undefined;
   const appendText = (start: number, end: number, content: string, passive = false): void => {
     const segment = pushText(segments, content, passive);
-    if (segment === undefined || !trackTextSource) {
+    if (segment === undefined || scannedTextSources === undefined) {
       return;
     }
     const authored = text.slice(start, end);
@@ -531,7 +528,7 @@ function scanTrackedBody(
 
     if (
       lowercaseOutput === undefined &&
-      trackTextSource &&
+      scannedTextSources !== undefined &&
       text.startsWith("<output>{", pos) &&
       beginsLine(text, lineContent, pos) &&
       /^<output>\{[$\w]+\.(?:stdout|stderr)\}<\/output>[ \t\r]*$/.test(

@@ -4505,7 +4505,9 @@ function* invoke(
   // identifies. Constructed inactive, and activated only after its teardown is
   // registered: a claim recorded in between would be a claim with nothing behind
   // it to revoke.
-  const canonicalImports = new CanonicalImports();
+  const canonicalImports = new CanonicalImports(
+    (yield* ExpansionObservations.get())?.scannedTextSources,
+  );
   yield* ensure(function* () {
     canonicalImports.revoke();
   });

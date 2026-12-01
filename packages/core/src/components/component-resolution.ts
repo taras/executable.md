@@ -20,12 +20,13 @@
 
 import { definitionGeneratedRefusal } from "./generated-metadata.ts";
 import { INLINE_SOURCE_PATH } from "../root-source.ts";
-import { scannedTextSources } from "../scanner.ts";
 import type {
   ComponentDefinition,
   FunctionComponentDefinition,
+  RenderSource,
   Segment,
   SourcePosition,
+  TextSegment,
 } from "../types.ts";
 
 /** A definition an import may answer with. */
@@ -99,7 +100,11 @@ export function retain(definition: ImportedDefinition): ImportedDefinition | und
   }
 }
 
-function copyScannedTextSources(source: Segment[], target: Segment[]): void {
+function copyScannedTextSources(
+  source: Segment[],
+  target: Segment[],
+  scannedTextSources: WeakMap<TextSegment, RenderSource>,
+): void {
   for (const [index, segment] of source.entries()) {
     const copy = target[index];
     if (segment.type === "text" && copy?.type === "text") {
@@ -108,7 +113,7 @@ function copyScannedTextSources(source: Segment[], target: Segment[]): void {
         scannedTextSources.set(copy, range);
       }
     } else if (segment.type === "component" && copy?.type === "component") {
-      copyScannedTextSources(segment.children, copy.children);
+      copyScannedTextSources(segment.children, copy.children, scannedTextSources);
     }
   }
 }
@@ -376,6 +381,7 @@ export class AnswerIdentityError extends Error {
 }
 
 export class CanonicalImports {
+  readonly #scannedTextSources?: WeakMap<TextSegment, RenderSource>;
   readonly #issued = new WeakMap<object, Witness>();
   /**
    * The definitions providers published, in the same owner that holds issuance.
@@ -439,6 +445,10 @@ export class CanonicalImports {
    * than once, because each of those is a different window.
    */
   readonly #spent = new WeakMap<object, WeakSet<ResolutionWindow>>();
+
+  constructor(scannedTextSources?: WeakMap<TextSegment, RenderSource>) {
+    this.#scannedTextSources = scannedTextSources;
+  }
 
   /** Begin identifying. Called after teardown is registered. */
   activate(): void {
@@ -733,12 +743,17 @@ export class CanonicalImports {
     }
     const canonical = retain(definition);
     if (
+      this.#scannedTextSources !== undefined &&
       name === "__root__" &&
       definition.kind === "markdown" &&
       definition.path === INLINE_SOURCE_PATH &&
       canonical?.kind === "markdown"
     ) {
-      copyScannedTextSources(definition.bodySegments, canonical.bodySegments);
+      copyScannedTextSources(
+        definition.bodySegments,
+        canonical.bodySegments,
+        this.#scannedTextSources,
+      );
     }
     this.#issued.set(definition, { name, canonical });
     return definition;

@@ -7,6 +7,8 @@ import { compilePropsSchema, compileReturnsSchema } from "./validate.ts";
 import { scanComponentSpans, scanSegments } from "./scanner.ts";
 import { findTarget, outlineDocument, retainedRanges, selectTarget } from "./document-targets.ts";
 import type { DocumentOutline, DocumentTargetInfo } from "./document-targets.ts";
+import { ExpansionObservations } from "./document-observations.ts";
+import { INLINE_SOURCE_PATH } from "./root-source.ts";
 
 import matter from "gray-matter";
 import { envelopeBody } from "./source-inspection.ts";
@@ -238,6 +240,10 @@ export function* parseMarkdownDefinitionPhased(
       path,
       baseOffset: body.baseOffset,
       baseLine: body.baseLine,
+      scannedTextSources:
+        path === INLINE_SOURCE_PATH
+          ? (yield* ExpansionObservations.get())?.scannedTextSources
+          : undefined,
     });
   } catch (error) {
     return failed("source", error);
@@ -307,6 +313,10 @@ export function* parseRootMarkdownDefinitionPhased(
     return failed("source", error);
   }
 
+  const scannedTextSources =
+    path === INLINE_SOURCE_PATH
+      ? (yield* ExpansionObservations.get())?.scannedTextSources
+      : undefined;
   if (selector === undefined) {
     const frontmatter = yield* compileFrontmatter(body.data);
     if (!frontmatter.ok) {
@@ -318,6 +328,7 @@ export function* parseRootMarkdownDefinitionPhased(
         path,
         baseOffset: body.baseOffset,
         baseLine: body.baseLine,
+        scannedTextSources,
       });
     } catch (error) {
       return failed("source", error);
@@ -348,6 +359,7 @@ export function* parseRootMarkdownDefinitionPhased(
           path,
           baseOffset: body.baseOffset + range.start,
           baseLine: body.baseLine + newlines[range.start]!,
+          scannedTextSources,
         }),
       );
     }
