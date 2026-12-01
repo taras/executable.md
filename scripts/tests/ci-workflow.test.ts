@@ -28,6 +28,7 @@ interface Step {
   env?: Record<string, string>;
   name?: string;
   run?: string;
+  shell?: string;
   uses?: string;
   with?: Record<string, string>;
 }
@@ -86,6 +87,7 @@ function steps(value: unknown, label: string): Step[] {
       env: "env" in step ? stringRecord(step.env, `${label}[${index}].env`) : undefined,
       name: "name" in step ? string(step.name, `${label}[${index}].name`) : undefined,
       run: "run" in step ? string(step.run, `${label}[${index}].run`) : undefined,
+      shell: "shell" in step ? string(step.shell, `${label}[${index}].shell`) : undefined,
       uses: "uses" in step ? string(step.uses, `${label}[${index}].uses`) : undefined,
       with: "with" in step ? stringRecord(step.with, `${label}[${index}].with`) : undefined,
     };
@@ -754,6 +756,8 @@ describe("the dedicated ReplBench job", () => {
     const product = bench?.steps.find((step) =>
       step.run?.includes("test specs --reporter=failures"),
     );
+    expect(product?.shell).toBe("bash");
+    expect(terminal?.shell).toBe("bash");
     expect(product?.run).toContain("packages/cli/src/deno.ts test specs");
     expect(product?.if).toBe("${{ !cancelled() && steps.prepare.outcome == 'success' }}");
     const bun = bench?.steps.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
