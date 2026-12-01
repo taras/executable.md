@@ -206,20 +206,21 @@ describe("shared Sidekick dispatch", () => {
     const release = withResolvers<void>();
     const original = SidekickRecoveryCurrent.get;
     try {
-      yield* SidekickOrigin.set({ kind: "todo" });
       SidekickRecoveryCurrent.get = function* () {
         entered.resolve();
         yield* release.operation;
         return undefined;
       };
-      const asking = yield* spawn(() => dispatch.sendWhenIdle("TODO wake"));
+      const asking = yield* spawn(function* () {
+        yield* SidekickOrigin.set({ kind: "todo" });
+        return yield* dispatch.sendWhenIdle("TODO wake");
+      });
       yield* entered.operation;
       eligible = false;
       release.resolve();
       expect((yield* asking).ok).toBe(false);
     } finally {
       SidekickRecoveryCurrent.get = original;
-      yield* SidekickOrigin.set({ kind: "ui" });
     }
     eligible = true;
     expect(dispatch.current).toBeUndefined();

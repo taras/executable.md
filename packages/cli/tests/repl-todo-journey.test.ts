@@ -528,7 +528,9 @@ describe("TODO human semantic actions", () => {
     inputCount++;
     yield* page.type("renamed ");
     yield* page.resize({ columns: 120, rows: 30 });
-    yield* page.until("Configure is visible after resize", (one) => one.shows("[configure scribe]"));
+    yield* page.until("Configure is visible after resize", (one) =>
+      one.shows("[configure scribe]"),
+    );
     inputCount++;
     yield* page.press("[configure scribe]");
     yield* page.until("Configure covers task editor", (one) => one.shows("Agent:"));
