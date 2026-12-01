@@ -17,47 +17,6 @@
  */
 
 import type { Operation, Subscription } from "effection";
-import type { ExecutionInstallation } from "@executablemd/core/host";
-import { DurableContext, ephemeral } from "@executablemd/durable-streams";
-import { Component } from "@executablemd/core";
-
-/** Check the entry’s own replay position when its authored work starts. */
-export function resumedEntryAdmission(
-  admit: () => void,
-): ExecutionInstallation & { entering(): void } {
-  let root: DurableContext | undefined;
-  function entering(): void {
-    if (
-      root !== undefined &&
-      root.durability?.failure === undefined &&
-      root.replayIndex.peekYield(root.coroutineId) === undefined &&
-      root.replayIndex.firstUnaligned(root.coroutineId) === undefined
-    ) {
-      root = undefined;
-      admit();
-    }
-  }
-  return {
-    entering,
-    *prepare() {
-      // A nested execution or a child coroutine can enter a block. The prefix
-      // that must have replayed belongs to the entry's own root.
-      root = yield* ephemeral(DurableContext.expect());
-    },
-    *install() {
-      yield* Component.around({
-        applyModifiers(args, next) {
-          entering();
-          return next(...args);
-        },
-        applyBoundModifiers(args, next) {
-          entering();
-          return next(...args);
-        },
-      });
-    },
-  };
-}
 
 /**
  * Drain an already-active subscription, admitting once per value it carries.
