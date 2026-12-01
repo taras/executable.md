@@ -473,6 +473,31 @@ describe("shared Sidekick dispatch", () => {
     expect(page.screen().found("blocked composer", COMPOSER_VALUE)).toBe(1);
   });
 
+  it("holds messages enqueued while an initially empty Stop joins", function* () {
+    const held = yield* useHarness();
+    held.fake.script({ deltas: ["<Output>Working", ".</Output>"], holdAfter: 1 });
+    held.fake.script({ reply: "<Output>next</Output>" });
+    const dispatch = yield* service(held, createSidekickAdmission());
+    const first = yield* send(dispatch, "active");
+    yield* held.fake.streamingTurns(1);
+    const cleanup = held.fake.holdCancellation();
+    yield* ensure(() => cleanup.release());
+    dispatch.hold();
+    expect(dispatch.queue.held).toBeUndefined();
+    const stopping = yield* spawn(() => first.cancel("human"));
+    yield* cleanup.reached;
+
+    const next = yield* send(dispatch, "next");
+    expect(dispatch.queue.held?.kind).toBe("stopped");
+    cleanup.release();
+    yield* stopping;
+    expect(next.snapshot.state).toBe("queued");
+    expect(held.fake.prompts).toHaveLength(1);
+    expect((yield* dispatch.resume()).ok).toBe(true);
+    expect((yield* next.completion).ok).toBe(true);
+    expect(held.fake.prompts).toHaveLength(2);
+  });
+
   it("holds FIFO after human Stop, bounds waiting text, and resumes without retry", function* () {
     const held = yield* useHarness();
     held.fake.script({ reply: "", manual: true });
