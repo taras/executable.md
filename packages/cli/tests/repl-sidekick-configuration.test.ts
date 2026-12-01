@@ -2131,7 +2131,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     yield* page.until("active Retry", (one) => sidekickStopShown(one));
     yield* page.press("[retry]");
     yield* page.until("Retry accepted while busy", (one) =>
-      one.shows("Waiting messages are kept only in this REPL."),
+      one.shows("Exit saves local waiting messages."),
     );
     expect(repl.fake.prompts).toHaveLength(2);
     repl.fake.releaseTurn();

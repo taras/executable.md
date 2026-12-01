@@ -86,8 +86,7 @@ A first setup establishes this owner's association; pending messages never move
 to a replacement. Admission excludes replacement while messages wait.
 
 A UI Stop passes `cancel("human")`, and the owner retains its `human-stop` record
-before releasing the exchange. The dispatch starts with an empty, unheld
-queue. While an applicable Stop is holding the queue, a new UI instruction
+before releasing the exchange. A saved local queue starts held on reopen. While an applicable Stop is holding the queue, a new UI instruction
 records that Stop's position. A UI instruction can also record it when the
 queue is empty and feedback acceptance is unresolved. In that case the hold
 begins when the instruction enters the queue.
@@ -100,6 +99,5 @@ It then starts through `owner.message` with that decision. A dispatch with no
 Ordinary product edits to labels, fitted rows and navigation belong in the root
 and presentation consumers. Execution policy, guard checks, cancellation and
 queue settlement belong in `dispatch.ts`. Editor revision policy belongs in
-`gate.ts`. No queue persistence or ACP schema is introduced. New helpers add the
-two distinct editor acknowledgements; they do not replace the existing owner,
-history writer or test harness.
+`gate.ts`. The root takes the saved queue before input and hands the remaining
+local items back to the repository after a clean Exit joins its work.

@@ -42,7 +42,7 @@
       <AssertStringIncludes actual={turn.output} expected="Four TODOs saved." />
       <Terminal.WaitForText text="TODO 4" as="todoTab" />
       <Terminal.WaitForText text="Four TODOs saved." />
-      <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+      <Terminal.WaitForText text="Exit saves local waiting messages" present={false} />
       <Terminal.Screenshot name="fresh" />
 
       <Terminal.Click at={todoTab} />
@@ -87,7 +87,7 @@
           <Terminal.Key key="Enter" />
         </Each>
         <Terminal.WaitForText text="[U] Send results later." />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="notice" />
+        <Terminal.WaitForText text="Exit saves local waiting messages" as="notice" />
         <Terminal.WaitForText text="[U] Wait for tax check." as="firstWaiting" />
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <AssertEquals actual={firstWaiting.row} expected={notice.row + 1} />
@@ -97,13 +97,13 @@
 
         <File path="queue-release">release</File>
         <Terminal.WaitForText text="Follow gate held" />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="remaining" />
+        <Terminal.WaitForText text="Exit saves local waiting messages" as="remaining" />
         <Terminal.WaitForText text="Send results later." row={remaining.row + 1} />
         <Terminal.WaitForText text="Wait for tax check." row={remaining.row + 1} present={false} />
         <Terminal.Screenshot name="queue-one-waiting" />
         <Terminal.WaitForText text="X" row={remaining.row + 1} as="remove" />
         <Terminal.Click at={remove} />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+        <Terminal.WaitForText text="Exit saves local waiting messages" present={false} />
         <Terminal.Screenshot name="queue-empty" />
         <File path="queue-final-release">release</File>
         <Terminal.WaitForText text="Follow fixture settled." />

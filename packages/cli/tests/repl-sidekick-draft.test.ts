@@ -38,4 +38,25 @@ describe("Sidekick composer storage", () => {
     expect(yield* reopened.readMessageDraft(firstSession)).toBe("");
     expect(yield* reopened.readMessageDraft(secondSession)).toBe(secondText);
   });
+
+  it("takes the clean Exit queue only for its execution and independently of its draft", function* () {
+    const root = yield* useRepositoryRoot();
+    const repository = pairedReplRepository(root.repository);
+    const first = yield* repository.create();
+    const second = yield* repository.create();
+    const queue = { conversation: "saved-chat", messages: ["  Receipt alpha.  ", "Tax beta."] };
+    yield* repository.saveMessageDraft(first, "Draft gamma.");
+    yield* repository.saveSidekickQueue(first, queue);
+
+    const reopened = pairedReplRepository(root.repository);
+    expect(yield* reopened.takeSidekickQueue(second)).toBe(undefined);
+    const execution = yield* reopened.open(first.id);
+    if (process.platform !== "win32") {
+      const path = `${executionPath(root.repository, first.id)}.sidekick-queue`;
+      expect((yield* stat(path)).mode & 0o777).toBe(0o600);
+    }
+    expect(yield* reopened.takeSidekickQueue(execution)).toEqual(queue);
+    expect(yield* reopened.takeSidekickQueue(execution)).toBe(undefined);
+    expect(yield* reopened.readMessageDraft(execution)).toBe("Draft gamma.");
+  });
 });

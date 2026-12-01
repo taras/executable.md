@@ -1855,7 +1855,7 @@ until the next turn. Dismissal and retry presentation belong to the current
 process, and reopening a saved failure shows its record without a notification.
 
 While messages wait, a list above the composer shows the notice
-`Waiting messages are kept only in this REPL.` and the messages in admission
+`Exit saves local waiting messages.` and the messages in admission
 order. Each message shows its origin, text and `X`, accessible as *Remove
 message*. X withdraws its exact still-pending message. The list and notice
 collapse when the final message leaves. The queue has no tab or count.
@@ -3937,8 +3937,16 @@ Attachment cancellation ends only its exact exchange and supplies no Stop
 binding. If acceptance remains unknown, the independent eligibility recheck
 holds the waiting head as described above. Ordinary failure holds without
 automatic retry. Fatal failures retain their authority. Pending work must be
-removed before ordinary agent replacement. Waiting work ends with this live
-owner and has no cold recovery or automatic replay.
+removed before ordinary agent replacement.
+
+Clean Exit saves only waiting messages submitted through the local composer.
+Reopening the same execution restores them in order, held until Resume queue.
+The snapshot is separate from the unsent composer draft and from the admission
+history. Reopening neither admits these messages nor restarts interrupted work.
+Resuming uses the ordinary dispatch checks and admits a message only when it
+starts. Removing a message or starting it takes it out of the queue that a
+later Exit can save. Requests from attachments and automatic work end with
+their live owner. An unexpected process loss saves no queue.
 
 A reply may ask a question, and it is answered in the Sidekick's own pane. When
 one is waiting, the pane says so and offers one control that opens its form; the

@@ -15,6 +15,8 @@ import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
 import { SidekickOwnerError } from "./owner.ts";
 import type { SidekickMessageOptions, SidekickOwner, SidekickTurn } from "./owner.ts";
+import { SIDEKICK_QUEUE_CAPACITY, SIDEKICK_MESSAGE_BYTES } from "./repository.ts";
+import type { SavedSidekickQueue } from "./repository.ts";
 import type { RecoveryDecisionRecord } from "./recovery-record.ts";
 
 export const SidekickIdleSend = createContext<(text: string) => Operation<void>>(
@@ -138,6 +140,7 @@ export interface SidekickPendingMessage {
 export interface SidekickQueueSnapshot {
   readonly pending: readonly SidekickPendingMessage[];
   readonly held:
+    | { readonly kind: "paused"; readonly reason: string }
     | { readonly kind: "stopped"; readonly reason: string }
     | { readonly kind: "failure"; readonly reason: string }
     | undefined;
@@ -148,6 +151,8 @@ export interface SidekickDispatch {
   readonly current: SidekickExchange | undefined;
   readonly queue: SidekickQueueSnapshot;
   hold(): void;
+  restoreQueue(saved: SavedSidekickQueue): Operation<void>;
+  closeQueue(): SavedSidekickQueue | undefined;
   resume(): Operation<Result<void>>;
   follow(reference: SidekickMessageReference): Result<SidekickExchange>;
 }
@@ -196,6 +201,8 @@ export function* useSidekickDispatch(options: {
   interface Pending {
     readonly row: SidekickPendingMessage;
     readonly stop: number | undefined;
+    readonly local: boolean;
+    conversation(): string | undefined;
     start(): void;
     activate(running: Running, prepared?: Prepared): Result<Activated>;
     dispose(): void;
@@ -288,6 +295,32 @@ export function* useSidekickDispatch(options: {
     get queue() {
       return Object.freeze({ pending: Object.freeze(pending.map((one) => one.row)), held });
     },
+    *restoreQueue(saved: SavedSidekickQueue): Operation<void> {
+      if (!owner.reading.ok || saved.conversation !== (owner.reading.value.active ?? null)) {
+        return;
+      }
+      held = Object.freeze({ kind: "paused", reason: "Held · Saved on Exit" });
+      for (const text of saved.messages) {
+        const staged = yield* dispatch.send(text, undefined, false, true);
+        if (!staged.ok) {
+          throw staged.error;
+        }
+      }
+    },
+    closeQueue() {
+      live = false;
+      const reading = owner.reading;
+      if (!reading.ok) {
+        return undefined;
+      }
+      const conversation = reading.value.active;
+      const texts = pending.flatMap((one) =>
+        one.local && one.conversation() === conversation ? [one.row.text] : [],
+      );
+      return texts.length === 0
+        ? undefined
+        : { conversation: conversation ?? null, messages: texts };
+    },
     hold() {
       if (activeFamily !== undefined) {
         activeFamily.holdRequested = true;
@@ -329,6 +362,7 @@ export function* useSidekickDispatch(options: {
       text: string,
       instruction?: Instruction,
       idleOnly = false,
+      restoring = false,
     ): Operation<Result<SidekickExchange>> {
       if (explicitRecovery) {
         return Err(new Error("The Sidekick is preparing a recovery message."));
@@ -336,11 +370,13 @@ export function* useSidekickDispatch(options: {
       if (idleOnly && !idleEligible()) {
         return idleRefusal();
       }
-      const origin = Object.freeze({ ...(yield* SidekickOrigin.expect()) });
+      const origin: MessageOrigin = restoring
+        ? { kind: "ui" }
+        : Object.freeze({ ...(yield* SidekickOrigin.expect()) });
       if (idleOnly && !idleEligible()) {
         return idleRefusal();
       }
-      const recoveryCurrent = yield* SidekickRecoveryCurrent.get();
+      const recoveryCurrent = restoring ? undefined : yield* SidekickRecoveryCurrent.get();
       if (idleOnly && !idleEligible()) {
         return idleRefusal();
       }
@@ -359,7 +395,7 @@ export function* useSidekickDispatch(options: {
           (held === undefined && pending.length === 0 && owner.recoveryPending))
           ? owner.humanStop?.at
           : undefined;
-      if (!recover) {
+      if (!recover && !restoring) {
         const ready = guard({ stop });
         if (!ready.ok) {
           return ready;
@@ -371,10 +407,10 @@ export function* useSidekickDispatch(options: {
       if (text.trim().length === 0 || (origin.kind === "acp" && origin.attachment.length === 0)) {
         return Err(new Error("A Sidekick dispatch requires text and an identified origin."));
       }
-      if (new TextEncoder().encode(text).length > 65536) {
+      if (new TextEncoder().encode(text).length > SIDEKICK_MESSAGE_BYTES) {
         return Err(new Error("A Sidekick message may contain at most 65536 UTF-8 bytes."));
       }
-      if (!recover && pending.length >= 16) {
+      if (!recover && pending.length >= SIDEKICK_QUEUE_CAPACITY) {
         return Err(
           new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
         );
@@ -474,6 +510,8 @@ export function* useSidekickDispatch(options: {
       const entry: Pending = {
         row: Object.freeze({ key: `pending-${++sequence}`, text, exchange }),
         stop,
+        local: restoring || (origin.kind === "ui" && instruction?.from === "composer"),
+        conversation: () => conversation ?? association,
         dispose,
         activate(family: Running, prepared?: Prepared): Result<Activated> {
           const now = owner.reading;
