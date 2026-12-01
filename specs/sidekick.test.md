@@ -676,12 +676,12 @@
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
           </Each>
-          <Terminal.Screenshot name="queue-top" format="png" />
+          <Terminal.Screenshot name="queue-top" />
           <Terminal.WaitForText text="↓ more" row={notice.row} />
           <Terminal.WaitForText text="↑" row={notice.row} present={false} />
           <Terminal.Scroll at={first} delta={1} />
           <Terminal.WaitForText text="Queue witness 1" present={false} />
-          <Terminal.Screenshot name="queue-first-wheel" format="png" />
+          <Terminal.Screenshot name="queue-first-wheel" />
           <Terminal.WaitForText text="↑↓ more" row={notice.row} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number >= size[3] && number < size[3] + size[2]}>
@@ -693,7 +693,7 @@
           </Each>
           <Terminal.Scroll at={first} delta={1} />
           <Terminal.WaitForText text="Queue witness 7" row={notice.row + size[2]} />
-          <Terminal.Screenshot name="queue-end" format="png" />
+          <Terminal.Screenshot name="queue-end" />
           <Terminal.WaitForText text="↑ more" row={notice.row} />
 
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
