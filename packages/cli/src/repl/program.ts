@@ -3269,6 +3269,7 @@ function* drive(
               // Out of the history, not out of the box: this acknowledgement
               // clears no message text, because it never carried any.
               from: "saved",
+              conversation,
             };
             return Ok({ text: saved.value, held });
           },

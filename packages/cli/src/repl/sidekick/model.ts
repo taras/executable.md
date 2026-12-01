@@ -675,30 +675,6 @@ export function retryable(
       ),
     );
   }
-  // Superseded, if anything this person asked for afterwards actually worked.
-  // An older failure is still in the history and still readable, but it is no
-  // longer the thing to ask again: the conversation has moved on, and resending
-  // a request from behind a reply would put it out of order with what the agent
-  // has already been told.
-  const answered = known.chat.some(
-    (item) =>
-      item.kind === "person" &&
-      item.conversation === conversation &&
-      item.message > message &&
-      item.turn !== null &&
-      known.chat.some(
-        (reply) =>
-          reply.kind === "reply" && reply.conversation === conversation && reply.turn === item.turn,
-      ),
-  );
-  if (answered) {
-    return Err(
-      new SidekickProjectionError(
-        "something asked after that request has since been answered, so it is not offered " +
-          "again: this conversation has moved past it.",
-      ),
-    );
-  }
   return Ok(asked.text);
 }
 

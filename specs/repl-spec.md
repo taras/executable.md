@@ -4073,13 +4073,15 @@ the history; the new conversation starts empty of them, and nothing of the old
 agent's choices goes with it. A replacement that cannot be set up leaves the old
 conversation active and its reason in the drawer.
 
-A request whose turn failed can be asked again. Retry sends that request's own
-saved text as a new message in the same conversation — not whatever is in the
-message box, which is neither sent nor cleared by it — and it joins the same live FIFO a Send uses. The failed attempt stays exactly where it is. A request whose
-acceptance this history cannot establish is not offered again, because the agent
-may already have it; neither is one this conversation has moved past, because
-something asked after it has since been answered. Both stay in the chat and
-stay readable — what goes is the offer to send them again.
+Retry sends the selected failed request's saved text as a new message in the
+same conversation. It leaves the composer and the recorded failed attempt
+intact. When Sidekick is idle and the queue is held, Retry starts that request
+directly. Waiting messages keep their order and their hold until Resume queue
+or removal. With an unheld queue, Retry uses ordinary FIFO admission.
+
+The failed entry keeps its Retry control after a later successful exchange.
+A request whose acceptance cannot be established stays readable without a
+Retry control, because the provider may already have it.
 
 A conversation continues its own native history through the adapter this build
 runs. What the Sidekick's provider first built a session under — those tools,
