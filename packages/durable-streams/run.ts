@@ -15,7 +15,7 @@
 
 import { ensure, scoped, useScope } from "effection";
 import type { Operation, Scope } from "effection";
-import { DurableContext, type DurabilityState } from "./context.ts";
+import { DurableContext } from "./context.ts";
 import {
   activeDurabilityFailure,
   appendDurableEvent,
@@ -67,8 +67,6 @@ function* runCheckPhase(replayIndex: ReplayIndex, scope: Scope): Operation<void>
 export interface DurableRunOptions {
   /** The durable stream to read from and append to. */
   stream: DurableStream;
-  /** Called once, before a live effect starts with its retained subtree aligned. */
-  onLive?: () => void;
   /** Coroutine ID for the root workflow. Defaults to "root". */
   coroutineId?: string;
   /**
@@ -159,7 +157,7 @@ export function* durableRun<T extends WorkflowValue>(
   workflow: () => Workflow<T> | Operation<T>,
   options: DurableRunOptions,
 ): Operation<T> {
-  const { stream, coroutineId = "root", control, onLive } = options;
+  const { stream, coroutineId = "root", control } = options;
   // This root's own terminal phase, read and written only here.
   //
   // `open` is the only phase a cancellation may claim, and claiming is
@@ -188,21 +186,12 @@ export function* durableRun<T extends WorkflowValue>(
   // is already installed by the caller before yield*-ing into durableRun.
   const scope = yield* useScope();
 
-  const durability: DurabilityState = {};
-  if (onLive !== undefined) {
-    durability.onLive = () => {
-      if (replayIndex.firstUnaligned(coroutineId) === undefined) {
-        delete durability.onLive;
-        onLive();
-      }
-    };
-  }
   const ctx = {
     replayIndex,
     stream,
     coroutineId,
     childCounter: 0,
-    durability,
+    durability: {},
   };
   scope.set(DurableContext, ctx);
 

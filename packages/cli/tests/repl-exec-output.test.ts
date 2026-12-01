@@ -76,48 +76,68 @@ function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
 
 describe("reopening a REPL with a silent command", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("shows the selected earlier entry while the unfinished command continues", function* () {
-    const host = yield* useMountedHost();
-    const size = { columns: 160, rows: 44 };
-    const started = withResolvers<void>();
-    const release = withResolvers<void>();
-    let starts = 0;
-    yield* API.Process.around({
-      *exec() {
-        starts += 1;
-        started.resolve();
-        yield* release.operation;
-        return { exitCode: 0, stdout: undefined, stderr: undefined };
-      },
-    });
-    const retained = yield* scoped(function* () {
-      const page = yield* useReplPage({ host, size });
-      yield* submit(page, "Saved entry");
-      yield* page.until("the completed first entry", (one) => one.shows("1 ✓"));
-      yield* submit(page, "```sh exec\nwait-for-release\n```", 2);
-      yield* started.operation;
-      const saved = yield* mountedReading(page.repl);
-      return yield* (yield* host.repository.open(saved.execution)).stream.readAll();
-    });
+  for (const bound of [false, true]) {
+    it(`opens the selected entry while a silent ${bound ? "bound" : "foreground"} command resumes`, function* () {
+      const host = yield* useMountedHost();
+      const size = { columns: 160, rows: 44 };
+      const firstStart = withResolvers<void>();
+      const resumedStart = withResolvers<void>();
+      const release = withResolvers<void>();
+      let retainedCalls = 0;
+      let runningCalls = 0;
+      yield* API.Process.around({
+        *exec([options]) {
+          if (options.command.at(-1)?.trim() === "already-recorded") {
+            retainedCalls += 1;
+          } else {
+            (runningCalls === 0 ? firstStart : resumedStart).resolve();
+            runningCalls += 1;
+            yield* release.operation;
+          }
+          return { exitCode: 0, stdout: undefined, stderr: undefined };
+        },
+      });
 
-    const copy = yield* host.repository.create();
-    for (const event of retained) {
-      yield* copy.stream.append(event);
-    }
-    const page = yield* useReplPage({
-      host,
-      size,
-      location: `xmd://repl/${copy.id}/entries/entry-1?view=sidekick&right=sidekick`,
+      const before = yield* scoped(function* () {
+        const page = yield* useReplPage({ host, size });
+        yield* submit(page, "Saved entry");
+        yield* page.until("the completed first entry", (one) => one.shows("1 ✓"));
+        const source = bound
+          ? '```sh exec\nalready-recorded\n```\n\n```sh exec as="result"\nwait-for-release\n```'
+          : "```sh exec\nwait-for-release\n```";
+        yield* submit(page, source, 2);
+        yield* firstStart.operation;
+        const { execution } = yield* mountedReading(page.repl);
+        const entry = yield* host.repository.open(execution);
+        return { execution, events: yield* entry.stream.readAll() };
+      });
+
+      const page = yield* useReplPage({
+        host,
+        size,
+        location: `xmd://repl/${before.execution}/entries/entry-1?view=sidekick&right=sidekick`,
+      });
+      yield* page.until(
+        "the selected entry beside the running command",
+        (one) => one.shows("Saved entry") && one.shows("Entry 2 running"),
+      );
+      yield* resumedStart.operation;
+      const entry = yield* host.repository.open(before.execution);
+      expect(yield* entry.stream.readAll()).toEqual(before.events);
+      if (bound) {
+        yield* page.press("Stop", { onRow: "+ New Round" });
+        yield* page.until("the stopped command is joined", (one) => one.shows("Ready for Entry 3"));
+        expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
+          "cancelled",
+        );
+      } else {
+        release.resolve();
+        yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
+      }
+      expect(retainedCalls).toBe(bound ? 1 : 0);
+      expect(runningCalls).toBe(2);
     });
-    yield* page.until(
-      "the selected entry while the command waits",
-      (one) => one.shows("Saved entry") && one.shows("Entry 2 running"),
-    );
-    expect(yield* copy.stream.readAll()).toEqual(retained);
-    release.resolve();
-    yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
-    expect(starts).toBe(2);
-  });
+  }
 });
 
 describe("REPL foreground command presentation E1", () => {

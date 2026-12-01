@@ -776,8 +776,24 @@ describe("REPL execution: reopening one history", () => {
       });
       const holder = execution(doctored);
       const asked = yield* countAsked();
-      const refused = refusal(yield* openReplSession(options(holder)));
+      let startupCommands = 0;
+      const refused = yield* scoped(function* () {
+        yield* API.Process.around({
+          *exec() {
+            startupCommands += 1;
+            return { exitCode: 0, stdout: undefined, stderr: undefined };
+          },
+        });
+        yield* Execution.around({
+          *document([request], next) {
+            yield* API.Process.operations.exec({ command: ["startup-probe"] });
+            yield* next(request);
+          },
+        });
+        return refusal(yield* openReplSession(options(holder)));
+      });
 
+      expect(startupCommands).toBe(1);
       expect(refused.message).toContain("Divergence");
       // Nothing was written, nobody was asked, and nothing was handed back:
       // the refusal is the whole of what happened. The provider count is
