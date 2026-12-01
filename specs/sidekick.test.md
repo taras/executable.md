@@ -1136,7 +1136,7 @@ before allowing their replies to stream.
           <Terminal.Type text="Draft gamma." />
           <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
           <Terminal.WaitForText text="[S] working" />
-          <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} format="png" as="prior" />
+          <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} as="prior" />
           <File path="frame-path">{prior}</File>
           ```sh exec
           python3 admitted.py
@@ -1150,7 +1150,7 @@ before allowing their replies to stream.
         <XMD.Repl resume={closed.resume} sidekick-agent="node ./peer.cjs queue-retention" waitTimeout="5s" expectExit={true} as="reopened">
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
           <Terminal.WaitForText text="SIDEKICK" row={1} />
-          <Terminal.Screenshot name={"queue-" + choice + "-reopened"} format="png" as="initial" />
+          <Terminal.Screenshot name={"queue-" + choice + "-reopened"} as="initial" />
           <File path="frame-path">{initial}</File>
           ```sh exec
           python3 admitted.py
@@ -1193,7 +1193,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="Received Fresh delta." />
           </If>
           <Terminal.WaitForText text="[S] working" present={false} />
-          <Terminal.Screenshot name={"queue-" + choice + "-settled"} format="png" as="finalFrame" />
+          <Terminal.Screenshot name={"queue-" + choice + "-settled"} as="finalFrame" />
           <File path="calls.jsonl" as="after" />
           <Let as="questions" value={choice === "resume" ? ["Receipt alpha.","Tax beta."] : ["Fresh delta."]} />
           <AssertEquals actual={after.trim().split("\n").map(line => JSON.parse(line))} expected={[...initialCalls, ...questions.flatMap(q => [["received", q, providerSession], ["answered", q, providerSession]])]} />
