@@ -551,6 +551,146 @@
   </XMD.Build>
 </Test>
 
+## Round result with a waiting message
+
+<Let as="combinedRoundPeer" select="code">
+  ~~~~~~xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Queue fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+
+  <WhenPrompt template={"{?context}The person says:\n\nStart the held checkout round."} />
+  <Let as="submit" select="code">
+  `````xmd
+  <Let as="entry" select="code">
+  ````xmd
+  ```sh exec
+  printf '%s\n' 'Queue gate held'
+  while [ ! -f queue-release ]; do sleep 0.05; done
+  printf '%s\n' 'Queue gate released'
+  ```
+  ````
+  </Let>
+  <REPL.EntryInput>{entry}</REPL.EntryInput>
+  <REPL.Submit />
+  `````
+  </Let>
+  {submit}
+
+  <WhenPrompt template="{?text}" as="combined" />
+  <If condition={combined.text.split("Entry entry-1 completed.").length !== 2 || !combined.text.endsWith("The person says:\n\nCheck the tax first.") || combined.text.split("Check the tax first.").length !== 2 || combined.text.includes("Send results later.")}>
+    <Fail message={"Unexpected combined request: " + combined.text} />
+  </If>
+  <Loop max={900}>
+    <Try>
+      <File path="queue-answer.md" as="release" />
+      <If condition={release.trim() === "release"}><Break /></If>
+      <Catch>
+        ```js eval
+        yield* sleep(50);
+        return "";
+        ```
+      </Catch>
+    </Try>
+  </Loop>
+  <File path="queue-answer.md" as="released" />
+  <Let as="answer" select="code">
+  ```xmd
+  <Output>Tax check first. The checkout Round finished.</Output>
+  ```
+  </Let>
+  {answer}
+
+  <WhenPrompt template="{?text}" as="client" />
+  <If condition={!client.text.endsWith("Send results later.") || client.text.includes("Entry entry-1 completed.") || client.text.includes("Check the tax first.")}>
+    <Fail message={"Unexpected client request: " + client.text} />
+  </If>
+  <Let as="done" select="code">
+  ```xmd
+  <Output>Client request received.</Output>
+  ```
+  </Let>
+  {done}
+  ~~~~~~
+</Let>
+
+<Test name="Follow associates a delivered waiting message with its Round result" timeout="120s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <File path="queue-follow.md">{combinedRoundPeer}</File>
+    <Cwd as="scratch" />
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="15s" sidekick-agent={scratch + "/queue-follow.md"} expectExit={true} as="closed">
+        <Terminal.Type text="Start the held checkout round." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1 · ● running" />
+        <Terminal.WaitForText text="Queue gate held" />
+        <Terminal.Type text="Check the tax first." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="firstNotice" />
+        <Terminal.WaitForText text="[U] Check the tax first." row={firstNotice.row + 1} />
+
+        <All>
+          <Spawn><XMD.Repl.SidekickPrompt text="Send results later." /></Spawn>
+          <Spawn>
+            <Terminal.WaitForText text="[C] Send results later." />
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="twoWaiting" />
+            <Terminal.Screenshot name="queue-06-waiting" format="png" />
+            <File path="queue-release">release</File>
+
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" row={twoWaiting.row + 1} />
+            <Each in={[[160, 36], [120, 30], [72, 20]]} let="size">
+              <Terminal.Resize columns={size[0]} rows={size[1]} />
+              <Repl.Focus.Message />
+              <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="remaining" />
+              <Terminal.WaitForText text="[C] Send results later." row={remaining.row + 1} />
+              <Terminal.WaitForText text="[U] Check the tax first." count={1} />
+              <Terminal.WaitForText text="[R] Round 1" as="round" />
+              <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick" row={round.row + 1} as="receipt" />
+              <Terminal.WaitForText text="sent with Round 1 result" as="sent" />
+              <AssertEquals actual={receipt.row < sent.row && sent.row < remaining.row} expected={true} />
+              <Terminal.WaitForText text="Tax check first." present={false} />
+              <Terminal.Screenshot name={"queue-06-combined-" + size[0]} format="png" />
+            </Each>
+            <Terminal.Resize columns={160} rows={36} />
+            <XMD.Repl.SidekickStatus as="beforeAnswer" />
+            <AssertEquals actual={beforeAnswer.canonical[0].completed.length} expected={2} />
+            <File path="queue-answer.md">release</File>
+            <Terminal.WaitForText text="[S] Tax check first." />
+            <Terminal.WaitForText text="Client request received." />
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+            <Terminal.Screenshot name="queue-06-answered" format="png" />
+          </Spawn>
+        </All>
+        <XMD.Repl.SidekickStatus as="afterAnswer" />
+        <AssertEquals actual={afterAnswer.canonical[0].completed.length} expected={4} />
+        <Repl.Focus.Message />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+
+      <AssertEquals actual={closed.exitCode} expected={0} />
+      <XMD.Repl resume={closed.resume} columns={72} rows={20}>
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="[U] Check the tax first." as="savedMessage" />
+        <Terminal.WaitForText text="[S] Tax check first." count={1} />
+        <Terminal.WaitForText text="[C] Send results later." count={1} />
+        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+        <Terminal.Scroll at={savedMessage} delta={-2} />
+        <Terminal.WaitForText text="[R] Round 1" />
+        <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
+        <Terminal.WaitForText text="[U] Check the tax first. · sent with Round 1 result" count={1} />
+        <Terminal.Screenshot name="queue-06-reopened" format="png" />
+        <Terminal.Click at={savedReceipt} />
+        <Terminal.WaitForText text="Show recorded feedback" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Waiting messages
 
 <Cwd as="checkout" />

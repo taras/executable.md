@@ -352,6 +352,11 @@ export interface ControlOutcomeRecord {
  * the whole request. Anything a turn carries that is not in this text is not
  * something this record may state was delivered.
  */
+export interface SidekickRoundDelivery {
+  readonly entry: string;
+  readonly message: number;
+}
+
 export interface FeedbackRecord {
   readonly kind: "feedback";
   readonly conversation: string;
@@ -367,6 +372,7 @@ export interface FeedbackRecord {
   readonly turn: number | null;
   /** Exactly what that turn was sent, which its canonical record must match. */
   readonly text: string;
+  readonly roundDelivery?: SidekickRoundDelivery;
 }
 
 /* ---------------------------------------------------------------- protocol */
@@ -826,7 +832,7 @@ function controlOutcome(value: Record<string, unknown>): ControlOutcomeRecord | 
 }
 
 function feedback(value: Record<string, unknown>): FeedbackRecord | undefined {
-  if (!exactly(value, ["kind", "conversation", "response", "turn", "text"])) {
+  if (!exactly(value, ["kind", "conversation", "response", "turn", "text"], ["roundDelivery"])) {
     return undefined;
   }
   const held = str(value.conversation);
@@ -836,7 +842,26 @@ function feedback(value: Record<string, unknown>): FeedbackRecord | undefined {
   if (held === undefined || named === undefined || text === undefined || turn === undefined) {
     return undefined;
   }
-  return { kind: "feedback", conversation: held, response: named, turn, text };
+  const delivery = value.roundDelivery;
+  if (delivery === undefined) {
+    return { kind: "feedback", conversation: held, response: named, turn, text };
+  }
+  if (!plain(delivery) || !exactly(delivery, ["entry", "message"])) {
+    return undefined;
+  }
+  const entry = str(delivery.entry);
+  const message = whole(delivery.message);
+  if (entry === undefined || message === undefined) {
+    return undefined;
+  }
+  return {
+    kind: "feedback",
+    conversation: held,
+    response: named,
+    turn,
+    text,
+    roundDelivery: { entry, message },
+  };
 }
 
 /** An outcome from a thrown failure, the way the repository serializes one. */

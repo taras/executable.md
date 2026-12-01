@@ -153,6 +153,7 @@ import {
 import { sidekickRequests } from "./requests.ts";
 import type { RootReading } from "./requests.ts";
 import type { ControlJournal, SubmitReceipt } from "./controls.ts";
+import type { SidekickRoundDelivery } from "./history.ts";
 import { useSidekickQuestions } from "./questions.ts";
 import type { ReplElicitations } from "../elicitation.ts";
 import {
@@ -237,6 +238,7 @@ type Sending =
        */
       readonly revision: number;
       readonly finished?: {
+        readonly entry: string;
         readonly response: string;
         readonly text: string;
         readonly images?: readonly PromptImage[];
@@ -289,6 +291,7 @@ interface Responded {
  */
 interface Watching {
   readonly at: ResponseAt;
+  readonly roundDelivery?: SidekickRoundDelivery & { readonly response: string };
   /** The agent and request this turn is being asked on behalf of. */
   readonly agent: string;
   readonly asked: "person" | "automatic";
@@ -395,6 +398,7 @@ export interface SidekickPreview {
  */
 export interface SidekickLiveTurn {
   readonly conversation: string;
+  readonly roundDelivery?: Watching["roundDelivery"];
   /**
    * The response this turn is addressed by, from its first word to its reply.
    *
@@ -935,6 +939,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       return Object.freeze({
         conversation: watching.at.conversation,
         response: watching.at.response,
+        roundDelivery: watching.begun && !watching.incomplete ? watching.roundDelivery : undefined,
         agent: watching.agent,
         asked: watching.asked,
         origin: watching.origin,
@@ -2423,6 +2428,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               options: queued.options,
               revision: input.revision(),
               finished: {
+                entry: responded.value.round,
                 response: settled.response,
                 text: responded.value.next,
                 images: responded.value.images,
@@ -2736,8 +2742,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
        * exact slot: a follow-up turn registers its own, and a stale cleanup
        * must not take down the screen the next turn is drawing.
        */
+      const combined = sending.kind === "message" ? sending.finished : undefined;
+      const roundDelivery =
+        combined === undefined ? undefined : { entry: combined.entry, message: turn };
+      const delivery = roundDelivery === undefined ? {} : { roundDelivery };
       const live: Watching = {
         at,
+        roundDelivery:
+          combined === undefined || roundDelivery === undefined
+            ? undefined
+            : { ...roundDelivery, response: combined.response },
         // This conversation's own agent, read from the history rather than from
         // whichever agent this command was started with: a conversation never
         // changes agent in place, so its row says what answered in it.
@@ -2802,6 +2816,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               response: deliveringInput,
               turn: null,
               text,
+              ...delivery,
             });
             const written = (yield* paired.writer.readAll()).length - 1;
             if (sending.kind === "feedback") {
@@ -2875,6 +2890,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               response: deliveringInput,
               turn: completedWithheld.turn,
               text: request,
+              ...delivery,
             });
             yield* refresh();
           }
@@ -2971,6 +2987,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           response: delivering,
           turn: actual,
           text: request,
+          ...delivery,
         });
       }
 
