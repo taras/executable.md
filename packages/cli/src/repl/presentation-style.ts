@@ -21,6 +21,8 @@ import { rgba } from "../../generated/tty/mod.js";
  * ordinary prose looks like.
  */
 export type ReplPresentationRole =
+  | "subdued-strikethrough"
+  | "emphasis"
   | "todo-completed"
   | "todo-em"
   /** A pane's own name. */
@@ -385,17 +387,15 @@ export function runStyleOf(
   row: ReplRowStyle,
   focused: boolean,
 ): ReplTextStyle {
+  const struck = row.role === "todo-completed" || row.role === "subdued-strikethrough";
   return Object.freeze({
     colour:
       focused && (role === "field-label" || role === "metadata" || role === "field-hint")
         ? REPL_PALETTE.heading
-        : row.role === "todo-completed" && !focused
+        : struck && !focused
           ? REPL_PALETTE.historical
           : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
-    attrs:
-      attrsOf(role) |
-      (row.role === "todo-completed" ? 64 | (focused ? 0 : 2) : 0) |
-      (focused ? BOLD | UNDERLINE : 0),
+    attrs: attrsOf(role) | (struck ? 64 | (focused ? 0 : 2) : 0) | (focused ? BOLD | UNDERLINE : 0),
   });
 }
 
@@ -457,8 +457,10 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     return REPL_PALETTE.historical;
   }
   switch (role) {
+    case "subdued-strikethrough":
     case "todo-completed":
       return REPL_PALETTE.historical;
+    case "emphasis":
     case "todo-em":
     case "markdown-strong":
     case "markdown-em":
@@ -586,11 +588,13 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
 
 function attrsOf(role: ReplPresentationRole): number {
   switch (role) {
+    case "emphasis":
     case "todo-em":
     case "markdown-em":
       return ITALIC;
     case "markdown-link":
       return UNDERLINE;
+    case "subdued-strikethrough":
     case "todo-completed":
       return 64 | 2;
     case "pane-heading":

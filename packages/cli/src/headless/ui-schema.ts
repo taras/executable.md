@@ -15,6 +15,7 @@ const key = z.enum([
   "Tab",
   "Backtab",
   "Backspace",
+  "Ctrl+G",
   "Interrupt",
   "ArrowUp",
   "ArrowDown",

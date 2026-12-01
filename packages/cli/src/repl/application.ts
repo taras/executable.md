@@ -1,3 +1,22 @@
+import {
+  SIDEKICK_TAB_CONTINUATION,
+  SIDEKICK_TAB_HEADER,
+  SIDEKICK_TAB_ITEM,
+  SIDEKICK_TAB_PART,
+  SIDEKICK_TAB_TRAILING,
+  SIDEKICK_TAB_WINDOW,
+  tabHeader,
+  tabItem,
+  tabPart,
+  tabTrailing,
+  type TabBody,
+} from "./tabs.ts";
+import {
+  tabText,
+  type FittedTabList,
+  type TabEditorFit,
+  type createTabListFit,
+} from "./tab-fitting.ts";
 import { usageSummary } from "./usage.ts";
 import { todoInline } from "./todo/inline.ts";
 import { editTodo, parseTodo } from "./todo/document.ts";
@@ -11,6 +30,8 @@ import type { TodoDocument } from "./todo/document.ts";
  * or pause capability. Navigation resolves a whole candidate route before
  * adoption; a refusal preserves the standing route, selection and draft.
  */
+
+import type { ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
@@ -29,7 +50,13 @@ import {
   runText,
   tokenRuns,
 } from "./description.ts";
-import type { ReplComponent, ReplDescription, ReplTokenRun, ReplViewData } from "./description.ts";
+import type {
+  ReplComponent,
+  ReplDescribedView,
+  ReplDescription,
+  ReplTokenRun,
+  ReplViewData,
+} from "./description.ts";
 import {
   actionRowProps,
   bandProps,
@@ -1099,6 +1126,9 @@ export interface ReplState {
   readonly showUsage?: boolean;
   readonly inspection?: ReplInspection;
   readonly sidekickNotice?: ReplSidekickNotice;
+  readonly sidekickTab?: string;
+  readonly lastSidekickTab?: string;
+  readonly tabOffsets?: ReadonlyMap<string, number>;
   readonly todoOpen?: boolean;
   readonly todoOffset?: number;
   readonly todoSelected?: string;
@@ -1411,12 +1441,17 @@ interface ReplRestoreView {
 
 /** One complete reading of the product, ready to describe. */
 export interface ReplView {
+  readonly sidekickTabs?: readonly { readonly id: string; readonly label: string }[];
+  readonly tabBody?: TabBody;
+  readonly fitTabList?: ReturnType<typeof createTabListFit>;
+  readonly tabEditors?: Map<string, TabEditorFit>;
+  readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
   readonly restore?: ReplRestoreView;
   readonly restorationNotice?: string;
   readonly detachable?: boolean;
   /** Digits on this route or reachable through a different route. */
-  readonly focusHints?: ReadonlyMap<string, string | undefined>;
+  readonly focusHints?: ReadonlyMap<string, ReplFocusHint>;
   readonly state: ReplState;
   readonly model: ReplModel;
   /**
@@ -1730,6 +1765,19 @@ function showingTodo(view: ReplView): boolean {
     currentChat(view) &&
     staged(view)?.todo !== undefined
   );
+}
+
+export function sidekickTabsEligible(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    view.live.sidekick !== undefined &&
+    currentChat(view) &&
+    view.live.sidekick.refusal === undefined
+  );
+}
+
+export function sidekickTabPresented(view: ReplView): boolean {
+  return sidekickTabsEligible(view) && showingSidekick(view) && !modalOpen(view);
 }
 
 /** The staged presentation one view carries, for a caller outside this module. */
@@ -2332,6 +2380,9 @@ export function reduceRepl(
           refusalPosition: { reason: given.refusal, from: next },
         });
       }
+      if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
+        return settled(withTabOffset(state, state.sidekickTab, next));
+      }
       if (action.window === "todo") {
         return settled({ ...state, todoOffset: next });
       }
@@ -2538,6 +2589,9 @@ export function reduceRepl(
         live,
       );
     }
+    case "sidekick-tab-input":
+      return settled(given);
+    case "select-sidekick-tab":
     case "select-pane": {
       // Selecting the Sidekick selects it as the reading too, because that is
       // what a person who activated it asked to see — and the saved surface,
@@ -2547,7 +2601,8 @@ export function reduceRepl(
       // Bindings is a pane and not a reading, so selecting it puts the saved
       // surface back in front of whoever was reading the Sidekick rather than
       // leaving them on a reading they just navigated away from.
-      const sidekick = action.pane !== "bindings";
+      const viewingSidekickTab = action.kind === "select-sidekick-tab";
+      const sidekick = viewingSidekickTab || action.pane !== "bindings";
       const moved = navigate(
         hidingAsking(state),
         model,
@@ -2561,16 +2616,36 @@ export function reduceRepl(
       // Somebody who activated the Sidekick is about to type into it. The
       // claim is made only for that activation, and only when the navigation
       // actually happened: a refused route leaves focus where it was.
-      if (!sidekick || moved.state.route.right !== "sidekick") {
+      if (
+        !sidekick ||
+        (viewingSidekickTab && moved.state.refusal !== undefined) ||
+        moved.state.route.right !== "sidekick"
+      ) {
         return moved;
+      }
+      if (action.kind === "select-sidekick-tab") {
+        return settled({
+          ...moved.state,
+          todoOpen: false,
+          sidekickTab: action.tab,
+          lastSidekickTab: action.tab,
+          restore: { kind: "reveal", key: tabHeader(action.tab) },
+        });
       }
       return action.pane === "todo"
         ? settled({
             ...moved.state,
             todoOpen: true,
+            sidekickTab: undefined,
+            lastSidekickTab: undefined,
             restore: { kind: "reveal", key: "todo:header" },
           })
-        : settled({ ...moved.state, todoOpen: false, restore: { kind: "message" } });
+        : settled({
+            ...moved.state,
+            todoOpen: false,
+            sidekickTab: undefined,
+            restore: { kind: "message" },
+          });
     }
     case "select-bindings-view":
       return settled(Object.freeze({ ...state, bindingsView: action.view }));
@@ -5347,7 +5422,7 @@ function padded(
 function row(
   key: string,
   label: string,
-  select: { readonly [name: string]: Json },
+  select: { readonly [name: string]: ReplViewData },
   style: ReplRowStyle,
   options: {
     readonly focus?: true;
@@ -5487,6 +5562,12 @@ export function focusClaim(view: ReplView): string | undefined {
  * traversal is not an action, so a request nobody retired would pull somebody back
  * after every Tab and traversal would never move.
  */
+function withTabOffset(state: ReplState, id: string, from: number): ReplState {
+  const tabOffsets = new Map(state.tabOffsets);
+  tabOffsets.set(id, from);
+  return Object.freeze({ ...state, tabOffsets });
+}
+
 export function focusSettled(
   view: ReplView,
   focused: string | undefined,
@@ -5511,6 +5592,14 @@ export function focusSettled(
       ...state,
       todoSelected: todoTaskKeys(todoDocument).find((key) => todoOwns(key, focused)),
     });
+  }
+  const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
+  if (
+    tabFrom !== undefined &&
+    state.sidekickTab !== undefined &&
+    tabFrom !== (state.tabOffsets?.get(state.sidekickTab) ?? 0)
+  ) {
+    state = withTabOffset(state, state.sidekickTab, tabFrom);
   }
   const todoFrom = admission?.windows.get("todo")?.from;
   if (todoFrom !== undefined && todoFrom !== state.todoOffset) {
@@ -6142,6 +6231,7 @@ function field(
      * and the rows below it are read rather than reached.
      */
     readonly block?: true;
+    readonly tab?: Readonly<Record<string, ReplViewData>>;
   } = {},
 ): Described {
   const here = options.here === key;
@@ -6169,6 +6259,7 @@ function field(
         prompt,
         text,
         purpose,
+        ...options.tab,
         caret: caretFor(text, options.caret).offset,
         ...(options.caret?.backward === true ? { backward: true } : {}),
         ...(options.caret?.column === undefined ? {} : { column: options.caret.column }),
@@ -6623,6 +6714,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     workspace !== undefined &&
     showSidekick &&
     !showingTodo(view) &&
+    view.tabBody === undefined &&
     state.showUsage === true &&
     live.sidekick?.usageTotal !== undefined
   ) {
@@ -6710,7 +6802,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         key: "tab:sidekick",
         pane: "sidekick",
         label: workspace === undefined ? "Sidekick" : "SIDEKICK",
-        active: showSidekick && !showingTodo(view),
+        active: showSidekick && !showingTodo(view) && view.tabBody === undefined,
       },
       ...(todo === undefined || !currentChat(view)
         ? []
@@ -6733,6 +6825,28 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
             },
           ]),
     ];
+    if (view.sidekickTabs !== undefined) {
+      const entry =
+        view.sidekickTabs.find((tab) => showSidekick && tab.id === state.sidekickTab) ??
+        (todo === undefined ? view.sidekickTabs[0] : undefined);
+      for (const tab of view.sidekickTabs) {
+        const key = tabHeader(tab.id);
+        const active = showSidekick && view.state.sidekickTab === tab.id;
+        items.push(
+          row(
+            key,
+            tabText(tab.label),
+            {
+              select: "sidekick-tab-header",
+              tab: tab.id,
+              entry: entry === tab,
+            },
+            styleOf(active ? "pane-heading" : "metadata"),
+            { here: view.focused, claim },
+          ),
+        );
+      }
+    }
     for (const tab of workspace === undefined ? [...tabs].reverse() : tabs) {
       const waiting =
         tab.pane === "sidekick" && !tab.active && live.sidekick?.question !== undefined;
@@ -6740,7 +6854,11 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         row(
           tab.key,
           waiting ? `${tab.label} (question)` : tab.label,
-          { select: "pane", pane: tab.pane },
+          {
+            select: "pane",
+            pane: tab.pane,
+            ...(tab.pane === "todo" && view.tabBody !== undefined ? { entry: false } : {}),
+          },
           styleOf(tab.active ? "pane-heading" : "metadata"),
           { here: view.focused },
         ),
@@ -6767,7 +6885,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (live.sidekick === undefined) {
       items.push(line("sidekick:absent", "  This screen has no Sidekick.", styleOf("metadata")));
     } else {
-      if (!showingTodo(view)) {
+      if (!showingTodo(view) && view.tabBody === undefined) {
         items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
       }
       items.push(
@@ -10864,6 +10982,9 @@ export interface ReplPresentationContext {
    * count is the geometry question and the text would be fitted to nothing.
    */
   readonly todo?: readonly ReplFittedLine[] | undefined;
+  readonly tabList?: FittedTabList;
+  readonly tabTextWidth?: number;
+  readonly tabControls?: ReadonlyMap<string, number>;
   readonly queue?: readonly ReplFittedLine[] | undefined;
   readonly queueStatus?: readonly ReplFittedLine[] | undefined;
   /**
@@ -10964,6 +11085,12 @@ export interface ReplPresentationContext {
 export interface ReplPresentation {
   readonly descriptions: readonly ReplDescription<ReplAction>[];
   readonly manifest: ReplLayoutManifest;
+  readonly inlineFields?:
+    | readonly {
+        readonly id: string;
+        readonly field: ReplDescribedView<ReplAction>;
+      }[]
+    | undefined;
 }
 
 /**
@@ -11099,6 +11226,7 @@ function messageValueRows(context: ReplPresentationContext): readonly string[] {
  */
 type ReplSlot =
   | "todo"
+  | "plugin-list"
   | "queue"
   | "located"
   | "navigation"
@@ -11236,6 +11364,17 @@ function slotOf(key: string): ReplSlot | undefined {
     return "located";
   }
 
+  if (
+    key.startsWith(SIDEKICK_TAB_ITEM) ||
+    key.startsWith(SIDEKICK_TAB_TRAILING) ||
+    key.startsWith(SIDEKICK_TAB_CONTINUATION)
+  ) {
+    return "plugin-list";
+  }
+  if (key.startsWith(SIDEKICK_TAB_PART) || key.startsWith(SIDEKICK_TAB_HEADER)) {
+    return "workspace";
+  }
+
   if (key.startsWith("todo:task:") || key.startsWith("todo:continuation:")) {
     return "todo";
   }
@@ -11267,6 +11406,7 @@ function slotOf(key: string): ReplSlot | undefined {
 /** One classified candidate: what it is, and what measurement would draw. */
 interface ReplCandidate {
   readonly historyRound?: string;
+  readonly field?: ReplDescribedView<ReplAction>;
   readonly key: string;
   readonly slot: ReplSlot;
   readonly text: string;
@@ -11325,6 +11465,7 @@ function candidatesOf(
     if (slot !== undefined) {
       found.push({
         key: read.key,
+        ...(read.component === FIELD ? { field: read } : {}),
         ...(typeof fields(read.input)?.["historyRound"] === "string"
           ? { historyRound: String(fields(read.input)?.["historyRound"]) }
           : {}),
@@ -11616,6 +11757,16 @@ export function presentationFor(
     ...(chat ? [{ slot: "inspection", window: SIDEKICK_WINDOW }] : []),
   ];
   const grouped = new Set(owners.map((one) => one.slot));
+  const tabList = view.tabBody?.list;
+  const tabChildren: ReplDescription<ReplAction>[] = [];
+  const tabOwner = () =>
+    describeNode<ReplAction>({
+      key: `viewport:${SIDEKICK_TAB_WINDOW}`,
+      component: VIEWPORT,
+      input: { window: SIDEKICK_TAB_WINDOW },
+      children: tabChildren,
+    });
+  let tabAt: number | undefined;
   let todoMounted = false;
   let queueMounted = false;
   for (const item of screen.items) {
@@ -11631,6 +11782,11 @@ export function presentationFor(
       continue;
     }
 
+    if (tabList !== undefined && slotOf(item.key) === "plugin-list") {
+      tabAt ??= composed.length;
+      tabChildren.push(item.description);
+      continue;
+    }
     if (chat && slotOf(item.key) === "todo") {
       if (!todoMounted) {
         todoMounted = true;
@@ -11666,6 +11822,9 @@ export function presentationFor(
     if (!grouped.has(slotOf(item.key) ?? "")) {
       composed.push(editorDescription(item.description, context));
     }
+  }
+  if (tabList !== undefined) {
+    composed.splice(tabAt ?? composed.length, 0, tabOwner());
   }
   for (const owner of owners) {
     composed.push(
@@ -12477,6 +12636,7 @@ export function presentationFor(
  */
 export function admissionFor(input: {
   readonly todo?: readonly ReplFittedLine[];
+  readonly tabList?: FittedTabList;
   readonly view: ReplView;
   readonly manifest: ReplLayoutManifest;
   readonly widths: ReplMeasuredWidths;
@@ -12509,6 +12669,33 @@ export function admissionFor(input: {
       if (input.headerRefusalWindow !== undefined && capacity > 0) {
         windows.set(slot.window, input.headerRefusalWindow);
       }
+      continue;
+    }
+    if (slot.window === SIDEKICK_TAB_WINDOW) {
+      const id = view.tabBody?.id;
+      const list = input.tabList;
+      const total = list?.rows.length ?? 0;
+      const itemAt = (key: string | undefined) => {
+        const owner = key === undefined ? undefined : list?.owners.get(key);
+        return owner === undefined ? undefined : list?.items.get(owner);
+      };
+      const focused = itemAt(view.focused);
+      const requested =
+        view.state.restore?.kind === "reveal" ? itemAt(view.state.restore.key) : focused;
+      let offset = id === undefined ? 0 : (view.state.tabOffsets?.get(id) ?? 0);
+      if (requested !== undefined && capacity > 0) {
+        offset = Math.min(Math.max(offset, requested.to - capacity), requested.from);
+      }
+      const window = admitRows({ offset, total, capacity });
+      windows.set(
+        slot.window,
+        focused === undefined
+          ? window
+          : {
+              ...window,
+              focus: { from: focused.from, to: Math.min(focused.from + capacity, focused.to) },
+            },
+      );
       continue;
     }
     if (slot.window === "todo") {
@@ -13727,6 +13914,130 @@ function compactSidekickTurn(
  *
  * Queue actions carry only exact pending keys to the root.
  */
+function sidekickTabDescriptions(
+  body: TabBody,
+  view: ReplView,
+  context: ReplPresentationContext,
+  claim: string | undefined,
+): readonly Described[] {
+  const items: Described[] = [];
+  const input = { select: "sidekick-tab", tab: body.id, revision: body.revision };
+  const options = { here: view.focused, claim };
+  for (const [partIndex, part] of body.parts.entries()) {
+    const key = tabPart(body.id, part.key);
+    const style = styleOf(
+      part.kind === "field"
+        ? "field-value"
+        : part.kind === "row"
+          ? (part.role ?? "source")
+          : "source",
+    );
+    switch (part.kind) {
+      case "row": {
+        const runs = part.runs.map(({ text, token }) => ({ text: tabText(text), token }));
+        const text = runText(runs);
+        items.push(
+          part.on === undefined
+            ? line(key, text, style, runs)
+            : row(key, text, { ...input, ...part.on }, style, { ...options, runs }),
+        );
+        break;
+      }
+      case "field":
+        items.push(
+          field(key, tabText(part.prompt), part.value, "sidekick-tab", style, {
+            ...options,
+            caret: part.caret,
+            field: part.key,
+            focus: claim === key ? true : undefined,
+            tab: { ...input, submit: part.submit, cancel: part.cancel },
+          }),
+        );
+        break;
+      case "list": {
+        const fitted = context.tabList;
+        const window = context.admission.windows.get(SIDEKICK_TAB_WINDOW);
+        if (fitted === undefined || window === undefined) {
+          break;
+        }
+        const focused = view.focused === undefined ? undefined : fitted.owners.get(view.focused);
+        const fixed = (one: TabBody["parts"][number] | undefined) =>
+          one?.kind === "field" || (one?.kind === "row" && one.on !== undefined)
+            ? tabPart(body.id, one.key)
+            : undefined;
+        const before = body.parts
+          .slice(0, partIndex)
+          .reverse()
+          .map(fixed)
+          .find((key) => key !== undefined);
+        const after = body.parts
+          .slice(partIndex + 1)
+          .map(fixed)
+          .find((key) => key !== undefined);
+        for (const piece of fitted.rows.slice(window.from, window.from + window.count)) {
+          const extent = fitted.items.get(piece.line);
+          if (extent === undefined) {
+            continue;
+          }
+          const item = part.items[extent.index];
+          const style = styleOf(item.role ?? "source");
+          if (piece.continuation) {
+            const indent = "  " + " ".repeat(piece.indent);
+            items.push(
+              line(SIDEKICK_TAB_CONTINUATION + piece.key, indent + piece.text, style, [
+                { text: indent, token: style.role },
+                ...piece.runs,
+              ]),
+            );
+            continue;
+          }
+          const previous = part.items[extent.index - 1];
+          const next = part.items[extent.index + 1];
+          const group = piece.line;
+          const selection = {
+            ...input,
+            item: item.key,
+            group,
+            reveal: {
+              ArrowUp: previous === undefined ? before : tabItem(body.id, part.key, previous.key),
+              ArrowDown: next === undefined ? after : tabItem(body.id, part.key, next.key),
+            },
+            ArrowUp: previous === undefined ? part.beyond?.up : undefined,
+            ArrowDown: next === undefined ? part.beyond?.down : undefined,
+          };
+          items.push(
+            row(group, piece.text, { ...selection, ...item.on }, style, {
+              ...options,
+              runs: piece.runs,
+            }),
+          );
+          if (focused === group) {
+            for (const control of part.controls ?? []) {
+              if (
+                !context.tabControls?.has(control.name) ||
+                !Object.hasOwn(item.trailing ?? {}, control.name)
+              ) {
+                continue;
+              }
+              items.push(
+                row(
+                  tabTrailing(body.id, part.key, item.key, control.name),
+                  tabText(control.label),
+                  { ...selection, activate: item.trailing?.[control.name] },
+                  styleOf("navigate"),
+                  options,
+                ),
+              );
+            }
+          }
+        }
+        break;
+      }
+    }
+  }
+  return items;
+}
+
 function workspaceControls(
   state: ReplState,
   reading: ReplSidekickReading | undefined,
@@ -13834,6 +14145,9 @@ function workspaceControls(
       const more = queueWindow.more ? "↓ more" : "↑ more";
       items.push(line("queue-overflow", more, styleOf("metadata")));
     }
+  }
+  if (view.tabBody !== undefined) {
+    items.push(...sidekickTabDescriptions(view.tabBody, view, context, claim));
   }
   if (workspace.todo !== undefined && showingTodo(view)) {
     const document = workspace.todo.document;
@@ -14127,6 +14441,21 @@ function nextRound(view: ReplView): number {
 
 /** The text column of the staged queue's first message, which its width is read from. */
 export const QUEUE_TEXT = "box:queue:text:0";
+function tabControlWidth(
+  key: string,
+  widths: ReadonlyMap<string, number> | undefined,
+): number | undefined {
+  const parts: unknown = JSON.parse(key.slice(SIDEKICK_TAB_TRAILING.length));
+  return Array.isArray(parts) && typeof parts[3] === "string" ? widths?.get(parts[3]) : undefined;
+}
+
+export const SIDEKICK_TAB_VIEWPORT = "box:sidekick-tab:viewport";
+export const SIDEKICK_TAB_PROBE = "box:sidekick-tab:probe";
+export const SIDEKICK_TAB_TEXT = "box:sidekick-tab:text";
+
+export function tabControlProbe(name: string): string {
+  return `box:sidekick-tab:control:${JSON.stringify(name)}`;
+}
 
 /** The measured editor body below the Round heading. */
 export const ROUND_EDITOR_BODY = "box:round-editor:body";
@@ -14617,7 +14946,7 @@ const WORKSPACE_HEADERS: readonly {
   Object.freeze({
     id: "conversation",
     gap: TAB_GAP,
-    left: Object.freeze(["tab:sidekick", "todo:header", "tab:bindings"]),
+    left: Object.freeze(["tab:sidekick", "todo:header", SIDEKICK_TAB_HEADER + "*", "tab:bindings"]),
     right: Object.freeze(["notice:state", "sidekick:configure"]),
   }),
   Object.freeze({
@@ -14850,6 +15179,14 @@ function workspacePresentation(input: {
     candidates.filter((candidate) => candidate.key === key);
   const startingWith = (prefix: string): readonly ReplCandidate[] =>
     candidates.filter((candidate) => candidate.key.startsWith(prefix));
+  let inlineFields: { id: string; field: ReplDescribedView<ReplAction> }[] | undefined;
+  const inlineField = (candidate: ReplCandidate, region: ReplRegion, room?: number): ReplBox => {
+    const field = rowBox(candidate, region, room);
+    if (context.measuring && candidate.field !== undefined) {
+      (inlineFields ??= []).push({ id: field.id, field: candidate.field });
+    }
+    return field;
+  };
   /** One part of a row, exactly as wide as what it says. */
   const part = (
     candidate: ReplCandidate,
@@ -14865,7 +15202,8 @@ function workspacePresentation(input: {
         candidate.key === "identity:usage" ||
         candidate.key === "todo:header" ||
         candidate.key === "todo:add" ||
-        /^todo:task:.*:action:(up|down|remove)$/.test(candidate.key)
+        /^todo:task:.*:action:(up|down|remove)$/.test(candidate.key) ||
+        (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
           ? statedPartProps(candidate.text.length)
           : fittedPartProps(surface),
       text: candidate.text,
@@ -15269,6 +15607,15 @@ function workspacePresentation(input: {
         }),
       );
     }
+    const plugin = view.tabBody;
+    if (plugin?.list !== undefined) {
+      viewports.push({
+        id: SIDEKICK_TAB_VIEWPORT,
+        region,
+        window: SIDEKICK_TAB_WINDOW,
+        owner: `viewport:${SIDEKICK_TAB_WINDOW}`,
+      });
+    }
     if (todo && (context.todo?.length ?? 0) > 0) {
       viewports.push({ id: "box:todo:viewport", region, window: "todo", owner: "viewport:todo" });
     }
@@ -15332,6 +15679,79 @@ function workspacePresentation(input: {
           queueRows.length +
           (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
         : "fit");
+    const tabColumn =
+      plugin === undefined
+        ? undefined
+        : plugin.parts.flatMap((one): readonly ReplBox[] => {
+            if (one.kind === "list") {
+              const rows = of("plugin-list");
+              const byOwner = new Map<string, ReplCandidate[]>();
+              for (const candidate of rows) {
+                const owner = context.tabList?.owners.get(candidate.key);
+                if (candidate.key.startsWith(SIDEKICK_TAB_TRAILING) && owner !== undefined) {
+                  const group = byOwner.get(owner) ?? [];
+                  group.push(candidate);
+                  byOwner.set(owner, group);
+                }
+              }
+              return [
+                box({
+                  id: SIDEKICK_TAB_VIEWPORT,
+                  region,
+                  props: viewportProps(),
+                  children:
+                    context.widths === undefined
+                      ? [
+                          box({
+                            id: SIDEKICK_TAB_PROBE,
+                            region,
+                            props: partsRowProps(1, 1),
+                            children: [
+                              box({ id: SIDEKICK_TAB_TEXT, region, props: SPACER_PROPS }),
+                              ...(one.controls ?? []).map((control) =>
+                                box({
+                                  id: tabControlProbe(control.name),
+                                  region,
+                                  props: fittedPartProps(),
+                                  text: focusPrefixed(tabText(control.label), false),
+                                }),
+                              ),
+                            ],
+                          }),
+                        ]
+                      : rows
+                          .filter((candidate) => !candidate.key.startsWith(SIDEKICK_TAB_TRAILING))
+                          .map((candidate) =>
+                            box({
+                              id: `box:${region}:${candidate.key}:row`,
+                              region,
+                              props: partsRowProps(1, 1, room),
+                              children: [
+                                box({
+                                  id: `box:${region}:${candidate.key}:text`,
+                                  region,
+                                  props: statedPartProps(context.tabTextWidth ?? 0),
+                                  children: [rowBox(candidate, region, context.tabTextWidth)],
+                                }),
+                                ...(byOwner.get(candidate.key) ?? []).map((control) => {
+                                  const width = tabControlWidth(control.key, context.tabControls);
+                                  return box({
+                                    ...part(control, region),
+                                    props: statedPartProps(width ?? 0),
+                                  });
+                                }),
+                              ],
+                            }),
+                          ),
+                }),
+              ];
+            }
+            return byKey(tabPart(plugin.id, one.key)).map((candidate) =>
+              one.kind === "field"
+                ? inlineField(candidate, region, room)
+                : rowBox(candidate, region, room),
+            );
+          });
     return [
       ...headerRows("conversation", region, header),
       box({
@@ -15344,57 +15764,58 @@ function workspacePresentation(input: {
             region,
             props: paneContentProps(),
             children: [
-              ...(todo
-                ? [
-                    ...byKey("todo:add").map((one) => part(one, region)),
-                    ...byKey("todo:error").map((one) => rowBox(one, region, room)),
-                    box({
-                      id: "box:todo:viewport",
-                      region,
-                      props: viewportProps(
-                        Math.min(
-                          view.size.columns >= 160 ? 8 : view.size.columns >= 120 ? 6 : 3,
-                          context.todo?.length ?? 0,
+              ...(tabColumn ??
+                (todo
+                  ? [
+                      ...byKey("todo:add").map((one) => part(one, region)),
+                      ...byKey("todo:error").map((one) => rowBox(one, region, room)),
+                      box({
+                        id: "box:todo:viewport",
+                        region,
+                        props: viewportProps(
+                          Math.min(
+                            view.size.columns >= 160 ? 8 : view.size.columns >= 120 ? 6 : 3,
+                            context.todo?.length ?? 0,
+                          ),
                         ),
-                      ),
-                      children: candidates
-                        .filter(
-                          (one) =>
-                            (one.key.startsWith("todo:task:") &&
-                              !/:action:(up|down|remove)$/.test(one.key)) ||
-                            one.key.startsWith("todo:continuation:"),
-                        )
-                        .map((one) => {
-                          const controls = candidates.filter((other) =>
-                            other.key.startsWith(`${one.key}:action:`),
-                          );
-                          return box({
-                            id: `box:${region}:${one.key}:row`,
-                            region,
-                            props: partsRowProps(1, 1, room),
-                            children: [
-                              box({
-                                id: `box:${region}:${one.key}:text`,
-                                region,
-                                props: statedPartProps(
-                                  Math.max(1, (context.widths?.inspection ?? 18) - 16),
-                                ),
-                                children: [
-                                  rowBox(
-                                    one,
-                                    region,
+                        children: candidates
+                          .filter(
+                            (one) =>
+                              (one.key.startsWith("todo:task:") &&
+                                !/:action:(up|down|remove)$/.test(one.key)) ||
+                              one.key.startsWith("todo:continuation:"),
+                          )
+                          .map((one) => {
+                            const controls = candidates.filter((other) =>
+                              other.key.startsWith(`${one.key}:action:`),
+                            );
+                            return box({
+                              id: `box:${region}:${one.key}:row`,
+                              region,
+                              props: partsRowProps(1, 1, room),
+                              children: [
+                                box({
+                                  id: `box:${region}:${one.key}:text`,
+                                  region,
+                                  props: statedPartProps(
                                     Math.max(1, (context.widths?.inspection ?? 18) - 16),
                                   ),
-                                ],
-                              }),
-                              ...controls.map((control) => part(control, region)),
-                            ],
-                          });
-                        }),
-                    }),
-                    ...byKey("todo:editor").map((one) => rowBox(one, region, room)),
-                  ]
-                : input.chatColumn(region)),
+                                  children: [
+                                    rowBox(
+                                      one,
+                                      region,
+                                      Math.max(1, (context.widths?.inspection ?? 18) - 16),
+                                    ),
+                                  ],
+                                }),
+                                ...controls.map((control) => part(control, region)),
+                              ],
+                            });
+                          }),
+                      }),
+                      ...byKey("todo:editor").map((one) => rowBox(one, region, room)),
+                    ]
+                  : input.chatColumn(region))),
               ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
               ...byKey("sidekick:answer").map((one) => rowBox(one, region, room)),
             ],
@@ -15659,6 +16080,7 @@ function workspacePresentation(input: {
   regions.push({ region: "footer", id: "box:footer" });
   return {
     descriptions,
+    ...(inlineFields === undefined ? {} : { inlineFields }),
     manifest: Object.freeze({
       profile,
       size: Object.freeze({ ...size }),

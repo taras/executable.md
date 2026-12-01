@@ -1,8 +1,10 @@
+import { Plugin } from "@executablemd/core/api";
+import { defineReplTab, type ReplPluginInstallation } from "../api.ts";
 import { readTextFile } from "@effectionx/fs";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { createSignal, ensure, race, scoped, sleep, spawn } from "effection";
+import { createSignal, ensure, Ok, race, scoped, sleep, spawn } from "effection";
 import type { Operation, Scope } from "effection";
 import { api } from "effection/experimental";
 import { attachChildUi } from "../src/headless/ui.ts";
@@ -481,6 +483,74 @@ describe("headless renderer lifetime", () => {
 
 describe("headless live UI", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("opens the contributed tab by shortcut and keeps the child source across reattachment", function* () {
+    const opened: string[] = [];
+    const released: string[] = [];
+    const tab = defineReplTab<null, null, never, never, never>({
+      id: "probe",
+      decodeAction: () => undefined,
+      *open({ workspace }) {
+        opened.push(workspace);
+        yield* ensure(() => {
+          released.push(workspace);
+        });
+        return {
+          initial: null,
+          current: () => null,
+          changes: createSignal<void, never>(),
+          *perform(intent) {
+            yield* sleep(0);
+            return Ok(intent);
+          },
+        };
+      },
+      label: () => "PROBE",
+      view: () => [
+        { kind: "row", key: "marker", runs: [{ token: "source", text: "tab on child" }] },
+      ],
+      update: (state) => ({ state }),
+    });
+    const plugin = Plugin({
+      name: "probe",
+      // deno-lint-ignore require-yield
+      *install(): Operation<ReplPluginInstallation> {
+        return { repl: { tabs: [tab] } };
+      },
+    });
+    const held = yield* useHeadlessFixture(undefined, undefined, undefined, undefined, {}, [
+      plugin,
+    ]);
+    expect(opened).toEqual([held.root.workspace, held.children[0].workspace]);
+    expect(opened[0]).not.toBe(opened[1]);
+    for (const first of [true, false]) {
+      const recording = recordingTerminal();
+      const ui = yield* spawn(function* () {
+        yield* recording.install();
+        yield* attachChildUi(held.reference.sessionId);
+      });
+      const terminal = recording.terminal;
+      if (first) {
+        yield* visible(terminal, "PROBE");
+        yield* held.input.input(terminal, "\x07");
+        yield* visible(terminal, {
+          name: "the shortcut hint for PROBE",
+          on: (attached) =>
+            attached.screen?.rows().some((row) => row.includes("PROBE") && row.includes("[7]")) ===
+            true,
+        });
+        yield* held.input.input(terminal, "7");
+        yield* visible(terminal, "> PROBE");
+      }
+      yield* visible(terminal, "tab on child");
+      expect(opened).toHaveLength(2);
+      expect(released).toEqual([]);
+      terminal.end();
+      yield* ui;
+    }
+    yield* held.task.halt();
+    expect(released.toSorted()).toEqual(opened.toSorted());
+  });
+
   it("C3: Control-C typed while the attached first frame is still being written detaches", function* () {
     const held = yield* useHeadlessFixture();
     const prompts = held.host.fake.prompts.length;

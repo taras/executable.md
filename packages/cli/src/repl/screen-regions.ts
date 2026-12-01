@@ -1,3 +1,9 @@
+import {
+  SIDEKICK_TAB_HEADER,
+  SIDEKICK_TAB_ITEM,
+  SIDEKICK_TAB_PART,
+  SIDEKICK_TAB_TRAILING,
+} from "./tabs.ts";
 /**
  * Which keyboard region and group each control of this screen belongs to.
  *
@@ -30,12 +36,12 @@ const TRANSCRIPT_REGION: ReplFocusRegion = Object.freeze({
   rank: 1,
   axis: "vertical",
 });
-const SELECTED_REGION: ReplFocusRegion = Object.freeze({
+export const SELECTED_REGION: ReplFocusRegion = Object.freeze({
   key: "selected",
   rank: 2,
   axis: "vertical",
 });
-const DRAFT_REGION: ReplFocusRegion = Object.freeze({
+export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
   key: "draft",
   rank: 3,
   axis: "horizontal",
@@ -50,7 +56,7 @@ const TABS_REGION: ReplFocusRegion = Object.freeze({
   rank: 4,
   axis: "horizontal",
 });
-const READING_REGION: ReplFocusRegion = Object.freeze({
+export const READING_REGION: ReplFocusRegion = Object.freeze({
   key: "reading",
   rank: 5,
   axis: "vertical",
@@ -71,8 +77,8 @@ const SURFACE_REGION: ReplFocusRegion = Object.freeze({
   rank: 0,
   axis: "horizontal",
 });
-const TODO_REGION: ReplFocusRegion = Object.freeze({
-  key: "todo",
+export const SIDEKICK_TAB_REGION: ReplFocusRegion = Object.freeze({
+  key: "sidekick-tab",
   rank: 5.5,
   axis: "vertical",
 });
@@ -84,7 +90,7 @@ export const FOCUS_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["4", DRAFT_REGION.key],
   ["5", TABS_REGION.key],
   ["6", READING_REGION.key],
-  ["7", TODO_REGION.key],
+  ["7", SIDEKICK_TAB_REGION.key],
   ["8", HISTORY_REGION.key],
   ["9", SURFACE_REGION.key],
 ]);
@@ -96,7 +102,7 @@ export function shortcutRegion(digit: string): string | undefined {
 export function shortcutRoute(route: ReplRoute, region: string, narrow: boolean): ReplRoute {
   if (
     region === MESSAGE_REGION.key ||
-    region === TODO_REGION.key ||
+    region === SIDEKICK_TAB_REGION.key ||
     (narrow && region === READING_REGION.key)
   ) {
     if (narrow) {
@@ -231,6 +237,7 @@ function screenPlacement(
   key: string,
   facts: ReplRegionFacts,
   turn: string | undefined,
+  input: ReplViewData,
 ): ReplPlacement | undefined {
   if (
     facts.narrow &&
@@ -296,12 +303,31 @@ function screenPlacement(
   ) {
     return { region: reading };
   }
+  if (key.startsWith(SIDEKICK_TAB_HEADER)) {
+    return fields(input)?.["entry"] === true
+      ? { region: SIDEKICK_TAB_REGION, entry: 0 }
+      : { region: TABS_REGION };
+  }
+  if (
+    key.startsWith(SIDEKICK_TAB_ITEM) ||
+    key.startsWith(SIDEKICK_TAB_TRAILING) ||
+    key.startsWith(SIDEKICK_TAB_PART)
+  ) {
+    const group = fields(input)?.["group"];
+    return {
+      region: SIDEKICK_TAB_REGION,
+      ...(typeof group === "string" ? { groups: [{ key: group, axis: "horizontal" }] } : {}),
+    };
+  }
+  if (key === "todo:header" && fields(input)?.["entry"] === false) {
+    return { region: TABS_REGION };
+  }
   if (key.startsWith("todo:")) {
     const task = key.startsWith("todo:task:")
       ? key.replace(/:action:(up|down|remove)$/, "")
       : undefined;
     return {
-      region: TODO_REGION,
+      region: SIDEKICK_TAB_REGION,
       ...(key === "todo:header" ? { entry: 0 } : {}),
       ...(key === "todo:header" || key === "todo:add"
         ? { groups: [{ key: "task-tabs", axis: "horizontal" }] }
@@ -371,7 +397,7 @@ export function placeScreen<Action>(
       navigation =
         modal || read.key.startsWith("drawer:")
           ? drawerPlacement(read.key, read.input)
-          : screenPlacement(read.key, facts, turn);
+          : screenPlacement(read.key, facts, turn, read.input);
     }
     if (navigation === undefined && children.every((child, at) => child === read.children[at])) {
       return description;

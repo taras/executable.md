@@ -7,8 +7,17 @@ import type { ReplMeasured } from "./renderer.ts";
 import type { ReplRoute } from "./route.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 
+export type ReplFocusHint =
+  | string
+  | undefined
+  | {
+      readonly label: string;
+      readonly anchor: string;
+      readonly route?: string;
+    };
+
 const DESTINATIONS: Readonly<
-  Record<string, { readonly label: string; readonly anchors: readonly string[] }>
+  Partial<Record<string, { readonly label: string; readonly anchors: readonly string[] }>>
 > = {
   "1": { label: "Message", anchors: ["sidekick:message"] },
   "2": { label: "Transcript", anchors: ["transcript:title", "transcript:heading"] },
@@ -16,7 +25,6 @@ const DESTINATIONS: Readonly<
   "4": { label: "Draft", anchors: ["footer:input"] },
   "5": { label: "Tabs", anchors: ["tab:sidekick", "tab:bindings"] },
   "6": { label: "Reading pane", anchors: ["sidekick:heading:usage:", "binding:anchor"] },
-  "7": { label: "TODO", anchors: ["todo:header"] },
   "8": { label: "History", anchors: ["footer:history"] },
   "9": { label: "View switcher", anchors: ["surface:sidekick", "entries:heading"] },
 };
@@ -77,13 +85,20 @@ export function focusHintOps(
   root: ReplBox,
   measured: ReplMeasured,
   size: ReplTerminalSize,
-  offered: readonly (readonly [digit: string, route: string | undefined])[],
+  offered: readonly (readonly [digit: string, hint: ReplFocusHint])[],
 ): Op[] {
   const rows = flatten(root).flatMap((box) => rowText(box, measured));
   const ops: Op[] = [];
   const listed: { digit: string; label: string }[] = [];
-  for (const [digit, route] of offered) {
-    const destination = DESTINATIONS[digit];
+  for (const [digit, hint] of offered) {
+    const destination =
+      typeof hint === "object"
+        ? { label: hint.label, anchors: [hint.anchor] }
+        : DESTINATIONS[digit];
+    if (destination === undefined) {
+      continue;
+    }
+    const route = typeof hint === "object" ? hint.route : hint;
     const row =
       route === undefined
         ? destination.anchors

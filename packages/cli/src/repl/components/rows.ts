@@ -21,7 +21,7 @@
  * answer with a semantic action.
  */
 
-import { caretFor, moveCaret, moveCaretFromRows } from "../caret.ts";
+import { caretFor, eraseAt, insertAt, moveCaret, moveCaretFromRows } from "../caret.ts";
 import type { ReplCaretRow } from "../caret.ts";
 
 import { component, fields } from "../description.ts";
@@ -167,6 +167,23 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
     node.render(marked(node.input, textOf(node.input, "label")));
     node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
+      if (fields(node.input)?.["select"] === "sidekick-tab") {
+        if (event.kind === "text" && event.text === " ") {
+          return tabAction(node.input, "space");
+        }
+        if (event.kind === "key") {
+          const neighbor = revealed(node.input, event.key);
+          if (neighbor !== undefined) {
+            return { kind: "reveal", key: neighbor };
+          }
+          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            return tabAction(node.input, event.key);
+          }
+        }
+        return event.kind === "pointer" || (event.kind === "key" && event.key === "Enter")
+          ? tabAction(node.input, "activate")
+          : undefined;
+      }
       if (event.kind === "text") {
         const input = fields(node.input);
         if (event.text === " " && input?.["select"] === "toggle-usage") {
@@ -174,6 +191,9 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
         }
         if (event.text === " " && input?.["select"] === "toggle-follow") {
           return { kind: "toggle-follow" };
+        }
+        if (event.text === " " && input?.["select"] === "sidekick-tab-header") {
+          return activation(node.input);
         }
         if (event.text === " " && input?.["select"] === "pane" && input["pane"] === "todo") {
           return { kind: "select-pane", pane: "todo" };
@@ -371,6 +391,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (select === "exit") {
     return { kind: "exit" };
+  }
+  if (select === "sidekick-tab-header" && typeof named["tab"] === "string") {
+    return { kind: "select-sidekick-tab", tab: named["tab"] };
   }
   if (select === "pane") {
     const pane = named["pane"];
@@ -597,6 +620,11 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
         if (beyond !== undefined) {
           return { kind: "reveal", key: beyond };
         }
+      }
+      if (optional(node.input, "purpose") === "sidekick-tab") {
+        return event.kind === "pointer"
+          ? { kind: "reveal", key: node.key }
+          : tabField(node.input, event);
       }
       const named = optional(node.input, "field");
       const purpose = optional(node.input, "purpose");
@@ -861,3 +889,61 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
     });
   },
 });
+
+function tabAction(input: ReplViewData, binding: string): ReplAction | undefined {
+  const named = fields(input);
+  const tab = named?.["tab"];
+  const revision = named?.["revision"];
+  const item = named?.["item"];
+  const data = named?.[binding];
+  if (typeof tab === "string" && typeof revision === "number" && data !== undefined) {
+    return {
+      kind: "sidekick-tab-input",
+      tab,
+      input: { kind: "action", revision, data, ...(typeof item === "string" ? { item } : {}) },
+    };
+  }
+}
+
+function tabField(input: ReplViewData, event: ReplInputEvent): ReplAction | undefined {
+  if (event.kind === "key" && (event.key === "Enter" || event.key === "Escape")) {
+    return tabAction(input, event.key === "Enter" ? "submit" : "cancel");
+  }
+  const named = fields(input);
+  const tab = named?.["tab"];
+  const revision = named?.["revision"];
+  const key = named?.["field"];
+  if (typeof tab !== "string" || typeof revision !== "number" || typeof key !== "string") {
+    return undefined;
+  }
+  const value = textOf(input, "text");
+  const offset = named?.["caret"];
+  const column = named?.["column"];
+  const before = caretFor(
+    value,
+    typeof offset === "number"
+      ? {
+          value,
+          offset,
+          ...(typeof column === "number" ? { column } : {}),
+          ...(named?.["backward"] === true ? { backward: true } : {}),
+        }
+      : undefined,
+  );
+  const movement = event.kind === "key" ? CARET_KEYS.get(event.key) : undefined;
+  const caret =
+    event.kind === "text"
+      ? insertAt(before, event.text)
+      : event.kind === "key" && event.key === "Backspace"
+        ? eraseAt(before)
+        : movement === undefined
+          ? undefined
+          : moveCaret(before, movement, editorRows(input));
+  return caret === undefined
+    ? undefined
+    : {
+        kind: "sidekick-tab-input",
+        tab,
+        input: { kind: "field", revision, key, caret },
+      };
+}
