@@ -275,13 +275,7 @@ export function* useHarness(
             if (!read.ok) {
               return read;
             }
-            return Ok(
-              read.value.model.entries.map((entry) => ({
-                key: entry.key,
-                source: entry.source,
-                ...(entry.terminal === undefined ? {} : { terminal: entry.terminal }),
-              })),
-            );
+            return Ok(read.value.model.entries);
           },
           admits: () => session.admits(),
           submit: (source) =>

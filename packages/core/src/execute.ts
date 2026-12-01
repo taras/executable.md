@@ -124,6 +124,7 @@ import type { DurablePosition } from "@executablemd/durable-streams";
 import { emissions, exactly, renderSegment } from "./render.ts";
 import { createExactSource } from "./output/exact-source.ts";
 import type { ExactSource as ExactSourceRecord } from "./output/exact-source.ts";
+import { ExpansionObservations, observeBlockEffect } from "./document-observations.ts";
 import { DocumentOutput } from "./api.ts";
 import {
   composeBoundExecChain,
@@ -1779,6 +1780,7 @@ function* execTerminal(
       let live = "";
       let liveStdout = "";
       let liveStderr = "";
+      yield* ephemeral(observeBlockEffect(context, "exec"));
       const result = (yield createDurableOperation<Json>(
         {
           type: "exec",
@@ -3917,6 +3919,7 @@ function* runInvocation(
   // afterwards; nothing is frozen, so the values stay as ordinary to work with
   // as any other binding.
   const initialBindings = initialRootBindings(initialization);
+  const observations = initialization?.observations;
   const ready = withResolvers<CanonicalInvocation>();
   const settled = withResolvers<Result<Json>>();
   const state: { finished: boolean; document: Result<Json> | undefined } = {
@@ -3973,6 +3976,7 @@ function* runInvocation(
     let published = false;
     try {
       yield* scoped(function* () {
+        yield* ExpansionObservations.set(observations);
         const invoked = yield* invoke(options, installations, readAsset, initialBindings);
         published = true;
         evaluation = invoked.evaluation;
@@ -4502,7 +4506,9 @@ function* invoke(
   // identifies. Constructed inactive, and activated only after its teardown is
   // registered: a claim recorded in between would be a claim with nothing behind
   // it to revoke.
-  const canonicalImports = new CanonicalImports();
+  const canonicalImports = new CanonicalImports(
+    (yield* ExpansionObservations.get())?.scannedTextSources,
+  );
   yield* ensure(function* () {
     canonicalImports.revoke();
   });
@@ -4716,6 +4722,7 @@ export interface ExecutionInitialization {
    * installed over the namespace or quietly dropped.
    */
   readonly initialBindings?: Readonly<Record<string, Json>>;
+  readonly observations?: ExpansionObservations;
 }
 
 /**

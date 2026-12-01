@@ -30,6 +30,7 @@ import { scoped } from "effection";
 import { z } from "zod";
 import { ensureDir, writeTextFile, readTextFile, rm, exists } from "@effectionx/fs";
 import { API, cwd, useHostFiles, Permissions } from "@executablemd/runtime";
+import { Stdio } from "@effectionx/process";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { readGuideChapter } from "../src/repl/sidekick/guide.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
@@ -641,6 +642,376 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     // submitting again.
     expect(held.session.model.entries).toHaveLength(1);
   });
+
+  it("1205: reports selected rendering and execution evidence in the existing Submit feedback", function* () {
+    let commands = 0;
+    yield* API.Process.around({
+      *exec() {
+        commands++;
+        if (commands === 3) {
+          throw new Error("controlled process could not start");
+        }
+        yield* Stdio.operations.stdout(new TextEncoder().encode("CAPTURED-PRIVATE-STDOUT"));
+        yield* Stdio.operations.stderr(new TextEncoder().encode("CAPTURED-PRIVATE-STDERR"));
+        return { exitCode: [1, 7, 0, 0][commands - 1]!, stdout: undefined, stderr: undefined };
+      },
+    });
+    const held = yield* useHarness();
+    const captured = '```sh exec as="result"\ncontrolled\n```';
+    const sources = [
+      [
+        captured,
+        "",
+        "Intentional documentation.",
+        "{result.stdout}",
+        "<output>{result.stderr}</output>",
+        "",
+        "<Output><If condition={result.exitCode === 1}>EXPECTED-AND-VISIBLE</If></Output>",
+      ].join("\n"),
+      `${captured}\n\n<output class="meter">Intentional HTML</output>`,
+      `${captured.replace('as="result"', 'as="unbound"')}\n\n<Output>UNREACHED</Output>`,
+      `${captured}\n\n<Fail message="controlled failure after command" />`,
+    ];
+    for (const [first, second] of [
+      [sources[0]!, sources[1]!],
+      [sources[2]!, sources[3]!],
+    ]) {
+      held.fake.script({ reply: followSubmission(first) });
+      held.fake.script({ reply: followSubmission(second) });
+      if (second === sources[3]) {
+        held.fake.script({ reply: '<REPL.Entry.Journal entry={4} yq=".records" />' });
+      }
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message("run controlled entries");
+      if (!answer.ok) {
+        throw answer.error;
+      }
+    }
+    const entries = held.session.model.entries;
+    expect(entries.map((entry) => entry.terminal?.status)).toEqual(["ok", "ok", "err", "err"]);
+    expect(entries[0]?.terminal?.output).toContain("EXPECTED-AND-VISIBLE");
+    expect(entries[0]?.terminal?.output).not.toContain("CAPTURED-PRIVATE");
+    expect(entries[1]?.terminal?.output).toContain(
+      '<output class="meter">Intentional HTML</output>',
+    );
+    expect(entries[2]?.bindings.some((binding) => binding.name === "unbound")).toBe(false);
+    expect(entries[3]?.records.filter((record) => record.exec !== undefined)).toHaveLength(1);
+    expect(commands).toBe(4);
+    expect(held.fake.prompts).toHaveLength(7);
+    const [, selected, html, , beforeBinding, afterEffect, evidence] = held.fake.prompts;
+    expect(JSON.parse(evidence ?? "").value).toContainEqual(
+      expect.objectContaining({
+        type: "exec",
+        status: "ok",
+        exec: expect.objectContaining({ exitCode: 0 }),
+      }),
+    );
+    const saved = yield* records(held.execution);
+    const cold = yield* held.repository.open(held.execution.id);
+    const reopened = yield* records(cold);
+    expect(reopened).toEqual(saved);
+    const projectedHistory = yield* projected(reopened);
+    expect(projectedHistory.submits).toHaveLength(4);
+    const firstSubmit = reopened.find(
+      (record) => record.kind === "control" && record.submit?.entry === "entry-1",
+    );
+    if (firstSubmit?.kind !== "control") {
+      throw new Error("Expected the saved Submit intent.");
+    }
+    expect(
+      designatedResults(reopened, firstSubmit).find((result) => result.component === "REPL.Submit")
+        ?.text,
+    ).toContain("suppressed by explicit Output selection");
+    expect(yield* records(held.execution)).toEqual(saved);
+    expect(commands).toBe(4);
+    expect(held.fake.prompts).toHaveLength(7);
+    expect([selected, html, beforeBinding, afterEffect]).toEqual([
+      expect.stringContaining("suppressed by explicit Output selection"),
+      expect.stringContaining("Captured command exit 7"),
+      expect.stringContaining("Command execution failed at line 1"),
+      expect.stringContaining("Execution failed at line 5"),
+    ]);
+    expect(selected).toContain("line 5");
+    expect(selected).toContain("line 7");
+    expect(selected).toContain("case-sensitive");
+    expect(html).not.toContain("case-sensitive");
+    expect(html).not.toContain("suppressed");
+    expect(selected).toContain("Captured command exit 1");
+    expect(selected).toContain("stdout, stderr");
+    expect(selected).toContain("<REPL.Entry.Journal entry={1}");
+    expect(beforeBinding).not.toContain("Captured command exit");
+    expect(afterEffect).not.toContain("Captured command exit");
+    expect(afterEffect).toContain('entry={4} yq=".records"');
+    expect(afterEffect).toContain("<REPL.Entry.Journal entry={4}");
+    for (const prompt of [selected, html, beforeBinding, afterEffect]) {
+      expect(prompt).not.toContain("CAPTURED-PRIVATE");
+      expect(prompt).not.toContain("EXPECTED-AND-VISIBLE");
+      expect(prompt).not.toContain("Intentional documentation.");
+    }
+  });
+
+  it("1205: a repeated suppressed range leaves room for a later authored range", function* () {
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: followSubmission(
+        ["<Loop max={12}>", "<Cwd />", "</Loop>", "<Cwd />", "<Output>Visible.</Output>"].join(
+          "\n",
+        ),
+      ),
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>" });
+    const answer = yield* held.owner.message("run the entry with repeated rendering");
+    if (!answer.ok) {
+      throw answer.error;
+    }
+    expect(held.session.model.entries[0]?.terminal?.output.trim()).toBe("Visible.");
+    expect(
+      held.fake.prompts[1]?.split("\n").filter((line) => line.includes("suppressed by explicit")),
+    ).toEqual([
+      "- Rendered text at line 2, column 1 was suppressed by explicit Output selection.",
+      "- Rendered text at line 4, column 1 was suppressed by explicit Output selection.",
+    ]);
+  });
+
+  it("1205: bounds captured loop exits by distinct command locations and codes", function* () {
+    const codes = [0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    let commands = 0;
+    yield* API.Process.around({
+      *exec() {
+        return { exitCode: codes[commands++]!, stdout: undefined, stderr: undefined };
+      },
+    });
+    const held = yield* useHarness();
+    held.fake.script({
+      reply: followSubmission(
+        [
+          "<Loop max={12}>",
+          '```sh exec as="result"',
+          "controlled",
+          "```",
+          "</Loop>",
+          "<Output>Visible.</Output>",
+        ].join("\n"),
+      ),
+    });
+    held.fake.script({ reply: "<Output>Done.</Output>" });
+    const answer = yield* held.owner.message("run the entry with changing captured exits");
+    if (!answer.ok) {
+      throw answer.error;
+    }
+    const entry = held.session.model.entries[0];
+    expect(entry?.terminal).toMatchObject({ status: "ok", output: "Visible." });
+    expect(commands).toBe(codes.length);
+    const effects = entry?.records.filter((record) => record.type === "exec");
+    expect(effects?.map((record) => record.exec?.exitCode)).toEqual(codes);
+    expect(
+      held.fake.prompts[1]?.split("\n").filter((line) => line.includes("Captured command exit")),
+    ).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((code) =>
+        expect.stringContaining(
+          `Captured command exit ${code} at line 2, column 1 was bound as data. Journal record \`${effects?.[codes.indexOf(code)]?.marker}\`.`,
+        ),
+      ),
+    );
+  });
+
+  for (const { type, earlier, failing, reason, recordStatus } of [
+    {
+      type: "exec",
+      earlier: "```sh exec\npass\n```",
+      failing: "```sh exec\nfail\n```",
+      reason: "Command failed (exit 7)",
+      recordStatus: "ok",
+    },
+    {
+      type: "eval",
+      earlier: "```ts eval\nconst previousValue = 1;\n```",
+      failing: '```ts eval\nthrow new Error("controlled eval failure");\n```',
+      reason: "controlled eval failure",
+      recordStatus: "err",
+    },
+  ]) {
+    it(`1205: locates the escaping ${type} failure and cites its retained evidence`, function* () {
+      let commands = 0;
+      yield* API.Process.around({
+        *exec() {
+          return { exitCode: commands++ === 0 ? 0 : 7, stdout: undefined, stderr: undefined };
+        },
+      });
+      const held = yield* useHarness();
+      held.fake.script({
+        reply: followSubmission(`${earlier}\n\n${failing}\n\n<Output>Unreached.</Output>`),
+      });
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message(`run the failing ${type} entry`);
+      if (!answer.ok) {
+        throw answer.error;
+      }
+      const entry = held.session.model.entries[0];
+      expect(entry?.terminal?.status).toBe("err");
+      expect(entry?.terminal?.output).not.toContain("Unreached.");
+      const effects = entry?.records.filter((record) => record.type === type);
+      expect(effects).toHaveLength(2);
+      const record = effects?.[1];
+      expect(record).toMatchObject({ status: recordStatus, position: { line: 5, column: 1 } });
+      if (type === "exec") {
+        expect(record?.exec?.exitCode).toBe(7);
+      }
+      const receipt = held.fake.prompts[1];
+      expect(receipt).toContain("Entry entry-1 failed.");
+      expect(receipt).toContain(reason);
+      expect(receipt).toContain(
+        `Execution failed at line 5, column 1. Journal record \`${record?.marker}\`.`,
+      );
+      expect(receipt).toContain("<REPL.Entry.Source entry={1} />");
+      expect(receipt).toContain('<REPL.Entry.Journal entry={1} yq=".records" />');
+    });
+  }
+
+  for (const { name, tail, source, reason, exits, failureLine, failingEffect } of [
+    {
+      name: "direct Fail",
+      tail: '<Fail message="controlled imported failure" />',
+      source: "IMPORTED-PRIVATE-PROSE\n\n<Inner />\n\n<Output>Unreached.</Output>",
+      failureLine: 3,
+      reason: "controlled imported failure",
+      exits: [7],
+    },
+    {
+      name: "nested exec",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: [
+        "<Try>",
+        "<Outer />",
+        "<Finally>",
+        "<Try>",
+        "<Outer />",
+        "<Catch>Recovered cleanup.</Catch>",
+        "</Try>",
+        "</Finally>",
+        "</Try>",
+      ].join("\n"),
+      failureLine: 2,
+      failingEffect: 1,
+      reason: "Command failed (exit 7)",
+      exits: [7, 7, 7, 7],
+    },
+    {
+      name: "handled nested exec",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: "<Try>\n<Outer />\n<Catch>Recovered.</Catch>\n</Try>",
+      reason: "Recovered.",
+      exits: [7, 7],
+    },
+    {
+      name: "handled nested process start failure",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: "<Try>\n<Outer />\n<Catch>Recovered.</Catch>\n</Try>",
+      reason: "Recovered.",
+      exits: [7, undefined],
+    },
+  ]) {
+    it(`1205: attributes an imported ${name} in Submit feedback`, function* () {
+      let commands = 0;
+      yield* API.Process.around({
+        *exec() {
+          const exitCode = exits[commands++];
+          if (exitCode === undefined) {
+            throw new Error("controlled imported process could not start");
+          }
+          const encoder = new TextEncoder();
+          yield* Stdio.operations.stdout(encoder.encode("IMPORTED-PRIVATE-STDOUT"));
+          if (commands % 2 === 1) {
+            yield* Stdio.operations.stderr(encoder.encode("IMPORTED-PRIVATE-STDERR"));
+          }
+          return { exitCode, stdout: undefined, stderr: undefined };
+        },
+      });
+      const held = yield* useHarness();
+      const components = join(held.workspace, "components");
+      yield* ensureDir(components);
+      yield* writeTextFile(join(components, "Outer.md"), "Outer body.\n\n<Inner />");
+      yield* writeTextFile(
+        join(components, "Inner.md"),
+        ['```sh exec as="result"', "captured-exit", "```", "", tail].join("\n"),
+      );
+      held.fake.script({ reply: followSubmission(source) });
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message(`run the entry with ${name}`);
+      if (!answer.ok) {
+        throw answer.error;
+      }
+
+      const entry = held.session.model.entries[0];
+      expect(entry?.terminal?.status).toBe(failureLine === undefined ? "ok" : "err");
+      const effects = entry?.records.filter((record) => record.type === "exec");
+      expect(effects?.map((record) => record.exec?.exitCode)).toEqual(exits);
+      expect(effects?.map((record) => record.position?.line)).toEqual(
+        exits.map((_, index) => (index % 2 === 0 ? 1 : 5)),
+      );
+      const receipt = held.fake.prompts[1] ?? "";
+      expect(receipt).toContain(
+        `Captured command exit 7 was bound as data. Journal record \`${effects?.[0]?.marker}\`.`,
+      );
+      expect(receipt).toContain("Retained channels: stdout, stderr.");
+      const located = receipt
+        .split("\n")
+        .filter((line) => /(?:Execution|Command execution) failed at/.test(line));
+      if (failureLine === undefined) {
+        expect(entry?.terminal?.output).toContain(reason);
+        expect(located).toEqual([]);
+      } else {
+        expect(receipt).toContain(reason);
+        expect(located).toEqual([
+          `- Execution failed at line ${failureLine}, column 1.${
+            failingEffect === undefined
+              ? ""
+              : ` Journal record \`${effects?.[failingEffect]?.marker}\`.`
+          }`,
+        ]);
+        expect(receipt).toContain("<REPL.Entry.Source entry={1} />");
+      }
+      if (name === "direct Fail") {
+        expect(receipt).toContain(
+          "Rendered text at line 1, column 1 was suppressed by explicit Output selection.",
+        );
+      }
+      expect(receipt).not.toContain("IMPORTED-PRIVATE");
+      expect(receipt).not.toContain(components);
+      expect(entry?.terminal?.output).not.toContain("IMPORTED-PRIVATE");
+
+      const historyPath = join(held.workspace, "entries.jsonl");
+      const savedEntries = yield* readTextFile(historyPath);
+      const savedChat = yield* records(held.execution);
+      const cold = yield* held.repository.open(held.execution.id);
+      const reopened = yield* openReplSession({
+        execution: cold,
+        includes: held.profile.includes,
+        installations: held.profile.installations,
+      });
+      if (!reopened.ok) {
+        throw reopened.error;
+      }
+      expect(reopened.value.model.entries[0]?.records).toEqual(entry?.records);
+      const restoredChat = yield* records(cold);
+      expect(restoredChat).toEqual(savedChat);
+      const submit = restoredChat.find((record) => record.kind === "control" && record.submit);
+      if (submit?.kind !== "control") {
+        throw new Error("Expected the retained Submit intent.");
+      }
+      const restoredReceipt = designatedResults(restoredChat, submit).find(
+        (result) => result.component === "REPL.Submit",
+      )?.text;
+      expect(restoredReceipt).toContain("Captured command exit 7 was bound as data.");
+      for (const line of located) {
+        expect(restoredReceipt).toContain(line);
+      }
+      expect(restoredReceipt).not.toContain("IMPORTED-PRIVATE");
+      expect(yield* readTextFile(historyPath)).toBe(savedEntries);
+      expect(commands).toBe(exits.length);
+      expect(held.fake.prompts).toHaveLength(2);
+    });
+  }
 
   it("feeds back one requested window and consumes the receipt and window as JSON data", function* () {
     let time = 10;

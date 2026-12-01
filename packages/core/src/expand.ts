@@ -166,6 +166,8 @@ import { SchemaValidationError, validateProps } from "./validate.ts";
 import { isJsonObject, parseJson } from "./json.ts";
 import { healSegment } from "./heal.ts";
 import { scanSegments, splitTextFences } from "./scanner.ts";
+import { ExpansionObservations, OBSERVATION_LIMIT } from "./document-observations.ts";
+import { INLINE_SOURCE_PATH } from "./root-source.ts";
 import { declareChildAnswers, expandAnswers, strayAnswerError } from "./answers.ts";
 import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
@@ -418,6 +420,45 @@ function selectedOutput(frame: OutputFrame | undefined, segments: Segment[]): Se
   return frame === undefined || !frame.declared || frame.active
     ? segments
     : segments.filter((segment) => frame.marks.get(segment)?.includes(frame.source));
+}
+
+function* locateExpansionFailure<T>(
+  operation: Operation<T>,
+  position: SourcePosition | undefined,
+  observations: ExpansionObservations | undefined,
+): Operation<T> {
+  try {
+    return yield* operation;
+  } catch (error) {
+    recordFailurePosition(error, position, observations);
+    throw error;
+  }
+}
+
+function recordFailurePosition(
+  failure: unknown,
+  position: SourcePosition | undefined,
+  observations: ExpansionObservations | undefined,
+  block?: CodeBlockContext,
+  exitCode?: number,
+): void {
+  if (observations === undefined || typeof failure !== "object" || failure === null) {
+    return;
+  }
+
+  const previous = observations.failures.get(failure);
+  if (previous === undefined) {
+    const effect = block === undefined ? undefined : observations.blockEffects.get(block);
+    observations.failures.set(failure, {
+      position,
+      ...(effect == null ? {} : { effect, exitCode }),
+    });
+  } else if (
+    previous.position?.path !== INLINE_SOURCE_PATH &&
+    position?.path === INLINE_SOURCE_PATH
+  ) {
+    observations.failures.set(failure, { ...previous, position });
+  }
 }
 
 function projectedOutput(
@@ -1216,6 +1257,7 @@ function* expandListSegments(
   // Read once: `<Loop>` publishes its frame for the nested call that expands
   // its body, so the frame ambient here cannot change while this list runs.
   const loop = yield* ActiveLoop.get();
+  const observations = yield* ExpansionObservations.get();
 
   for (const [index, segment] of segments.entries()) {
     // A checked failure the document did not authorize ends the work: whatever
@@ -1253,10 +1295,14 @@ function* expandListSegments(
             return bound.replaceAll(ESCAPED_BRACE_PLACEHOLDER, "{");
           })
           .join("");
-        result.push({
-          type: "text",
-          content: final,
-        });
+        const rendered: Segment = { type: "text", content: final };
+        result.push(rendered);
+        if (observations !== undefined && outputFrame?.declared && !outputFrame.active) {
+          const source = observations.scannedTextSources.get(segment);
+          if (source !== undefined) {
+            observations.sources.set(rendered, source);
+          }
+        }
         break;
       }
 
@@ -1689,27 +1735,31 @@ function* expandListSegments(
           break;
         }
 
-        const expanded = yield* expandComponent(
-          segment.name,
-          segment.props,
-          segment.expressions,
-          segment.authoredExpressions ?? {},
-          segment.children,
-          segment.selfClosing,
-          hideSet,
-          counter,
-          segment.projectedEnv,
+        const expanded = yield* locateExpansionFailure(
+          expandComponent(
+            segment.name,
+            segment.props,
+            segment.expressions,
+            segment.authoredExpressions ?? {},
+            segment.children,
+            segment.selfClosing,
+            hideSet,
+            counter,
+            segment.projectedEnv,
+            segment.position,
+            parentMeta,
+            parentProps,
+            result,
+            elementPath,
+            checkedFailures,
+            environment,
+            imports,
+            returnBody,
+            filesystem,
+            outputFrame,
+          ),
           segment.position,
-          parentMeta,
-          parentProps,
-          result,
-          elementPath,
-          checkedFailures,
-          environment,
-          imports,
-          returnBody,
-          filesystem,
-          outputFrame,
+          observations,
         );
         // A printed error the callee produced is data, and stays data here: it
         // was decided once, where it was raised, under the error mode governing
@@ -1829,17 +1879,35 @@ function* expandListSegments(
             if (fatal !== undefined) {
               throw fatal;
             }
-            result.push(
-              yield* raise({
-                type: "error",
-                message:
-                  failure.raised instanceof Error ? failure.raised.message : String(failure.raised),
-                source: segment.content,
-              }),
-            );
+            const error: ErrorSegment = {
+              type: "error",
+              message:
+                failure.raised instanceof Error ? failure.raised.message : String(failure.raised),
+              source: segment.content,
+            };
+            recordFailurePosition(error, segment.position, observations, context);
+            result.push(yield* raise(error));
             break;
           }
           if (settled.status === "produced") {
+            const { exitCode } = settled.outcome;
+            const position = segment.position;
+            if (
+              observations !== undefined &&
+              position !== undefined &&
+              exitCode !== 0 &&
+              observations.captured.length < OBSERVATION_LIMIT &&
+              !observations.captured.some(
+                (exit) =>
+                  exit.exitCode === exitCode &&
+                  exit.position.offset === position.offset &&
+                  exit.position.path === position.path &&
+                  exit.position.generatedSource === position.generatedSource,
+              )
+            ) {
+              const effect = observations.blockEffects.get(context);
+              observations.captured.push({ position, exitCode, ...(effect && { effect }) });
+            }
             evalEnv.values[bindingName] = {
               exitCode: settled.outcome.exitCode,
               stdout: settled.outcome.stdout,
@@ -1877,18 +1945,26 @@ function* expandListSegments(
           }
 
           if (codeResult.exitCode !== 0) {
+            const failure: ErrorSegment = {
+              type: "error",
+              // stderr was already displayed on its way past, so the
+              // diagnostic quotes it only when this run retained it — and
+              // what it quotes is what reached this run's boundary (#441).
+              message: codeResult.stderr
+                ? `Command failed (exit ${codeResult.exitCode}): ${codeResult.stderr}`
+                : `Command failed (exit ${codeResult.exitCode})`,
+              source: segment.content,
+            };
+            recordFailurePosition(
+              failure,
+              segment.position,
+              observations,
+              context,
+              codeResult.exitCode,
+            );
             result.push(
               yield* checkedCommandFailure(
-                {
-                  type: "error",
-                  // stderr was already displayed on its way past, so the
-                  // diagnostic quotes it only when this run retained it — and
-                  // what it quotes is what reached this run's boundary (#441).
-                  message: codeResult.stderr
-                    ? `Command failed (exit ${codeResult.exitCode}): ${codeResult.stderr}`
-                    : `Command failed (exit ${codeResult.exitCode})`,
-                  source: segment.content,
-                },
+                failure,
                 checkedFailures,
                 environment,
                 imports,
@@ -1908,13 +1984,13 @@ function* expandListSegments(
           if (fatal !== undefined) {
             throw fatal;
           }
-          result.push(
-            yield* raise({
-              type: "error",
-              message: error instanceof Error ? error.message : String(error),
-              source: segment.content,
-            }),
-          );
+          const failure: ErrorSegment = {
+            type: "error",
+            message: error instanceof Error ? error.message : String(error),
+            source: segment.content,
+          };
+          recordFailurePosition(failure, segment.position, observations, context);
+          result.push(yield* raise(failure));
         }
         break;
       }
@@ -1941,6 +2017,22 @@ function* expandListSegments(
         }
         if (segment.lineEnd !== undefined && !rendered.endsWith("\n")) {
           result.push({ type: "text", content: segment.lineEnd === true ? "\n" : segment.lineEnd });
+        }
+      }
+    }
+
+    if (
+      observations !== undefined &&
+      outputFrame?.declared &&
+      !outputFrame.active &&
+      (segment.type === "component" || segment.type === "codeBlock") &&
+      segment.position !== undefined
+    ) {
+      const position = segment.position;
+      for (let index = produced; index < result.length; index++) {
+        const rendered = result[index]!;
+        if (!observations.sources.has(rendered)) {
+          observations.sources.set(rendered, { start: position, end: position });
         }
       }
     }
@@ -5303,6 +5395,8 @@ export function* expandBody(
   outputFrame: OutputFrame | undefined = undefined,
 ): Operation<Segment[]> {
   const frame = bodyOutput(bodySegments, path, outputFrame);
+  const observations =
+    frame.declared && path === "" ? yield* ExpansionObservations.get() : undefined;
   const output = owner ?? [];
   const start = output.length;
   const substituted = substituteContent(bodySegments, children, callerEnv, claim);
@@ -5345,7 +5439,28 @@ export function* expandBody(
       );
     });
   } finally {
-    const selected = selectedOutput(frame, output.slice(start));
+    const rendered = output.slice(start);
+    const selected = selectedOutput(frame, rendered);
+    if (observations !== undefined && rendered.length !== selected.length) {
+      const kept = new Set(selected);
+      for (const segment of rendered) {
+        if (observations.suppressed.length >= OBSERVATION_LIMIT) {
+          break;
+        }
+        const source = observations.sources.get(segment);
+        if (
+          source?.start.path === INLINE_SOURCE_PATH &&
+          !kept.has(segment) &&
+          !observations.suppressed.some(
+            (range) =>
+              range.start.offset === source.start.offset && range.end.offset === source.end.offset,
+          ) &&
+          renderSegment(segment).trim() !== ""
+        ) {
+          observations.suppressed.push(source);
+        }
+      }
+    }
     markSelection(frame, selected, selectionSources(frame, selected));
     output.splice(start, output.length - start, ...selected);
   }

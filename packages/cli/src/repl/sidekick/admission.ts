@@ -1,5 +1,7 @@
 import { ReplClock } from "../frame.ts";
 import { submitReceipt } from "./controls.ts";
+import { entryDiagnostics } from "./entry-diagnostics.ts";
+import type { ReplRecord } from "../model.ts";
 import { samePlacement } from "../entry-placement.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 /**
@@ -138,6 +140,7 @@ export interface AdmittedEntry {
   readonly placement?: EntryPlacement;
   readonly key: string;
   readonly source: string;
+  readonly records?: readonly ReplRecord[];
   readonly terminal?: {
     readonly status: "ok" | "err" | "cancelled";
     readonly output?: string;
@@ -357,7 +360,8 @@ export function* submitForSidekick(
   if (!finishedHead.ok) {
     return finishedHead;
   }
-  const terminal = finishedHead.value.find((entry) => entry.key === submission.entry)?.terminal;
+  const entry = finishedHead.value.find((candidate) => candidate.key === submission.entry);
+  const terminal = entry?.terminal;
   // A fatal failure can join without writing a Close or settling its output.
   let output = terminal?.output;
   if (terminal !== undefined || outcome.ok) {
@@ -382,13 +386,23 @@ export function* submitForSidekick(
       outputLength++;
     }
   }
+  const diagnostics =
+    terminal?.status === "cancelled"
+      ? []
+      : entryDiagnostics(
+          submission.observations?.(),
+          entry?.records ?? [],
+          reservation.ordinal + 1,
+          outcome.ok ? undefined : outcome.error,
+        );
   const observation = {
     status: terminal?.status === "cancelled" ? "cancelled" : outcome.ok ? "completed" : "failed",
     ...(submission.startedAt === undefined
       ? {}
       : { durationSeconds: finishedAt - submission.startedAt }),
     ...(outputLength === undefined ? {} : { outputLength }),
-  } satisfies Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength">;
+    ...(diagnostics.length === 0 ? {} : { diagnostics }),
+  } satisfies Pick<SubmitReceipt, "status" | "durationSeconds" | "outputLength" | "diagnostics">;
   const receipt = submitReceipt(
     submission.entry,
     observation,

@@ -18,6 +18,7 @@ import type { ModifierFactory } from "./modifiers.ts";
 import { useCodeBlock } from "./modifiers.ts";
 import { Component, env, evalScope, persistent } from "./component-api.ts";
 import { ErrorMode } from "./errors.ts";
+import { observeBlockEffect } from "./document-observations.ts";
 import { commitExports, evaluationEnv } from "./eval-env.ts";
 import { compileBlock } from "./eval-context.ts";
 import { transformBlock, serializeExports } from "./eval-transform.ts";
@@ -156,6 +157,7 @@ export const evalFactory: ModifierFactory = (_params) => (_args, _next) =>
     const inputs = yield* ephemeral(inputValues());
     const bindings = serializeExports(evalEnv.values, transformed.imports, inputs);
     let liveExports = false;
+    yield* ephemeral(observeBlockEffect(ctx, "eval"));
     const result = (yield createDurableOperation<Json>(
       {
         type: "eval",

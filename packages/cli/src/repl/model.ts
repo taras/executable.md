@@ -46,7 +46,7 @@ import type { PromptRecord } from "@executablemd/agent/host";
 import { projectUsage, type ReplUsage } from "./usage.ts";
 import type { Close, DurableEvent, Json, Yield } from "@executablemd/durable-streams";
 
-import { entryKey, entryMarker, partitionEntrySegments } from "./entries.ts";
+import { entryKey, entryMarker, partitionEntrySegments, yieldMarker } from "./entries.ts";
 import type { EntrySegment } from "./entries.ts";
 import { plainFrozenJson } from "./retained-bindings.ts";
 
@@ -444,7 +444,7 @@ export interface ReplModel {
  */
 function markerFor(event: DurableEvent, ordinal: number): string {
   return event.type === "yield"
-    ? `yield:${event.coroutineId}:${ordinal}`
+    ? yieldMarker(event.coroutineId, ordinal)
     : `close:${event.coroutineId}`;
 }
 
