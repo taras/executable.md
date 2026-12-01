@@ -15487,7 +15487,7 @@ function workspacePresentation(input: {
       recovery.length +
       byKey("sidekick:answer").length +
       usage.length;
-    const allocation = trayAllocation(view, context, extras);
+    const allocation = showing ? trayAllocation(view, context, extras) : undefined;
     if ((held?.queued.length ?? 0) > 0 && (allocation !== undefined || queueRows.length > 0)) {
       viewports.push(
         Object.freeze({

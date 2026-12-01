@@ -907,6 +907,16 @@
           <Terminal.Region name="sidekick-composer" focused={true}>
             <Terminal.WaitForText text="Still drafting" />
           </Terminal.Region>
+          <If condition={size[0] > 72}>
+            <Terminal.WaitForText text="BINDINGS" row={1} as="bindings" />
+            <Terminal.Click at={bindings} />
+            <Terminal.WaitForText text="BINDINGS" row={1} bold={true} />
+            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="Still drafting" as="withHiddenQueue" />
+            </Terminal.Region>
+            <AssertEquals actual={withHiddenQueue.row} expected={composer.row} msg="A hidden queue takes no rows from Bindings" />
+          </If>
         </XMD.Repl>
       </XMD.Build>
     </TempDir>

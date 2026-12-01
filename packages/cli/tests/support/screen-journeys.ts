@@ -205,15 +205,28 @@ export function* intoComposer(page: ReplPage): Operation<void> {
  */
 export function* selectPane(page: ReplPage, pane: "sidekick" | "bindings"): Operation<void> {
   const tabLabel = pane === "sidekick" ? SIDEKICK : BINDINGS;
-  const otherLabel = pane === "sidekick" ? BINDINGS : SIDEKICK;
   const chosen = (reading: ScreenReading) => {
     const scope = { onRow: SIDEKICK };
-    const tab = reading.locate(tabLabel, scope);
-    const other = reading.locate(otherLabel, scope);
+    const sidekick = reading.locate(SIDEKICK, scope);
+    const bindings = reading.locate(BINDINGS, scope);
+    const tab = pane === "sidekick" ? sidekick : bindings;
     const screen = page.repl.terminal.screen;
-    const active = screen?.styleAt(tab.column, tab.row).attrs.includes(1);
-    const otherActive = screen?.styleAt(other.column, other.row).attrs.includes(1);
-    return active && (!otherActive || !reading.shows(`> ${tabLabel}`));
+    const style = screen?.styleAt(tab.column, tab.row);
+    if (style?.attrs.includes(1) !== true) {
+      return false;
+    }
+    if (!style.attrs.includes(4)) {
+      return true;
+    }
+    // A focused inactive tab is also bold. Check for an active tab elsewhere
+    // in the strip, including extension tabs between the two built-in labels.
+    for (let column = sidekick.column; column <= bindings.column; column += 1) {
+      const attrs = screen?.styleAt(column, tab.row).attrs;
+      if (attrs?.includes(1) && !attrs.includes(4)) {
+        return false;
+      }
+    }
+    return true;
   };
   for (let press = 0; press < 3; press += 1) {
     const before = page.screen().index;
