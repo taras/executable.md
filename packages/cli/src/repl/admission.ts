@@ -21,10 +21,12 @@ import type { ExecutionInstallation } from "@executablemd/core/host";
 import { DurableContext, ephemeral } from "@executablemd/durable-streams";
 import { Component } from "@executablemd/core";
 
-/** Admit a cold entry when its authored walk reaches a block past the retained history. */
-export function admitOnResumedBlock(admit: () => void): ExecutionInstallation {
+/** Check the entry’s own replay position when its authored work starts. */
+export function resumedEntryAdmission(
+  admit: () => void,
+): ExecutionInstallation & { entering(): void } {
   let root: DurableContext | undefined;
-  function enteringBlock(): void {
+  function entering(): void {
     if (
       root !== undefined &&
       root.durability?.failure === undefined &&
@@ -36,6 +38,7 @@ export function admitOnResumedBlock(admit: () => void): ExecutionInstallation {
     }
   }
   return {
+    entering,
     *prepare() {
       // A nested execution or a child coroutine can enter a block. The prefix
       // that must have replayed belongs to the entry's own root.
@@ -44,11 +47,11 @@ export function admitOnResumedBlock(admit: () => void): ExecutionInstallation {
     *install() {
       yield* Component.around({
         applyModifiers(args, next) {
-          enteringBlock();
+          entering();
           return next(...args);
         },
         applyBoundModifiers(args, next) {
-          enteringBlock();
+          entering();
           return next(...args);
         },
       });

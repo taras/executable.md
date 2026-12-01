@@ -53,7 +53,7 @@ import type { WorkspaceMountTable } from "../workspace-mounts.ts";
  *
  * Admission is the first thing that proves replay got past the retained prefix:
  * settlement, a new record, a question, a queued Agent turn, or an authored
- * block reached after the retained entry has replayed. Divergence before
+ * block or active component reached after the retained entry has replayed. Divergence before
  * admission refuses the open. Later failures belong to the running entry.
  *
  * ## The model is the truth and the overlay says so
@@ -111,7 +111,7 @@ import type { ReplEntryInstallation } from "../repl-entry-installation.ts";
 
 import { useReplAgent } from "./agent.ts";
 import { filter } from "@effectionx/stream-helpers";
-import { admitOnResumedBlock, consumeAdmissions } from "./admission.ts";
+import { consumeAdmissions, resumedEntryAdmission } from "./admission.ts";
 import type { ReplAgentAuthority, ReplAgentReading } from "./agent.ts";
 import { useReplElicitation } from "./elicitation.ts";
 import { useReplLifecycle } from "./lifecycle.ts";
@@ -820,7 +820,10 @@ function* start(
     // Created before anything can start an entry, and owned by this session:
     // its consumers outlive every element's dispatch, which is the only place
     // a terminal observation can reach them.
-    const lifecycle = yield* useReplLifecycle();
+    let resume = pendingResume === undefined ? undefined : resumedEntryAdmission(reached);
+    const lifecycle = yield* useReplLifecycle(
+      resume === undefined ? undefined : () => resume?.entering(),
+    );
     const expansion = yield* useExpansionController(lifecycle);
     const elicitation = yield* useReplElicitation(lifecycle);
     // Created here and installed into each entry's execution below, so the
@@ -1160,6 +1163,7 @@ function* start(
     };
 
     function open(): void {
+      resume = undefined;
       if (!answered) {
         answered = true;
         opening.resolve(Ok(session));
@@ -2082,6 +2086,7 @@ function* start(
         if (generated !== undefined) {
           yield* useGeneratedFallback(generated);
         }
+        // These observers and permissions belong to this entry’s execution.
         const attachments = [
           privacy,
           ...installations,
@@ -2090,8 +2095,8 @@ function* start(
           ...owned,
           disclosure,
         ];
-        if (!answered && submitted === undefined) {
-          attachments.push(admitOnResumedBlock(reached));
+        if (!answered && resume !== undefined) {
+          attachments.push(resume);
         }
         const started = yield* executeInstalled(
           {

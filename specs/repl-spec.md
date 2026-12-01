@@ -907,8 +907,9 @@ An interactive cold reopen identifies the execution and shows its reopen
 command, elapsed time and the status and duration of each restore phase. The
 clock starts when the attempt begins and stops on failure or when the requested
 reading opens. Retry starts a new attempt with fresh timing. If the unfinished
-entry resumes a shell command, the requested view opens while that command runs,
-even when it produces no output. Entry Stop can end it there.
+entry reaches a code block or an active component after replaying its retained
+history, the requested view opens while the entry continues. A silent command
+or a pending Fetch can be stopped there with Entry Stop.
 
 The entry journal is counted through EOF using the same entry boundaries and record
 decoder as the paged reader. The total covers the whole journal, including
