@@ -321,8 +321,9 @@ The elements after it start once the duration has passed. A `<Spawn>` running
 beside it in `<All>` keeps going, and cancelling the document ends the wait at
 once.
 
-Write the duration as a positive whole number with a unit, such as `500ms`, `30s`
-or `5min`. Anything else fails the element, and so does a duration above
+Write the duration as a positive whole number, either bare — `40` is 40
+milliseconds — or followed by `ms`, `s`, `m` or `min`, such as `500ms`, `30s` or
+`5min`. Anything else fails the element, and so does a duration above
 `2147483647ms` (about 24 days); write consecutive `<Sleep />` elements for a
 longer wait.
 
