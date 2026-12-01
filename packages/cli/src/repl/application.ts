@@ -536,6 +536,11 @@ export interface ReplSidekickReading {
   readonly recoveryStatus?: string;
   readonly savedRecovery?: { readonly id: string; readonly text: string };
   readonly busy: boolean;
+  readonly pending?: {
+    readonly started: number;
+    readonly response?: string;
+    readonly evaluating: boolean;
+  };
   /** The agent the chat being read was held with. */
   readonly agent: string;
   /**
@@ -2169,10 +2174,9 @@ const EMPTY_MODEL: ReplModel = Object.freeze({
 /**
  * Whether answering this action needs the frame's measured admission.
  *
- * The four scrolls, and nothing else: every other branch of `reduceRepl`
+ * Viewport actions use the measured window. Other branches of `reduceRepl`
  * decides from the state, the model and this process's overlay alone. It
- * lives here because the reducer is what reads `admission`, so a fifth
- * branch that starts reading one is written next to the answer about it.
+ * lives here because the reducer reads `admission`.
  *
  * The root measures a frame before the action when this is true. For a
  * keystroke into the draft it is false, and measuring the reading beside that
@@ -2188,6 +2192,7 @@ export function readsGeometry(action: ReplAction): boolean {
     // nothing to clamp against.
     action.kind === "scroll-sidekick-question" ||
     action.kind === "scroll-sidekick" ||
+    action.kind === "jump-to-latest" ||
     action.kind === "scroll-configure" ||
     action.kind === "scroll-sessions" ||
     action.kind === "scroll-entries" ||
@@ -2905,6 +2910,7 @@ export function reduceRepl(
       const back = navigate(state, model, { ...state.route, sidekick: undefined }, live);
       return { ...back, state: Object.freeze({ ...back.state, revealing: undefined }) };
     }
+    case "jump-to-latest":
     case "scroll-sidekick": {
       const window = admission.windows.get(SIDEKICK_WINDOW);
       // Which chat is being scrolled: the one this frame is reading, which is
@@ -2917,7 +2923,8 @@ export function reduceRepl(
       // From the clamp the frame is showing, which is where a pending reveal
       // already put it — and the reveal is spent by this press, because the
       // window is now being moved by the person reading it.
-      const moved = scrolled(window, action.delta);
+      const end = Math.max(0, window.total - window.capacity);
+      const moved = action.kind === "jump-to-latest" ? end : scrolled(window, action.delta);
       return settled({
         ...state,
         viewports: Object.freeze({
@@ -2929,7 +2936,7 @@ export function reduceRepl(
           // For this chat alone — the one being read.
           sidekickFollowing: Object.freeze({
             ...state.viewports.sidekickFollowing,
-            [chat]: moved >= Math.max(0, window.total - window.capacity),
+            [chat]: moved >= end,
           }),
         }),
         revealing: undefined,
@@ -4895,6 +4902,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     view.state.showUsage === true ? reading?.inspectUsage : undefined,
     reading?.setup?.phase,
     reading?.setup?.failure,
+    staging?.pendingStatus,
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
@@ -11724,6 +11732,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "sidekick:message:placeholder" ||
     key.startsWith("sidekick:message:value:") ||
     key === "sidekick:send" ||
+    key === "sidekick:latest" ||
     key === "sidekick:stop" ||
     key === "sidekick:resume" ||
     key === "sidekick:back" ||
@@ -13627,6 +13636,12 @@ export function nextChatActivitySecond(
     component === undefined
       ? Infinity
       : component.started + componentSeconds(component, view.frameAt) + 1;
+  const reading = view.live.sidekick;
+  const pending = reading?.current ? reading.pending : undefined;
+  const window = admission.windows.get(SIDEKICK_WINDOW);
+  if (pending !== undefined && window?.more !== true) {
+    next = Math.min(next, pending.started + elapsedSeconds(pending.started, view.frameAt) + 1);
+  }
   for (const { activity } of chatActivity(view, workspace)) {
     if (activity.finished === undefined) {
       const elapsed = Math.max(0, Math.floor(view.frameAt - activity.started));
@@ -13638,6 +13653,7 @@ export function nextChatActivitySecond(
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
+  readonly pendingStatus?: string;
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -13663,6 +13679,42 @@ interface ReplChatComponentActivity {
   readonly elapsed: number;
 }
 
+const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
+
+function elapsedSeconds(start: number, at: number): number {
+  return Math.max(0, Math.floor(at - start));
+}
+
+function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string | undefined {
+  const reading = view.live.sidekick;
+  if (!reading?.current || !reading.busy) {
+    return undefined;
+  }
+  const pending = reading.pending;
+  const response = pending?.response;
+  const waiting =
+    response === undefined
+      ? undefined
+      : workspace.work.find(
+          (one) => !one.settled && one.message === `chat:${reading.conversation}:${response}`,
+        );
+  const entry =
+    waiting === undefined
+      ? undefined
+      : view.model.entries.find((one) => one.key === waiting.entry && one.terminal === undefined);
+  const phase =
+    reading.question !== undefined
+      ? "waiting for your answer"
+      : entry !== undefined
+        ? `waiting for Entry ${entry.order}`
+        : pending?.evaluating === true
+          ? "evaluating reply"
+          : "working";
+  const started = pending?.started ?? view.frameAt ?? 0;
+  const elapsed = elapsedSeconds(started, view.frameAt ?? started);
+  return `${phase} · ${elapsed}s ${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]}`;
+}
+
 function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const workspace = staged(view);
   if (workspace === undefined) {
@@ -13681,6 +13733,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
             elapsed: componentSeconds(detail, view.frameAt ?? detail.started),
           },
+    pendingStatus: pendingSidekickStatus(view, workspace),
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -14085,19 +14138,25 @@ function workspaceChatComposed(
       ),
     );
   }
-  if (reading.busy) {
-    const running = staging.model.entries.find(
-      (entry) =>
-        staging.work.some((one) => one.entry === entry.key) &&
-        workState(entry, staging.model, staging.live).style.role === "lifecycle-active",
+  if (staging.pendingStatus !== undefined) {
+    const response = reading.pending?.response;
+    const preview = shownChat.some(
+      (item) =>
+        response !== undefined &&
+        item.key === `chat:${reading.conversation}:${response}` &&
+        item.kind === "preview" &&
+        item.hasOutput,
     );
     items.push(
-      text(
-        "sidekick:status",
-        running === undefined ? "working" : `○ waiting for Entry ${running.order}`,
-        styleOf("waiting"),
-        SIDEKICK_MARK,
-      ),
+      preview
+        ? {
+            kind: "text",
+            key: "sidekick:status",
+            text: `${CONTROL_ROOM}${MARKER_ROOM}${staging.pendingStatus}`,
+            style: styleOf("waiting"),
+            attached: true,
+          }
+        : text("sidekick:status", staging.pendingStatus, styleOf("waiting"), SIDEKICK_MARK),
     );
   }
   // One blank row between utterances and the work they started, as the
@@ -14737,6 +14796,13 @@ function workspaceControls(
         styleOf("navigate"),
         { here: view.focused },
       ),
+    );
+  }
+  if (context.admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+    items.push(
+      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate"), {
+        here: view.focused,
+      }),
     );
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
@@ -15451,7 +15517,13 @@ const WORKSPACE_HEADERS: readonly {
     // have — contributes no part, so the row is built from what is actually
     // there rather than from what a wider build would have put there.
     left: Object.freeze(["sidekick:configure"]),
-    right: Object.freeze(["follow", "sidekick:stop", "sidekick:send", "sidekick:resume"]),
+    right: Object.freeze([
+      "follow",
+      "sidekick:stop",
+      "sidekick:send",
+      "sidekick:resume",
+      "sidekick:latest",
+    ]),
   }),
 ]);
 
@@ -15827,7 +15899,12 @@ function workspacePresentation(input: {
       ];
     }
     if (id === "tray" && context.headers?.has("header:tray-actions") === true) {
-      const groups = [["follow"], ["sidekick:stop", "sidekick:send"], ["sidekick:resume"]]
+      const groups = [
+        ["follow"],
+        ["sidekick:stop", "sidekick:send"],
+        ["sidekick:resume"],
+        ["sidekick:latest"],
+      ]
         .map((keys) => parts(headerKeysOf(keys, candidates), region, surface))
         .filter((group) => group.length > 0);
       return [
