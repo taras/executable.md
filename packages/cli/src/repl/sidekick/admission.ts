@@ -392,6 +392,7 @@ export function* submitForSidekick(
       : entryDiagnostics(
           submission.observations?.(),
           entry?.records ?? [],
+          reservation.ordinal + 1,
           outcome.ok ? undefined : outcome.error,
         );
   const observation = {

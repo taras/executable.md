@@ -4410,34 +4410,40 @@ instruction pinned to the admitted entry number. A completed entry points to
 With `as`, Submit binds an object with `entry`, `status`, `read` and, when
 available, `durationSeconds`, `outputLength`, `failure` and `diagnostics`.
 Without `as`, it renders readable receipt text. Designated feedback carries
-the same readable receipt in either case. A response can pass the bound receipt
-to `<Json value={receipt} />`. Property access and indexing require an ordinary
-entry.
+the same readable receipt in either case. Only explicit output reads deliver
+entry output to Sidekick. A response can pass either bound object as a whole to
+`<Json value={binding} />`. Response expressions support bindings and JSON-like
+composition. Property access and indexing require an ordinary entry.
 
 Diagnostics describe the execution that answered this submission. They report
 the one-based source locations of rendered text discarded by the entry's
 explicit Output selection, including when the selected output is empty.
 The receipt reports up to eight distinct authored ranges from the submitted
-entry. Repeated rendering of the same range uses one slot. The receipt tells
-Sidekick the person did not see that text. When a discarded
-range contains a standalone lowercase `<output>` wrapping a command channel
-interpolation, the receipt explains that the spelling is HTML and offers
-`<Output>` if the author intended to select the text. Ordinary prose and HTML
-retain their authored meaning.
+entry. Repeated rendering of the same range uses one slot. These ranges
+describe text omitted from the entry's rendered output, which can be partial
+when the entry fails. When a discarded range contains a standalone lowercase
+`<output>` wrapping a command channel interpolation, the receipt explains
+that the spelling is HTML and offers `<Output>` if the author intended to
+select the text. Ordinary prose and HTML retain their authored meaning.
 
 The receipt reports the first eight distinct pairs of authored source location
 and captured nonzero exit code, in observation order. Repeating a code at the
 same command site uses one slot, and a different nonzero code at that site
 uses another. Each reported exit was bound as data independently of the
-entry's status. When a matching journal record is available, the receipt names
-it and lists its retained channels. An exec record that failed has no settled
-exit or captured channels. An entry failure identifies its authored source
-location when the execution has one. When available, the receipt names the
-matching retained record for a thrown `eval` or an uncaptured nonzero `exec`.
-An `exec` record can have status `ok` and retain a nonzero exit code that
-fails the entry. Journal reads show the failed command and any earlier
-completed effects. None of these facts establishes the intent of
-the entry or how it used a captured result.
+entry's status. When its journal record is available, the receipt names it
+and lists its retained channels. An inline command's location is in the
+receipt. For an imported command, the journal record identifies its source.
+
+An escaping entry failure points to the authored site in the submitted entry.
+If the failure comes from an imported component, including through nested
+imports, that site is the invocation in the submitted entry. A handled error
+does not produce an entry failure diagnostic. When available, the receipt
+names the retained record for the actual failing `eval` or `exec`. An
+`exec` record can have status `ok` and retain a nonzero exit code that fails the
+entry. An `exec` record that failed has no settled exit or captured channels.
+Journal reads show the failed command and any earlier completed effects.
+None of these facts establishes the intent of the entry or how it used a
+captured result.
 
 Diagnostics contain locations, exit codes and evidence references. Read entry
 text with `REPL.Entry.Source` or `REPL.Entry.Output`, and retained command

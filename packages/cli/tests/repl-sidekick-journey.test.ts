@@ -768,8 +768,8 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     expect(
       held.fake.prompts[1]?.split("\n").filter((line) => line.includes("suppressed by explicit")),
     ).toEqual([
-      "- The person did not see rendered text at line 2, column 1, suppressed by explicit Output selection.",
-      "- The person did not see rendered text at line 4, column 1, suppressed by explicit Output selection.",
+      "- Rendered text at line 2, column 1 was suppressed by explicit Output selection.",
+      "- Rendered text at line 4, column 1 was suppressed by explicit Output selection.",
     ]);
   });
 
@@ -865,6 +865,151 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
       );
       expect(receipt).toContain("<REPL.Entry.Source entry={1} />");
       expect(receipt).toContain('<REPL.Entry.Journal entry={1} yq=".records" />');
+    });
+  }
+
+  for (const { name, tail, source, reason, exits, failureLine, failingEffect } of [
+    {
+      name: "direct Fail",
+      tail: '<Fail message="controlled imported failure" />',
+      source: "IMPORTED-PRIVATE-PROSE\n\n<Inner />\n\n<Output>Unreached.</Output>",
+      failureLine: 3,
+      reason: "controlled imported failure",
+      exits: [7],
+    },
+    {
+      name: "nested exec",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: [
+        "<Try>",
+        "<Outer />",
+        "<Finally>",
+        "<Try>",
+        "<Outer />",
+        "<Catch>Recovered cleanup.</Catch>",
+        "</Try>",
+        "</Finally>",
+        "</Try>",
+      ].join("\n"),
+      failureLine: 2,
+      failingEffect: 1,
+      reason: "Command failed (exit 7)",
+      exits: [7, 7, 7, 7],
+    },
+    {
+      name: "handled nested exec",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: "<Try>\n<Outer />\n<Catch>Recovered.</Catch>\n</Try>",
+      reason: "Recovered.",
+      exits: [7, 7],
+    },
+    {
+      name: "handled nested process start failure",
+      tail: "```sh exec silent\nchecked-exit\n```",
+      source: "<Try>\n<Outer />\n<Catch>Recovered.</Catch>\n</Try>",
+      reason: "Recovered.",
+      exits: [7, undefined],
+    },
+  ]) {
+    it(`1205: attributes an imported ${name} in Submit feedback`, function* () {
+      let commands = 0;
+      yield* API.Process.around({
+        *exec() {
+          const exitCode = exits[commands++];
+          if (exitCode === undefined) {
+            throw new Error("controlled imported process could not start");
+          }
+          const encoder = new TextEncoder();
+          yield* Stdio.operations.stdout(encoder.encode("IMPORTED-PRIVATE-STDOUT"));
+          if (commands % 2 === 1) {
+            yield* Stdio.operations.stderr(encoder.encode("IMPORTED-PRIVATE-STDERR"));
+          }
+          return { exitCode, stdout: undefined, stderr: undefined };
+        },
+      });
+      const held = yield* useHarness();
+      const components = join(held.workspace, "components");
+      yield* ensureDir(components);
+      yield* writeTextFile(join(components, "Outer.md"), "Outer body.\n\n<Inner />");
+      yield* writeTextFile(
+        join(components, "Inner.md"),
+        ['```sh exec as="result"', "captured-exit", "```", "", tail].join("\n"),
+      );
+      held.fake.script({ reply: followSubmission(source) });
+      held.fake.script({ reply: "<Output>Done.</Output>" });
+      const answer = yield* held.owner.message(`run the entry with ${name}`);
+      if (!answer.ok) {
+        throw answer.error;
+      }
+
+      const entry = held.session.model.entries[0];
+      expect(entry?.terminal?.status).toBe(failureLine === undefined ? "ok" : "err");
+      const effects = entry?.records.filter((record) => record.type === "exec");
+      expect(effects?.map((record) => record.exec?.exitCode)).toEqual(exits);
+      expect(effects?.map((record) => record.position?.line)).toEqual(
+        exits.map((_, index) => (index % 2 === 0 ? 1 : 5)),
+      );
+      const receipt = held.fake.prompts[1] ?? "";
+      expect(receipt).toContain(
+        `Captured command exit 7 was bound as data. Journal record \`${effects?.[0]?.marker}\`.`,
+      );
+      expect(receipt).toContain("Retained channels: stdout, stderr.");
+      const located = receipt
+        .split("\n")
+        .filter((line) => /(?:Execution|Command execution) failed at/.test(line));
+      if (failureLine === undefined) {
+        expect(entry?.terminal?.output).toContain(reason);
+        expect(located).toEqual([]);
+      } else {
+        expect(receipt).toContain(reason);
+        expect(located).toEqual([
+          `- Execution failed at line ${failureLine}, column 1.${
+            failingEffect === undefined
+              ? ""
+              : ` Journal record \`${effects?.[failingEffect]?.marker}\`.`
+          }`,
+        ]);
+        expect(receipt).toContain("<REPL.Entry.Source entry={1} />");
+      }
+      if (name === "direct Fail") {
+        expect(receipt).toContain(
+          "Rendered text at line 1, column 1 was suppressed by explicit Output selection.",
+        );
+      }
+      expect(receipt).not.toContain("IMPORTED-PRIVATE");
+      expect(receipt).not.toContain(components);
+      expect(entry?.terminal?.output).not.toContain("IMPORTED-PRIVATE");
+
+      const historyPath = join(held.workspace, "entries.jsonl");
+      const savedEntries = yield* readTextFile(historyPath);
+      const savedChat = yield* records(held.execution);
+      const cold = yield* held.repository.open(held.execution.id);
+      const reopened = yield* openReplSession({
+        execution: cold,
+        includes: held.profile.includes,
+        installations: held.profile.installations,
+      });
+      if (!reopened.ok) {
+        throw reopened.error;
+      }
+      expect(reopened.value.model.entries[0]?.records).toEqual(entry?.records);
+      const restoredChat = yield* records(cold);
+      expect(restoredChat).toEqual(savedChat);
+      const submit = restoredChat.find((record) => record.kind === "control" && record.submit);
+      if (submit?.kind !== "control") {
+        throw new Error("Expected the retained Submit intent.");
+      }
+      const restoredReceipt = designatedResults(restoredChat, submit).find(
+        (result) => result.component === "REPL.Submit",
+      )?.text;
+      expect(restoredReceipt).toContain("Captured command exit 7 was bound as data.");
+      for (const line of located) {
+        expect(restoredReceipt).toContain(line);
+      }
+      expect(restoredReceipt).not.toContain("IMPORTED-PRIVATE");
+      expect(yield* readTextFile(historyPath)).toBe(savedEntries);
+      expect(commands).toBe(exits.length);
+      expect(held.fake.prompts).toHaveLength(2);
     });
   }
 

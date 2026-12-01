@@ -2,6 +2,8 @@ import { INLINE_SOURCE_PATH } from "@executablemd/core";
 import type { DocumentObservations } from "@executablemd/core/host";
 import { z } from "zod";
 import type { SourcePosition } from "@executablemd/core";
+import type { DurablePosition } from "@executablemd/durable-streams";
+import { entryMarker, yieldMarker } from "../entries.ts";
 import type { ReplRecord } from "../model.ts";
 
 const location = z.object({
@@ -47,19 +49,17 @@ function inlineLocation(
     : undefined;
 }
 
-function samePosition(candidate: SourcePosition | undefined, position: SourcePosition): boolean {
-  return (
-    candidate?.offset === position.offset &&
-    candidate.path === position.path &&
-    candidate.generatedSource === position.generatedSource
-  );
-}
-
 export function entryDiagnostics(
   observed: DocumentObservations | undefined,
   records: readonly ReplRecord[],
+  entryOrder: number,
   failure: Error | undefined,
 ): EntryDiagnostic[] {
+  function recordAt(coordinate: DurablePosition): ReplRecord | undefined {
+    const marker = entryMarker(entryOrder, yieldMarker(coordinate.coroutineId, coordinate.index));
+    return records.find((record) => record.marker === marker);
+  }
+
   const diagnostics: EntryDiagnostic[] = [];
   for (const source of observed?.suppressed ?? []) {
     const start = inlineLocation(source.start);
@@ -74,11 +74,9 @@ export function entryDiagnostics(
     }
   }
 
-  for (const { position, exitCode } of observed?.captured ?? []) {
-    const record = records.find(
-      (candidate) =>
-        candidate.exec?.exitCode === exitCode && samePosition(candidate.position, position),
-    );
+  for (const { position, exitCode, effect } of observed?.captured ?? []) {
+    const candidate = effect === undefined ? undefined : recordAt(effect.coordinate);
+    const record = candidate?.exec?.exitCode === exitCode ? candidate : undefined;
     const at = inlineLocation(position);
     diagnostics.push({
       kind: "captured-exit",
@@ -91,25 +89,25 @@ export function entryDiagnostics(
     });
   }
 
-  for (const record of records
-    .filter((candidate) => candidate.type === "exec" && candidate.status === "err")
-    .slice(0, 8)) {
-    const at = inlineLocation(record.position);
+  const failed = failure === undefined ? undefined : observed?.failure(failure);
+  const at = inlineLocation(failed?.position);
+  const effect = failed?.effect;
+  const candidate = effect === undefined ? undefined : recordAt(effect.coordinate);
+  const record =
+    candidate !== undefined &&
+    candidate.type === effect?.type &&
+    (failed?.exitCode === undefined
+      ? candidate.status === "err"
+      : candidate.exec?.exitCode === failed.exitCode)
+      ? candidate
+      : undefined;
+  if (record?.type === "exec" && record.status === "err") {
     diagnostics.push({
       kind: "command-failure",
       ...(at === undefined ? {} : { at }),
       marker: record.marker,
     });
-  }
-  const position = failure === undefined ? undefined : observed?.failure(failure);
-  const at = inlineLocation(position);
-  if (position !== undefined && at !== undefined) {
-    const record = records.findLast(
-      (candidate) =>
-        samePosition(candidate.position, position) &&
-        ((candidate.type === "eval" && candidate.status === "err") ||
-          (candidate.exec !== undefined && candidate.exec.exitCode !== 0)),
-    );
+  } else if (at !== undefined) {
     diagnostics.push({ kind: "entry-failure", at, ...(record && { marker: record.marker }) });
   }
   return diagnostics;
@@ -131,9 +129,7 @@ export function renderEntryDiagnostics(
           start.line === endLine
             ? describeLocation(start)
             : `${describeLocation(start)} through line ${endLine}`;
-        lines.push(
-          `- The person did not see rendered text at ${range}, suppressed by explicit Output selection.`,
-        );
+        lines.push(`- Rendered text at ${range} was suppressed by explicit Output selection.`);
         if (lowercaseOutput !== undefined) {
           lines.push(
             `- At ${describeLocation(lowercaseOutput)}, lowercase \`<output>\` was treated as HTML. If you intended an output region, \`<Output>\` is case-sensitive.`,
@@ -153,6 +149,7 @@ export function renderEntryDiagnostics(
         break;
       }
       case "command-failure": {
+        readSource ||= diagnostic.at !== undefined;
         readJournal = true;
         const at = diagnostic.at === undefined ? "" : ` at ${describeLocation(diagnostic.at)}`;
         lines.push(

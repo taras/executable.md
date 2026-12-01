@@ -124,7 +124,7 @@ import type { DurablePosition } from "@executablemd/durable-streams";
 import { emissions, exactly, renderSegment } from "./render.ts";
 import { createExactSource } from "./output/exact-source.ts";
 import type { ExactSource as ExactSourceRecord } from "./output/exact-source.ts";
-import { ExpansionObservations } from "./document-observations.ts";
+import { ExpansionObservations, observeBlockEffect } from "./document-observations.ts";
 import { DocumentOutput } from "./api.ts";
 import {
   composeBoundExecChain,
@@ -1780,6 +1780,7 @@ function* execTerminal(
       let live = "";
       let liveStdout = "";
       let liveStderr = "";
+      yield* ephemeral(observeBlockEffect(context, "exec"));
       const result = (yield createDurableOperation<Json>(
         {
           type: "exec",

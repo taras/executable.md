@@ -129,9 +129,9 @@ export function* documentationError(
     : new DocumentationError(segment, mode);
   // A checked exit can settle from the same segment again after a printing boundary.
   const failures = (yield* ExpansionObservations.get())?.failures;
-  const position = failures?.get(segment);
-  if (position !== undefined) {
-    failures?.set(error, position);
+  const observation = failures?.get(segment);
+  if (observation !== undefined) {
+    failures?.set(error, observation);
   }
   return error;
 }

@@ -439,15 +439,25 @@ function recordFailurePosition(
   failure: unknown,
   position: SourcePosition | undefined,
   observations: ExpansionObservations | undefined,
+  block?: CodeBlockContext,
+  exitCode?: number,
 ): void {
-  if (
-    observations !== undefined &&
-    position !== undefined &&
-    typeof failure === "object" &&
-    failure !== null &&
-    !observations.failures.has(failure)
+  if (observations === undefined || typeof failure !== "object" || failure === null) {
+    return;
+  }
+
+  const previous = observations.failures.get(failure);
+  if (previous === undefined) {
+    const effect = block === undefined ? undefined : observations.blockEffects.get(block);
+    observations.failures.set(failure, {
+      position,
+      ...(effect == null ? {} : { effect, exitCode }),
+    });
+  } else if (
+    previous.position?.path !== INLINE_SOURCE_PATH &&
+    position?.path === INLINE_SOURCE_PATH
   ) {
-    observations.failures.set(failure, position);
+    observations.failures.set(failure, { ...previous, position });
   }
 }
 
@@ -1869,14 +1879,14 @@ function* expandListSegments(
             if (fatal !== undefined) {
               throw fatal;
             }
-            result.push(
-              yield* raise({
-                type: "error",
-                message:
-                  failure.raised instanceof Error ? failure.raised.message : String(failure.raised),
-                source: segment.content,
-              }),
-            );
+            const error: ErrorSegment = {
+              type: "error",
+              message:
+                failure.raised instanceof Error ? failure.raised.message : String(failure.raised),
+              source: segment.content,
+            };
+            recordFailurePosition(error, segment.position, observations, context);
+            result.push(yield* raise(error));
             break;
           }
           if (settled.status === "produced") {
@@ -1895,7 +1905,8 @@ function* expandListSegments(
                   exit.position.generatedSource === position.generatedSource,
               )
             ) {
-              observations.captured.push({ position, exitCode });
+              const effect = observations.blockEffects.get(context);
+              observations.captured.push({ position, exitCode, ...(effect && { effect }) });
             }
             evalEnv.values[bindingName] = {
               exitCode: settled.outcome.exitCode,
@@ -1944,7 +1955,13 @@ function* expandListSegments(
                 : `Command failed (exit ${codeResult.exitCode})`,
               source: segment.content,
             };
-            recordFailurePosition(failure, segment.position, observations);
+            recordFailurePosition(
+              failure,
+              segment.position,
+              observations,
+              context,
+              codeResult.exitCode,
+            );
             result.push(
               yield* checkedCommandFailure(
                 failure,
@@ -1972,7 +1989,7 @@ function* expandListSegments(
             message: error instanceof Error ? error.message : String(error),
             source: segment.content,
           };
-          recordFailurePosition(failure, segment.position, observations);
+          recordFailurePosition(failure, segment.position, observations, context);
           result.push(yield* raise(failure));
         }
         break;
