@@ -4104,7 +4104,7 @@ Retry sends the selected failed request's saved text as a new message in the
 same conversation. It leaves the composer and the recorded failed attempt
 intact. When Sidekick is idle and the queue is held, Retry starts that request
 directly. Waiting messages keep their order and their hold until Resume queue
-or removal. With an unheld queue, Retry uses ordinary FIFO admission.
+or removal. Otherwise Retry uses ordinary guarded admission to the FIFO.
 
 The failed entry keeps its Retry control after a later successful exchange.
 A request whose acceptance cannot be established stays readable without a
