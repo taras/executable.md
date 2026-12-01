@@ -52,9 +52,9 @@ import type { WorkspaceMountTable } from "../workspace-mounts.ts";
  * called, because replay contacts neither until it is past what was retained.
  *
  * Admission is the first thing that proves replay got past the retained prefix:
- * settlement, a new record, a question, a queued Agent turn, or an authored
- * block or active component reached after the retained entry has replayed. Divergence before
- * admission refuses the open. Later failures belong to the running entry.
+ * the execution settling, the first new record reaching the file, or the first
+ * question reaching this process. Before any of those, a divergence class is a
+ * refusal; after them, a failure is an outcome the transcript shows.
  *
  * ## The model is the truth and the overlay says so
  *
@@ -111,7 +111,7 @@ import type { ReplEntryInstallation } from "../repl-entry-installation.ts";
 
 import { useReplAgent } from "./agent.ts";
 import { filter } from "@effectionx/stream-helpers";
-import { consumeAdmissions, resumedEntryAdmission } from "./admission.ts";
+import { consumeAdmissions } from "./admission.ts";
 import type { ReplAgentAuthority, ReplAgentReading } from "./agent.ts";
 import { useReplElicitation } from "./elicitation.ts";
 import { useReplLifecycle } from "./lifecycle.ts";
@@ -826,13 +826,7 @@ function* start(
     // Created before anything can start an entry, and owned by this session:
     // its consumers outlive every element's dispatch, which is the only place
     // a terminal observation can reach them.
-    let resume =
-      pendingResume !== undefined && presented === undefined
-        ? resumedEntryAdmission(reached)
-        : undefined;
-    const lifecycle = yield* useReplLifecycle(
-      resume === undefined ? undefined : () => resume?.entering(),
-    );
+    const lifecycle = yield* useReplLifecycle();
     const expansion = yield* useExpansionController(lifecycle);
     const elicitation = yield* useReplElicitation(lifecycle);
     // Created here and installed into each entry's execution below, so the
@@ -1175,7 +1169,6 @@ function* start(
     };
 
     function open(): void {
-      resume = undefined;
       if (!answered) {
         answered = true;
         opening.resolve(Ok(session));
@@ -2105,18 +2098,6 @@ function* start(
         if (generated !== undefined) {
           yield* useGeneratedFallback(generated);
         }
-        // These observers and permissions belong to this entry’s execution.
-        const attachments = [
-          privacy,
-          ...installations,
-          lifecycle.installation,
-          installation,
-          ...owned,
-          disclosure,
-        ];
-        if (!answered && resume !== undefined) {
-          attachments.push(resume);
-        }
         const started = yield* executeInstalled(
           {
             ...inlineSource(source),
@@ -2127,7 +2108,10 @@ function* start(
             stream: view,
             ...(includes === undefined ? {} : { includes: [...includes] }),
           },
-          attachments,
+          // Installed into this exact execution, and nowhere else: the live
+          // observer and the permission policy are this session's, not the
+          // process's, and the attachment carries the entry whose turns they are.
+          [privacy, ...installations, lifecycle.installation, installation, ...owned, disclosure],
           { initialBindings },
         );
         // This entry's own stop, by value, as soon as there is an execution to
@@ -2297,7 +2281,7 @@ function* start(
       // settled range is read by the projector and handed to nobody: replaying
       // it would re-run work the file already records, and correlate one entry's
       // coroutines against another's.
-      begin(
+      const continued = begin(
         resumed.key,
         resumed.source,
         new EntrySegmentStream(stream, { retained: resumed.events, final: true }),
@@ -2310,7 +2294,9 @@ function* start(
             : undefined,
       );
       if (presented !== undefined) {
-        reached();
+        // The journal already admitted this entry before the original session closed.
+        positioned = true;
+        continued.place();
         changes.send(model);
       }
     } else if (submitted !== undefined && newEntry !== undefined) {

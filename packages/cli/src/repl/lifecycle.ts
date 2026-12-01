@@ -131,7 +131,7 @@ interface Observed {
   waiting: ReplWaitReason[];
 }
 
-export function useReplLifecycle(onActive?: () => void): Operation<ReplLifecycle> {
+export function useReplLifecycle(): Operation<ReplLifecycle> {
   return {
     *[Symbol.iterator]() {
       // The owner every consumer runs under: the session's own scope, which
@@ -176,9 +176,6 @@ export function useReplLifecycle(onActive?: () => void): Operation<ReplLifecycle
           one.phase = "exit";
         } else {
           one.phase = phase.phase;
-          if (phase.phase === "active") {
-            onActive?.();
-          }
         }
         announce();
       };
