@@ -378,9 +378,7 @@ describe("Tier Q — Daemon integration", () => {
         "```",
         "",
         // Long enough that cancellation lands mid-document.
-        "```bash exec",
-        "sleep 300",
-        "```",
+        '<Sleep duration="300s" />',
       ].join("\n"),
     });
 
@@ -397,8 +395,8 @@ describe("Tier Q — Daemon integration", () => {
       sleep(500),
     ]);
 
-    // The sleep won: execution was cancelled rather than running the two
-    // 300s blocks to completion.
+    // The sleep won: execution was cancelled rather than running the 300s
+    // daemon and wait to completion.
     expect(result).toBeUndefined();
   });
 });

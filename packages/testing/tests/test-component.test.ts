@@ -399,9 +399,7 @@ describe("<Test> as a function component", () => {
     const doc = [
       "<Testing>",
       '<Test name="patient" timeout="5s">',
-      "```js eval",
-      "yield* sleep(150);",
-      "```",
+      '<Sleep duration="150ms" />',
       "<Assert expr={true} />",
       "</Test>",
       "</Testing>",

@@ -78,18 +78,21 @@ return question;
 
 <WhenPrompt template="{?feedback}" as="old" />
 
+<If condition={old.feedback.includes("RECOVERY-1269-FRESH")}>
+
 ```js eval
-if (old.feedback.includes("RECOVERY-1269-FRESH")) {
-  if (!old.feedback.includes("Earlier feedback acceptance remains unknown.")) {
-    return "<Output>Missing recovery context.</Output>";
-  }
-  if (old.feedback.split("The person says:").at(-1)?.trim().split("\n")[0] !== "RECOVERY-1269-FRESH") {
-    return "<Output>Unexpected recovery instruction.</Output>";
-  }
-  return continuation;
+if (!old.feedback.includes("Earlier feedback acceptance remains unknown.")) {
+  return "<Output>Missing recovery context.</Output>";
 }
-yield* sleep(60_000);
-return "";
+if (old.feedback.split("The person says:").at(-1)?.trim().split("\n")[0] !== "RECOVERY-1269-FRESH") {
+  return "<Output>Unexpected recovery instruction.</Output>";
+}
+return continuation;
 ```
+
+<Else>
+<Sleep duration="60s" />
+</Else>
+</If>
 
 <WhenPrompt template="This scenario has no additional expected instruction." />

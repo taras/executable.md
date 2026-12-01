@@ -36,7 +36,7 @@
           <Terminal.WaitForText text="First witness." as="first" />
           <Terminal.WaitForText text="Second witness." row={first.row + 1} />
           <Terminal.Key key="End" />
-          <Terminal.Type text={"\n\n\x60\x60\x60sh exec\nsleep 2.5\n\x60\x60\x60"} />
+          <Terminal.Type text={'\n\n<Sleep duration="2500ms" />'} />
           <Terminal.Key key="Tab" />
           <Terminal.WaitForText text="> Send" as="send" />
           <Terminal.Screenshot name="send-focused" />

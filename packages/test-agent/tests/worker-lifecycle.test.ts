@@ -594,10 +594,7 @@ describe("Tier TW — worker lifecycle", { sanitizeOps: false, sanitizeResources
     const behavior = [
       '<WhenPrompt template="go" />',
       "",
-      "```js eval",
-      "yield* sleep(400);",
-      'return "";',
-      "```",
+      '<Sleep duration="400ms" />',
       "",
       "slow reply",
       "",

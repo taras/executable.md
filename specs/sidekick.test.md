@@ -705,10 +705,7 @@
   {ready}
   <WhenPrompt template={"{?context}The person says:\n\nHello World!"} />
 
-  ```js eval
-  yield* sleep(60_000);
-  return "";
-  ```
+  <Sleep duration="60s" />
   ````
 </Let>
 

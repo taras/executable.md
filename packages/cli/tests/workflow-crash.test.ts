@@ -81,7 +81,7 @@ function holding(): string {
   for (let index = 0; index < HELD_EFFECTS; index += 1) {
     lines.push(`<File path="out/f${index}.txt">effect ${index}</File>`, "");
   }
-  lines.push("```bash exec", `sleep ${HOLD_SECONDS}`, "```", "");
+  lines.push(`<Sleep duration="${HOLD_SECONDS}s" />`, "");
   return lines.join("\n");
 }
 

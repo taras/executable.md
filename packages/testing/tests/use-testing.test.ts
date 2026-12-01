@@ -2,7 +2,7 @@ import { beforeEach, describe, it, beforeAll } from "@executablemd/test-support/
 import { useTempFileCompiler } from "@executablemd/core";
 import { expect } from "@executablemd/test-support/expect";
 import { when } from "@effectionx/converge";
-import { scoped, sleep, spawn } from "effection";
+import { scoped, spawn } from "effection";
 import type { Operation, Subscription } from "effection";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { parseDurableEvent } from "@executablemd/durable-streams";
@@ -305,12 +305,6 @@ describe("useTesting composition", () => {
   it("an early caller-scope halt tears down the document and leased eval scope", function* () {
     const stream = yield* useJournalStream("README.md");
     Reflect.deleteProperty(globalThis, "__useTestingHaltMarker");
-    yield* API.Process.around({
-      *exec(_args, _next) {
-        yield* sleep(10_000);
-        return { exitCode: 0, stdout: "", stderr: "" };
-      },
-    });
     const doc = [
       "<Testing>",
       '<Test name="hangs">',
@@ -318,9 +312,7 @@ describe("useTesting composition", () => {
       "globalThis.__useTestingHaltMarker = true;",
       "yield* spawn(function* () { try { yield* suspend(); } finally { globalThis.__useTestingHaltMarker = false; } });",
       "```",
-      "```bash exec",
-      "sleep 600",
-      "```",
+      '<Sleep duration="600s" />',
       "</Test>",
       "</Testing>",
       "",

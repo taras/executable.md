@@ -28,7 +28,7 @@
 
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.Type text={"\x60\x60\x60sh exec\nprintf '%s\\n' 'Held checkout'\nsleep 25\n\x60\x60\x60"} />
+      <Terminal.Type text={"\x60\x60\x60sh exec\nprintf '%s\\n' 'Held checkout'\n\x60\x60\x60\n<Sleep duration=\"25s\" />"} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="> Send" />
       <Terminal.Key key="Enter" />

@@ -297,8 +297,8 @@ describe("Tier TD — TempDir", () => {
     expect(yield* exists(created)).toBe(false);
   });
 
-  // TD7: halting mid-expansion still removes it. The suspended block keeps the
-  // document running so the halt lands while the directory is live.
+  // TD7: halting mid-expansion still removes it. The wait keeps the document
+  // running so the halt lands while the directory is live.
   it("TD7: the directory is removed when the run is cancelled", function* () {
     const dir = yield* useFixture();
     const stream = yield* useJournalStream(join(dir, "doc.md"));
@@ -307,8 +307,9 @@ describe("Tier TD — TempDir", () => {
       [
         "<TempDir>",
         "```sh exec",
-        `pwd > ${join(dir, "seen.txt")}; sleep 30`,
+        `pwd > ${join(dir, "seen.txt")}`,
         "```",
+        '<Sleep duration="30s" />',
         "</TempDir>",
       ].join("\n"),
     );
@@ -333,9 +334,7 @@ describe("Tier TD — TempDir", () => {
         "```bash daemon exec",
         `pwd > ${marker}; echo $$ >> ${marker}; sleep 30`,
         "```",
-        "```sh exec",
-        "sleep 0.5",
-        "```",
+        '<Sleep duration="500ms" />',
         "</TempDir>",
       ].join("\n"),
     );
