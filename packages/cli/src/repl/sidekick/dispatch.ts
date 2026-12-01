@@ -359,12 +359,18 @@ export function* useSidekickDispatch(options: {
           (held === undefined && pending.length === 0 && owner.recoveryPending))
           ? owner.humanStop?.at
           : undefined;
+      const retry = instruction?.from === "saved" ? instruction : undefined;
+      const retryWhileHeld = origin.kind === "ui" && retry !== undefined && held !== undefined;
       if (!recover) {
         const ready = guard({ stop });
         if (!ready.ok) {
           return ready;
         }
-        if (held?.kind === "failure") {
+        if (retryWhileHeld) {
+          if (owner.busy || current !== undefined || preparing !== undefined) {
+            return Err(new Error("The Sidekick is already working on a message."));
+          }
+        } else if (held?.kind === "failure") {
           return Err(new Error(held.reason));
         }
       }
@@ -374,7 +380,7 @@ export function* useSidekickDispatch(options: {
       if (new TextEncoder().encode(text).length > 65536) {
         return Err(new Error("A Sidekick message may contain at most 65536 UTF-8 bytes."));
       }
-      if (!recover && pending.length >= 16) {
+      if (!recover && !retryWhileHeld && pending.length >= 16) {
         return Err(
           new Error("The Sidekick queue is full (16 waiting messages). Remove one before sending."),
         );
@@ -382,6 +388,9 @@ export function* useSidekickDispatch(options: {
       const agent = owner.agent;
       const selected = owner.reading;
       const conversation = selected.ok ? selected.value.active : undefined;
+      if (retry !== undefined && retry.conversation !== conversation) {
+        return Err(new Error("The selected Sidekick conversation changed before dispatch."));
+      }
       const captured = instruction === undefined ? undefined : Object.freeze({ ...instruction });
       const answer = withResolvers<Result<SidekickTurn>>();
       const changed = createSignal<SidekickDispatchSnapshot, never>();
@@ -799,6 +808,10 @@ export function* useSidekickDispatch(options: {
           explicitRecovery = false;
           updated();
         }
+      }
+      if (retryWhileHeld) {
+        const launched = launch(undefined);
+        return launched.ok ? Ok(exchange) : launched;
       }
       if (pending.length === 0 && current === undefined) {
         association = owner.reading.ok ? owner.reading.value.active : association;

@@ -1073,7 +1073,11 @@ describe("1151 — ordinary Send after a joined human Stop", () => {
     const sent = yield* SidekickRecoveryCurrent.with(
       () => true,
       function* () {
-        const retry = yield* dispatch.send("Retry.", { ...instruction, from: "saved" });
+        const retry = yield* dispatch.send("Retry.", {
+          ...instruction,
+          from: "saved",
+          conversation: first.snapshot.message?.conversation ?? "",
+        });
         expect(retry.ok).toBe(false);
         yield* SidekickOrigin.with({ kind: "acp", attachment: "other" }, function* () {
           expect((yield* dispatch.send("ACP instruction.", instruction)).ok).toBe(false);
