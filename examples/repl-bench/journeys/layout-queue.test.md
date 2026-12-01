@@ -35,6 +35,7 @@
 <Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="45s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-layout.md"}>
+      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
       <Terminal.WaitForText text="TODO" row={1} />
       <Terminal.WaitForText text="TODO 0" row={1} present={false} />
       <XMD.Repl.SidekickPrompt text="Populate the TODO list." as="turn" />

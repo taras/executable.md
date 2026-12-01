@@ -809,7 +809,6 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(cold.prompts).toEqual([]);
       expect(cold.started).toBe(false);
       expect(page.screen().shows("[submit]")).toBe(false);
-      expect(page.screen().shows("[submit]")).toBe(false);
       expect(page.screen().shows("( ) Approve")).toBe(false);
       expect(yield* untilResolved(readdir(elsewhere))).toEqual([]);
       yield* leave(page);
