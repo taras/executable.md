@@ -1762,6 +1762,15 @@ Output from its saved replies. A control result or entry result that reached a
 completed receiving turn appears as a separate `[X]` row. The association
 comes from the response and request records. A queued person's message keeps
 its own request even when the same prompt delivers earlier feedback.
+When Follow sends a Round result with a waiting message, the Round shows
+`↳ [X] Round n result sent to Sidekick with 1 waiting message` and the
+delivered message appears once in the Sidekick chat with
+`· sent with Round n result`. Both labels use the admitted Round's number.
+The live association appears when the combined prompt begins and stays
+inspectable after its delivery is recorded. Reopening restores the recorded
+association. Other messages stay in the waiting queue until dispatched, and
+the reply shows the provider's evaluated Output. See the
+[combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
 
 Activating a feedback row opens its details over the centre pane, or in a
 lower drawer on the narrow Sidekick surface. **Show recorded feedback** reveals
@@ -2271,10 +2280,11 @@ Replacing what is displayed rewrites no submitted source and no record.
 
 Each round appears beside the Sidekick message that submitted it. An active
 round has one teal `Round N · ● running` heading with a green `[R]` chip on a
-14% green tint. Other rounds use the `Entry N · OUTCOME ›` heading. Clicking
-the heading or pressing Enter while it has focus opens that round directly in
-Selected work, including on the narrow surface and after reopening. Read the
-complete round Output in Selected work.
+14% green tint. A settled Round with a result sent alongside a waiting message
+keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›`.
+Clicking the heading or pressing Enter while it has focus opens that round
+directly in Selected work, including on the narrow surface and after reopening.
+Read the complete round Output in Selected work.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick

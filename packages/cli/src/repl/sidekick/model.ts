@@ -35,7 +35,7 @@ import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
  * identity and whose identity holder, stays a canonical Core and provider matter.
  */
 
-import type { MessageOrigin } from "./history.ts";
+import type { MessageOrigin, SidekickRoundDelivery } from "./history.ts";
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
@@ -542,6 +542,7 @@ export interface SidekickFeedback {
   readonly turn: number;
   readonly source: number;
   readonly text: string;
+  readonly roundDelivery?: SidekickRoundDelivery;
 }
 
 /**
@@ -1144,9 +1145,14 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   const readingRequest = new Map<string, SidekickRequest>();
   const responses = new Map<string, number>();
   function acceptedFeedback(
-    record: Pick<SidekickFeedback, "conversation" | "response" | "text">,
+    record: Pick<SidekickFeedback, "conversation" | "response" | "text" | "roundDelivery">,
     turn: number,
+    request: SidekickRequest | undefined,
   ) {
+    const roundDelivery =
+      request?.turn === turn && request.message === record.roundDelivery?.message
+        ? record.roundDelivery
+        : undefined;
     const source = responses.get(`${record.conversation}\u0000${record.response}`);
     if (source !== undefined && source < turn) {
       feedback.set(
@@ -1157,6 +1163,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           turn,
           source,
           text: record.text,
+          ...(roundDelivery === undefined ? {} : { roundDelivery }),
         }),
       );
     }
@@ -1174,6 +1181,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     text: string;
     at: number;
     request: SidekickRequest | undefined;
+    roundDelivery?: SidekickRoundDelivery;
   }[] = [];
 
   for (const [index, record] of records.entries()) {
@@ -1438,6 +1446,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
             text: record.text,
             at: index,
             request: readingRequest.get(record.conversation),
+            roundDelivery: record.roundDelivery,
           });
           break;
         }
@@ -1448,7 +1457,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
         // that carried something else did not carry this.
         if (conversations.get(record.conversation)!.completed.get(record.turn) === record.text) {
           delivered.set(record.conversation, record.turn);
-          acceptedFeedback(record, record.turn);
+          acceptedFeedback(record, record.turn, readingRequest.get(record.conversation));
         } else {
           unestablished.push({ conversation: record.conversation, turn: record.turn, at: index });
         }
@@ -1479,7 +1488,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       (held.at.get(bounded) ?? -1) > retained.at &&
       held.completed.get(bounded) === retained.text
     ) {
-      acceptedFeedback(retained, bounded);
+      acceptedFeedback(retained, bounded, retained.request);
     }
     let owner: number | undefined;
     let owningAt = Number.POSITIVE_INFINITY;

@@ -149,6 +149,7 @@ import { blankBand, EMPTY_BAND } from "./history-rail.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import { entryReading, NO_READING } from "./source-reading.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
+import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
@@ -500,6 +501,10 @@ export interface ReplSidekickSubmit {
 export interface ReplSidekickReading {
   readonly followSkipped?: ReadonlySet<string>;
   readonly feedback?: readonly SidekickFeedback[];
+  readonly liveRoundDelivery?: SidekickRoundDelivery & {
+    readonly conversation: string;
+    readonly response: string;
+  };
   readonly usageTotal?: string;
   readonly inspectUsage?: boolean;
   /**
@@ -4192,6 +4197,7 @@ type ReplChatComposed =
   | {
       readonly kind: "text";
       readonly tail?: string;
+      readonly attached?: true;
       readonly key: string;
       readonly text: string;
       readonly style: ReplRowStyle;
@@ -4485,6 +4491,7 @@ function chatBody(
   marked: {
     readonly mark?: ReplOriginMark;
     readonly showDestinations?: boolean;
+    readonly suffix?: string;
     readonly action?: { readonly [name: string]: Json };
   } = {},
 ): ReplChatComposed {
@@ -4509,6 +4516,26 @@ function chatBody(
           },
     );
   });
+  const last = lines.at(-1);
+  if (marked.suffix !== undefined) {
+    const suffix = { text: marked.suffix, token: "metadata" as const };
+    if (last !== undefined && last.table === undefined) {
+      lines[lines.length - 1] = Object.freeze({
+        text: last.text + suffix.text,
+        runs: tokenRuns([...last.runs, suffix]),
+      });
+    } else {
+      lines.push(
+        Object.freeze({
+          text: gutter + suffix.text.trimStart(),
+          runs: tokenRuns([
+            { text: gutter, token: style.role },
+            { ...suffix, text: suffix.text.trimStart() },
+          ]),
+        }),
+      );
+    }
+  }
   return Object.freeze({
     kind: "text" as const,
     key,
@@ -4612,7 +4639,13 @@ function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefine
     return row(one.key, one.label, one.action, one.style, { here: focused });
   }
   const { action, mark } = one.item;
-  if (one.first && action !== undefined && mark !== undefined) {
+  if (one.first && action !== undefined) {
+    if (mark === undefined) {
+      return row(one.key, one.label.slice(CONTROL_ROOM.length), action, one.item.style, {
+        here: focused,
+        runs: slicedRuns(one.runs, CONTROL_ROOM.length, one.label.length),
+      });
+    }
     const behind = CONTROL_ROOM.length + MARKER_ROOM.length;
     const label = mark.text + one.label.slice(behind);
     return row(one.key, label, action, one.item.style, {
@@ -4688,10 +4721,22 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
     if (packet.conversation === reading?.reading) {
-      facts.push(packet.key, packet.label);
+      facts.push(
+        packet.key,
+        packet.label,
+        packet.roundDelivery?.entry,
+        packet.roundDelivery?.message,
+      );
     }
   }
-  facts.push(undefined);
+  const delivery = reading?.liveRoundDelivery;
+  facts.push(
+    undefined,
+    delivery?.conversation,
+    delivery?.response,
+    delivery?.entry,
+    delivery?.message,
+  );
   const entriesByKey = new Map<string, ReplEntry>();
   if (staging !== undefined && staging.work.length > 1) {
     for (const entry of staging.model.entries) {
@@ -13060,7 +13105,11 @@ function workState(
 }
 
 /** The rows of work one Sidekick message submitted, after that message. */
-function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatComposed[] {
+function workComposed(
+  staging: ReplChatStaging,
+  key: string,
+  delivery?: { readonly entry: string; readonly packet?: ReplRecordedFeedback },
+): readonly ReplChatComposed[] {
   const found: ReplChatComposed[] = [];
   for (const one of staging.work) {
     if (`sidekick:${one.message}` !== key) {
@@ -13073,8 +13122,11 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
     }
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
+    const delivered = delivery?.entry === entry.key;
     const label = `${CONTROL_ROOM}${MARKER_ROOM}${
-      running ? `Round ${entry.order} · ● running` : `Entry ${entry.order} · ${state.word} ›`
+      running
+        ? `Round ${entry.order} · ● running`
+        : `${delivered ? "Round" : "Entry"} ${entry.order} · ${state.word} ›`
     }`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
     const lines = suffix
@@ -13099,7 +13151,25 @@ function workComposed(staging: ReplChatStaging, key: string): readonly ReplChatC
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
-    if (entry.terminal?.status === "ok" && staging.live.sidekick?.followSkipped?.has(entry.key)) {
+    if (delivered) {
+      const packet = delivery.packet;
+      found.push({
+        kind: "text",
+        key: `sidekick:round-delivery:${entry.key}`,
+        attached: true,
+        text: `${CONTROL_ROOM}↳ [X] Round ${entry.order} result sent to Sidekick with 1 waiting message`,
+        style: styleOf(packet === undefined ? "metadata" : "action", {
+          selected:
+            packet !== undefined &&
+            staging.inspection?.kind === "feedback" &&
+            staging.inspection.key === packet.key,
+        }),
+        action: packet === undefined ? undefined : inspectionAction("feedback", packet.key),
+      });
+    } else if (
+      entry.terminal?.status === "ok" &&
+      staging.live.sidekick?.followSkipped?.has(entry.key)
+    ) {
       found.push({
         kind: "text",
         key: `sidekick:work:${entry.key}:follow-off`,
@@ -13164,11 +13234,36 @@ function workspaceChatComposed(
       action,
     });
   const feedback = new Map<string, ReplRecordedFeedback[]>();
+  const deliveries = new Map<string, { entry: string; packet?: ReplRecordedFeedback }>();
+  const messageRounds = new Map<string, number>();
+  const live = reading.liveRoundDelivery;
+  function addDelivery(
+    source: string,
+    delivery: SidekickRoundDelivery,
+    packet?: ReplRecordedFeedback,
+  ): boolean {
+    const work = staging.work.find(
+      (one) => one.settled && one.message === source && one.entry === delivery.entry,
+    );
+    const entry = staging.model.entries.find((one) => one.key === work?.entry);
+    if (entry?.terminal === undefined) {
+      return false;
+    }
+    deliveries.set(source, { entry: entry.key, packet });
+    messageRounds.set(`chat:${reading.reading}:message:${delivery.message}`, entry.order);
+    return true;
+  }
+  if (live !== undefined && live.conversation === reading.reading) {
+    addDelivery(`chat:${live.conversation}:${live.response}`, live);
+  }
   for (const packet of staging.feedback) {
     if (packet.conversation !== reading.reading) {
       continue;
     }
     const key = `chat:${packet.conversation}:${packet.response}`;
+    if (packet.roundDelivery !== undefined && addDelivery(key, packet.roundDelivery, packet)) {
+      continue;
+    }
     const listed = feedback.get(key);
     if (listed === undefined) {
       feedback.set(key, [packet]);
@@ -13186,6 +13281,7 @@ function workspaceChatComposed(
   for (const item of shownChat) {
     const key = `sidekick:${item.key}`;
     if (item.kind === "person") {
+      const round = messageRounds.get(item.key);
       items.push(
         chatBody(
           formatted,
@@ -13196,7 +13292,11 @@ function workspaceChatComposed(
             selected: staging.inspection?.kind === "person" && staging.inspection.key === item.key,
           }),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
-          { mark: messageOrigin(item.origin), action: inspectionAction("person", item.key) },
+          {
+            mark: messageOrigin(item.origin),
+            action: inspectionAction("person", item.key),
+            suffix: round === undefined ? undefined : ` · sent with Round ${round} result`,
+          },
         ),
       );
     } else if (item.kind === "preview" && item.hasOutput) {
@@ -13307,7 +13407,7 @@ function workspaceChatComposed(
         style: styleOf("metadata"),
       });
     }
-    items.push(...workComposed(staging, key));
+    items.push(...workComposed(staging, key, deliveries.get(item.key)));
     for (const packet of feedback.get(item.key) ?? []) {
       items.push({
         kind: "control",
@@ -13363,7 +13463,9 @@ function workspaceChatComposed(
   const spaced: ReplChatComposed[] = [];
   for (const [at, one] of items.entries()) {
     const key = one.key;
-    const continues = one.kind === "text" && (key.endsWith(":output") || one.tail !== undefined);
+    const continues =
+      one.kind === "text" &&
+      (one.attached === true || key.endsWith(":output") || one.tail !== undefined);
     if (at > 0 && !continues) {
       spaced.push(
         Object.freeze({ kind: "text" as const, key: `${key}:gap`, text: "", style: ORDINARY }),

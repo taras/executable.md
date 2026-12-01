@@ -4221,6 +4221,10 @@ function sidekickReadingOf(
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     followSkipped: owner.followSkipped,
+    liveRoundDelivery:
+      live?.roundDelivery === undefined
+        ? undefined
+        : { ...live.roundDelivery, conversation: live.conversation },
     inspectUsage: selected !== undefined,
     busy: owner.busy,
     // The agent of the chat being read, which is that chat's own: a
