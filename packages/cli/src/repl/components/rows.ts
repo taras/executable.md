@@ -21,7 +21,7 @@
  * answer with a semantic action.
  */
 
-import { caretFor, moveCaret } from "../caret.ts";
+import { caretFor, moveCaret, moveCaretFromRows } from "../caret.ts";
 import type { ReplCaretRow } from "../caret.ts";
 
 import { component, fields } from "../description.ts";
@@ -662,10 +662,18 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
               }
             : undefined,
         );
+        const rows = editorRows(node.input);
+        const fitted =
+          (caret === "ArrowLeft" || caret === "ArrowRight") &&
+          purpose === "draft" &&
+          input?.["roundCaretRows"] === true &&
+          position.offset === offset
+            ? moveCaretFromRows(position, caret, rows)
+            : undefined;
         return {
           kind: "move-caret",
           key: caret,
-          caret: moveCaret(position, caret, editorRows(node.input)),
+          caret: fitted ?? moveCaret(position, caret, rows),
           ...owns,
         };
       }

@@ -69,6 +69,56 @@ export function caretRow(rows: readonly ReplCaretRow[], offset: number, backward
   return backward && rows[at - 1]?.stops.at(-1)?.offset === offset ? at - 1 : at;
 }
 
+/**
+ * Use the complete, ordered stops of the fitted current row and its immediate
+ * neighbors for this text. Offsets are global and can repeat across a row seam.
+ */
+export function moveCaretFromRows(
+  caret: ReplCaret,
+  key: "ArrowLeft" | "ArrowRight",
+  rows: readonly ReplCaretRow[],
+): ReplCaret | undefined {
+  const left = key === "ArrowLeft";
+  let found = false;
+  let neighbor = left ? -1 : caret.value.length + 1;
+  for (const { stops } of rows) {
+    let low = 0;
+    let high = stops.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (stops[middle].offset < caret.offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const exact = stops[low]?.offset === caret.offset;
+    found ||= exact && isWholeStop(caret.value, caret.offset);
+    let at = left ? low - 1 : low + Number(exact);
+    while (stops[at] !== undefined && !isWholeStop(caret.value, stops[at].offset)) {
+      at += left ? -1 : 1;
+    }
+    const offset = stops[at]?.offset;
+    if (offset !== undefined) {
+      neighbor = left ? Math.max(neighbor, offset) : Math.min(neighbor, offset);
+    }
+  }
+  if (!found) {
+    return undefined;
+  }
+  if (neighbor >= 0 && neighbor <= caret.value.length) {
+    return { value: caret.value, offset: neighbor };
+  }
+  return caret.offset === (left ? 0 : caret.value.length)
+    ? { value: caret.value, offset: caret.offset }
+    : undefined;
+}
+
+function isWholeStop(value: string, offset: number): boolean {
+  // LF-split rows include an extra stop between the CR and LF of a CRLF pair.
+  return value[offset - 1] !== "\r" || value[offset] !== "\n";
+}
+
 export function moveCaret(
   caret: ReplCaret,
   key: ReplCaretKey,
