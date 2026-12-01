@@ -195,7 +195,7 @@ import type { DraftFacts, Instruction, Reservation } from "./sidekick/gate.ts";
 import { rootReads } from "./sidekick/requests.ts";
 import type { RootReading } from "./sidekick/requests.ts";
 import type { SubmitReceipt } from "./sidekick/controls.ts";
-import { pairedReplRepository } from "./sidekick/repository.ts";
+import { pairedReplRepository, type SavedSidekickQueue } from "./sidekick/repository.ts";
 import type { SidekickWriter } from "./sidekick/history.ts";
 import { pairedLocation, bindRetainedPrefix } from "./sidekick/history.ts";
 import type { RetainedPrefix } from "./sidekick/history.ts";
@@ -1473,6 +1473,7 @@ function* drive(
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
+  let departingQueue: SavedSidekickQueue | undefined;
   let follow = true;
   /**
    * The execution as it stands, which an upgrade replaces.
@@ -2329,6 +2330,18 @@ function* drive(
         if (ending) {
           return Ok({ location: exitLocation(state), refusal: undefined });
         }
+      } catch (error) {
+        return Err(error instanceof Error ? error : new Error("Sidekick attachment refused."));
+      }
+    }
+    if (options.headless === undefined && options.location !== undefined) {
+      const saved = yield* repository.takeSidekickQueue(execution);
+      if (saved !== undefined) {
+        yield* dispatch.restoreQueue(saved);
+      }
+    }
+    if (options.sidekickAcp !== undefined) {
+      try {
         yield* useSidekickAttachment(options.sidekickAcp, {
           owner: sidekick,
           dispatch,
@@ -3767,6 +3780,10 @@ function* drive(
         }
       }
 
+      if (departing && liveScreen === undefined) {
+        departingQueue = dispatch.closeQueue();
+      }
+
       // Before the reports, because a fill raises the draft revision and an
       // admission clears only the revision it admitted: applied in this order, a
       // reply that filled the draft while its own submission was being prepared
@@ -4024,6 +4041,9 @@ function* drive(
 
   if (outcome.ok && state.message !== savedMessage) {
     yield* repository.saveMessageDraft(execution, state.message);
+  }
+  if (outcome.ok && departingQueue !== undefined) {
+    yield* repository.saveSidekickQueue(execution, departingQueue);
   }
   return outcome;
 }

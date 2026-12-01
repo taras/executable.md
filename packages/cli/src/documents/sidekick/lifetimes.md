@@ -35,8 +35,9 @@ outlives it.
   keeps running and comes down on its own terms. Before acknowledged entry
   admission, stopping joins startup and admits nothing. Human Sidekick Stop also
   holds waiting messages until explicit Resume queue; attachment cancellation
-  stops only its own exchange. Waiting messages belong to this running REPL,
-  have no saved record until they start, and do not survive its end.
+  stops only its own exchange. On clean Exit the REPL saves waiting local
+  composer messages. Reopening the same session holds them until Resume queue.
+  Waiting attachment requests end with their live owner.
 
 ## Example
 
