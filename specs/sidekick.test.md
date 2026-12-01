@@ -1228,7 +1228,7 @@ before allowing their replies to stream.
   {reply}
   ~~~~
 </Let>
-<Each in={["remove", "exit"]} let="path">
+<Each in={["remove", "exit", "Control-C"]} let="path">
   <Test name={"A queued ACP request belongs to its connected client (" + path + ")"} timeout="130s">
     <TempDir>
       <Cwd as="scratch" />
@@ -1270,7 +1270,7 @@ before allowing their replies to stream.
                   <Terminal.WaitForText text="[C] Client amber." row={head.row + 1} />
                   <Terminal.WaitForText text="[U] Local violet." row={head.row + 2} />
                   <Terminal.WaitForText text="[C] Client jade." row={head.row + 3} />
-                  <Terminal.Screenshot name="interleaved" />
+                  <Terminal.Screenshot name={path === "Control-C" ? "interrupt-queued" : "interleaved"} />
                   <If condition={path === "remove"}>
                     <Terminal.WaitForText text="[C] Client amber." as="amber" />
                     <Terminal.WaitForText text="X" row={amber.row} as="remove" />
@@ -1307,19 +1307,24 @@ before allowing their replies to stream.
                     <Terminal.WaitForText text="[C] Client jade." count={2} />
                     <Terminal.WaitForText text=" X " present={false} />
                   </If>
-                  <Terminal.WaitForText text="[exit]" as="exit" />
-                  <Terminal.Click at={exit} />
+                  <If condition={path === "Control-C"}>
+                    <Terminal.Key key="Ctrl+C" />
+                    <Else>
+                      <Terminal.WaitForText text="[exit]" as="exit" />
+                      <Terminal.Click at={exit} />
+                    </Else>
+                  </If>
                 </Spawn>
               </All>
             </Spawn>
           </All>
         </XMD.Repl>
         <AssertEquals actual={closed.exitCode} expected={0} />
-        <If condition={path === "exit"}>
+        <If condition={path !== "remove"}>
           <XMD.Repl resume={closed.resume}>
             <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
             <Terminal.WaitForText text="SIDEKICK" row={1} />
-            <Terminal.Screenshot name="restored-client" as="frame" />
+            <Terminal.Screenshot name={path === "Control-C" ? "restored-client-interrupt" : "restored-client"} as="frame" />
             <File path="frame-path">{frame}</File>
             ```sh exec
             python3 requests.py
@@ -1341,9 +1346,9 @@ before allowing their replies to stream.
         <File path="reply-412.json" as="jadeReply" />
         <Let as="responses" value={[amberReply, jadeReply].map(raw => JSON.parse(raw))} />
         <Let as="outcomes" value={responses.map(r => [r.id, r.result?.stopReason ?? {error:r.error, transport:r.transport}])} />
-        <AssertEquals actual={outcomes} expected={[[411,"cancelled"],[412,path === "exit" ? "cancelled" : "end_turn"]]} />
+        <AssertEquals actual={outcomes} expected={[[411,"cancelled"],[412,path === "remove" ? "end_turn" : "cancelled"]]} />
         <Let as="exchanges" value={responses.map(r => r.result._meta["executablemd.sidekick-exchange/v1"])} />
-        <AssertEquals actual={exchanges.map(exchange => [exchange.joined, exchange.message === null])} expected={[[true, true], [true, path === "exit"]]} />
+        <AssertEquals actual={exchanges.map(exchange => [exchange.joined, exchange.message === null])} expected={[[true, true], [true, path !== "remove"]]} />
       </XMD.Build>
     </TempDir>
   </Test>

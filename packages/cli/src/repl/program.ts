@@ -3769,7 +3769,7 @@ function* drive(
         }
       }
 
-      if (departing && !ending && liveScreen === undefined && cancelWaitingOnExit !== undefined) {
+      if (departing && liveScreen === undefined && cancelWaitingOnExit !== undefined) {
         yield* cancelWaitingOnExit();
       }
 

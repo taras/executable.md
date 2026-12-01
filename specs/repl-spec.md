@@ -3372,8 +3372,9 @@ marks the actual saved message; completing-RPC metadata separately names the
 joined exchange. Neither resolves uncertain underlying-provider feedback or
 supplies a product verdict.
 
-Removing a waiting attached prompt or choosing clean Exit settles that exact
-`session/prompt` with `stopReason: "cancelled"` on its originating connection.
+Removing a waiting attached prompt or ending the REPL with `[exit]` or
+Control-C settles that exact `session/prompt` with `stopReason: "cancelled"`
+on its originating connection.
 The prompt has no saved message or provider turn. Exit closes queue admission
 and sends each waiting prompt’s result before closing the attachment transport.
 Already-started exchanges keep their existing lifecycle.
