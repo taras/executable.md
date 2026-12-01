@@ -735,10 +735,10 @@
           </If>
 
           <Terminal.WaitForText text="∞" as="toggle" />
+          <Terminal.WaitForText text="· Follow off, won’t continue" present={false} />
           <Terminal.Click at={toggle} />
           <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
           <Terminal.Screenshot name={mode.name + "-running-off"} format="png" />
-
 
           <File path="queue-release">release</File>
           <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
@@ -781,3 +781,61 @@
     </TempDir>
   </Test>
 </Each>
+
+<Test name="Follow on sends the completed Round result without a skipped-delivery note" timeout="90s">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s" expectExit={true} as="closed">
+        <Terminal.Type text="Start the held checkout round." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1 · ● running" />
+        <Terminal.WaitForText text="Queue gate held" />
+        <File path="queue-release">release</File>
+        <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
+        <Terminal.WaitForText text="Command stdout" as="stdout" />
+        <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
+        <File path="acknowledge-request">release</File>
+        <Terminal.WaitForText text="[S] Ordinary request received." />
+        <Terminal.WaitForText text="[X] Round 1 result sent to Sidekick" />
+        <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" present={false} />
+        <Terminal.Screenshot name="follow-on-completed" />
+        <Repl.Focus.Message />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <AssertEquals actual={closed.exitCode} expected={0} />
+      <File path="requests.json" as="records" />
+      <Let as="requests" value={JSON.parse(records)} />
+      <AssertEquals actual={requests.length} expected={2} />
+      <AssertEquals actual={requests[0].split("The person says:\n\n").at(-1)} expected="Start the held checkout round." />
+      <AssertStringIncludes actual={requests[1]} expected="Entry entry-1 completed." />
+      <AssertEquals actual={requests[1].includes("The person says:")} expected={false} />
+      <Json value={requests} />
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="A held Sidekick Round renders Follow on and the gold Follow-off suffix" timeout="60s">
+  <Cwd as="checkout" />
+  <TempDir as="captures">
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/follow-off.ts"]} sidekick-agent="bench-follow-off" waitTimeout="12s">
+        <Terminal.Type text="Start the held checkout round." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1 · ● running" />
+        <Terminal.WaitForText text="Queue gate held" />
+        <Terminal.WaitForText text="∞" as="toggle" />
+        <Terminal.Screenshot name="held-follow-on" />
+        <Terminal.WaitForText text="· Follow off, won’t continue" present={false} />
+        <Terminal.Click at={toggle} />
+        <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
+        <Terminal.Screenshot name="held-follow-off" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+  <Let as="images" value={captures.split("\n").map(line => line.trim()).filter(line => line.startsWith(checkout + "/.bench/") && line.endsWith(".svg"))} />
+  <AssertEquals actual={images.map(path => path.slice(path.lastIndexOf("/") + 1))} expected={["held-follow-on.svg", "held-follow-off.svg"]} />
+  <File path={images[0].slice(checkout.length + 1)} as="before" />
+  <File path={images[1].slice(checkout.length + 1)} as="after" />
+  <AssertMatch actual={before.match(/<tspan[^>]*> *∞ *<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#7ed3e8"[^>]*> *∞ *<\/tspan>/} />
+  <AssertMatch actual={after.match(/<tspan[^>]*> · Follow off, won’t continue<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#c99a3f"[^>]*> · Follow off, won’t continue<\/tspan>/} />
+</Test>
