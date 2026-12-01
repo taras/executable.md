@@ -16,6 +16,8 @@ export interface DurableAppendFence {
 }
 
 export interface DurabilityState {
+  /** Shared across this root and its children until replay reaches live work. */
+  onLive?: () => void;
   failure?: Error;
   appendFence?: DurableAppendFence;
 }
