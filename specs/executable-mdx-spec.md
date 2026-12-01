@@ -11907,6 +11907,7 @@ interface imports no CLI types:
 interface ReplPluginExtension {
   initialize?(session: { readonly workspace: string }): Operation<void>;
   readonly components?: readonly IdentityComponent[];
+  readonly sidekickComponents?: readonly IdentityComponent[];
   sidekick?(): Operation<void>;
 }
 interface ReplPluginInstallation extends PluginInstallation {

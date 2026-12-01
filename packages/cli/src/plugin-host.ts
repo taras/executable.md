@@ -220,7 +220,10 @@ export function* installPlugins(
   if (repl.length > 0) {
     yield* inspectSyntax({
       includes: [],
-      components: repl.flatMap((one) => [...(one.components ?? [])]),
+      components: repl.flatMap((one) => [
+        ...(one.components ?? []),
+        ...(one.sidekickComponents ?? []),
+      ]),
       declarations: declared,
     });
   }
@@ -253,23 +256,9 @@ function captureRepl(
   if (sidekick !== undefined && typeof sidekick !== "function") {
     throw new Error(`the Plugin ${plugin} repl.sidekick must be callable`);
   }
-  const input: unknown = Reflect.get(extension, "components");
-  if (input !== undefined && !Array.isArray(input)) {
-    throw new Error(`the Plugin ${plugin} repl.components must be an array`);
-  }
-  const components: IdentityComponent[] = [];
-  for (const component of input ?? []) {
-    if (
-      component === null ||
-      typeof component !== "object" ||
-      typeof component.factory !== "function"
-    ) {
-      throw new Error(`the Plugin ${plugin} repl.components must declare identity factories`);
-    }
-    components.push(component);
-  }
   return Object.freeze({
-    components: Object.freeze(components),
+    components: captureComponents(extension, plugin, "components"),
+    sidekickComponents: captureComponents(extension, plugin, "sidekickComponents"),
     tabs: captureTabs(Reflect.get(extension, "tabs"), tabIds),
     ...(initialize === undefined
       ? {}
@@ -279,4 +268,27 @@ function captureRepl(
         }),
     ...(sidekick === undefined ? {} : { sidekick: () => sidekick.call(extension) }),
   });
+}
+
+function captureComponents(
+  extension: object,
+  plugin: string,
+  field: "components" | "sidekickComponents",
+): readonly IdentityComponent[] {
+  const input: unknown = Reflect.get(extension, field);
+  if (input !== undefined && !Array.isArray(input)) {
+    throw new Error(`the Plugin ${plugin} repl.${field} must be an array`);
+  }
+  const components: IdentityComponent[] = [];
+  for (const component of input ?? []) {
+    if (
+      component === null ||
+      typeof component !== "object" ||
+      typeof component.factory !== "function"
+    ) {
+      throw new Error(`the Plugin ${plugin} repl.${field} must declare identity factories`);
+    }
+    components.push(component);
+  }
+  return Object.freeze(components);
 }

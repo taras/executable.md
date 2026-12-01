@@ -115,7 +115,9 @@ export function sidekickResponseCeiling(
   failed: (error: Error) => void = () => {},
   project?: (value: unknown) => Result<Json | undefined>,
 ): ResponseCeiling {
-  const components = Object.freeze(extensions.flatMap((one) => [...(one.components ?? [])]));
+  const components = Object.freeze(
+    extensions.flatMap((one) => [...(one.components ?? []), ...(one.sidekickComponents ?? [])]),
+  );
   const builtin = [
     ...sidekickObservations(requests, journal),
     ...sidekickMutations(requests, journal),

@@ -356,7 +356,7 @@ function ceilingFor(asked: Asked, options: StubOptions = {}): ResponseCeiling {
   // The session checklist arrives as the contribution a `repl` command selects,
   // which is how every control beyond this CLI's builtins reaches a ceiling.
   return sidekickResponseCeiling(requests(asked, journal, options), journal, [
-    { components: [todoDeclaration()] },
+    { sidekickComponents: [todoDeclaration()] },
   ]);
 }
 

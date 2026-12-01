@@ -522,11 +522,13 @@ describe("1113: project placement before live recovery", () => {
       // what was collected rather than about how many things a profile has.
       const contributed = profile.repl ?? [];
       expect(
-        contributed.flatMap((one) => [...(one.components ?? [])]).map((one) => one.name),
+        contributed.flatMap((one) => [...(one.sidekickComponents ?? [])]).map((one) => one.name),
       ).toEqual(["Sidekick.Todo"]);
       // The counter contributed its `initialize` exactly once and declared no
       // component, so it was collected once and is still distinct.
-      expect(contributed.filter((one) => (one.components ?? []).length === 0)).toHaveLength(1);
+      expect(contributed.filter((one) => (one.sidekickComponents ?? []).length === 0)).toHaveLength(
+        1,
+      );
       expect(contributed).toHaveLength(2);
       if (profile.access === undefined) {
         throw new Error("missing host file roots");
