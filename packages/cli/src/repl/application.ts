@@ -13623,10 +13623,12 @@ export function nextChatActivitySecond(
   admission: ReplAdmission,
 ): number | undefined {
   const workspace = staged(view);
+  const window = admission.windows.get(SIDEKICK_WINDOW);
   if (
     workspace === undefined ||
     view.frameAt === undefined ||
-    (admission.windows.get(SIDEKICK_WINDOW)?.count ?? 0) === 0
+    window === undefined ||
+    window.count === 0
   ) {
     return undefined;
   }
@@ -13638,13 +13640,12 @@ export function nextChatActivitySecond(
       : component.started + componentSeconds(component, view.frameAt) + 1;
   const reading = view.live.sidekick;
   const pending = reading?.current ? reading.pending : undefined;
-  const window = admission.windows.get(SIDEKICK_WINDOW);
-  if (pending !== undefined && window?.more !== true) {
+  if (pending !== undefined && (!window.more || view.restorationNotice !== undefined)) {
     next = Math.min(next, pending.started + elapsedSeconds(pending.started, view.frameAt) + 1);
   }
   for (const { activity } of chatActivity(view, workspace)) {
     if (activity.finished === undefined) {
-      const elapsed = Math.max(0, Math.floor(view.frameAt - activity.started));
+      const elapsed = elapsedSeconds(activity.started, view.frameAt);
       next = Math.min(next, activity.started + elapsed + 1);
     }
   }
