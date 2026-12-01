@@ -74,59 +74,110 @@ function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
   );
 }
 
-describe("reopening a REPL with a silent command", () => {
+describe("reopening a REPL with silent work", () => {
   beforeEach(journalBeforeEach(OWNER));
-  for (const bound of [false, true]) {
-    it(`opens the selected entry while a silent ${bound ? "bound" : "foreground"} command resumes`, function* () {
+  const held = "```sh exec\nwait-for-release\n```";
+  const recorded = "```sh exec\nalready-recorded\n```";
+  function parallel(first: string, second: string): string {
+    return ["<All>", "<Spawn>", first, "</Spawn>", "<Spawn>", second, "</Spawn>", "</All>"].join(
+      "\n",
+    );
+  }
+  const cases = [
+    { name: "foreground command", source: held, recordedCalls: 0, stop: false },
+    {
+      name: "bound command",
+      source: recorded + '\n\n```sh exec as="result"\nwait-for-release\n```',
+      recordedCalls: 1,
+      stop: true,
+    },
+    {
+      name: "first parallel branch",
+      source: parallel(held, recorded),
+      recordedCalls: 1,
+      stop: true,
+      sibling: true,
+    },
+    {
+      name: "last parallel branch",
+      source: parallel(recorded, held),
+      recordedCalls: 1,
+      stop: true,
+      sibling: true,
+    },
+    {
+      name: "fetch",
+      source: '<Fetch url="https://example.test/wait" as="result" />',
+      recordedCalls: 0,
+      stop: true,
+    },
+  ];
+  for (const scenario of cases) {
+    it(`opens the selected entry while a silent ${scenario.name} resumes`, function* () {
       const host = yield* useMountedHost();
       const size = { columns: 160, rows: 44 };
-      const firstStart = withResolvers<void>();
-      const resumedStart = withResolvers<void>();
       const release = withResolvers<void>();
-      let retainedCalls = 0;
+      let recordedCalls = 0;
       let runningCalls = 0;
+      function* waitForRelease(): Operation<void> {
+        runningCalls += 1;
+        yield* release.operation;
+      }
       yield* API.Process.around({
         *exec([options]) {
           if (options.command.at(-1)?.trim() === "already-recorded") {
-            retainedCalls += 1;
+            recordedCalls += 1;
           } else {
-            (runningCalls === 0 ? firstStart : resumedStart).resolve();
-            runningCalls += 1;
-            yield* release.operation;
+            yield* waitForRelease();
           }
           return { exitCode: 0, stdout: undefined, stderr: undefined };
         },
       });
-
+      yield* API.Fetch.around({
+        *fetch() {
+          yield* waitForRelease();
+          throw new Error("the held fetch should have been stopped");
+        },
+      });
       const before = yield* scoped(function* () {
         const page = yield* useReplPage({ host, size });
         yield* submit(page, "Saved entry");
         yield* page.until("the completed first entry", (one) => one.shows("1 ✓"));
-        const source = bound
-          ? '```sh exec\nalready-recorded\n```\n\n```sh exec as="result"\nwait-for-release\n```'
-          : "```sh exec\nwait-for-release\n```";
-        yield* submit(page, source, 2);
-        yield* firstStart.operation;
+        yield* submit(page, scenario.source, 2);
+        yield* awaitedFact("the first operation started", function* () {
+          return runningCalls === 1;
+        });
         const { execution } = yield* mountedReading(page.repl);
         const entry = yield* host.repository.open(execution);
+        if (scenario.sibling) {
+          yield* awaitedFact("the completed sibling was recorded", function* () {
+            return (yield* entry.stream.readAll()).some(
+              (event) =>
+                event.type === "close" &&
+                event.coroutineId !== "root" &&
+                event.result.status === "ok",
+            );
+          });
+        }
         return { execution, events: yield* entry.stream.readAll() };
       });
-
       const page = yield* useReplPage({
         host,
         size,
         location: `xmd://repl/${before.execution}/entries/entry-1?view=sidekick&right=sidekick`,
       });
       yield* page.until(
-        "the selected entry beside the running command",
+        "the selected entry beside the running entry",
         (one) => one.shows("Saved entry") && one.shows("Entry 2 running"),
       );
-      yield* resumedStart.operation;
+      yield* awaitedFact("the operation resumed", function* () {
+        return runningCalls === 2;
+      });
       const entry = yield* host.repository.open(before.execution);
       expect(yield* entry.stream.readAll()).toEqual(before.events);
-      if (bound) {
+      if (scenario.stop) {
         yield* page.press("Stop", { onRow: "+ New Round" });
-        yield* page.until("the stopped command is joined", (one) => one.shows("Ready for Entry 3"));
+        yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Entry 3"));
         expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
           "cancelled",
         );
@@ -134,7 +185,7 @@ describe("reopening a REPL with a silent command", () => {
         release.resolve();
         yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
       }
-      expect(retainedCalls).toBe(bound ? 1 : 0);
+      expect(recordedCalls).toBe(scenario.recordedCalls);
       expect(runningCalls).toBe(2);
     });
   }
