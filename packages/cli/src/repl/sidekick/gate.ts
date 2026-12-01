@@ -299,14 +299,13 @@ export function cleared(
   };
 }
 
-export interface Instruction {
+export type Instruction = {
   /** The Message revision captured when this instruction was accepted. */
   readonly message: number;
   /** The Draft revision whose takeover this saved instruction may release. */
   readonly draft: number;
   /** Composer acceptance clears its exact Message revision; saved Retry clears none. */
-  readonly from: "composer" | "saved";
-}
+} & ({ readonly from: "composer" } | { readonly from: "saved"; readonly conversation: string });
 
 export function acceptedMessage(
   held: Instruction,

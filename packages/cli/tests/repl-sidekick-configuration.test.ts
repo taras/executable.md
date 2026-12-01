@@ -2159,7 +2159,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     expect(draftHolds(page.screen(), "mine")).toBe(true);
   });
 
-  it("CFG5: a message that worked retires the retry an older failure left", function* () {
+  it("CFG5: a later answer leaves the earlier failed request actionable", function* () {
     const page = yield* useReplPage();
     const repl = page.repl;
     repl.fake.script({ reply: "", stopReason: "refusal" });
@@ -2173,17 +2173,11 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
 
-    // Something else asked, and answered. The failure is still in the history
-    // and still readable, but it is behind a reply now: resending it would put
-    // it out of order with what the agent has already been told.
     yield* sendMessage(page, "try this");
     yield* page.until(
-      "the later reply, with the older retry retired",
-      (one) => one.shows("This one worked.") && sidekickIdle(one) && !retryOffered(one),
+      "the later reply, with the earlier failed request actionable",
+      (one) => one.shows("This one worked.") && sidekickIdle(one) && retryOffered(one),
     );
-    expect(page.screen().shows("[retry]")).toBe(false);
-    // The attempt itself was kept: this is about what is offered, not about
-    // rewriting what happened.
     const read = yield* settledReading(repl);
     expect(read.chat.filter((record) => record.kind === "message")).toHaveLength(2);
     expect(page.screen().shows("(unfinished)")).toBe(true);
