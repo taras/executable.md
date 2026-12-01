@@ -1187,9 +1187,12 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Screenshot name="jump-returned" />
         <File path="live-finish">release</File>
         <Terminal.WaitForText text="Log row 60" />
-        <Terminal.WaitForText text="Send" row={controls.row} />
+        <Terminal.WaitForText text="Enqueue" row={controls.row} />
         <Terminal.WaitForText text="jump to latest" present={false} />
         <Terminal.Screenshot name="jump-following" />
+        <File path="live-complete">release</File>
+        <Terminal.WaitForText text="Send" row={controls.row} />
+        <Terminal.WaitForText text="jump to latest" present={false} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>

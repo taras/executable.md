@@ -65,7 +65,7 @@ function handle(line) {
         });
         gate(turn, "live-finish", () => {
           update("\nLog row 60</Output>");
-          settle(turn, "end_turn");
+          gate(turn, "live-complete", () => settle(turn, "end_turn"));
         });
       });
     } else {
