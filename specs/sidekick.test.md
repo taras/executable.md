@@ -209,6 +209,7 @@
         <File path="stream-second">release</File>
         <Terminal.WaitForText text="claude · second · streaming · " at={{row: round.row + 2, column: round.column}} />
         <File path="finish-second">release</File>
+        <Terminal.WaitForText text="[S] Checkout review complete." count={2} />
         <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="settled" />
         <Terminal.WaitForText text="claude · first · Completed · " at={{row: settled.row + 1, column: settled.column}} />
         <Terminal.WaitForText text="claude · second · Completed · " at={{row: settled.row + 2, column: settled.column}} />
