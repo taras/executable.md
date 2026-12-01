@@ -3961,7 +3961,7 @@ function* drive(
       }
 
       if (departing && liveScreen === undefined) {
-        if (!ending && cancelWaitingOnExit !== undefined) {
+        if (cancelWaitingOnExit !== undefined) {
           yield* cancelWaitingOnExit();
         }
         departingQueue = dispatch.closeQueue();
