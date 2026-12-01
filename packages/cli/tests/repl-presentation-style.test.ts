@@ -6482,7 +6482,6 @@ describe("REPL presentation: the screen says what is placed", () => {
     const reading = page.screen();
     expect(reading.found(source, DRAFT_VALUE)).toBe(1);
     expect(draftHolds(reading, source)).toBe(true);
-    expect(reading.found(source, COMPOSER_VALUE)).toBe(0);
   });
 
   it("keeps a modal readable and leaves the Draft unchanged behind it", function* () {

@@ -740,7 +740,7 @@ describe("the dedicated ReplBench job", () => {
     expect(tools?.run?.trim().endsWith("examples/repl-bench/tests")).toBe(true);
   });
 
-  it("runs the tests that drive a host terminal only on pushes to main", function* () {
+  it("runs product acceptance on each event and the additional host journeys on main", function* () {
     const bench = (yield* workflow())["repl-bench"];
     const tools = bench?.steps.find((step) => step.name === "Check REPL bench tools");
     const terminal = bench?.steps.find((step) =>
@@ -751,9 +751,18 @@ describe("the dedicated ReplBench job", () => {
       "examples/repl-bench/tests/teardown.test.ts",
     ];
 
-    expect(terminal?.if).toBe("github.event_name == 'push'");
+    const product = bench?.steps.find((step) =>
+      step.run?.includes("test specs --reporter=failures"),
+    );
+    expect(product?.run).toContain("packages/cli/src/deno.ts test specs");
+    expect(product?.if).toBe("${{ !cancelled() && steps.prepare.outcome == 'success' }}");
+    const bun = bench?.steps.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
+    expect(bun?.with?.["bun-version"]).toBeDefined();
+    expect(bun?.if).toBeUndefined();
+    expect(terminal?.if).toBe(
+      "github.event_name == 'push' && !cancelled() && steps.prepare.outcome == 'success'",
+    );
     expect(terminal?.run).toContain("deno test ");
-    expect(terminal?.run).toContain("test specs --reporter=failures");
     expect(tools?.run).toContain(`--ignore=${nativeTests.join(",")}`);
     for (const file of nativeTests) {
       expect(terminal?.run).toContain(file);
@@ -769,13 +778,21 @@ describe("the dedicated ReplBench job", () => {
     expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
   });
 
-  it("uploads the failed journeys' journals beside their bench evidence", function* () {
+  it("uploads each host's acceptance captures and available diagnostics on success and failure", function* () {
     const bench = (yield* workflow())["repl-bench"];
     const upload = bench?.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
 
-    expect(upload?.if).toBe("github.event_name == 'push' && (failure() || cancelled())");
+    expect(bench?.env?.XMD_TEST_ARTIFACTS).toBe(
+      "${{ github.workspace }}/repl bench checkout/.xmd/test-artifacts",
+    );
+    expect(upload?.if).toBe("always()");
+    expect(upload?.with?.name).toBe(
+      "repl-bench-${{ matrix.host }}-attempt-${{ github.run_attempt }}",
+    );
     expect(upload?.with?.["include-hidden-files"]).toBe("true");
     expect(upload?.with?.path?.trim().split("\n")).toEqual([
+      "repl bench checkout/.bench/product-specs.log",
+      "repl bench checkout/.bench/example-journeys.log",
       "repl bench checkout/.bench/*/run.json",
       "repl bench checkout/.bench/*/screen.txt",
       "repl bench checkout/.bench/*/*.svg",

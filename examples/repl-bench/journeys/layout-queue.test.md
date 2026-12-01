@@ -110,36 +110,3 @@
     </Terminal>
   </TempDir>
 </Test>
-
-<Test name="#971 a narrow queue scrolls to the last waiting message" timeout="60s">
-  <TempDir>
-    <Terminal columns={72} rows={20}>
-      <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-queue.md"}>
-        <Terminal.Type text="Start the held checkout round." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="1 ●" timeout="45s" />
-        <Terminal.WaitForText text="Stop  ∞  Enqueue" />
-        <Terminal.Focus target="sidekick-composer" />
-        <Each in={[1, 2, 3, 4, 5, 6, 7]} let="position">
-          <Let as="message" value={"Waiting message " + position} />
-          <Terminal.Region name="sidekick-composer">
-            <Terminal.Type text={message} />
-            <Terminal.WaitForText text={message} />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text={message} present={false} />
-          </Terminal.Region>
-        </Each>
-        <Terminal.WaitForText text="↓ more" />
-        <Terminal.WaitForText text="Waiting message 1" as="first" />
-        <Terminal.WaitForText text="Waiting message 7" present={false} />
-        <Terminal.Screenshot name="long-queue-top" />
-        <Terminal.Scroll delta={1} at={first} />
-        <Terminal.WaitForText text="Waiting message 4" as="next" />
-        <Terminal.Scroll delta={1} at={next} />
-        <Terminal.WaitForText text="↑ more" />
-        <Terminal.WaitForText text="Waiting message 7" />
-        <Terminal.Screenshot name="long-queue-bottom" />
-      </XMD.Repl>
-    </Terminal>
-  </TempDir>
-</Test>

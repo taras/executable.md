@@ -653,12 +653,16 @@
           <Terminal.Type text="Start the held checkout round." />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="1 ●" timeout="45s" />
+          <If condition={size[0] === 72}>
+            <Terminal.WaitForText text="Stop  ∞  Enqueue" />
+          </If>
           <Repl.Focus.Message />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <Terminal.Region name="sidekick-composer">
               <Terminal.Type text={"Queue witness " + number} />
               <Terminal.WaitForText text={"Queue witness " + number} />
               <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text={"Queue witness " + number} present={false} />
               <Terminal.WaitForText text="Send sidekick a message" />
             </Terminal.Region>
           </Each>
