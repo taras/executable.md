@@ -305,7 +305,7 @@ export function* runSidekickBridge(path: string, childId?: string): Operation<vo
             message: completed.message,
             joined: completed.ending?.joined ?? false,
           };
-          if (!accepted || completed.ending === null || !completed.ending.joined) {
+          if (completed.ending === null || !completed.ending.joined) {
             throw new acp.RequestError(-32000, "Sidekick completion is unestablished.", metadata);
           }
           if (completed.ending.outcome === "cancelled") {
@@ -313,6 +313,9 @@ export function* runSidekickBridge(path: string, childId?: string): Operation<vo
               stopReason: "cancelled",
               _meta: { "executablemd.sidekick-exchange/v1": metadata },
             };
+          }
+          if (!accepted) {
+            throw new acp.RequestError(-32000, "Sidekick completion is unestablished.", metadata);
           }
           if (completed.ending.outcome !== "completed") {
             throw new acp.RequestError(

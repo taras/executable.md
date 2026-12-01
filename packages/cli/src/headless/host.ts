@@ -169,7 +169,7 @@ export function* useHeadlessChildren(
                 yield* scoped(function* () {
                   ready.resolve(
                     Ok(
-                      yield* useSidekickAttachment(
+                      (yield* useSidekickAttachment(
                         path,
                         {
                           owner: root.owner,
@@ -181,7 +181,7 @@ export function* useHeadlessChildren(
                           child: { sessionId, session: root.session, direct: root.direct, view },
                         },
                         conversation,
-                      ),
+                      )).descriptor,
                     ),
                   );
                   yield* suspend();

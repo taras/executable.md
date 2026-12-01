@@ -1859,6 +1859,7 @@ While messages wait, a list above the composer shows the notice
 order. Each message shows its origin, text and `X`, accessible as *Remove
 message*. X withdraws its exact still-pending message. The list and notice
 collapse when the final message leaves. The queue has no tab or count.
+An attached client receives an ACP `cancelled` result for its withdrawn prompt.
 
 At 160, 120 and 72 columns the queue shows up to five, four and three fitted
 rows respectively, as constrained by the available height. Overflow scrolls
@@ -3370,6 +3371,12 @@ answer or bare `end_turn` does not prove joined completion. Acceptance metadata
 marks the actual saved message; completing-RPC metadata separately names the
 joined exchange. Neither resolves uncertain underlying-provider feedback or
 supplies a product verdict.
+
+Removing a waiting attached prompt or choosing clean Exit settles that exact
+`session/prompt` with `stopReason: "cancelled"` on its originating connection.
+The prompt has no saved message or provider turn. Exit closes queue admission
+and sends each waiting prompt’s result before closing the attachment transport.
+Already-started exchanges keep their existing lifecycle.
 
 EOF and bridge loss detach observation while the live producer retains its
 reservation. Explicit ACP cancel captures and joins only that attachment's exact

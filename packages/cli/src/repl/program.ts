@@ -2292,6 +2292,7 @@ function* drive(
         cwd: options.profile.projectCwd ?? workspace,
       });
     }
+    let cancelWaitingOnExit: (() => Operation<void>) | undefined;
     if (options.sidekickAcp !== undefined) {
       try {
         if (ending) {
@@ -2329,13 +2330,14 @@ function* drive(
         if (ending) {
           return Ok({ location: exitLocation(state), refusal: undefined });
         }
-        yield* useSidekickAttachment(options.sidekickAcp, {
+        const attachment = yield* useSidekickAttachment(options.sidekickAcp, {
           owner: sidekick,
           dispatch,
           reads: sidekickRoot,
           execution: execution.id,
           cwd: options.profile.projectCwd ?? workspace,
         });
+        cancelWaitingOnExit = attachment.cancelWaitingOnExit;
       } catch (error) {
         return Err(error instanceof Error ? error : new Error("Sidekick attachment refused."));
       }
@@ -3847,6 +3849,9 @@ function* drive(
       }
 
       if (departing) {
+        if (!ending && cancelWaitingOnExit !== undefined) {
+          yield* cancelWaitingOnExit();
+        }
         // The configuration job first, before the return below unwinds the scope
         // that owns the writer and the provider. A save already reaching the
         // file is seen through to its record and this writer's memory of it; one

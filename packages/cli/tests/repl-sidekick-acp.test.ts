@@ -155,7 +155,7 @@ function* world(options: Parameters<typeof useHarness>[1] = {}, install?: () => 
     changed() {},
   });
   const path = join(home, "attachment.json");
-  const descriptor = yield* useSidekickAttachment(path, {
+  const { descriptor } = yield* useSidekickAttachment(path, {
     owner: held.owner,
     dispatch,
     reads: rootReads(held.session, held.profile),
@@ -1921,13 +1921,13 @@ describe("minimal live Sidekick ACP attachment", () => {
     let descriptor: z.infer<typeof Descriptor> | undefined;
     const file = join(one.home, "exit.json");
     yield* scoped(function* () {
-      descriptor = yield* useSidekickAttachment(file, {
+      ({ descriptor } = yield* useSidekickAttachment(file, {
         owner: one.held.owner,
         dispatch: one.dispatch,
         reads: rootReads(one.held.session, one.held.profile),
         execution: one.descriptor.execution,
         cwd: one.descriptor.cwd,
-      });
+      }));
     });
     yield* refused(until(lstat(file)));
     if (descriptor === undefined) {
