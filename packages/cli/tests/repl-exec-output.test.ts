@@ -10,6 +10,7 @@ import type { Operation } from "effection";
 import { API } from "@executablemd/runtime";
 import { useTempFileCompiler, Elicitation } from "@executablemd/core";
 import { InMemoryStream } from "@executablemd/durable-streams";
+import { ReplTerminal } from "../src/repl/terminal.ts";
 import { openReplSession } from "../src/repl/session.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
 
@@ -114,7 +115,17 @@ describe("reopening a REPL with silent work", () => {
   ];
   for (const scenario of cases) {
     it(`opens the selected entry while a silent ${scenario.name} resumes`, function* () {
-      const host = yield* useMountedHost();
+      let reopening = false;
+      let selectedFrameWritten = false;
+      let selectedBeforeReplay: boolean | undefined;
+      const host = yield* useMountedHost({
+        *entryInstallation() {
+          if (reopening) {
+            selectedBeforeReplay = selectedFrameWritten;
+          }
+          return { *install() {} };
+        },
+      });
       const size = { columns: 160, rows: 44 };
       const release = withResolvers<void>();
       let recordedCalls = 0;
@@ -161,6 +172,15 @@ describe("reopening a REPL with silent work", () => {
         }
         return { execution, events: yield* entry.stream.readAll() };
       });
+      reopening = true;
+      yield* ReplTerminal.around({
+        *write([bytes], next) {
+          yield* next(bytes);
+          if (new TextDecoder().decode(bytes).includes("Saved entry")) {
+            selectedFrameWritten = true;
+          }
+        },
+      });
       const page = yield* useReplPage({
         host,
         size,
@@ -185,6 +205,7 @@ describe("reopening a REPL with silent work", () => {
         release.resolve();
         yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
       }
+      expect(selectedBeforeReplay).toBe(true);
       expect(recordedCalls).toBe(scenario.recordedCalls);
       expect(runningCalls).toBe(2);
     });

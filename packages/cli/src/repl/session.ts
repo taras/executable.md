@@ -630,8 +630,11 @@ export function submitReplEntry(
 }
 
 /** Reconstruct one execution from the history its file holds. */
-export function openReplSession(options: ReplSessionOptions): Operation<Result<ReplSession>> {
-  return start(options, undefined);
+export function openReplSession(
+  options: ReplSessionOptions,
+  presented?: Operation<void>,
+): Operation<Result<ReplSession>> {
+  return start(options, undefined, presented);
 }
 
 /**
@@ -710,6 +713,7 @@ interface ReplEntryTask {
 function* start(
   options: ReplSessionOptions,
   submitted: string | undefined,
+  presented?: Operation<void>,
 ): Operation<Result<ReplSession>> {
   const {
     execution,
@@ -796,6 +800,8 @@ function* start(
   const outputs = createSignal<string, never>();
   const opening = withResolvers<Result<ReplSession>>();
   let answered = false;
+  let replayFailure: Error | undefined;
+  const restoredKey = pendingResume?.key;
 
   /**
    * Everything this session owns lives here, and nothing outside it does.
@@ -820,7 +826,10 @@ function* start(
     // Created before anything can start an entry, and owned by this session:
     // its consumers outlive every element's dispatch, which is the only place
     // a terminal observation can reach them.
-    let resume = pendingResume === undefined ? undefined : resumedEntryAdmission(reached);
+    let resume =
+      pendingResume !== undefined && presented === undefined
+        ? resumedEntryAdmission(reached)
+        : undefined;
     const lifecycle = yield* useReplLifecycle(
       resume === undefined ? undefined : () => resume?.entering(),
     );
@@ -914,6 +923,9 @@ function* start(
      * prefix that still looks plausible.
      */
     function readingAt(at: string | undefined, resident = true): Result<ReplReading> {
+      if (replayFailure !== undefined) {
+        return Err(replayFailure);
+      }
       if (history !== undefined) {
         const prefix = history.reading(at, resident);
         if (!prefix.ok) {
@@ -1939,6 +1951,13 @@ function* start(
       let hostExecution: HostExecution | undefined;
       let caughtFailure: Error | undefined;
       let cleared: ReplEntryExecution["error"] = null;
+      function refuseReplay(error: Error): void {
+        if (presented !== undefined && key === restoredKey) {
+          replayFailure = error;
+          changes.send(model);
+        }
+        refuse(error);
+      }
       function selected(outcome: Result<unknown>): Result<unknown> {
         observedFailure(!outcome.ok && outcome.error === caughtFailure ? cleared : null);
         return outcome;
@@ -2151,7 +2170,7 @@ function* start(
         const joined = yield* started.stop();
         if (!joined.ok) {
           if (isReconstructionFailure(joined.error)) {
-            refuse(joined.error);
+            refuseReplay(joined.error);
           } else {
             open();
           }
@@ -2159,7 +2178,7 @@ function* start(
         }
         observedOutput(yield* consumed);
         if (!outcome.ok && isReconstructionFailure(outcome.error)) {
-          refuse(outcome.error);
+          refuseReplay(outcome.error);
           return selected(outcome);
         }
         open();
@@ -2167,7 +2186,7 @@ function* start(
       } catch (error) {
         const raised = error instanceof Error ? error : new Error(String(error));
         if (isReconstructionFailure(raised)) {
-          refuse(raised);
+          refuseReplay(raised);
         } else {
           open();
         }
@@ -2270,6 +2289,10 @@ function* start(
     const resumed = pendingResume;
     pendingResume = undefined;
     if (resumed !== undefined) {
+      if (presented !== undefined) {
+        open();
+        yield* presented;
+      }
       // Only the one segment that never finished, and only ever that one. A
       // settled range is read by the projector and handed to nobody: replaying
       // it would re-run work the file already records, and correlate one entry's
@@ -2286,6 +2309,10 @@ function* start(
             ? "project"
             : undefined,
       );
+      if (presented !== undefined) {
+        reached();
+        changes.send(model);
+      }
     } else if (submitted !== undefined && newEntry !== undefined) {
       begin(
         newEntry.key,

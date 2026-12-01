@@ -19,7 +19,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { INLINE_SOURCE_PATH, useTempFileCompiler } from "@executablemd/core";
 import { InMemoryStream, serializeDurableEvent } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
-import { createContext, ensure, race, scoped, sleep, spawn, until } from "effection";
+import { createContext, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
@@ -804,6 +804,21 @@ describe("REPL execution: reopening one history", () => {
 
       // The observer went with the session that was never published.
       expect(holder.stream.onAppend).toBe(null);
+
+      yield* scoped(function* () {
+        const presented = withResolvers<void>();
+        const session = opened(yield* openReplSession(options(holder), presented.operation));
+        expect(session.reading(undefined).ok).toBe(true);
+        const changes = yield* session.changes;
+        presented.resolve();
+        let reading = session.reading(undefined);
+        while (reading.ok) {
+          yield* changes.next();
+          reading = session.reading(undefined);
+        }
+        expect(reading.error.message).toContain("Divergence");
+        expect(yield* holder.stream.readAll()).toEqual(doctored);
+      });
     }
   });
 

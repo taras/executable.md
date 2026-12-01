@@ -1110,26 +1110,31 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
       return options.headless === undefined ? yield* refuseOpen(reason) : Err(new Error(reason));
     }
   }
-  const opened = yield* openReplSession({
-    execution,
-    projectCwd,
-    access: profile.access,
-    placement: profile.placement,
-    workspace,
-    ...(resumedWorkspaceEntry === undefined ? {} : { resumedWorkspaceEntry }),
-    ...(startup?.resumedProjectEntry === undefined
-      ? {}
-      : { resumedProjectEntry: startup.resumedProjectEntry }),
-    includes: profile.includes,
-    mounts: profile.mounts,
-    installations: profile.installations,
-    generated: profile.generated,
-    permissionMode: profile.permissionMode,
-    ...(profile.entryInstallation === undefined
-      ? {}
-      : { entryInstallation: profile.entryInstallation }),
-    ...(state.route.at === undefined ? {} : { selection: state.route.at }),
-  });
+  const presented =
+    startup !== undefined && options.headless === undefined ? withResolvers<void>() : undefined;
+  const opened = yield* openReplSession(
+    {
+      execution,
+      projectCwd,
+      access: profile.access,
+      placement: profile.placement,
+      workspace,
+      ...(resumedWorkspaceEntry === undefined ? {} : { resumedWorkspaceEntry }),
+      ...(startup?.resumedProjectEntry === undefined
+        ? {}
+        : { resumedProjectEntry: startup.resumedProjectEntry }),
+      includes: profile.includes,
+      mounts: profile.mounts,
+      installations: profile.installations,
+      generated: profile.generated,
+      permissionMode: profile.permissionMode,
+      ...(profile.entryInstallation === undefined
+        ? {}
+        : { entryInstallation: profile.entryInstallation }),
+      ...(state.route.at === undefined ? {} : { selection: state.route.at }),
+    },
+    presented?.operation,
+  );
 
   if (!opened.ok) {
     if (options.headless !== undefined) {
@@ -1153,6 +1158,7 @@ function* openReplProgram(options: ReplProgramOptions): Operation<Result<ReplOut
     unresolved,
     workspace,
     tabs,
+    presented?.resolve,
   );
 }
 
@@ -1467,6 +1473,7 @@ function* drive(
   cold: readonly ColdReservation[],
   workspace: string,
   tabs: readonly OpenReplTab[],
+  onPresented?: () => void,
 ): Operation<Result<ReplOutcome>> {
   let state = start;
   let savedMessage = start.message;
@@ -3483,7 +3490,7 @@ function* drive(
             },
           };
     function* paintCurrent() {
-      return yield* paint(
+      const painted = yield* paint(
         frames,
         tree,
         yield* rendering(),
@@ -3497,6 +3504,11 @@ function* drive(
         queueFits,
         draftWindow,
       );
+      if (painted !== undefined) {
+        onPresented?.();
+        onPresented = undefined;
+      }
+      return painted;
     }
     const draw = () => {
       wheelGeometry = undefined;
