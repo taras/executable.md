@@ -109,8 +109,9 @@ describe("reopening a REPL with a silent command", () => {
       size,
       location: `xmd://repl/${copy.id}/entries/entry-1?view=sidekick&right=sidekick`,
     });
-    yield* page.until("the selected entry while the command waits", (one) =>
-      one.shows("Saved entry") && one.shows("Entry 2 running"),
+    yield* page.until(
+      "the selected entry while the command waits",
+      (one) => one.shows("Saved entry") && one.shows("Entry 2 running"),
     );
     expect(yield* copy.stream.readAll()).toEqual(retained);
     release.resolve();
