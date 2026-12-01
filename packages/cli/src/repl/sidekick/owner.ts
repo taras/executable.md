@@ -120,6 +120,7 @@ import type {
   PromptRecord,
 } from "@executablemd/agent/host";
 import { serializeError } from "@executablemd/durable-streams";
+import { ReplClock } from "../frame.ts";
 import { useAgentConversation } from "@executablemd/agent/host";
 import type { AgentConversation } from "@executablemd/agent/host";
 import type {
@@ -571,6 +572,7 @@ export interface SidekickOwner {
   readonly recoveryPending: boolean;
   /** Whether a cycle is running, so a second one refuses rather than queueing. */
   readonly busy: boolean;
+  readonly busyStarted: number | undefined;
   /**
    * What the response in flight has said so far, where one is saying anything.
    *
@@ -859,6 +861,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     });
     let followSkipped: ReadonlySet<string> = new Set();
     let busy = false;
+    let busyStarted = 0;
     let stopped: string | undefined;
     /** The cycle in flight, for Stop to halt and for its caller to wait on. */
     let working:
@@ -1927,6 +1930,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       text: string,
       options: SidekickMessageOptions = { origin: { kind: "ui" } },
     ): Operation<Result<SidekickTurn>> {
+      const started = yield* ReplClock.operations.now();
       if (busy) {
         return Err(
           new SidekickOwnerError(
@@ -1944,6 +1948,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         stopped = undefined;
       }
       joined = undefined;
+      busyStarted = started;
       busy = true;
       // Said before anything suspends, because busy is what the screen draws
       // while this runs: a notification sent only once the provider answered
@@ -3140,6 +3145,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       },
       get busy(): boolean {
         return busy;
+      },
+      get busyStarted(): number | undefined {
+        return busy ? busyStarted : undefined;
       },
       get previewing(): SidekickPreview | undefined {
         return previewing();
