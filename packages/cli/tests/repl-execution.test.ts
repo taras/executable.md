@@ -19,7 +19,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { INLINE_SOURCE_PATH, useTempFileCompiler } from "@executablemd/core";
 import { InMemoryStream, serializeDurableEvent } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
-import { createContext, ensure, race, scoped, sleep, spawn, until, withResolvers } from "effection";
+import { createContext, ensure, race, scoped, sleep, spawn, until } from "effection";
 import type { Operation, Result } from "effection";
 import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
@@ -806,16 +806,25 @@ describe("REPL execution: reopening one history", () => {
       expect(holder.stream.onAppend).toBe(null);
 
       yield* scoped(function* () {
-        const presented = withResolvers<void>();
-        const session = opened(yield* openReplSession(options(holder), presented.operation));
+        let runs = 0;
+        yield* Execution.around({
+          *document([request], next) {
+            runs++;
+            yield* next(request);
+          },
+        });
+        const session = opened(yield* openReplSession(options(holder), "manual"));
+        expect(runs).toBe(0);
         expect(session.reading(undefined).ok).toBe(true);
         const changes = yield* session.changes;
-        presented.resolve();
+        yield* session.resumeUnfinished();
+        yield* session.resumeUnfinished();
         let reading = session.reading(undefined);
         while (reading.ok) {
           yield* changes.next();
           reading = session.reading(undefined);
         }
+        expect(runs).toBe(1);
         expect(reading.error.message).toContain("Divergence");
         expect(yield* holder.stream.readAll()).toEqual(doctored);
       });
