@@ -21,7 +21,8 @@ Friction retained:
 
 - The root applies accepted Message revisions and saved Draft acknowledgements on
   its own input loop. Two acknowledgements protect two independent editors.
-- UI Stop captures current and calls synchronous hold before spawning cancel.
+- UI Stop captures the current exchange and requests a hold before spawning
+  cancel. Messages admitted during that exchange's cleanup join the held queue.
   Attachment cancel calls only its captured exchange's cancel operation.
 - Consumers still own their observation scopes and explicit external gates.
   Pending acceptance establishes no saved reference or provider acceptance.

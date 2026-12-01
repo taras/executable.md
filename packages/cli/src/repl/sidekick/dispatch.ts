@@ -185,6 +185,7 @@ export function* useSidekickDispatch(options: {
   interface Running {
     task: Task<void> | undefined;
     stopped: boolean;
+    holdRequested: boolean;
     finish(result: Result<SidekickTurn>): void;
     publish(): void;
   }
@@ -288,6 +289,9 @@ export function* useSidekickDispatch(options: {
       return Object.freeze({ pending: Object.freeze(pending.map((one) => one.row)), held });
     },
     hold() {
+      if (activeFamily !== undefined) {
+        activeFamily.holdRequested = true;
+      }
       held = pending.length === 0 ? undefined : STOPPED;
       updated();
     },
@@ -298,6 +302,9 @@ export function* useSidekickDispatch(options: {
       const ready = guard(pending[0]);
       if (!ready.ok) {
         return ready;
+      }
+      if (activeFamily !== undefined) {
+        activeFamily.holdRequested = false;
       }
       held = undefined;
       updated();
@@ -630,7 +637,13 @@ export function* useSidekickDispatch(options: {
         });
       }
       function launch(prepared: Prepared | undefined): Result<void> {
-        const family: Running = { task: undefined, stopped: false, finish() {}, publish() {} };
+        const family: Running = {
+          task: undefined,
+          stopped: false,
+          holdRequested: false,
+          finish() {},
+          publish() {},
+        };
         const first = entry.activate(family, prepared);
         if (!first.ok) {
           return first;
@@ -791,7 +804,7 @@ export function* useSidekickDispatch(options: {
         association = owner.reading.ok ? owner.reading.value.active : association;
       }
       pending.push(entry);
-      if (stop !== undefined && owner.recoveryPending && held === undefined) {
+      if (held === undefined && (activeFamily?.holdRequested === true || stop !== undefined)) {
         held = STOPPED;
       }
       publish();
