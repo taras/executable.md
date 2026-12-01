@@ -742,7 +742,7 @@
           <Terminal.WaitForText text="· Follow off, won’t continue" present={false} />
           <Terminal.Click at={toggle} />
           <Terminal.WaitForText text="Round 1 · ● running · Follow off, won’t continue" />
-          <Terminal.Screenshot name={mode.name + "-running-off"} format="png" />
+          <Terminal.Screenshot name={mode.name + "-running-off"} />
 
           <File path="queue-release">release</File>
           <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
@@ -752,7 +752,7 @@
             <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
             <Terminal.WaitForText text={"[U] " + mode.message} />
           </If>
-          <Terminal.Screenshot name={mode.name + "-completed"} format="png" />
+          <Terminal.Screenshot name={mode.name + "-completed"} />
           <Terminal.WaitForText text="+ New Round" as="newRound" />
           <Terminal.Click at={newRound} />
           <Terminal.WaitForText text="Round 2 · draft" />
@@ -760,7 +760,7 @@
           <Terminal.Click at={round} />
           <Terminal.WaitForText text="Command stdout" as="stdout" />
           <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
-          <Terminal.Screenshot name={mode.name + "-inspected"} format="png" />
+          <Terminal.Screenshot name={mode.name + "-inspected"} />
 
           <If condition={!mode.waiting}>
             <Repl.Focus.Message />
@@ -771,7 +771,7 @@
           <Terminal.WaitForText text="[S] Ordinary request received." />
           <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
           <Terminal.WaitForText text="[X]" present={false} />
-          <Terminal.Screenshot name={mode.name + "-acknowledged"} format="png" />
+          <Terminal.Screenshot name={mode.name + "-acknowledged"} />
           <Repl.Focus.Message />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
