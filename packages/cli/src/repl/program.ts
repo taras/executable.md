@@ -3769,6 +3769,10 @@ function* drive(
         }
       }
 
+      if (departing && !ending && liveScreen === undefined && cancelWaitingOnExit !== undefined) {
+        yield* cancelWaitingOnExit();
+      }
+
       // Before the reports, because a fill raises the draft revision and an
       // admission clears only the revision it admitted: applied in this order, a
       // reply that filled the draft while its own submission was being prepared
@@ -3849,9 +3853,6 @@ function* drive(
       }
 
       if (departing) {
-        if (!ending && cancelWaitingOnExit !== undefined) {
-          yield* cancelWaitingOnExit();
-        }
         // The configuration job first, before the return below unwinds the scope
         // that owns the writer and the provider. A save already reaching the
         // file is seen through to its record and this writer's memory of it; one
