@@ -360,17 +360,19 @@ export function* useSidekickDispatch(options: {
           ? owner.humanStop?.at
           : undefined;
       const retry = instruction?.from === "saved" ? instruction : undefined;
-      const retryWhileHeld = origin.kind === "ui" && retry !== undefined && held !== undefined;
+      const retryWhileHeld =
+        origin.kind === "ui" &&
+        retry !== undefined &&
+        held !== undefined &&
+        current === undefined &&
+        preparing === undefined &&
+        !owner.busy;
       if (!recover) {
         const ready = guard({ stop });
         if (!ready.ok) {
           return ready;
         }
-        if (retryWhileHeld) {
-          if (owner.busy || current !== undefined || preparing !== undefined) {
-            return Err(new Error("The Sidekick is already working on a message."));
-          }
-        } else if (held?.kind === "failure") {
+        if (!retryWhileHeld && held?.kind === "failure") {
           return Err(new Error(held.reason));
         }
       }
