@@ -305,11 +305,11 @@ scopes, File operands are ordinary project paths. Testing remains session-owned.
 
 ## The shared checklist
 
-Edit the TODO checklist above Message or read it with `<Sidekick.Todo />`.
+The person edits the checklist in the TODO tab. Sidekick responses read it with `<Sidekick.Todo />`.
 A bare read returns the exact `todo.md` source when it contains tasks, or
 “The checklist is empty.” A Sidekick response sends this text to the Sidekick
 as control feedback. The person sees content published through an explicit
-`Output`. A bare read in a REPL entry renders the result as inert text.
+`Output`. Ordinary entries have no `Sidekick.Todo` declaration.
 
 `<Sidekick.Todo as="items" />` binds an ordered array of items with `text` and
 `completed` fields. One `todo.md` in the session workspace owns this list across
@@ -402,8 +402,9 @@ appropriately. Read Sidekick.Todo if you need the current checklist.
 
 The checklist is a selected Plugin's `repl.tabs` contribution. Its tab owns
 the checklist content and edit transitions. The session provides the measured
-list and field, focus and viewport position. The same Plugin contributes the live session service, the single `Sidekick.Todo` declaration both surfaces read
-it through, and the default-max `Agent.prompt` content and resource middleware
+list and field, focus and viewport position. The same Plugin contributes the
+live session service, the `Sidekick.Todo` response component, and the default-max
+`Agent.prompt` content and resource middleware
 that carries committed changes into a held turn's content. That middleware is
 not a feature-owned provider rewrite: a held turn's own terminal keeps the
 captured provider, the selected agent and the exact checked Session, and the
@@ -3437,8 +3438,9 @@ remain selected. The first selected initializer is outermost and cleanup unwinds
 in reverse order.
 
 `repl.components` declares identity components once. The ordinary entry vocabulary
-and eligible Sidekick forms derive from those declarations; absent generated
-metadata offers no generated form. Canonical identity, form dispatch and effect
+and eligible Sidekick forms derive from those declarations. Additional identities in
+`repl.sidekickComponents` belong exclusively to the response vocabulary. For both lists,
+absent generated metadata offers no generated form. Canonical identity, form dispatch and effect
 permissions still decide execution. `repl.sidekick()` runs once per live
 conversation after its provider is installed and before capture, sharing initialized
 session state. A contribution composes a held turn by installing ordinary

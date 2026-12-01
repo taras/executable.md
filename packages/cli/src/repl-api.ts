@@ -35,6 +35,7 @@ export interface ReplPluginExtension {
   initialize?(session: { readonly workspace: string }): Operation<void>;
   readonly tabs?: readonly ReplTab[];
   readonly components?: readonly IdentityComponent[];
+  readonly sidekickComponents?: readonly IdentityComponent[];
   sidekick?(): Operation<void>;
 }
 

@@ -4,7 +4,7 @@ import { todoTab } from "./tab.ts";
  *
  * Everything this feature needs from a session arrives through the REPL's own
  * contribution surface: the service one live logical session owns, the
- * `Sidekick.Todo` declaration both surfaces read it through, and the content
+ * `Sidekick.Todo` declaration Sidekick responses use, and the content
  * composition one held conversation's turns carry. Selecting the value is what
  * makes those happen — nothing here runs at selection, and a command this
  * Plugin does not declare for contributes no declaration, no documentation and
@@ -43,7 +43,7 @@ export function createTodoPlugin(todoRefresh?: TodoRefreshSchedule): Plugin {
             yield* useTodo(workspace, todoRefresh);
           },
           tabs: [todoTab],
-          components: [todoDeclaration()],
+          sidekickComponents: [todoDeclaration()],
           *sidekick(): Operation<void> {
             // Initialization established the service before any conversation
             // opened, so its absence here is a setup order defect rather than a

@@ -110,6 +110,18 @@ describe("Selected REPL Plugin contributions", () => {
       );
       const root = yield* ready.operation;
       expect(events.slice(0, 2)).toEqual(["start:First", "start:Second"]);
+      expect(yield* profile.vocabulary.symbols()).not.toContain("Sidekick.Todo");
+      for (const source of [
+        "<Sidekick.Todo />",
+        '<Sidekick.Todo as="items" />',
+        '<Sidekick.Todo as="items">patch</Sidekick.Todo>',
+      ]) {
+        const refused = yield* root.session.submit(source);
+        expect(refused.ok).toBe(false);
+        if (!refused.ok) {
+          expect(refused.error.message).toContain("Sidekick.Todo");
+        }
+      }
       const submission = yield* root.session.submit('<First as="one" /><Second as="two" />');
       if (!submission.ok) {
         throw submission.error;

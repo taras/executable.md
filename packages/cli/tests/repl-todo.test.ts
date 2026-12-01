@@ -25,7 +25,7 @@ import { forEach } from "@effectionx/stream-helpers";
 
 const OWNER = "packages/cli/tests/repl-todo.test.ts";
 
-function entry(
+function invokeTodo(
   source: string,
   history = new InMemoryStream(),
   componentInvocations?: ComponentInvocationHooks,
@@ -389,16 +389,16 @@ describe("TODO exact source grammar and patches", () => {
 
 describe("TODO typed component and historical result", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("requires as before write effects, shares entry state, and replays an edit without repeating it", function* () {
+  it("requires as before write effects, shares checklist state, and replays an edit without repeating it", function* () {
     const root = yield* fixture();
     const todo = yield* useTodo(root);
     const edit = "\n```diff\n@@ -0,0 +1 @@\n+- [ ] shared\n```\n</Sidekick.Todo>";
-    const missing = yield* entry("<Sidekick.Todo>" + edit);
+    const missing = yield* invokeTodo("<Sidekick.Todo>" + edit);
     expect(missing.ok).toBe(false);
     expect(yield* exists(`${root}/todo.md`)).toBe(false);
     const history = new InMemoryStream();
     const source = '<Sidekick.Todo as="items">' + edit + "\n<Json value={items} />";
-    const first = yield* entry(source, history);
+    const first = yield* invokeTodo(source, history);
     if (!first.ok) {
       throw first.error;
     }
@@ -408,19 +408,22 @@ describe("TODO typed component and historical result", () => {
     }
     expect((yield* todo.read()).items).toEqual([{ text: "shared", completed: false }]);
     const readHistory = new InMemoryStream();
-    const other = yield* entry('<Sidekick.Todo as="items" />\n<Json value={items} />', readHistory);
+    const other = yield* invokeTodo(
+      '<Sidekick.Todo as="items" />\n<Json value={items} />',
+      readHistory,
+    );
     expect(other).toEqual(first);
     const external = "- [X] <Sidekick.Todo />\n\n- [ ] {unbound}\n";
     yield* writeTextFile(`${root}/todo.md`, external);
-    const bare = yield* entry("<Sidekick.Todo />");
+    const bare = yield* invokeTodo("<Sidekick.Todo />");
     if (!bare.ok) {
       throw bare.error;
     }
     expect(bare.value).toBe(external);
     const before = todo.pending.length;
-    expect(yield* entry(source, history)).toEqual(first);
+    expect(yield* invokeTodo(source, history)).toEqual(first);
     expect(
-      yield* entry('<Sidekick.Todo as="items" />\n<Json value={items} />', readHistory),
+      yield* invokeTodo('<Sidekick.Todo as="items" />\n<Json value={items} />', readHistory),
     ).toEqual(other);
     expect(yield* readTextFile(`${root}/todo.md`)).toBe(external);
     expect(todo.pending).toHaveLength(before);
@@ -445,7 +448,7 @@ describe("TODO typed component and historical result", () => {
       },
     };
     const running = yield* spawn(() =>
-      entry(
+      invokeTodo(
         '<Sidekick.Todo as="items">\n```diff\n@@ -0,0 +1 @@\n+- [ ] earlier\n```\n</Sidekick.Todo>\n<Json value={items} />',
         stream,
         observing,
