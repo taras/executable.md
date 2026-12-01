@@ -47,7 +47,12 @@ export function textOf(input: ReplViewData, name: string): string {
  */
 function marked(input: ReplViewData, label: string): string {
   const named = fields(input);
-  return focusPrefixed(label, named?.["focused"] === true, named?.["button"] === true);
+  return focusPrefixed(
+    label,
+    named?.["focused"] === true,
+    named?.["button"] === true,
+    named?.["personRule"] === true,
+  );
 }
 
 /**
@@ -62,11 +67,16 @@ function marked(input: ReplViewData, label: string): string {
  * marker instead of two, so the title sits one cell inside the fill and does
  * not move when focus arrives.
  */
-export function focusPrefixed(label: string, focused: boolean, button = false): string {
+export function focusPrefixed(
+  label: string,
+  focused: boolean,
+  button = false,
+  personRule = false,
+): string {
   if (button) {
     return `${focused ? ">" : " "}${label}`;
   }
-  return focused ? `> ${label}` : `  ${label}`;
+  return `${focused ? ">" : " "}${personRule ? "│" : " "}${label}`;
 }
 
 /**
