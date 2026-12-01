@@ -1413,9 +1413,9 @@ title of the column's own. Which one is showing is its active styling, and
 keyboard focus is the separate mark it has always been — focus on a tab does not
 select it until it is activated. Each tab is as wide as its own name, so a
 pointer aimed at a name reaches the tab bearing it. The Sidekick tab shows its
-acknowledged chat. The shared Message composer and its
-[controls](#message-and-the-sidekick-tray) sit below either reading when the
-current conversation is editable.
+acknowledged chat and its [tray controls](#message-and-the-sidekick-tray). The
+shared Message composer sits below either reading when the current conversation
+is editable.
 The tabs stay above the reading and the box below it, so the way between the two
 readings and the place a person types do not scroll away with the conversation.
 

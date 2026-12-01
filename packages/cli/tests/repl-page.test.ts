@@ -21,7 +21,7 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { awaited } from "./support/mounted-repl.ts";
-import { draftShows, intoDraft } from "./support/screen-journeys.ts";
+import { draftShows, intoComposer, intoDraft } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-page.test.ts";
 
@@ -281,19 +281,6 @@ function* tab(page: ReplPage): Operation<void> {
   const before = page.screen().index;
   yield* page.key("Tab");
   yield* page.until("the screen after a Tab", (one) => one.index > before);
-}
-
-/**
- * Select the Sidekick, which is what gives its composer the keystrokes.
- *
- * Its own tab is the route: pressing the composer's prompt does not move
- * focus, which the retired harness hid behind an internal key.
- */
-function* intoComposer(page: ReplPage): Operation<void> {
-  yield* page.press("BINDINGS");
-  yield* page.until("the Bindings reading", (one) => !composerShown(one));
-  yield* page.press(SIDEKICK);
-  yield* page.until("the Sidekick reading", (one) => composerShown(one));
 }
 
 /** Ask the Sidekick something and wait for what it answers. */

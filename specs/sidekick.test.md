@@ -553,7 +553,7 @@
         <Terminal.WaitForText text="Draft A." row={second.row - 1} />
       </Terminal.Region>
       <Repl.Sidekick.ReadComposer as="returned" />
-      <AssertEquals actual={returned.rows.map(row => row.trim()).filter(Boolean)} expected={["Draft A.", "Draft B!"]} />
+      <AssertEquals actual={returned.rows} expected={[" Draft A.", " Draft B!", ""]} />
       <Terminal.WaitForText text="No messages yet." />
       <Terminal.Screenshot name="bindings-draft-done" />
     </XMD.Repl>

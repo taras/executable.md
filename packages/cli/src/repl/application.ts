@@ -6823,21 +6823,45 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
   }
+  // The Sidekick's own reading, where it is the one selected. Described for a
+  // narrow frame too, because there the Sidekick is an outlet of its own rather
+  // than a tab — and in both cases what is drawn is the acknowledged chat, the
+  // one box its messages are typed into, and the two controls that act on it.
   if (showSidekick && !covered) {
+    // Nothing of this pane's own body while its form is in front of it: an
+    // opaque modal covers these rows, and a control behind one is a Tab stop
+    // and a pointer target with no cell of its own. What a person still needs
+    // from here — Stop, and the way out of the form — the form itself holds.
+    //
+    // One window over the chat, for the reason the Sessions reading has one: a
+    // chat long enough to outgrow its pane has turns only scrolling can reach,
+    // and a turn somebody selected from Sessions may be any of them. The
+    // controls sit outside the thing they move, and the pane's own controls sit
+    // below both.
+    //
+    // A frame without a Sidekick still keeps the reading anchor's identity.
     if (live.sidekick === undefined) {
       items.push(line("sidekick:absent", "  This screen has no Sidekick.", styleOf("metadata")));
-    } else if (view.tabBody === undefined) {
-      items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
+    } else {
+      if (view.tabBody === undefined) {
+        items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
+      }
+      items.push(
+        ...(workspace === undefined
+          ? sidekickControls(state, live.sidekick, view, claim, context)
+          : workspaceControls(state, live.sidekick, view, claim, context, workspace)),
+      );
     }
   }
-  if (!covered && live.sidekick !== undefined) {
-    if (workspace !== undefined && (!narrow || showSidekick)) {
-      items.push(
-        ...workspaceControls(state, live.sidekick, view, claim, context, workspace, showSidekick),
-      );
-    } else if (showSidekick) {
-      items.push(...sidekickControls(state, live.sidekick, view, claim, context));
-    }
+
+  if (
+    workspace !== undefined &&
+    (!narrow || showSidekick) &&
+    !covered &&
+    live.sidekick?.current === true &&
+    live.sidekick.refusal === undefined
+  ) {
+    items.push(...workspaceMessage(state, view, claim, context));
   }
 
   // The transcript of whatever is selected. Selecting an entry *is* selecting a
@@ -11724,7 +11748,7 @@ export function presentationFor(
       tabChildren.push(item.description);
       continue;
     }
-    if (slotOf(item.key) === "queue") {
+    if (chat && staged(view) !== undefined && slotOf(item.key) === "queue") {
       if (!queueMounted) {
         queueMounted = true;
         composed.push(
@@ -14001,13 +14025,12 @@ function workspaceControls(
   claim: string | undefined,
   context: ReplPresentationContext,
   workspace: ReplWorkspace,
-  showChatControls: boolean,
 ): readonly Described[] {
   const items: Described[] = [];
   if (reading === undefined) {
     return items;
   }
-  if (showChatControls && state.route.sidekick !== undefined) {
+  if (state.route.sidekick !== undefined) {
     items.push(
       row(
         "sidekick:back",
@@ -14020,38 +14043,34 @@ function workspaceControls(
       ),
     );
   }
-  if (showChatControls) {
-    items.push(...inlineRecovery(view, reading));
-  }
+  items.push(...inlineRecovery(view, reading));
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
-  if (showChatControls) {
+  items.push(
+    row(
+      "sidekick:configure",
+      `[configure ${reading.agent}]`,
+      {
+        select: "configure",
+        ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
+      },
+      styleOf("navigate"),
+      { here: view.focused, ...(claim === "sidekick:configure" ? { focus: true } : {}) },
+    ),
+  );
+
+  const question = reading.question;
+  if (question !== undefined) {
     items.push(
       row(
-        "sidekick:configure",
-        `[configure ${reading.agent}]`,
-        {
-          select: "configure",
-          ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
-        },
-        styleOf("navigate"),
-        { here: view.focused, ...(claim === "sidekick:configure" ? { focus: true } : {}) },
+        "sidekick:answer",
+        "[answer sidekick]",
+        { select: "sidekick-question", question: question.key },
+        styleOf("waiting"),
+        { here: view.focused, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
       ),
     );
-
-    const question = reading.question;
-    if (question !== undefined) {
-      items.push(
-        row(
-          "sidekick:answer",
-          "[answer sidekick]",
-          { select: "sidekick-question", question: question.key },
-          styleOf("waiting"),
-          { here: view.focused, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
-        ),
-      );
-    }
   }
   if (reading.busy) {
     items.push(
@@ -14201,6 +14220,16 @@ function workspaceControls(
       }
     }
   }
+  return items;
+}
+
+function workspaceMessage(
+  state: ReplState,
+  view: ReplView,
+  claim: string | undefined,
+  context: ReplPresentationContext,
+): readonly Described[] {
+  const items: Described[] = [];
   // The field has no label of its own: the box its value is drawn in is what
   // a person points at, and that box's edge is its focus mark.
   const claiming = claim === "sidekick:message";
@@ -16060,7 +16089,7 @@ export function queueLinesOf(
   view: ReplView,
 ): readonly { readonly key: string; readonly text: string }[] | undefined {
   const workspace = staged(view);
-  if (workspace === undefined || (profileFor(view.size) === "narrow" && !showingSidekick(view))) {
+  if (workspace === undefined || !showingSidekick(view)) {
     return undefined;
   }
   return workspace.queued.map((message) => ({

@@ -1070,12 +1070,13 @@ describe("Sidekick texts and reading across every profile", () => {
     expect(yield* finishDraft(page)).toBe("note");
   });
 
-  it("M7: selecting Bindings removes the Sidekick's body and its input targets", function* () {
+  it("M7: Bindings replaces the chat and keeps the Sidekick composer", function* () {
     const page = yield* useReplPage();
     yield* draftText(page, "my entry");
     yield* compose(page, "my question");
     yield* selectPane(page, "bindings");
-    expect(composerShown(page.screen())).toBe(false);
+    expect(page.screen().shows("No messages yet.")).toBe(false);
+    expect(composerHolds(page.screen(), "my question")).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(0);
     expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
     expect(page.screen().found("my entry", DRAFT_VALUE)).toBe(1);
@@ -1137,7 +1138,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* selectPane(page, "bindings");
     expect(entryTrail(page.screen())).toContain("Entry 1");
     expect(page.screen().shows("step-two")).toBe(true);
-    expect(composerShown(page.screen())).toBe(false);
+    expect(composerShown(page.screen())).toBe(true);
     yield* intoComposer(page);
     expect(page.screen().shows("[S] Both ran.")).toBe(true);
     expect(page.screen().shows("[U] run two")).toBe(true);
@@ -1321,7 +1322,7 @@ describe("Sidekick question announcement and modal ownership", () => {
         one.shows("SIDEKICK (question)"),
       );
       expect(page.repl.terminal.fed).toBe(fed);
-      expect(composerShown(page.screen())).toBe(false);
+      expect(composerShown(page.screen())).toBe(true);
       expect(page.screen().shows("[submit]")).toBe(false);
       yield* page.type("-still-draft");
       yield* page.until(
@@ -3297,11 +3298,12 @@ describe("Sidekick original interrupted identities and native input routes", () 
     }
     yield* page.key("Backtab");
     yield* page.key("Enter");
-    yield* page.until("keyboard selecting Bindings", (one) => !composerShown(one));
+    yield* page.until("keyboard selecting Bindings", (one) => !one.shows("No messages yet."));
+    expect(composerHolds(page.screen(), "kept question")).toBe(true);
     yield* completedKey(page, "ArrowLeft");
     yield* completedKey(page, "ArrowLeft");
     yield* page.key("Enter");
-    yield* page.until("keyboard selecting Sidekick", (one) => composerShown(one));
+    yield* page.until("keyboard selecting Sidekick", (one) => one.shows("No messages yet."));
     expect(composerHolds(page.screen(), "kept question")).toBe(true);
     yield* selectPane(page, "bindings");
     yield* selectPane(page, "sidekick");
@@ -3432,7 +3434,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* draftText(page, "my entry");
     yield* compose(page, "half typed");
     yield* selectPane(page, "bindings");
-    expect(composerShown(page.screen())).toBe(false);
+    expect(composerHolds(page.screen(), "half typed")).toBe(true);
     yield* reachTurn(page, "ask-12 ");
     yield* page.until("the selected older turn", (one) => sidekickShows(one, "ANSWER-12"));
     expect(shownChat(page.screen()).some((row) => /ANSWER-1\b/.test(row))).toBe(false);
