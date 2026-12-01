@@ -11664,6 +11664,14 @@ function editorDescription(
         : {
             ...input,
             caret: editor.caret.offset,
+            // draftFrom is set by the horizontal Round fit. Its source stops
+            // are intact even when the active row or its neighbors are clipped.
+            ...(read.key === "footer:input" &&
+            input?.["block"] === true &&
+            context.draftFrom !== undefined &&
+            input["text"] === editor.caret.value
+              ? { roundCaretRows: true }
+              : {}),
             caretRows: editor.rows
               .slice(Math.max(0, editor.active - 1), editor.active + 2)
               .map((row) => ({ stops: row.stops.map((stop) => ({ ...stop })) })),

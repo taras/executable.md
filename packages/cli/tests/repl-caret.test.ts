@@ -1,6 +1,14 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { boundaries, caretFor, eraseAt, insertAt, moveCaret } from "../src/repl/caret.ts";
+import {
+  boundaries,
+  caretFor,
+  caretRow,
+  eraseAt,
+  insertAt,
+  moveCaret,
+  moveCaretFromRows,
+} from "../src/repl/caret.ts";
 import { createPlainFitStore, fitEditor } from "../src/repl/fitting.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import { useCountingRenderer } from "./fixtures/repl/presentation.ts";
@@ -14,7 +22,10 @@ import {
   workspaceOf,
 } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
-import { fields, readDescription } from "../src/repl/description.ts";
+import { describe as describeNode, fields, readDescription } from "../src/repl/description.ts";
+import { FIELD } from "../src/repl/components/rows.ts";
+import type { ReplAction } from "../src/repl/components/actions.ts";
+import { useReplTree } from "../src/repl/reconcile.ts";
 import { prepareFrame } from "../src/repl/program.ts";
 
 describe("REPL caret editing", () => {
@@ -60,6 +71,50 @@ describe("REPL caret editing", () => {
     expect(moveCaret(up, "ArrowUp", shown.value.rows)).toEqual(up);
     expect(moveCaret(up, "ArrowDown", shown.value.rows).offset).toBe(6);
     expect(moveCaret(up, "ArrowLeft", shown.value.rows).backward).toBeUndefined();
+  });
+
+  it("matches whole-string movement using the fitted current row and neighbors", function* () {
+    const size = { columns: 160, rows: 36 };
+    const renderer = yield* useReplRenderer(size);
+    for (const [value, room, mode] of [
+      ["", 8, "horizontal"],
+      ["a\r\n\n👍🏽e\u0301\n👩‍👩‍👧‍👦🇨🇦", 8, "horizontal"],
+      ["abcdef", 4, undefined],
+    ] as const) {
+      const fitted = yield* fitEditor(
+        renderer,
+        size,
+        { value, offset: value.length },
+        room,
+        false,
+        undefined,
+        undefined,
+        mode,
+      );
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      const rows = fitted.value.rows;
+      if (mode === undefined) {
+        expect(rows[0].stops.at(-1)?.offset).toBe(rows[1].stops[0].offset);
+      }
+      for (let offset = 0; offset <= value.length; offset += 1) {
+        for (const backward of [undefined, true] as const) {
+          const position = { value, offset, column: 7, backward };
+          const active = caretRow(rows, offset, backward);
+          const neighbors = rows.slice(Math.max(0, active - 1), active + 2);
+          for (const key of ["ArrowLeft", "ArrowRight"] as const) {
+            const fromRows = moveCaretFromRows(position, key, neighbors);
+            if (boundaries(value).includes(offset)) {
+              expect(fromRows).toEqual(moveCaret(position, key, []));
+            } else {
+              expect(fromRows).toBeUndefined();
+            }
+          }
+        }
+      }
+      expect(moveCaretFromRows(fitted.value.caret, "ArrowLeft", [])).toBeUndefined();
+    }
   });
 
   it("inserts and erases whole graphemes at the caret without changing surrounding whitespace", function* () {
@@ -170,6 +225,51 @@ describe("REPL caret editing", () => {
     expect(store.heldCaret("kept row", 0, 8, size)).toBeUndefined();
   });
 
+  it("uses whole-string movement when the field cannot use fitted Round stops", function* () {
+    const tree = yield* useReplTree<ReplAction>();
+    const text = "a\r\nb";
+    const incomplete = [
+      {
+        stops: [
+          { offset: 1, column: 1 },
+          { offset: 2, column: 1 },
+        ],
+      },
+    ];
+    const irrelevant = [
+      {
+        stops: [
+          { offset: 1, column: 1 },
+          { offset: 4, column: 2 },
+        ],
+      },
+    ];
+    for (const input of [
+      { purpose: "draft", roundCaretRows: true },
+      { purpose: "draft", roundCaretRows: true, caretRows: incomplete },
+      { purpose: "draft", roundCaretRows: true, caretRows: irrelevant, caret: 2 },
+      { purpose: "draft", caretRows: irrelevant },
+      { purpose: "message", roundCaretRows: true, caretRows: irrelevant },
+    ]) {
+      const mounted = yield* tree.apply([
+        describeNode<ReplAction>({
+          key: "footer:input",
+          component: FIELD,
+          focus: true,
+          input: { prompt: "", text, caret: 1, ...input },
+        }),
+      ]);
+      if (!mounted.ok) {
+        throw mounted.error;
+      }
+      const move = yield* tree.dispatch({ kind: "key", key: "ArrowRight" });
+      if (!move.ok || move.value.outcome !== "action" || move.value.action.kind !== "move-caret") {
+        throw new Error("Editor did not claim Right");
+      }
+      expect(move.value.action.caret?.offset).toBe(3);
+    }
+  });
+
   it("dispatches from bounded field geometry using global offsets in a long value", function* () {
     const size = { columns: 160, rows: 36 };
     const model = yield* journalModel([]);
@@ -220,6 +320,7 @@ describe("REPL caret editing", () => {
         expect(fields(read.input)?.["caretRows"]).toEqual(
           editor.rows.slice(editor.active - 1, editor.active + 2),
         );
+        expect(fields(read.input)?.["roundCaretRows"]).toBe(true);
         found = true;
       }
       pending.push(...read.children);
@@ -227,7 +328,7 @@ describe("REPL caret editing", () => {
     expect(found).toBe(true);
     yield* presenter.commit(view);
     yield* presenter.tree.dispatch({ kind: "key", key: "Focus4" });
-    for (const key of ["ArrowUp", "ArrowDown", "Home", "End"] as const) {
+    for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "ArrowLeft", "ArrowRight"] as const) {
       const dispatched = yield* presenter.tree.dispatch({ kind: "key", key });
       if (!dispatched.ok) {
         throw dispatched.error;

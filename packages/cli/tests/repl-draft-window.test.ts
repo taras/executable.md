@@ -1,12 +1,45 @@
-import { sleep } from "effection";
+import { scoped, sleep } from "effection";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useReplPage } from "./support/repl-page.ts";
 import { generateTypingDraft } from "./support/typing-history.ts";
 
+import { initialState } from "../src/repl/application.ts";
+import { encodeLocation } from "../src/repl/route.ts";
+import { mountedExecution, useMountedHost } from "./support/mounted-repl.ts";
+import { intoDraft } from "./support/screen-journeys.ts";
 import { draftWindowFrom, followDraftWindow } from "../src/repl/program.ts";
 
 describe("draft window", () => {
+  it("crosses CRLF as one grapheme, then inserts on the next row", function* () {
+    const size = { columns: 200, rows: 52 };
+    const host = yield* useMountedHost({ todoRefresh: "startup-only" });
+    const execution = yield* scoped(function* () {
+      const initial = yield* useReplPage({ host, size });
+      return yield* mountedExecution(initial.repl);
+    });
+    const draft = "ALPHA\r\nBRAVO";
+    const location = encodeLocation({ ...initialState(execution).route, draft });
+    const page = yield* useReplPage({ host, size, location });
+    yield* intoDraft(page);
+    const key = function* (name: "Home" | "ArrowLeft" | "ArrowRight") {
+      const before = page.screen().index;
+      yield* page.key(name);
+      yield* page.after(before);
+    };
+    yield* key("Home");
+    yield* key("ArrowLeft");
+    yield* key("ArrowRight");
+    const before = page.screen().index;
+    yield* page.type("~");
+    yield* page.after(before);
+    expect(page.screen().shows("~BRAVO")).toBe(true);
+    yield* key("ArrowLeft");
+    const before2 = page.screen().index;
+    yield* page.type("!");
+    yield* page.after(before2);
+    expect(page.screen().shows("!~BRAVO")).toBe(true);
+  });
   it("keeps the caret visible while retaining the window", function* () {
     for (const [count, length, active, remembered, expected] of [
       [10, 100, 20, undefined, 20],
