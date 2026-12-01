@@ -6497,7 +6497,7 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
     // The size whose conversation still holds more than it shows.
     const resized = yield* page.resize(MEDIUM);
 
-    expect(resized.shows("Waiting messages are kept only in this REPL.")).toBe(false);
+    expect(resized.shows("Exit saves local waiting messages.")).toBe(false);
 
     // What the column does offer is all there: the conversation's own composer,
     // and the controls that move the chat.

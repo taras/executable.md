@@ -8,9 +8,19 @@ function send(message) {
 let sessionId;
 let loaded = false;
 let held;
+const queueJourney = process.argv[2] === "queue-retention";
 const sessionPeer = process.argv[2] === "session-peer";
 const { appendFile, readFile } = require("node:fs");
 const { join } = require("node:path");
+
+function recordQueue(kind, message, next) {
+  appendFile(join(__dirname, "calls.jsonl"), JSON.stringify([kind, message, sessionId]) + "\n", (error) => {
+    if (error) {
+      throw error;
+    }
+    next();
+  });
+}
 
 function record(event, next) {
   appendFile(
@@ -33,9 +43,12 @@ function handle(line) {
   if (method === "session/cancel" && held && params.sessionId === sessionId) {
     const call = held;
     held = undefined;
-    record({ id: call.key, status: "cancelled" }, () => {
-      send({ id: call.id, result: { stopReason: "cancelled" } });
-    });
+    const cancel = () => send({ id: call.id, result: { stopReason: "cancelled" } });
+    if (queueJourney) {
+      cancel();
+    } else {
+      record({ id: call.key, status: "cancelled" }, cancel);
+    }
   }
   if (id === undefined) {
     return;
@@ -84,6 +97,17 @@ function handle(line) {
           },
         });
         reply({ stopReason: "end_turn" });
+      }
+      if (queueJourney) {
+        recordQueue("received", message, () => {
+          if (message === "Hello World!") {
+            held = { id };
+            return;
+          }
+          const output = loaded ? "Received " + message : "Expected the saved session.";
+          recordQueue("answered", message, () => answerWith(`<Output>${output}</Output>`));
+        });
+        break;
       }
       if (sessionPeer) {
         const key = randomUUID();

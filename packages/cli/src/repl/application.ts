@@ -1536,7 +1536,7 @@ export interface ReplWorkspace {
   readonly follow?: boolean;
   readonly queued: readonly ReplQueuedMessage[];
   /** The live queue hold, without an execution handle. */
-  readonly queueHeld?: { readonly kind: "stopped" | "failure"; readonly reason: string };
+  readonly queueHeld?: { readonly kind: "paused" | "stopped" | "failure"; readonly reason: string };
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
   /**
@@ -14677,7 +14677,7 @@ function workspaceControls(
       ),
     );
     if (
-      one.line === "queue-loss" &&
+      one.line === "queue-retention" &&
       queueWindow !== undefined &&
       (queueWindow.less || queueWindow.more)
     ) {
@@ -16673,6 +16673,6 @@ export function queueStatusLinesOf(
       : [{ key: "queue-hold", text: workspace.queueHeld.reason }]),
     ...(workspace.queued.length === 0
       ? []
-      : [{ key: "queue-loss", text: "Waiting messages are kept only in this REPL." }]),
+      : [{ key: "queue-retention", text: "Exit saves local waiting messages." }]),
   ];
 }

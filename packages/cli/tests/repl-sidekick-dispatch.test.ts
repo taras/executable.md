@@ -119,7 +119,7 @@ describe("shared Sidekick dispatch", () => {
         "pasted tail at the middle caret",
         (one) => one.found("lastafter", COMPOSER_VALUE) > 0,
       );
-      expect(page.screen().shows("Waiting messages are kept only in this REPL.")).toBe(false);
+      expect(page.screen().shows("Exit saves local waiting messages.")).toBe(false);
       expect(page.repl.fake.prompts).toHaveLength(busy ? 1 : 0);
       const pasted = yield* settledReading(page.repl);
       expect(pasted.chat.filter((one) => one.kind === "message")).toEqual(
@@ -133,7 +133,7 @@ describe("shared Sidekick dispatch", () => {
           (one) => sidekickIdle(one) && one.shows("original joined"),
         );
         expect(page.screen().found("lastafter", COMPOSER_VALUE)).toBe(1);
-        expect(page.screen().shows("Waiting messages are kept only in this REPL.")).toBe(false);
+        expect(page.screen().shows("Exit saves local waiting messages.")).toBe(false);
         expect(page.repl.fake.prompts).toHaveLength(1);
         expect(
           (yield* settledReading(page.repl)).chat.filter((one) => one.kind === "message"),
@@ -305,7 +305,7 @@ describe("shared Sidekick dispatch", () => {
       "preview and queued message visible",
       (one) =>
         one.shows("Overlapping delta.") &&
-        one.shows("Waiting messages are kept only in this REPL.") &&
+        one.shows("Exit saves local waiting messages.") &&
         one.found("queued during preview", COMPOSER_VALUE) === 0,
     );
     fake.releaseDeltas();
@@ -314,7 +314,7 @@ describe("shared Sidekick dispatch", () => {
       "queue advanced without another key",
       (one) =>
         one.shows("queued during preview") &&
-        !one.shows("Waiting messages are kept only in this REPL.") &&
+        !one.shows("Exit saves local waiting messages.") &&
         sidekickStopShown(one),
     );
     fake.releaseTurn();
@@ -377,7 +377,7 @@ describe("shared Sidekick dispatch", () => {
       yield* page.repl.fake.startedTurns(1);
       yield* queueSend(page, "withdraw me", ENQUEUE);
       yield* page.until("first waiting row", (one) =>
-        one.shows("Waiting messages are kept only in this REPL."),
+        one.shows("Exit saves local waiting messages."),
       );
       yield* queueSend(page, "remaining request", ENQUEUE);
       yield* page.until(
@@ -498,7 +498,7 @@ describe("shared Sidekick dispatch", () => {
       "freed capacity accepts the previously refused text",
       (one) =>
         one.found("refused seventeenth", COMPOSER_VALUE) === 0 &&
-        one.shows("Waiting messages are kept only in this REPL."),
+        one.shows("Exit saves local waiting messages."),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
     const visibleWaiting = () =>
@@ -520,7 +520,7 @@ describe("shared Sidekick dispatch", () => {
     yield* page.repl.fake.startedTurns(1);
     yield* queueSend(page, "next request", ENQUEUE);
     yield* page.until("pending before failure", (one) =>
-      one.shows("Waiting messages are kept only in this REPL."),
+      one.shows("Exit saves local waiting messages."),
     );
     page.repl.fake.releaseTurn();
     yield* page.until("failure Resume", (one) => one.shows("[Resume queue]"));
@@ -529,7 +529,7 @@ describe("shared Sidekick dispatch", () => {
       "blocked Send remains",
       (one) =>
         one.found("blocked composer", COMPOSER_VALUE) === 1 &&
-        one.shows("Waiting messages are kept only in this REPL."),
+        one.shows("Exit saves local waiting messages."),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
     yield* page.press("[Resume queue]");
@@ -670,6 +670,35 @@ describe("shared Sidekick dispatch", () => {
     expect((yield* dispatch.resume()).ok).toBe(true);
     expect((yield* next.completion).ok).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
+  });
+
+  it("takes only waiting local composer items for a clean Exit", function* () {
+    const held = yield* useHarness();
+    held.fake.script({ reply: "", manual: true });
+    const dispatch = yield* service(held);
+    const instruction = { from: "composer", message: 0, draft: 0 } satisfies NonNullable<
+      Parameters<SidekickDispatch["send"]>[1]
+    >;
+
+    yield* dispatch.send("Already active.", instruction);
+    yield* held.fake.startedTurns(1);
+    yield* dispatch.send("Receipt alpha.", instruction);
+    yield* scoped(function* () {
+      yield* SidekickOrigin.set({ kind: "acp", attachment: "client" });
+      yield* send(dispatch, "Waiting client request.");
+    });
+    const withdrawn = yield* dispatch.send("Withdrawn before Exit.", instruction);
+    if (!withdrawn.ok) {
+      throw withdrawn.error;
+    }
+    yield* withdrawn.value.cancel();
+    yield* dispatch.send("Tax beta.", instruction);
+
+    expect(dispatch.closeQueue()).toEqual({
+      conversation: conversationOf(held),
+      messages: ["Receipt alpha.", "Tax beta."],
+    });
+    expect(held.fake.prompts).toHaveLength(1);
   });
 
   it("disposes unsaved pending handles when the live owner ends", function* () {

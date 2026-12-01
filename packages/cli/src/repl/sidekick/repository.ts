@@ -21,6 +21,7 @@ import type { EntryRestoreObserver } from "../paged-history.ts";
 import { exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
 import { ensure, scoped, type Operation } from "effection";
+import { z } from "zod";
 
 import { movableWriter, openExecutionFile, readRecords } from "../journal.ts";
 import type { MovableWriter, ReplRepository } from "../journal.ts";
@@ -82,12 +83,35 @@ export interface PairedReplExecution {
   readonly chat: ReplChatStorage;
 }
 
+export const SIDEKICK_QUEUE_CAPACITY = 16;
+export const SIDEKICK_MESSAGE_BYTES = 65536;
+
+const savedSidekickQueue = z.object({
+  conversation: z.string().nullable(),
+  messages: z
+    .array(
+      z
+        .string()
+        .refine(
+          (text) =>
+            text.trim().length > 0 &&
+            new TextEncoder().encode(text).length <= SIDEKICK_MESSAGE_BYTES,
+        ),
+    )
+    .min(1)
+    .max(SIDEKICK_QUEUE_CAPACITY),
+});
+
+export type SavedSidekickQueue = z.infer<typeof savedSidekickQueue>;
+
 /** Where a set of executions live, in either shape. */
 export interface PairedReplRepository extends ReplRepository {
   create(): Operation<PairedReplExecution>;
   open(execution: string): Operation<PairedReplExecution>;
   readMessageDraft(execution: PairedReplExecution): Operation<string>;
   saveMessageDraft(execution: PairedReplExecution, text: string): Operation<void>;
+  takeSidekickQueue(execution: PairedReplExecution): Operation<SavedSidekickQueue | undefined>;
+  saveSidekickQueue(execution: PairedReplExecution, queue: SavedSidekickQueue): Operation<void>;
   /**
    * Publish a pair for an execution still held in the older single file.
    *
@@ -105,6 +129,17 @@ export function pairedReplRepository(
   // Keep the same path when a legacy execution publishes its paired history.
   const messageDraftPath = (execution: PairedReplExecution): string =>
     `${executionPath(root, execution.id)}.sidekick-draft`;
+  const queuePath = (execution: PairedReplExecution): string =>
+    `${executionPath(root, execution.id)}.sidekick-queue`;
+  function writeSnapshot(path: string, value: string | SavedSidekickQueue): Operation<void> {
+    return scoped(function* () {
+      const temporary = `${path}.${yield* ReplHost.operations.identify()}.tmp`;
+      yield* ReplHost.operations.createExclusive(temporary, 0o600);
+      yield* ensure(() => rm(temporary, { force: true }));
+      yield* writeTextFile(temporary, JSON.stringify(value));
+      yield* API.Fs.operations.rename(temporary, path);
+    });
+  }
   return {
     *create(): Operation<PairedReplExecution> {
       // Published as a pair immediately. Its creator is the only writer that
@@ -185,14 +220,31 @@ export function pairedReplRepository(
         yield* rm(path, { force: true });
         return;
       }
-      yield* scoped(function* () {
-        const temporary = `${path}.${yield* ReplHost.operations.identify()}.tmp`;
-        yield* ReplHost.operations.createExclusive(temporary, 0o600);
-        yield* ensure(() => rm(temporary, { force: true }));
-        yield* writeTextFile(temporary, JSON.stringify(text));
-        yield* API.Fs.operations.rename(temporary, path);
-      });
+      yield* writeSnapshot(path, text);
     },
+
+    *takeSidekickQueue(execution) {
+      const path = queuePath(execution);
+      const info = yield* API.Fs.operations.lstat(path);
+      if (!info.exists) {
+        return undefined;
+      }
+      if (!info.isFile) {
+        throw new Error("The saved Sidekick queue is not a regular file.");
+      }
+      const body = yield* readTextFile(path);
+      let queue: SavedSidekickQueue;
+      try {
+        queue = savedSidekickQueue.parse(JSON.parse(body));
+      } catch {
+        throw new Error("The saved Sidekick queue is unreadable.");
+      }
+      // The next live owner is the only copy from which a later Exit can save.
+      yield* rm(path);
+      return queue;
+    },
+
+    saveSidekickQueue: (execution, queue) => writeSnapshot(queuePath(execution), queue),
 
     *upgrade(execution: PairedReplExecution): Operation<PairedReplExecution> {
       if (execution.chat.form === "paired") {
