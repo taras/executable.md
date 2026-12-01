@@ -202,9 +202,9 @@ export function* useSidekickDispatch(options: {
   const pending: Pending[] = [];
   const STOPPED = Object.freeze({
     kind: "stopped" as const,
-    reason: "Stopped. Resume queue to continue.",
+    reason: "Held · Sidekick stopped",
   });
-  let held: SidekickQueueSnapshot["held"] = owner.humanStop === undefined ? undefined : STOPPED;
+  let held: SidekickQueueSnapshot["held"];
   let preparing:
     | { readonly entry: Pending; task: Task<void> | undefined; withdraw(): void }
     | undefined;
@@ -288,7 +288,7 @@ export function* useSidekickDispatch(options: {
       return Object.freeze({ pending: Object.freeze(pending.map((one) => one.row)), held });
     },
     hold() {
-      held = STOPPED;
+      held = pending.length === 0 ? undefined : STOPPED;
       updated();
     },
     *resume() {
@@ -346,7 +346,10 @@ export function* useSidekickDispatch(options: {
         recoveryCurrent !== undefined &&
         owner.recoveryPending;
       const stop =
-        origin.kind === "ui" && instruction?.from !== "saved" && held?.kind === "stopped"
+        origin.kind === "ui" &&
+        instruction?.from !== "saved" &&
+        (held?.kind === "stopped" ||
+          (held === undefined && pending.length === 0 && owner.recoveryPending))
           ? owner.humanStop?.at
           : undefined;
       if (!recover) {
@@ -414,6 +417,9 @@ export function* useSidekickDispatch(options: {
         const index = pending.indexOf(entry);
         if (index !== -1) {
           pending.splice(index, 1);
+          if (pending.length === 0) {
+            held = undefined;
+          }
           settle(
             Err(new SidekickOwnerError("The Sidekick exchange was cancelled before sending.")),
           );
@@ -707,8 +713,15 @@ export function* useSidekickDispatch(options: {
           } finally {
             if (!returned) {
               live = false;
-            } else if (!result.ok && !family.stopped && held === undefined) {
-              held = Object.freeze({ kind: "failure", reason: result.error.message });
+            } else if (!result.ok && !family.stopped && held === undefined && pending.length > 0) {
+              held = Object.freeze({
+                kind: "failure",
+                reason:
+                  result.error instanceof SidekickOwnerError &&
+                  result.error.partial?.failure !== undefined
+                    ? "Held · Sidekick reply failed"
+                    : result.error.message,
+              });
             }
             family.finish(result);
             advance();
@@ -729,7 +742,7 @@ export function* useSidekickDispatch(options: {
           return Err(new Error("The Sidekick is already working on a message."));
         }
         explicitRecovery = true;
-        held = STOPPED;
+        held = pending.length === 0 ? undefined : STOPPED;
         updated();
         const bound = () =>
           live &&
@@ -763,9 +776,6 @@ export function* useSidekickDispatch(options: {
               return launched;
             }
             activated = true;
-            if (pending.length === 0 && held === STOPPED) {
-              held = undefined;
-            }
             return Ok(exchange);
           } finally {
             if (!activated) {
@@ -781,6 +791,9 @@ export function* useSidekickDispatch(options: {
         association = owner.reading.ok ? owner.reading.value.active : association;
       }
       pending.push(entry);
+      if (stop !== undefined && owner.recoveryPending && held === undefined) {
+        held = STOPPED;
+      }
       publish();
       advance();
       return Ok(exchange);

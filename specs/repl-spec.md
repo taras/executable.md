@@ -1827,8 +1827,10 @@ shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
-resizing. A held queue shows its reason and offers **Resume queue** beside
-the other fixed actions. When the actions cannot fit one row, each control stays whole.
+resizing. A held queue shows its reason in gold and offers **Resume queue** beside
+the other fixed actions. Stop shows `Held · Sidekick stopped`. A reply failure
+shows `Held · Sidekick reply failed`. When the actions cannot fit one row, each
+control stays whole.
 
 A new Sidekick reply failure in the active conversation opens a notification
 without moving focus. Uncertain automatic feedback uses its existing inline
@@ -3906,10 +3908,13 @@ The exception ends with the request's ownership and is absent on cold reopen.
 Queue admission starts no additional prompt, evaluation or writer. Before a
 waiting head starts, the owner checks eligibility again. A refusal leaves the
 head queued without sending it and shows the reason in the queue hold.
-**Remove message** withdraws that exact item while leaving the feedback guard
-and hold in force. **Resume queue** rechecks the guard, and
-[explicit recovery](#who-owns-what) uses a distinct new instruction to address
-unresolved feedback.
+**Remove message** withdraws that exact item and starts no turn. The hold
+stays in force while messages remain and clears when the last item is removed.
+Stop and reply failure leave an empty queue unheld, with **Send** available
+as soon as the exchange settles. The feedback guard remains independent of
+the queue hold. **Resume queue** rechecks the guard before dispatching the
+next waiting item, and [explicit recovery](#who-owns-what) uses a distinct
+new instruction to address unresolved feedback.
 
 Waiting work has no ordinary saved message record. When it starts, ordinary saved
 acknowledgement releases only matching Draft takeover before response controls

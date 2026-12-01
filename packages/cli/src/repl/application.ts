@@ -13966,7 +13966,13 @@ function workspaceControls(
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
   for (const [at, one] of (context.queueStatus ?? []).entries()) {
-    items.push(line(`queue-status:${at}`, one.text, styleOf("metadata")));
+    items.push(
+      line(
+        `queue-status:${at}`,
+        one.text,
+        styleOf(one.line === "queue-hold" ? "waiting" : "metadata"),
+      ),
+    );
     if (
       one.line === "queue-loss" &&
       queueWindow !== undefined &&

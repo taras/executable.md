@@ -4459,7 +4459,8 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
       const cold = yield* coldOwner(held, administered(mode));
       expect(yield* bytes(held)).toBe(before);
       expect(held.fake.prompts).toHaveLength(prompts);
-      expect(cold.dispatch.queue.held?.kind).toBe("stopped");
+      expect(cold.dispatch.queue.held).toBeUndefined();
+      expect(cold.owner.recoveryPending).toBe(true);
       held.fake.script({ reply: "<Output>The next step.</Output>" });
       const next = yield* SidekickRecoveryCurrent.with(
         () => true,
@@ -4559,7 +4560,8 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
     const before = yield* bytes(held);
 
     const other = yield* coldOwner(held, administered("clean"));
-    expect(other.dispatch.queue.held?.kind).toBe("stopped");
+    expect(other.dispatch.queue.held).toBeUndefined();
+    expect(other.owner.recoveryPending).toBe(true);
     expect(held.fake.prompts).toHaveLength(2);
     const different = yield* other.dispatch.send("A different instruction.");
     if (!different.ok) {
@@ -4813,7 +4815,7 @@ describe("1151 — cold ordinary Send after a retained human Stop", () => {
       changed() {},
       reconcile: reconciling(chat, held.execution.stream, held.session),
     });
-    expect(dispatch.queue.held?.kind).toBe("stopped");
+    expect(dispatch.queue.held).toBeUndefined();
     const text = "A different next instruction.";
     held.fake.script({ reply: "<Output>The different step.</Output>" });
     const next = yield* dispatch.send(text);
@@ -5277,8 +5279,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
     yield* page.until("the first failure notice", (one) => one.shows("Click X or press Esc"));
     yield* page.key("Escape");
     yield* page.until("the dismissed failure", (one) => one.shows("dismissed"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("the released queue", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* sendMessage(page, secondText);
     yield* awaited("the second failed ensure", () => held.host.fake.ensured.length > ensured + 1);
     expect(held.host.fake.prompts).toHaveLength(prompts);
@@ -5298,8 +5299,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       "the closed second failure notice",
       (one) => !one.shows("Click X or press Esc"),
     );
-    yield* page.press("[Resume queue]");
-    yield* page.until("the released second queue", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* page.press("[retry]", { after: secondText });
     yield* page.until("the retry's reply", (one) => one.shows("Retried once."));
     expect(held.host.fake.prompts).toHaveLength(prompts + 1);
