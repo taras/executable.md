@@ -379,20 +379,6 @@ function* press(terminal: Terminal, label: string, appliedFrames: AppliedFrames)
   pressAt(terminal, yield* locate(terminal, label, appliedFrames));
 }
 
-function locateInBindings(terminal: Terminal, label: string): { row: number; column: number } {
-  const rows = terminal.screen?.rows() ?? [];
-  const header = rows.findIndex((text) => text.includes("BINDINGS"));
-  const divider = header < 0 ? -1 : rows[header].lastIndexOf("│", rows[header].indexOf("BINDINGS"));
-  const matches = rows.flatMap((text, row) => {
-    const column = row > header && divider >= 0 ? text.indexOf(label, divider + 1) : -1;
-    return column < 0 ? [] : [{ row, column }];
-  });
-  if (matches.length !== 1 || matches[0] === undefined) {
-    throw new Error(`Expected one ${label} in the Bindings pane: ${rows.join("\n")}`);
-  }
-  return matches[0];
-}
-
 describe("headless renderer lifetime", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("releases every detached renderer scope while the exact child remains live", function* () {
@@ -903,11 +889,6 @@ describe("headless live UI", () => {
     yield* click("1. [ok]");
     yield* visible(terminal.terminal, "Entry 1");
     yield* click("BINDINGS");
-    // The entry's own result is its Output; the pane opens on its Input.
-    yield* visible(terminal.terminal, "entry-1 Input");
-    yield* held.input.ready(terminal.terminal);
-    const outputTab = locateInBindings(terminal.terminal, "Output");
-    yield* held.input.input(terminal.terminal, pointerPress(outputTab));
     yield* visible(terminal.terminal, "sharedToken =");
     yield* visible(terminal.terminal, "same-live-child-binding");
     yield* click("SIDEKICK");

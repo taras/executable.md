@@ -51,7 +51,7 @@
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
 
-import { entryInputBindings, entryOutput } from "./model.ts";
+import { entryAfterBindings, entryInputBindings } from "./model.ts";
 import type {
   ReplAgentSession,
   ReplBinding,
@@ -793,9 +793,8 @@ function openDrawer(
 /**
  * One value of the selected entry's Input or Output.
  *
- * Output exists only where this prefix holds the entry's successful result, so
- * a running, failed, stopped or older entry refuses rather than answering with
- * values its result never carried.
+ * Output addresses the retained bindings available after the entry. Input
+ * continues to address the values supplied at admission.
  */
 function openEntryValue(
   model: ReplModel,
@@ -810,13 +809,10 @@ function openEntryValue(
   if (entry.archived) {
     return Err(new ReplRouteError("this entry's binding values have not been loaded."));
   }
-  const output = view === "output" ? entryOutput(entry) : undefined;
-  if (output !== undefined && output.state !== "ok") {
-    return Err(
-      new ReplRouteError(`${entry.key} has no successful Output at this history position.`),
-    );
+  const bindings = view === "output" ? entryAfterBindings(entry) : entryInputBindings(model, entry);
+  if (bindings === undefined) {
+    return Err(new ReplRouteError(`${entry.key} has no retained Output at this history position.`));
   }
-  const bindings = output?.bindings ?? entryInputBindings(model, entry);
   const binding = bindings.find((candidate) => candidate.name === name);
   if (binding === undefined) {
     return Err(

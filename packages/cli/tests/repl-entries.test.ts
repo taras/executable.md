@@ -5524,7 +5524,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(value(entryInputBindings(head, b), "config")).toEqual({ mode: "draft" });
   });
 
-  it("EI2: selecting A after B shows A's own Input and Output, and keeps the view chosen", function* () {
+  it("EI2: selecting A after B shows each Round's full retained bindings immediately", function* () {
     const { execution, session } = yield* capturing(BOUNDARY_FIRST);
     expect((yield* session.join()).ok).toBe(true);
     expect((yield* following(session, BOUNDARY_SECOND)).ok).toBe(true);
@@ -5538,67 +5538,32 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     });
     const view = (focused?: string) => reading(state, model, NOTHING_LIVE, WIDE, focused);
 
-    // Input is what a person sees first.
-    expect(yield* paneOf(view())).toEqual([
-      "Input",
-      "Output",
-      "entry-2 Input",
-      "count = 1",
-      'config = {"mode":"draft"}',
-      'kept = "same"',
-    ]);
-
-    // Output, chosen through the real control: reached from the keyboard and pressed.
     let frame = yield* drawn(tree, view(), WIDE);
-    expect(frame.targetable("bindings-view:output")).toBe(true);
-    // Tab reaches the pane's reading region, and the arrow moves within it.
-    for (let press = 0; press < 20 && keyedBy(tree) !== "bindings-view:input"; press += 1) {
-      yield* tree.dispatch({ kind: "key", key: "Tab" });
+    for (const [entry, count, mode] of [
+      [2, 2, "final"],
+      [1, 1, "draft"],
+      [2, 2, "final"],
+      [1, 1, "draft"],
+    ] as const) {
+      state = reduceRepl(
+        state,
+        yield* pointed(tree, frame, `entry:entry-${entry}`),
+        model,
+        NOTHING_LIVE,
+      ).state;
+      frame = yield* drawn(tree, view(), WIDE);
+      expect(yield* paneOf(view())).toEqual([
+        `entry-${entry}`,
+        `count = ${count}`,
+        `config = {"mode":"${mode}"}`,
+        'kept = "same"',
+      ]);
+      expect(frame.targetable("bindings-view:input")).toBe(false);
+      expect(frame.targetable("bindings-view:output")).toBe(false);
+      expect(state.draft).toBe(draft);
+      expect(state.draftCaret).toEqual(caret);
     }
-    expect(keyedBy(tree)).toBe("bindings-view:input");
-    yield* tree.dispatch({ kind: "key", key: "ArrowDown" });
-    expect(keyedBy(tree)).toBe("bindings-view:output");
-    const pressed = yield* activated(tree);
-    expect(pressed).toEqual({ kind: "select-bindings-view", view: "output" });
-    expect(yield* pointed(tree, frame, "bindings-view:output")).toEqual(pressed);
-    const chose = reduceRepl(state, pressed, model, NOTHING_LIVE);
-    // Choosing a view moves no text, no caret and no focus.
-    expect(chose.state.draft).toBe(draft);
-    expect(chose.state.route.draft).toBe(draft);
-    expect(chose.state.draftCaret).toEqual(caret);
-    expect(chose.state.restore).toBeUndefined();
-    state = chose.state;
-    frame = yield* drawn(tree, view(keyedBy(tree)), WIDE);
-    expect(keyedBy(tree)).toBe("bindings-view:output");
-    expect(focusClaim(view(keyedBy(tree)))).toBeUndefined();
-    expect(yield* paneOf(view())).toEqual([
-      "Input",
-      "Output",
-      "entry-2 Output",
-      "count = 2",
-      'config = {"mode":"final"}',
-      'kept = "same"',
-    ]);
 
-    // Selecting A through its catalog row keeps Output, and shows A's own.
-    const toA = yield* pointed(tree, frame, "entry:entry-1");
-    state = reduceRepl(state, toA, model, NOTHING_LIVE).state;
-    expect(state.route.scopes).toEqual(["entry-1"]);
-    expect(state.bindingsView).toBe("output");
-    expect(state.draft).toBe(draft);
-    expect(state.draftCaret).toEqual(caret);
-    frame = yield* drawn(tree, view(keyedBy(tree)), WIDE);
-    expect(yield* paneOf(view())).toEqual([
-      "Input",
-      "Output",
-      "entry-1 Output",
-      "count = 1",
-      'config = {"mode":"draft"}',
-      'kept = "same"',
-    ]);
-
-    // Its value drawer is A's Output value, under an identity no other entry or
-    // view shares.
     const opening = yield* pointed(tree, frame, "output:config");
     expect(opening).toEqual({
       kind: "open-drawer",
@@ -5623,15 +5588,6 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(new Set(identities).size).toBe(identities.length);
     expect(opened.draft).toBe(draft);
     expect(opened.draftCaret).toEqual(caret);
-
-    // And Input, chosen again, is A's real start: nothing.
-    state = reduceRepl(
-      state,
-      { kind: "select-bindings-view", view: "input" },
-      model,
-      NOTHING_LIVE,
-    ).state;
-    expect(yield* paneOf(view())).toEqual(["Input", "Output", "entry-1 Input", "(no bindings)"]);
   });
 
   it("EI3: a held entry has its Input, and its Output is Running at every position before its close", function* () {
@@ -5661,7 +5617,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
       "entry-2 Output",
       "Running",
     ]);
-    // Focus is wherever a person left it, and the entry finishing does not move it.
+    // The unfinished view still exposes its controls to keyboard focus.
     for (let press = 0; press < 20 && keyedBy(tree) !== "bindings-view:input"; press += 1) {
       yield* tree.dispatch({ kind: "key", key: "Tab" });
     }
@@ -5672,16 +5628,12 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect((yield* session.join()).ok).toBe(true);
     const events = yield* execution.stream.readAll();
     const head = projected(events);
-    // Completion is a new model under the same state: the view stays Output,
-    // nothing requests focus, and the focused control is the one it was.
+    // Settlement replaces the chooser without requesting focus.
     const finished = reading(output, head, NOTHING_LIVE, WIDE, focused);
     expect(focusClaim(finished)).toBeUndefined();
     yield* drawn(tree, finished, WIDE);
-    expect(keyedBy(tree)).toBe(focused);
     expect(yield* paneOf(finished)).toEqual([
-      "Input",
-      "Output",
-      "entry-2 Output",
+      "entry-2",
       'kept = "one"',
       'token = "held"',
       'schema = {"type":"object","p…',
@@ -5725,7 +5677,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(yield* execution.stream.readAll()).toEqual(events);
   });
 
-  it("EI4: a failed, a stopped and an older entry show their outcome rather than a result", function* () {
+  it("EI4: failed and stopped Rounds show their retained values and legacy Output stays unavailable", function* () {
     const performed = yield* countPerformed();
     const pane = (model: ReplModel, entry: string) =>
       paneOf(
@@ -5737,8 +5689,6 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
         ),
       );
 
-    // Failed: its result still carries root data, and that data still reaches
-    // the next entry exactly as before — but it is not shown as a result.
     const failing = yield* capturing(PUBLISHES_THEN_FAILS);
     expect((yield* failing.session.join()).ok).toBe(false);
     expect((yield* following(failing.session, "Two: {kept}\n")).ok).toBe(true);
@@ -5747,12 +5697,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     expect(settledNames(failed, 1)).toEqual(["kept"]);
     const reason = entryAt(failed, 1).terminal?.message;
     expect(entryOutput(entryAt(failed, 1))).toEqual({ state: "failed", message: reason });
-    expect(yield* pane(failed, "entry-1")).toEqual([
-      "Input",
-      "Output",
-      "entry-1 Output",
-      `Failed: ${reason}`,
-    ]);
+    expect(yield* pane(failed, "entry-1")).toEqual(["entry-1", 'kept = "one"']);
     expect(recordOf(entryInputBindings(failed, entryAt(failed, 2)))).toEqual({ kept: "one" });
     expect(recordOf(entryInputBindings(failed, entryAt(failed, 2)))).toEqual(
       entryInitialBindings(failed, entryAt(failed, 2)),
@@ -5773,12 +5718,7 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
     const stoppedEvents = yield* holder.stream.readAll();
     const stopped = projected(stoppedEvents);
     expect(entryOutput(entryAt(stopped, 1))).toEqual({ state: "cancelled", message: undefined });
-    expect(yield* pane(stopped, "entry-1")).toEqual([
-      "Input",
-      "Output",
-      "entry-1 Output",
-      "Stopped",
-    ]);
+    expect(yield* pane(stopped, "entry-1")).toEqual(["entry-1", 'schema = {"type":"object","p…']);
     expect(names(entryInputBindings(stopped, entryAt(stopped, 2)))).toEqual(["schema"]);
 
     // Older: a successful result written before results carried root data.
@@ -5792,6 +5732,10 @@ describe("REPL entries: an entry's Input and Output bindings (#982)", () => {
       "Output unavailable for this older entry",
     ]);
     expect(names(entryAt(legacy, 1).bindings)).toEqual(["legacyEval"]);
+    expect(yield* pane(projected(settledWith({})), "entry-1")).toEqual([
+      "entry-1",
+      "(no bindings)",
+    ]);
 
     // None of this ran anything, and each reading is the cold reading.
     const compiles = performed.compiles;
@@ -5987,7 +5931,7 @@ describe("REPL entries: a long Input or Output stays reachable (#982)", () => {
     const draft = "still typing";
     for (const [size, entry, view] of [
       [WIDE, "entry-1", "output"],
-      [WIDE, "entry-2", "input"],
+      [WIDE, "entry-2", "output"],
       [MEDIUM, "entry-1", "output"],
     ] as const) {
       const where = `${size.columns}x${size.rows} ${entry} ${view}`;
@@ -6072,8 +6016,7 @@ describe("REPL entries: a long Input or Output stays reachable (#982)", () => {
     expect(after.keys.includes("output:v24")).toBe(true);
     expect(before.includes("output:v24")).toBe(false);
     expect((yield* placedInside(after, WIDE, "output:")).outside).toEqual([]);
-    // The view controls stay where they are while the values move.
-    expect(after.targetable("bindings-view:output")).toBe(true);
+    expect(after.targetable("bindings-view:output")).toBe(false);
 
     const narrow = yield* keysOf(reading(start, model, NOTHING_LIVE, NARROW));
     expect(

@@ -191,11 +191,10 @@ import type {
   ReplSidekickAvailability,
   ReplSurface,
 } from "./route.ts";
-import { entryInputBindings, entryOutput } from "./model.ts";
+import { entryAfterBindings, entryInputBindings, entryOutput } from "./model.ts";
 import type {
   ReplAgentPermission,
   ReplAgentTurn,
-  ReplBinding,
   ReplEntry,
   ReplEntryOutput,
   ReplModel,
@@ -7190,10 +7189,9 @@ function bindingsShown(view: ReplView): boolean {
  * What the Bindings pane holds for the selected scope, before any window.
  *
  * Built by the frame's description and by its admission alike, so the window a
- * frame measures counts exactly the rows it draws. The entry itself, rather than
- * a component inside it, reads as what it was started with and what its result
- * carried; a nested scope keeps the values it published, because that is all a
- * component has. Recorded answers follow either.
+ * frame measures counts exactly the rows it draws. An entry shows its known
+ * bindings after settlement. A nested scope shows its own published values.
+ * Recorded answers follow either list.
  */
 function bindingsPane(view: ReplView, width: number | undefined): ReplBindingsPane | undefined {
   const scope = view.selection.scope;
@@ -7227,14 +7225,7 @@ function bindingsPane(view: ReplView, width: number | undefined): ReplBindingsPa
             ),
           ),
         }
-      : entryBindingRows(
-          boundary,
-          entryInputBindings(model, boundary),
-          state.bindingsView,
-          width,
-          view.focused,
-          inspected,
-        );
+      : entryBindingRows(boundary, model, state.bindingsView, width, view.focused, inspected);
   const claim = focusClaim(view);
   const answers = scope.elicitations.map((elicitation) =>
     row(
@@ -7275,61 +7266,64 @@ function shownBindings(
   });
 }
 
-/**
- * The selected entry's Input or Output, as the Bindings pane draws it.
- *
- * Both choices and the heading stay above the values, so two entries holding the
- * same name never read as one value and the way between the views does not
- * scroll away. Output is drawn only from a successful result this prefix holds;
- * any other state says what it is instead of showing rows.
- */
 function entryBindingRows(
   entry: ReplEntry,
-  input: readonly ReplBinding[],
-  chosen: ReplBindingsView,
+  model: ReplModel,
+  preferred: ReplBindingsView,
   width: number | undefined,
   focused: string | undefined,
   inspected: boolean,
 ): ReplBindingsPane {
-  const fixed: Described[] = BINDINGS_VIEWS.map((one) =>
-    row(
-      `bindings-view:${one}`,
-      bindingsViewName(one),
-      { select: "bindings-view", view: one },
-      styleOf(one === chosen ? "pane-heading" : "metadata"),
-      { here: focused },
-    ),
-  );
+  const after = entryAfterBindings(entry);
+  const chosen = after === undefined ? preferred : "output";
+  const fixed: Described[] =
+    after === undefined
+      ? BINDINGS_VIEWS.map((one) =>
+          row(
+            `bindings-view:${one}`,
+            bindingsViewName(one),
+            { select: "bindings-view", view: one },
+            styleOf(one === chosen ? "pane-heading" : "metadata"),
+            { here: focused },
+          ),
+        )
+      : [];
   fixed.push(
     line(
       "bindings-view:heading",
       fitControl(
-        [
-          { text: entry.key, elide: true },
-          { text: ` ${bindingsViewName(chosen)}`, keep: true },
-        ],
+        after === undefined
+          ? [
+              { text: entry.key, elide: true },
+              { text: ` ${bindingsViewName(chosen)}`, keep: true },
+            ]
+          : [{ text: entry.key, elide: true }],
         width,
       ),
       styleOf("field-label", { inspected }),
     ),
   );
-  let bindings = input;
-  if (chosen === "output") {
-    const output = entryOutput(entry);
-    if (output.state !== "ok") {
-      const said = outputStatus(output);
-      return {
-        fixed,
-        body: [
-          line(
-            "bindings-view:state",
-            fitControl([{ text: said.text, elide: true }], width),
-            styleOf(said.role, { inspected }),
-          ),
-        ],
-      };
+  let bindings = after;
+  if (bindings === undefined) {
+    if (chosen === "input") {
+      bindings = entryInputBindings(model, entry);
+    } else {
+      const output = entryOutput(entry);
+      if (output.state !== "ok") {
+        const said = outputStatus(output);
+        return {
+          fixed,
+          body: [
+            line(
+              "bindings-view:state",
+              fitControl([{ text: said.text, elide: true }], width),
+              styleOf(said.role, { inspected }),
+            ),
+          ],
+        };
+      }
+      bindings = output.bindings;
     }
-    bindings = output.bindings;
   }
   const body: Described[] =
     bindings.length === 0

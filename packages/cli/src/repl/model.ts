@@ -587,6 +587,18 @@ export function entryInputBindings(model: ReplModel, entry: ReplEntry): readonly
   return before?.bindings ?? NO_BINDINGS;
 }
 
+/**
+ * The retained bindings available to the next entry, when this Round has a
+ * known result or an explicit Stop. A cancelled close carries no computed map,
+ * so the projection uses the inherited values and the exports already recorded.
+ */
+export function entryAfterBindings(entry: ReplEntry): readonly ReplBinding[] | undefined {
+  const terminal = entry.terminal;
+  return terminal?.bindings !== undefined || terminal?.status === "cancelled"
+    ? entry.bindings
+    : undefined;
+}
+
 const NO_BINDINGS: readonly ReplBinding[] = Object.freeze([]);
 
 /** What one entry's result says its root held, as far as this prefix shows it. */
