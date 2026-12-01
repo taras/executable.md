@@ -1,9 +1,11 @@
 import { createAcpxProvider } from "@executablemd/acp";
 import { registerAgentProvider } from "@executablemd/agent/api";
 import { installInvocationAgentProvider } from "@executablemd/agent/host";
+import type { ReplPluginInstallation } from "@executablemd/cli/api";
 import { Plugin } from "@executablemd/core/api";
 import { cwd, stat } from "@executablemd/runtime";
 import { writeTextFile } from "@effectionx/fs";
+import type { Operation } from "effection";
 import { ensure, sleep, spawn } from "effection";
 import { join } from "node:path";
 import {
@@ -29,7 +31,7 @@ const round = [
 
 export default Plugin({
   name,
-  *install({ command }) {
+  *install({ command }): Operation<ReplPluginInstallation | undefined> {
     if (command !== "repl") {
       return undefined;
     }
