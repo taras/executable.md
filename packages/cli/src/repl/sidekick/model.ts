@@ -1,6 +1,11 @@
 import { submitObservation } from "./controls.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
-import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
+import {
+  recoveryBlocked,
+  recoveryFacts,
+  tracksUnfinishedControl,
+  uncertainRequests,
+} from "./recovery-state.ts";
 import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
 /**
  * What a Sidekick history says, read without running anything.
@@ -1539,7 +1544,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   // family is two records.
   const unfinished: SidekickOperation[] = [];
   for (const [key, held] of intents) {
-    if (settled.has(key) || held.record.component === "Status") {
+    if (settled.has(key) || !tracksUnfinishedControl(held.record)) {
       continue;
     }
     unfinished.push({

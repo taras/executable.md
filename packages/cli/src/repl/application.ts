@@ -4480,13 +4480,6 @@ interface ReplChatLine {
   readonly runs: readonly ReplTokenRun[];
 }
 
-/**
- * A written body behind its lead, as the Markdown it was written in.
- *
- * The body is formatted before anything is put in front of it, so a heading or
- * a fence can begin on the first line. The lead goes before the first line and
- * the gutter before every line, both in the row's own role.
- */
 function statusBodies(
   item: ReplSidekickChatRow,
   statuses: NonNullable<ReplSidekickChatRow["statuses"]>,
@@ -4506,6 +4499,13 @@ function statusBodies(
   );
 }
 
+/**
+ * A written body behind its lead, as the Markdown it was written in.
+ *
+ * The body is formatted before anything is put in front of it, so a heading or
+ * a fence can begin on the first line. The lead goes before the first line and
+ * the gutter before every line, both in the row's own role.
+ */
 function chatBody(
   formatted: ReplMarkdownStore | undefined,
   key: string,
