@@ -2726,6 +2726,7 @@ function* drive(
      * loop's to do — it owns the scope — so this reports it rather than performing
      * it.
      */
+    let frameAt: number | undefined;
     // The geometry the next wheel tick would measure: what the last tick left
     // behind, or the frame that settled after it. Valid only while nothing else
     // has touched the state, the focus or the size: every other wake, every
@@ -2874,7 +2875,7 @@ function* drive(
       } else if (readsGeometry(dispatched.value.action)) {
         const ready = yield* prepareFrame(
           yield* rendering(),
-          yield* inputView(state, size, true),
+          withView(yield* inputView(state, size, true), { frameAt }),
           fits,
           chatFits,
           messageFits,
@@ -3401,6 +3402,7 @@ function* drive(
      */
     function keepCommitted(committed: ReplPainted): void {
       const view = committed.view;
+      frameAt = view.frameAt;
       wheelGeometry =
         broken === undefined &&
         view.focusHints === undefined &&
