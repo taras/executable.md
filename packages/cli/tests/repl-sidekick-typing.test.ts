@@ -17,6 +17,9 @@ import {
   selectPane,
   openConfigure,
   replaceAgent,
+  paneLines,
+  sidekickShows,
+  sidekickStopShown,
   applyConfigure,
 } from "./support/screen-journeys.ts";
 
@@ -916,6 +919,136 @@ describe("1342 — formatted bodies are kept for the frames that ask again", () 
     const [reread] = answered(answers, back, "R000-BEGIN");
     expect(reread).toEqual(cold);
     expect(reread).not.toBe(cold);
+  });
+
+  it("reuses decoration only for the same body, role and lead while composing current row metadata", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 1, 1);
+    const original = typingView(read, WIDE);
+    const { workspace, ...plain } = original;
+    const reading = original.live.sidekick;
+    if (workspace === undefined || reading === undefined) {
+      throw new Error("The fixture has no Sidekick workspace.");
+    }
+    const renderer = yield* useReplRenderer(WIDE);
+    const store = createChatPreparationStore(createPlainFitStore());
+    const source = reading;
+    const body = "Body [reference](https://example.com/guide)";
+    function* prepared(view: ReplView, row: ReplSidekickChatRow, agent = "scribe") {
+      const result = yield* store.prepare(
+        {
+          ...view,
+          live: { ...view.live, sidekick: { ...source, agent, chat: [row] } },
+        },
+        renderer,
+        62,
+      );
+      if (!result.ok) {
+        throw result.error;
+      }
+      const item = result.value.rows.find(
+        (one) => one.kind === "text" && one.label.includes("Body"),
+      );
+      if (item?.kind !== "text" || item.item.lines === undefined) {
+        throw new Error("The prepared body is missing.");
+      }
+      return { ...item.item, lines: item.item.lines };
+    }
+    const preview: ReplSidekickChatRow = {
+      ...reading.chat[0],
+      key: "first",
+      kind: "preview",
+      hasOutput: true,
+      text: body,
+      conversation: reading.reading ?? "",
+    };
+    const first = yield* prepared(plain, preview);
+    const originalRuns = first.lines.map((line) => line.runs);
+    const same = yield* prepared(plain, { ...preview, key: "next" });
+    expect(same.lines).toBe(first.lines);
+    expect(same.key).not.toBe(first.key);
+    const named = yield* prepared(plain, { ...preview, key: "next" }, "reviewer");
+    expect(named.text).toContain("reviewer (preview): Body");
+    expect(named.lines).not.toBe(first.lines);
+    const gutter = yield* prepared(original, preview, "reviewer");
+    expect(gutter.text).not.toBe(named.text);
+    expect(gutter.lines).not.toBe(named.lines);
+    const changed = yield* prepared(original, { ...preview, text: body + " changed" }, "reviewer");
+    expect(changed.text).toContain("changed");
+    const settled = yield* prepared(original, { ...preview, kind: "reply" });
+    expect(settled.text).toContain("https://example.com/guide");
+    expect(first.text).not.toContain("https://example.com/guide");
+    expect(settled.style.role).not.toBe(first.style.role);
+    expect(first.lines.map((line) => line.runs)).toEqual(originalRuns);
+    expect(first.text).toContain("scribe (preview): Body");
+  });
+
+  it("keeps formatted chat through a streamed append, resize and return to follow", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    yield* intoComposer(page);
+    const rows = Array.from({ length: 100 }, (_, at) => `Held row ${at}`).join("\n");
+    const table = "| Heading | Value |\n| --- | --- |\n| Zebra cell | Blue cell |";
+    page.repl.fake.script({
+      deltas: [
+        `<Output>${rows}\n\nSee [guide link](https://example.com/guide)\n\n${table}`,
+        "\n\nFirst append.",
+        "\n\nLast append.</Output>",
+      ],
+      holdsEachPiece: true,
+    });
+    yield* typed(page, "Read the streaming table");
+    yield* page.key("Enter");
+    yield* page.repl.fake.streamingTurns(1);
+    const has = (reading: ReturnType<ReplPage["screen"]>, text: string) =>
+      sidekickShows(reading, text);
+    const preview = yield* page.until(
+      "formatted preview table",
+      (one) => has(one, "Zebra cell") && has(one, "Blue cell") && has(one, "guide link"),
+    );
+    expect(has(preview, "https://example.com/guide")).toBe(false);
+    const point = preview.locate("Zebra cell");
+    yield* page.wheel("up", { column: point.column, row: point.row - 5 }, 8);
+    const anchor = (one: ReturnType<ReplPage["screen"]>) =>
+      paneLines(one)
+        .join("\n")
+        .match(/Held row (\d+)/)?.[1];
+    const held = yield* page.until(
+      "older live rows",
+      (one) => anchor(one) !== undefined && anchor(one) !== anchor(preview),
+    );
+    const first = anchor(held);
+    page.repl.fake.releaseDeltas();
+    yield* page.repl.fake.streamingTurns(1);
+    const resized = yield* page.resize({ columns: 120, rows: 30 });
+    expect(anchor(resized)).toBe(first);
+    expect(has(resized, "First append.")).toBe(false);
+    const displayed = resized.locate(`Held row ${first}`);
+    yield* page.wheel("down", { column: displayed.column, row: displayed.row + 4 }, 40);
+    const followed = yield* page.until(
+      "newly appended and fitted table",
+      (one) => has(one, "First append.") && has(one, "Zebra cell") && has(one, "guide link"),
+    );
+    const previewCell = followed.locate("First append.");
+    const previewInk = page.repl.terminal.screen?.styleAt(
+      previewCell.column,
+      previewCell.row,
+    ).foreground;
+    page.repl.fake.releaseDeltas();
+    const settled = yield* page.until(
+      "followed tail with acknowledged Markdown",
+      (one) =>
+        has(one, "Last append.") &&
+        has(one, "https://example.com/guide") &&
+        !sidekickStopShown(one),
+    );
+    expect(has(settled, "Blue cell")).toBe(true);
+    const savedCell = settled.locate("First append.");
+    const savedInk = page.repl.terminal.screen?.styleAt(savedCell.column, savedCell.row).foreground;
+    expect(previewInk).toBeDefined();
+    expect(savedInk).toBeDefined();
+    expect(savedInk).not.toBe(previewInk);
+    expect(has(preview, "Last append.")).toBe(false);
+    expect(has(preview, "https://example.com/guide")).toBe(false);
   });
 
   it("formats only the reply a streamed delta changed, and nothing on a Draft-only frame", function* () {
