@@ -3961,6 +3961,9 @@ function* drive(
       }
 
       if (departing && liveScreen === undefined) {
+        if (!ending && cancelWaitingOnExit !== undefined) {
+          yield* cancelWaitingOnExit();
+        }
         departingQueue = dispatch.closeQueue();
       }
 
@@ -4049,9 +4052,6 @@ function* drive(
       }
 
       if (departing) {
-        if (!ending && cancelWaitingOnExit !== undefined) {
-          yield* cancelWaitingOnExit();
-        }
         // The configuration job first, before the return below unwinds the scope
         // that owns the writer and the provider. A save already reaching the
         // file is seen through to its record and this writer's memory of it; one
