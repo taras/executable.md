@@ -123,6 +123,8 @@ export interface SidekickDispatchSnapshot {
   readonly preview: SidekickOwner["previewing"];
   readonly terminal: Result<SidekickTurn> | undefined;
 }
+export class WaitingAttachmentCancelled extends SidekickOwnerError {}
+
 export interface SidekickExchange {
   readonly snapshot: SidekickDispatchSnapshot;
   readonly completion: Operation<Result<SidekickTurn>>;
@@ -150,6 +152,7 @@ export interface SidekickDispatch {
   sendWhenIdle(text: string): Operation<Result<SidekickExchange>>;
   readonly current: SidekickExchange | undefined;
   readonly queue: SidekickQueueSnapshot;
+  cancelWaitingAttachmentsOnExit(): void;
   hold(): void;
   restoreQueue(saved: SavedSidekickQueue): Operation<void>;
   closeQueue(): SavedSidekickQueue | undefined;
@@ -205,7 +208,7 @@ export function* useSidekickDispatch(options: {
     conversation(): string | undefined;
     start(): void;
     activate(running: Running, prepared?: Prepared): Result<Activated>;
-    dispose(): void;
+    dispose(withdrawn?: boolean): void;
   }
   const pending: Pending[] = [];
   const STOPPED = Object.freeze({
@@ -218,6 +221,7 @@ export function* useSidekickDispatch(options: {
     | undefined;
   let explicitRecovery = false;
   let live = true;
+  let closing = false;
   let sequence = 0;
   let association = owner.reading.ok ? owner.reading.value.active : undefined;
   function updated(): void {
@@ -248,6 +252,7 @@ export function* useSidekickDispatch(options: {
   function advance(): void {
     if (
       !live ||
+      closing ||
       current !== undefined ||
       preparing !== undefined ||
       explicitRecovery ||
@@ -274,6 +279,7 @@ export function* useSidekickDispatch(options: {
   function idleEligible(): boolean {
     return (
       live &&
+      !closing &&
       !owner.busy &&
       !explicitRecovery &&
       preparing === undefined &&
@@ -321,6 +327,14 @@ export function* useSidekickDispatch(options: {
         ? undefined
         : { conversation: conversation ?? null, messages: texts };
     },
+    cancelWaitingAttachmentsOnExit() {
+      closing = true;
+      for (const entry of pending.slice()) {
+        if (entry.row.exchange.snapshot.origin.kind === "acp") {
+          entry.dispose(true);
+        }
+      }
+    },
     hold() {
       if (activeFamily !== undefined) {
         activeFamily.holdRequested = true;
@@ -329,6 +343,9 @@ export function* useSidekickDispatch(options: {
       updated();
     },
     *resume() {
+      if (closing) {
+        return Err(new Error("The Sidekick dispatch is closing."));
+      }
       if (explicitRecovery) {
         return Err(new Error("The Sidekick is preparing a recovery message."));
       }
@@ -377,6 +394,9 @@ export function* useSidekickDispatch(options: {
         return idleRefusal();
       }
       const recoveryCurrent = restoring ? undefined : yield* SidekickRecoveryCurrent.get();
+      if (closing) {
+        return Err(new Error("The Sidekick dispatch is closing."));
+      }
       if (idleOnly && !idleEligible()) {
         return idleRefusal();
       }
@@ -470,15 +490,20 @@ export function* useSidekickDispatch(options: {
         publish();
         answer.resolve(result);
       }
-      function dispose(): void {
+      function dispose(withdrawn = false): void {
         const index = pending.indexOf(entry);
         if (index !== -1) {
           pending.splice(index, 1);
           if (pending.length === 0) {
             held = undefined;
           }
+          const reason = "The Sidekick exchange was cancelled before sending.";
           settle(
-            Err(new SidekickOwnerError("The Sidekick exchange was cancelled before sending.")),
+            Err(
+              withdrawn && origin.kind === "acp"
+                ? new WaitingAttachmentCancelled(reason)
+                : new SidekickOwnerError(reason),
+            ),
           );
         }
       }
@@ -500,7 +525,7 @@ export function* useSidekickDispatch(options: {
             }
           }
           if (state === "queued") {
-            dispose();
+            dispose(true);
             if (binding !== undefined) {
               advance();
             }
@@ -611,7 +636,8 @@ export function* useSidekickDispatch(options: {
           return;
         }
         let withdrawn = false;
-        const bound = () => live && !withdrawn && pending[0] === entry && eligible(entry);
+        const bound = () =>
+          live && !closing && !withdrawn && pending[0] === entry && eligible(entry);
         const marker: NonNullable<typeof preparing> = {
           entry,
           task: undefined,
@@ -752,6 +778,7 @@ export function* useSidekickDispatch(options: {
                     recover ||
                     family.stopped ||
                     !live ||
+                    closing ||
                     held !== undefined ||
                     pending.length === 0 ||
                     eligible(pending[0])
@@ -812,6 +839,7 @@ export function* useSidekickDispatch(options: {
         updated();
         const bound = () =>
           live &&
+          !closing &&
           recoveryCurrent() &&
           owner.reading.ok &&
           owner.reading.value.active === conversation;
