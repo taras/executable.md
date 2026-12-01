@@ -14981,7 +14981,7 @@ Defined in [Workflow workspaces](./workflow-workspace-spec.md) §8.
 | Q4 | Process forked into eval scope | Process alive during `<children />` expansion |
 | Q5 | Process terminated when the invocation completes | A `kill -0` probe in a block after the component, while the document is still running, reports the process gone |
 | Q6 | Process terminated on component error | If child expansion throws, process still terminated |
-| Q7 | Root cancellation resolves promptly | Cancelling the root resolves instead of waiting on the daemon's blocks; invocation teardown order is covered by Tier O |
+| Q7 | Root cancellation resolves promptly | Cancelling the root while it waits at a `<Sleep>` after a daemon block resolves instead of waiting on the daemon or the wait; invocation teardown order is covered by Tier O |
 | Q8 | Premature exit propagates as error | Process exits during expansion → `daemon()` throws → `ErrorSegment` in output |
 | Q9 | Durable interpolation in daemon content | Binding from preceding `eval` block substituted into fixed command configuration |
 | Q10 | `daemon` without eval scope | No eval scope in scope → clear error |
