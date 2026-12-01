@@ -2501,8 +2501,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
        */
       const refused: { order: number; component: string; reason: string }[] = [];
       let pairs = 0;
-      let importFailure: Error | undefined;
+      let publicationFailure: Error | undefined;
       const imports = new Set<number>();
+      const statuses = new Set<number>();
       let submitOrder: number | undefined;
       const journal: ControlJournal = {
         *began(occurrence, reserved): Operation<number> {
@@ -2510,13 +2511,16 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           let order: number;
           try {
             order = yield* written.began(occurrence, reserved);
+            if (occurrence.component === "Status") {
+              statuses.add(order);
+            }
             if (reserved !== undefined) {
               submitOrder = order;
               yield* refresh();
             }
           } catch (error) {
-            if (occurrence.component === "REPL.ImportAsset") {
-              importFailure = error instanceof Error ? error : new Error(String(error));
+            if (occurrence.component === "REPL.ImportAsset" || occurrence.component === "Status") {
+              publicationFailure = error instanceof Error ? error : new Error(String(error));
             }
             throw error;
           }
@@ -2528,12 +2532,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         *settled(order, outcome, observed): Operation<void> {
           try {
             yield* written.settled(order, outcome, observed);
-            if (order === submitOrder) {
+            if (order === submitOrder || statuses.has(order)) {
               yield* refresh();
             }
           } catch (error) {
-            if (imports.has(order)) {
-              importFailure = error instanceof Error ? error : new Error(String(error));
+            if (imports.has(order) || statuses.has(order)) {
+              publicationFailure = error instanceof Error ? error : new Error(String(error));
             }
             throw error;
           }
@@ -2582,7 +2586,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
               destination,
             });
           } catch (error) {
-            importFailure = error instanceof Error ? error : new Error(String(error));
+            publicationFailure = error instanceof Error ? error : new Error(String(error));
             throw error;
           }
         },
@@ -3018,8 +3022,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       if (contributedFailure !== undefined) {
         throw contributedFailure;
       }
-      if (importFailure !== undefined) {
-        throw importFailure;
+      if (publicationFailure !== undefined) {
+        throw publicationFailure;
       }
       if (submissionFailure !== undefined) {
         throw submissionFailure;

@@ -4602,7 +4602,7 @@ export function sidekickChatRows(
         turn: item.turn,
         kind: item.kind,
         ...(item.kind === "person"
-          ? { origin: Object.freeze({ ...item.origin }) }
+          ? { origin: Object.freeze({ ...item.origin }), statuses: item.statuses }
           : { usageLine, usageDetails: details }),
         text: item.text,
         hasOutput: item.kind === "reply" ? item.hasOutput : false,

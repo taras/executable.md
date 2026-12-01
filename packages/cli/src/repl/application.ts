@@ -360,6 +360,7 @@ export interface ReplSidekickChatRow {
    * that — never a reply rebuilt from its source and never a person's words.
    */
   readonly kind: "person" | "reply" | "incomplete" | "preview" | "saved";
+  readonly statuses?: readonly (readonly [id: string, text: string])[];
   readonly text: string;
   /** Whether a reply selected person-facing chat at all. */
   readonly hasOutput: boolean;
@@ -4311,6 +4312,9 @@ function sidekickComposedRows(
           styleOf("source"),
         ),
       );
+      if (item.statuses !== undefined) {
+        items.push(...statusBodies(item, item.statuses, formatted));
+      }
       metadata();
       continue;
     }
@@ -4483,6 +4487,25 @@ interface ReplChatLine {
  * a fence can begin on the first line. The lead goes before the first line and
  * the gutter before every line, both in the row's own role.
  */
+function statusBodies(
+  item: ReplSidekickChatRow,
+  statuses: NonNullable<ReplSidekickChatRow["statuses"]>,
+  formatted: ReplMarkdownStore | undefined,
+  staged = false,
+): readonly ReplChatComposed[] {
+  return statuses.map(([id, text]) =>
+    chatBody(
+      formatted,
+      `sidekick:${item.key}:status:${JSON.stringify(id)}`,
+      staged ? "" : "  ",
+      text,
+      styleOf("waiting"),
+      staged ? `${CONTROL_ROOM}${MARKER_ROOM}` : undefined,
+      staged ? { mark: SIDEKICK_MARK } : undefined,
+    ),
+  );
+}
+
 function chatBody(
   formatted: ReplMarkdownStore | undefined,
   key: string,
@@ -4694,11 +4717,15 @@ function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boole
       showUsage ? JSON.stringify(one.usageDetails) : undefined,
       one.automatic,
       one.request,
+      one.statuses?.length,
       one.retry?.conversation,
       one.retry?.message,
       one.origin?.kind,
       one.origin?.kind === "acp" ? one.origin.attachment : undefined,
     );
+    for (const [id, text] of one.statuses ?? []) {
+      facts.push(id, text);
+    }
   }
   return facts;
 }
@@ -13337,6 +13364,9 @@ function workspaceChatComposed(
           },
         ),
       );
+      if (item.statuses !== undefined) {
+        items.push(...statusBodies(item, item.statuses, formatted, true));
+      }
     } else if (item.kind === "preview" && item.hasOutput) {
       // Said as the attempt it is. Nothing has been evaluated, no control has
       // run and no turn is acknowledged, so this is not a reply yet — and a
