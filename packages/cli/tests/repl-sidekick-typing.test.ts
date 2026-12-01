@@ -34,6 +34,7 @@ import {
   nextChatActivitySecond,
   SIDEKICK_WINDOW,
   SESSIONS_WINDOW,
+  withWorkspace,
 } from "../src/repl/application.ts";
 import { createFitStore, createPlainFitStore } from "../src/repl/fitting.ts";
 import { createMarkdownStore } from "../src/repl/markdown.ts";
@@ -43,9 +44,10 @@ import { prepareFrame } from "../src/repl/program.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import { OTHER_MOUNTED_AGENT, awaited } from "./support/mounted-repl.ts";
 import { decodeLocation } from "../src/repl/route.ts";
+import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { generateTypingHistory, typingView } from "./support/typing-history.ts";
+import { generateTypingHistory, typingReading, typingView } from "./support/typing-history.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-typing.test.ts";
 
@@ -239,6 +241,75 @@ describe("1048 — selected chat preparation", () => {
       "typing beside the newly retained reply",
       (one) => one.shows("next draft") && one.shows("Streaming witness complete."),
     );
+  });
+
+  it("skips retained row facts and still invalidates on changed feedback", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 2, 1);
+    const projected = projectSidekick(read.chat);
+    if (!projected.ok) {
+      throw projected.error;
+    }
+
+    let serializations = 0;
+    const usageDetails = new Proxy(Object.freeze(["Saved usage details"]), {
+      get(target, key, receiver) {
+        if (key === "toJSON") {
+          serializations++;
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const reading = typingReading(read);
+    const chat = Object.freeze(reading.chat.map((row) => Object.freeze({ ...row, usageDetails })));
+    const source = {
+      ...reading,
+      immutableChat: true,
+      chat,
+      feedback: projected.value.feedback,
+    } satisfies NonNullable<ReplView["live"]["sidekick"]>;
+    const state = { ...initialState(read.execution), showUsage: true };
+    const original = typingView(read, WIDE, state, source);
+    const workspace = original.workspace;
+    if (workspace?.feedback === undefined || workspace.feedback.length === 0) {
+      throw new Error("The fixture has no recorded feedback.");
+    }
+
+    const store = createChatPreparationStore(createPlainFitStore());
+    const renderer = yield* useReplRenderer(WIDE);
+    function* prepare(view: ReplView, preparations = store) {
+      const held = yield* preparations.prepare(view, renderer, 48);
+      if (!held.ok) {
+        throw held.error;
+      }
+      return held.value;
+    }
+
+    const first = yield* prepare(original);
+    expect(serializations).toBeGreaterThan(0);
+    const afterWarmup = serializations;
+    const draft = { ...original, state: { ...original.state, message: "draft edit" } };
+    expect(yield* prepare(draft)).toBe(first);
+    expect(serializations).toBe(afterWarmup);
+
+    const label = "Updated feedback";
+    const changed = withWorkspace(draft, {
+      ...workspace,
+      feedback: workspace.feedback.map((packet) => ({ ...packet, label })),
+    });
+    const updated = yield* prepare(changed);
+    expect(updated).not.toBe(first);
+    expect(updated.rows.some((row) => row.label.includes(label))).toBe(true);
+    expect(serializations).toBe(afterWarmup);
+    expect(updated).toEqual(
+      yield* prepare(changed, createChatPreparationStore(createPlainFitStore())),
+    );
+
+    const equalProjection = withWorkspace(
+      typingView(read, WIDE, draft.state, { ...source, chat: Object.freeze([...chat]) }),
+      changed.workspace ?? workspace,
+    );
+    expect(yield* prepare(equalProjection)).toBe(updated);
   });
 
   it("matches fresh preparation after changed source facts and keeps one geometry", function* () {

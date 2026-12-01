@@ -520,6 +520,8 @@ export interface ReplSidekickReading {
    * Sidekick is no longer continuing.
    */
   readonly chat: readonly ReplSidekickChatRow[];
+  /** The retained row projection owns immutable display data. */
+  readonly immutableChat?: true;
   /** Whether the current exchange is running. */
   readonly recovery?: boolean;
   readonly recoveryStatus?: string;
@@ -4638,6 +4640,42 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
     .map((one) => materialize(one, view.focused));
 }
 
+type ChatFacts = readonly (string | number | boolean | null | undefined)[];
+
+function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boolean): ChatFacts {
+  const facts: (string | number | boolean | null | undefined)[] = [];
+  for (const one of reading?.chat ?? []) {
+    if (one.conversation !== reading?.reading) {
+      continue;
+    }
+    facts.push(
+      one.key,
+      one.conversation,
+      one.turn,
+      one.kind,
+      one.text,
+      one.hasOutput,
+      one.failure,
+      one.incomplete,
+      showUsage ? one.usageLine : undefined,
+      showUsage ? JSON.stringify(one.usageDetails) : undefined,
+      one.automatic,
+      one.request,
+      one.retry?.conversation,
+      one.retry?.message,
+      one.origin?.kind,
+      one.origin?.kind === "acp" ? one.origin.attachment : undefined,
+    );
+  }
+  return facts;
+}
+
+function sameChatFacts(left: ChatFacts, right: ChatFacts): boolean {
+  return (
+    left === right || (left.length === right.length && left.every((one, at) => one === right[at]))
+  );
+}
+
 // Scalar facts keep projected array identity and unrelated view state out of reuse.
 function chatFacts(view: ReplView): readonly (string | number | boolean | null | undefined)[] {
   const reading = view.live.sidekick;
@@ -4662,29 +4700,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     staging?.inspection?.kind,
     staging?.inspection?.key,
   ];
-  for (const one of reading?.chat ?? []) {
-    if (one.conversation !== reading?.reading) {
-      continue;
-    }
-    facts.push(
-      one.key,
-      one.conversation,
-      one.turn,
-      one.kind,
-      one.text,
-      one.hasOutput,
-      one.failure,
-      one.incomplete,
-      view.state.showUsage === true ? one.usageLine : undefined,
-      view.state.showUsage === true ? JSON.stringify(one.usageDetails) : undefined,
-      one.automatic,
-      one.request,
-      one.retry?.conversation,
-      one.retry?.message,
-      one.origin?.kind,
-      one.origin?.kind === "acp" ? one.origin.attachment : undefined,
-    );
-  }
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
     if (packet.conversation === reading?.reading) {
@@ -4745,7 +4760,11 @@ export function createChatPreparationStore(
 ): ReplChatPreparationStore {
   let held:
     | {
-        readonly facts: ReturnType<typeof chatFacts>;
+        readonly facts: ChatFacts;
+        readonly rowFacts: ChatFacts;
+        readonly projection: ReplSidekickReading["chat"] | undefined;
+        readonly conversation: string | undefined;
+        readonly showUsage: boolean;
         readonly room: number;
         readonly columns: number;
         readonly rows: number;
@@ -4763,11 +4782,26 @@ export function createChatPreparationStore(
         held?.room === room && held.columns === view.size.columns && held.rows === view.size.rows
           ? held
           : undefined;
+      const reading = view.live.sidekick;
+      const projection = reading?.immutableChat === true ? reading.chat : undefined;
+      const conversation = reading?.reading;
+      const showUsage = view.state.showUsage === true;
+      const rowFacts =
+        previous !== undefined &&
+        projection !== undefined &&
+        projection === previous.projection &&
+        conversation === previous.conversation &&
+        showUsage === previous.showUsage
+          ? previous.rowFacts
+          : chatRowFacts(reading, showUsage);
       if (
         previous !== undefined &&
-        facts.length === previous.facts.length &&
-        facts.every((one, at) => one === previous.facts[at])
+        sameChatFacts(rowFacts, previous.rowFacts) &&
+        sameChatFacts(facts, previous.facts)
       ) {
+        if (rowFacts !== previous.rowFacts) {
+          held = { ...previous, rowFacts, projection, conversation, showUsage };
+        }
         return Ok(previous.sequence);
       }
       const chat = sidekickComposedRows(
@@ -4828,6 +4862,10 @@ export function createChatPreparationStore(
         const sequence = chatSequence(laid.value, fitted.value);
         held = {
           facts,
+          rowFacts,
+          projection,
+          conversation,
+          showUsage,
           room,
           columns: view.size.columns,
           rows: view.size.rows,

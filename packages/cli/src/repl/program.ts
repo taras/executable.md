@@ -4255,7 +4255,10 @@ function projectSidekickRows(
   preview: SidekickPreview | undefined,
   live: SidekickLiveTurn | undefined,
 ) {
+  const immutableChat: true | undefined =
+    preview === undefined && live === undefined ? true : undefined;
   return {
+    immutableChat,
     chat: sidekickChatRows(known, preview, live),
     // What the replies of this history actually did to this execution's
     // entries, as the coordinates their records hold. Detached from the chat
@@ -4595,7 +4598,7 @@ export function sidekickChatRows(
         turn: item.turn,
         kind: item.kind,
         ...(item.kind === "person"
-          ? { origin: item.origin }
+          ? { origin: Object.freeze({ ...item.origin }) }
           : { usageLine, usageDetails: details }),
         text: item.text,
         hasOutput: item.kind === "reply" ? item.hasOutput : false,
@@ -4732,7 +4735,7 @@ function retryOf(
     return {};
   }
   return retryable(known, conversation, asked.message).ok
-    ? { retry: { conversation, message: asked.message } }
+    ? { retry: Object.freeze({ conversation, message: asked.message }) }
     : {};
 }
 
