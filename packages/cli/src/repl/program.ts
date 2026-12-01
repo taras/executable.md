@@ -4225,6 +4225,14 @@ function sidekickReadingOf(
       live?.roundDelivery === undefined
         ? undefined
         : { ...live.roundDelivery, conversation: live.conversation },
+    pending:
+      owner.busyStarted === undefined
+        ? undefined
+        : {
+            started: owner.busyStarted,
+            response: live?.response,
+            evaluating: live?.phase === "evaluating",
+          },
     inspectUsage: selected !== undefined,
     busy: owner.busy,
     // The agent of the chat being read, which is that chat's own: a
@@ -5531,6 +5539,7 @@ function* prepared(
       renderer.resize(size);
       let view = yield* compose(size);
       if (
+        view.live.sidekick?.pending !== undefined ||
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.

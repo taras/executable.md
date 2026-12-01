@@ -125,12 +125,12 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 2} />
+        <Terminal.WaitForText text="waiting for Entry 1 · " row={round.row + 2} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
+        <Terminal.WaitForText text="waiting for Entry 1 · " row={round.row + 3} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -1092,3 +1092,105 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Pending Sidekick message
+
+The ACP peer holds the response before its first chunk. Both send paths clear
+the sent draft and show one pending message, with a spinner and elapsed time.
+
+<Each in={["Enter", "click"]} let="method">
+  <Test name={"Sidekick pending status after " + method} timeout="45s">
+    <Cwd as="checkout" />
+    <File path="examples/repl-bench/fixtures/live-sidekick.cjs" as="peer" />
+    <TempDir>
+      <File path="agent.cjs">{peer}</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs">
+          <Terminal.WaitForText text="SIDEKICK" as="pane" />
+          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.Type text="Hold the active reply." />
+          <If condition={method === "Enter"}>
+            <Terminal.Key key="Enter" />
+            <Else>
+              <Terminal.WaitForText text="Send" row={controls.row} as="send" />
+              <Terminal.Click at={send} />
+            </Else>
+          </If>
+          <Terminal.WaitForText text="[S] working · 0s ⠋" as="pending" />
+          <Terminal.Screenshot name={"pending-" + method + "-first-frame"} />
+          <AssertEquals actual={pending.column >= pane.column} expected={true} />
+          <Terminal.WaitForText text="[S]" count={1} />
+          <Terminal.WaitForText text="working" row={pane.row} present={false} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Hold the active reply." present={false} />
+          </Terminal.Region>
+          <Repl.Focus.Message />
+          <Terminal.Type text="Keep this draft." />
+          <Terminal.WaitForText text="[S] working · 1s ⠙" at={pending} />
+          <Terminal.WaitForText text="[S]" count={1} />
+          <Terminal.Screenshot name={"pending-" + method + "-elapsed"} />
+          <If condition={method === "Enter"}>
+            <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+            <Terminal.Click at={stop} />
+            <Else>
+              <File path="live-fail">release</File>
+              <Terminal.WaitForText text="× Sidekick reply failed" />
+              <Terminal.Key key="Escape" />
+            </Else>
+          </If>
+          <Terminal.WaitForText text="Send" row={controls.row} />
+          <Terminal.WaitForText text="[S] working ·" present={false} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Keep this draft." />
+          </Terminal.Region>
+          <Terminal.Screenshot name={"pending-" + method + "-settled"} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
+
+## Return to the latest live reply
+
+<Test name="Jump from an older Sidekick row and follow the next live update" timeout="60s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/live-sidekick.cjs" as="peer" />
+  <TempDir>
+    <File path="agent.cjs">{peer}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent="node ./agent.cjs">
+        <Terminal.Type text="Read the live log." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Log row 39" as="tail" />
+        <Terminal.WaitForText text="SIDEKICK" as="pane" />
+        <AssertEquals actual={tail.column >= pane.column} expected={true} />
+        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.Scroll at={tail} pattern="uuuu" />
+        <Terminal.WaitForText text="Log row 39" present={false} />
+        <Terminal.WaitForText text="Log row 19" as="older" />
+        <Terminal.WaitForText text="jump to latest" as="jump" />
+        <Terminal.WaitForText text="∞" as="controls" />
+        <AssertEquals actual={jump.row === controls.row && jump.column > controls.column} expected={true} />
+        <Terminal.Screenshot name="jump-older" />
+        <File path="live-next">release</File>
+        ```sh exec
+        for attempt in $(seq 1 100); do test -s live-next-sent && break; sleep 0.05; done
+        test -s live-next-sent
+        sleep 0.10
+        ```
+        <Terminal.WaitForText text="Log row 19" at={older} />
+        <Terminal.Screenshot name="jump-arrival" />
+        <Terminal.Click at={jump} />
+        <Terminal.WaitForText text="Log row 59" as="latest" />
+        <AssertEquals actual={latest.column >= pane.column} expected={true} />
+        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.Screenshot name="jump-returned" />
+        <File path="live-finish">release</File>
+        <Terminal.WaitForText text="Log row 60" />
+        <Terminal.WaitForText text="Send" row={controls.row} />
+        <Terminal.WaitForText text="jump to latest" present={false} />
+        <Terminal.Screenshot name="jump-following" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
