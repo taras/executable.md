@@ -507,6 +507,59 @@
   </XMD.Build>
 </Test>
 
+## Pointer focus on Bindings
+
+<Test name="Bindings keeps the shared Sidekick draft editable" timeout="60s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <XMD.Repl columns={160} rows={36}>
+      <Terminal.Type text="Draft A." />
+      <Terminal.Key key="Ctrl+J" />
+      <Terminal.Type text="Draft B" />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Draft B" as="second" />
+        <Terminal.WaitForText text="Draft A." row={second.row - 1} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.WaitForText text="BINDINGS" row={1} as="bindings" />
+      <Terminal.Screenshot name="bindings-draft-ready" />
+      <Terminal.Click at={bindings} />
+      <Terminal.WaitForText text="BINDINGS" row={1} bold={true} />
+      <Terminal.Screenshot name="bindings-draft-selected" />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Draft B" as="second" />
+        <Terminal.WaitForText text="Draft A." row={second.row - 1} />
+      </Terminal.Region>
+      <Let as="input" value={{ row: second.row, column: second.column + "Draft B".length + 1 }} />
+      <Repl.Focus.Tabs />
+      <Terminal.Region name="sidekick-composer" focused={false}>
+        <Terminal.WaitForText text=" " at={input} />
+      </Terminal.Region>
+      <Terminal.Click at={input} />
+      <Terminal.Region name="sidekick-composer" focused={true}>
+        <Terminal.WaitForText text="Draft B" />
+      </Terminal.Region>
+      <Terminal.Key key="!" />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Draft B!" />
+      </Terminal.Region>
+      <Terminal.WaitForText text="BINDINGS" row={1} bold={true} />
+      <Terminal.Screenshot name="bindings-draft-edited" />
+      <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekick" />
+      <Terminal.Click at={sidekick} />
+      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Draft B!" as="second" />
+        <Terminal.WaitForText text="Draft A." row={second.row - 1} />
+      </Terminal.Region>
+      <Repl.Sidekick.ReadComposer as="returned" />
+      <AssertEquals actual={returned.rows.map(row => row.trim()).filter(Boolean)} expected={["Draft A.", "Draft B!"]} />
+      <Terminal.WaitForText text="No messages yet." />
+      <Terminal.Screenshot name="bindings-draft-done" />
+    </XMD.Repl>
+  </XMD.Build>
+</Test>
+
 ## Focused Message across resize
 
 <Test name="Narrowing keeps the Sidekick composer focused and editable through widening" timeout="80s">

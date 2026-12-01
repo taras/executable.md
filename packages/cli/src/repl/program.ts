@@ -6468,7 +6468,7 @@ export function* prepareFrame(
   const messageWidth = widthOf(third.value, messageBox);
   const editors = new Map<string, ReplEditor>();
   const message =
-    chatRoom < 1 || messageWidth < 1
+    messageWidth < 1
       ? Ok(undefined)
       : yield* fitEditor(
           renderer,
