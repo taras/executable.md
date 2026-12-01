@@ -1042,10 +1042,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     expect(read.chat.filter((record) => record.kind === "response")).toEqual([]);
     expect(repl.fake.prompts).toHaveLength(1);
 
-    // Explicit Resume releases the failure hold without retrying the failed candidate.
-    yield* page.until("failure hold", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("failure hold released", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
     yield* sendMessage(page, "again");
     yield* page.until(
@@ -1902,9 +1899,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // And a later message asks a new question, with the same field names and an
     // empty form: the values typed into the stopped one are not an answer to it.
     repl.fake.script({ reply: asks(SIDEKICK_ASKS, "Asking again.") });
-    yield* page.until("human Stop hold", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("human Stop hold released", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
     yield* sendMessage(page, "ask again");
     yield* page.until("the next question announcing itself", (one) =>
@@ -2320,9 +2315,7 @@ describe("Follow: mounted Stop owns continuation", () => {
     });
     yield* page.until("Entry Stop retired after settlement", (one) => roundStops(one) === 0);
     expect(page.repl.fake.prompts).toHaveLength(1);
-    yield* page.until("stopped queue selected", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("queue hold released without work", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
     expect(page.repl.fake.prompts).toHaveLength(1);
     page.repl.fake.script({

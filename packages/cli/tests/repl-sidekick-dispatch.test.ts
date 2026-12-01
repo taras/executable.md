@@ -326,7 +326,7 @@ describe("shared Sidekick dispatch", () => {
         "fixed Resume after Stop",
         (one) => one.shows("[Resume queue]") && !sidekickStopShown(one),
       );
-      expect(page.screen().shows("Stopped.")).toBe(true);
+      expect(page.screen().shows("Held · Sidekick stopped")).toBe(true);
       yield* page.press("X", { onRow: "withdraw me" });
       yield* page.until(
         "exact withdrawal",

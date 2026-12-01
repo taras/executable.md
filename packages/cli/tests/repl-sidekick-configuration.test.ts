@@ -2116,9 +2116,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
       "the dismissed failure and its retained retry",
       (one) => !one.shows("Sidekick reply failed") && one.shows("dismissed") && retryOffered(one),
     );
-    yield* page.until("failure queue hold", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("explicit failure release", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
 
     // Unrelated newer text in the box, and a newer draft edit: neither is what
@@ -2177,9 +2175,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     // rather than a control that was never there.
     yield* page.until("the failed attempt and its retry", (one) => retryOffered(one));
 
-    yield* page.until("failure queue hold", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("explicit failure release", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
 
     // Something else asked, and answered. The failure is still in the history

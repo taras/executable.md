@@ -983,3 +983,112 @@
   <AssertMatch actual={before.match(/<tspan[^>]*> *∞ *<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#7ed3e8"[^>]*> *∞ *<\/tspan>/} />
   <AssertMatch actual={after.match(/<tspan[^>]*> · Follow off, won’t continue<\/tspan>/)?.[0] ?? ""} expected={/<tspan[^>]*fill="#c99a3f"[^>]*> · Follow off, won’t continue<\/tspan>/} />
 </Test>
+
+## Queue hold after Stop or reply failure
+
+Each case starts with a provider-acknowledged turn that stays active until
+Stop or a controlled reply failure. The provider records the ordered messages
+before allowing their replies to stream.
+
+<Each in={["empty-stop", "last-after-stop", "failure", "resume"]} let="mode">
+  <Test name={"Sidekick queue hold: " + mode} timeout="90s">
+    <TempDir>
+      <File path="queue-case">{mode}</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} sidekick-agent="bench-queue-hold" plugins={[checkout + "/examples/repl-bench/fixtures/queue-hold.ts"]}>
+          <Terminal.WaitForText text="∞" as="controls" />
+          <If condition={mode === "resume"}>
+            <Terminal.Click at={controls} />
+            <Terminal.WaitForText text="+ New Round" as="round" />
+            <Terminal.Click at={round} />
+            <Terminal.Type text={"```sh exec\nprintf '%s\\n' 'Independent Round running.'\nwhile [ ! -f round-release ]; do sleep 0.05; done\nprintf '%s\\n' 'Round finished.'\n```"} />
+            <Terminal.WaitForText text="✎ draft" as="draft" />
+            <Terminal.WaitForText text="Send" row={draft.row} as="runRound" />
+            <Terminal.Click at={runRound} />
+            <Terminal.WaitForText text="Independent Round running." />
+          </If>
+
+          <Repl.Focus.Message />
+          <Terminal.Type text="Hold the active request." />
+          <Terminal.WaitForText text="Send" row={controls.row} as="start" />
+          <Terminal.Click at={start} />
+          <Terminal.WaitForText text="Provider turn held." />
+          <Terminal.WaitForText text="[U] Hold the active request." />
+          <If condition={mode !== "empty-stop"}>
+            <Each in={["Withdraw the first message.", mode === "resume" ? "Deliver the next message." : "Withdraw the last message."]} let="message">
+              <Repl.Focus.Message />
+              <Terminal.Type text={message} />
+              <Terminal.WaitForText text="Enqueue" row={controls.row} as="enqueue" />
+              <Terminal.Click at={enqueue} />
+              <Terminal.WaitForText text={"[U] " + message} />
+            </Each>
+          </If>
+          <If condition={mode === "failure"}>
+            <File path="fail-reply">release</File>
+            <Terminal.WaitForText text="× Sidekick reply failed" />
+            <Terminal.Key key="Escape" />
+          </If>
+          <If condition={mode !== "failure"}>
+            <Terminal.WaitForText text="Stop" row={controls.row} as="stop" />
+            <Terminal.Click at={stop} />
+          </If>
+          <Terminal.WaitForText text="Enqueue" row={controls.row} present={false} />
+          <Terminal.WaitForText text="Send" row={controls.row} />
+          <Terminal.Screenshot name={mode + "-settled"} />
+          <If condition={mode !== "empty-stop"}>
+            <Terminal.WaitForText text="[Resume queue]" row={controls.row} />
+            <Terminal.WaitForText text="[U] Withdraw the first message." as="first" />
+            <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="second" />
+            <AssertEquals actual={second.row} expected={first.row + 1} />
+            <Terminal.WaitForText text="X" row={first.row} as="removeFirst" />
+            <Terminal.Click at={removeFirst} />
+            <Terminal.WaitForText text="[U] Withdraw the first message." present={false} />
+            <Terminal.WaitForText text={mode === "resume" ? "[U] Deliver the next message." : "[U] Withdraw the last message."} as="remaining" />
+            <Terminal.WaitForText text="[Resume queue]" row={controls.row} />
+            <Terminal.Screenshot name={mode + "-one-waiting"} />
+            <Terminal.WaitForText text={mode === "failure" ? "Held · Sidekick reply failed" : "Held · Sidekick stopped"} />
+            <If condition={mode !== "resume"}>
+              <Terminal.WaitForText text="X" row={remaining.row} as="removeLast" />
+              <Terminal.Click at={removeLast} />
+              <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
+            </If>
+          </If>
+
+          <Terminal.Screenshot name={mode + "-before-delivery"} />
+          <File path="provider-records.json" as="before" />
+          <AssertEquals actual={before} expected={'["Hold the active request."]'} />
+          <If condition={mode === "resume"}>
+            <Terminal.WaitForText text="Entry 1 running" row={0} />
+            <Terminal.WaitForText text="[Resume queue]" row={controls.row} as="resume" />
+            <Terminal.Click at={resume} />
+          </If>
+          <Let as="witness" value={mode === "resume" ? "Deliver the next message." : "Fresh question " + mode + "?"} />
+          <If condition={mode !== "resume"}>
+            <Terminal.WaitForText text="[Resume queue]" present={false} />
+            <Terminal.WaitForText text="Held · Sidekick" present={false} />
+            <Repl.Focus.Message />
+            <Terminal.Type text={witness} />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text={witness} />
+            </Terminal.Region>
+            <Terminal.WaitForText text="Send" row={controls.row} as="send" />
+            <Terminal.Click at={send} />
+          </If>
+          <Terminal.WaitForText text="[S] Next message acknowledged." count={2} />
+          <Terminal.WaitForText text="Send" row={controls.row} />
+          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
+          <File path="provider-records.json" as="after" />
+          <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
+          <If condition={mode === "resume"}>
+            <Terminal.WaitForText text="Entry 1 running" row={0} />
+            <File path="round-release">release</File>
+            <Terminal.WaitForText text="Round finished." />
+          </If>
+          <Terminal.Screenshot name={mode + "-acknowledged"} />
+          <Json value={{mode, before, after}} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

@@ -40,7 +40,10 @@ describe("TODO logical runtime recovery", () => {
     yield* first.key("Enter");
     yield* first.repl.fake.startedTurns(1);
     yield* first.press("SIDEKICK");
-    yield* first.until("failed wake held", (one) => one.shows("Resume queue"));
+    yield* first.until(
+      "failed wake settles with an empty queue",
+      (one) => one.shows("Sidekick reply failed") && !one.shows("Resume queue"),
+    );
     const read = yield* settledReading(first.repl);
     const file = pairedLocation(first.repl.root, read.execution).directory + "/todo.md";
     first.repl.terminal.end();

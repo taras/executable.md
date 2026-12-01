@@ -1658,9 +1658,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
   }
   yield* newConversation(page);
   if (withOlderFailure) {
-    yield* page.until("failure hold after agent replacement", (one) => one.shows("[Resume queue]"));
-    yield* page.press("[Resume queue]");
-    yield* page.until("explicit failure hold release", (one) => !one.shows("[Resume queue]"));
+    yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
   }
   yield* sendMessage(page, "newer ask");
   yield* page.until("the newer answer", (one) => sidekickShows(one, "Newer answer."));
