@@ -9,7 +9,6 @@ import { intoComposer, sendMessage, pasteDraft } from "./support/screen-journeys
 import { awaitedFact, useMountedHost, useMountedRepl } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
-import { todoWakeEligible } from "../src/repl/todo/wake.ts";
 
 const OWNER = "packages/cli/tests/repl-todo-recovery.test.ts";
 
@@ -192,23 +191,5 @@ describe("TODO logical runtime recovery", () => {
     expect(source).toContain("./src/repl-api.ts");
     expect(source).not.toContain("./deno.ts");
     expect(source).not.toContain("./node.ts");
-  });
-
-  it("requires every whole-host readiness fact before a human wake", function* () {
-    const ready = {
-      live: true,
-      storage: true,
-      entry: true,
-      reservation: true,
-      dispatch: true,
-      configuration: true,
-      questions: true,
-      permissions: true,
-      conversation: true,
-    };
-    expect(todoWakeEligible(ready)).toBe(true);
-    for (const key of Object.keys(ready)) {
-      expect(todoWakeEligible({ ...ready, [key]: false })).toBe(false);
-    }
   });
 });

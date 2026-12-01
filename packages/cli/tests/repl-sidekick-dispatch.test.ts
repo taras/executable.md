@@ -162,7 +162,7 @@ describe("shared Sidekick dispatch", () => {
       execution: held.execution.id,
       workspace: held.workspace,
       changed() {},
-      todoEligible: () => eligible,
+      idleEligible: () => eligible,
     });
     const entered = withResolvers<void>();
     const release = withResolvers<void>();
@@ -173,13 +173,54 @@ describe("shared Sidekick dispatch", () => {
         yield* release.operation;
         return { kind: "todo" };
       };
-      const asking = yield* spawn(() => dispatch.send("TODO wake"));
+      const asking = yield* spawn(() => dispatch.sendWhenIdle("TODO wake"));
       yield* entered.operation;
       eligible = false;
       release.resolve();
       expect((yield* asking).ok).toBe(false);
     } finally {
       SidekickOrigin.expect = original;
+    }
+    eligible = true;
+    expect(dispatch.current).toBeUndefined();
+    expect(dispatch.queue.pending).toEqual([]);
+    expect(held.fake.prompts).toEqual([]);
+    held.fake.script({ reply: "<Output>explicit</Output>" });
+    const explicit = yield* send(dispatch, "explicit later");
+    expect((yield* explicit.completion).ok).toBe(true);
+    expect(held.fake.prompts).toHaveLength(1);
+  });
+
+  it("rechecks TODO eligibility after the recovery lookup suspends and retains no deferred wake", function* () {
+    const held = yield* useHarness();
+    let eligible = true;
+    const dispatch = yield* useSidekickDispatch({
+      owner: held.owner,
+      admission: createSidekickAdmission(),
+      execution: held.execution.id,
+      workspace: held.workspace,
+      changed() {},
+      idleEligible: () => eligible,
+    });
+    const entered = withResolvers<void>();
+    const release = withResolvers<void>();
+    const original = SidekickRecoveryCurrent.get;
+    try {
+      SidekickRecoveryCurrent.get = function* () {
+        entered.resolve();
+        yield* release.operation;
+        return undefined;
+      };
+      const asking = yield* spawn(function* () {
+        yield* SidekickOrigin.set({ kind: "todo" });
+        return yield* dispatch.sendWhenIdle("TODO wake");
+      });
+      yield* entered.operation;
+      eligible = false;
+      release.resolve();
+      expect((yield* asking).ok).toBe(false);
+    } finally {
+      SidekickRecoveryCurrent.get = original;
     }
     eligible = true;
     expect(dispatch.current).toBeUndefined();

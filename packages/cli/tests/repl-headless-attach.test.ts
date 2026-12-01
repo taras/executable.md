@@ -1,3 +1,4 @@
+import { todoPlugin } from "../src/repl/todo/plugin.ts";
 import { Plugin } from "@executablemd/core/api";
 import { defineReplTab, type ReplPluginInstallation } from "../api.ts";
 import { readTextFile } from "@effectionx/fs";
@@ -549,6 +550,47 @@ describe("headless live UI", () => {
     }
     yield* held.task.halt();
     expect(released.toSorted()).toEqual(opened.toSorted());
+  });
+
+  it("edits the registered Todo tab through an attached child terminal", function* () {
+    const held = yield* useHeadlessFixture(undefined, undefined, undefined, undefined, {}, [
+      todoPlugin,
+    ]);
+    const recording = recordingTerminal();
+    const ui = yield* spawn(function* () {
+      yield* recording.install();
+      yield* attachChildUi(held.reference.sessionId);
+    });
+    const terminal = recording.terminal;
+    yield* visible(terminal, "TODO");
+    yield* held.input.input(terminal, "\x07");
+    yield* visible(terminal, "move focus");
+    yield* held.input.input(terminal, "7");
+    yield* visible(terminal, "> TODO");
+    yield* held.input.input(terminal, "\x1b[B");
+    yield* held.input.input(terminal, "\r");
+    yield* visible(terminal, "Task:");
+    yield* held.input.input(terminal, "discarded");
+    yield* held.input.input(terminal, "\x1b");
+    yield* gone(terminal, "discarded");
+    expect(held.host.fake.prompts).toHaveLength(0);
+    yield* held.input.input(terminal, "\x1b[B");
+    yield* held.input.input(terminal, "\r");
+    yield* visible(terminal, "Task:");
+    yield* held.input.input(terminal, "attached checklist");
+    held.host.fake.script({ reply: "<Output>attached change reviewed</Output>" });
+    yield* held.input.input(terminal, "\r");
+    yield* visible(terminal, "☐ attached checklist");
+    expect(yield* readTextFile(`${held.children[0].workspace}/todo.md`)).toBe(
+      "- [ ] attached checklist\n",
+    );
+    yield* awaited(
+      "the attached save's idle wake reaches the provider",
+      () => held.host.fake.prompts.length === 1,
+    );
+    terminal.end();
+    yield* ui;
+    yield* held.task.halt();
   });
 
   it("C3: Control-C typed while the attached first frame is still being written detaches", function* () {

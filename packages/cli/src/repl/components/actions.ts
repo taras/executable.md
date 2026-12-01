@@ -22,7 +22,6 @@ export type ReplCaretKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" 
 
 export type ReplFieldPurpose =
   | "sidekick-tab"
-  | "todo"
   | "draft"
   | "message"
   | "answer"
@@ -37,22 +36,8 @@ export type ReplAction =
       readonly decision: string;
     }
   | { readonly kind: "recovery-reference"; readonly accept: boolean; readonly reference: string }
-  | {
-      readonly kind: "todo-edit";
-      readonly source: string;
-      readonly index: number;
-      readonly text: string;
-    }
-  | {
-      readonly kind: "todo-mutate";
-      readonly source: string;
-      readonly index: number;
-      readonly action: "toggle" | "remove" | "up" | "down";
-    }
   | { readonly kind: "select-sidekick-tab"; readonly tab: string }
   | { readonly kind: "sidekick-tab-input"; readonly tab: string; readonly input: TabInput }
-  | { readonly kind: "todo-save" }
-  | { readonly kind: "todo-cancel" }
   | { readonly kind: "viewport-wheel"; readonly window: string; readonly direction: "up" | "down" }
   | {
       readonly kind: "reading-key";
@@ -174,7 +159,7 @@ export type ReplAction =
    * selects it as the reading as well, and activating Bindings puts the saved
    * surface back. Two actions would be two places deciding one rule.
    */
-  | { readonly kind: "select-pane"; readonly pane: ReplPane | "todo" }
+  | { readonly kind: "select-pane"; readonly pane: ReplPane }
   /** Read the selected entry's Input or its Output in the Bindings pane. */
   | { readonly kind: "select-bindings-view"; readonly view: ReplBindingsView }
   /** Select a structural scope by its key path, outermost first. */

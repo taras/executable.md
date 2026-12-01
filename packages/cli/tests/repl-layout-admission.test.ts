@@ -1,4 +1,17 @@
-import { todoTaskKeys } from "../src/repl/application.ts";
+import {
+  checklistLines,
+  checklistSource,
+  checklistView,
+  taskKey,
+} from "./fixtures/repl/todo-presentation.ts";
+import {
+  SIDEKICK_TAB_CONTINUATION,
+  SIDEKICK_TAB_ITEM,
+  SIDEKICK_TAB_WINDOW,
+  tabHeader,
+  tabPart,
+  tabTrailing,
+} from "../src/repl/tabs.ts";
 import { parseTodo } from "../src/repl/todo/document.ts";
 /**
  * Measured admission (#875 TL2–TL5).
@@ -37,7 +50,7 @@ import { navigationOf } from "../src/repl/navigation.ts";
 import { decodeLocation } from "../src/repl/route.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplActionCandidate, ReplBounds } from "../src/repl/layout.ts";
-import { admitActions } from "../src/repl/layout-admission.ts";
+import { admitActions, admitRows } from "../src/repl/layout-admission.ts";
 import type {
   ReplSidekickReading,
   ReplLive,
@@ -45,6 +58,8 @@ import type {
   ReplView,
 } from "../src/repl/application.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
+import { readDescription } from "../src/repl/description.ts";
+import { fitPlain } from "../src/repl/fitting.ts";
 import { prepareFrame } from "../src/repl/program.ts";
 import {
   ACTION_ROW,
@@ -52,6 +67,8 @@ import {
   DRAWER_WINDOW,
   initialState,
   NO_AGENT,
+  FOCUS_MARKER,
+  presentationFor,
   READING_WINDOW,
   reduceRepl,
   SESSIONS_WINDOW,
@@ -1995,59 +2012,233 @@ describe("accepted rendered scrolling guidance", () => {
 });
 
 describe("shared TODO measured content", () => {
-  for (const [size, cap] of [
-    [WIDE, 8],
-    [MEDIUM, 6],
-    [NARROW, 3],
-  ] as const) {
-    it(`uses natural task height up to ${cap} displayed rows at ${size.columns}x${size.rows}`, function* () {
+  it("TODO describes only the admitted wrapped rows", function* () {
+    const model = yield* entriesModel(0);
+    const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
+    const presenter = yield* usePresenter(WIDE);
+    const selected = reduceRepl(
+      initialState("owned"),
+      { kind: "select-sidekick-tab", tab: "todo" },
+      model,
+      live,
+    ).state;
+    const view = viewFor(selected, model, live, WIDE, tabHeader("todo"));
+    if (!view.ok) {
+      throw view.error;
+    }
+    const source = Array.from(
+      { length: 8 },
+      (_, index) => `- [ ] TASK-${index} ${"wrapped label ".repeat(12)} END-${index}\n`,
+    ).join("");
+    const selectedTodo = checklistSource(view.value, source);
+    const prepared = yield* prepareFrame(presenter.renderer, selectedTodo);
+    if (!prepared.ok) {
+      throw prepared.error;
+    }
+    const { context } = prepared.value;
+    const fitted = context.tabList?.rows ?? [];
+    expect(fitted.length).toBeGreaterThan(8);
+    expect(fitted[1]?.continuation).toBe(true);
+
+    for (const [offset, capacity] of [
+      [1, 2],
+      [fitted.length - 1, 2],
+      [1, 0],
+    ]) {
+      const window = admitRows({ offset, total: fitted.length, capacity });
+      const windows = new Map(context.admission.windows).set(SIDEKICK_TAB_WINDOW, window);
+      const frame = presentationFor(selectedTodo, {
+        ...context,
+        admission: { ...context.admission, windows },
+      });
+      const viewport = frame.descriptions
+        .map(readDescription)
+        .find((description) => description.key === `viewport:${SIDEKICK_TAB_WINDOW}`);
+      const keys = viewport?.children.map((child) => readDescription(child).key) ?? [];
+      expect(
+        keys.filter(
+          (key) => key.startsWith(SIDEKICK_TAB_ITEM) || key.startsWith(SIDEKICK_TAB_CONTINUATION),
+        ),
+      ).toEqual(
+        fitted
+          .slice(window.from, window.from + window.count)
+          .map((piece) =>
+            piece.continuation ? SIDEKICK_TAB_CONTINUATION + piece.key : piece.line,
+          ),
+      );
+    }
+  });
+
+  for (const size of [WIDE, NARROW]) {
+    it(`fits wrapped TODO text to its committed column at ${size.columns}x${size.rows}`, function* () {
       const model = yield* entriesModel(0);
       const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
       const presenter = yield* usePresenter(size);
       const selected = reduceRepl(
         initialState("owned"),
-        { kind: "select-pane", pane: "todo" },
+        { kind: "select-sidekick-tab", tab: "todo" },
         model,
         live,
       ).state;
-      function frame(source: string, focused = "todo:header"): ReplView {
+      const document = parseTodo(`- [ ] ${"1234567890".repeat(16)}\n`);
+      const key = taskKey(document.items[0].text);
+      const actions = ["up", "down", "remove"].map((name) =>
+        tabTrailing("todo", "tasks", JSON.stringify([document.items[0].text, 0]), name),
+      );
+      const frame = (focused: string): ReplView => {
         const view = viewFor(selected, model, live, size, focused);
         if (!view.ok) {
           throw view.error;
         }
-        return withWorkspace(view.value, {
-          ...workspaceOf(model),
-          todo: { document: parseTodo(source) },
-        });
+        return checklistView(view.value, document);
+      };
+
+      const focused = frame(key);
+      const shown = yield* presenter.commit(focused);
+      const slot = viewportBounds(shown, SIDEKICK_TAB_WINDOW);
+      const text = shown.boundsOf(key);
+      if (text === undefined || slot === undefined) {
+        throw new Error("expected committed text and viewport geometry");
+      }
+      expect(text.x).toBe(slot.x);
+      let edge = text.x + text.width;
+      for (const action of actions) {
+        const control = shown.boundsOf(action);
+        if (control === undefined) {
+          throw new Error(`missing committed ${action} geometry`);
+        }
+        expect(control.y).toBe(text.y);
+        expect(control.x - edge).toBe(1);
+        edge = control.x + control.width;
+      }
+      expect(edge).toBe(slot.x + slot.width);
+
+      const unfocused = frame(tabHeader("todo"));
+      const resting = yield* presenter.commit(unfocused);
+      expect(resting.boundsOf(key)).toEqual(text);
+      expect(actions.map((action) => resting.boundsOf(action))).toEqual(
+        actions.map(() => undefined),
+      );
+      const expected = yield* fitPlain(
+        presenter.renderer,
+        size,
+        checklistLines(focused),
+        text.width - FOCUS_MARKER,
+      );
+      if (!expected.ok) {
+        throw expected.error;
+      }
+      expect(expected.value.length).toBeGreaterThan(1);
+      for (const [view, observed] of [
+        [focused, shown],
+        [unfocused, resting],
+      ] as const) {
+        const prepared = yield* prepareFrame(presenter.renderer, view);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        expect(prepared.value.context.tabList?.rows).toEqual(expected.value);
+        for (const piece of expected.value.filter((row) => row.continuation)) {
+          expect(observed.boundsOf(SIDEKICK_TAB_CONTINUATION + piece.key)).toMatchObject({
+            x: text.x,
+            width: text.width,
+            height: 1,
+          });
+        }
+      }
+    });
+  }
+
+  for (const size of [WIDE, MEDIUM, NARROW, { columns: 160, rows: 20 }]) {
+    it(`fills the measured slot at ${size.columns}x${size.rows}`, function* () {
+      const model = yield* entriesModel(0);
+      const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
+      const presenter = yield* usePresenter(size);
+      const selected = reduceRepl(
+        initialState("owned"),
+        { kind: "select-sidekick-tab", tab: "todo" },
+        model,
+        live,
+      ).state;
+      function frame(source: string, focused = tabHeader("todo"), dimensions = size): ReplView {
+        const view = viewFor(selected, model, live, dimensions, focused);
+        if (!view.ok) {
+          throw view.error;
+        }
+        return checklistSource(view.value, source);
+      }
+      const taskKeys = (shown: Observed) =>
+        shown.keys.filter(
+          (key) => key.startsWith(SIDEKICK_TAB_ITEM) || key.startsWith(SIDEKICK_TAB_CONTINUATION),
+        );
+      function slotOf(shown: Observed) {
+        const slot = viewportBounds(shown, SIDEKICK_TAB_WINDOW);
+        const add = shown.boundsOf(tabPart("todo", "add"));
+        const tray = shown.regionOf("box:tray");
+        const footer = shown.regionOf("box:footer");
+        if (slot === undefined || add === undefined || tray === undefined || footer === undefined) {
+          throw new Error("expected the committed Add, tray and footer geometry");
+        }
+        expect(slot.y).toBe(add.y + add.height);
+        expect(slot.y + slot.height).toBe(tray.y);
+        expect(tray.y + tray.height).toBeLessThanOrEqual(footer.y);
+        expect(footer.y + footer.height).toBe(presenter.grid.size.rows);
+        return slot;
       }
       const empty = yield* presenter.commit(frame(""));
-      expect(empty.keys.some((key) => key.startsWith("todo:task:"))).toBe(false);
-      const short = yield* presenter.commit(frame("- [ ] short\n"));
-      const extent = short.boundsOf(todoTaskKeys(parseTodo("- [ ] short\n"))[0]);
-      expect(extent?.height).toBe(1);
-      const focused = yield* presenter.commit(
-        frame("- [ ] short\n", todoTaskKeys(parseTodo("- [ ] short\n"))[0]),
+      const slot = slotOf(empty);
+      expect(slot.height).toBeGreaterThan(1);
+      expect(taskKeys(empty)).toEqual([]);
+      expect(windowOf(empty.committed.admission, SIDEKICK_TAB_WINDOW).count).toBe(0);
+
+      const shortSource = "- [ ] short\n";
+      const key = taskKey("short");
+      const short = yield* presenter.commit(frame(shortSource));
+      expect(slotOf(short)).toEqual(slot);
+      expect(taskKeys(short)).toEqual([key]);
+      const extent = short.boundsOf(key);
+      expect(extent).toMatchObject({ y: slot.y, height: 1 });
+      const focused = yield* presenter.commit(frame(shortSource, key));
+      expect(focused.boundsOf(key)).toEqual(extent);
+      const checked = yield* presenter.commit(frame("- [x] short\n", key));
+      expect(checked.boundsOf(key)).toEqual(extent);
+
+      const source =
+        Array.from(
+          { length: 40 },
+          (_, index) => `- [ ] TASK-${index} ${"word ".repeat(30)} END-${index}`,
+        ).join("\n") + "\n";
+      const wrapped = yield* presenter.commit(frame(source));
+      expect(slotOf(wrapped)).toEqual(slot);
+      const window = windowOf(wrapped.committed.admission, SIDEKICK_TAB_WINDOW);
+      expect(window).toMatchObject({
+        from: 0,
+        capacity: slot.height,
+        count: slot.height,
+        more: true,
+      });
+      const keys = taskKeys(wrapped);
+      expect(keys.map((key) => wrapped.boundsOf(key)?.y)).toEqual(
+        Array.from({ length: slot.height }, (_, index) => slot.y + index),
       );
-      expect(focused.boundsOf(todoTaskKeys(parseTodo("- [ ] short\n"))[0])).toEqual(extent);
-      const checked = yield* presenter.commit(
-        frame("- [x] short\n", todoTaskKeys(parseTodo("- [ ] short\n"))[0]),
-      );
-      expect(checked.boundsOf(todoTaskKeys(parseTodo("- [ ] short\n"))[0])).toEqual(extent);
-      const wrapped = yield* presenter.commit(frame("- [ ] " + "word ".repeat(70) + "\n"));
-      const filled = wrapped.keys.filter(
-        (key) =>
-          (key.startsWith("todo:task:") && !/:action:(up|down|remove)$/.test(key)) ||
-          key.startsWith("todo:continuation:"),
-      );
-      expect(filled).toHaveLength(cap);
-      expect(wrapped.boundsOf("todo:header")?.height).toBe(1);
-      expect(wrapped.boundsOf("todo:add")?.height).toBe(1);
-      const message = wrapped.boundsOf("sidekick:message");
+      const message = empty.boundsOf("sidekick:message");
       expect(message?.height).toBe(3);
+      expect(short.boundsOf("sidekick:message")).toEqual(message);
+      expect(wrapped.boundsOf("sidekick:message")).toEqual(message);
       expect(wrapped.keys).toContain("sidekick:message:placeholder");
-      expect(
-        wrapped.boundsOf(todoTaskKeys(parseTodo("- [ ] " + "word ".repeat(70) + "\n"))[0])?.y,
-      ).toBeLessThan(message?.y ?? 0);
+
+      if (size === WIDE) {
+        const taller = { ...size, rows: size.rows + 1 };
+        presenter.resize(taller);
+        const grown = yield* presenter.commit(frame(source, tabHeader("todo"), taller));
+        expect(slotOf(grown)).toEqual({ ...slot, height: slot.height + 1 });
+        expect(taskKeys(grown).slice(0, -1)).toEqual(keys);
+        expect(taskKeys(grown)).toHaveLength(keys.length + 1);
+        expect(grown.boundsOf("sidekick:message")).toEqual({
+          ...message,
+          y: (message?.y ?? 0) + 1,
+        });
+      }
     });
   }
 });

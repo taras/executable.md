@@ -18,9 +18,6 @@ import {
   type createTabListFit,
 } from "./tab-fitting.ts";
 import { usageSummary } from "./usage.ts";
-import { todoInline } from "./todo/inline.ts";
-import { editTodo, parseTodo } from "./todo/document.ts";
-import type { TodoDocument } from "./todo/document.ts";
 /**
  * Own screen state and reduce semantic actions against one resolved model prefix
  * and this process's live overlay. Components receive detached view data, with
@@ -38,6 +35,7 @@ import { VIEWPORT } from "./components/viewport.ts";
 import { boundaries, caretFor, eraseAt, insertAt } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
+import { messageOrigin } from "./sidekick/origin.ts";
 import type { MessageOrigin } from "./sidekick/history.ts";
 import { Ok, type Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
@@ -1129,15 +1127,6 @@ export interface ReplState {
   readonly sidekickTab?: string;
   readonly lastSidekickTab?: string;
   readonly tabOffsets?: ReadonlyMap<string, number>;
-  readonly todoOpen?: boolean;
-  readonly todoOffset?: number;
-  readonly todoSelected?: string;
-  readonly todoEditor?: {
-    readonly source: string;
-    readonly index: number;
-    readonly text: string;
-    readonly caret?: ReplCaret;
-  };
   readonly heldHistory?: true;
   readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
@@ -1265,12 +1254,6 @@ export interface ReplState {
 export type ReplIntent =
   | { readonly kind: "start-new-chat"; readonly conversation: string; readonly decision: string }
   | { readonly kind: "recovery-reference"; readonly accept: boolean; readonly reference: string }
-  | {
-      readonly kind: "todo-save";
-      readonly source: string;
-      readonly replacement: string;
-      readonly selected?: number;
-    }
   | { readonly kind: "none" }
   /**
    * Admit this exact source as the next entry.
@@ -1528,7 +1511,6 @@ interface ReplRecordedFeedback extends SidekickFeedback {
 
 /** Acknowledged work and live-only queue presentation. */
 export interface ReplWorkspace {
-  readonly todo?: { readonly document?: TodoDocument; readonly error?: string };
   /**
    * Whether this execution offers Follow at all, and how it stands.
    *
@@ -1756,15 +1738,6 @@ function staged(view: ReplView): ReplWorkspace | undefined {
     return undefined;
   }
   return view.workspace;
-}
-
-function showingTodo(view: ReplView): boolean {
-  return (
-    view.state.todoOpen === true &&
-    showingSidekick(view) &&
-    currentChat(view) &&
-    staged(view)?.todo !== undefined
-  );
 }
 
 export function sidekickTabsEligible(view: ReplView): boolean {
@@ -2309,58 +2282,6 @@ export function reduceRepl(
       return live.sidekick?.current !== true || state.recovering?.reference !== action.reference
         ? settled(state)
         : { state, intent: action };
-    case "todo-edit":
-      return settled({
-        ...state,
-        todoEditor: { source: action.source, index: action.index, text: action.text },
-        restore: { kind: "reveal", key: "todo:editor" },
-      });
-    case "todo-cancel":
-      return settled({
-        ...state,
-        todoEditor: undefined,
-        restore: { kind: "reveal", key: "todo:header" },
-      });
-    case "todo-save": {
-      const editor = state.todoEditor;
-      if (editor === undefined) {
-        return settled(state);
-      }
-      try {
-        return {
-          state,
-          intent: {
-            kind: "todo-save",
-            source: editor.source,
-            replacement: editTodo(editor.source, editor.index, "rename", editor.text),
-            selected: editor.index,
-          },
-        };
-      } catch (error) {
-        return refuse(state, error instanceof Error ? error.message : String(error));
-      }
-    }
-    case "todo-mutate": {
-      try {
-        return {
-          state,
-          intent: {
-            kind: "todo-save",
-            source: action.source,
-            replacement: editTodo(action.source, action.index, action.action),
-            selected: Math.max(
-              0,
-              Math.min(
-                parseTodo(action.source).items.length - (action.action === "remove" ? 2 : 1),
-                action.index + (action.action === "up" ? -1 : action.action === "down" ? 1 : 0),
-              ),
-            ),
-          },
-        };
-      } catch (error) {
-        return refuse(state, error instanceof Error ? error.message : String(error));
-      }
-    }
     case "noop":
     case "retry-restore":
     case "show-restore-error":
@@ -2382,9 +2303,6 @@ export function reduceRepl(
       }
       if (action.window === SIDEKICK_TAB_WINDOW && state.sidekickTab !== undefined) {
         return settled(withTabOffset(state, state.sidekickTab, next));
-      }
-      if (action.window === "todo") {
-        return settled({ ...state, todoOffset: next });
       }
       if (action.window === QUEUE_WINDOW) {
         return settled({ ...state, viewports: Object.freeze({ ...state.viewports, queue: next }) });
@@ -2601,8 +2519,7 @@ export function reduceRepl(
       // Bindings is a pane and not a reading, so selecting it puts the saved
       // surface back in front of whoever was reading the Sidekick rather than
       // leaving them on a reading they just navigated away from.
-      const viewingSidekickTab = action.kind === "select-sidekick-tab";
-      const sidekick = viewingSidekickTab || action.pane !== "bindings";
+      const sidekick = action.kind === "select-sidekick-tab" || action.pane !== "bindings";
       const moved = navigate(
         hidingAsking(state),
         model,
@@ -2618,7 +2535,7 @@ export function reduceRepl(
       // actually happened: a refused route leaves focus where it was.
       if (
         !sidekick ||
-        (viewingSidekickTab && moved.state.refusal !== undefined) ||
+        moved.state.refusal !== undefined ||
         moved.state.route.right !== "sidekick"
       ) {
         return moved;
@@ -2626,26 +2543,12 @@ export function reduceRepl(
       if (action.kind === "select-sidekick-tab") {
         return settled({
           ...moved.state,
-          todoOpen: false,
           sidekickTab: action.tab,
           lastSidekickTab: action.tab,
           restore: { kind: "reveal", key: tabHeader(action.tab) },
         });
       }
-      return action.pane === "todo"
-        ? settled({
-            ...moved.state,
-            todoOpen: true,
-            sidekickTab: undefined,
-            lastSidekickTab: undefined,
-            restore: { kind: "reveal", key: "todo:header" },
-          })
-        : settled({
-            ...moved.state,
-            todoOpen: false,
-            sidekickTab: undefined,
-            restore: { kind: "message" },
-          });
+      return settled({ ...moved.state, sidekickTab: undefined, restore: { kind: "message" } });
     }
     case "select-bindings-view":
       return settled(Object.freeze({ ...state, bindingsView: action.view }));
@@ -3744,14 +3647,6 @@ function editCaret(
     }
     return action.caret?.value === value ? caretFor(value, action.caret) : caret;
   };
-  if (action.purpose === "todo") {
-    const editor = state.todoEditor;
-    if (editor === undefined) {
-      return settled(state);
-    }
-    const caret = change(editor.text, editor.caret);
-    return settled({ ...state, todoEditor: { ...editor, text: caret.value, caret } });
-  }
   if (configuring) {
     const caret = change(state.configuring.agent, state.configuring.caret);
     const next = action.kind === "move-caret" ? state : renaming(state, caret.value).state;
@@ -4394,7 +4289,7 @@ function sidekickComposedRows(
         chatBody(
           formatted,
           `sidekick:${item.key}`,
-          `  ${item.origin?.kind === "todo" ? "TODO change" : item.origin?.kind === "acp" ? "ACP (" + item.origin.attachment + ")" : "you"}: `,
+          `  ${messageOrigin(item.origin).label}: `,
           item.text,
           styleOf("source"),
         ),
@@ -5583,16 +5478,6 @@ export function focusSettled(
   admission?: ReplAdmission,
 ): ReplState {
   let state = view.state;
-  const todoDocument = staged(view)?.todo?.document;
-  if (
-    todoDocument !== undefined &&
-    todoTaskKeys(todoDocument).some((key) => todoOwns(key, focused))
-  ) {
-    state = Object.freeze({
-      ...state,
-      todoSelected: todoTaskKeys(todoDocument).find((key) => todoOwns(key, focused)),
-    });
-  }
   const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
   if (
     tabFrom !== undefined &&
@@ -5600,10 +5485,6 @@ export function focusSettled(
     tabFrom !== (state.tabOffsets?.get(state.sidekickTab) ?? 0)
   ) {
     state = withTabOffset(state, state.sidekickTab, tabFrom);
-  }
-  const todoFrom = admission?.windows.get("todo")?.from;
-  if (todoFrom !== undefined && todoFrom !== state.todoOffset) {
-    state = Object.freeze({ ...state, todoOffset: todoFrom });
   }
   const from = admission?.windows.get(DRAWER_WINDOW)?.from;
   if (from !== undefined && focused?.startsWith("drawer:value:")) {
@@ -6713,7 +6594,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (
     workspace !== undefined &&
     showSidekick &&
-    !showingTodo(view) &&
     view.tabBody === undefined &&
     state.showUsage === true &&
     live.sidekick?.usageTotal !== undefined
@@ -6795,25 +6675,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     }
   }
   if (!narrow || (workspace !== undefined && showSidekick)) {
-    const todo = workspace?.todo;
-    const openItems = todo?.document?.openItems ?? 0;
     const tabs = [
       {
         key: "tab:sidekick",
         pane: "sidekick",
         label: workspace === undefined ? "Sidekick" : "SIDEKICK",
-        active: showSidekick && !showingTodo(view) && view.tabBody === undefined,
+        active: showSidekick && view.tabBody === undefined,
       },
-      ...(todo === undefined || !currentChat(view)
-        ? []
-        : [
-            {
-              key: "todo:header",
-              pane: "todo",
-              label: openItems > 0 ? `TODO ${openItems}` : "TODO",
-              active: showingTodo(view),
-            },
-          ]),
       ...(narrow
         ? []
         : [
@@ -6828,7 +6696,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (view.sidekickTabs !== undefined) {
       const entry =
         view.sidekickTabs.find((tab) => showSidekick && tab.id === state.sidekickTab) ??
-        (todo === undefined ? view.sidekickTabs[0] : undefined);
+        view.sidekickTabs[0];
       for (const tab of view.sidekickTabs) {
         const key = tabHeader(tab.id);
         const active = showSidekick && view.state.sidekickTab === tab.id;
@@ -6854,11 +6722,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         row(
           tab.key,
           waiting ? `${tab.label} (question)` : tab.label,
-          {
-            select: "pane",
-            pane: tab.pane,
-            ...(tab.pane === "todo" && view.tabBody !== undefined ? { entry: false } : {}),
-          },
+          { select: "pane", pane: tab.pane },
           styleOf(tab.active ? "pane-heading" : "metadata"),
           { here: view.focused },
         ),
@@ -6885,7 +6749,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (live.sidekick === undefined) {
       items.push(line("sidekick:absent", "  This screen has no Sidekick.", styleOf("metadata")));
     } else {
-      if (!showingTodo(view) && view.tabBody === undefined) {
+      if (view.tabBody === undefined) {
         items.push(...anchored(chatWindow(view, context), "sidekick:anchor", "chat", view.focused));
       }
       items.push(
@@ -8069,7 +7933,7 @@ function sessionRows(
         origins.set(item.conversation, turns);
       }
       if (!turns.has(item.turn)) {
-        turns.set(item.turn, originMark(item.origin));
+        turns.set(item.turn, messageOrigin(item.origin));
       }
     }
     const received = new Set<string>();
@@ -10981,7 +10845,6 @@ export interface ReplPresentationContext {
    * A measuring pass carries none, and each message is then one blank row: the
    * count is the geometry question and the text would be fitted to nothing.
    */
-  readonly todo?: readonly ReplFittedLine[] | undefined;
   readonly tabList?: FittedTabList;
   readonly tabTextWidth?: number;
   readonly tabControls?: ReadonlyMap<string, number>;
@@ -11225,7 +11088,6 @@ function messageValueRows(context: ReplPresentationContext): readonly string[] {
  * on, because the rows that stay put are exactly what the viewport does not get.
  */
 type ReplSlot =
-  | "todo"
   | "plugin-list"
   | "queue"
   | "located"
@@ -11375,9 +11237,6 @@ function slotOf(key: string): ReplSlot | undefined {
     return "workspace";
   }
 
-  if (key.startsWith("todo:task:") || key.startsWith("todo:continuation:")) {
-    return "todo";
-  }
   if (
     key.startsWith("notice:") ||
     key === "transcript:title" ||
@@ -11388,7 +11247,6 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "work:compact" ||
     key.startsWith("draft:") ||
     key === "follow" ||
-    key.startsWith("todo:") ||
     key === "queue-overflow" ||
     key.startsWith("queue:") ||
     key.startsWith("queue-status:")
@@ -11767,7 +11625,6 @@ export function presentationFor(
       children: tabChildren,
     });
   let tabAt: number | undefined;
-  let todoMounted = false;
   let queueMounted = false;
   for (const item of screen.items) {
     if (item.key === "footer:input") {
@@ -11785,22 +11642,6 @@ export function presentationFor(
     if (tabList !== undefined && slotOf(item.key) === "plugin-list") {
       tabAt ??= composed.length;
       tabChildren.push(item.description);
-      continue;
-    }
-    if (chat && slotOf(item.key) === "todo") {
-      if (!todoMounted) {
-        todoMounted = true;
-        composed.push(
-          describeNode<ReplAction>({
-            key: "viewport:todo",
-            component: VIEWPORT,
-            input: { window: "todo" },
-            children: screen.items
-              .filter((one) => slotOf(one.key) === "todo")
-              .map((one) => one.description),
-          }),
-        );
-      }
       continue;
     }
     if (chat && staged(view) !== undefined && slotOf(item.key) === "queue") {
@@ -12635,7 +12476,6 @@ export function presentationFor(
  * measurement replaced.
  */
 export function admissionFor(input: {
-  readonly todo?: readonly ReplFittedLine[];
   readonly tabList?: FittedTabList;
   readonly view: ReplView;
   readonly manifest: ReplLayoutManifest;
@@ -12696,37 +12536,6 @@ export function admissionFor(input: {
               focus: { from: focused.from, to: Math.min(focused.from + capacity, focused.to) },
             },
       );
-      continue;
-    }
-    if (slot.window === "todo") {
-      const rows = input.todo ?? [];
-      let from = Math.max(0, Math.min(view.state.todoOffset ?? 0, rows.length - capacity));
-      const requested =
-        view.state.restore?.kind === "reveal" ? view.state.restore.key : view.focused;
-      const target = rows.findIndex((one) => todoOwns(one.line, requested));
-      if (target >= 0 && capacity > 0) {
-        const end =
-          rows.reduce((last, one, index) => (todoOwns(one.line, requested) ? index : last), -1) + 1;
-        from = Math.min(Math.max(from, end - capacity), target);
-      }
-      const focused = rows.findIndex((one) => todoOwns(one.line, view.focused));
-      windows.set("todo", {
-        ...admitRows({ offset: from, total: rows.length, capacity }),
-        ...(focused < 0
-          ? {}
-          : {
-              focus: {
-                from: focused,
-                to: Math.min(
-                  focused + capacity,
-                  rows.reduce(
-                    (last, one, index) => (todoOwns(one.line, view.focused) ? index : last),
-                    -1,
-                  ) + 1,
-                ),
-              },
-            }),
-      });
       continue;
     }
     if (slot.window === BINDINGS_WINDOW) {
@@ -13099,24 +12908,11 @@ interface ReplOriginMark {
   readonly role: ReplPresentationRole;
 }
 
-const PERSON_MARK: ReplOriginMark = Object.freeze({ text: "[U] ", role: "origin-person" });
+const PERSON_MARK = messageOrigin();
 const SIDEKICK_MARK: ReplOriginMark = Object.freeze({ text: "[S] ", role: "origin-sidekick" });
 const AGENT_MARK: ReplOriginMark = Object.freeze({ text: "[A] ", role: "origin-agent" });
-const ATTACHMENT_MARK: ReplOriginMark = Object.freeze({
-  text: "[C] ",
-  role: "origin-attachment",
-});
 const FEEDBACK_MARK: ReplOriginMark = { text: "[X] ", role: "metadata" };
 const WORK_MARK: ReplOriginMark = Object.freeze({ text: "[R] ", role: "round-chip" });
-
-/** The mark a message's own origin earns: a person here, or an attached client. */
-function originMark(origin: MessageOrigin | undefined): ReplOriginMark {
-  return origin?.kind === "todo"
-    ? { text: "[T] TODO change ", role: "origin-repl" }
-    : origin?.kind === "acp"
-      ? ATTACHMENT_MARK
-      : PERSON_MARK;
-}
 
 /** A label whose first four cells are its origin mark, as the runs that draw it. */
 function markedRuns(
@@ -13366,7 +13162,7 @@ function workspaceChatComposed(
             selected: staging.inspection?.kind === "person" && staging.inspection.key === item.key,
           }),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
-          { mark: originMark(item.origin), action: inspectionAction("person", item.key) },
+          { mark: messageOrigin(item.origin), action: inspectionAction("person", item.key) },
         ),
       );
     } else if (item.kind === "preview" && item.hasOutput) {
@@ -14149,106 +13945,6 @@ function workspaceControls(
   if (view.tabBody !== undefined) {
     items.push(...sidekickTabDescriptions(view.tabBody, view, context, claim));
   }
-  if (workspace.todo !== undefined && showingTodo(view)) {
-    const document = workspace.todo.document;
-    if (document !== undefined) {
-      items.push(
-        row(
-          "todo:add",
-          "+",
-          { select: "todo-edit", source: document.source, index: document.items.length, text: "" },
-          styleOf("action"),
-          { here: view.focused, claim },
-        ),
-      );
-    }
-    if (workspace.todo.error !== undefined) {
-      items.push(line("todo:error", workspace.todo.error, styleOf("failed-outcome")));
-    }
-    if (document !== undefined) {
-      const fitted = context.todo ?? [];
-      const cap = Math.min(
-        view.size.columns >= 160 ? 8 : view.size.columns >= 120 ? 6 : 3,
-        Math.max(0, view.size.rows - 13),
-      );
-      let from =
-        context.admission.windows.get("todo")?.from ??
-        Math.max(0, Math.min(state.todoOffset ?? 0, fitted.length - cap));
-      const requested = state.restore?.kind === "reveal" ? state.restore.key : view.focused;
-      const target = fitted.findIndex((one) => todoOwns(one.line, requested));
-      if (target >= 0) {
-        from = Math.min(Math.max(from, target - cap + 1), target);
-      }
-      const keys = todoTaskKeys(document);
-      for (const piece of context.measuring ? [] : fitted.slice(from, from + cap)) {
-        const index = keys.indexOf(piece.line);
-        const task = document.items[index];
-        if (task === undefined) {
-          continue;
-        }
-        if (piece.continuation) {
-          items.push(
-            line(
-              `todo:continuation:${piece.key}`,
-              "  " + " ".repeat(piece.indent) + piece.text,
-              styleOf(task.completed ? "todo-completed" : "source"),
-              [{ text: "  " + " ".repeat(piece.indent), token: "source" }, ...piece.runs],
-            ),
-          );
-        } else {
-          items.push(
-            row(
-              piece.line,
-              piece.text,
-              {
-                select: "todo-edit",
-                source: document.source,
-                index,
-                text: task.text,
-                last: index === document.items.length - 1 && state.todoEditor === undefined,
-                reveal: {
-                  ArrowUp: keys[Math.max(0, index - 1)],
-                  ArrowDown:
-                    index === document.items.length - 1 && state.todoEditor !== undefined
-                      ? "todo:editor"
-                      : keys[index + 1],
-                },
-              },
-              styleOf(task.completed ? "todo-completed" : "source"),
-              { here: view.focused, claim, runs: piece.runs },
-            ),
-          );
-          if (todoOwns(piece.line, view.focused)) {
-            for (const [name, label] of [
-              ["up", "↑"],
-              ["down", "↓"],
-              ["remove", "x"],
-            ]) {
-              items.push(
-                row(
-                  `${piece.line}:action:${name}`,
-                  label,
-                  { select: `todo-${name}`, source: document.source, index },
-                  styleOf("navigate"),
-                  { here: view.focused },
-                ),
-              );
-            }
-          }
-        }
-      }
-    }
-    const editor = state.todoEditor;
-    if (editor !== undefined) {
-      items.push(
-        field("todo:editor", " Task: ", editor.text, "todo", styleOf("field-value"), {
-          here: view.focused,
-          caret: editor.caret,
-          ...(claim === "todo:editor" ? { focus: true } : {}),
-        }),
-      );
-    }
-  }
   if (workspace.queued.length > 0) {
     const window = queueWindow;
     // Rows rather than messages. The window counts fitted rows, so the
@@ -14287,7 +13983,7 @@ function workspaceControls(
           : [];
     const controls = sequence.filter((one) => one.first);
     for (const one of shownRows) {
-      const mark = originMark(one.message.origin);
+      const mark = messageOrigin(one.message.origin);
       const marked = one.first && one.text.startsWith(MARKER_ROOM);
       const said = marked ? `${mark.text}${one.text.slice(MARKER_ROOM.length)}` : one.text;
       items.push(
@@ -14946,7 +14642,7 @@ const WORKSPACE_HEADERS: readonly {
   Object.freeze({
     id: "conversation",
     gap: TAB_GAP,
-    left: Object.freeze(["tab:sidekick", "todo:header", SIDEKICK_TAB_HEADER + "*", "tab:bindings"]),
+    left: Object.freeze(["tab:sidekick", SIDEKICK_TAB_HEADER + "*", "tab:bindings"]),
     right: Object.freeze(["notice:state", "sidekick:configure"]),
   }),
   Object.freeze({
@@ -15200,9 +14896,6 @@ function workspacePresentation(input: {
       // Fixed panel labels contain only single-cell glyphs; fit can leave fractional widths.
       props:
         candidate.key === "identity:usage" ||
-        candidate.key === "todo:header" ||
-        candidate.key === "todo:add" ||
-        /^todo:task:.*:action:(up|down|remove)$/.test(candidate.key) ||
         (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
           ? statedPartProps(candidate.text.length)
           : fittedPartProps(surface),
@@ -15301,9 +14994,8 @@ function workspacePresentation(input: {
     // is the same box it always was. The tray is a row of its own block rather
     // than a pane heading, so it keeps that block's inset instead of a
     // heading's.
-    const first = id.startsWith("todo")
-      ? `box:${id}:header`
-      : id === "conversation"
+    const first =
+      id === "conversation"
         ? TAB_ROW
         : id === "tray"
           ? "box:tray:controls"
@@ -15525,7 +15217,6 @@ function workspacePresentation(input: {
     inside?: number,
   ): readonly ReplBox[] => {
     const showing = showingSidekick(view);
-    const todo = showingTodo(view);
     if (showing) {
       contents.push({ region, id: body, kind: "body" });
     }
@@ -15615,9 +15306,6 @@ function workspacePresentation(input: {
         window: SIDEKICK_TAB_WINDOW,
         owner: `viewport:${SIDEKICK_TAB_WINDOW}`,
       });
-    }
-    if (todo && (context.todo?.length ?? 0) > 0) {
-      viewports.push({ id: "box:todo:viewport", region, window: "todo", owner: "viewport:todo" });
     }
     // The field's own node is the box its value rows are drawn in, so pointing
     // anywhere inside the edge reaches it and the edge says whether it holds focus.
@@ -15764,58 +15452,7 @@ function workspacePresentation(input: {
             region,
             props: paneContentProps(),
             children: [
-              ...(tabColumn ??
-                (todo
-                  ? [
-                      ...byKey("todo:add").map((one) => part(one, region)),
-                      ...byKey("todo:error").map((one) => rowBox(one, region, room)),
-                      box({
-                        id: "box:todo:viewport",
-                        region,
-                        props: viewportProps(
-                          Math.min(
-                            view.size.columns >= 160 ? 8 : view.size.columns >= 120 ? 6 : 3,
-                            context.todo?.length ?? 0,
-                          ),
-                        ),
-                        children: candidates
-                          .filter(
-                            (one) =>
-                              (one.key.startsWith("todo:task:") &&
-                                !/:action:(up|down|remove)$/.test(one.key)) ||
-                              one.key.startsWith("todo:continuation:"),
-                          )
-                          .map((one) => {
-                            const controls = candidates.filter((other) =>
-                              other.key.startsWith(`${one.key}:action:`),
-                            );
-                            return box({
-                              id: `box:${region}:${one.key}:row`,
-                              region,
-                              props: partsRowProps(1, 1, room),
-                              children: [
-                                box({
-                                  id: `box:${region}:${one.key}:text`,
-                                  region,
-                                  props: statedPartProps(
-                                    Math.max(1, (context.widths?.inspection ?? 18) - 16),
-                                  ),
-                                  children: [
-                                    rowBox(
-                                      one,
-                                      region,
-                                      Math.max(1, (context.widths?.inspection ?? 18) - 16),
-                                    ),
-                                  ],
-                                }),
-                                ...controls.map((control) => part(control, region)),
-                              ],
-                            });
-                          }),
-                      }),
-                      ...byKey("todo:editor").map((one) => rowBox(one, region, room)),
-                    ]
-                  : input.chatColumn(region))),
+              ...(tabColumn ?? input.chatColumn(region)),
               ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
               ...byKey("sidekick:answer").map((one) => rowBox(one, region, room)),
             ],
@@ -16287,34 +15924,4 @@ export function queueStatusLinesOf(
       ? []
       : [{ key: "queue-loss", text: "Waiting messages are kept only in this REPL." }]),
   ];
-}
-
-export function todoLinesOf(
-  view: ReplView,
-): readonly { key: string; text: string; runs: readonly ReplTokenRun[] }[] {
-  const document = staged(view)?.todo?.document;
-  if (document === undefined || !showingTodo(view)) {
-    return [];
-  }
-  const keys = todoTaskKeys(document);
-  return document.items.map((item, index) => {
-    const runs = [
-      { text: `${item.completed ? "☑" : "☐"} `, token: "source" as const },
-      ...todoInline(item.text),
-    ];
-    return { key: keys[index], text: runs.map((one) => one.text).join(""), runs };
-  });
-}
-
-function todoOwns(line: string, key: string | undefined): boolean {
-  return key === line || key?.startsWith(`${line}:action:`) === true;
-}
-
-export function todoTaskKeys(document: TodoDocument): readonly string[] {
-  const occurrences = new Map<string, number>();
-  return document.items.map((item) => {
-    const occurrence = occurrences.get(item.text) ?? 0;
-    occurrences.set(item.text, occurrence + 1);
-    return `todo:task:${JSON.stringify([item.text, occurrence])}`;
-  });
 }

@@ -19,7 +19,8 @@ import {
 import type { ReplLive, ReplState } from "../src/repl/application.ts";
 import type { ReplKey } from "../src/repl/description.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
-import { todoTaskKeys } from "../src/repl/application.ts";
+import { checklistSource, taskKey } from "./fixtures/repl/todo-presentation.ts";
+import { SIDEKICK_TAB_WINDOW, tabHeader, tabTrailing } from "../src/repl/tabs.ts";
 import { parseTodo } from "../src/repl/todo/document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
@@ -807,7 +808,7 @@ describe("REPL focus regions: one committed TODO replacement", () => {
     let source = THIRTEEN_TASKS;
     let state: ReplState = reduceRepl(
       initialState("owned"),
-      { kind: "select-pane", pane: "todo" },
+      { kind: "select-sidekick-tab", tab: "todo" },
       model,
       IDLE,
     ).state;
@@ -816,10 +817,7 @@ describe("REPL focus regions: one committed TODO replacement", () => {
       if (!resolved.ok) {
         throw resolved.error;
       }
-      const view = withWorkspace(resolved.value, {
-        ...workspaceOf(model),
-        todo: { document: parseTodo(source) },
-      });
+      const view = checklistSource(resolved.value, source);
       const shown = yield* presenter.commit(view);
       state = focusSettled(view, focused(presenter), shown.committed.admission);
       return shown;
@@ -837,15 +835,17 @@ describe("REPL focus regions: one committed TODO replacement", () => {
       }
       return yield* commit();
     }
-    const target = todoTaskKeys(parseTodo(source)).at(-1);
-    if (target === undefined) {
+    const text = parseTodo(source).items.at(-1)?.text;
+    if (text === undefined) {
       throw new Error("the thirteen-task checklist named no last task");
     }
+    const target = taskKey(text);
+    const remove = tabTrailing("todo", "tasks", JSON.stringify([text, 0]), "remove");
     yield* commit();
-    for (let step = 0; step < 12 && focused(presenter) !== "todo:header"; step += 1) {
+    for (let step = 0; step < 12 && focused(presenter) !== tabHeader("todo"); step += 1) {
       yield* send("Tab");
     }
-    expect(focused(presenter)).toBe("todo:header");
+    expect(focused(presenter)).toBe(tabHeader("todo"));
     for (let step = 0; step < 20 && focused(presenter) !== target; step += 1) {
       yield* send("ArrowDown");
     }
@@ -855,11 +855,11 @@ describe("REPL focus regions: one committed TODO replacement", () => {
     expect(focused(presenter)).toBe(target);
     expect(state.restore).toBeUndefined();
     const before = yield* commit();
-    const parent = before.nodeOf("viewport:todo");
+    const parent = before.nodeOf(`viewport:${SIDEKICK_TAB_WINDOW}`);
     const node = before.nodeOf(target);
     expect(node).toBeDefined();
     expect(parent).toBeDefined();
-    expect(before.keys).toContain(`${target}:action:remove`);
+    expect(before.keys).toContain(remove);
     expect(presenter.tree.focused()).toBe(node);
     // One replacement, at this geometry, through the same tree: the same task
     // completed and two offscreen labels renamed. Its text and occurrence are
@@ -870,10 +870,10 @@ describe("REPL focus regions: one committed TODO replacement", () => {
       .replace("- [ ] <Sidekick.Todo>", "- [x] <Sidekick.Todo>");
     const after = yield* commit();
     expect(after.nodeOf(target)).toBe(node);
-    expect(after.nodeOf("viewport:todo")).toBe(parent);
+    expect(after.nodeOf(`viewport:${SIDEKICK_TAB_WINDOW}`)).toBe(parent);
     expect(focused(presenter)).toBe(target);
     expect(presenter.tree.focused()).toBe(node);
-    expect(after.keys).toContain(`${target}:action:remove`);
+    expect(after.keys).toContain(remove);
     expect(presenter.grid.rows().some((row) => row.includes("☑ <Sidekick.Todo>"))).toBe(true);
   });
 });

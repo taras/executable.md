@@ -48,6 +48,8 @@
       <Terminal.WaitForText text="☐ Reproduce checkout" />
       <Terminal.Screenshot name="todo-four-open" />
       <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="> +" />
+      <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="> ☐ Reproduce checkout" />
       <Terminal.Type text=" " />
       <Terminal.WaitForText text="☑ Reproduce checkout" />

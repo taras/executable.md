@@ -20,7 +20,7 @@ export function todoInline(source: string): readonly ReplTokenRun[] {
       ) {
         walk(
           token.tokens,
-          token.type === "strong" ? "source-heading" : token.type === "em" ? "todo-em" : role,
+          token.type === "strong" ? "source-heading" : token.type === "em" ? "emphasis" : role,
         );
       } else {
         const text =
