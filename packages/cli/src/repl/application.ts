@@ -4498,12 +4498,72 @@ function chatBody(
   } = {},
 ): ReplChatComposed {
   const showDestinations = marked.showDestinations === true;
-  const lines = (
+  const source =
     formatted?.lines(body, style.role, showDestinations) ??
-    markdownLines(body, style.role, showDestinations)
-  ).map((one, at) => {
+    markdownLines(body, style.role, showDestinations);
+  const prefixed = prefixChatBody(source, style.role, lead, gutter);
+  let { text, lines } = prefixed;
+  if (marked.suffix !== undefined) {
+    const decorated = [...lines];
+    const last = decorated.at(-1);
+    const suffix = { text: marked.suffix, token: "metadata" as const };
+    if (last !== undefined && last.table === undefined) {
+      decorated[decorated.length - 1] = Object.freeze({
+        text: last.text + suffix.text,
+        runs: tokenRuns([...last.runs, suffix]),
+      });
+    } else {
+      decorated.push(
+        Object.freeze({
+          text: gutter + suffix.text.trimStart(),
+          runs: tokenRuns([
+            { text: gutter, token: style.role },
+            { ...suffix, text: suffix.text.trimStart() },
+          ]),
+        }),
+      );
+    }
+    text = decorated.map((one) => one.text).join("\n");
+    lines = Object.freeze(decorated);
+  }
+  return Object.freeze({
+    kind: "text" as const,
+    key,
+    text,
+    lines,
+    style,
+    mark: marked.mark,
+    action: marked.action,
+  });
+}
+
+interface PrefixedChatBody {
+  readonly text: string;
+  readonly lines: readonly ReplMarkdownLine[];
+}
+
+const prefixedChatBodies = new WeakMap<
+  readonly ReplMarkdownLine[],
+  PrefixedChatBody & {
+    readonly role: ReplRowStyle["role"];
+    readonly lead: string;
+    readonly gutter: string;
+  }
+>();
+
+function prefixChatBody(
+  source: readonly ReplMarkdownLine[],
+  role: ReplRowStyle["role"],
+  lead: string,
+  gutter: string,
+): PrefixedChatBody {
+  const held = prefixedChatBodies.get(source);
+  if (held !== undefined && held.role === role && held.lead === lead && held.gutter === gutter) {
+    return held;
+  }
+  const lines = source.map((one, at) => {
     const before = at === 0 ? `${gutter}${lead}` : gutter;
-    const runs = tokenRuns([{ text: before, token: style.role }, ...one.runs]);
+    const runs = tokenRuns([{ text: before, token: role }, ...one.runs]);
     const text = `${before}${one.text}`;
     return Object.freeze(
       one.table === undefined
@@ -4518,35 +4578,15 @@ function chatBody(
           },
     );
   });
-  const last = lines.at(-1);
-  if (marked.suffix !== undefined) {
-    const suffix = { text: marked.suffix, token: "metadata" as const };
-    if (last !== undefined && last.table === undefined) {
-      lines[lines.length - 1] = Object.freeze({
-        text: last.text + suffix.text,
-        runs: tokenRuns([...last.runs, suffix]),
-      });
-    } else {
-      lines.push(
-        Object.freeze({
-          text: gutter + suffix.text.trimStart(),
-          runs: tokenRuns([
-            { text: gutter, token: style.role },
-            { ...suffix, text: suffix.text.trimStart() },
-          ]),
-        }),
-      );
-    }
-  }
-  return Object.freeze({
-    kind: "text" as const,
-    key,
+  const prefixed = Object.freeze({
+    role,
+    lead,
+    gutter,
     text: lines.map((one) => one.text).join("\n"),
-    style,
     lines: Object.freeze(lines),
-    mark: marked.mark,
-    action: marked.action,
   });
+  prefixedChatBodies.set(source, prefixed);
+  return prefixed;
 }
 
 /**
