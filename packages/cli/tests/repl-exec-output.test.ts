@@ -74,6 +74,51 @@ function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
   );
 }
 
+describe("reopening a REPL with a silent command", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("shows the selected earlier entry while the unfinished command continues", function* () {
+    const host = yield* useMountedHost();
+    const size = { columns: 160, rows: 44 };
+    const started = withResolvers<void>();
+    const release = withResolvers<void>();
+    let starts = 0;
+    yield* API.Process.around({
+      *exec() {
+        starts += 1;
+        started.resolve();
+        yield* release.operation;
+        return { exitCode: 0, stdout: undefined, stderr: undefined };
+      },
+    });
+    const retained = yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size });
+      yield* submit(page, "Saved entry");
+      yield* page.until("the completed first entry", (one) => one.shows("1 ✓"));
+      yield* submit(page, "```sh exec\nwait-for-release\n```", 2);
+      yield* started.operation;
+      const saved = yield* mountedReading(page.repl);
+      return yield* (yield* host.repository.open(saved.execution)).stream.readAll();
+    });
+
+    const copy = yield* host.repository.create();
+    for (const event of retained) {
+      yield* copy.stream.append(event);
+    }
+    const page = yield* useReplPage({
+      host,
+      size,
+      location: `xmd://repl/${copy.id}/entries/entry-1?view=sidekick&right=sidekick`,
+    });
+    yield* page.until("the selected entry while the command waits", (one) =>
+      one.shows("Saved entry") && one.shows("Entry 2 running"),
+    );
+    expect(yield* copy.stream.readAll()).toEqual(retained);
+    release.resolve();
+    yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
+    expect(starts).toBe(2);
+  });
+});
+
 describe("REPL foreground command presentation E1", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("E1: contains both real child streams in the producing entry before exit", function* () {

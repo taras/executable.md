@@ -218,6 +218,7 @@ function checkReplay<T>(
     }
   } // end replay block
 
+  ctx.durability?.onLive?.();
   return {
     path: "live",
     abandoned: {

@@ -906,7 +906,10 @@ record number and the limit.
 An interactive cold reopen identifies the execution and shows its reopen
 command, elapsed time and the status and duration of each restore phase. The
 clock starts when the attempt begins and stops on failure or when the requested
-reading opens. Retry starts a new attempt with fresh timing.
+reading opens. Retry starts a new attempt with fresh timing. When replay reaches live work in
+the unfinished final entry, the requested view opens while the entry continues.
+A silent shell command can remain running there until it exits or the person
+stops the entry.
 
 The entry journal is counted through EOF using the same entry boundaries and record
 decoder as the paged reader. The total covers the whole journal, including

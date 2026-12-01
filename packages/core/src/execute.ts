@@ -2932,6 +2932,7 @@ function* executeDocument(
    */
   initialBindings: Readonly<JsonObject> = NO_INITIAL_BINDINGS,
   filesystem?: FilesystemExpansion,
+  onLive?: () => void,
 ): Operation<CanonicalInvocation> {
   const {
     stream,
@@ -3507,6 +3508,7 @@ function* executeDocument(
         },
         {
           stream: guardedJournal(journal, root, ROOT_COROUTINE, admissions),
+          onLive,
           control: (own) => {
             rootControl = own;
           },
@@ -3917,6 +3919,7 @@ function* runInvocation(
   // afterwards; nothing is frozen, so the values stay as ordinary to work with
   // as any other binding.
   const initialBindings = initialRootBindings(initialization);
+  const onLive = initialization?.onLive;
   const ready = withResolvers<CanonicalInvocation>();
   const settled = withResolvers<Result<Json>>();
   const state: { finished: boolean; document: Result<Json> | undefined } = {
@@ -3973,7 +3976,7 @@ function* runInvocation(
     let published = false;
     try {
       yield* scoped(function* () {
-        const invoked = yield* invoke(options, installations, readAsset, initialBindings);
+        const invoked = yield* invoke(options, installations, readAsset, initialBindings, onLive);
         published = true;
         evaluation = invoked.evaluation;
         ready.resolve(invoked);
@@ -4344,6 +4347,7 @@ function* invoke(
    * not have before this function was reached.
    */
   initialBindings: Readonly<JsonObject> = NO_INITIAL_BINDINGS,
+  onLive?: () => void,
 ): Operation<CanonicalInvocation> {
   const owners = installations.flatMap((installation) =>
     installation.secretInputs === undefined ? [] : [installation.secretInputs],
@@ -4633,6 +4637,7 @@ function* invoke(
     preparations,
     initialBindings,
     filesystem,
+    onLive,
   );
 }
 
@@ -4696,10 +4701,12 @@ export function* executeObserved(
  * call, and nothing published anywhere describes it afterwards.
  *
  * The REPL supplies the root JSON values its earlier entries durably published,
- * so a later entry starts from them. That is the whole purpose: ordinary
- * `execute()` has no predecessor, and takes no such input.
+ * so a later entry starts from them. On reopen it also observes the transition
+ * from replay to live work.
  */
 export interface ExecutionInitialization {
+  /** Announce the first live durable effect before it starts its work. */
+  readonly onLive?: () => void;
   /**
    * The bare root bindings this execution starts with.
    *

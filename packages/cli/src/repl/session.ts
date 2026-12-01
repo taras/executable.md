@@ -2096,7 +2096,7 @@ function* start(
           // observer and the permission policy are this session's, not the
           // process's, and the attachment carries the entry whose turns they are.
           [privacy, ...installations, lifecycle.installation, installation, ...owned, disclosure],
-          { initialBindings },
+          { initialBindings, ...(!answered && submitted === undefined ? { onLive: reached } : {}) },
         );
         // This entry's own stop, by value, as soon as there is an execution to
         // stop. The handle is this exact run's: it closes over that run's
