@@ -1089,3 +1089,264 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Cancelling waiting ACP prompts
+
+<Cwd as="checkout" />
+<Let as="journalReader" select="code">
+  ```python
+  import json
+  from pathlib import Path
+
+  frame = Path(Path("frame-path").read_text().strip())
+  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
+  logs = list(home.rglob("sidekick.jsonl"))
+  assert len(logs) == 1, logs
+  requests = []
+  exchanges = []
+  for line in logs[0].read_text().splitlines():
+      event = json.loads(json.loads(line).get("event", "{}"))
+      call = event.get("description", {})
+      if call.get("type") == "agent_prompt":
+          requests.append(call["input"])
+          exchanges.append(event)
+  assert requests and "Initialize this Sidekick for an ACP attachment." in requests[0]
+  frame.with_suffix(".exchanges.json").write_text(json.dumps(exchanges, indent=2))
+  frame.with_suffix(".requests.json").write_text(json.dumps(requests, indent=2))
+  Path("exchanges.json").write_text(json.dumps(exchanges))
+  Path("persons.json").write_text(json.dumps([text.rsplit("The person says:\n\n", 1)[-1] for text in requests[1:]]))
+  ```
+</Let>
+
+<Let as="admissionReader" select="code">
+  ```python
+  import json
+  from pathlib import Path
+  frame = Path(Path("frame-path").read_text().strip())
+  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
+  journal, = home.rglob("sidekick.jsonl")
+  records = map(json.loads, journal.read_text().splitlines())
+  messages = [row["text"] for row in records if row["kind"] == "message"]
+  frame.with_suffix(".admitted.json").write_text(json.dumps(messages))
+  Path("admitted.json").write_text(json.dumps(messages))
+  ```
+</Let>
+<Let as="attachmentSetup" select="code">
+  ~~~~xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Attachment fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+  ~~~~
+</Let>
+<Let as="queueClient" select="code">
+  ```python
+  import json
+  import os
+  from pathlib import Path
+  import queue
+  import subprocess
+  import sys
+  import threading
+
+  number = int(sys.argv[1])
+  text = {411: "Client amber.", 412: "Client jade."}[number]
+  frame = Path(Path("client-frame").read_text().strip())
+  run = json.loads((frame.parent / "run.json").read_text())
+  descriptor = str(Path(run["home"]).resolve() / "sidekick.json")
+  command = run["command"][:run["command"].index("repl")] + ["sidekick", "acp", "--attach", descriptor]
+  proc = subprocess.Popen(command, cwd=run["cwd"], env={**os.environ,"DENO_DIR":run["denoDir"],"HOME":run["home"]}, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=(frame.parent / f"client-{number}.stderr").open("w"), text=True)
+  traffic = frame.parent / f"client-{number}.jsonl"
+  inbox = queue.Queue()
+  def read():
+      for line in proc.stdout:
+          inbox.put(json.loads(line))
+      inbox.put(None)
+  threading.Thread(target=read, daemon=True).start()
+  def record(direction, value):
+      with traffic.open("a") as log:
+          print(json.dumps([direction, value]), file=log)
+  def request(i, method, params):
+      body = dict(jsonrpc="2.0", id=i, method=method, params=params)
+      record("sent", body)
+      print(json.dumps(body), file=proc.stdin, flush=True)
+      while True:
+          reply = inbox.get(timeout=35)
+          record("received", reply)
+          if reply is None:
+              return {"transport": "EOF before reply"}
+          if reply.get("id") == i:
+              return reply
+  try:
+      assert "result" in request(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+      session = request(2, "session/new", {"cwd": run["cwd"], "mcpServers": []})["result"]["sessionId"]
+      Path(f"session-{number}.txt").write_text(session)
+      reply = request(number, "session/prompt", {"sessionId": session, "prompt": [{"type":"text","text":text}]})
+  except queue.Empty:
+      reply = {"transport": "unanswered at 35 seconds"}
+  finally:
+      proc.stdin.close()
+      try:
+          proc.wait(timeout=3)
+      except subprocess.TimeoutExpired:
+          proc.terminate()
+          proc.wait()
+  Path(f"reply-{number}.json").write_text(json.dumps(reply))
+  (frame.parent / f"reply-{number}.json").write_text(json.dumps(reply))
+  ```
+</Let>
+<Let as="clientHold" select="code">
+  ~~~~xmd
+  <WhenPrompt template={"{?context}The person says:\n\nHold queue."} />
+  <Loop max={1200}>
+    <Try>
+      <File path="release.md" as="release" />
+      <Break />
+      <Catch>
+        ```js eval
+        yield* sleep(50);
+        return "";
+        ```
+      </Catch>
+    </Try>
+  </Loop>
+  <Let as="done" value={"<Output>Gate released.</Output>"} />
+  {done}
+  ~~~~
+</Let>
+<Let as="clientAck" select="code">
+  ~~~~xmd
+  <WhenPrompt template="{?context}" as="call" />
+  <Let as="reply" value={"<Output>Received " + call.context.split("\n").at(-1) + "</Output>"} />
+  {reply}
+  ~~~~
+</Let>
+<Each in={["remove", "exit", "Control-C"]} let="path">
+  <Test name={"A queued ACP request belongs to its connected client (" + path + ")"} timeout="130s">
+    <TempDir>
+      <Cwd as="scratch" />
+      <File path="admitted.py">{admissionReader}</File>
+      <File path="client.py">{queueClient}</File>
+      <File path="requests.py">{journalReader}</File>
+      <Let as="peer" value={[attachmentSetup,clientHold,clientAck,clientAck,clientAck].join("\n")} />
+      <File path="peer.md">{peer}</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl sidekick-agent={scratch + "/peer.md"} columns={160} rows={36} waitTimeout="15s" expectExit={true} as="closed">
+          <Terminal.Type text="Hold queue." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] working" />
+          <Terminal.Type text="Local cobalt." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[U] Local cobalt." />
+          <Terminal.Screenshot name="connected" as="clientFrame" />
+          <File path="client-frame">{clientFrame}</File>
+          <All>
+            <Spawn>
+              ```sh exec
+              python3 client.py 411
+              ```
+            </Spawn>
+            <Spawn>
+              <Terminal.WaitForText text="[C] Client amber." />
+              <Terminal.Type text="Local violet." />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="[U] Local violet." />
+              <All>
+                <Spawn>
+                  ```sh exec
+                  python3 client.py 412
+                  ```
+                </Spawn>
+                <Spawn>
+                  <Terminal.WaitForText text="[C] Client jade." />
+                  <Terminal.WaitForText text="[U] Local cobalt." as="head" />
+                  <Terminal.WaitForText text="[C] Client amber." row={head.row + 1} />
+                  <Terminal.WaitForText text="[U] Local violet." row={head.row + 2} />
+                  <Terminal.WaitForText text="[C] Client jade." row={head.row + 3} />
+                  <Terminal.Screenshot name={path === "Control-C" ? "interrupt-queued" : "interleaved"} />
+                  <If condition={path === "remove"}>
+                    <Terminal.WaitForText text="[C] Client amber." as="amber" />
+                    <Terminal.WaitForText text="X" row={amber.row} as="remove" />
+                    <Terminal.Click at={remove} />
+                    <Terminal.WaitForText text="[C] Client amber." present={false} />
+                    <Terminal.Screenshot name="removed" />
+                    ```sh exec
+                    python3 - <<'PYTHON'
+                    import time
+                    from pathlib import Path
+                    deadline = time.monotonic() + 15
+                    while not Path("reply-411.json").exists():
+                        assert time.monotonic() < deadline, "client 411 did not settle while the provider was held"
+                        time.sleep(0.05)
+                    PYTHON
+                    ```
+                    <File path="release.md">release</File>
+                    ```sh exec
+                    python3 - <<'PYTHON'
+                    import time
+                    from pathlib import Path
+                    deadline = time.monotonic() + 45
+                    while not Path("reply-412.json").exists():
+                        assert time.monotonic() < deadline, "client 412 did not settle"
+                        time.sleep(0.05)
+                    PYTHON
+                    ```
+                    <Terminal.WaitForText text="[S] working" present={false} />
+                    <Terminal.Screenshot name="delivered" as="frame" />
+                    <File path="frame-path">{frame}</File>
+                    ```sh exec
+                    python3 requests.py
+                    ```
+                    <Terminal.WaitForText text="[C] Client jade." count={2} />
+                    <Terminal.WaitForText text=" X " present={false} />
+                  </If>
+                  <If condition={path === "Control-C"}>
+                    <Terminal.Key key="Ctrl+C" />
+                    <Else>
+                      <Terminal.WaitForText text="[exit]" as="exit" />
+                      <Terminal.Click at={exit} />
+                    </Else>
+                  </If>
+                </Spawn>
+              </All>
+            </Spawn>
+          </All>
+        </XMD.Repl>
+        <AssertEquals actual={closed.exitCode} expected={0} />
+        <If condition={path !== "remove"}>
+          <XMD.Repl resume={closed.resume}>
+            <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.Screenshot name={path === "Control-C" ? "restored-client-interrupt" : "restored-client"} as="frame" />
+            <File path="frame-path">{frame}</File>
+            ```sh exec
+            python3 requests.py
+            python3 admitted.py
+            ```
+            <File path="admitted.json" as="history" />
+            <AssertEquals actual={JSON.parse(history).filter(t => t === "Client amber." || t === "Client jade.")} expected={[]} />
+            <Terminal.WaitForText text="Client amber." present={false} />
+            <Terminal.WaitForText text="Client jade." present={false} />
+          </XMD.Repl>
+        </If>
+        <File path="persons.json" as="log" />
+        <Let as="waiting" value={JSON.parse(log).filter(q => !q.endsWith("Hold queue."))} />
+        <AssertEquals actual={waiting} expected={path === "remove" ? ["Local cobalt.","Local violet.","Client jade."] : []} />
+        <File path="session-411.txt" as="amberSession" />
+        <File path="session-412.txt" as="jadeSession" />
+        <AssertEquals actual={amberSession === jadeSession} expected={false} />
+        <File path="reply-411.json" as="amberReply" />
+        <File path="reply-412.json" as="jadeReply" />
+        <Let as="responses" value={[amberReply, jadeReply].map(raw => JSON.parse(raw))} />
+        <Let as="outcomes" value={responses.map(r => [r.id, r.result?.stopReason ?? {error:r.error, transport:r.transport}])} />
+        <AssertEquals actual={outcomes} expected={[[411,"cancelled"],[412,path === "remove" ? "end_turn" : "cancelled"]]} />
+        <Let as="exchanges" value={responses.map(r => r.result._meta["executablemd.sidekick-exchange/v1"])} />
+        <AssertEquals actual={exchanges.map(exchange => [exchange.joined, exchange.message === null])} expected={[[true, true], [true, path !== "remove"]]} />
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

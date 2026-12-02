@@ -2292,6 +2292,7 @@ function* drive(
         cwd: options.profile.projectCwd ?? workspace,
       });
     }
+    let cancelWaitingOnExit: (() => Operation<void>) | undefined;
     if (options.sidekickAcp !== undefined) {
       try {
         if (ending) {
@@ -2329,13 +2330,14 @@ function* drive(
         if (ending) {
           return Ok({ location: exitLocation(state), refusal: undefined });
         }
-        yield* useSidekickAttachment(options.sidekickAcp, {
+        const attachment = yield* useSidekickAttachment(options.sidekickAcp, {
           owner: sidekick,
           dispatch,
           reads: sidekickRoot,
           execution: execution.id,
           cwd: options.profile.projectCwd ?? workspace,
         });
+        cancelWaitingOnExit = attachment.cancelWaitingOnExit;
       } catch (error) {
         return Err(error instanceof Error ? error : new Error("Sidekick attachment refused."));
       }
@@ -3765,6 +3767,10 @@ function* drive(
             departing = true;
           }
         }
+      }
+
+      if (departing && liveScreen === undefined && cancelWaitingOnExit !== undefined) {
+        yield* cancelWaitingOnExit();
       }
 
       // Before the reports, because a fill raises the draft revision and an
