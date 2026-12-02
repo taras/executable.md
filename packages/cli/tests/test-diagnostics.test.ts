@@ -16,7 +16,7 @@ import { exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { all, sleep, spawn } from "effection";
+import { all, race, sleep, spawn } from "effection";
 import type { Operation } from "effection";
 import { parseDurableEvent } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
@@ -413,11 +413,6 @@ describe("xmd test live progress", () => {
     expect(lines).toContain("start Execution at suite.test.md:10:1");
     expect(lines).toContain("cancelled Execution at suite.test.md:10:1");
     expect(
-      lines.some((line) =>
-        /^journal saved: .*child-1\.jsonl \(child 1 \.\/waits\.md\)$/.test(line),
-      ),
-    ).toBe(true);
-    expect(
       lines.filter((line) => /^(start|done|failed|cancelled) (?!test\b|Execution\b)/.test(line)),
     ).toEqual([]);
     expect(lines.some((line) => line.startsWith("child "))).toBe(false);
@@ -426,7 +421,48 @@ describe("xmd test live progress", () => {
       expect(lines.filter((line) => line.startsWith(`start test "${name}"`))).toHaveLength(1);
     }
     const saved = yield* journals(artifacts);
+    // An accepted Execution can time out before the child records any events.
+    expect(fileNames(saved)).toContain("root-1.jsonl");
+  });
+
+  it("saves and announces the journal of a started child on cancellation", function* () {
+    const directory = yield* useProject({
+      "waits.md": doc(...gate("child-release")),
+      "suite.test.md": doc(
+        '<Test name="waiting on child">',
+        '<Execution host="run" target="./waits.md" />',
+        "</Test>",
+      ),
+    });
+    const artifacts = join(directory, "artifacts");
+    const run = yield* launch(directory, ["suite.test.md"], artifacts);
+    yield* race([
+      arrived(directory, "child-release.waiting"),
+      (function* () {
+        const status = yield* run.join();
+        throw new Error(
+          `CLI exited before child readiness (${JSON.stringify(status)}):\n${run.stderr()}`,
+        );
+      })(),
+    ]);
+    process.kill(run.pid, "SIGINT");
+    const joined = yield* timebox(RUN_TIMEOUT, () => run.join());
+    if (joined.timeout) {
+      throw new Error(`CLI did not exit after SIGINT:\n${run.stderr()}`);
+    }
+
+    const lines = progress(run.stderr());
+    expect(lines).toContain("cancelled Execution at suite.test.md:2:1");
+    expect(lines).toContain(
+      'cancelled test "waiting on child" at suite.test.md:1:1 (interrupted Execution at suite.test.md:2:1)',
+    );
+    const saved = yield* journals(artifacts);
     expect(fileNames(saved)).toEqual(["child-1.jsonl", "root-1.jsonl"]);
+    for (const [key, events] of saved) {
+      expect(events.length).toBeGreaterThan(0);
+      const owner = key.endsWith("child-1.jsonl") ? "child 1 ./waits.md" : "root 1 suite.test.md";
+      expect(lines).toContain(`journal saved: ${join(artifacts, key)} (${owner})`);
+    }
   });
 
   it("reports a test whose teardown fails only after that teardown has joined", function* () {
