@@ -639,7 +639,7 @@
           <Spawn>
             <Terminal.WaitForText text="[C] Send results later." />
             <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="twoWaiting" />
-            <Terminal.Screenshot name="queue-06-waiting" format="png" />
+            <Terminal.Screenshot name="queue-06-waiting" />
             <File path="queue-release">release</File>
 
             <Terminal.WaitForText text="Waiting messages are kept only in this REPL" row={twoWaiting.row + 1} />
@@ -654,7 +654,7 @@
               <Terminal.WaitForText text="sent with Round 1 result" as="sent" />
               <AssertEquals actual={receipt.row < sent.row && sent.row < remaining.row} expected={true} />
               <Terminal.WaitForText text="Tax check first." present={false} />
-              <Terminal.Screenshot name={"queue-06-combined-" + size[0]} format="png" />
+              <Terminal.Screenshot name={"queue-06-combined-" + size[0]} />
             </Each>
             <Terminal.Resize columns={160} rows={36} />
             <XMD.Repl.SidekickStatus as="beforeAnswer" />
@@ -663,7 +663,7 @@
             <Terminal.WaitForText text="[S] Tax check first." />
             <Terminal.WaitForText text="Client request received." />
             <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
-            <Terminal.Screenshot name="queue-06-answered" format="png" />
+            <Terminal.Screenshot name="queue-06-answered" />
           </Spawn>
         </All>
         <XMD.Repl.SidekickStatus as="afterAnswer" />
@@ -683,7 +683,7 @@
         <Terminal.WaitForText text="[R] Round 1" />
         <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
         <Terminal.WaitForText text="[U] Check the tax first. · sent with Round 1 result" count={1} />
-        <Terminal.Screenshot name="queue-06-reopened" format="png" />
+        <Terminal.Screenshot name="queue-06-reopened" />
         <Terminal.Click at={savedReceipt} />
         <Terminal.WaitForText text="Show recorded feedback" />
       </XMD.Repl>
