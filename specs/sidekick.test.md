@@ -1089,3 +1089,166 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Retry a failed request while other messages wait
+
+<Let as="retrySetupPeer" select="code">
+  ~~~~xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Retry fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+  ~~~~
+</Let>
+
+<Let as="retryTurnPeer" select="code">
+  ~~~~xmd
+  <WhenPrompt template={"{?context}The person says:\n\n{?payload}"} as="call" />
+  <Let as="question" value={call.payload.replace("\n\nCurrent TODO checklist (fresh recovery state):\n[]", "")} />
+  <If condition={question === "Review the invoice."}>
+    <Loop max={300}>
+      <Try>
+        <File path="invoice-outcome.md" as="decision" />
+        <Break />
+        <Catch>
+          ```js eval
+          yield* sleep(50);
+          return "";
+          ```
+        </Catch>
+      </Try>
+    </Loop>
+    <File path="invoice-outcome.md" as="decision" />
+    <If condition={decision.trim() === "fail"}><Fail message="Invoice provider failure." /></If>
+  </If>
+  <Let as="subject" value={{"Review the invoice.": "Invoice", "Check the subtotal.": "Subtotal", "What is the shipping date?": "Shipping"}[question]} />
+  <If condition={subject === undefined}><Fail message={"Unexpected question: " + call.payload} /></If>
+  <Let as="answer" value={"<Output>" + subject + " acknowledged.</Output>"} />
+  {answer}
+  ~~~~
+</Let>
+
+<Let as="readRetryJournal" select="code">
+  ```python
+  import json
+  from pathlib import Path
+
+  frame = Path(Path("frame-path").read_text().strip())
+  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
+  journal, = home.rglob("sidekick.jsonl")
+  prompts = []
+  for line in journal.read_text().splitlines():
+      event = json.loads(json.loads(line).get("event", "{}"))
+      if event.get("description", {}).get("type") == "agent_prompt":
+          prompts.append(event)
+  assert "Initialize this Sidekick for an ACP attachment." in prompts[0]["description"]["input"]
+  frame.with_suffix(".prompts.json").write_text(json.dumps(prompts, indent=2))
+  turns = []
+  for prompt in prompts[1:]:
+      result = prompt["result"]["value"]
+      turns.append({
+          "payload": prompt["description"]["input"].split("The person says:\n\n", 1)[1],
+          "status": result["status"],
+          "session": result["sessionKey"],
+          "answer": result["text"].strip(),
+      })
+  Path("turns.json").write_text(json.dumps(turns))
+  ```
+</Let>
+
+<Each in={["retry-first", "remove-last"]} let="branch">
+  <Test name={"A failed reply keeps its retry target (" + branch + ")"} timeout="90s">
+    <Cwd as="checkout" />
+    <TempDir>
+      <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
+      <File path="retry-peer.md">{retryPeer}</File>
+      <File path="retry-journal.py">{readRetryJournal}</File>
+      <Cwd as="scratch" />
+      <Let as="invoice" value="Review the invoice." />
+      <Let as="subtotal" value="Check the subtotal." />
+      <Let as="shipping" value="What is the shipping date?" />
+      <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
+      <Let as="checks" value={branch === "retry-first" ? [
+        {action: "failed", payloads: [invoice], answers: []},
+        {action: "retried-held", payloads: [invoice, invoice + recovery], answers: ["Invoice"]},
+        {action: "resumed", payloads: [invoice, invoice + recovery, subtotal], answers: ["Invoice", "Subtotal"]}
+      ] : [
+        {action: "failed", payloads: [invoice], answers: []},
+        {action: "removed", payloads: [invoice], answers: []},
+        {action: "shipping", payloads: [invoice, shipping + recovery], answers: ["Shipping"]},
+        {action: "retried-late", payloads: [invoice, shipping + recovery, invoice], answers: ["Shipping", "Invoice"]}
+      ]} />
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
+          <Terminal.Type text={invoice} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] working" />
+          <Terminal.Type text={subtotal} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <File path="invoice-outcome.md">fail</File>
+          <Terminal.WaitForText text="Click X or press Esc" />
+          <Each in={checks} let="check">
+            <If condition={check.action === "retried-held"}>
+              <File path="invoice-outcome.md">recover</File>
+              <Terminal.WaitForText text="[retry]" as="retry" />
+              <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+            </If>
+            <If condition={check.action === "resumed"}>
+              <Terminal.WaitForText text="[Resume queue]" as="resume" />
+              <Terminal.Click at={resume} />
+            </If>
+            <If condition={check.action === "removed"}>
+              <Terminal.WaitForText text={"[U] " + subtotal} as="waiting" />
+              <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
+              <Terminal.Click at={remove} />
+              <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+              <Terminal.Key key="Escape" />
+              <Terminal.WaitForText text="dismissed" />
+              <Terminal.WaitForText text="Click X or press Esc" present={false} />
+            </If>
+            <If condition={check.action === "shipping"}>
+              <File path="invoice-outcome.md">recover</File>
+              <Terminal.WaitForText text="Send sidekick a message" as="input" />
+              <Terminal.Click at={input} />
+              <Terminal.Type text={shipping} />
+              <Terminal.WaitForText text="∞" as="controls" />
+              <Terminal.WaitForText text="Send" row={controls.row} as="send" />
+              <Terminal.Click at={send} />
+            </If>
+            <If condition={check.action === "retried-late"}>
+              <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failed" />
+              <Terminal.WaitForText text={"[U] " + invoice} row={failed.row - 2} />
+              <Terminal.WaitForText text="[retry]" row={failed.row + 2} as="retry" />
+              <Terminal.Screenshot name="failed-entry-after-shipping" />
+              <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+            </If>
+            <If condition={check.answers.length > 0}>
+              <Terminal.WaitForText text={"[S] " + check.answers.at(-1) + " acknowledged."} />
+            </If>
+            <Terminal.WaitForText text="[S] working" present={false} />
+            <Let as="held" value={check.action === "failed" || check.action === "retried-held"} />
+            <Terminal.WaitForText text="Held · Sidekick reply failed" present={held} />
+            <Terminal.WaitForText text="[Resume queue]" present={held} />
+            <If condition={held}><Terminal.WaitForText text={"[U] " + subtotal} /></If>
+            <Terminal.Screenshot name={check.action} as="frame" />
+            <File path="frame-path">{frame}</File>
+            ```sh exec
+            python3 retry-journal.py
+            ```
+            <File path="turns.json" as="recorded" />
+            <Let as="turns" value={JSON.parse(recorded)} />
+            <AssertEquals actual={turns.map(turn => turn.payload)} expected={check.payloads} />
+            <AssertEquals actual={turns.map(turn => turn.status)} expected={["failed", ...check.answers.map(() => "completed")]} />
+            <AssertEquals actual={typeof turns[0].session === "string" && turns[0].session.length > 0} expected={true} />
+            <AssertEquals actual={new Set(turns.map(turn => turn.session)).size} expected={1} />
+            <AssertEquals actual={turns.slice(1).map(turn => turn.answer)} expected={check.answers.map(subject => "<Output>" + subject + " acknowledged.</Output>")} />
+          </Each>
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
