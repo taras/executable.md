@@ -1,0 +1,5 @@
+{
+  "test": {
+    "plugins": ["./fixtures/xmd-run.ts"]
+  }
+}

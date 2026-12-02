@@ -620,6 +620,19 @@ describe("xmd test reporters", { sanitizeOps: false, sanitizeResources: false },
     expect(fileNames(yield* journals(artifacts))).toEqual(["root-1.jsonl"]);
   });
 
+  it("keeps XMD.Run captures off the failures-only reporter streams", function* () {
+    const directory = fileURLToPath(new URL("../../../", import.meta.url));
+    const artifacts = yield* useTempDirectory("xmd-run-reporter-");
+    const suite = "packages/cli/tests/document-suites/fixtures/xmd-run-reporter.md";
+    const result = yield* runTest(directory, [suite, "--reporter=failures"], artifacts);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).not.toContain("XMD_RUN_STDOUT_MARKER");
+    expect(result.stderr).not.toContain("ReporterStderrMarker");
+    expect(progress(result.stderr).at(-1)).toMatch(/^[1-9]\d* passed \| 0 failed \(\d+ms\)$/);
+  });
+
   it("reports a passing single document and rejects unsupported reporters", function* () {
     const directory = yield* useProject({
       "suite.test.md": doc(
