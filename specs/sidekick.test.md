@@ -125,12 +125,12 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 2} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 4} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -1124,33 +1124,24 @@ before allowing their replies to stream.
     <Let as="providerShell" value={caseNumber >= 5} />
     <Let as="named" value={caseNumber === 3 || providerShell} />
     <Let as="session" value={named ? "Agent (codex) › Session (review)" : "Agent › Session"} />
-    <Let as="fence" value={'```'} />
-    <Let as="hold" value={'import pathlib,time\nwhile not pathlib.Path("GATE").exists(): time.sleep(0.02)'} />
-    <Let as="wait" value={fence + 'python3 exec\n' + hold.replace('GATE', 'session-release') + '\n' + fence} />
-    <Let as="prompt" value={
-      (named ? '<Agent name="codex">\n<Session name="review">' : '<Agent>\n<Session>') + '\n\n' +
-      fence + 'python3 exec\n' + hold.replace('GATE', 'prompt-enter') + '\n' + fence + '\n\n' +
-      '<Prompt text="Observe activity." />\n\n' + wait + '\n\n</Session>\n</Agent>'
-    } />
-    <Let as="shell" value={
-      fence + 'python3 exec\n' + hold.replace('GATE', 'shell-enter') + '\n' + fence + '\n\n' +
-      fence + 'sh exec\nCOMMAND_WITNESS() { printf "%s\\n" OUTPUT_WITNESS; }\nCOMMAND_WITNESS ARGUMENT_WITNESS\nwhile [ ! -f shell-exit ]; do sleep 0.02; done\n' + fence + '\n\n' + wait
-    } />
+    <Let as="message" value={"Inspect active work: " + (roundShell ? "shell" : named ? "named" : "plain") + "."} />
+    <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
     <TempDir>
       <XMD.Build checkout={checkout}>
-        <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/detailed-activity.ts"]}>
-          <Terminal.WaitForText text="Activity" as="detail" />
-          <Terminal.Click at={detail} />
-          <Terminal.WaitForText text="∞" as="controls" />
-          <Terminal.Click at={controls} />
-          <Terminal.WaitForText text="+ New Round" as="round" />
-          <Terminal.Click at={round} />
-          <Terminal.Type text={roundShell ? shell : prompt} />
-          <Terminal.WaitForText text="✎ draft" as="draft" />
-          <Terminal.WaitForText text="Send" row={draft.row} as="run" />
-          <Terminal.Click at={run} />
+        <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
+          <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
+          <Terminal.WaitForText text="Activity" row={1} present={false} />
+          <Repl.Focus.Message />
+          <Terminal.Type text={message} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text={"[U] " + message} />
+          <Terminal.WaitForText text="Round 1 · ● running" as="work" />
+          <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
           <If condition={roundShell}>
-            <Terminal.WaitForText text="Round · 0s" />
+            <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} />
             <File path="clock-1">advance</File>
             <Terminal.WaitForText text="Round · 1s" />
             <File path="clock-2">advance</File>
@@ -1160,6 +1151,8 @@ before allowing their replies to stream.
             <File path="clock-5">advance</File>
             <Let as="expected" value="Round › Shell · 3s" />
             <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+            <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
             <Terminal.Screenshot name="activity-round-shell" />
             <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
               <Terminal.WaitForText text={witness} row={line.row} present={false} />
@@ -1171,7 +1164,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="OUTPUT_WITNESS" row={stdout.row + 1} />
           </If>
           <If condition={!roundShell}>
-            <Terminal.WaitForText text={session + " · 0s"} endOfLine={true} />
+            <Terminal.WaitForText text={session + " · 0s"} at={{row: work.row + 1, column: work.column}} endOfLine={true} />
             <File path="clock-1">advance</File>
             <Terminal.WaitForText text={session + " · 1s"} />
             <File path="prompt-enter">release</File>
@@ -1187,6 +1180,8 @@ before allowing their replies to stream.
               <File path="clock-5">advance</File>
               <Let as="expected" value={session + " › Prompt › Shell · 3s"} />
               <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+              <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+              <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
               <Terminal.Screenshot name="activity-provider-shell" />
               <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
                 <Terminal.WaitForText text={witness} row={line.row} present={false} />

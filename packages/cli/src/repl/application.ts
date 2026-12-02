@@ -1,4 +1,4 @@
-import type { ReplActivity } from "./activity.ts";
+import type { ReplActivity } from "./lifecycle.ts";
 import {
   SIDEKICK_TAB_CONTINUATION,
   SIDEKICK_TAB_HEADER,
@@ -234,6 +234,7 @@ export type { ReplAction };
 
 /** What this process holds that the Journal does not. */
 export interface ReplLive {
+  readonly componentActivity?: ReplActivity;
   readonly commandOutput?: readonly ReplCommandOutput[];
   /** Output no recorded outcome has replaced yet. */
   readonly output: string;
@@ -1439,7 +1440,6 @@ export interface ReplView {
   readonly tabEditors?: Map<string, TabEditorFit>;
   readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
-  readonly activity?: ReplActivity;
   readonly restore?: ReplRestoreView;
   readonly restorationNotice?: string;
   readonly detachable?: boolean;
@@ -4820,6 +4820,10 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
         ? undefined
         : workState(entry, staging.model, staging.live).word,
     );
+  }
+  const detail = staging?.componentActivity;
+  if (detail !== undefined) {
+    facts.push(detail.entry, detail.label, detail.elapsed);
   }
   for (const slot of staging?.activity ?? []) {
     facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.elapsed);
@@ -13162,6 +13166,27 @@ function chatActivity(view: ReplView, workspace: ReplWorkspace) {
   );
 }
 
+function chatComponentActivity(view: ReplView, workspace: ReplWorkspace): ReplActivity | undefined {
+  const activity = view.live.componentActivity;
+  const reading = view.live.sidekick;
+  if (activity === undefined || reading === undefined || view.state.route.at !== undefined) {
+    return undefined;
+  }
+  return workspace.work.some(
+    (work) =>
+      work.entry === activity.entry &&
+      reading.chat.some(
+        (item) => item.key === work.message && item.conversation === reading.reading,
+      ),
+  )
+    ? activity
+    : undefined;
+}
+
+function componentSeconds(activity: ReplActivity, at: number): number {
+  return Math.max(0, Math.floor(at - activity.started));
+}
+
 export function nextChatActivitySecond(
   view: ReplView,
   admission: ReplAdmission,
@@ -13174,7 +13199,11 @@ export function nextChatActivitySecond(
   ) {
     return undefined;
   }
-  let next = Infinity;
+  const component = chatComponentActivity(view, workspace);
+  let next =
+    component === undefined
+      ? Infinity
+      : component.started + componentSeconds(component, view.frameAt) + 1;
   for (const { activity } of chatActivity(view, workspace)) {
     if (activity.finished === undefined) {
       const elapsed = Math.max(0, Math.floor(view.frameAt - activity.started));
@@ -13187,6 +13216,11 @@ export function nextChatActivitySecond(
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly follow?: boolean;
+  readonly componentActivity?: {
+    readonly entry: string;
+    readonly label: string;
+    readonly elapsed: number;
+  };
   readonly activity: readonly {
     key: string;
     entry: string;
@@ -13208,7 +13242,16 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   if (workspace === undefined) {
     return undefined;
   }
+  const detail = chatComponentActivity(view, workspace);
   return {
+    componentActivity:
+      detail === undefined
+        ? undefined
+        : {
+            entry: detail.entry,
+            label: headline(inertCommandText(detail.labels.join(" › "))),
+            elapsed: componentSeconds(detail, view.frameAt ?? detail.started),
+          },
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
       key: slot.key,
       entry: slot.entry,
@@ -13349,6 +13392,16 @@ function workComposed(
           style: styleOf("metadata"),
         });
       }
+    }
+    const detail = staging.componentActivity;
+    if (running && detail?.entry === entry.key) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:component-activity`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${detail.label}`,
+        tail: ` · ${detail.elapsed}s`,
+        style: styleOf("metadata"),
+      });
     }
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(

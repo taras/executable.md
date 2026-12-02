@@ -42,7 +42,6 @@ import type { SourcePosition } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
 import { Agent, isSessionRequest } from "@executablemd/agent/api";
 import { ReplClock } from "./frame.ts";
-import type { ReplActivity } from "./activity.ts";
 
 /** Where one call of one element has reached, as a reader sees it. */
 export type ReplLifecyclePhase = "enter" | "active" | "exit" | "settled" | "failed" | "cancelled";
@@ -123,6 +122,12 @@ const CurrentOccurrence: Context<string | undefined> = createContext<string | un
   undefined,
 );
 
+export interface ReplActivity {
+  readonly entry: string;
+  readonly labels: readonly string[];
+  readonly started: number;
+}
+
 interface ActivityNode {
   readonly label: string;
   readonly parent: ActivityNode | undefined;
@@ -167,7 +172,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           (node) => !ancestors.has(node) && (node !== round || active.size === 1),
         );
         const leaf = leaves.length === 1 ? leaves[0] : undefined;
-        if (leaf === undefined) {
+        if (generation === undefined || leaf === undefined) {
           return undefined;
         }
         const labels: string[] = [];
@@ -179,7 +184,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
             node.display === undefined ? node.label : `${node.label} (${node.display})`,
           );
         }
-        return { labels, started: leaf.started };
+        return { entry: generation, labels, started: leaf.started };
       }
 
       function* start(label: string, parent: ActivityNode | undefined): Operation<ActivityNode> {
