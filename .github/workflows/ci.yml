@@ -207,6 +207,18 @@ jobs:
           deno run --allow-all --cached-only --frozen --node-modules-dir=none \
             packages/cli/src/deno.ts test specs --reporter=failures 2>&1 | tee .bench/product-specs.log
 
+      - name: Exercise saved recovery and permission scrolling on pull requests
+        if: github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'
+        working-directory: repl bench checkout
+        shell: bash
+        run: |
+          mkdir -p .bench
+          for journey in repl-saved-recovery repl-wheel-permission; do
+            deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+              packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md" \
+              --reporter=failures 2>&1 | tee ".bench/pr-${journey}.log"
+          done
+
       - name: Exercise the REPL through a host terminal
         if: github.event_name == 'push' && !cancelled() && steps.prepare.outcome == 'success'
         shell: bash
@@ -226,6 +238,7 @@ jobs:
           path: |
             repl bench checkout/.bench/product-specs.log
             repl bench checkout/.bench/example-journeys.log
+            repl bench checkout/.bench/pr-*.log
             repl bench checkout/.bench/*/run.json
             repl bench checkout/.bench/*/screen.txt
             repl bench checkout/.bench/*/*.svg
@@ -346,6 +359,9 @@ jobs:
       # include here rather than at a person's first `xmd plan`.
       - name: The <Plan> Component the compiled binary carries
         run: deno test --reporter=dot --allow-all --frozen scripts/tests/plan-component-compiled.test.ts
+
+      - name: External and bundled Plugins in the compiled binary
+        run: deno test --reporter=dot --allow-all --frozen scripts/tests/plugin-compiled.test.ts
 
       # The compiled entrypoint states its own Prompt usage host facts, a
       # different assembly from the source CLI's, so its carriage is asserted
@@ -825,12 +841,9 @@ jobs:
       - name: Test
         run: bun run test:bun ${{ matrix.shard }}/10
 
-      # test:bun never loads packages/cli/src/bun.ts, so it cannot tell whether
-      # the Bun entrypoint's API.Env providers work. This document drives a
-      # <TestAgent> scenario, which makes the parent relaunch bun.ts as
-      # `test-agent` through the command it builds — the only check that
-      # exercises that relaunch.
+      # This worker-relaunch smoke needs one prepared Bun shard per run.
       - name: Bun entrypoint smoke
+        if: matrix.shard == 1
         run: bun run packages/cli/src/bun.ts test smoke-test/test-agent/README.md --raw
 
       # A failed or cancelled run leaves the journals of the executions that

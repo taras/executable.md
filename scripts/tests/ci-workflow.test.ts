@@ -13,7 +13,7 @@ import ts from "typescript";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { parseTestWeights, weightsFile } from "../lib/test-weights.ts";
-import { RUNTIMES } from "../runtime-test-exclusions.ts";
+import { exclusions, RUNTIMES } from "../runtime-test-exclusions.ts";
 import type { Runtime } from "../runtime-test-exclusions.ts";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -349,6 +349,26 @@ describe("the CI smoke job", () => {
     }
   });
 
+  it("runs each compiled-only suite after building dist/xmd", function* () {
+    const smoke = (yield* workflow()).smoke;
+    if (smoke === undefined) {
+      throw new Error("workflow.jobs.smoke is missing");
+    }
+
+    expect(smoke.if).toBeUndefined();
+    const build = smoke.steps.findIndex((step) => step.run === "deno task xmd run README.md#Build");
+    expect(build).toBeGreaterThanOrEqual(0);
+    for (const { path } of exclusions.deno) {
+      const command = `deno test --reporter=dot --allow-all --frozen ${path}`;
+      const matches = smoke.steps
+        .map((step, index) => ({ step, index }))
+        .filter(({ step }) => step.run === command);
+      expect(matches).toHaveLength(1);
+      expect(matches[0]?.index).toBeGreaterThan(build);
+      expect(matches[0]?.step.if).toBeUndefined();
+    }
+  });
+
   /**
    * The documentation probe is the one smoke script a release runs too, against
    * its own binary and before it attests. Here it runs on every pull request,
@@ -542,13 +562,18 @@ describe("the sharded runtime jobs", () => {
     expect(bun.steps[deno]?.with).toEqual(nodeDeno?.with);
   });
 
-  it("keeps the Bun entrypoint smoke beside the Bun shards", function* () {
-    const bun = matrixJob(yield* workflow(), "test-bun");
-    const commands = bun.steps.map((step) => step.run ?? "").join("\n");
-
-    expect(commands).toContain(
-      "bun run packages/cli/src/bun.ts test smoke-test/test-agent/README.md",
+  it("runs the Bun worker smoke on exactly one required shard on both events", function* () {
+    const parsed = yield* workflow();
+    const bun = matrixJob(parsed, "test-bun");
+    const command = "bun run packages/cli/src/bun.ts test smoke-test/test-agent/README.md --raw";
+    const matches = Object.entries(parsed).flatMap(([id, job]) =>
+      job.steps.filter((step) => step.run === command).map((step) => ({ id, if: step.if })),
     );
+
+    expect(matches).toEqual([{ id: "test-bun", if: "matrix.shard == 1" }]);
+    expect(bun.strategy?.shards).toContain(1);
+    expect(bun.if).toBeUndefined();
+    expect(green(parsed).needs).toContain("test-bun");
   });
 
   /** No escape hatch: a red shard has to be able to redden the job. */
@@ -773,6 +798,21 @@ describe("the dedicated ReplBench job", () => {
     }
   });
 
+  it("adds saved recovery and permission scrolling to Ubuntu pull requests", function* () {
+    const bench = (yield* workflow())["repl-bench"];
+    const name = "Exercise saved recovery and permission scrolling on pull requests";
+    const step = bench?.steps.find((step) => step.name === name);
+    expect(step?.if).toBe(
+      "github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'",
+    );
+    expect(step?.shell).toBe("bash");
+    expect(step?.run).toContain("for journey in repl-saved-recovery repl-wheel-permission; do");
+    expect(step?.run).toContain(
+      'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
+    );
+    expect(step?.run).toContain('tee ".bench/pr-${journey}.log"');
+  });
+
   it("runs the XMD Profile unit tests on each event", function* () {
     const bench = (yield* workflow())["repl-bench"];
     const profile = bench?.steps.find((step) => step.name === "Check XMD Profile tools");
@@ -797,6 +837,7 @@ describe("the dedicated ReplBench job", () => {
     expect(upload?.with?.path?.trim().split("\n")).toEqual([
       "repl bench checkout/.bench/product-specs.log",
       "repl bench checkout/.bench/example-journeys.log",
+      "repl bench checkout/.bench/pr-*.log",
       "repl bench checkout/.bench/*/run.json",
       "repl bench checkout/.bench/*/screen.txt",
       "repl bench checkout/.bench/*/*.svg",
