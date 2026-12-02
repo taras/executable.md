@@ -86,6 +86,16 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
     );
     expect(stdout).toContain("--include");
     expect(stderr).not.toContain("Invalid input");
+    expect(stdout).toContain("`xmd run -` reads standard input to end of file");
+    expect(stdout).toContain('xmd plan "prepare the release" | xmd run -');
+    // The argument's own description says it too, so a reader scanning the
+    // option list finds the form without reading to the epilogue.
+    expect(stdout).toContain("`xmd run -` reads the document from standard input instead");
+    expect(stdout).toContain("xmd run README.md#Release/Publish");
+    expect(stdout).toContain("xmd README.md#Release/*");
+    expect(stdout).toContain("`xmd run <document.md> --help`");
+    expect(stdout).toContain("write `#` as `%23` and a literal `%` as `%25`");
+    expect(stdout).not.toContain("version-1 JSON");
   });
 
   it("CH3: xmd test --help prints test help", function* () {
@@ -93,6 +103,9 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
     expect(stdout).toContain("Usage: xmd test [OPTIONS] [path]");
     expect(stdout).toContain("markdown document or directory to test");
     expect(stdout).toContain("--include");
+    expect(stdout).not.toContain("version-1 JSON");
+    expect(stdout).not.toContain("%23");
+    expect(stdout).not.toContain("document reference");
   });
 
   it("CH12: program help lists syntax, and syntax help lists only its two options", function* () {
@@ -116,16 +129,6 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
     ]) {
       expect(stdout).not.toContain(absent);
     }
-  });
-
-  it("CH13: run and test help are unchanged by the syntax command", function* () {
-    const run = yield* runCli(["run", "--help"]).expect();
-    expect(run.stdout).toContain("Usage: xmd run [OPTIONS] [path]");
-    expect(run.stdout).not.toContain("version-1 JSON");
-
-    const test = yield* runCli(["test", "--help"]).expect();
-    expect(test.stdout).toContain("Usage: xmd test [OPTIONS] [path]");
-    expect(test.stdout).not.toContain("version-1 JSON");
   });
 
   it("CH14: program help lists upgrade, and its help performs no upgrade", function* () {
@@ -190,23 +193,6 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
     });
   });
 
-  it("CH15: run help states the standard-input form and the pipeline it serves", function* () {
-    const { stdout } = yield* runCli(["run", "--help"]).expect();
-    expect(stdout).toContain("`xmd run -` reads standard input to end of file");
-    expect(stdout).toContain('xmd plan "prepare the release" | xmd run -');
-    // The argument's own description says it too, so a reader scanning the
-    // option list finds the form without reading to the epilogue.
-    expect(stdout).toContain("`xmd run -` reads the document from standard input instead");
-  });
-
-  it("CH8: run help teaches the document-reference grammar", function* () {
-    const { stdout } = yield* runCli(["run", "--help"]).expect();
-    expect(stdout).toContain("xmd run README.md#Release/Publish");
-    expect(stdout).toContain("xmd README.md#Release/*");
-    expect(stdout).toContain("`xmd run <document.md> --help`");
-    expect(stdout).toContain("write `#` as `%23` and a literal `%` as `%25`");
-  });
-
   it("CH10: generic run help reads no document and shows neither section", function* () {
     yield* useFixture({ "doc.md": DOCUMENT }, function* (dir) {
       const { stdout } = yield* runCli(["run", "--help"], { cwd: dir }).expect();
@@ -232,13 +218,6 @@ describe("Tier CH — xmd help", { sanitizeOps: false, sanitizeResources: false 
       );
       expect(stdout).toContain(["Targets in doc.md", "", "  doc.md#Prepare"].join("\n"));
     });
-  });
-
-  it("CH9: test help is unchanged by the reference grammar", function* () {
-    const { stdout } = yield* runCli(["test", "--help"]).expect();
-    expect(stdout).toContain("Usage: xmd test [OPTIONS] [path]");
-    expect(stdout).not.toContain("%23");
-    expect(stdout).not.toContain("document reference");
   });
 
   it("CH12: program help lists repl, and its own help describes how entries follow", function* () {
