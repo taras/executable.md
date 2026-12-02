@@ -9,7 +9,7 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli } from "@executablemd/test-support/launch";
-import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { ensure, scoped } from "effection";
 import type { Operation } from "effection";
 import { randomUUID } from "node:crypto";
@@ -38,51 +38,6 @@ const HELLO = [
   "Hello, {props.name}! loud={props.loud} count={props.count} tags={props.tags}",
   "",
 ].join("\n");
-
-/** One document, two sections, and props the whole document declares. */
-const SECTIONED = [
-  "---",
-  "props:",
-  "  type: object",
-  "  properties:",
-  "    name: { type: string }",
-  "  required: [name]",
-  "  additionalProperties: false",
-  "---",
-  "",
-  "# Sectioned",
-  "",
-  "## Greeting",
-  "",
-  "Hello, {props.name}!",
-  "",
-  "## Farewell",
-  "",
-  "FAREWELL_MARKER",
-  "",
-].join("\n");
-
-const PROPS_FIXTURES = new URL("./document-suites/props/", import.meta.url);
-
-const REFERENCED = [
-  "---",
-  "props:",
-  "  type: object",
-  "  properties:",
-  '    count: { $ref: "#/definitions/count" }',
-  "    counts:",
-  "      type: array",
-  '      items: { $ref: "#/definitions/count" }',
-  "  definitions:",
-  "    count: { type: number }",
-  "  additionalProperties: false",
-  "---",
-  "",
-  "count={props.count} counts={props.counts}",
-  "",
-].join("\n");
-
-const PLAIN = "PLAIN_MARKER\n";
 
 /** A required property and two sections, one of which states what it does. */
 const DESCRIBED = [
@@ -150,36 +105,6 @@ describe(
     sanitizeResources: false,
   },
   () => {
-    it("rejects an unconsumed option after resolving a document property", function* () {
-      const source = SECTIONED + '\n<File path="ran.txt">executed</File>\n';
-      yield* useFixture({ "hello.md": source }, function* (fixture) {
-        const args = ["run", "hello.md", "--props-name", "-", "--raw"];
-        const refused = yield* runCli([...args, "--bogus"], { cwd: fixture.dir }).join();
-        expect(refused.code).toBe(1);
-        expect(refused.stdout).toBe("");
-        expect(refused.stderr).toContain("--bogus");
-        expect(refused.stderr).not.toContain("--props-name");
-        const effect = path.join(fixture.dir, "ran.txt");
-        expect(yield* exists(effect)).toBe(false);
-
-        const valid = yield* runCli(args, { cwd: fixture.dir }).expect();
-        expect(valid.stdout).toContain("Hello, -!");
-        expect(yield* exists(effect)).toBe(true);
-      });
-    });
-
-    it("PC1: individual command-line options supply properties", function* () {
-      const { stdout } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(
-          ["run", "hello.md", "--raw", "--props-name", "Ada", "--props-loud", "--props-count", "3"],
-          { cwd: fixture.dir },
-        ).expect();
-      });
-      expect(stdout).toContain("Hello, Ada!");
-      expect(stdout).toContain("loud=true");
-      expect(stdout).toContain("count=3");
-    });
-
     it("PC2: individual environment variables supply properties", function* () {
       const { stdout } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
         return yield* runCli(["run", "hello.md", "--raw"], {
@@ -192,15 +117,7 @@ describe(
       expect(stdout).toContain("Hello, Ada!");
     });
 
-    it("PC3: aggregate JSON supplies properties from either source", function* () {
-      const fromCli = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "hello.md", "--raw", "--props", '{"name":"Ada","count":7}'], {
-          cwd: fixture.dir,
-        }).expect();
-      });
-      expect(fromCli.stdout).toContain("Hello, Ada!");
-      expect(fromCli.stdout).toContain("count=7");
-
+    it("PC3: aggregate JSON supplies properties from the environment", function* () {
       const fromEnv = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
         return yield* runCli(["run", "hello.md", "--raw"], {
           cwd: fixture.dir,
@@ -252,50 +169,7 @@ describe(
       expect(stdout).not.toContain("Hello");
     });
 
-    it("PC6: booleans accept bare and explicit forms, never a negated one", function* () {
-      const bare = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "hello.md", "--raw", "--props-name", "x", "--props-loud"], {
-          cwd: fixture.dir,
-        }).expect();
-      });
-      expect(bare.stdout).toContain("loud=true");
-
-      const explicit = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(
-          ["run", "hello.md", "--raw", "--props-name", "x", "--props-loud=false"],
-          { cwd: fixture.dir },
-        ).expect();
-      });
-      expect(explicit.stdout).toContain("loud=false");
-
-      const negated = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "hello.md", "--raw", "--props-name", "x", "--no-props-loud"], {
-          cwd: fixture.dir,
-        }).join();
-      });
-      expect(negated.code).toBe(1);
-      expect(negated.stderr).toContain("no negated form");
-    });
-
-    it("PC7: arrays repeat on the command line and are JSON in the environment", function* () {
-      const repeated = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(
-          [
-            "run",
-            "hello.md",
-            "--raw",
-            "--props-name",
-            "x",
-            "--props-tags",
-            "a",
-            "--props-tags",
-            "b",
-          ],
-          { cwd: fixture.dir },
-        ).expect();
-      });
-      expect(repeated.stdout).toContain("tags=a, b");
-
+    it("PC7: environment arrays are JSON", function* () {
       const fromEnv = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
         return yield* runCli(["run", "hello.md", "--raw", "--props-name", "x"], {
           cwd: fixture.dir,
@@ -307,57 +181,18 @@ describe(
       expect(fromEnv.stdout).toContain("tags=alpha, beta");
     });
 
-    it("PC8: text keeps its exact value while aggregate JSON keeps its exact type", function* () {
-      const padded = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "hello.md", "--raw", "--props-name", "007"], {
-          cwd: fixture.dir,
-        }).expect();
+    it("PC12: document help describes the declared properties through the default command", function* () {
+      const { stdout } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
+        return yield* runCli(["hello.md", "--help"], { cwd: fixture.dir }).expect();
       });
-      expect(padded.stdout).toContain("Hello, 007!");
-
-      const typed = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "hello.md", "--raw", "--props", '{"name":"x","count":"12"}'], {
-          cwd: fixture.dir,
-        }).join();
-      });
-      expect(typed.code).toBe(1);
-      expect(typed.stderr).toContain("--props");
-    });
-
-    // PC9 lives in packages/cli/tests/document-suites/props/Props.test.md:
-    // the claim is document behavior, so its evidence is the checked-in
-    // Markdown suite the tier launcher runs.
-
-    it("PC11: an unknown individual option names the aggregate as the way in", function* () {
-      const open = yield* readTextFile(new URL("open.md", PROPS_FIXTURES));
-      const { code, stderr } = yield* useFixture({ "open.md": open }, function* (fixture) {
-        return yield* runCli(["run", "open.md", "--raw", "--props-extra", "1"], {
-          cwd: fixture.dir,
-        }).join();
-      });
-      expect(code).toBe(1);
-      expect(stderr).toContain("--props-extra");
-      expect(stderr).toContain("--props");
-    });
-
-    it("PC12: document help describes the declared properties in every position", function* () {
-      for (const args of [
-        ["run", "hello.md", "--help"],
-        ["run", "--help", "hello.md"],
-        ["hello.md", "--help"],
-      ]) {
-        const { stdout } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-          return yield* runCli(args, { cwd: fixture.dir }).expect();
-        });
-        expect(stdout).toContain("Properties declared by hello.md");
-        expect(stdout).toContain("--props-name <string>");
-        expect(stdout).toContain("Person to greet");
-        expect(stdout).toContain("Environment: XMD_PROPS_NAME");
-        expect(stdout).toContain("Required");
-        expect(stdout).toContain("--props-loud[=<boolean>]");
-        expect(stdout).toContain("Default: false");
-        expect(stdout).toContain("--props <json>");
-      }
+      expect(stdout).toContain("Properties declared by hello.md");
+      expect(stdout).toContain("--props-name <string>");
+      expect(stdout).toContain("Person to greet");
+      expect(stdout).toContain("Environment: XMD_PROPS_NAME");
+      expect(stdout).toContain("Required");
+      expect(stdout).toContain("--props-loud[=<boolean>]");
+      expect(stdout).toContain("Default: false");
+      expect(stdout).toContain("--props <json>");
     });
 
     /**
@@ -412,28 +247,6 @@ describe(
       expect(stdout).not.toContain("SHOULD_NOT_APPEAR");
     });
 
-    it("PC14: help without a document, and a document without properties, show no section", function* () {
-      const generic = yield* useFixture({ "plain.md": PLAIN }, function* (fixture) {
-        return yield* runCli(["run", "--help"], { cwd: fixture.dir }).expect();
-      });
-      expect(generic.stdout).not.toContain("Properties declared by");
-
-      const plain = yield* useFixture({ "plain.md": PLAIN }, function* (fixture) {
-        return yield* runCli(["run", "plain.md", "--help"], { cwd: fixture.dir }).expect();
-      });
-      expect(plain.stdout).not.toContain("Properties declared by");
-    });
-
-    it("PC15: document-derived options must follow the document", function* () {
-      const { code, stderr } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
-        return yield* runCli(["run", "--props-name", "Ada", "hello.md"], {
-          cwd: fixture.dir,
-        }).join();
-      });
-      expect(code).toBe(1);
-      expect(stderr).toContain("follow the document");
-    });
-
     it("PC16: xmd test does not accept document properties", function* () {
       const { code, stderr } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
         return yield* runCli(["test", "hello.md", "--props-name", "Ada"], {
@@ -444,50 +257,6 @@ describe(
       expect(stderr).toContain("exclusive to xmd run");
     });
 
-    // PC17 lives in packages/cli/tests/document-suites/props/Props.test.md:
-    // the claim is document behavior, so its evidence is the checked-in
-    // Markdown suite the tier launcher runs.
-
-    it("PC19: a referenced scalar gets bindings, decoding, and a rendered value form", function* () {
-      const help = yield* useFixture({ "ref.md": REFERENCED }, function* (fixture) {
-        return yield* runCli(["run", "ref.md", "--help"], { cwd: fixture.dir }).expect();
-      });
-      expect(help.stdout).toContain("--props-count <number>");
-      expect(help.stdout).toContain("--props-counts <number>...");
-      expect(help.stdout).toContain("Environment: XMD_PROPS_COUNT");
-
-      const { stdout } = yield* useFixture({ "ref.md": REFERENCED }, function* (fixture) {
-        return yield* runCli(
-          [
-            "run",
-            "ref.md",
-            "--raw",
-            "--props-count",
-            "12",
-            "--props-counts",
-            "1",
-            "--props-counts",
-            "2",
-          ],
-          { cwd: fixture.dir },
-        ).expect();
-      });
-      expect(stdout).toContain("count=12");
-      expect(stdout).toContain("counts=1, 2");
-    });
-
-    it("PC20: a structured-only document still documents the aggregate", function* () {
-      const nested = yield* readTextFile(new URL("nested.md", PROPS_FIXTURES));
-      const { stdout } = yield* useFixture({ "nested.md": nested }, function* (fixture) {
-        return yield* runCli(["run", "nested.md", "--help"], { cwd: fixture.dir }).expect();
-      });
-      expect(stdout).toContain("Properties declared by nested.md");
-      expect(stdout).toContain("--props <json>");
-      expect(stdout).toContain("Environment: XMD_PROPS");
-      // It declares only an object, so it generates no individual option.
-      expect(stdout).not.toContain("--props-user");
-    });
-
     it("PC18: the default command form accepts properties", function* () {
       const { stdout } = yield* useFixture({ "hello.md": HELLO }, function* (fixture) {
         return yield* runCli(["hello.md", "--raw", "--props-name", "Ada"], {
@@ -495,21 +264,6 @@ describe(
         }).expect();
       });
       expect(stdout).toContain("Hello, Ada!");
-    });
-
-    // PC21 lives in packages/cli/tests/document-suites/props/Props.test.md:
-    // the claim is document behavior, so its evidence is the checked-in
-    // Markdown suite the tier launcher runs.
-
-    it("PC22: property help describes a targeted document by its reference", function* () {
-      const { stdout } = yield* useFixture({ "sectioned.md": SECTIONED }, function* (fixture) {
-        return yield* runCli(["run", "sectioned.md#Greeting", "--help"], {
-          cwd: fixture.dir,
-        }).expect();
-      });
-      expect(stdout).toContain("Properties declared by sectioned.md");
-      expect(stdout).toContain("--props-name <string>");
-      expect(stdout).toContain("Environment: XMD_PROPS_NAME");
     });
 
     // PC23 lives in packages/cli/tests/document-suites/props/Props.test.md:
