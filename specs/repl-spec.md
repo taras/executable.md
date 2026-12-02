@@ -2303,7 +2303,13 @@ active component's entry. Known Agent and Session display names appear in
 parentheses. When a child exits, the parent uses its original entry time,
 including the time spent in the child.
 
-The path follows the entry owner's component phases. A live Round shell from
+A component invoked directly in the Sidekick response shows its path in that
+reply beside the whole-turn working indicator. Its timer starts at the host's
+component entry. The line clears when the component exits, and the working
+indicator continues for the rest of the turn. A running Round associated with
+the reply supplies the component path while the Round is executing.
+
+The path follows the execution owner's component phases. A live Round shell from
 the shell process operation appears as **Shell** under the executing component
 or the Round. A provider shell appears under the exact Prompt that receives
 its explicit [paired shell observations](acp-client-spec.md#live-tool-activity).
