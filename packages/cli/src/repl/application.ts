@@ -4227,7 +4227,7 @@ function sidekickComposedRows(
   staging: ReplChatStaging | undefined,
   showUsage: boolean,
   /** Where the caller holds the bodies it has already formatted, if anywhere. */
-  formatted?: ReplMarkdownStore,
+  formatted?: ChatMarkdown,
 ): readonly ReplChatComposed[] {
   if (
     staging !== undefined &&
@@ -4484,7 +4484,7 @@ interface ReplChatLine {
  * the gutter before every line, both in the row's own role.
  */
 function chatBody(
-  formatted: ReplMarkdownStore | undefined,
+  formatted: ChatMarkdown | undefined,
   key: string,
   lead: string,
   body: string,
@@ -4501,7 +4501,9 @@ function chatBody(
   const source =
     formatted?.lines(body, style.role, showDestinations) ??
     markdownLines(body, style.role, showDestinations);
-  const prefixed = prefixChatBody(source, style.role, lead, gutter);
+  const prefixed =
+    formatted?.prefix(source, style.role, lead, gutter) ??
+    prefixChatBody(source, style.role, lead, gutter);
   let { text, lines } = prefixed;
   if (marked.suffix !== undefined) {
     const decorated = [...lines];
@@ -4537,30 +4539,17 @@ function chatBody(
   });
 }
 
-interface PrefixedChatBody {
-  readonly text: string;
-  readonly lines: readonly ReplMarkdownLine[];
+interface ChatMarkdown {
+  readonly lines: ReplMarkdownStore["lines"];
+  readonly prefix: typeof prefixChatBody;
 }
-
-const prefixedChatBodies = new WeakMap<
-  readonly ReplMarkdownLine[],
-  PrefixedChatBody & {
-    readonly role: ReplRowStyle["role"];
-    readonly lead: string;
-    readonly gutter: string;
-  }
->();
 
 function prefixChatBody(
   source: readonly ReplMarkdownLine[],
   role: ReplRowStyle["role"],
   lead: string,
   gutter: string,
-): PrefixedChatBody {
-  const held = prefixedChatBodies.get(source);
-  if (held !== undefined && held.role === role && held.lead === lead && held.gutter === gutter) {
-    return held;
-  }
+) {
   const lines = source.map((one, at) => {
     const before = at === 0 ? `${gutter}${lead}` : gutter;
     const runs = tokenRuns([{ text: before, token: role }, ...one.runs]);
@@ -4578,15 +4567,13 @@ function prefixChatBody(
           },
     );
   });
-  const prefixed = Object.freeze({
+  return Object.freeze({
     role,
     lead,
     gutter,
     text: lines.map((one) => one.text).join("\n"),
     lines: Object.freeze(lines),
   });
-  prefixedChatBodies.set(source, prefixed);
-  return prefixed;
 }
 
 /**
@@ -4843,6 +4830,24 @@ export function createChatPreparationStore(
    */
   formatted: ReplMarkdownStore = createMarkdownStore(),
 ): ReplChatPreparationStore {
+  const prefixed = new WeakMap<readonly ReplMarkdownLine[], ReturnType<typeof prefixChatBody>>();
+  const chatMarkdown: ChatMarkdown = {
+    lines: (source, role, showDestinations) => formatted.lines(source, role, showDestinations),
+    prefix(source, role, lead, gutter) {
+      const held = prefixed.get(source);
+      if (
+        held !== undefined &&
+        held.role === role &&
+        held.lead === lead &&
+        held.gutter === gutter
+      ) {
+        return held;
+      }
+      const body = prefixChatBody(source, role, lead, gutter);
+      prefixed.set(source, body);
+      return body;
+    },
+  };
   let held:
     | {
         readonly facts: ChatFacts;
@@ -4893,7 +4898,7 @@ export function createChatPreparationStore(
         view.live.sidekick,
         chatStagingOf(view),
         view.state.showUsage === true,
-        formatted,
+        chatMarkdown,
       );
       formatted.settle();
       const notice = view.restorationNotice;
@@ -13290,7 +13295,7 @@ function workComposed(
 function workspaceChatComposed(
   reading: ReplSidekickReading,
   staging: ReplChatStaging,
-  formatted: ReplMarkdownStore | undefined,
+  formatted: ChatMarkdown | undefined,
 ): readonly ReplChatComposed[] {
   const items: ReplChatComposed[] = [];
   const text = (
