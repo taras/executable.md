@@ -278,7 +278,7 @@ export function* reconcile(
   decision: Decision,
   authoritative: Run,
   report: OpenReport | undefined,
-): Operation<void> {
+): Operation<number | undefined> {
   const issues = yield* Issues.expect();
   let issue = report?.number;
 
@@ -301,6 +301,7 @@ export function* reconcile(
   if (decision.assignment !== undefined && issue !== undefined) {
     yield* ensureAssignee(issues, issue, decision.assignment);
   }
+  return issue;
 }
 
 /**
@@ -308,7 +309,10 @@ export function* reconcile(
  * absence: an outage that resolved to "no authoritative run" would be
  * indistinguishable from a green `main`, and that error's direction is silence.
  */
-export function* mainHealth(): Operation<Decision> {
+export function* mainHealth(): Operation<{
+  decision: Decision;
+  triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
+}> {
   const reads = yield* Reads.expect();
 
   const head = yield* reads.head();
@@ -327,9 +331,30 @@ export function* mainHealth(): Operation<Decision> {
   const authoritative = selectAuthoritative(head, runs);
   const decision = decide({ authoritative, report });
 
-  if (authoritative !== undefined) {
-    yield* reconcile(decision, authoritative, report);
+  if (authoritative === undefined) {
+    return { decision };
   }
 
-  return decision;
+  const incident = yield* reconcile(decision, authoritative, report);
+  if (incident === undefined || authoritative.status !== "completed") {
+    return { decision };
+  }
+
+  const marker = report === undefined ? undefined : selectMarker(report.candidates);
+  const sameRun = marker?.runId === authoritative.id && marker.attempt < authoritative.attempt;
+  const recovered = decision.report === "comment-then-close" && sameRun;
+  if (!recovered && !RED.includes(authoritative.conclusion ?? "")) {
+    return { decision };
+  }
+
+  return {
+    decision,
+    triage: {
+      run: authoritative.id,
+      attempt: authoritative.attempt,
+      sha: authoritative.headSha,
+      incident,
+      first: recovered ? marker.attempt : authoritative.attempt,
+    },
+  };
 }

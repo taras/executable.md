@@ -8,6 +8,7 @@
  */
 import { main } from "effection";
 import type { Operation } from "effection";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 
 import { Issues, mainHealth, Reads } from "./lib/main-health.ts";
@@ -27,9 +28,14 @@ main(function* () {
     },
   };
 
-  const decision = yield* Gh.with(gh, () =>
+  const { decision, triage } = yield* Gh.with(gh, () =>
     Reads.with(githubReads(repo), () => Issues.with(githubIssues(repo), mainHealth)),
   );
 
+  const output = Deno.env.get("GITHUB_OUTPUT");
+  if (triage !== undefined && output !== undefined) {
+    const previous = yield* readTextFile(output);
+    yield* writeTextFile(output, `${previous}triage=${JSON.stringify(triage)}\n`);
+  }
   console.log(`report: ${decision.report}, assignment: ${decision.assignment ?? "none"}`);
 });
