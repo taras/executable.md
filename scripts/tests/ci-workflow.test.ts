@@ -798,6 +798,21 @@ describe("the dedicated ReplBench job", () => {
     }
   });
 
+  it("adds saved recovery and permission scrolling to Ubuntu pull requests", function* () {
+    const bench = (yield* workflow())["repl-bench"];
+    const name = "Exercise saved recovery and permission scrolling on pull requests";
+    const step = bench?.steps.find((step) => step.name === name);
+    expect(step?.if).toBe(
+      "github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'",
+    );
+    expect(step?.shell).toBe("bash");
+    expect(step?.run).toContain("for journey in repl-saved-recovery repl-wheel-permission; do");
+    expect(step?.run).toContain(
+      'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
+    );
+    expect(step?.run).toContain('tee ".bench/pr-${journey}.log"');
+  });
+
   it("runs the XMD Profile unit tests on each event", function* () {
     const bench = (yield* workflow())["repl-bench"];
     const profile = bench?.steps.find((step) => step.name === "Check XMD Profile tools");
@@ -822,6 +837,7 @@ describe("the dedicated ReplBench job", () => {
     expect(upload?.with?.path?.trim().split("\n")).toEqual([
       "repl bench checkout/.bench/product-specs.log",
       "repl bench checkout/.bench/example-journeys.log",
+      "repl bench checkout/.bench/pr-*.log",
       "repl bench checkout/.bench/*/run.json",
       "repl bench checkout/.bench/*/screen.txt",
       "repl bench checkout/.bench/*/*.svg",

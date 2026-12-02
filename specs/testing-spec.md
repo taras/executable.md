@@ -1090,8 +1090,9 @@ build run without preparing the Core runtime.
 
 The required `repl-bench` job runs the ReplBench and XMD Profile tool tests
 and executes the product acceptance documents in `specs/` through a real PTY.
-Pull requests run on Ubuntu. Pushes to `main` run on Ubuntu and macOS and
-also exercise driver exit, teardown and the ReplBench example journeys.
+Pull requests run on Ubuntu and also exercise saved recovery through resize
+and permission scrolling. Pushes to `main` run on Ubuntu and macOS and
+also exercise driver exit, teardown and all ReplBench example journeys.
 Each host uploads its generated SVG checkpoints, terminal transcripts, launch
 and closure records, command output and available failure journals as
 `repl-bench-<host>-attempt-<attempt>`. `green` requires the job on both events.
