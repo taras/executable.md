@@ -97,22 +97,22 @@ jobs:
       - name: Prepare the trusted checkout
         run: deno task setup
 
-      - name: Collect CI evidence
+      - name: Collect and analyze the selected attempt
+        id: analyze
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p .ci-triage
-          python3 scripts/ci-triage/collect.py > .ci-triage/evidence.json
-
-      - name: Analyze the selected attempt
-        id: analyze
-        run: |
           output="$RUNNER_TEMP/ci-triage"
           stderr="$RUNNER_TEMP/ci-triage.stderr"
+          read -r run attempt sha incident first < <(
+            jq -r '[.run, .attempt, .sha, .incident, .first] | @tsv' "$output/source.json"
+          )
           if deno run --allow-all --cached-only --frozen --node-modules-dir=none \
             packages/cli/src/deno.ts run --include scripts/ci-triage/components \
-            --raw --journal "$output/journal.jsonl" --timeout 2min \
-            scripts/ci-triage/Triage.md --props-evidence .ci-triage/evidence.json \
+            --raw --journal "$output/journal.jsonl" --timeout 8min \
+            scripts/ci-triage/Triage.md --props-repo "$GITHUB_REPOSITORY" \
+            --props-run "$run" --props-attempt "$attempt" --props-sha "$sha" \
+            --props-incident "$incident" --props-first "$first" \
             > "$output/report.md" 2> "$stderr"; then
             exit 0
           else
@@ -123,8 +123,8 @@ jobs:
             echo "XMD analysis exited with status $code."
             if grep -Fq 'secret detection rejected content before it was persisted' "$stderr"; then
               echo 'XMD refused to persist evidence that matched a credential rule.'
-            elif grep -Eiq 'timeout|timed out' "$stderr"; then
-              echo 'XMD reported a timeout.'
+            elif grep -Fq 'Could not start GitHub CLI for CI evidence.' "$stderr"; then
+              echo 'GitHub CLI could not start. Verify gh is installed and supports gh api.'
             fi
             if [[ ! -s "$output/journal.jsonl" ]]; then
               echo 'XMD produced no journal records.'

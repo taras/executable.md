@@ -556,8 +556,10 @@ Three properties follow, and each is the answer to a way the first design broke:
 
 The report job passes the authoritative red attempt and incident number to the
 read-only triage job. A successful rerun of the same CI run can also carry the
-incident's earlier failed attempt. Triage publishes its findings and diagnostic
-journal on the Main Health run. The report job can reconcile newer CI results
+incident's earlier failed attempt. The XMD entry starts its diagnostic journal
+before collecting GitHub evidence. The journal contains progress and source
+identity. Logs, archive payloads and the rendered findings stay in live
+evaluation and the findings go to a separate report on the Main Health run. The report job can reconcile newer CI results
 while triage reads evidence. Maintainers decide whether to retry or file a
 flake issue.
 

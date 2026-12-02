@@ -1,13 +1,103 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url);
 const path = (relative: string) => fileURLToPath(new URL(relative, root));
+const sha = "a".repeat(40);
+const token = "TRIAGE_TOKEN_SENTINEL";
+const rawLog = "TRIAGE_RAW_LOG_SENTINEL";
+const rawMetadata = "TRIAGE_RAW_METADATA_SENTINEL";
+const rawArchive = "TRIAGE_RAW_ARCHIVE_SENTINEL";
+const prefix = "repos/owner/project/actions";
+
+function runTriage(fixture: string, journal: string, fail: boolean) {
+  return exec("deno", {
+    cwd: path("."),
+    env: {
+      PATH: [fixture, env.PATH].join(delimiter),
+      GH_TOKEN: token,
+      TRIAGE_TEST_FIXTURE: fixture,
+      TRIAGE_TEST_FAIL: fail ? "yes" : "no",
+    },
+    arguments: [
+      "run",
+      "--allow-all",
+      "--cached-only",
+      "--frozen",
+      "--node-modules-dir=none",
+      "packages/cli/src/deno.ts",
+      "run",
+      "--include",
+      "scripts/ci-triage/components",
+      "--raw",
+      "--journal",
+      join(fixture, journal),
+      "scripts/ci-triage/Triage.md",
+      "--props-repo",
+      "owner/project",
+      "--props-run",
+      "42",
+      "--props-attempt",
+      "3",
+      "--props-sha",
+      sha,
+      "--props-incident",
+      "7",
+      "--props-first",
+      "1",
+    ],
+  });
+}
+
+function* configureGh(fixture: string) {
+  const gh = join(fixture, "gh");
+  yield* writeTextFile(
+    gh,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const directory = process.env.TRIAGE_TEST_FIXTURE;
+if (process.env.GH_TOKEN !== ${JSON.stringify(token)}) process.exit(3);
+if (args.join(" ") === "api --help") {
+  process.stdout.write("--allow-escape-sequences");
+  if (process.env.TRIAGE_TEST_FAIL === "yes") {
+    process.stdout.write(process.env.GH_TOKEN);
+    process.stderr.write(${JSON.stringify(rawLog)});
+    process.exitCode = 17;
+  }
+} else if (args.length === 3 && args[0] === "api" && args[1] === "--allow-escape-sequences") {
+  if (args[2] === ${JSON.stringify(prefix + "/artifacts/501/zip")}) {
+    process.stdout.write(fs.readFileSync(path.join(directory, "artifact.zip")));
+  } else {
+    const route = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"))[args[2]];
+    if (route === undefined) {
+      process.stderr.write(process.env.GH_TOKEN);
+      process.exitCode = 1;
+    } else {
+      process.stdout.write(typeof route === "string" ? route : JSON.stringify(route));
+    }
+  }
+} else process.exitCode = 2;
+`,
+  );
+  yield* exec("chmod", { arguments: ["+x", gh] }).expect();
+}
+
+function assertPrivateJournal(journal: string) {
+  for (const sentinel of [token, rawLog, rawMetadata, rawArchive, "Held answer", "Bench only"]) {
+    expect(journal).not.toContain(sentinel);
+  }
+  for (const line of journal.trim().split("\n")) {
+    expect(typeof JSON.parse(line)).toBe("object");
+  }
+}
 
 function job(id: number, attempt: number, step: string, conclusion: string, lines: string[]) {
   return {
@@ -31,64 +121,79 @@ function job(id: number, attempt: number, step: string, conclusion: string, line
 describe("production CI triage", () => {
   it("cites individual failures and distinguishes a retry suite total from a scenario outcome", function* () {
     const cwd = yield* useTempDirectory("ci-triage-");
-    yield* writeTextFile(
-      join(cwd, "evidence.json"),
-      JSON.stringify({
-        repo: "owner/project",
-        source: { run: 42, attempt: 3, first: 1, sha: "a".repeat(40), incident: 7 },
-        gaps: ["Bench manifest unavailable for attempt 2."],
+    yield* configureGh(cwd);
+    const jobs = [
+      job(101, 1, "Test", "failure", [
+        "##[group]Run xmd test suite",
+        '[xmd test] fail test "Held answer" at bench.test.md:1:1 (error)',
+        '[xmd test] fail test "<b>Checkpoint</b>" at bench.test.md:3:1 (error)',
+        "Held answer: prompt did not match the active stage",
+        "expected template: acknowledgement",
+        "actual: ## REPL.Submit",
+        '<b>Checkpoint</b>: Timed out waiting for "ready"',
+        "[xmd test] 0 passed | 2 failed",
+        rawLog,
+      ]),
+      job(102, 2, "Test", "success", [
+        "##[group]Run xmd test suite",
+        "[xmd test] 2 passed | 0 failed",
+      ]),
+      job(103, 3, "Test", "success", [
+        "##[group]Run xmd test suite",
+        '[xmd test] pass test "<b>Checkpoint</b>" at bench.test.md:3:1',
+      ]),
+      job(104, 1, "Install dependencies", "failure", [
+        "##[group]Run bun install",
+        "error: Fail extracting tarball",
+        "Failed to install 1 package",
+      ]),
+      job(105, 1, "green", "failure", []),
+      job(106, 1, "Run product acceptance through a host terminal", "failure", []),
+      job(107, 1, "Oversized logs", "failure", []),
+    ];
+    jobs[5].name = "REPL bench (archive)";
+    const records = jobs.map(({ log: _log, ...record }) => ({
+      ...record,
+      run_id: 42,
+      head_sha: sha,
+      ignored: rawMetadata,
+    }));
+    const routes = {
+      [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 3 },
+      [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: {
+        jobs: Array.from({ length: 100 }, (_, index) => ({
+          ...records[0],
+          id: 1_000 + index,
+          name: "passing page filler",
+          conclusion: "success",
+        })),
+      },
+      [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=2"]: {
         jobs: [
-          job(101, 1, "Test", "failure", [
-            "##[group]Run xmd test suite",
-            '[xmd test] fail test "Held answer" at bench.test.md:1:1 (error)',
-            '[xmd test] fail test "<b>Checkpoint</b>" at bench.test.md:3:1 (error)',
-            "Held answer: prompt did not match the active stage",
-            "expected template: acknowledgement",
-            "actual: ## REPL.Submit",
-            '<b>Checkpoint</b>: Timed out waiting for "ready"',
-            "[xmd test] 0 passed | 2 failed",
-          ]),
-          job(102, 2, "Test", "success", [
-            "##[group]Run xmd test suite",
-            "[xmd test] 2 passed | 0 failed",
-          ]),
-          job(103, 3, "Test", "success", [
-            "##[group]Run xmd test suite",
-            '[xmd test] pass test "<b>Checkpoint</b>" at bench.test.md:3:1',
-          ]),
-          job(104, 1, "Install dependencies", "failure", [
-            "##[group]Run bun install",
-            "error: Fail extracting tarball",
-            "Failed to install 1 package",
-          ]),
-          job(105, 1, "green", "failure", []),
+          ...records.filter((job) => job.run_attempt === 1),
+          { ...records[0], id: 999, head_sha: "b".repeat(40) },
         ],
-      }),
+      },
+      [prefix + "/runs/42/jobs?filter=all&per_page=100&page=1"]: { jobs: records },
+      [prefix + "/runs/42/attempts/3/jobs?per_page=100&page=1"]: { jobs: [records[2]] },
+      [prefix + "/runs/42/artifacts?per_page=100&page=1"]: {
+        artifacts: [{ id: 501, name: "repl-bench-archive-attempt-1", expired: false }],
+      },
+      ...Object.fromEntries(jobs.map((job) => [`${prefix}/jobs/${job.id}/logs`, job.log])),
+      [prefix + "/jobs/107/logs"]: rawLog.repeat(210_000),
+    };
+    yield* writeTextFile(join(cwd, "routes.json"), JSON.stringify(routes));
+    yield* ensureDir(join(cwd, ".bench"));
+    yield* writeTextFile(
+      join(cwd, ".bench/product-specs.log"),
+      `[xmd test] fail test "Bench only" at bench.test.md:8:1 (error)\n${rawArchive}\n`,
     );
-
-    const result = yield* exec("deno", {
+    yield* exec("zip", {
       cwd,
-      arguments: [
-        "run",
-        "--allow-all",
-        "--cached-only",
-        "--frozen",
-        "--node-modules-dir=none",
-        "--config",
-        path("deno.json"),
-        path("packages/cli/src/deno.ts"),
-        "run",
-        "--include",
-        path("scripts/ci-triage/components"),
-        "--raw",
-        "--journal",
-        "triage.jsonl",
-        path("scripts/ci-triage/Triage.md"),
-        "--props-evidence",
-        "evidence.json",
-      ],
+      arguments: ["-q", "artifact.zip", ".bench/product-specs.log"],
     }).expect();
 
+    const result = yield* runTriage(cwd, "triage.jsonl", false).expect();
     const findings = result.stdout.split("\n");
     expect(
       findings.some(
@@ -117,7 +222,28 @@ describe("production CI triage", () => {
     expect(result.stdout).toContain("attempt 3, job 103");
     expect(result.stdout).toContain("Setup failure (tarball extraction)");
     expect(result.stdout).toContain("Downstream aggregate");
-    expect(result.stdout).toContain("Bench manifest unavailable for attempt 2.");
-    expect(yield* readTextFile(join(cwd, "triage.jsonl"))).toContain("Test candidate");
+    expect(result.stdout).toContain("Job identity did not match attempt 1.");
+    expect(result.stdout).not.toContain("job 999");
+    expect(result.stdout).toContain("Log unavailable or over the evidence limit for [job 107]");
+    expect(
+      findings.some((line) => line.includes("Bench only") && line.includes("/artifacts/501")),
+    ).toBe(true);
+    const journal = yield* readTextFile(join(cwd, "triage.jsonl"));
+    expect(journal).toContain("CI job and artifact listings");
+    expect(journal).toContain("Triage report written");
+    assertPrivateJournal(journal);
+  });
+
+  it("keeps source attribution and a safe receipt when collection cannot start", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-failure-");
+    yield* configureGh(cwd);
+    const result = yield* runTriage(cwd, "failure.jsonl", true).join();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Could not start GitHub CLI for CI evidence.");
+    const journal = yield* readTextFile(join(cwd, "failure.jsonl"));
+    expect(journal).toContain("owner/project");
+    expect(journal).toContain("CI job and artifact listings");
+    expect(journal).not.toContain("Triage report written");
+    assertPrivateJournal(journal);
   });
 });
