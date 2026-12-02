@@ -2,6 +2,8 @@ import { registerComponents } from "@executablemd/core";
 import { Plugin } from "@executablemd/core/api";
 import { cwd } from "@executablemd/runtime";
 import { runCli } from "@executablemd/test-support/launch";
+import { Stdio } from "@effectionx/process";
+import { scoped } from "effection";
 import { z } from "zod";
 
 const argumentsSchema = z.array(z.string());
@@ -35,12 +37,18 @@ export default Plugin({
           additionalProperties: false,
         },
         *fn({ args }) {
-          const { code, signal, stdout, stderr } = yield* runCli(
-            ["run", ...argumentsSchema.parse(args)],
-            { cwd: yield* cwd() },
-          ).join();
-          if (code === undefined) {
-            throw new Error(`xmd run ended without an exit code (${signal ?? "unknown signal"})`);
+          const { code, signal, stdout, stderr } = yield* scoped(function* () {
+            // The launcher captures the child streams separately from Stdio forwarding.
+            yield* Stdio.around({ *stdout() {}, *stderr() {} });
+            return yield* runCli(["run", ...argumentsSchema.parse(args)], {
+              cwd: yield* cwd(),
+            }).join();
+          });
+          if (typeof code !== "number") {
+            throw new Error(
+              `xmd run ended without an exit code (${signal ?? "unknown signal"})\n` +
+                `stdout:\n${stdout}\nstderr:\n${stderr}`,
+            );
           }
           return { exitCode: code, stdout, stderr };
         },
