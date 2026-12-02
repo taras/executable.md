@@ -2296,8 +2296,8 @@ note `Round n completed · not sent, because Follow is off` beside the
 inspectable result for the open REPL. The note reflects the decision at
 settlement.
 
-At the live head, Sidekick chat shows one read-only component path under the
-running Round that belongs to the displayed exchange. The line joins the
+During sequential Round work at the live head, Sidekick chat shows one read-only
+component path under the running Round that belongs to the displayed exchange. The line joins the
 ancestors with ` › ` and ends with elapsed whole seconds from the deepest
 active component's entry. Known Agent and Session display names appear in
 parentheses. When a child exits, the parent uses its original entry time,

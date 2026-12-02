@@ -13249,7 +13249,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
         ? undefined
         : {
             entry: detail.entry,
-            label: headline(inertCommandText(detail.labels.join(" › "))),
+            label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
             elapsed: componentSeconds(detail, view.frameAt ?? detail.started),
           },
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
