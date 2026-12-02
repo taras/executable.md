@@ -121,7 +121,7 @@
       <XMD.Repl columns={160} rows={36} plugins={[fixtures + "/running-round.ts"]} scenario={fixtures + "/running-round.md"}>
         <Terminal.Type text="Review checkout." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[R] Round 1 · ● running" count={1} />
+        <Terminal.WaitForText text="[R] Round 1 · ● running" count={1} timeout="15s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
@@ -187,7 +187,18 @@
       <XMD.Repl columns={160} rows={36} plugins={[fixtures + "/overlapping-prompts.ts"]} scenario={fixtures + "/overlapping-prompts.md"}>
         <Terminal.Type text="Review checkout." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Round 1 · ● running" as="round" />
+        <Try>
+          <Terminal.WaitForText text="Round 1 · ● running" as="round" timeout="15s" />
+          <Catch as="failure">
+            <Try>
+              <XMD.Repl.SidekickStatus timeout="2s" as="status" />
+              <Catch as="unavailable">
+                <Fail message={failure.message + "\nSidekick status unavailable: " + unavailable.message} />
+              </Catch>
+            </Try>
+            <Fail message={failure.message + "\nSidekick busy=" + status.busy + ", phase=" + (status.exchange?.activity?.phase ?? "none") + ", preview=" + (status.exchange?.preview != null) + ", admitted entries=" + status.entries.length} />
+          </Catch>
+        </Try>
         <File path="start">release</File>
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Alpha one." />

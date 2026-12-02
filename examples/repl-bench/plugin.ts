@@ -13,7 +13,7 @@ import {
 import { Plugin } from "@executablemd/core/api";
 import { command as xmdCommand, cwd, parseDuration, realpath } from "@executablemd/runtime";
 import { Test } from "@executablemd/testing";
-import { createContext, ensure, until, type Operation, type Yielded } from "effection";
+import { createContext, ensure, race, sleep, until, type Operation, type Yielded } from "effection";
 import { randomUUID } from "node:crypto";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -526,9 +526,27 @@ const launchActions = [
     { text: string },
     ["text"],
   ),
-  registration("XMD.Repl.SidekickStatus", function* () {
-    return yield* (yield* scriptedSidekick()).status();
-  }),
+  registration(
+    "XMD.Repl.SidekickStatus",
+    function* ({ timeout }) {
+      const sidekick = yield* scriptedSidekick();
+      if (timeout === undefined) {
+        return yield* sidekick.status();
+      }
+      const duration = parseDuration(
+        z.string().parse(timeout),
+        "<XMD.Repl.SidekickStatus timeout>",
+      );
+      return yield* race([
+        sidekick.status(),
+        (function* () {
+          yield* sleep(duration);
+          throw new Error("Timed out reading live Sidekick status.");
+        })(),
+      ]);
+    },
+    { timeout: string },
+  ),
   registration(
     "XMD.Repl.EntryOutput",
     function* (props) {
