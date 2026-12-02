@@ -101,12 +101,20 @@ def collect(repo, source):
     if len(attempts) < last:
         gaps.append("Some attempts fall outside the evidence collection window.")
 
+    all_jobs = None
     for attempt in attempts:
         try:
             batch = list(objects(f"{prefix}/runs/{run}/attempts/{attempt}/jobs", "jobs"))
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            gaps.append(f"Job listing unavailable for attempt {attempt}.")
-            continue
+            if all_jobs is None:
+                try:
+                    all_jobs = list(objects(f"{prefix}/runs/{run}/jobs?filter=all", "jobs"))
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                    all_jobs = []
+            batch = [job for job in all_jobs if job.get("run_attempt") == attempt]
+            if not batch:
+                gaps.append(f"Job listing unavailable for attempt {attempt}.")
+                continue
         if not batch:
             gaps.append(f"No jobs returned for attempt {attempt}.")
         for job in batch:
