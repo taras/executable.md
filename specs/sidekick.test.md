@@ -1104,3 +1104,107 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Detailed activity
+
+<Each in={[
+  "Detailed activity follows the component that entered",
+  "Detailed activity measures the deepest active component",
+  "Detailed activity returns to the still-active parent",
+  "Detailed activity identifies named ancestors",
+  "Detailed activity identifies a Round shell",
+  "Detailed activity identifies an explicitly reported provider shell",
+  "Detailed shell activity exposes only its label and timer",
+  "Detailed activity resumes the shell parent’s clock"
+].map((outcome, caseNumber) => ({outcome, caseNumber}))} let="activityCase">
+  <Test name={activityCase.outcome} timeout="90s">
+    <Cwd as="checkout" />
+    <Let as="caseNumber" value={activityCase.caseNumber} />
+    <Let as="roundShell" value={caseNumber === 4} />
+    <Let as="providerShell" value={caseNumber >= 5} />
+    <Let as="named" value={caseNumber === 3 || providerShell} />
+    <Let as="session" value={named ? "Agent (codex) › Session (review)" : "Agent › Session"} />
+    <Let as="fence" value={'```'} />
+    <Let as="hold" value={'import pathlib,time\nwhile not pathlib.Path("GATE").exists(): time.sleep(0.02)'} />
+    <Let as="wait" value={fence + 'python3 exec\n' + hold.replace('GATE', 'session-release') + '\n' + fence} />
+    <Let as="prompt" value={
+      (named ? '<Agent name="codex">\n<Session name="review">' : '<Agent>\n<Session>') + '\n\n' +
+      fence + 'python3 exec\n' + hold.replace('GATE', 'prompt-enter') + '\n' + fence + '\n\n' +
+      '<Prompt text="Observe activity." />\n\n' + wait + '\n\n</Session>\n</Agent>'
+    } />
+    <Let as="shell" value={
+      fence + 'python3 exec\n' + hold.replace('GATE', 'shell-enter') + '\n' + fence + '\n\n' +
+      fence + 'sh exec\nCOMMAND_WITNESS() { printf "%s\\n" OUTPUT_WITNESS; }\nCOMMAND_WITNESS ARGUMENT_WITNESS\nwhile [ ! -f shell-exit ]; do sleep 0.02; done\n' + fence + '\n\n' + wait
+    } />
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} plugins={[checkout + "/examples/repl-bench/fixtures/detailed-activity.ts"]}>
+          <Terminal.WaitForText text="Activity" as="detail" />
+          <Terminal.Click at={detail} />
+          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.Click at={controls} />
+          <Terminal.WaitForText text="+ New Round" as="round" />
+          <Terminal.Click at={round} />
+          <Terminal.Type text={roundShell ? shell : prompt} />
+          <Terminal.WaitForText text="✎ draft" as="draft" />
+          <Terminal.WaitForText text="Send" row={draft.row} as="run" />
+          <Terminal.Click at={run} />
+          <If condition={roundShell}>
+            <Terminal.WaitForText text="Round · 0s" />
+            <File path="clock-1">advance</File>
+            <Terminal.WaitForText text="Round · 1s" />
+            <File path="clock-2">advance</File>
+            <Terminal.WaitForText text="Round · 2s" />
+            <File path="shell-enter">release</File>
+            <Terminal.WaitForText text="Round › Shell · 0s" />
+            <File path="clock-5">advance</File>
+            <Let as="expected" value="Round › Shell · 3s" />
+            <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+            <Terminal.Screenshot name="activity-round-shell" />
+            <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
+              <Terminal.WaitForText text={witness} row={line.row} present={false} />
+            </Each>
+            <File path="shell-exit">release</File>
+            <Terminal.WaitForText text="Round · 5s" />
+            <Terminal.Screenshot name="activity-round-parent" />
+            <Terminal.WaitForText text="Command stdout" as="stdout" />
+            <Terminal.WaitForText text="OUTPUT_WITNESS" row={stdout.row + 1} />
+          </If>
+          <If condition={!roundShell}>
+            <Terminal.WaitForText text={session + " · 0s"} endOfLine={true} />
+            <File path="clock-1">advance</File>
+            <Terminal.WaitForText text={session + " · 1s"} />
+            <File path="prompt-enter">release</File>
+            <Terminal.WaitForText text={session + " › Prompt · 0s"} />
+            <Terminal.Screenshot name="activity-prompt-entry" />
+            <File path="generic">release</File>
+            <File path="clock-2">advance</File>
+            <Terminal.WaitForText text={session + " › Prompt · 1s"} />
+            <Terminal.WaitForText text={session + " › Prompt › Shell"} present={false} />
+            <If condition={providerShell}>
+              <File path="provider-shell">release</File>
+              <Terminal.WaitForText text={session + " › Prompt › Shell · 0s"} />
+              <File path="clock-5">advance</File>
+              <Let as="expected" value={session + " › Prompt › Shell · 3s"} />
+              <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+              <Terminal.Screenshot name="activity-provider-shell" />
+              <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
+                <Terminal.WaitForText text={witness} row={line.row} present={false} />
+              </Each>
+              <File path="provider-exit">release</File>
+            </If>
+            <If condition={!providerShell}>
+              <File path="clock-5">advance</File>
+            </If>
+            <Terminal.WaitForText text={session + " › Prompt · 4s"} />
+            <Terminal.WaitForText text={session + " › Prompt › Shell"} present={false} />
+            <Terminal.Screenshot name="activity-before-prompt-exit" />
+            <File path="prompt-exit">release</File>
+            <Terminal.WaitForText text={session + " · 5s"} />
+            <Terminal.Screenshot name="activity-after-prompt-exit" />
+          </If>
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

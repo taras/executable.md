@@ -1,3 +1,4 @@
+import { ACTIVITY_TAB, activityBody, nextActivitySecond } from "./activity.ts";
 import {
   SIDEKICK_TAB_WINDOW,
   openReplTab,
@@ -1539,7 +1540,7 @@ function* drive(
   const tabsById = new Map(tabs.map((tab) => [tab.id, tab]));
 
   function withTabs(view: ReplView, prepare: boolean): ReplView {
-    if (tabs.length === 0 || !sidekickTabsEligible(view)) {
+    if (!sidekickTabsEligible(view)) {
       return view;
     }
     const selected = view.state.sidekickTab;
@@ -1551,7 +1552,16 @@ function* drive(
         ? tabsById.get(selected)
         : undefined;
     return withView(view, {
-      sidekickTabs: tabs.map((one) => ({ id: one.id, label: tabText(one.label()) })),
+      sidekickTabs: [
+        ...tabs.map((one) => ({ id: one.id, label: tabText(one.label()) })),
+        { id: ACTIVITY_TAB, label: "Activity" },
+      ],
+      ...(selected === ACTIVITY_TAB && sidekickTabPresented(view)
+        ? {
+            tabBody: activityBody(undefined, 0),
+            activity: view.state.route.at === undefined ? current.activity?.activity() : undefined,
+          }
+        : {}),
       ...(tab === undefined ? {} : projectedTab(tab)),
     });
   }
@@ -1661,7 +1671,8 @@ function* drive(
       }
     });
 
-    yield* watch(current, wakes);
+    let activityShown = false;
+    yield* watch(current, wakes, () => activityShown);
 
     /**
      * Whether the refusal now standing is one the readiness gave.
@@ -2506,7 +2517,7 @@ function* drive(
       );
       // The footer this screen draws, so a geometry question is asked of the
       // frame that is actually painted.
-      const showing = tabs.length === 0 ? view : withTabs(view, prepareTabs);
+      const showing = withTabs(view, prepareTabs);
       return liveScreen === undefined ? showing : withView(showing, { detachable: true });
     }
 
@@ -2844,7 +2855,11 @@ function* drive(
       }
       if (action?.kind === "select-sidekick-tab") {
         const showing = yield* inputView(state, yield* screen.size(), false);
-        if (!sidekickTabsEligible(showing) || !tabsById.has(action.tab) || modalOpen(showing)) {
+        if (
+          !sidekickTabsEligible(showing) ||
+          (action.tab !== ACTIVITY_TAB && !tabsById.has(action.tab)) ||
+          modalOpen(showing)
+        ) {
           return false;
         }
       }
@@ -3445,7 +3460,7 @@ function* drive(
               follow,
             )
           : refusedView(state, broken, at, focused);
-      const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
+      const view = withTabs(rawView, true);
       const canShowHints =
         view.refusal === undefined && profileFor(at) !== "too-small" && !modalOpen(view);
       const focusHints = focusPrefix && canShowHints ? yield* offeredShortcuts(view) : undefined;
@@ -3601,8 +3616,8 @@ function* drive(
     }
 
     let formQuestion = current.overlay.question;
-    let activitySecond =
-      first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
+    activityShown = first?.view.tabBody?.id === ACTIVITY_TAB;
+    let activitySecond = first === undefined ? undefined : nextLiveSecond(first);
     while (true) {
       const second = activitySecond;
       const taken = yield* second === undefined
@@ -3839,6 +3854,7 @@ function* drive(
 
       if (departing && liveScreen !== undefined) {
         liveScreen.detach();
+        activityShown = false;
         activitySecond = undefined;
         yield* releaseRenderer();
         rendered = undefined;
@@ -3891,6 +3907,7 @@ function* drive(
         yield* releaseRenderer();
         rendered = undefined;
         presenting = undefined;
+        activityShown = false;
         activitySecond = undefined;
         continue;
       }
@@ -4008,7 +4025,8 @@ function* drive(
         committed = again;
       }
       keepCommitted(committed);
-      activitySecond = nextChatActivitySecond(committed.view, committed.admission);
+      activityShown = committed.view.tabBody?.id === ACTIVITY_TAB;
+      activitySecond = nextLiveSecond(committed);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
       }
@@ -4823,8 +4841,33 @@ function build(
     : refusedView(state, view.error.message, size);
 }
 
-/** Wake the loop whenever this session's history or overlay moves. */
-function* watch(session: ReplSession, wakes: Wakes): Operation<void> {
+function nextLiveSecond({ view, admission }: ReplPainted): number | undefined {
+  if (
+    view.tabBody?.id === ACTIVITY_TAB &&
+    view.activity !== undefined &&
+    view.frameAt !== undefined
+  ) {
+    return nextActivitySecond(view.activity, view.frameAt);
+  }
+  return nextChatActivitySecond(view, admission);
+}
+
+/** Wake the loop whenever this session's history or visible overlay moves. */
+function* watch(
+  session: ReplSession,
+  wakes: Wakes,
+  activityVisible: () => boolean,
+): Operation<void> {
+  if (session.activity !== undefined) {
+    const changes = yield* session.activity.activityChanges;
+    yield* spawn(function* () {
+      while (!(yield* changes.next()).done) {
+        if (activityVisible()) {
+          wakes.send({ kind: "session" });
+        }
+      }
+    });
+  }
   // How far an Agent turn has got is a fact no record carries until the turn
   // has ended: a queued turn, the text streaming into one, and a permission
   // request waiting on somebody are all live-only. Without this the surface
@@ -5530,11 +5573,17 @@ function* prepared(
       const size = yield* screen.size();
       renderer.resize(size);
       let view = yield* compose(size);
+      const activity = view.tabBody?.id === ACTIVITY_TAB ? view.activity : undefined;
       if (
+        activity !== undefined ||
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.
-        view = withView(view, { frameAt: yield* ReplClock.operations.now() });
+        const at = yield* ReplClock.operations.now();
+        view = withView(view, {
+          frameAt: at,
+          ...(activity === undefined ? {} : { tabBody: activityBody(activity, at) }),
+        });
       }
 
       // 1. Measure. 2. Admit. 3. Reconcile exactly what was admitted. 4. Draw.

@@ -107,6 +107,7 @@ export function* consumeTurn(
   try {
     const reading = function* (): Operation<void> {
       const notices = new Set<string>();
+      const shells = new Map<string, "active" | "exited">();
       for (const event of yield* each(stream(turn.events))) {
         usage?.observe(event);
         if (event.type === "text_delta" && (event.stream ?? "output") === "output") {
@@ -125,6 +126,23 @@ export function* consumeTurn(
             notices.add(id);
           }
           if (id !== undefined && !notices.has(id)) {
+            if (
+              event.tag === "tool_call" &&
+              event.status === "in_progress" &&
+              event.kind === "execute" &&
+              !shells.has(id) &&
+              event.content?.some((item) => item?.type === "terminal" && item.terminalId === id)
+            ) {
+              shells.set(id, "active");
+              yield* channel.send({ type: "shell_activity", toolCallId: id, phase: "entered" });
+            } else if (
+              event.tag === "tool_call_update" &&
+              (event.status === "completed" || event.status === "failed") &&
+              shells.get(id) === "active"
+            ) {
+              shells.set(id, "exited");
+              yield* channel.send({ type: "shell_activity", toolCallId: id, phase: "exited" });
+            }
             yield* channel.send({
               type: "tool_activity",
               toolCallId: id,

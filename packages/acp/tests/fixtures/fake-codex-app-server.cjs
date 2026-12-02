@@ -15,6 +15,13 @@
 const fs = require("node:fs");
 
 const LOG = process.env.FAKE_CODEX_LOG;
+const ACTIVITY = process.env.FAKE_CODEX_ACTIVITY;
+const { join } = require("node:path");
+
+if (process.argv.includes("--version")) {
+  console.log("codex-cli 0.120.0");
+  process.exit(0);
+}
 
 function log(entry) {
   if (LOG) {
@@ -136,7 +143,7 @@ function handle(message) {
       reply(message.id, { userAgent: { name: "fake-codex", version: "0.0.0" } });
       return;
     case "account/read":
-      reply(message.id, { account: null });
+      reply(message.id, { account: null, requiresOpenaiAuth: false });
       return;
     case "skills/list":
       reply(message.id, { data: [] });
@@ -204,6 +211,83 @@ function handle(message) {
         params: { threadId, turn: { id: turnId, status: "inProgress" } },
       });
       reply(message.id, { turn: { id: turnId, items: [], status: "inProgress", error: null } });
+      if (ACTIVITY) {
+        const notify = (method, item) =>
+          send({ jsonrpc: "2.0", method, params: { threadId, turnId, item } });
+        const command = {
+          type: "commandExecution",
+          id: "observed-shell",
+          command: "COMMAND_WITNESS ARGUMENT_WITNESS",
+          cwd: process.cwd(),
+          commandActions: [],
+          aggregatedOutput: "",
+          exitCode: null,
+          status: "inProgress",
+        };
+        const stages = [
+          [
+            "generic",
+            () =>
+              notify("item/started", {
+                type: "dynamicToolCall",
+                id: "generic",
+                tool: "Shell title witness",
+                arguments: { command: "arbitrary" },
+                status: "inProgress",
+              }),
+          ],
+          [
+            "provider-shell",
+            () => {
+              notify("item/started", command);
+              send({
+                jsonrpc: "2.0",
+                method: "item/commandExecution/outputDelta",
+                params: { threadId, turnId, itemId: command.id, delta: "OUTPUT_WITNESS" },
+              });
+            },
+          ],
+          [
+            "provider-exit",
+            () =>
+              notify("item/completed", {
+                ...command,
+                aggregatedOutput: "OUTPUT_WITNESS",
+                exitCode: 0,
+                status: "completed",
+              }),
+          ],
+        ];
+        function advance() {
+          fs.access(join(ACTIVITY, "prompt-exit"), (waiting) => {
+            if (!waiting) {
+              send({
+                jsonrpc: "2.0",
+                method: "turn/completed",
+                params: {
+                  threadId,
+                  turn: { id: turnId, items: [], status: "completed", error: null },
+                },
+              });
+              return;
+            }
+            const stage = stages[0];
+            if (!stage) {
+              setTimeout(advance, 15);
+              return;
+            }
+            fs.access(join(ACTIVITY, stage[0]), (error) => {
+              if (!error) {
+                stages.shift();
+                stage[1]();
+              }
+              setTimeout(advance, 15);
+            });
+          });
+        }
+        advance();
+        return;
+      }
       // Held briefly so two prompts can be in flight at once, which is what
       // makes the interleaved case an actual overlap.
       setTimeout(() => {

@@ -252,6 +252,81 @@ describe(
       expect(ids).toEqual(["notice", "call ", "call ", "call"]);
     });
 
+    it("reports only paired explicit terminal activity on its own turn", function* () {
+      const world = yield* useWorld();
+      const opened = {
+        sessionUpdate: "tool_call",
+        toolCallId: "shell ",
+        kind: "execute",
+        status: "in_progress",
+        content: [{ type: "terminal", terminalId: "shell " }],
+        title: "COMMAND_WITNESS",
+        rawInput: { argument: "ARGUMENT_WITNESS" },
+      };
+      const closed = {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "shell ",
+        status: "completed",
+        rawOutput: "OUTPUT_WITNESS",
+      };
+      const runtime = runtimeFor(world, [
+        {
+          updates: [
+            closed,
+            { ...opened, toolCallId: "generic", content: [], title: "Shell" },
+            { ...opened, toolCallId: "mismatched" },
+            { ...opened, toolCallId: "pending", status: "pending" },
+            opened,
+            opened,
+            { ...closed, toolCallId: "shell" },
+            closed,
+            closed,
+            opened,
+          ],
+        },
+        { updates: [closed] },
+      ]);
+      const handle = yield* ensureHandle(world, runtime, "ru-shell");
+      yield* ensure(() => until(runtime.close({ handle, reason: "test" })));
+      const events = [];
+      for (const text of ["first", "second"]) {
+        const channel = createChannel<AgentPromptEvent, string>();
+        const subscription = yield* channel;
+        const turn = runtime.startTurn({
+          handle,
+          mode: "prompt",
+          text,
+          requestId: randomUUID(),
+          timeoutMs: 20_000,
+        });
+        const task = yield* spawn(() =>
+          consumeTurn(
+            turn,
+            { agent: "fake", session: { sessionKey: "ru-shell", cwd: world.dir } },
+            channel,
+            () => {},
+          ),
+        );
+        let event = yield* subscription.next();
+        const shells = [];
+        while (!event.done) {
+          if (event.value.type === "shell_activity") {
+            shells.push(event.value);
+          }
+          event = yield* subscription.next();
+        }
+        yield* task;
+        events.push(shells);
+      }
+      expect(events).toEqual([
+        [
+          { type: "shell_activity", toolCallId: "shell ", phase: "entered" },
+          { type: "shell_activity", toolCallId: "shell ", phase: "exited" },
+        ],
+        [],
+      ]);
+    });
+
     it("RU1: two turns with equal counters keep their own generated message and saved entry", function* () {
       const world = yield* useWorld();
       const runtime = runtimeFor(world, [

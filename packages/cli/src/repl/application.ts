@@ -1,3 +1,4 @@
+import type { ReplActivity } from "./activity.ts";
 import {
   SIDEKICK_TAB_CONTINUATION,
   SIDEKICK_TAB_HEADER,
@@ -1438,6 +1439,7 @@ export interface ReplView {
   readonly tabEditors?: Map<string, TabEditorFit>;
   readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
+  readonly activity?: ReplActivity;
   readonly restore?: ReplRestoreView;
   readonly restorationNotice?: string;
   readonly detachable?: boolean;
