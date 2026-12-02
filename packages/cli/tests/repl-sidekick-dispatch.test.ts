@@ -1,7 +1,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { ensure, Ok, scoped, spawn, suspend, withResolvers } from "effection";
+import { ensure, Ok, scoped, sleep, spawn, suspend, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { parseDurableEvent } from "@executablemd/durable-streams";
 import { AGENT_PROMPT } from "@executablemd/agent/host";
@@ -19,7 +19,7 @@ import { ReplHost } from "../src/repl/host.ts";
 import { SidekickOwnerError } from "../src/repl/sidekick/owner.ts";
 import { records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
-import { awaitedFact } from "./support/mounted-repl.ts";
+import { awaited, awaitedFact } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { useReplDecoder } from "../src/repl/input.ts";
 import { useReplPage } from "./support/repl-page.ts";
@@ -258,6 +258,71 @@ describe("shared Sidekick dispatch", () => {
     expect(typeof message.id).toBe("string");
     expect(read.chat.filter((one) => one.kind === "control").length).toBeGreaterThan(0);
     expect(read.chat.filter((one) => one.kind === "response")).toHaveLength(2);
+  });
+
+  it("prepares one frame for an isolated preview and still presents overlapping queue changes", function* () {
+    const page = yield* useReplPage();
+    const { fake, terminal } = page.repl;
+    const releasePresentation = () => {
+      terminal.holdPresent?.release();
+      terminal.holdPresent = undefined;
+    };
+    fake.script({
+      deltas: ["<Output>Start preview.", " Isolated delta.", "\nOverlapping delta.</Output>"],
+      holdsEachPiece: true,
+      holdAfter: 3,
+    });
+    fake.script({ held: true, reply: "<Output>Queued answer.</Output>" });
+    yield* sendMessage(page, "stream a reply");
+    yield* fake.streamingTurns(1);
+    yield* page.until("initial preview", (one) => one.shows("Start preview."));
+    yield* typed(page, "queued during preview");
+
+    // Let the initial prompt and typing frames drain while the provider holds.
+    yield* sleep(60);
+    const before = terminal.presented.length;
+    terminal.holdNextPresent();
+    fake.releaseDeltas();
+    yield* fake.streamingTurns(1);
+    yield* awaited("isolated preview write in flight", () => terminal.holdPresent !== undefined);
+    const sizedAtWrite = terminal.sized;
+    releasePresentation();
+    yield* page.until("isolated delta visible before settlement", (one) =>
+      one.shows("Isolated delta."),
+    );
+    yield* sleep(60);
+    const delta = terminal.presented.slice(before);
+    expect(delta.map((bytes) => bytes.length > 0)).toEqual([true]);
+    expect(terminal.sized).toBe(sizedAtWrite);
+
+    terminal.holdNextPresent();
+    fake.releaseDeltas();
+    yield* fake.streamingTurns(1);
+    yield* awaited("overlapping preview write in flight", () => terminal.holdPresent !== undefined);
+    yield* page.key("Enter");
+    releasePresentation();
+    yield* page.until(
+      "preview and queued message visible",
+      (one) =>
+        one.shows("Overlapping delta.") &&
+        one.shows("Waiting messages are kept only in this REPL.") &&
+        one.found("queued during preview", COMPOSER_VALUE) === 0,
+    );
+    fake.releaseDeltas();
+    yield* fake.holdingTurns(1);
+    yield* page.until(
+      "queue advanced without another key",
+      (one) =>
+        one.shows("queued during preview") &&
+        !one.shows("Waiting messages are kept only in this REPL.") &&
+        sidekickStopShown(one),
+    );
+    fake.releaseTurn();
+    yield* page.until(
+      "queued reply settled",
+      (one) => one.shows("Queued answer.") && sidekickIdle(one),
+    );
+    expect(fake.prompts).toHaveLength(2);
   });
 
   it("accepts busy UI Enqueue and preserves a newer composer while the queued message starts", function* () {
