@@ -75,7 +75,7 @@ def bench_evidence(path):
             try:
                 case = json.loads(archive.read(member))
                 name, location, outcome = (case[key] for key in ("name", "location", "outcome"))
-                if all(isinstance(value, str) for value in (name, location)) and outcome in {"failed", "passed"}:
+                if all(isinstance(value, str) for value in (name, location)) and outcome == "failed":
                     yield {"member": member.filename, "name": name, "location": location, "outcome": outcome}
             except (ValueError, KeyError, TypeError):
                 continue

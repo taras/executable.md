@@ -108,11 +108,29 @@ jobs:
         id: analyze
         run: |
           output="$RUNNER_TEMP/ci-triage"
-          deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+          stderr="$RUNNER_TEMP/ci-triage.stderr"
+          if deno run --allow-all --cached-only --frozen --node-modules-dir=none \
             packages/cli/src/deno.ts run --include scripts/ci-triage/components \
             --raw --journal "$output/journal.jsonl" --timeout 2min \
             scripts/ci-triage/Triage.md --props-evidence .ci-triage/evidence.json \
-            > "$output/report.md" 2> "$RUNNER_TEMP/ci-triage.stderr"
+            > "$output/report.md" 2> "$stderr"; then
+            exit 0
+          else
+            code=$?
+          fi
+          # Error messages can quote evidence, including content the journal rejected.
+          {
+            echo "XMD analysis exited with status $code."
+            if grep -Fq 'secret detection rejected content before it was persisted' "$stderr"; then
+              echo 'XMD refused to persist evidence that matched a credential rule.'
+            elif grep -Eiq 'timeout|timed out' "$stderr"; then
+              echo 'XMD reported a timeout.'
+            fi
+            if [[ ! -s "$output/journal.jsonl" ]]; then
+              echo 'XMD produced no journal records.'
+            fi
+          } | tee "$output/failure.txt"
+          exit "$code"
 
       - name: Summarize triage
         if: always() && steps.source.outcome == 'success'
