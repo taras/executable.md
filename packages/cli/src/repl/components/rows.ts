@@ -508,6 +508,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "read-sidekick-turn", conversation, turn }
       : undefined;
   }
+  if (select === "jump-to-latest") {
+    return { kind: "jump-to-latest" };
+  }
   if (select === "sidekick-back") {
     return { kind: "read-current-chat" };
   }

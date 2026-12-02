@@ -340,6 +340,7 @@ export type ReplAction =
    * would move whichever the reducer guessed.
    */
   | { readonly kind: "scroll-sidekick"; readonly delta: number }
+  | { readonly kind: "jump-to-latest" }
   /**
    * Show only the conversation this provider session key names.
    *

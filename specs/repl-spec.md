@@ -1428,7 +1428,9 @@ The chat follows its newest messages. A message arriving, or a live preview
 growing, moves the window far enough to keep the latest rows at the bottom;
 earlier ones move up and stay reachable with the wheel and reading keys. Scrolling up is how you stop following, and that reading stays where you
 left it while messages continue to arrive and be saved — reaching the end again
-is how following resumes. A turn chosen from Sessions takes precedence over
+resumes following. The bottom-right `jump to latest` control appears while
+newer rows are below the current reading. Activating it shows the latest rows
+and resumes following. A turn chosen from Sessions takes precedence over
 following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
@@ -1511,8 +1513,8 @@ is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
 where it has focus. It takes three cells — its marker cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from each button.
 Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
-on either side of the full title. The composer action's fill ends on the box's
-right edge. Stop's title is coral (`#c3756e`). Send and Enqueue are light
+on either side of the full title. The composer action ends the row when
+`jump to latest` is absent. Stop's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
 when the composer is empty. Focus puts the marker in a control's first cell
 and the focus surface over its cells, so nothing moves.
@@ -1552,7 +1554,11 @@ The Round draft and its takeover, a question's answer, the
 queue, the Sidekick's exchange and any admitted entry stay as they were. On an
 empty Message, Control-C leaves as it does everywhere else.
 
-While Sidekick is working, you can compose the next message. Enter in Message
+Sending from the composer starts one pending Sidekick message in the chat.
+It shows a spinner and elapsed seconds starting at `working · 0s`. The status
+reports evaluation or a specific wait when the owner observes it. A live preview
+keeps the status with that response. Completion, Stop and failure settle the
+pending status. While Sidekick is working, you can compose the next message. Enter in Message
 or clicking Enqueue appends the nonempty draft once to the waiting queue and
 clears the composer. The active turn continues and the queue keeps admission
 order. An unsent draft stays in the composer when the turn finishes. Stop
