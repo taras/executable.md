@@ -5551,9 +5551,7 @@ function* prepared(
       renderer.resize(size);
       let view = yield* compose(size);
       if (
-        (view.live.componentActivity !== undefined &&
-          view.tabBody === undefined &&
-          sidekickTabPresented(view)) ||
+        view.live.componentActivity !== undefined ||
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.

@@ -1123,8 +1123,10 @@ before allowing their replies to stream.
     <Let as="roundShell" value={caseNumber === 4} />
     <Let as="providerShell" value={caseNumber >= 5} />
     <Let as="named" value={caseNumber === 3 || providerShell} />
-    <Let as="session" value={named ? "Agent (codex) › Session (review)" : "Agent › Session"} />
-    <Let as="message" value={"Inspect active work: " + (roundShell ? "shell" : named ? "named" : "plain") + "."} />
+    <Let as="sessionName" value={caseNumber === 3 ? "review notes" : "review"} />
+    <Let as="session" value={named ? "Agent (codex) › Session (" + sessionName + ")" : "Agent › Session"} />
+    <Let as="mode" value={roundShell ? "shell" : caseNumber === 3 ? "multiline" : named ? "named" : "plain"} />
+    <Let as="message" value={"Inspect active work: " + mode + "."} />
     <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
     <TempDir>
       <XMD.Build checkout={checkout}>
@@ -1148,7 +1150,15 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="Round · 2s" />
             <File path="shell-enter">release</File>
             <Terminal.WaitForText text="Round › Shell · 0s" />
+            <Terminal.Resize columns={160} rows={160} />
+            <Terminal.WaitForText text="Entries" row={1} as="catalog" />
+            <Terminal.Click at={catalog} />
+            <Terminal.WaitForText text="entry-1" />
             <File path="clock-5">advance</File>
+            <Terminal.WaitForText text="Round › Shell · 3s" />
+            <Terminal.WaitForText text="entry-1" />
+            <Terminal.Key key="Escape" />
+            <Terminal.Resize columns={160} rows={36} />
             <Let as="expected" value="Round › Shell · 3s" />
             <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
             <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />

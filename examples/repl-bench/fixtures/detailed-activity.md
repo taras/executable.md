@@ -9,12 +9,13 @@
 
 <WhenPrompt as="request" template={"{?context}The person says:\n\nInspect active work: {?mode}."} />
 
-<Let as="named" value={request.mode === "named"} />
+<Let as="named" value={request.mode === "named" || request.mode === "multiline"} />
+<Let as="sessionName" value={request.mode === "multiline" ? "review\nnotes" : "review"} />
 <Let as="fence" value={'```'} />
 <Let as="hold" value={'import pathlib,time\nwhile not pathlib.Path("GATE").exists(): time.sleep(0.02)'} />
 <Let as="wait" value={fence + 'python3 exec\n' + hold.replace('GATE', 'session-release') + '\n' + fence} />
 <Let as="prompt" value={
-  (named ? '<Agent name="codex">\n<Session name="review">' : '<Agent>\n<Session>') + '\n\n' +
+  (named ? '<Agent name="codex">\n<Session name={' + JSON.stringify(sessionName) + '}>' : '<Agent>\n<Session>') + '\n\n' +
   fence + 'python3 exec\n' + hold.replace('GATE', 'prompt-enter') + '\n' + fence + '\n\n' +
   '<Prompt text="Observe activity." />\n\n' + wait + '\n\n</Session>\n</Agent>'
 } />
