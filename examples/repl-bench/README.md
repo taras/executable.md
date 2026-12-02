@@ -510,7 +510,7 @@ retained session again to verify that the current viewport supplies the size.
 | `ReplBench.TypingLatency` | Runs the [paired typing comparison](#compare-mounted-typing-latency) inside a `<Test>` or a development REPL entry. `baseline` and `candidate` name prepared worktree roots, and `baselineRevision` and `candidateRevision` pin them to full commit SHAs. Paths, including `report`, resolve from the contextual directory. Writes the JSON report to `report`. `as` binds the report. |
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
-| `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. |
+| `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
