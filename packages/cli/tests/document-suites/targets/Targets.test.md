@@ -56,6 +56,17 @@ invokes this suite.
 </Execution>
 </Test>
 
+<Test name="CT10b: a document with no targets says so instead of listing none">
+<Execution host="run" target="packages/cli/tests/document-suites/targets/paragraph.md#Any" as="child">
+
+<AssertEquals actual={child.kind} expected="settled" />
+<AssertEquals actual={child.result.ok} expected={false} />
+<AssertStringIncludes actual={child.result.error.message} expected={'"Any" matches no document target.'} />
+<AssertStringIncludes actual={child.result.error.message} expected="The document has no targets." />
+<AssertEquals actual={child.result.error.message.includes("Available targets:")} expected={false} />
+</Execution>
+</Test>
+
 <Test name="CT13a: a heading holding a slash runs through its reference">
 <Execution host="run" target="packages/cli/tests/document-suites/targets/exotic.md#a%2Fb" as="child">
 <CollectOutput as="output" />

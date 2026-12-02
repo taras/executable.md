@@ -394,12 +394,11 @@ describe("Tier CT — CLI document targets", { sanitizeOps: false, sanitizeResou
     });
   });
 
-  it("CT10b: a document with no targets says so instead of listing none", function* () {
+  it("CT10b: CLI formats and writes the empty target catalog to stderr", function* () {
     yield* useFixture({ "doc.md": "just a paragraph\n" }, function* (dir) {
       const { code, stderr } = yield* runCli(["run", "doc.md#Any", "--raw"], { cwd: dir }).join();
       expect(code).toBe(1);
-      expect(stderr).toContain('"Any" matches no document target.');
-      expect(stderr).toContain("The document has no targets.");
+      expect(stderr).toContain('"Any" matches no document target.\nThe document has no targets.');
       expect(stderr).not.toContain("Available targets:");
     });
   });
