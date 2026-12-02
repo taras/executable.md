@@ -692,9 +692,13 @@
         <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
         <Terminal.Scroll at={savedMessage} delta={-2} />
         <Terminal.WaitForText text="[R] Round 1" />
-        <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
-        <Terminal.WaitForText text="[U] Check the tax first. · sent with Round 1 result" count={1} />
+        <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" count={1} />
+        <Terminal.WaitForText text="│[U] Check the tax first." as="linkedPerson" />
         <Terminal.Screenshot name="queue-06-reopened" />
+        <Terminal.Click at={linkedPerson} />
+        <Terminal.WaitForText text="You · Message" />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
         <Terminal.Click at={savedReceipt} />
         <Terminal.WaitForText text="Show recorded feedback" />
       </XMD.Repl>

@@ -143,6 +143,8 @@ export type ReplPresentationRole =
   | "origin-attachment"
   | "origin-repl"
   | "round-chip"
+  | "person-chip"
+  | "person-rule"
   /** A message waiting behind the active exchange. */
   | "queued";
 
@@ -345,6 +347,9 @@ export const REPL_PALETTE = Object.freeze({
   originRepl: 0x9fd3a9,
   /** The Round marker’s green at 14% over the Sidekick reading surface. */
   roundChipSurface: 0x1f2824,
+  /** The person marker's pale grey at 14% over the Sidekick reading surface. */
+  personChipSurface: 0x282b2d,
+  personRule: 0x606467,
 });
 
 /**
@@ -562,8 +567,11 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.historyHeadLive;
     case "history-head":
       return REPL_PALETTE.historyHead;
+    case "person-chip":
     case "origin-person":
       return REPL_PALETTE.originPerson;
+    case "person-rule":
+      return REPL_PALETTE.personRule;
     case "origin-sidekick":
       return REPL_PALETTE.originSidekick;
     case "origin-agent":

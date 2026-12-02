@@ -1097,6 +1097,16 @@ function appendWritten(ops: Op[], content: string, box: ReplBox, focused: boolea
       continue;
     }
     const { colour, attrs } = runStyleOf(run.token, style, focused);
+    if (run.token === "person-chip") {
+      ops.push(
+        text(run.text, {
+          color: terminalColour(colour),
+          bg: terminalColour(REPL_PALETTE.personChipSurface),
+          attrs,
+        }),
+      );
+      continue;
+    }
     if (run.token === "round-chip") {
       const chip = run.text.trimEnd();
       ops.push(

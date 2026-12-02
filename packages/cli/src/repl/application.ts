@@ -4679,11 +4679,24 @@ function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefine
     const label = mark.text + one.label.slice(behind);
     return row(one.key, label, action, one.item.style, {
       here: focused,
+      personRule: mark.role === "person-chip",
       runs: tokenRuns([
         { text: mark.text, token: mark.role },
         ...slicedRuns(one.runs, behind, one.label.length),
       ]),
     });
+  }
+  if (mark?.role === "person-chip" && one.label.startsWith(CONTROL_ROOM)) {
+    return line(
+      one.key,
+      ` │${one.label.slice(CONTROL_ROOM.length)}`,
+      one.item.style,
+      tokenRuns([
+        { text: " ", token: one.item.style.role },
+        { text: "│", token: "person-rule" },
+        ...slicedRuns(one.runs, CONTROL_ROOM.length, one.label.length),
+      ]),
+    );
   }
   return chatRow(one.key, one.label, one.runs, one.item, one.first);
 }
@@ -5467,17 +5480,20 @@ function row(
     readonly runs?: readonly ReplTokenRun[];
     /** Whether this control is drawn as a filled button, with a one-cell marker. */
     readonly button?: true;
+    readonly personRule?: boolean;
   } = {},
 ): Described {
   const claims = options.focus === true || options.claim === key;
   // The marker is its own stretch, which is how a focused row keeps every
   // foreground it had and still says where the next keystroke lands.
   const here = options.here === key;
+  const prefix = focusPrefixed("", here, options.button === true, options.personRule);
   const runs = tokenRuns([
     {
-      text: focusPrefixed("", here, options.button === true),
+      text: options.personRule === true ? prefix[0]! : prefix,
       token: here ? "focus-marker" : style.role,
     },
+    ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
     ...(options.runs ?? [{ text: label, token: style.role }]),
   ]);
   return {
@@ -5492,6 +5508,7 @@ function row(
         ...select,
         ...(options.here === key ? { focused: true } : {}),
         ...(options.button === true ? { button: true } : {}),
+        ...(options.personRule === true ? { personRule: true } : {}),
       },
       ...(claims ? { focus: true } : {}),
     }),
@@ -11510,7 +11527,12 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
   }
   const label = typeof named?.["label"] === "string" ? named["label"] : "";
   if (component === SELECT_ROW) {
-    return focusPrefixed(label, focused, named?.["button"] === true);
+    return focusPrefixed(
+      label,
+      focused,
+      named?.["button"] === true,
+      named?.["personRule"] === true,
+    );
   }
   return label;
 }
@@ -13048,6 +13070,7 @@ interface ReplOriginMark {
 }
 
 const PERSON_MARK = messageOrigin();
+const PERSON_CHAT_MARK: ReplOriginMark = Object.freeze({ text: "[U] ", role: "person-chip" });
 const SIDEKICK_MARK: ReplOriginMark = Object.freeze({ text: "[S] ", role: "origin-sidekick" });
 const AGENT_MARK: ReplOriginMark = Object.freeze({ text: "[A] ", role: "origin-agent" });
 const FEEDBACK_MARK: ReplOriginMark = { text: "[X] ", role: "metadata" };
@@ -13365,18 +13388,20 @@ function workspaceChatComposed(
     const key = `sidekick:${item.key}`;
     if (item.kind === "person") {
       const round = messageRounds.get(item.key);
+      const origin = messageOrigin(item.origin);
+      const mark = origin === PERSON_MARK ? PERSON_CHAT_MARK : origin;
       items.push(
         chatBody(
           formatted,
           key,
           "",
           item.text,
-          styleOf("source", {
+          styleOf(mark === PERSON_CHAT_MARK ? "output" : "source", {
             selected: staging.inspection?.kind === "person" && staging.inspection.key === item.key,
           }),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
           {
-            mark: messageOrigin(item.origin),
+            mark,
             action: inspectionAction("person", item.key),
             suffix: round === undefined ? undefined : ` · sent with Round ${round} result`,
           },

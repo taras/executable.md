@@ -2330,6 +2330,11 @@ Markdown they were written in, by one display rule. In the chat the rule covers
 a person's message and the Sidekick's preview, reply and unfinished attempt. The
 speaker, origin, status and gutter in front of a body are not part of it: the
 body is formatted first, so a heading or a fence can begin on its first row.
+In the Sidekick chat, each person message has a four-cell pale-grey `[U]`
+chip over a 14% tint. A single-cell tinted rule runs beside the whole message.
+The body uses light ink (`#e6ecf1`) and continuation lines align with its
+first line. The rule occupies an existing gutter cell, so the chip and
+continuation keep their columns as keyboard focus changes.
 
 A heading is drawn as its text in the source-heading style. Strong text is bold,
 emphasis is italic and a link is underlined, each in the colour of the text

@@ -315,6 +315,39 @@ describe("987 — mounted original recovery", () => {
 
 describe("Sidekick presentation: visible work owns its controls", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("draws the person chip and rule without moving the wrapped body", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const message =
+      "Review the invoice totals and write down any unexpected values before you send the final summary to the customer.";
+    page.repl.fake.script({ reply: "<Output>Review noted.</Output>" });
+    yield* intoComposer(page);
+    yield* composerPaste(page, message);
+    yield* sendComposed(page);
+    yield* page.until("the settled review reply", (one) => sidekickShows(one, "Review noted."));
+    const terminal = page.repl.terminal.screen;
+    if (terminal === undefined) {
+      throw new Error("the mounted terminal has no screen");
+    }
+    for (const size of [WIDE, { columns: 120, rows: 30 }, NARROW]) {
+      yield* page.resize(size);
+      const screen = page.screen();
+      const start = screen.locate("│[U] Review the invoice");
+      const end = screen.locate("customer.");
+      expect(end.row).toBeGreaterThan(start.row);
+      for (let offset = 1; offset <= 4; offset += 1) {
+        expect(terminal.styleAt(start.column + offset, start.row).background).toBe(0x282b2d);
+      }
+      for (let row = start.row; row <= end.row; row += 1) {
+        expect(screen.rows[row]?.[start.column]).toBe("│");
+        expect(screen.rows[row]?.[start.column + 5]).toMatch(/\S/);
+        expect(terminal.styleAt(start.column, row).foreground).toBe(0x606467);
+        expect(terminal.styleAt(start.column + 5, row).foreground).toBe(0xe6ecf1);
+      }
+    }
+    yield* page.press("│[U] Review the invoice");
+    yield* page.until("the person message inspector", (one) => one.shows("You · Message"));
+  });
+
   it("keeps the composer separate from the Draft", function* () {
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
