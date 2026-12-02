@@ -6899,6 +6899,16 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     }
   }
 
+  if (
+    workspace !== undefined &&
+    (!narrow || showSidekick) &&
+    !covered &&
+    live.sidekick?.current === true &&
+    live.sidekick.refusal === undefined
+  ) {
+    items.push(...workspaceMessage(state, view, claim, context));
+  }
+
   // The transcript of whatever is selected. Selecting an entry *is* selecting a
   // transcript locus, so the rows are that entry's own — not every entry's
   // concatenated, which would make the catalog a list of things that all show
@@ -14255,6 +14265,16 @@ function workspaceControls(
       }
     }
   }
+  return items;
+}
+
+function workspaceMessage(
+  state: ReplState,
+  view: ReplView,
+  claim: string | undefined,
+  context: ReplPresentationContext,
+): readonly Described[] {
+  const items: Described[] = [];
   // The field has no label of its own: the box its value is drawn in is what
   // a person points at, and that box's edge is its focus mark.
   const claiming = claim === "sidekick:message";
@@ -15512,7 +15532,7 @@ function workspacePresentation(input: {
       recovery.length +
       byKey("sidekick:answer").length +
       usage.length;
-    const allocation = trayAllocation(view, context, extras);
+    const allocation = showing ? trayAllocation(view, context, extras) : undefined;
     if ((held?.queued.length ?? 0) > 0 && (allocation !== undefined || queueRows.length > 0)) {
       viewports.push(
         Object.freeze({
@@ -15673,7 +15693,7 @@ function workspacePresentation(input: {
         props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 1, inside),
         children: [
           box({
-            id: showing ? body : "box:inspection:reading",
+            id: body,
             region,
             props: paneContentProps(),
             children: [

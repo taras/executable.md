@@ -1412,9 +1412,10 @@ side on one row, in that order, each name said once and neither repeated by a
 title of the column's own. Which one is showing is its active styling, and
 keyboard focus is the separate mark it has always been — focus on a tab does not
 select it until it is activated. Each tab is as wide as its own name, so a
-pointer aimed at a name reaches the tab bearing it. When the Sidekick is the one
-showing, the pane holds its acknowledged chat, the one box its messages are typed
-into, and the [composer controls](#message-and-the-sidekick-tray).
+pointer aimed at a name reaches the tab bearing it. The Sidekick tab shows its
+acknowledged chat and its [tray controls](#message-and-the-sidekick-tray). The
+shared Message composer sits below either reading when the current conversation
+is editable.
 The tabs stay above the reading and the box below it, so the way between the two
 readings and the place a person types do not scroll away with the conversation.
 
@@ -1520,8 +1521,9 @@ The box is a thin edge around the message, with no heading,
 label or focus marker of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
 edge at the box's measured inner width. For editable-cell pointer focus, see
-[pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick)
-and [pointer focus on TODO](./sidekick.test.md#pointer-focus-on-todo).
+[pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick),
+[pointer focus on TODO](./sidekick.test.md#pointer-focus-on-todo), and
+[pointer focus on Bindings](./sidekick.test.md#pointer-focus-on-bindings).
 An empty message shows the muted placeholder `Send sidekick a message` in the
 first row. The placeholder never enters the message value. The first character typed replaces
 the placeholder, and clearing the message brings it back without sending
@@ -2115,11 +2117,9 @@ fewer of its reading than a column without one — and the footer keeps readines
 at every supported size, because that edge is the header's and not the footer's. None of this is needed to operate the screen. Where
 focus is, what the execution is doing and which of the two inputs you are typing
 into are each said in text as well, so a terminal that ignores colour loses
-nothing you need. The two pane tabs are the one exception: which of them is
-selected is their styling, because the heading of the reading you are looking at
-should not also spell out that you are looking at it. Which reading is showing is
-legible without colour from the pane itself — the Sidekick's body is the box its
-messages are typed into, and Bindings has none.
+nothing you need. The right pane marks its active tab in bold. The Message
+composer stays below the selected reading and keeps the same unsent text
+across tab changes.
 
 The focused control has a distinct background across its measured width and a
 bold, underlined label. A focused selected row has its own background and keeps

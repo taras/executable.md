@@ -191,8 +191,8 @@ export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Oper
  * real change: pressing the composer's prompt moves no focus on this product.
  */
 export function* intoComposer(page: ReplPage): Operation<void> {
-  yield* pressTab(page, BINDINGS, (one) => !composerShown(one));
-  yield* pressTab(page, SIDEKICK, (one) => composerShown(one));
+  yield* selectPane(page, "bindings");
+  yield* selectPane(page, "sidekick");
 }
 
 /**
@@ -203,19 +203,40 @@ export function* intoComposer(page: ReplPage): Operation<void> {
  * the first is enough. Pressing a tab already selected changes nothing, so the
  * walk is bounded and repeats are harmless.
  */
-function* pressTab(
-  page: ReplPage,
-  tabLabel: string,
-  chosen: (reading: ScreenReading) => boolean,
-): Operation<void> {
-  for (let press = 0; press < 3 && !chosen(page.screen()); press += 1) {
+export function* selectPane(page: ReplPage, pane: "sidekick" | "bindings"): Operation<void> {
+  const tabLabel = pane === "sidekick" ? SIDEKICK : BINDINGS;
+  const chosen = (reading: ScreenReading) => {
+    const scope = { onRow: SIDEKICK };
+    const sidekick = reading.locate(SIDEKICK, scope);
+    const bindings = reading.locate(BINDINGS, scope);
+    const tab = pane === "sidekick" ? sidekick : bindings;
+    const screen = page.repl.terminal.screen;
+    const style = screen?.styleAt(tab.column, tab.row);
+    if (style?.attrs.includes(1) !== true) {
+      return false;
+    }
+    if (!style.attrs.includes(4)) {
+      return true;
+    }
+    // A focused inactive tab is also bold. Check for an active tab elsewhere
+    // in the strip, including extension tabs between the two built-in labels.
+    for (let column = sidekick.column; column <= bindings.column; column += 1) {
+      const attrs = screen?.styleAt(column, tab.row).attrs;
+      if (attrs?.includes(1) && !attrs.includes(4)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (let press = 0; press < 3; press += 1) {
     const before = page.screen().index;
-    yield* page.press(tabLabel);
+    yield* page.press(tabLabel, { onRow: SIDEKICK });
     yield* page.until(`the screen after pressing ${tabLabel}`, (one) => one.index > before);
+    if (chosen(page.screen())) {
+      return;
+    }
   }
-  if (!chosen(page.screen())) {
-    throw new Error(`pressing ${tabLabel} never gave its pane the reading. ${page.describe()}`);
-  }
+  throw new Error(`pressing ${tabLabel} never gave its pane the reading. ${page.describe()}`);
 }
 
 /** Paste source into the editor and wait for a visible fragment near its caret. */
@@ -539,13 +560,6 @@ export function configureLabel(reading: ScreenReading): string {
 export function* chooseOffer(page: ReplPage, label: string): Operation<void> {
   yield* page.press(`( ) ${label}`);
   yield* page.until(`${label} being chosen`, (one) => one.shows(`(x) ${label}`));
-}
-
-/** Select one of the inspection column's two tabs and wait for its reading. */
-export function selectPane(page: ReplPage, pane: "sidekick" | "bindings"): Operation<void> {
-  return pane === "sidekick"
-    ? pressTab(page, SIDEKICK, (one) => composerShown(one))
-    : pressTab(page, BINDINGS, (one) => !composerShown(one));
 }
 
 /**

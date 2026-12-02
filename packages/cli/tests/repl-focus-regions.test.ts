@@ -115,9 +115,11 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "ArrowRight");
     expect(page.screen().shows("> BINDINGS")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
+    expect(page.screen().shows("No messages yet.")).toBe(true);
     expect(page.screen().shows("[refresh]")).toBe(false);
     yield* page.key("Enter");
-    yield* page.until("Bindings selected", (one) => !composerShown(one));
+    yield* page.until("Bindings selected", (one) => !one.shows("No messages yet."));
+    expect(composerShown(page.screen())).toBe(true);
     for (let at = 0; at < 5 && !page.screen().shows("> [History]"); at++) {
       yield* key(page, "Tab");
     }
