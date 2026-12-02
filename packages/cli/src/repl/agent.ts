@@ -693,12 +693,20 @@ export function useReplAgent(
     ): Stream<AgentPromptEvent, string> {
       return {
         *[Symbol.iterator]() {
+          const detail = waits?.prompt === undefined ? undefined : yield* waits.prompt();
           const subscription = yield* stream;
           return {
             *next() {
               const next = yield* subscription.next();
               if (!next.done) {
-                yield* observed(turn, next.value);
+                const event = next.value;
+                if (event.type === "shell_activity") {
+                  if (detail !== undefined) {
+                    yield* detail.shell(event.toolCallId, event.phase);
+                  }
+                } else {
+                  yield* observed(turn, event);
+                }
               }
               return next;
             },

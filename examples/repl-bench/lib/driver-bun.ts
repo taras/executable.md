@@ -245,6 +245,7 @@ export function useDriver(options: Launch) {
         present = true,
         unique = false,
         bold,
+        endOfLine,
         focused,
         timeout = ACTION_TIMEOUT,
       } = query;
@@ -269,7 +270,8 @@ export function useDriver(options: Launch) {
             (hit) =>
               (row === undefined || row === hit.row) &&
               (at === undefined || (at.row === hit.row && at.column === hit.column)) &&
-              (bold === undefined || frame.bold(hit) === bold),
+              (bold === undefined || frame.bold(hit) === bold) &&
+              (!endOfLine || frame.textAfter(hit) === text),
           );
           if (expected !== undefined && hits.length !== expected) {
             return undefined;

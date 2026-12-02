@@ -1661,7 +1661,8 @@ function* drive(
       }
     });
 
-    yield* watch(current, wakes);
+    let activityShown = false;
+    yield* watch(current, wakes, () => activityShown);
 
     /**
      * Whether the refusal now standing is one the readiness gave.
@@ -3601,6 +3602,7 @@ function* drive(
     }
 
     let formQuestion = current.overlay.question;
+    activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
     let activitySecond =
       first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
     while (true) {
@@ -3839,6 +3841,7 @@ function* drive(
 
       if (departing && liveScreen !== undefined) {
         liveScreen.detach();
+        activityShown = false;
         activitySecond = undefined;
         yield* releaseRenderer();
         rendered = undefined;
@@ -3891,6 +3894,7 @@ function* drive(
         yield* releaseRenderer();
         rendered = undefined;
         presenting = undefined;
+        activityShown = false;
         activitySecond = undefined;
         continue;
       }
@@ -4008,6 +4012,7 @@ function* drive(
         committed = again;
       }
       keepCommitted(committed);
+      activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
       activitySecond = nextChatActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
@@ -4124,6 +4129,7 @@ function liveOf(
     running: session.live,
     agent: session.agent,
     lifecycle: session.lifecycle,
+    componentActivity: session.activity?.activity(),
     // Only where a submission is actually in flight, because the facts and the
     // capability come from different owners: the session answers for the entry
     // it is running, and this screen answers for the submission it has not got
@@ -4221,6 +4227,10 @@ function sidekickReadingOf(
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     followSkipped: owner.followSkipped,
+    responseActivity:
+      live?.componentActivity !== undefined
+        ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }
+        : undefined,
     liveRoundDelivery:
       live?.roundDelivery === undefined
         ? undefined
@@ -4620,9 +4630,10 @@ export function sidekickChatRows(
   if (
     previewing === undefined &&
     live?.phase === "evaluating" &&
-    known.submits.some(
-      (submit) => submit.conversation === live.conversation && submit.response === live.response,
-    )
+    (live.componentActivity !== undefined ||
+      known.submits.some(
+        (submit) => submit.conversation === live.conversation && submit.response === live.response,
+      ))
   ) {
     const key = itemKey(live.conversation, live.response);
     if (!chat.some((row) => row.key === key)) {
@@ -4823,8 +4834,22 @@ function build(
     : refusedView(state, view.error.message, size);
 }
 
-/** Wake the loop whenever this session's history or overlay moves. */
-function* watch(session: ReplSession, wakes: Wakes): Operation<void> {
+/** Wake the loop whenever this session's history or visible overlay moves. */
+function* watch(
+  session: ReplSession,
+  wakes: Wakes,
+  activityVisible: () => boolean,
+): Operation<void> {
+  if (session.activity !== undefined) {
+    const changes = yield* session.activity.activityChanges;
+    yield* spawn(function* () {
+      while (!(yield* changes.next()).done) {
+        if (activityVisible()) {
+          wakes.send({ kind: "session" });
+        }
+      }
+    });
+  }
   // How far an Agent turn has got is a fact no record carries until the turn
   // has ended: a queued turn, the text streaming into one, and a permission
   // request waiting on somebody are all live-only. Without this the surface
@@ -5531,6 +5556,8 @@ function* prepared(
       renderer.resize(size);
       let view = yield* compose(size);
       if (
+        view.live.componentActivity !== undefined ||
+        view.live.sidekick?.responseActivity !== undefined ||
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.

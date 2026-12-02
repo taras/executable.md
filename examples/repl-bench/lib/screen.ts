@@ -81,6 +81,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
   return {
     text: rows.map((row) => row.trimEnd()).join("\n"),
     matches,
+    textAfter: ({ row, column }: Point) => cells[row]?.slice(column).join("").trimEnd(),
     bold: ({ row, column }: Point) => styled[row]?.[column]?.bold === true,
     /** A cell inside the composer's input, for a pointer that wants to reach it. */
     composerCell: input && { row: input.top, column: input.left },

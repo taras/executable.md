@@ -154,6 +154,7 @@ import { sidekickRequests } from "./requests.ts";
 import type { RootReading } from "./requests.ts";
 import type { ControlJournal, SubmitReceipt } from "./controls.ts";
 import type { SidekickRoundDelivery } from "./history.ts";
+import { type ReplActivity, useReplLifecycle } from "../lifecycle.ts";
 import { useSidekickQuestions } from "./questions.ts";
 import type { ReplElicitations } from "../elicitation.ts";
 import {
@@ -399,6 +400,7 @@ export interface SidekickPreview {
 export interface SidekickLiveTurn {
   readonly conversation: string;
   readonly roundDelivery?: Watching["roundDelivery"];
+  readonly componentActivity?: ReplActivity;
   /**
    * The response this turn is addressed by, from its first word to its reply.
    *
@@ -847,6 +849,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     function moved(): void {
       changed.send();
     }
+    const responseLifecycle = yield* useReplLifecycle();
+    const activityChanges = yield* responseLifecycle.activityChanges;
+    yield* spawn(function* () {
+      while (!(yield* activityChanges.next()).done) {
+        moved();
+      }
+    });
     let followSkipped: ReadonlySet<string> = new Set();
     let busy = false;
     let stopped: string | undefined;
@@ -936,6 +945,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       if (watching === undefined || watching.revoked) {
         return undefined;
       }
+      const activity = responseLifecycle.activity();
       return Object.freeze({
         conversation: watching.at.conversation,
         response: watching.at.response,
@@ -945,6 +955,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         origin: watching.origin,
         title: watching.title,
         phase: watching.evaluating ? "evaluating" : watching.begun ? "generating" : "pending",
+        componentActivity:
+          !watching.incomplete && activity?.entry === watching.at.response ? activity : undefined,
         sessionKey: watching.sessionKey,
         turn: watching.turn,
         output: watching.shown,
@@ -1200,7 +1212,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           // installs. It goes inside the conversation's execution because that
           // is where its turns run: installed around `message()` instead, it
           // would be in a scope the saved conversation does not execute in.
-          installations: [privacy, ...installations, capturing, { install: () => watcher() }],
+          installations: [
+            privacy,
+            ...installations,
+            capturing,
+            responseLifecycle.installation,
+            { install: () => watcher() },
+          ],
         });
         ready.resolve(opened);
         if (!opened.ok) {
@@ -3007,13 +3025,15 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         // kept past it reaches no response at all. The request carries no
         // table: what this root may write is the selection its execution
         // captured when the conversation opened.
-        servingThrough(responding, () =>
-          handle.evaluateGeneratedXmdRoot({
+        servingThrough(responding, function* () {
+          yield* ensure(() => responseLifecycle.close(response));
+          yield* responseLifecycle.open(response, "response");
+          return yield* handle.evaluateGeneratedXmdRoot({
             id: response,
             source: replied.value,
             allow: [...ceiling.allow],
-          }),
-        ),
+          });
+        }),
       );
       if (contributedFailure !== undefined) {
         throw contributedFailure;

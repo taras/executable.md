@@ -2296,7 +2296,26 @@ note `Round n completed · not sent, because Follow is off` beside the
 inspectable result for the open REPL. The note reflects the decision at
 settlement.
 
-The running round has no activity row until its first canonical Prompt begins.
+During sequential Round work at the live head, Sidekick chat shows one read-only
+component path under the running Round that belongs to the displayed exchange. The line joins the
+ancestors with ` › ` and ends with elapsed whole seconds from the deepest
+active component's entry. Known Agent and Session display names appear in
+parentheses. When a child exits, the parent uses its original entry time,
+including the time spent in the child.
+
+A component invoked directly in the Sidekick response shows its path in that
+reply beside the whole-turn working indicator. Its timer starts at the host's
+component entry. The line clears when the component exits, and the working
+indicator continues for the rest of the turn. A running Round associated with
+the reply supplies the component path while the Round is executing.
+
+The path follows the execution owner's component phases. A live Round shell from
+the shell process operation appears as **Shell** under the executing component
+or the Round. A provider shell appears under the exact Prompt that receives
+its explicit [paired shell observations](acp-client-spec.md#live-tool-activity).
+The line contains only ancestry, labels and elapsed time.
+
+The running round has no Prompt status row until its first canonical Prompt begins.
 At the live head, the heading has one read-only child per observed Prompt, in
 the order the Prompts began. Each muted row begins under the first letter of the
 heading and shows the agent, logical session name when reported by the provider,

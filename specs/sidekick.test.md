@@ -125,12 +125,12 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 2} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 3} />
+        <Terminal.WaitForText text="○ waiting for Entry 1" row={round.row + 4} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -1104,3 +1104,173 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Detailed activity
+
+<Each in={[
+  "Detailed activity follows the component that entered",
+  "Detailed activity measures the deepest active component",
+  "Detailed activity returns to the still-active parent",
+  "Detailed activity identifies named ancestors",
+  "Detailed activity identifies a Round shell",
+  "Detailed activity identifies an explicitly reported provider shell",
+  "Detailed shell activity exposes only its label and timer",
+  "Detailed activity resumes the shell parent’s clock"
+].map((outcome, caseNumber) => ({outcome, caseNumber}))} let="activityCase">
+  <Test name={activityCase.outcome} timeout="90s">
+    <Cwd as="checkout" />
+    <Let as="caseNumber" value={activityCase.caseNumber} />
+    <Let as="roundShell" value={caseNumber === 4} />
+    <Let as="providerShell" value={caseNumber >= 5} />
+    <Let as="named" value={caseNumber === 3 || providerShell} />
+    <Let as="sessionName" value={caseNumber === 3 ? "review notes" : "review"} />
+    <Let as="session" value={named ? "Agent (codex) › Session (" + sessionName + ")" : "Agent › Session"} />
+    <Let as="mode" value={roundShell ? "shell" : caseNumber === 3 ? "multiline" : named ? "named" : "plain"} />
+    <Let as="message" value={"Inspect active work: " + mode + "."} />
+    <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
+          <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
+          <Terminal.WaitForText text="Activity" row={1} present={false} />
+          <Repl.Focus.Message />
+          <Terminal.Type text={message} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text={"[U] " + message} />
+          <Terminal.WaitForText text="Round 1 · ● running" as="work" />
+          <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+          <Terminal.Region name="sidekick-composer">
+            <Terminal.WaitForText text="Send sidekick a message" />
+          </Terminal.Region>
+          <If condition={roundShell}>
+            <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} />
+            <File path="clock-1">advance</File>
+            <Terminal.WaitForText text="Round · 1s" />
+            <File path="clock-2">advance</File>
+            <Terminal.WaitForText text="Round · 2s" />
+            <File path="shell-enter">release</File>
+            <Terminal.WaitForText text="Round › Shell · 0s" />
+            <Terminal.Resize columns={160} rows={160} />
+            <Terminal.WaitForText text="Entries" row={1} as="catalog" />
+            <Terminal.Click at={catalog} />
+            <Terminal.WaitForText text="entry-1" />
+            <File path="clock-5">advance</File>
+            <Terminal.WaitForText text="Round › Shell · 3s" />
+            <Terminal.WaitForText text="entry-1" />
+            <Terminal.Key key="Escape" />
+            <Terminal.Resize columns={160} rows={36} />
+            <Let as="expected" value="Round › Shell · 3s" />
+            <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+            <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+            <Terminal.Screenshot name="activity-round-shell" />
+            <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
+              <Terminal.WaitForText text={witness} row={line.row} present={false} />
+            </Each>
+            <File path="shell-exit">release</File>
+            <Terminal.WaitForText text="Round · 5s" />
+            <Terminal.Screenshot name="activity-round-parent" />
+            <Terminal.WaitForText text="Command stdout" as="stdout" />
+            <Terminal.WaitForText text="OUTPUT_WITNESS" row={stdout.row + 1} />
+          </If>
+          <If condition={!roundShell}>
+            <Terminal.WaitForText text={session + " · 0s"} at={{row: work.row + 1, column: work.column}} endOfLine={true} />
+            <File path="clock-1">advance</File>
+            <Terminal.WaitForText text={session + " · 1s"} />
+            <File path="prompt-enter">release</File>
+            <Terminal.WaitForText text={session + " › Prompt · 0s"} />
+            <Terminal.Screenshot name="activity-prompt-entry" />
+            <File path="generic">release</File>
+            <File path="clock-2">advance</File>
+            <Terminal.WaitForText text={session + " › Prompt · 1s"} />
+            <Terminal.WaitForText text={session + " › Prompt › Shell"} present={false} />
+            <If condition={providerShell}>
+              <File path="provider-shell">release</File>
+              <Terminal.WaitForText text={session + " › Prompt › Shell · 0s"} />
+              <File path="clock-5">advance</File>
+              <Let as="expected" value={session + " › Prompt › Shell · 3s"} />
+              <Terminal.WaitForText text={expected} endOfLine={true} as="line" />
+              <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+              <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+              <Terminal.Screenshot name="activity-provider-shell" />
+              <Each in={["COMMAND_WITNESS", "ARGUMENT_WITNESS", "OUTPUT_WITNESS"]} let="witness">
+                <Terminal.WaitForText text={witness} row={line.row} present={false} />
+              </Each>
+              <File path="provider-exit">release</File>
+            </If>
+            <If condition={!providerShell}>
+              <File path="clock-5">advance</File>
+            </If>
+            <Terminal.WaitForText text={session + " › Prompt · 4s"} />
+            <Terminal.WaitForText text={session + " › Prompt › Shell"} present={false} />
+            <Terminal.Screenshot name="activity-before-prompt-exit" />
+            <File path="prompt-exit">release</File>
+            <Terminal.WaitForText text={session + " · 5s"} />
+            <Terminal.Screenshot name="activity-after-prompt-exit" />
+          </If>
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
+
+<Test name="Detailed activity identifies a component executing in Sidekick’s own response" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/review-hold.md"} plugins={[fixtures + "/review-hold.ts"]}>
+        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Repl.Focus.Message />
+        <Terminal.Type text="Review this now." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] Review this now." as="active" />
+        <Terminal.WaitForText text="(preview): Checking now" />
+
+        ```sh exec
+        while [ ! -f review-arriving ]; do sleep 0.02; done
+        test "$(cat review-arriving)" = 0
+        test ! -f review-entered.json
+        ```
+
+        <File path="clock-1">advance</File>
+
+        ```sh exec
+        while [ ! -s review-entered.json ]; do sleep 0.02; done
+        ```
+
+        <File path="review-entered.json" as="entry" />
+        <AssertEquals actual={JSON.parse(entry)} expected={{entered: 1, rounds: 0}} />
+        <File path="clock-3">advance</File>
+
+        ```sh exec
+        while [ ! -f at-3 ]; do sleep 0.02; done
+        sleep 2
+        ```
+
+        <Terminal.Screenshot name="activity-response-held-at-3s" />
+        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
+        <Terminal.WaitForText text="HEAD · EMPTY" />
+        <Terminal.WaitForText text="(preview): Checking now" as="comment" />
+        <Terminal.WaitForText text="[S] working" as="working" />
+        <Terminal.WaitForText text="ReviewHold · " count={1} timeout="5s" />
+        <Terminal.WaitForText text="ReviewHold · 2s" endOfLine={true} as="line" timeout="5s" />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" as="composer" />
+          <AssertEquals actual={active.row < comment.row && active.row < working.row && working.row < composer.row && active.row < line.row && line.row < composer.row && line.column >= active.column} expected={true} />
+        </Terminal.Region>
+        <File path="review-release">release</File>
+        <Terminal.WaitForText text="(preview): Checking now" present={false} />
+        <Terminal.WaitForText text="│   [S] Checking now" endOfLine={true} />
+        <Terminal.WaitForText text="ReviewHold · " present={false} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
