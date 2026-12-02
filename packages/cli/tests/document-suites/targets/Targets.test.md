@@ -57,7 +57,7 @@ invokes this suite.
 </Test>
 
 <Test name="CT10b: a document with no targets says so instead of listing none">
-  <Execution host="run" target="packages/cli/tests/document-suites/targets/paragraph.md#Any" as="child">
+  <Execution host="run" target="packages/cli/tests/document-suites/targets/doc.md#Any" as="child">
 
     <AssertEquals actual={child.kind} expected="settled" />
     <AssertEquals actual={child.result.ok} expected={false} />
@@ -65,6 +65,16 @@ invokes this suite.
     <AssertStringIncludes actual={child.result.error.message} expected="The document has no targets." />
     <AssertEquals actual={child.result.error.message.includes("Available targets:")} expected={false} />
   </Execution>
+</Test>
+
+<Test name="CT10b: CLI formats and writes the empty target catalog to stderr">
+<Dir path="packages/cli/tests/document-suites/targets">
+<XMD.Run args={["doc.md#Any", "--raw"]} as="result" />
+
+<AssertEquals actual={result.exitCode} expected={1} />
+<AssertStringIncludes actual={result.stderr} expected={'"Any" matches no document target.\nThe document has no targets.'} />
+<AssertEquals actual={result.stderr.includes("Available targets:")} expected={false} />
+</Dir>
 </Test>
 
 <Test name="CT13a: a heading holding a slash runs through its reference">

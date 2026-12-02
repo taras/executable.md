@@ -9,7 +9,7 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli } from "@executablemd/test-support/launch";
-import { ensureDir, exists, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { ensure, scoped } from "effection";
 import type { Operation } from "effection";
 import { randomUUID } from "node:crypto";
@@ -62,35 +62,7 @@ const SECTIONED = [
   "",
 ].join("\n");
 
-const NESTED = [
-  "---",
-  "props:",
-  "  type: object",
-  "  properties:",
-  "    user:",
-  "      type: object",
-  "      properties:",
-  "        name: { type: string }",
-  "      additionalProperties: false",
-  "  additionalProperties: false",
-  "---",
-  "",
-  "user={props.user.name}",
-  "",
-].join("\n");
-
-const OPEN = [
-  "---",
-  "props:",
-  "  type: object",
-  "  properties:",
-  "    name: { type: string }",
-  "  additionalProperties: true",
-  "---",
-  "",
-  "name={props.name}",
-  "",
-].join("\n");
+const PROPS_FIXTURES = new URL("./document-suites/props/", import.meta.url);
 
 const REFERENCED = [
   "---",
@@ -356,27 +328,9 @@ describe(
     // the claim is document behavior, so its evidence is the checked-in
     // Markdown suite the tier launcher runs.
 
-    it("PC10: additionalProperties governs aggregate objects at every level", function* () {
-      const nested = yield* useFixture({ "nested.md": NESTED }, function* (fixture) {
-        return yield* runCli(
-          ["run", "nested.md", "--raw", "--props", '{"user":{"name":"Ada","extra":true}}'],
-          { cwd: fixture.dir },
-        ).join();
-      });
-      expect(nested.code).toBe(1);
-      expect(nested.stderr).toContain("must NOT have additional properties");
-
-      const open = yield* useFixture({ "open.md": OPEN }, function* (fixture) {
-        return yield* runCli(
-          ["run", "open.md", "--raw", "--props", '{"name":"Ada","extra":true}'],
-          { cwd: fixture.dir },
-        ).expect();
-      });
-      expect(open.stdout).toContain("name=Ada");
-    });
-
     it("PC11: an unknown individual option names the aggregate as the way in", function* () {
-      const { code, stderr } = yield* useFixture({ "open.md": OPEN }, function* (fixture) {
+      const open = yield* readTextFile(new URL("open.md", PROPS_FIXTURES));
+      const { code, stderr } = yield* useFixture({ "open.md": open }, function* (fixture) {
         return yield* runCli(["run", "open.md", "--raw", "--props-extra", "1"], {
           cwd: fixture.dir,
         }).join();
@@ -523,7 +477,8 @@ describe(
     });
 
     it("PC20: a structured-only document still documents the aggregate", function* () {
-      const { stdout } = yield* useFixture({ "nested.md": NESTED }, function* (fixture) {
+      const nested = yield* readTextFile(new URL("nested.md", PROPS_FIXTURES));
+      const { stdout } = yield* useFixture({ "nested.md": nested }, function* (fixture) {
         return yield* runCli(["run", "nested.md", "--help"], { cwd: fixture.dir }).expect();
       });
       expect(stdout).toContain("Properties declared by nested.md");

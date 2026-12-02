@@ -21,6 +21,18 @@ repository root, where every corpus invokes this suite.
 </Execution>
 </Test>
 
+<Test name="PC10: additionalProperties governs aggregate objects at every level">
+<Dir path="packages/cli/tests/document-suites/props">
+<XMD.Run args={["nested.md", "--raw", "--props", '{"user":{"name":"Ada","extra":true}}']} as="nested" />
+<AssertEquals actual={nested.exitCode} expected={1} />
+<AssertStringIncludes actual={nested.stderr} expected="must NOT have additional properties" />
+
+<XMD.Run args={["open.md", "--raw", "--props", '{"name":"Ada","extra":true}']} as="open" />
+<AssertEquals actual={open.exitCode} expected={0} />
+<AssertStringIncludes actual={open.stdout} expected="name=Ada" />
+</Dir>
+</Test>
+
 <Test name="PC17: a document without props is unaffected">
 <Execution host="run" target="packages/cli/tests/document-suites/props/plain.md" as="child">
 <CollectOutput as="output" />

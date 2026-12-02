@@ -394,15 +394,6 @@ describe("Tier CT — CLI document targets", { sanitizeOps: false, sanitizeResou
     });
   });
 
-  it("CT10b: CLI formats and writes the empty target catalog to stderr", function* () {
-    yield* useFixture({ "doc.md": "just a paragraph\n" }, function* (dir) {
-      const { code, stderr } = yield* runCli(["run", "doc.md#Any", "--raw"], { cwd: dir }).join();
-      expect(code).toBe(1);
-      expect(stderr).toContain('"Any" matches no document target.\nThe document has no targets.');
-      expect(stderr).not.toContain("Available targets:");
-    });
-  });
-
   it("CT11: several matches fail and list every matching reference", function* () {
     yield* useFixture({ "doc.md": DUPLICATE }, function* (dir) {
       const { code, stdout, stderr } = yield* runCli(["run", "doc.md#Same", "--raw"], {
