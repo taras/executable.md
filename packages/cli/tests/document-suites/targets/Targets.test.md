@@ -255,7 +255,7 @@ Fixture references resolve from the repository root.
 </Test>
 
 <Test name="CT6a: a literal % is escape syntax, so its raw spelling is not a path">
-<File path="packages/cli/tests/document-suites/targets/pct%zz.md" as="fixture0" />
+<File path="packages/cli/tests/document-suites/targets/invalid-percent-escape.md" as="fixture0" />
 <TempDir>
 <File path="pct%zz.md">{fixture0}</File>
 
@@ -287,8 +287,8 @@ Fixture references resolve from the repository root.
 </Test>
 
 <Test name="CT6: a filename holding # or % is read and reprinted canonically">
-<File path="packages/cli/tests/document-suites/targets/we#ird.md" as="fixture0" />
-<File path="packages/cli/tests/document-suites/targets/pct%25.md" as="fixture1" />
+<File path="packages/cli/tests/document-suites/targets/literal-hash.md" as="fixture0" />
+<File path="packages/cli/tests/document-suites/targets/literal-percent.md" as="fixture1" />
 <TempDir>
 <File path="we#ird.md">{fixture0}</File>
 <File path="pct%25.md">{fixture1}</File>
