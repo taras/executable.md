@@ -31,7 +31,7 @@
  * the delegation and outliving it.
  */
 
-import { createSignal, each, ensure, useScope } from "effection";
+import { createSignal, each, ensure, scoped, useScope } from "effection";
 import type { Operation, Scope, Stream } from "effection";
 import { Component } from "@executablemd/core/api";
 import type { ComponentExpansionPhase, ComponentExpansionRequest } from "@executablemd/core/api";
@@ -39,6 +39,10 @@ import { createContext } from "effection";
 import type { Context } from "effection";
 import type { ExecutionInstallation } from "@executablemd/core/host";
 import type { SourcePosition } from "@executablemd/core";
+import { API } from "@executablemd/runtime";
+import { Agent, isSessionRequest } from "@executablemd/agent/api";
+import { ReplClock } from "./frame.ts";
+import type { ReplActivity } from "./activity.ts";
 
 /** Where one call of one element has reached, as a reader sees it. */
 export type ReplLifecyclePhase = "enter" | "active" | "exit" | "settled" | "failed" | "cancelled";
@@ -71,6 +75,11 @@ export type ReplWaitReason = "question" | "permission" | "expansion";
  */
 export interface ReplWaits {
   hold(reason: ReplWaitReason): Operation<() => void>;
+  prompt?(): Operation<ReplActivityPrompt | undefined>;
+}
+
+interface ReplActivityPrompt {
+  shell(id: string, phase: "entered" | "exited"): Operation<void>;
 }
 
 /** Everything this entry is doing, detached and immutable. */
@@ -87,24 +96,17 @@ export const NO_LIFECYCLE: ReplLifecycleReading = Object.freeze({
   occurrences: Object.freeze([]),
 });
 
-export interface ReplLifecycle {
+export interface ReplLifecycle extends ReplWaits {
   /** Installed into one execution, carrying this session's observation. */
   readonly installation: ExecutionInstallation;
   /** Begin this entry's generation. Updates from an older one are refused. */
-  open(entry: string): void;
+  open(entry: string): Operation<void>;
   /** End it, and drop what it was holding. */
   close(entry: string): void;
   /** What this entry is doing now. Detached: the caller may keep it. */
   reading(): ReplLifecycleReading;
-  /**
-   * Count one reason the element being expanded is waiting, until released.
-   *
-   * An operation, because the call it belongs to is read from the lineage
-   * where the wait is taken: two concurrent questions are two waits on two
-   * elements rather than one session that is "busy". Releasing is idempotent,
-   * and a wait taken outside any element releases nothing.
-   */
-  hold(reason: ReplWaitReason): Operation<() => void>;
+  activity(): ReplActivity | undefined;
+  readonly activityChanges: Stream<void, never>;
   /** Announced whenever the reading changed. */
   readonly changes: Stream<ReplLifecycleReading, never>;
 }
@@ -121,6 +123,13 @@ const CurrentOccurrence: Context<string | undefined> = createContext<string | un
   undefined,
 );
 
+interface ActivityNode {
+  readonly label: string;
+  readonly parent: ActivityNode | undefined;
+  readonly started: number;
+  display?: string;
+}
+
 interface Observed {
   key: string;
   expansion: string;
@@ -129,6 +138,7 @@ interface Observed {
   position: Readonly<SourcePosition> | undefined;
   phase: ReplLifecyclePhase;
   waiting: ReplWaitReason[];
+  activity?: ActivityNode;
 }
 
 export function useReplLifecycle(): Operation<ReplLifecycle> {
@@ -141,6 +151,62 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
       let generation: string | undefined;
       let sequence = 0;
       const observed = new Map<string, Observed>();
+      const activityChanges = createSignal<void, never>();
+      const active = new Set<ActivityNode>();
+      let round: ActivityNode | undefined;
+      let cached: { readonly activity: ReplActivity | undefined } | undefined;
+
+      function changed(): void {
+        cached = undefined;
+        activityChanges.send();
+      }
+
+      function activePath(): ReplActivity | undefined {
+        const ancestors = new Set([...active].map((node) => node.parent));
+        const leaves = [...active].filter(
+          (node) => !ancestors.has(node) && (node !== round || active.size === 1),
+        );
+        const leaf = leaves.length === 1 ? leaves[0] : undefined;
+        if (leaf === undefined) {
+          return undefined;
+        }
+        const labels: string[] = [];
+        for (let node: ActivityNode | undefined = leaf; node !== undefined; node = node.parent) {
+          if (!active.has(node)) {
+            return undefined;
+          }
+          labels.unshift(
+            node.display === undefined ? node.label : `${node.label} (${node.display})`,
+          );
+        }
+        return { labels, started: leaf.started };
+      }
+
+      function* start(label: string, parent: ActivityNode | undefined): Operation<ActivityNode> {
+        const node = { label, parent, started: yield* ReplClock.operations.now() };
+        active.add(node);
+        changed();
+        return node;
+      }
+
+      function finish(node: ActivityNode): void {
+        if (active.delete(node)) {
+          changed();
+        }
+      }
+
+      function* current(): Operation<ActivityNode | undefined> {
+        const key = yield* CurrentOccurrence.get();
+        return key === undefined ? undefined : observed.get(key)?.activity;
+      }
+
+      function* name(label: string, display: string): Operation<void> {
+        const node = yield* current();
+        if (node?.label === label && node.display !== display && active.has(node)) {
+          node.display = display;
+          changed();
+        }
+      }
 
       const announce = (): void => {
         changes.send(reading());
@@ -163,7 +229,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           ),
         });
 
-      const settle = (key: string, phase: ComponentExpansionPhase): void => {
+      function* settle(key: string, phase: ComponentExpansionPhase): Operation<void> {
         const one = observed.get(key);
         if (one === undefined) {
           return;
@@ -177,12 +243,55 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
         } else {
           one.phase = phase.phase;
         }
+        if (phase.phase === "active") {
+          const parent = one.parent === undefined ? undefined : observed.get(one.parent)?.activity;
+          one.activity = yield* start(one.name, parent);
+        } else if (phase.phase !== "enter" && one.activity !== undefined) {
+          finish(one.activity);
+        }
         announce();
-      };
+      }
 
       const lifecycle: ReplLifecycle = {
         installation: {
           *install(): Operation<void> {
+            yield* Agent.around({
+              *agent(args, next) {
+                const resolved = yield* next(...args);
+                if (args[0] !== undefined) {
+                  yield* name("Agent", resolved);
+                }
+                return resolved;
+              },
+              *session(args, next) {
+                const result = yield* next(...args);
+                const request = args[0];
+                if (isSessionRequest(request) && request.name !== undefined) {
+                  yield* name("Session", request.name);
+                }
+                return result;
+              },
+            });
+            yield* API.Process.around({
+              *exec([options], next) {
+                const entry = round;
+                const [executable, mode] = options.command;
+                if (entry === undefined || executable !== "bash" || mode !== "-c") {
+                  return yield* next(options);
+                }
+                return yield* scoped(function* () {
+                  const parent = (yield* current()) ?? entry;
+                  let shell: ActivityNode | undefined;
+                  yield* ensure(() => {
+                    if (shell !== undefined) {
+                      finish(shell);
+                    }
+                  });
+                  shell = yield* start("Shell", parent);
+                  return yield* next(options);
+                });
+              },
+            });
             yield* Component.around({
               *expand([request]: [ComponentExpansionRequest], next) {
                 const entry = generation;
@@ -212,7 +321,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 owner.run(function* () {
                   for (const phase of yield* each(request.phases)) {
                     if (generation === entry) {
-                      settle(key, phase);
+                      yield* settle(key, phase);
                     }
                     yield* each.next();
                   }
@@ -226,10 +335,12 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
             });
           },
         },
-        open(entry: string): void {
+        *open(entry: string): Operation<void> {
           generation = entry;
           sequence = 0;
           observed.clear();
+          active.clear();
+          round = yield* start("Round", undefined);
           announce();
         },
         close(entry: string): void {
@@ -238,9 +349,43 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           }
           generation = undefined;
           observed.clear();
+          active.clear();
+          round = undefined;
+          changed();
           announce();
         },
         reading,
+        activity() {
+          cached ??= { activity: activePath() };
+          return cached.activity;
+        },
+        activityChanges,
+        *prompt() {
+          const prompt = yield* current();
+          if (prompt?.label !== "Prompt" || !active.has(prompt)) {
+            return undefined;
+          }
+          const shells = new Map<string, ActivityNode>();
+          yield* ensure(() => {
+            for (const node of shells.values()) {
+              finish(node);
+            }
+          });
+          return {
+            *shell(id, phase) {
+              if (!active.has(prompt)) {
+                return;
+              }
+              const node = shells.get(id);
+              if (phase === "entered" && node === undefined) {
+                shells.set(id, yield* start("Shell", prompt));
+              } else if (phase === "exited" && node !== undefined) {
+                shells.delete(id);
+                finish(node);
+              }
+            },
+          };
+        },
         *hold(reason: ReplWaitReason): Operation<() => void> {
           // The call that is waiting is the one this wait was taken inside.
           const key = yield* CurrentOccurrence.get();

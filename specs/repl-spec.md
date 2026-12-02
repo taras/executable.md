@@ -3480,6 +3480,20 @@ directly from the conversation-owned privacy installation and retains that
 installation through joined cleanup. Projection changes only the recorder's
 observation, leaving the selected Result and live binding intact.
 
+The Sidekick **Activity** tab shows the live path to the deepest executing
+component during sequential Round work. Its one line joins ancestor labels with
+` › ` and ends with elapsed whole seconds from the leaf's entry. Agent and
+Session labels include their observed display names in parentheses when available.
+When a child exits, the active parent uses its original entry time, including
+time spent inside the child. The tab is available alongside ordinary Output.
+
+The path uses the entry owner's component phases. A live Round shell started
+through the execution's shell process operation appears as **Shell** under
+the executing component or the Round itself. A provider shell appears under
+the exact live Prompt that receives its explicit
+[paired shell observations](acp-client-spec.md#live-tool-activity). The line
+contains only ancestry, labels and elapsed time.
+
 `repl.tabs` contributes ordered Sidekick tabs, including from an installation
 that contributes only tabs. The CLI API exports `defineReplTab` and its
 authoring types. A tab ID begins with a lowercase ASCII letter and continues

@@ -1172,6 +1172,18 @@ the ID, and clears the execution's live-output secret policy. The emitted
 label is trimmed. The event contains no arguments, tool content, paths
 from locations, raw output, or receipt time.
 
+The shipped Codex ACP adapter identifies a running command with a
+`tool_call` of kind `execute` and status `in_progress`, carrying structured
+terminal content with the exact tool-call ID as its terminal ID. For that
+explicit evidence ACP emits `{ type: "shell_activity", toolCallId, phase:
+"entered" }` on the owning Prompt stream. A same-turn `tool_call_update`
+for that started ID with `completed` or `failed` status emits the corresponding
+`"exited"` phase. Each ID enters and exits at most once per turn. These events
+carry no command, arguments, output, title, or timestamp. A reader can measure
+elapsed time from receipt of the entry event on its monotonic clock. Generic
+tool activity, execute kind by itself, unmatched completion and silence do
+not establish shell lifecycle.
+
 A tool event carrying the XMD response marker or a reserved XMD question or
 permission title produces no activity. The title match is case-insensitive
 and accepts whitespace, colon, underscore, or hyphen between XMD and the

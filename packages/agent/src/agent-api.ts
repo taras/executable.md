@@ -134,6 +134,7 @@ export type AgentPromptEvent =
   | { type: "started"; agent: Agent; session: Session; sessionName?: string }
   | { type: "text_delta"; text: string }
   | { type: "tool_activity"; toolCallId: string; label: string }
+  | { type: "shell_activity"; toolCallId: string; phase: "entered" | "exited" }
   | {
       type: "terminal";
       status: "completed" | "failed" | "cancelled";

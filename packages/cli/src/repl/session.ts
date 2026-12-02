@@ -114,7 +114,7 @@ import { filter } from "@effectionx/stream-helpers";
 import { consumeAdmissions } from "./admission.ts";
 import type { ReplAgentAuthority, ReplAgentReading } from "./agent.ts";
 import { useReplElicitation } from "./elicitation.ts";
-import { useReplLifecycle } from "./lifecycle.ts";
+import { useReplLifecycle, type ReplLifecycle } from "./lifecycle.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
 import type { ReplElicitations, ReplQuestion } from "./elicitation.ts";
 import { EntrySegmentStream, entryKey, partitionEntrySegments } from "./entries.ts";
@@ -430,6 +430,7 @@ export interface ReplSession {
   readonly lifecycle: ReplLifecycleReading;
   /** Every change to that reading, as it changes. */
   readonly lifecycleChanges: Stream<ReplLifecycleReading, never>;
+  readonly activity?: Pick<ReplLifecycle, "activity" | "activityChanges">;
   /** Each reprojection, as the history grows under it. */
   readonly changes: Stream<ReplModel, never>;
   /** Start the retained unfinished final round once, under this session’s ownership. */
@@ -1129,6 +1130,7 @@ function* start(
         return lifecycle.reading();
       },
       lifecycleChanges: lifecycle.changes,
+      activity: lifecycle,
       changes,
       outputs,
       bindings(): Operation<Result<Readonly<Record<string, Json>>>> {
@@ -1722,7 +1724,6 @@ function* start(
       // has not been appended, so whatever the entry before it established about
       // where the file stands says nothing about this one.
       positioned = false;
-      lifecycle.open(key);
       const task = owner.run(function* () {
         // Registered first, so it unwinds last: however this startup ends, a
         // Stop waiting for a handle it was going to publish stops waiting. A
@@ -1788,6 +1789,7 @@ function* start(
           // and a reader waiting for that is waiting for this.
           changes.send(model);
         });
+        yield* lifecycle.open(key);
         // Registered before the controller is armed, and therefore run before
         // the two above it: an arming that never reached a hold must not outlive
         // the entry that asked for it. A startup that fails after this point —
