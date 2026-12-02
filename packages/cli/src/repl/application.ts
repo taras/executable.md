@@ -13184,10 +13184,19 @@ function chatComponentActivity(view: ReplView, workspace: ReplWorkspace): ReplAc
     : undefined;
 }
 
-function chatResponseActivity(view: ReplView) {
+function chatResponseActivity(view: ReplView, workspace: ReplWorkspace) {
   const reading = view.live.sidekick;
   const detail = reading?.responseActivity;
   if (view.state.route.at !== undefined || detail === undefined) {
+    return undefined;
+  }
+  const activeEntry = view.model.entries.at(-1);
+  if (
+    view.live.running &&
+    activeEntry !== undefined &&
+    activeEntry.terminal === undefined &&
+    workspace.work.some((work) => work.entry === activeEntry.key && work.message === detail.reply)
+  ) {
     return undefined;
   }
   return reading?.chat.some(
@@ -13213,7 +13222,8 @@ export function nextChatActivitySecond(
   ) {
     return undefined;
   }
-  const component = chatComponentActivity(view, workspace) ?? chatResponseActivity(view)?.activity;
+  const component =
+    chatComponentActivity(view, workspace) ?? chatResponseActivity(view, workspace)?.activity;
   let next =
     component === undefined
       ? Infinity
@@ -13260,7 +13270,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     return undefined;
   }
   const round = chatComponentActivity(view, workspace);
-  const response = round === undefined ? chatResponseActivity(view) : undefined;
+  const response = round === undefined ? chatResponseActivity(view, workspace) : undefined;
   const detail = round ?? response?.activity;
   return {
     componentActivity:
