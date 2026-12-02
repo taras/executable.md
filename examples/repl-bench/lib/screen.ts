@@ -137,6 +137,14 @@ export function viewport(backend: TerminalBackend, size: Size) {
           return transcript;
         case "history":
           return drawer(" History ");
+        case "bindings": {
+          const header = [...matches("BINDINGS", { ...full, top: 1, bottom: 2 })][0];
+          const left =
+            header === undefined ? -1 : (cells[header.row]?.lastIndexOf("│", header.column) ?? -1);
+          return header === undefined || left < 0
+            ? undefined
+            : { left: left + 1, right: full.right, top: header.row + 1, bottom: bodyBottom };
+        }
         default:
           return full;
       }

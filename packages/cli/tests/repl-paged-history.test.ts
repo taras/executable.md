@@ -28,7 +28,7 @@ import { pairedReplRepository } from "../src/repl/sidekick/repository.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import { awaited, useMountedHost } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import { pasteDraft, SIDEKICK_PANE } from "./support/screen-journeys.ts";
+import { pasteDraft } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-paged-history.test.ts";
 
@@ -297,9 +297,7 @@ describe("Paged REPL history", () => {
     yield* page.press("entry-1");
     yield* page.until("the first entry selected", (screen) => screen.shows("Entries › Entry 1"));
     yield* page.press("BINDINGS");
-    yield* page.until("the first entry Input", (screen) => screen.shows("entry-1 Input"));
-    yield* page.press("Output", SIDEKICK_PANE);
-    yield* page.until("the first entry Output", (screen) => screen.shows("older value"));
+    yield* page.until("the first entry bindings", (screen) => screen.shows("older value"));
 
     const terminal = page.repl.terminal;
     terminal.holdNextPresent();
@@ -310,7 +308,7 @@ describe("Paged REPL history", () => {
     terminal.feed("\x076");
     terminal.holdPresent?.release();
     yield* page.until(
-      "the third entry settled with the first entry Output still shown",
+      "the third entry settled with the first entry bindings still shown",
       (screen) => screen.shows("HEAD · SETTLED") && screen.shows("older value"),
     );
     expect(page.repl.outcome()).toBe(undefined);

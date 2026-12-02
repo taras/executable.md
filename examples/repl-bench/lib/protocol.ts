@@ -13,7 +13,7 @@ export const composerReading = z.object({
   rows: z.array(z.string()),
   caret: point.nullable(),
 });
-export const region = z.enum(["sidekick-composer", "transcript", "history"]);
+export const region = z.enum(["sidekick-composer", "transcript", "history", "bindings"]);
 export const screenshotName = z
   .string()
   .max(64)

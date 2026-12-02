@@ -376,10 +376,6 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* openCatalog(pty);
       yield* activateLabel(pty, "1. [ok]");
       yield* showing(pty, "first/second", ACT_MS);
-      // The entry's own result is its Output; the pane opens on its Input.
-      yield* showing(pty, "entry-1 Input", ACT_MS);
-      yield* activateInBindings(pty, "Output");
-      yield* showing(pty, "entry-1 Output", ACT_MS);
       for (const name of ["first", "second"]) {
         yield* activateInBindings(pty, name);
         yield* showing(pty, "[close]", ACT_MS);

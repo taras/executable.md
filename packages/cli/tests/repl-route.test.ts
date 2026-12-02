@@ -1181,11 +1181,11 @@ describe("REPL route: an entry's Input and Output values (#982)", () => {
     expect(new Set(keys).size).toBe(4);
   });
 
-  it("E7: Output opens only over a successful result the prefix holds", function* () {
+  it("E7: Output requires a retained snapshot at the selected prefix", function* () {
     const admitted = projected([...A, B[0]]);
     expect(opened(admitted, location("entry-2", "input:config"))).toEqual({ mode: "draft" });
     expect(unresolved(admitted, location("entry-2", "output:config"))).toContain(
-      "no successful Output",
+      "no retained Output",
     );
     const failed = projected([
       ...A,
@@ -1193,7 +1193,7 @@ describe("REPL route: an entry's Input and Output values (#982)", () => {
       { type: "close", coroutineId: "root", result: { status: "err", error: { message: "no" } } },
     ]);
     expect(unresolved(failed, location("entry-2", "output:config"))).toContain(
-      "no successful Output",
+      "no retained Output",
     );
   });
 });
