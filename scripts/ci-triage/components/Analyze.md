@@ -1,7 +1,7 @@
 ---
 required: [source, repo, jobs, gaps]
 props:
-  source: { type: object, description: "Selected run, attempt, SHA, incident, and first attempt to report" }
+  source: { type: object, description: "Selected run, attempt, SHA, incident, and earlier incident attempt when recovering" }
   repo: { type: string, description: GitHub repository in owner/name form }
   jobs: { type: array, items: { type: object }, description: Exact-attempt jobs and their collected evidence }
   gaps: { type: array, items: { type: string }, description: Missing evidence recorded by the collector }
@@ -84,7 +84,8 @@ function findings(step, lines, bench) {
     return [{label: lines.length ? "Review required" : "Evidence gap (no step log)", line: witness?.number}];
   }
   const diagnosticStarts = records.map(record =>
-    lines.findIndex(line => line.text.trimStart().startsWith(record.name + ":"))
+    records.filter(item => item.name === record.name).length === 1 ?
+      lines.findIndex(line => line.text.trimStart().startsWith(record.name + ":")) : -1
   );
   return records.map((record, index) => {
     const start = diagnosticStarts[index];
@@ -108,8 +109,8 @@ function findings(step, lines, bench) {
 }
 ```
 
-Compare later executions by job name, runner labels, command and successful step.
-For a scenario, require the same title and location in a pass record. When the
+Compare later executions by job name, runner labels and step command.
+For a scenario, require the same title and location in the reporter record. When the
 retry only prints a passing suite total, report that separately so it cannot
 turn into a claimed scenario pass.
 
@@ -131,29 +132,35 @@ function comparison(job, step, lines, record) {
       return [];
     }
     const matches = retry.steps?.filter(candidate => candidate.name === step.name) ?? [];
-    if (matches.length !== 1 || matches[0].conclusion !== "success") {
+    if (matches.length !== 1 ||
+        !["success", ...failed].includes(matches[0].conclusion)) {
       return [];
     }
-    const other = stepLines(retry, matches[0]);
+    const retryStep = matches[0];
+    const passed = retryStep.conclusion === "success";
+    const other = stepLines(retry, retryStep);
     if (command(other) !== original) {
       return [];
     }
     const link = `[attempt ${retry.run_attempt}, job ${retry.id}](${runUrl}/job/${retry.id})`;
+    const stepOutcome = passed ? "passed" : `concluded ${retryStep.conclusion}`;
     if (!record) {
-      return [`Matching step passed in ${link}.`];
+      return [`Matching step ${stepOutcome} in ${link}.`];
     }
-    const witness = scenarios(other).find(item =>
-      item.status === "pass" && item.name === record.name && item.location === record.location
+    const witnesses = scenarios(other).filter(item =>
+      item.name === record.name && item.location === record.location
     );
-    if (witness) {
-      return [`Matching scenario passed in ${link}, log line ${witness.line}.`];
+    if (witnesses.length === 1) {
+      const [witness] = witnesses;
+      const outcome = witness.status === "pass" ? "passed" : "failed";
+      return [`Matching scenario ${outcome} in ${link}, log line ${witness.line}.`];
     }
     const before = lines.map(line => line.text).join("\n").match(/\[xmd test\] (\d+) passed \| (\d+) failed/);
     const after = other.find(line => /\[xmd test\] \d+ passed \| 0 failed/.test(line.text));
-    if (before && after && Number(after.text.match(/(\d+) passed/)[1]) === Number(before[1]) + Number(before[2])) {
+    if (passed && before && after && Number(after.text.match(/(\d+) passed/)[1]) === Number(before[1]) + Number(before[2])) {
       return [`Matching step reported a passing suite in ${link}, log line ${after.number}. Scenario pass evidence is missing.`];
     }
-    return [`Matching step passed in ${link}. Scenario pass evidence is missing.`];
+    return [`Matching step ${stepOutcome} in ${link}. Named scenario outcome evidence is missing.`];
   });
 }
 ```
