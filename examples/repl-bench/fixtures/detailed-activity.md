@@ -1,9 +1,9 @@
 <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
 
 <Let as="ready" select="code">
-```xmd
-<Output>Conversation fixture ready.</Output>
-```
+  ```xmd
+  <Output>Conversation fixture ready.</Output>
+  ```
 </Let>
 {ready}
 
@@ -25,11 +25,11 @@
 } />
 
 <Let as="submit" select="code">
-```xmd
-<Let as="entry" value={ENTRY_PLACEHOLDER} />
-<REPL.EntryInput>{entry}</REPL.EntryInput>
-<REPL.Submit />
-```
+  ```xmd
+  <Let as="entry" value={ENTRY_PLACEHOLDER} />
+  <REPL.EntryInput>{entry}</REPL.EntryInput>
+  <REPL.Submit />
+  ```
 </Let>
 <Let as="reply" value={submit.replace("ENTRY_PLACEHOLDER", JSON.stringify(request.mode === "shell" ? shell : prompt))} />
 {reply}
