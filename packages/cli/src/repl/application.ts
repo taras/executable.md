@@ -157,7 +157,7 @@ import { fitCells, layoutTableAt, readingRuns, fitPlain, slicedRuns } from "./fi
 import { createMarkdownStore, markdownLines } from "./markdown.ts";
 import type { ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
-import type { ReplPlainFitStore } from "./fitting.ts";
+import type { ReplPlainFitStore, ReplRowCut } from "./fitting.ts";
 import type { ReplRenderer } from "./renderer.ts";
 import type { Operation } from "effection";
 import type {
@@ -4876,6 +4876,13 @@ export function createChatPreparationStore(
       }
     | undefined;
   const tables: ReplTableLayouts = new WeakMap();
+  let liveCuts:
+    | {
+        readonly renderer: ReplRenderer;
+        readonly key: string;
+        readonly lines: readonly Pick<ReplChatLine, "key" | "text">[];
+      }
+    | undefined;
   return {
     sessions: createSessionPreparationStore(),
     materialize: materializeChatRow,
@@ -4950,6 +4957,52 @@ export function createChatPreparationStore(
         return laid;
       }
       const lines = laid.value.flatMap((one) => (one.kind === "text" ? chatLinesOf(one) : []));
+      const preview =
+        reading?.busy === true
+          ? reading.chat.findLast((item) => item.kind === "preview" && item.incomplete !== true)
+          : undefined;
+      const previewBody =
+        preview === undefined
+          ? undefined
+          : laid.value.findLast(
+              (item) => item.kind === "text" && item.key === `sidekick:${preview.key}`,
+            );
+      const live =
+        previewBody?.kind === "text" && previewBody.lines?.every((line) => line.table === undefined)
+          ? {
+              renderer,
+              key: previewBody.key,
+              lines: chatLinesOf(previewBody).map(({ key, text }) => ({ key, text })),
+            }
+          : undefined;
+      let append: { key: string; text: string; cuts: readonly ReplRowCut[] } | undefined;
+      if (
+        previous !== undefined &&
+        live !== undefined &&
+        liveCuts?.renderer === renderer &&
+        liveCuts.key === live.key &&
+        liveCuts.lines.length <= live.lines.length
+      ) {
+        const oldIndex = liveCuts.lines.length - 1;
+        const old = liveCuts.lines[oldIndex];
+        const next = live.lines[oldIndex];
+        if (
+          old !== undefined &&
+          next !== undefined &&
+          old.key === next.key &&
+          liveCuts.lines
+            .slice(0, oldIndex)
+            .every((line, index) => line.text === live.lines[index].text) &&
+          next.text.length > old.text.length &&
+          next.text.startsWith(old.text)
+        ) {
+          const retained = cuts.held(old.text, room, view.size);
+          if (retained !== undefined) {
+            append = { key: next.key, text: old.text, cuts: retained };
+          }
+        }
+      }
+      liveCuts = undefined;
       // Prune before suspension too: a refused or cancelled fit owns no old candidates.
       cuts.settle(
         lines.map((one) => one.text),
@@ -4958,7 +5011,7 @@ export function createChatPreparationStore(
       );
       let complete = false;
       try {
-        const fitted = yield* fitPlain(renderer, view.size, lines, room, cuts);
+        const fitted = yield* fitPlain(renderer, view.size, lines, room, cuts, append);
         if (!fitted.ok) {
           return fitted;
         }
@@ -4975,6 +5028,7 @@ export function createChatPreparationStore(
           sequence,
           statusFits,
         };
+        liveCuts = live;
         complete = true;
         return Ok(sequence);
       } finally {

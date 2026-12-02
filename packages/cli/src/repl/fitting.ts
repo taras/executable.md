@@ -863,6 +863,7 @@ export function* fitPlain(
    * what one holding a single frame wants.
    */
   store?: ReplPlainFitStore,
+  append?: { readonly key: string; readonly text: string; readonly cuts: readonly ReplRowCut[] },
 ): Operation<Result<readonly ReplFittedLine[]>> {
   if (room < 1) {
     return Ok([]);
@@ -900,7 +901,16 @@ export function* fitPlain(
     if (retained === undefined) {
       const answered = batched.get(one.text);
       if (answered === undefined) {
-        const cuts = yield* cutLines(renderer, size, [{ text: line.text, room }]);
+        const prefix =
+          append?.key === one.key && missing.length === 1 && room < size.columns
+            ? stableAppendCuts(append.text, line.text, room, append.cuts)
+            : [];
+        const question = [{ text: line.text, room }];
+        let cuts = yield* cutLines(renderer, size, question, prefix);
+        if (!cuts.ok && prefix.length > 0) {
+          // A resumed search must report the same first refusal as a full fit.
+          cuts = yield* cutLines(renderer, size, question);
+        }
         if (!cuts.ok) {
           return cuts;
         }
@@ -995,6 +1005,54 @@ interface ReplOpenLine {
   high: number;
 }
 
+function stableAppendCuts(
+  previous: string,
+  next: string,
+  room: number,
+  cuts: readonly ReplRowCut[],
+): readonly ReplRowCut[] {
+  const hanging = hangingIndent(previous, room);
+  if (
+    cuts.length < 2 ||
+    previous.length >= next.length ||
+    !next.startsWith(previous) ||
+    hanging !== hangingIndent(next, room)
+  ) {
+    return [];
+  }
+  let end = 0;
+  let kept = 0;
+  for (const cut of cuts) {
+    const indent = end === 0 ? 0 : hanging;
+    if (
+      cut.from !== end ||
+      !Number.isInteger(cut.length) ||
+      cut.length <= 0 ||
+      cut.continuation !== end > 0 ||
+      cut.indent !== indent
+    ) {
+      return [];
+    }
+    const rest = previous.slice(end);
+    const window = windowOf(rest, room - indent);
+    // The window ends at a space in the shared prefix. That space also
+    // supplies the final code unit wordBoundary may read past the window.
+    if (window === rest.length) {
+      break;
+    }
+    if (cut.length > window) {
+      return [];
+    }
+    end += cut.length;
+    kept += 1;
+  }
+  return cuts.slice(0, kept);
+}
+
+function hangingIndent(text: string, room: number): number {
+  return Math.min(text.length - text.trimStart().length, Math.max(0, Math.floor(room / 2)));
+}
+
 /**
  * Logical lines as the pieces they are cut into, every line searched at once.
  *
@@ -1010,6 +1068,7 @@ function* cutLines(
   renderer: ReplRenderer,
   size: ReplTerminalSize,
   lines: readonly ReplLineRoom[],
+  prefix: readonly ReplRowCut[] = [],
 ): Operation<Result<readonly (readonly ReplRowCut[])[]>> {
   const cut: (readonly ReplRowCut[] | undefined)[] = lines.map(() => undefined);
   // A blank line is a row. Measuring it would ask the engine the width of
@@ -1035,6 +1094,7 @@ function* cutLines(
   if (!reaching.ok) {
     return reaching;
   }
+  const last = prefix.at(-1);
   let open: ReplOpenLine[] = [];
   for (const [at, index] of asked.entries()) {
     const { text, room } = lines[index];
@@ -1049,9 +1109,9 @@ function* cutLines(
       // Where this line begins, so its continuations begin there too. Bounded
       // well inside the region: an indent that left no room for text would make
       // a row that consumes nothing, and this search would not terminate.
-      hanging: Math.min(text.length - text.trimStart().length, Math.max(0, Math.floor(room / 2))),
-      cuts: [],
-      at: 0,
+      hanging: hangingIndent(text, room),
+      cuts: [...prefix],
+      at: last === undefined ? 0 : last.from + last.length,
       rest: text,
       rowRoom: room,
       stops: [],
