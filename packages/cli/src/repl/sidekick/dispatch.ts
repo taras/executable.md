@@ -187,7 +187,7 @@ export function* useSidekickDispatch(options: {
     stopped: boolean;
     holdRequested: boolean;
     finish(result: Result<SidekickTurn>): void;
-    publish(): void;
+    publishSnapshot(): void;
   }
   interface Prepared {
     readonly reservation: MessageReservation;
@@ -405,8 +405,11 @@ export function* useSidekickDispatch(options: {
           })
         );
       }
-      function publish(): void {
+      function publishSnapshot(): void {
         changed.send(snapshot());
+      }
+      function publish(): void {
+        publishSnapshot();
         updated();
       }
       function settle(result: Result<SidekickTurn>): void {
@@ -512,7 +515,7 @@ export function* useSidekickDispatch(options: {
           current = exchange;
           activeFamily = family;
           running = family;
-          family.publish = publish;
+          family.publishSnapshot = publishSnapshot;
           family.finish = (result) => {
             admission.releaseMessage(reserved.value);
             if (current === exchange) {
@@ -642,7 +645,7 @@ export function* useSidekickDispatch(options: {
           stopped: false,
           holdRequested: false,
           finish() {},
-          publish() {},
+          publishSnapshot() {},
         };
         const first = entry.activate(family, prepared);
         if (!first.ok) {
@@ -664,7 +667,8 @@ export function* useSidekickDispatch(options: {
               yield* spawn(function* () {
                 while (true) {
                   yield* changes.next();
-                  family.publish();
+                  // The REPL already listens to the owner for these changes.
+                  family.publishSnapshot();
                 }
               });
               if (family.stopped) {
