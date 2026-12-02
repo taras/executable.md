@@ -288,7 +288,8 @@ describe(
       ]);
       const handle = yield* ensureHandle(world, runtime, "ru-shell");
       yield* ensure(() => until(runtime.close({ handle, reason: "test" })));
-      const events = [];
+      type ShellActivity = Extract<AgentPromptEvent, { type: "shell_activity" }>;
+      const events: ShellActivity[][] = [];
       for (const text of ["first", "second"]) {
         const channel = createChannel<AgentPromptEvent, string>();
         const subscription = yield* channel;
@@ -308,7 +309,7 @@ describe(
           ),
         );
         let event = yield* subscription.next();
-        const shells = [];
+        const shells: ShellActivity[] = [];
         while (!event.done) {
           if (event.value.type === "shell_activity") {
             shells.push(event.value);
