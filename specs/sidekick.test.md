@@ -1089,3 +1089,99 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## Activity within a Sidekick exchange
+
+<Test name="Sidekick updates receipt activity in place during work" timeout="90s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/receipt-status.cjs" as="peer" />
+  <TempDir>
+    <File path="agent.cjs">{peer}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="15s" sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
+        <Terminal.Type text="Check the total on my receipt." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1 · ● running" />
+        <Terminal.WaitForText text="Receipt check started." />
+        <Terminal.WaitForText text="I’ll compare the line items with the total." count={1} />
+        <Terminal.WaitForText text="I’ll compare the line items with the total." as="initial" />
+        <Terminal.WaitForText text="I’ll check the currency." row={initial.row + 2} />
+        <Terminal.WaitForText text="The difference is the tax on delivery." present={false} />
+        <Terminal.Screenshot name="receipt-operation-held" />
+        <File path="receipt-prompt.txt" as="prompt" />
+        <Each in={[
+          "only in your own Sidekick responses. Status is unavailable in ordinary XMD documents, including Rounds you submit.",
+          "Before work that makes the person wait, explain your approach in plain language.",
+          "One update can cover several related operations.",
+          "When a finding changes your approach, say what you learned and what you will check next.",
+          "While work continues as planned, rely on the activity indicator.",
+          "Report only known activity.",
+          "Reuse the exchange-scoped id for successive updates to the same activity.",
+          "Keep each status to at most 159 visible characters, excluding markup.",
+          "The person says: Check the total on my receipt."
+        ]} let="guidance">
+          <AssertStringIncludes actual={prompt.replace(/\s+/g, " ")} expected={guidance} />
+        </Each>
+
+        <File path="receipt-finding">release</File>
+        <Terminal.WaitForText text="The line items match. I’ll check the tax." count={1} />
+        <Terminal.WaitForText text="The line items match. I’ll check the tax." at={initial} as="updated" />
+        <Terminal.WaitForText text="I’ll compare the line items with the total." present={false} />
+        <Terminal.WaitForText text="I’ll check the currency." row={updated.row + 2} />
+        ```sh exec
+        for attempt in $(seq 1 100); do test -s receipt-answer-waiting && break; sleep 0.05; done
+        test -s receipt-answer-waiting
+        ```
+        <Terminal.WaitForText text="The difference is the tax on delivery." present={false} />
+        <Terminal.Screenshot name="receipt-answer-held" />
+
+        <File path="receipt-answer">release</File>
+        <Terminal.WaitForText text="The difference is the tax on delivery." as="answer" />
+        <Terminal.WaitForText text="The line items match. I’ll check the tax." as="prior" />
+        <AssertEquals actual={prior.column === initial.column && prior.row === initial.row && prior.row < answer.row} expected={true} />
+        <Terminal.Screenshot name="receipt-answer-released" />
+
+        <Terminal.Type text="Check a second receipt." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="I’ll check the second receipt." count={1} />
+        <Terminal.WaitForText text="The second receipt check finished." />
+        <Terminal.WaitForText text="The line items match. I’ll check the tax." count={1} />
+        <Terminal.WaitForText text="I’ll check the currency." count={1} />
+        <Terminal.WaitForText text="this entry cannot run here: Cannot resolve component: Status" />
+        <Terminal.WaitForText text="[S] Round status must stay hidden." present={false} />
+        <File path="receipt-round-feedback.txt" as="feedback" />
+        <AssertStringIncludes actual={feedback} expected="Cannot resolve component: Status" />
+        <Terminal.Screenshot name="receipt-distinct-exchanges" />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <AssertEquals actual={closed.exitCode} expected={0} />
+      <XMD.Repl resume={closed.resume}>
+        <Terminal.WaitForText text="The line items match. I’ll check the tax." count={1} />
+        <Terminal.WaitForText text="I’ll check the currency." count={1} />
+        <Terminal.WaitForText text="I’ll check the second receipt." count={1} />
+        <Terminal.WaitForText text="I’ll compare the line items with the total." present={false} />
+        <Terminal.Screenshot name="receipt-reopened" />
+        <Each in={[[120, 30], [72, 20]]} let="size">
+          <Terminal.Resize columns={size[0]} rows={size[1]} />
+          <Repl.Focus.Message />
+          <Terminal.WaitForText text="I’ll check the second receipt." />
+          <Terminal.WaitForText text="The second receipt check finished." />
+          <Terminal.Screenshot name={"receipt-reopened-" + size[0]} />
+        </Each>
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="An ordinary XMD document rejects Sidekick Status" timeout="30s">
+  <TempDir>
+    <Let as="source" value={'<Status id="ordinary">Ordinary status must stay hidden.</Status>'} />
+    <Execution host="run" source={source} as="run">
+      <CollectOutput as="output" />
+      <AssertEquals actual={run.kind} expected="settled" />
+      <AssertEquals actual={run.result.ok} expected={false} />
+      <AssertStringIncludes actual={run.result.error.message} expected="Cannot resolve component: Status" />
+      <AssertEquals actual={output.includes("Ordinary status must stay hidden.")} expected={false} />
+    </Execution>
+  </TempDir>
+</Test>

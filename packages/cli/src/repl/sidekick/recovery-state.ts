@@ -2,7 +2,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
 import { parseDurableEvent } from "@executablemd/durable-streams";
-import type { SidekickRecord } from "./history.ts";
+import type { ControlRecord, SidekickRecord } from "./history.ts";
 import type { SidekickRequest } from "./model.ts";
 import type { RecoveryDecisionRecord, RecoveryReferenceRecord } from "./recovery-record.ts";
 
@@ -78,6 +78,11 @@ export function projectRecovery(
   return facts.ok ? Ok(facts.value.dispositions) : facts;
 }
 
+export function tracksUnfinishedControl(record: ControlRecord): boolean {
+  // A Status has no visible effect before its outcome is acknowledged.
+  return record.component !== "Status";
+}
+
 export function recoveryFacts(
   records: readonly SidekickRecord[],
   requests: readonly SidekickRequest[],
@@ -114,6 +119,7 @@ export function recoveryFacts(
     );
     return prefix.flatMap((one) =>
       one.kind === "control" &&
+      tracksUnfinishedControl(one) &&
       one.conversation === conversation &&
       !previouslyRetired.has(`${one.response}\0${one.order}`) &&
       !prefix.some(

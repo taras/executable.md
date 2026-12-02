@@ -1,6 +1,6 @@
 import { recoveryDecision, recoveryReference } from "../src/repl/sidekick/recovery-record.ts";
 import { projectRecovery } from "../src/repl/sidekick/recovery-state.ts";
-import { requestsFromHistory } from "../src/repl/sidekick/model.ts";
+import { projectSidekick, requestsFromHistory } from "../src/repl/sidekick/model.ts";
 /**
  * Tier R1 — the paired history, and the one moment its writer moves (#883, J8).
  *
@@ -1085,6 +1085,53 @@ describe("message attribution", () => {
 });
 
 describe("987 — closed recovery reference linkage", () => {
+  it("accepts Stop after a Status intent was written without an outcome", function* () {
+    const prefix: SidekickRecord[] = [
+      { kind: "conversation", conversation: "original", agent: "test", phase: "activated" },
+      {
+        kind: "feedback",
+        conversation: "original",
+        response: "previous",
+        turn: null,
+        text: "Old input with unknown acceptance.",
+      },
+      {
+        kind: "control",
+        conversation: "original",
+        response: "receipt",
+        order: 0,
+        component: "Status",
+        arguments: { id: "receipt" },
+      },
+      {
+        kind: "control",
+        conversation: "original",
+        response: "receipt",
+        order: 1,
+        component: "REPL.Bindings",
+        arguments: {},
+      },
+    ];
+    const before = projectSidekick(prefix);
+    if (!before.ok) {
+      throw before.error;
+    }
+    const controls = before.value.unfinished.map(({ response, order }) => ({ response, order }));
+    expect(controls).toEqual([{ response: "receipt", order: 1 }]);
+    const stopped: SidekickRecord = {
+      kind: "human-stop",
+      conversation: "original",
+      retained: { records: prefix.length, bytes: 0, sha256: "0".repeat(64) },
+      requests: [1],
+      controls,
+    };
+    const reopened = projectSidekick([...prefix, stopped]);
+    if (!reopened.ok) {
+      throw reopened.error;
+    }
+    expect(reopened.value.humanStops.map((stop) => stop.controls)).toEqual([controls]);
+  });
+
   it("accepts the exact offered reference and rejects target, ID and acknowledgement mismatches", function* () {
     const feedback: SidekickRecord = {
       kind: "feedback",
