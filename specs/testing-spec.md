@@ -1078,6 +1078,10 @@ repeated per shard. `green` requires all three job IDs; GitHub collapses a
 matrix into one result behind its ID, so a shard that fails, is cancelled, times
 out, or unexpectedly skips makes that dependency non-success.
 
+The first Bun shard also runs the source CLI worker-relaunch smoke on pull
+requests and pushes to `main`. If the smoke fails, the shard fails and
+`green` rejects its matrix result.
+
 Concurrency inside a shard is not enabled.
 
 The required `site` job installs the site's dependency graph from its server,

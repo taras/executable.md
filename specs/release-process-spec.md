@@ -707,9 +707,10 @@ The checks that hold this together, each proving a different build:
   is *not* embedded in it — an operator's `--plugin` — from a directory that is
   not the checkout. A binary with no `node_modules` and no module graph to add
   to either loads an external ESM module and runs it, or it cannot, and nothing
-  else can tell. It also proves the binary describes only the engine's own
-  language until a Plugin is named, and gains that Plugin's vocabulary when one
-  is. It runs in the `smoke` job for the same reason.
+  else can tell. It checks the default bundled Git vocabulary and confirms
+  that selecting an external Plugin adds its vocabulary. On pull requests
+  and pushes to `main`, CI runs it in the Linux
+  `smoke` job against the `dist/xmd` produced by the README Build target.
 - `scripts/tests/packaged-document.test.ts` holds the canonical compile inputs
   to the document *directories* that exist and are not empty, because which
   packages ship documents is the one thing no build discovers for itself.

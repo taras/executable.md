@@ -347,6 +347,9 @@ jobs:
       - name: The <Plan> Component the compiled binary carries
         run: deno test --reporter=dot --allow-all --frozen scripts/tests/plan-component-compiled.test.ts
 
+      - name: External and bundled Plugins in the compiled binary
+        run: deno test --reporter=dot --allow-all --frozen scripts/tests/plugin-compiled.test.ts
+
       # The compiled entrypoint states its own Prompt usage host facts, a
       # different assembly from the source CLI's, so its carriage is asserted
       # against the binary this job just built.
@@ -825,12 +828,9 @@ jobs:
       - name: Test
         run: bun run test:bun ${{ matrix.shard }}/10
 
-      # test:bun never loads packages/cli/src/bun.ts, so it cannot tell whether
-      # the Bun entrypoint's API.Env providers work. This document drives a
-      # <TestAgent> scenario, which makes the parent relaunch bun.ts as
-      # `test-agent` through the command it builds — the only check that
-      # exercises that relaunch.
+      # This worker-relaunch smoke needs one prepared Bun shard per run.
       - name: Bun entrypoint smoke
+        if: matrix.shard == 1
         run: bun run packages/cli/src/bun.ts test smoke-test/test-agent/README.md --raw
 
       # A failed or cancelled run leaves the journals of the executions that
