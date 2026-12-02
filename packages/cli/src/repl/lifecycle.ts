@@ -99,7 +99,7 @@ export interface ReplLifecycle extends ReplWaits {
   /** Installed into one execution, carrying this session's observation. */
   readonly installation: ExecutionInstallation;
   /** Begin this entry's generation. Updates from an older one are refused. */
-  open(entry: string): Operation<void>;
+  open(entry: string, kind?: "round" | "response"): Operation<void>;
   /** End it, and drop what it was holding. */
   close(entry: string): void;
   /** What this entry is doing now. Detached: the caller may keep it. */
@@ -340,12 +340,12 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
             });
           },
         },
-        *open(entry: string): Operation<void> {
+        *open(entry: string, kind = "round"): Operation<void> {
           generation = entry;
           sequence = 0;
           observed.clear();
           active.clear();
-          round = yield* start("Round", undefined);
+          round = kind === "round" ? yield* start("Round", undefined) : undefined;
           announce();
         },
         close(entry: string): void {

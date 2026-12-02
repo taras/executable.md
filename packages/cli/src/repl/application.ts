@@ -501,6 +501,7 @@ export interface ReplSidekickSubmit {
 }
 
 export interface ReplSidekickReading {
+  readonly responseActivity?: { readonly reply: string; readonly activity: ReplActivity };
   readonly followSkipped?: ReadonlySet<string>;
   readonly feedback?: readonly SidekickFeedback[];
   readonly liveRoundDelivery?: SidekickRoundDelivery & {
@@ -4823,7 +4824,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   }
   const detail = staging?.componentActivity;
   if (detail !== undefined) {
-    facts.push(detail.entry, detail.label, detail.elapsed);
+    facts.push(detail.entry, detail.reply, detail.label, detail.elapsed);
   }
   for (const slot of staging?.activity ?? []) {
     facts.push(slot.key, slot.entry, slot.identity, slot.label, slot.elapsed);
@@ -13183,6 +13184,19 @@ function chatComponentActivity(view: ReplView, workspace: ReplWorkspace): ReplAc
     : undefined;
 }
 
+function chatResponseActivity(view: ReplView) {
+  const reading = view.live.sidekick;
+  const detail = reading?.responseActivity;
+  if (view.state.route.at !== undefined || detail === undefined) {
+    return undefined;
+  }
+  return reading?.chat.some(
+    (item) => item.key === detail.reply && item.conversation === reading.reading,
+  )
+    ? detail
+    : undefined;
+}
+
 function componentSeconds(activity: ReplActivity, at: number): number {
   return Math.max(0, Math.floor(at - activity.started));
 }
@@ -13199,7 +13213,7 @@ export function nextChatActivitySecond(
   ) {
     return undefined;
   }
-  const component = chatComponentActivity(view, workspace);
+  const component = chatComponentActivity(view, workspace) ?? chatResponseActivity(view)?.activity;
   let next =
     component === undefined
       ? Infinity
@@ -13216,11 +13230,7 @@ export function nextChatActivitySecond(
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly follow?: boolean;
-  readonly componentActivity?: {
-    readonly entry: string;
-    readonly label: string;
-    readonly elapsed: number;
-  };
+  readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
     key: string;
     entry: string;
@@ -13237,18 +13247,28 @@ interface ReplChatStaging {
   readonly showUsage: boolean;
 }
 
+interface ReplChatComponentActivity {
+  readonly entry: string;
+  readonly reply?: string;
+  readonly label: string;
+  readonly elapsed: number;
+}
+
 function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
   const workspace = staged(view);
   if (workspace === undefined) {
     return undefined;
   }
-  const detail = chatComponentActivity(view, workspace);
+  const round = chatComponentActivity(view, workspace);
+  const response = round === undefined ? chatResponseActivity(view) : undefined;
+  const detail = round ?? response?.activity;
   return {
     componentActivity:
       detail === undefined
         ? undefined
         : {
             entry: detail.entry,
+            reply: response?.reply,
             label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
             elapsed: componentSeconds(detail, view.frameAt ?? detail.started),
           },
@@ -13394,14 +13414,8 @@ function workComposed(
       }
     }
     const detail = staging.componentActivity;
-    if (running && detail?.entry === entry.key) {
-      found.push({
-        kind: "text",
-        key: `sidekick:work:${entry.key}:component-activity`,
-        text: `${CONTROL_ROOM}${MARKER_ROOM}${detail.label}`,
-        tail: ` · ${detail.elapsed}s`,
-        style: styleOf("metadata"),
-      });
+    if (running && detail?.reply === undefined && detail?.entry === entry.key) {
+      found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
     }
     if (staging.showUsage && one.usageLine !== undefined) {
       found.push(
@@ -13415,6 +13429,16 @@ function workComposed(
     }
   }
   return found;
+}
+
+function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {
+  return {
+    kind: "text",
+    key: `${key}:component-activity`,
+    text: `${CONTROL_ROOM}${MARKER_ROOM}${detail.label}`,
+    tail: ` · ${detail.elapsed}s`,
+    style: styleOf("metadata"),
+  };
 }
 
 /**
@@ -13623,6 +13647,10 @@ function workspaceChatComposed(
         text: `${MARKER_ROOM}${item.usageLine}`,
         style: styleOf("metadata"),
       });
+    }
+    const activity = staging.componentActivity;
+    if (activity?.reply === item.key) {
+      items.push(componentActivityRow(key, activity));
     }
     items.push(...workComposed(staging, key, deliveries.get(item.key)));
     for (const packet of feedback.get(item.key) ?? []) {

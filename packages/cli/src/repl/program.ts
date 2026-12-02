@@ -4227,6 +4227,10 @@ function sidekickReadingOf(
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     followSkipped: owner.followSkipped,
+    responseActivity:
+      live?.componentActivity !== undefined
+        ? { reply: itemKey(live.conversation, live.response), activity: live.componentActivity }
+        : undefined,
     liveRoundDelivery:
       live?.roundDelivery === undefined
         ? undefined
@@ -4626,9 +4630,10 @@ export function sidekickChatRows(
   if (
     previewing === undefined &&
     live?.phase === "evaluating" &&
-    known.submits.some(
-      (submit) => submit.conversation === live.conversation && submit.response === live.response,
-    )
+    (live.componentActivity !== undefined ||
+      known.submits.some(
+        (submit) => submit.conversation === live.conversation && submit.response === live.response,
+      ))
   ) {
     const key = itemKey(live.conversation, live.response);
     if (!chat.some((row) => row.key === key)) {
@@ -5552,6 +5557,7 @@ function* prepared(
       let view = yield* compose(size);
       if (
         view.live.componentActivity !== undefined ||
+        view.live.sidekick?.responseActivity !== undefined ||
         view.live.agent.slots.some((slot) => slot.activity && slot.activity.finished === undefined)
       ) {
         // A new subscriber can reuse the last acknowledged animation tick.

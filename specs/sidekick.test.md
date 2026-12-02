@@ -1213,3 +1213,64 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+<Test name="Detailed activity identifies a component executing in Sidekick’s own response" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/review-hold.md"} plugins={[fixtures + "/review-hold.ts"]}>
+        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Repl.Focus.Message />
+        <Terminal.Type text="Review this now." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] Review this now." as="active" />
+        <Terminal.WaitForText text="(preview): Checking now" />
+
+        ```sh exec
+        while [ ! -f review-arriving ]; do sleep 0.02; done
+        test "$(cat review-arriving)" = 0
+        test ! -f review-entered.json
+        ```
+
+        <File path="clock-1">advance</File>
+
+        ```sh exec
+        while [ ! -s review-entered.json ]; do sleep 0.02; done
+        ```
+
+        <File path="review-entered.json" as="entry" />
+        <AssertEquals actual={JSON.parse(entry)} expected={{entered: 1, rounds: 0}} />
+        <File path="clock-3">advance</File>
+
+        ```sh exec
+        while [ ! -f at-3 ]; do sleep 0.02; done
+        sleep 2
+        ```
+
+        <Terminal.Screenshot name="activity-response-held-at-3s" />
+        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
+        <Terminal.WaitForText text="HEAD · EMPTY" />
+        <Terminal.WaitForText text="(preview): Checking now" as="comment" />
+        <Terminal.WaitForText text="[S] working" as="working" />
+        <Terminal.WaitForText text="ReviewHold · " count={1} timeout="5s" />
+        <Terminal.WaitForText text="ReviewHold · 2s" endOfLine={true} as="line" timeout="5s" />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Send sidekick a message" as="composer" />
+          <AssertEquals actual={active.row < comment.row && active.row < working.row && working.row < composer.row && active.row < line.row && line.row < composer.row && line.column >= active.column} expected={true} />
+        </Terminal.Region>
+        <File path="review-release">release</File>
+        <Terminal.WaitForText text="(preview): Checking now" present={false} />
+        <Terminal.WaitForText text="│   [S] Checking now" endOfLine={true} />
+        <Terminal.WaitForText text="ReviewHold · " present={false} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
