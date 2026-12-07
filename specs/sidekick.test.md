@@ -1525,9 +1525,11 @@ before allowing their replies to stream.
 
 <Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">
   <Cwd as="checkout" />
-  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <XMD.Build checkout={checkout}>
     <TempDir>
+      <File path="sidekick-config-peer.cjs">{peer}</File>
+      <Let as="agent" value="node ./sidekick-config-peer.cjs" />
       <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
         <Terminal.Focus target="sidekick-composer" />
         <Terminal.Type text="Unsent draft" />
@@ -1542,11 +1544,11 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="(fixture-balanced)" as="modelId" />
         <Terminal.WaitForText text="Agent" row={modelId.row - 1} as="agentLabel" />
         <Terminal.WaitForText text="Model" row={modelId.row} as="modelLabel" />
-        <Terminal.WaitForText text="Balanced" row={modelLabel.row} as="firstModel" />
+        <Terminal.WaitForText text="Balanced (fixture-balanced)" row={modelLabel.row} as="firstModel" />
         <Terminal.WaitForText text="Fast (fixture-fast)" row={modelLabel.row + 1} as="secondModel" />
-        <Terminal.WaitForText text="sidekick-config-peer.cjs" row={agentLabel.row} as="agentValue" />
+        <Terminal.WaitForText text={agent} row={agentLabel.row} as="agentValue" />
         <AssertEquals actual={agentLabel.column} expected={modelLabel.column} />
-        <AssertEquals actual={agentValue.column} expected={firstModel.column} />
+        <AssertEquals actual={agentValue.column} expected={firstModel.column} msg="Agent and Model values start in the same column" />
         <AssertEquals actual={firstModel.column} expected={secondModel.column} />
         <Terminal.WaitForText text="[configure" row={opener.row} present={false} />
         <Terminal.WaitForText text="Requested:" present={false} />
@@ -1592,9 +1594,11 @@ before allowing their replies to stream.
 
 <Test name="Configure keeps unapplied edits quiet and reports pending and confirmed settings" timeout="90s">
   <Cwd as="checkout" />
-  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <XMD.Build checkout={checkout}>
     <TempDir>
+      <File path="sidekick-config-peer.cjs">{peer}</File>
+      <Let as="agent" value="node ./sidekick-config-peer.cjs" />
       <File path="provider-mode">normal</File>
       <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
         <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
@@ -1660,9 +1664,11 @@ before allowing their replies to stream.
 
 <Test name="Configure offers only the editable Agent field for a provider without models" timeout="60s">
   <Cwd as="checkout" />
-  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <XMD.Build checkout={checkout}>
     <TempDir>
+      <File path="sidekick-config-peer.cjs">{peer}</File>
+      <Let as="agent" value="node ./sidekick-config-peer.cjs" />
       <File path="provider-mode">no-models</File>
       <XMD.Repl columns={72} rows={20} sidekick-agent={agent}>
         <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
@@ -1682,10 +1688,12 @@ before allowing their replies to stream.
 
 <Test name="A provider refusal names the last confirmed settings only when known" timeout="90s">
   <Cwd as="checkout" />
-  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <File path="packages/cli/tests/fixtures/sidekick-config-peer.cjs" as="peer" />
   <XMD.Build checkout={checkout}>
     <Each in={[true, false]} let="prior">
       <TempDir>
+        <File path="sidekick-config-peer.cjs">{peer}</File>
+        <Let as="agent" value="node ./sidekick-config-peer.cjs" />
         <File path="provider-mode">normal</File>
         <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
           <Terminal.WaitForText text="sidekick-config-peer.cjs" as="opener" />
