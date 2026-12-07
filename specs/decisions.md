@@ -563,6 +563,18 @@ evaluation and the findings go to a separate report on the Main Health run. The 
 while triage reads evidence. Maintainers decide whether to retry or file a
 flake issue.
 
+Triage can ask Codex to review one unresolved original assertion when an
+OpenAI API key is available. The GitHub Contents API supplies the scenario at
+the failing SHA. The Codex CLI runs in an empty temporary directory through a one-request
+gateway. The gateway accepts the configured model's text response and submits
+no tools to the provider. The key stays with the gateway. The prompt, raw
+response and evidence stay outside the journal. Only a bounded diagnosis that
+cites the supplied original log and scenario source can enter the report.
+Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
+`CI_TRIAGE_CODEX_MODEL` and `CI_TRIAGE_CODEX_EFFORT` repository variables for
+operators. Set the `OPENAI_API_KEY` repository secret to enable trusted runs.
+
+
 **Required status checks: one, not eight.** GitHub's rule matches check-run
 names, and every job is its own check run; there is no built-in check meaning
 "the CI workflow passed". Listing the jobs would put a hand-maintained copy of

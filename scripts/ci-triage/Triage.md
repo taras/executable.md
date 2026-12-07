@@ -8,6 +8,8 @@ props:
   sha: { type: string, pattern: "^[0-9a-f]{40}$" }
   incident: { type: integer, minimum: 1 }
   first: { type: integer, minimum: 1, description: Earlier failed attempt when reporting a recovery }
+  model: { type: string, default: gpt-6-luna, pattern: "^[a-zA-Z0-9][a-zA-Z0-9.-]{0,79}$" }
+  effort: { type: string, enum: [none, low, medium, high, xhigh, max], default: low }
 ---
 
 # Triage main CI
@@ -39,5 +41,5 @@ const triageStarted = { repo: props.repo, ...source };
 ```
 
 <Output>
-  <Collect source={source} repo={props.repo} />
+  <Collect source={source} repo={props.repo} model={props.model} effort={props.effort} />
 </Output>

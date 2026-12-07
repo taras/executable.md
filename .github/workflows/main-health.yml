@@ -97,10 +97,20 @@ jobs:
       - name: Prepare the trusted checkout
         run: deno task setup
 
+      - name: Prepare the optional Codex CLI
+        continue-on-error: true
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ci-triage-codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.172.0
+          "$RUNNER_TEMP/ci-triage-codex/node_modules/.bin/codex" --version
+
       - name: Collect and analyze the selected attempt
         id: analyze
         env:
           GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          TRIAGE_CODEX_BIN: ${{ runner.temp }}/ci-triage-codex/node_modules/.bin/codex
+          TRIAGE_MODEL: ${{ vars.CI_TRIAGE_CODEX_MODEL || 'gpt-6-luna' }}
+          TRIAGE_EFFORT: ${{ vars.CI_TRIAGE_CODEX_EFFORT || 'low' }}
         run: |
           output="$RUNNER_TEMP/ci-triage"
           stderr="$RUNNER_TEMP/ci-triage.stderr"
@@ -113,6 +123,7 @@ jobs:
             scripts/ci-triage/Triage.md --props-repo "$GITHUB_REPOSITORY" \
             --props-run "$run" --props-attempt "$attempt" --props-sha "$sha" \
             --props-incident "$incident" --props-first "$first" \
+            --props-model "$TRIAGE_MODEL" --props-effort "$TRIAGE_EFFORT" \
             > "$output/report.md" 2> "$stderr"; then
             exit 0
           else

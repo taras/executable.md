@@ -1,11 +1,11 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { exists, ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { delimiter, join } from "node:path";
 import { env } from "node:process";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url);
 const path = (relative: string) => fileURLToPath(new URL(relative, root));
@@ -16,7 +16,12 @@ const rawMetadata = "TRIAGE_RAW_METADATA_SENTINEL";
 const rawArchive = "TRIAGE_RAW_ARCHIVE_SENTINEL";
 const prefix = "repos/owner/project/actions";
 
-function runTriage(fixture: string, journal: string, fail: boolean) {
+function runTriage(
+  fixture: string,
+  journal: string,
+  fail: boolean,
+  control?: { mode: string; credential: boolean },
+) {
   return exec("deno", {
     cwd: path("."),
     env: {
@@ -24,6 +29,8 @@ function runTriage(fixture: string, journal: string, fail: boolean) {
       GH_TOKEN: token,
       TRIAGE_TEST_FIXTURE: fixture,
       TRIAGE_TEST_FAIL: fail ? "yes" : "no",
+      TRIAGE_TEST_MODE: control?.mode ?? "",
+      OPENAI_API_KEY: control?.credential ? "TRIAGE_CONTROL_CREDENTIAL" : "",
     },
     arguments: [
       "run",
@@ -31,7 +38,9 @@ function runTriage(fixture: string, journal: string, fail: boolean) {
       "--cached-only",
       "--frozen",
       "--node-modules-dir=none",
-      "packages/cli/src/deno.ts",
+      "--config",
+      "deno.json",
+      control ? join(fixture, "control.ts") : "packages/cli/src/deno.ts",
       "run",
       "--include",
       "scripts/ci-triage/components",
@@ -44,7 +53,7 @@ function runTriage(fixture: string, journal: string, fail: boolean) {
       "--props-run",
       "42",
       "--props-attempt",
-      "3",
+      control ? "1" : "3",
       "--props-sha",
       sha,
       "--props-incident",
@@ -88,6 +97,63 @@ if (args.join(" ") === "api --help") {
 `,
   );
   yield* exec("chmod", { arguments: ["+x", gh] }).expect();
+}
+
+function* configureReviewControl(fixture: string) {
+  const cli = pathToFileURL(path("packages/cli/src/deno.ts")).href;
+  yield* writeTextFile(
+    join(fixture, "control.ts"),
+    `
+globalThis.fetch = async (url, options) => {
+  const body = JSON.parse(options.body);
+  const evidence = JSON.parse(body.input[1].content);
+  if (String(url) !== "https://api.openai.com/v1/responses" ||
+      options.headers.authorization !== "Bearer TRIAGE_CONTROL_CREDENTIAL" ||
+      body.model !== "gpt-6-luna" || body.reasoning.effort !== "low" ||
+      body.tools.length || body.tool_choice !== "none" || body.store ||
+      evidence.log[0].text !== "control: Expected 17 but observed 23. TRIAGE_PRIVATE_ASSERTION" ||
+      !evidence.source.some(row => row.text.includes("AssertEquals"))) {
+    throw new Error("Control did not receive the bounded original evidence.");
+  }
+  await Deno.writeTextFile(Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + Deno.env.get("TRIAGE_TEST_MODE"), "yes");
+  if (Deno.env.get("TRIAGE_TEST_MODE") === "refusal") return new Response("", {status: 403});
+  const source = Deno.env.get("TRIAGE_TEST_MODE") === "invalid" ? 999 : 2;
+  const answer = JSON.stringify({diagnosis:"The observed value differs from the fixture target.",log:2,source});
+  return Response.json({status:"completed",model:"gpt-6-luna",output:[
+    {type:"message",role:"assistant",content:[{type:"output_text",text:answer}]}
+  ]});
+};
+await import(${JSON.stringify(cli)});
+`,
+  );
+
+  const codex = join(fixture, "codex");
+  yield* writeTextFile(
+    codex,
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+async function main() {
+  if (process.env.OPENAI_API_KEY || process.env.GH_TOKEN || !process.env.CODEX_HOME ||
+      !args.includes("--ephemeral") || !args.includes("read-only") ||
+      args[args.indexOf("--model") + 1] !== "gpt-6-luna") process.exit(3);
+  const setting = args.find(value => value.startsWith("model_providers.triage.base_url="));
+  const url = JSON.parse(setting.split("=").slice(1).join("="));
+  const response = await fetch(url + "/responses", {method:"POST",
+    headers:{authorization:"Bearer " + process.env.TRIAGE_GATEWAY_TOKEN},
+    body:JSON.stringify({tools:[{type:"function",name:"must_not_reach_provider"}]})});
+  if (!response.ok) process.exit(2);
+  const events = (await response.text()).split("\\n").filter(line => line.startsWith("data: "))
+    .map(line => JSON.parse(line.slice(6)));
+  const text = events.find(event => event.type === "response.output_text.delta").delta;
+  console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text}}));
+}
+main().catch(() => process.exit(4));
+`,
+  );
+  if (env.CI_TRIAGE_CONTROL_CODEX) {
+    yield* writeTextFile(codex, `#!/bin/sh\nexec "${env.CI_TRIAGE_CONTROL_CODEX}" "$@"\n`);
+  }
+  yield* exec("chmod", { arguments: ["+x", codex] }).expect();
 }
 
 function assertPrivateJournal(journal: string) {
@@ -245,5 +311,84 @@ describe("production CI triage", () => {
     expect(journal).toContain("CI job and artifact listings");
     expect(journal).not.toContain("Triage report written");
     assertPrivateJournal(journal);
+  });
+  it("requires a real prompt round trip for an unresolved case and skips known signatures", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-judgment-");
+    yield* configureGh(cwd);
+    yield* configureReviewControl(cwd);
+    const scenario = "# Control\n<AssertEquals actual={23} expected={17} />\n";
+    const path = "specs/control.test.md";
+    const log = [
+      '[xmd test] fail test "control" at specs/control.test.md:1:1 (error)',
+      "control: Expected 17 but observed 23. TRIAGE_PRIVATE_ASSERTION",
+    ];
+    function* routes(known: boolean) {
+      const failed = known
+        ? job(101, 1, "Install dependencies", "failure", [
+            "error: Fail extracting tarball",
+            "Failed to install 1 package",
+          ])
+        : job(101, 1, "Test", "failure", log);
+      yield* writeTextFile(
+        join(cwd, "routes.json"),
+        JSON.stringify({
+          [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 1 },
+          [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: {
+            jobs: [{ ...failed, log: undefined, run_id: 42, head_sha: sha }],
+          },
+          [prefix + "/runs/42/artifacts?per_page=100&page=1"]: { artifacts: [] },
+          [prefix + "/jobs/101/logs"]: failed.log,
+          [`repos/owner/project/contents/${path}?ref=${sha}`]: {
+            path,
+            encoding: "base64",
+            size: scenario.length,
+            content: btoa(scenario),
+          },
+        }),
+      );
+    }
+
+    yield* routes(true);
+    const known = yield* runTriage(cwd, "known.jsonl", false, {
+      mode: "known",
+      credential: true,
+    }).expect();
+    expect(known.stdout).toContain("Setup failure (tarball extraction)");
+    expect(yield* exists(join(cwd, "provider-called-known"))).toBe(false);
+
+    yield* routes(false);
+    const missing = yield* runTriage(cwd, "missing.jsonl", false, {
+      mode: "missing",
+      credential: false,
+    }).expect();
+    expect(missing.stdout).toContain("Configure OPENAI_API_KEY");
+    expect(yield* exists(join(cwd, "provider-called-missing"))).toBe(false);
+
+    for (const mode of ["refusal", "invalid", "accepted"]) {
+      const result = yield* runTriage(cwd, mode + ".jsonl", false, {
+        mode,
+        credential: true,
+      }).expect();
+      expect(result.stdout).toContain("Test candidate");
+      expect(yield* exists(join(cwd, "provider-called-" + mode))).toBe(true);
+      if (mode === "accepted") {
+        expect(result.stdout).toContain("The observed value differs from the fixture target");
+        expect(result.stdout).toContain("[Job 101, log line 2]");
+        expect(result.stdout).toContain("specs/control.test.md#L2");
+      } else {
+        expect(result.stdout).toContain("provider returned no validated diagnosis");
+        expect(result.stdout).not.toContain("Codex judgment");
+      }
+      const journal = yield* readTextFile(join(cwd, mode + ".jsonl"));
+      for (const privateText of [
+        "TRIAGE_CONTROL_CREDENTIAL",
+        "TRIAGE_PRIVATE_ASSERTION",
+        "AssertEquals",
+        "The observed value differs from the fixture target",
+      ]) {
+        expect(journal).not.toContain(privateText);
+      }
+      assertPrivateJournal(journal);
+    }
   });
 });
