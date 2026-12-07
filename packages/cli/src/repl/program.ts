@@ -315,6 +315,11 @@ export interface HeadlessReplRoot {
   }): Operation<void>;
 }
 
+/** Observe the workspace of a successfully committed command frame. */
+export const ReplWorkspaceObservation = createContext<
+  ((message: string, workspace: ReplView["workspace"]) => void) | undefined
+>("executablemd.cli.repl.workspace-observation", undefined);
+
 /**
  * What one `xmd repl` invocation was asked to do.
  *
@@ -324,11 +329,6 @@ export interface HeadlessReplRoot {
  * than assembled again: one profile means the second entry of a session cannot
  * run under different rules from the first.
  */
-/** Observe the workspace of a successfully committed command frame. */
-export const ReplWorkspaceObservation = createContext<
-  ((message: string, workspace: ReplView["workspace"]) => void) | undefined
->("executablemd.cli.repl.workspace-observation", undefined);
-
 export interface ReplProgramOptions {
   readonly startup?: Result<ReplStartup>;
   readonly coldTerminal?: ColdReplTerminal;
