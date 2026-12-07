@@ -55,7 +55,6 @@ import { testForSidekick } from "./sidekick/admission.ts";
  */
 
 import {
-  createContext,
   createQueue,
   ensure,
   Err,
@@ -314,11 +313,6 @@ export interface HeadlessReplRoot {
     readonly cwd: string;
   }): Operation<void>;
 }
-
-/** Observe the workspace of a successfully committed command frame. */
-export const ReplWorkspaceObservation = createContext<
-  ((message: string, workspace: ReplView["workspace"]) => void) | undefined
->("executablemd.cli.repl.workspace-observation", undefined);
 
 /**
  * What one `xmd repl` invocation was asked to do.
@@ -2378,7 +2372,6 @@ function* drive(
 
     const projectRows = createSidekickRowProjection();
     const projectWorkspace = createWorkspaceProjection();
-    const observeWorkspace = yield* ReplWorkspaceObservation.get();
 
     /**
      * What this execution's Sidekick says, for one state's own reading.
@@ -2494,6 +2487,29 @@ function* drive(
       }
     }
 
+    function build(
+      candidate: ReplState,
+      resolved: ReplReading,
+      at: ReplTerminalSize,
+      sidekick: ReplSidekickReading,
+    ): ReplView {
+      // A resize recomposes the resolved reading, not a new session snapshot.
+      const view = viewFor(
+        candidate,
+        resolved.model,
+        liveOf(current, preparingOf(admitting), sidekick),
+        at,
+        focused,
+        resolved.navigation,
+      );
+      return view.ok
+        ? withWorkspace(
+            view.value,
+            projectWorkspace(resolved.model, sidekick, dispatch.queue, follow),
+          )
+        : refusedView(candidate, view.error.message, at);
+    }
+
     function* inputView(candidate: ReplState, at: ReplTerminalSize, prepareTabs = false) {
       const attended =
         current.attend === undefined
@@ -2502,18 +2518,7 @@ function* drive(
       if (attended !== undefined && !attended.ok) {
         return refusedView(candidate, attended.error.message, at);
       }
-      const view = build(
-        candidate,
-        attended?.value ?? reading,
-        current,
-        at,
-        focused,
-        preparingOf(admitting),
-        sidekickReading(candidate),
-        dispatch.queue,
-        follow,
-        projectWorkspace,
-      );
+      const view = build(candidate, attended?.value ?? reading, at, sidekickReading(candidate));
       // The footer this screen draws, so a geometry question is asked of the
       // frame that is actually painted.
       const showing = tabs.length === 0 ? view : withTabs(view, prepareTabs);
@@ -3443,18 +3448,7 @@ function* drive(
       const candidate = route === state.route ? state : { ...state, route };
       const rawView =
         broken === undefined
-          ? build(
-              candidate,
-              reading,
-              current,
-              at,
-              focused,
-              preparingOf(admitting),
-              sidekickReading(state),
-              dispatch.queue,
-              follow,
-              projectWorkspace,
-            )
+          ? build(candidate, reading, at, sidekickReading(state))
           : refusedView(state, broken, at, focused);
       const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
       const canShowHints =
@@ -4022,7 +4016,6 @@ function* drive(
         committed = again;
       }
       keepCommitted(committed);
-      observeWorkspace?.(committed.view.state.message, committed.view.workspace);
       activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
       activitySecond = nextChatActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
@@ -4793,7 +4786,27 @@ function preparingOf(admitting: Admitting): ReplPreparing | undefined {
   return held === undefined ? undefined : { requested: held.pausing };
 }
 
-export function createWorkspaceProjection() {
+function sameWorkspaceEntries(
+  previous: ReplReading["model"]["entries"],
+  next: ReplReading["model"]["entries"],
+): boolean {
+  if (previous === next) {
+    return true;
+  }
+  // Paged readings rebuild the array even when the selected immutable entries
+  // are unchanged. A reloaded page or a different prefix can safely miss.
+  if (previous.length !== next.length) {
+    return false;
+  }
+  for (let index = 0; index < next.length; index++) {
+    if (previous[index] !== next[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function createWorkspaceProjection() {
   let retained:
     | {
         readonly entries: ReplReading["model"]["entries"];
@@ -4801,30 +4814,29 @@ export function createWorkspaceProjection() {
         readonly turns: ReplSidekickReading["turns"];
         readonly submits: ReplSidekickReading["submits"];
         readonly feedback: ReplSidekickReading["feedback"];
-        readonly follow: boolean | undefined;
+        readonly follow: boolean;
         readonly workspace: ReturnType<typeof workspaceOf>;
       }
     | undefined;
   return (
     model: ReplReading["model"],
-    sidekick: ReplSidekickReading | undefined,
-    queue: SidekickDispatch["queue"] | undefined,
-    follow: boolean | undefined,
+    sidekick: ReplSidekickReading,
+    queue: SidekickDispatch["queue"],
+    follow: boolean,
   ): ReturnType<typeof workspaceOf> => {
     // The owner's retained rows are immutable. A live overlay or a nonempty
     // queue has no corresponding stable identity at this boundary.
     const reusable =
-      sidekick?.immutableChat === true &&
-      (queue === undefined || (queue.pending.length === 0 && queue.held === undefined));
+      sidekick.immutableChat === true && queue.pending.length === 0 && queue.held === undefined;
     if (
       reusable &&
       retained !== undefined &&
-      retained.entries === model.entries &&
       retained.chat === sidekick.chat &&
       retained.turns === sidekick.turns &&
       retained.submits === sidekick.submits &&
       retained.feedback === sidekick.feedback &&
-      retained.follow === follow
+      retained.follow === follow &&
+      sameWorkspaceEntries(retained.entries, model.entries)
     ) {
       return retained.workspace;
     }
@@ -4832,12 +4844,12 @@ export function createWorkspaceProjection() {
       model,
       sidekick,
       {
-        held: queue?.held,
-        pending: Object.freeze(
-          (queue?.pending ?? []).map(({ key, text, exchange }) =>
-            Object.freeze({ key, text, origin: exchange.snapshot.origin }),
-          ),
-        ),
+        held: queue.held,
+        pending: queue.pending.map(({ key, text, exchange }) => ({
+          key,
+          text,
+          origin: exchange.snapshot.origin,
+        })),
       },
       follow,
     );
@@ -4854,47 +4866,6 @@ export function createWorkspaceProjection() {
       : undefined;
     return workspace;
   };
-}
-
-/** The view for the state that stands, or a refusal naming why there is none. */
-function build(
-  state: ReplState,
-  reading: ReplReading,
-  session: ReplSession,
-  size: ReplTerminalSize,
-  focused: string | undefined,
-  preparing: ReplPreparing | undefined,
-  /**
-   * What this execution's Sidekick says, read when the frame is asked for.
-   *
-   * The reading rather than the owner: naming the pending question is the
-   * loop's, because the name has to be the same one every frame and every
-   * action uses, and only the loop holds that mapping.
-   */
-  sidekick: ReplSidekickReading | undefined,
-  queue: SidekickDispatch["queue"] | undefined,
-  follow: boolean | undefined,
-  projectWorkspace: ReturnType<typeof createWorkspaceProjection>,
-): ReplView {
-  // Both halves from the reading that was resolved, never from the session
-  // again. A resize recomposes at a new size, not at a new snapshot.
-  const view = viewFor(
-    state,
-    reading.model,
-    liveOf(session, preparing, sidekick),
-    size,
-    focused,
-    reading.navigation,
-  );
-  // The staged composition, on the screen a person is actually working in.
-  // What it shows is read from this execution rather than supplied — the
-  // reading this frame was resolved at, and what this execution's Sidekick
-  // acknowledged doing to it: see `workspaceOf`.
-  return view.ok
-    ? withWorkspace(view.value, {
-        ...projectWorkspace(reading.model, sidekick, queue, follow),
-      })
-    : refusedView(state, view.error.message, size);
 }
 
 /** Wake the loop whenever this session's history or visible overlay moves. */
