@@ -1582,41 +1582,12 @@ before allowing their replies to stream.
   ~~~~
 </Let>
 
-<Let as="readRetryJournal" select="code">
-  ```python
-  import json
-  from pathlib import Path
-
-  frame = Path(Path("frame-path").read_text().strip())
-  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
-  journal, = home.rglob("sidekick.jsonl")
-  prompts = []
-  for line in journal.read_text().splitlines():
-      event = json.loads(json.loads(line).get("event", "{}"))
-      if event.get("description", {}).get("type") == "agent_prompt":
-          prompts.append(event)
-  assert "Initialize this Sidekick for an ACP attachment." in prompts[0]["description"]["input"]
-  frame.with_suffix(".prompts.json").write_text(json.dumps(prompts, indent=2))
-  turns = []
-  for prompt in prompts[1:]:
-      result = prompt["result"]["value"]
-      turns.append({
-          "payload": prompt["description"]["input"].split("The person says:\n\n", 1)[1],
-          "status": result["status"],
-          "session": result["sessionKey"],
-          "answer": result["text"].strip(),
-      })
-  Path("turns.json").write_text(json.dumps(turns))
-  ```
-</Let>
-
 <Each in={["retry-first", "remove-last"]} let="branch">
   <Test name={"A failed reply keeps its retry target (" + branch + ")"} timeout="90s">
     <Cwd as="checkout" />
     <TempDir>
       <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
       <File path="retry-peer.md">{retryPeer}</File>
-      <File path="retry-journal.py">{readRetryJournal}</File>
       <Cwd as="scratch" />
       <Let as="invoice" value="Review the invoice." />
       <Let as="subtotal" value="Check the subtotal." />
@@ -1686,12 +1657,53 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[Resume queue]" present={held} />
             <If condition={held}><Terminal.WaitForText text={"[U] " + subtotal} /></If>
             <Terminal.Screenshot name={check.action} as="frame" />
-            <File path="frame-path">{frame}</File>
-            ```sh exec
-            python3 retry-journal.py
+            ```js eval
+            import { API } from "@executablemd/runtime";
+            import { isAbsolute, parse } from "node:path";
+
+            const turns = yield* (function* () {
+              const files = API.Files.operations;
+              function unwrap(result) {
+                if (!result.ok) {
+                  throw result.error;
+                }
+                return result.value;
+              }
+
+              const { dir: capture, name } = parse(frame);
+              const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
+              if (typeof home !== "string" || !isAbsolute(home)) {
+                throw new Error("Bench run.json must name an absolute child REPL home");
+              }
+              const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
+              if (journals.length !== 1) {
+                throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
+              }
+
+              const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
+              const prompts = journal.trimEnd().split("\n")
+                .map(line => JSON.parse(JSON.parse(line).event ?? "{}"))
+                .filter(event => event.description?.type === "agent_prompt");
+              if (!prompts[0]?.description.input.includes("Initialize this Sidekick for an ACP attachment.")) {
+                throw new Error("The first journal prompt must initialize the Sidekick ACP attachment");
+              }
+              unwrap(yield* files.writeTextFile({
+                cwd: capture,
+                path: name + ".prompts.json",
+                content: JSON.stringify(prompts, null, 2),
+              }));
+
+              const marker = "The person says:\n\n";
+              return prompts.slice(1).map(({ description, result }) => {
+                const start = description.input.indexOf(marker);
+                if (start === -1) {
+                  throw new Error("Sidekick turn prompt is missing its payload marker");
+                }
+                const { status, sessionKey, text } = result.value;
+                return { payload: description.input.slice(start + marker.length), status, session: sessionKey, answer: text.trim() };
+              });
+            })();
             ```
-            <File path="turns.json" as="recorded" />
-            <Let as="turns" value={JSON.parse(recorded)} />
             <AssertEquals actual={turns.map(turn => turn.payload)} expected={check.payloads} />
             <AssertEquals actual={turns.map(turn => turn.status)} expected={["failed", ...check.answers.map(() => "completed")]} />
             <AssertEquals actual={typeof turns[0].session === "string" && turns[0].session.length > 0} expected={true} />
