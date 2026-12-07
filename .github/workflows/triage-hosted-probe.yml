@@ -1,0 +1,99 @@
+name: Triage hosted probe
+on:
+  push:
+    branches: [ci/triage-hosted-probe-1796653499]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SOURCE: '{"run":46890945287,"attempt":1,"sha":"be582c8cd0b6b35b7f68c73b782b17e0e9e95675","incident":1628,"first":1}'
+    steps:
+      - name: Record the selected CI attempt
+        id: source
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-triage"
+          jq . <<< "$SOURCE" > "$RUNNER_TEMP/ci-triage/source.json"
+          jq -r '"key=\(.run)-attempt-\(.attempt)"' <<< "$SOURCE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: dd71b5371d8ab13b52ce38f93503de3aab459672
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.23.4"
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Prepare the trusted checkout
+        run: deno task setup
+
+      - name: Collect and analyze the selected attempt
+        id: analyze
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          output="$RUNNER_TEMP/ci-triage"
+          stderr="$RUNNER_TEMP/ci-triage.stderr"
+          read -r run attempt sha incident first < <(
+            jq -r '[.run, .attempt, .sha, .incident, .first] | @tsv' "$output/source.json"
+          )
+          if deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+            packages/cli/src/deno.ts run --include scripts/ci-triage/components \
+            --raw --journal "$output/journal.jsonl" --timeout 8min \
+            scripts/ci-triage/Triage.md --props-repo "$GITHUB_REPOSITORY" \
+            --props-run "$run" --props-attempt "$attempt" --props-sha "$sha" \
+            --props-incident "$incident" --props-first "$first" \
+            > "$output/report.md" 2> "$stderr"; then
+            exit 0
+          else
+            code=$?
+          fi
+          # Error messages can quote evidence, including content the journal rejected.
+          {
+            echo "XMD analysis exited with status $code."
+            if grep -Fq 'secret detection rejected content before it was persisted' "$stderr"; then
+              echo 'XMD refused to persist evidence that matched a credential rule.'
+            elif grep -Fq 'Could not start GitHub CLI for CI evidence.' "$stderr"; then
+              echo 'GitHub CLI could not start. Verify gh is installed and supports gh api.'
+            fi
+            if [[ ! -s "$output/journal.jsonl" ]]; then
+              echo 'XMD produced no journal records.'
+            fi
+          } | tee "$output/failure.txt"
+          exit "$code"
+
+      - name: Summarize triage
+        if: always() && steps.source.outcome == 'success'
+        env:
+          ANALYSIS: ${{ steps.analyze.outcome }}
+        run: |
+          output="$RUNNER_TEMP/ci-triage"
+          {
+            jq -r '"## CI triage for run \(.run), attempt \(.attempt) (incident #\(.incident))"' "$output/source.json"
+            if [[ "$ANALYSIS" == success ]]; then
+              cat "$output/report.md"
+            else
+              echo 'Triage was incomplete. See the workflow steps and the diagnostic artifact.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish triage diagnostics
+        if: always() && steps.source.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ci-triage-${{ steps.source.outputs.key }}-health-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-triage/
+          retention-days: 7
