@@ -31,7 +31,7 @@ export function cliRuntime(): "deno" | "bun" | "node" {
   return Reflect.has(globalThis, "Bun") ? "bun" : "node";
 }
 
-export function cliBase(): string[] {
+export function cliBase(preparedDeno = false): string[] {
   if (Reflect.has(globalThis, "Deno")) {
     // Quiet, because this runtime writes its own progress to the same terminal
     // the command owns. Measured on a pty: `\x1b[0G\x1b[2K\x1b[J` arrived in
@@ -41,7 +41,14 @@ export function cliBase(): string[] {
     // write them again. The rows came back blank in tmux's own emulator and in
     // an independent replay of the same bytes alike. It suppresses nothing the
     // command itself says.
-    return [process.execPath, "run", "--quiet", "--allow-all", entry("deno")];
+    return [
+      process.execPath,
+      "run",
+      "--quiet",
+      "--allow-all",
+      ...(preparedDeno ? ["--node-modules-dir=manual", "--cached-only", "--frozen"] : []),
+      entry("deno"),
+    ];
   }
   if (Reflect.has(globalThis, "Bun")) {
     return [process.execPath, entry("bun")];
@@ -57,8 +64,11 @@ export function cliBase(): string[] {
   ];
 }
 
-export function cliCommand(args: string[]): { command: string; arguments: string[] } {
-  const [command, ...prefix] = cliBase();
+export function cliCommand(
+  args: string[],
+  preparedDeno = false,
+): { command: string; arguments: string[] } {
+  const [command, ...prefix] = cliBase(preparedDeno);
   return { command, arguments: [...prefix, ...args] };
 }
 
@@ -107,6 +117,8 @@ export interface CliRunOptions {
   inheritEnv?: boolean;
   /** Milliseconds before the run is abandoned (default 60s). */
   timeout?: number;
+  /** Use only the prepared dependencies for a Deno child. */
+  preparedDeno?: boolean;
   /**
    * Exactly this text on the child's standard input, followed by end of file.
    *
@@ -144,7 +156,7 @@ export interface CliRun {
  * timeout are configured here so every suite launches the same way.
  */
 export function runCli(args: string[], options: CliRunOptions = {}): CliRun {
-  const launch = cliCommand(args);
+  const launch = cliCommand(args, options.preparedDeno);
   const label = `xmd ${args.join(" ")}`;
   return {
     join: () => bounded(launch, label, options, "join"),
