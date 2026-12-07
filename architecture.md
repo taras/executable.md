@@ -108,11 +108,7 @@ one boundary together, where results are collected, when the last staged one
 is flushed, and what the run settles to; registering the components is not
 one of them.
 
-The CLI assembles these pieces for each command. The REPL remains a private CLI
-feature: its Journal feeds a detached model, then resolved views and a mounted
-terminal tree. Entry-owned component and process observations and Prompt-owned
-provider observations feed its live presentation. Typed actions return to the
-logical root.
+The CLI assembles these pieces for each command. The REPL remains a private CLI feature: its journal feeds a detached model, then resolved views and a mounted terminal tree. Typed actions return to the logical root.
 
 The [Language specification](specs/executable-mdx-spec.md) owns extension
 interfaces; the [Workflow Workspace specification](specs/workflow-workspace-spec.md),
