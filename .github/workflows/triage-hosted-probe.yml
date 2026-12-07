@@ -13,7 +13,7 @@ jobs:
       actions: read
       contents: read
     env:
-      SOURCE: '{"run":46890945287,"attempt":1,"sha":"be582c8cd0b6b35b7f68c73b782b17e0e9e95675","incident":1628,"first":1}'
+      SOURCE: '{"run":45534359258,"attempt":1,"sha":"2ce337a3691140632cc6091a8e460a5fbc11d498","incident":1496,"first":1}'
     steps:
       - name: Record the selected CI attempt
         id: source
@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: dd71b5371d8ab13b52ce38f93503de3aab459672
+          ref: dd6f12b11786019446f81efd54e567d06a1f46b9
           persist-credentials: false
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
@@ -40,10 +40,22 @@ jobs:
       - name: Prepare the trusted checkout
         run: deno task setup
 
-      - name: Collect and analyze the selected attempt
+      - name: Prepare the pinned Codex CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ci-triage-codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.172.0
+          "$RUNNER_TEMP/ci-triage-codex/node_modules/.bin/codex" --version
+
+      - name: Control with native Codex and fake OpenAI upstream
+        working-directory: .
+        run: |
+          CI_TRIAGE_CONTROL_CODEX="$RUNNER_TEMP/ci-triage-codex/node_modules/.bin/codex" \
+            deno task test scripts/tests/ci-triage.test.ts
+
+      - name: Collect the historical assertion without OpenAI credentials
         id: analyze
         env:
           GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ''
         run: |
           output="$RUNNER_TEMP/ci-triage"
           stderr="$RUNNER_TEMP/ci-triage.stderr"
@@ -57,6 +69,7 @@ jobs:
             --props-run "$run" --props-attempt "$attempt" --props-sha "$sha" \
             --props-incident "$incident" --props-first "$first" \
             > "$output/report.md" 2> "$stderr"; then
+            grep -Fq 'Configure OPENAI_API_KEY' "$output/report.md"
             exit 0
           else
             code=$?
