@@ -4643,9 +4643,68 @@ type ReplChatPreparedRow =
       readonly first: boolean;
     };
 
+interface SettledChatPrefix {
+  readonly boundary: string;
+  readonly lineKeys: ReadonlySet<string>;
+  readonly texts: readonly string[];
+  readonly items: readonly ReplChatComposed[];
+  readonly rows: readonly ReplChatPreparedRow[];
+  readonly fitted: readonly ReplFittedLine[];
+  readonly positions: ReadonlyMap<string, number>;
+}
+
+function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): boolean {
+  if (before === next) {
+    return true;
+  }
+  if (
+    before.kind !== next.kind ||
+    before.key !== next.key ||
+    before.style.role !== next.style.role ||
+    before.style.selected !== next.style.selected ||
+    before.style.inspected !== next.style.inspected ||
+    (before.action !== next.action && JSON.stringify(before.action) !== JSON.stringify(next.action))
+  ) {
+    return false;
+  }
+  if (before.kind === "control" || next.kind === "control") {
+    return before.kind === "control" && next.kind === "control" && before.label === next.label;
+  }
+  if (
+    before.text !== next.text ||
+    before.mark?.text !== next.mark?.text ||
+    before.mark?.role !== next.mark?.role ||
+    before.tail !== next.tail ||
+    before.attached !== next.attached
+  ) {
+    return false;
+  }
+  const lines = before.lines;
+  const current = next.lines;
+  return (
+    lines === current ||
+    (lines !== undefined &&
+      current !== undefined &&
+      lines.length === current.length &&
+      lines.every(
+        (line, at) =>
+          line.text === current[at].text &&
+          line.table === undefined &&
+          current[at].table === undefined &&
+          line.runs.length === current[at].runs.length &&
+          line.runs.every(
+            (run, part) =>
+              run.text === current[at].runs[part].text &&
+              run.token === current[at].runs[part].token,
+          ),
+      ))
+  );
+}
+
 function chatSequence(
   composed: readonly ReplChatComposed[],
   fitted?: readonly ReplFittedLine[],
+  prefix?: SettledChatPrefix,
 ): ReplChatSequence {
   const cuts = new Map<string, ReplFittedLine[]>();
   for (const cut of fitted ?? []) {
@@ -4656,8 +4715,8 @@ function chatSequence(
       held.push(cut);
     }
   }
-  const rows: ReplChatPreparedRow[] = [];
-  const positions = new Map<string, number>();
+  const rows: ReplChatPreparedRow[] = prefix === undefined ? [] : [...prefix.rows];
+  const positions = new Map(prefix?.positions);
   for (const one of composed) {
     positions.set(one.key, rows.length);
     if (one.kind === "control") {
@@ -4693,7 +4752,11 @@ function chatSequence(
   for (const [at, one] of rows.entries()) {
     positions.set(one.key, at);
   }
-  return { rows, positions, fitted };
+  return {
+    rows,
+    positions,
+    fitted: prefix === undefined ? fitted : Object.freeze(prefix.fitted.concat(fitted ?? [])),
+  };
 }
 
 function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefined): Described {
@@ -4910,6 +4973,8 @@ export function createChatPreparationStore(
         readonly columns: number;
         readonly rows: number;
         readonly sequence: ReplChatSequence;
+        readonly renderer: ReplRenderer;
+        readonly prefix: SettledChatPrefix | undefined;
         readonly statusFits: ReadonlyMap<string, { text: string; tail: string; fitted: string }>;
       }
     | undefined;
@@ -4927,7 +4992,10 @@ export function createChatPreparationStore(
     *prepare(view, renderer, room) {
       const facts = chatFacts(view);
       const previous =
-        held?.room === room && held.columns === view.size.columns && held.rows === view.size.rows
+        held?.renderer === renderer &&
+        held.room === room &&
+        held.columns === view.size.columns &&
+        held.rows === view.size.rows
           ? held
           : undefined;
       const reading = view.live.sidekick;
@@ -4994,17 +5062,49 @@ export function createChatPreparationStore(
       if (!laid.ok) {
         return laid;
       }
-      const lines = laid.value.flatMap((one) => (one.kind === "text" ? chatLinesOf(one) : []));
-      const preview =
+      const previewIndex =
         reading?.busy === true
-          ? reading.chat.findLast((item) => item.kind === "preview" && item.incomplete !== true)
-          : undefined;
+          ? reading.chat.findLastIndex(
+              (item) =>
+                item.conversation === conversation &&
+                item.kind === "preview" &&
+                item.incomplete !== true,
+            )
+          : -1;
+      const preview = reading?.chat[previewIndex];
       const previewBody =
         preview === undefined
           ? undefined
           : laid.value.findLast(
               (item) => item.kind === "text" && item.key === `sidekick:${preview.key}`,
             );
+      const request =
+        previewBody === undefined
+          ? undefined
+          : reading?.chat.findLast(
+              (item, at) =>
+                at < previewIndex && item.conversation === conversation && item.kind === "person",
+            );
+      const boundaryKey = request === undefined ? undefined : `sidekick:${request.key}:gap`;
+      const boundary =
+        boundaryKey === undefined ? -1 : laid.value.findIndex((item) => item.key === boundaryKey);
+      const retained = previous?.conversation === conversation ? previous?.prefix : undefined;
+      let prefix =
+        retained !== undefined &&
+        boundaryKey === retained.boundary &&
+        boundary === retained.items.length &&
+        retained.items.every((item, at) => sameSettledChatItem(item, laid.value[at]))
+          ? retained
+          : undefined;
+      const linesOf = (items: readonly ReplChatComposed[]) =>
+        items.flatMap((one) => (one.kind === "text" ? chatLinesOf(one) : []));
+      let changed = prefix === undefined ? laid.value : laid.value.slice(boundary);
+      let lines = linesOf(changed);
+      if (prefix !== undefined && lines.some((one) => prefix?.lineKeys.has(one.key))) {
+        prefix = undefined;
+        changed = laid.value;
+        lines = linesOf(changed);
+      }
       const live =
         previewBody?.kind === "text" && previewBody.lines?.every((line) => line.table === undefined)
           ? {
@@ -5042,19 +5142,62 @@ export function createChatPreparationStore(
       }
       liveCuts = undefined;
       // Prune before suspension too: a refused or cancelled fit owns no old candidates.
-      cuts.settle(
+      // The prefix's text is still in this preparation even when fitPlain never sees it.
+      const texts = prefix?.texts;
+      const fittingCuts: ReplPlainFitStore =
+        texts === undefined
+          ? cuts
+          : {
+              ...cuts,
+              settle(suffix, fitRoom, size) {
+                cuts.settle(texts.concat(suffix), fitRoom, size);
+              },
+            };
+      fittingCuts.settle(
         lines.map((one) => one.text),
         room,
         view.size,
       );
       let complete = false;
       try {
-        const fitted = yield* fitPlain(renderer, view.size, lines, room, cuts, append);
+        const fitted = yield* fitPlain(renderer, view.size, lines, room, fittingCuts, append);
         if (!fitted.ok) {
           return fitted;
         }
-        const sequence = chatSequence(laid.value, fitted.value);
+        const sequence = chatSequence(changed, fitted.value, prefix);
+        let nextPrefix = prefix;
+        if (prefix === undefined && boundary > 0 && boundaryKey !== undefined) {
+          const items = laid.value.slice(0, boundary);
+          const prefixLines = linesOf(items);
+          const lineKeys = new Set(prefixLines.map((one) => one.key));
+          const suffix = lines.slice(prefixLines.length);
+          const start = laid.value[boundary];
+          const fittedStart = fitted.value.findIndex((one) => one.line === boundaryKey);
+          const rowStart = sequence.rows.findIndex((one) =>
+            one.kind === "text" ? one.item === start : one === start,
+          );
+          if (fittedStart >= 0 && rowStart >= 0 && !suffix.some((one) => lineKeys.has(one.key))) {
+            const positions = new Map<string, number>();
+            for (const item of items) {
+              const position = sequence.positions.get(item.key);
+              if (position !== undefined) {
+                positions.set(item.key, position);
+              }
+            }
+            nextPrefix = {
+              boundary: boundaryKey,
+              lineKeys,
+              texts: [...new Set(prefixLines.map((one) => one.text))],
+              items,
+              rows: sequence.rows.slice(0, rowStart),
+              fitted: fitted.value.slice(0, fittedStart),
+              positions,
+            };
+          }
+        }
         held = {
+          renderer,
+          prefix: nextPrefix,
           facts,
           rowFacts,
           projection,
@@ -5072,6 +5215,9 @@ export function createChatPreparationStore(
       } finally {
         if (!complete) {
           cuts.settle([], room, view.size);
+          if (held?.prefix !== undefined) {
+            held = { ...held, prefix: undefined };
+          }
         }
       }
     },

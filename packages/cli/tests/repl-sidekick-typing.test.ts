@@ -315,6 +315,112 @@ describe("1048 — selected chat preparation", () => {
     expect(yield* prepare(equalProjection)).toBe(updated);
   });
 
+  it("shares settled chat rows through append and retains their cuts on a full rebuild", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 2, 1);
+    const original = typingView(read, WIDE);
+    const reading = original.live.sidekick;
+    const seed = reading?.chat[0];
+    if (reading === undefined || seed === undefined) {
+      throw new Error("The fixture has no settled chat.");
+    }
+    const source = reading;
+    const renderer = yield* useReplRenderer(WIDE);
+    const cuts = createPlainFitStore();
+    const held = cuts.held;
+    let lookups = 0;
+    let wrappingText: string | undefined;
+    const keep = cuts.keep;
+    cuts.held = (text, room, size) => {
+      if (text === wrappingText) {
+        lookups++;
+      }
+      return held(text, room, size);
+    };
+    cuts.keep = (text, room, size, pieces) => {
+      if (text.includes("Settled wrapping")) {
+        wrappingText = text;
+      }
+      keep(text, room, size, pieces);
+    };
+    const store = createChatPreparationStore(cuts);
+    const settled: ReplSidekickChatRow = {
+      ...seed,
+      key: "settled-wrap",
+      kind: "reply",
+      text: "Settled wrapping ".repeat(12).trimEnd(),
+      hasOutput: true,
+    };
+    const request: ReplSidekickChatRow = { ...seed, key: "current-request", kind: "person" };
+    function* prepare(text: string, older = false, size = WIDE, room = 48, busy = true) {
+      const live: ReplSidekickChatRow = {
+        ...settled,
+        key: "current-answer",
+        kind: busy ? "preview" : "reply",
+        text,
+      };
+      const view = typingView(read, size, original.state, {
+        ...source,
+        busy,
+        chat: [
+          ...source.chat,
+          { ...settled, key: "older", text: older ? "Changed earlier reply" : "Earlier reply" },
+          settled,
+          request,
+          live,
+        ],
+      });
+      const warm = yield* store.prepare(view, renderer, room);
+      const fresh = yield* createChatPreparationStore(createPlainFitStore()).prepare(
+        view,
+        renderer,
+        room,
+      );
+      if (!warm.ok) {
+        throw warm.error;
+      }
+      expect(warm).toEqual(fresh);
+      return warm.value;
+    }
+
+    const text = "An early [label][late-reference] here.\n\nThe live paragraph";
+    const first = yield* prepare(text);
+    const firstRow = first.rows.find((row) => row.key === "sidekick:settled-wrap");
+    const firstFit = first.fitted?.find((row) => row.line === "sidekick:settled-wrap");
+    if (firstRow === undefined || firstFit === undefined || wrappingText === undefined) {
+      throw new Error("The fixture did not fit its settled reply.");
+    }
+    const originalCuts = held(wrappingText, 48, WIDE);
+    expect(originalCuts?.length).toBeGreaterThan(1);
+    lookups = 0;
+    const append = yield* prepare(text + " grows.");
+    expect(append.rows.find((row) => row.key === firstRow.key)).toBe(firstRow);
+    expect(append.fitted?.find((row) => row.key === firstFit.key)).toBe(firstFit);
+    expect(lookups).toBe(0);
+    expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
+    const late = text + " grows.\n\n[late-reference]: https://example.com/reference";
+    const reflow = yield* prepare(late);
+    expect(reflow.rows.some((row) => row.label.includes("An early label here."))).toBe(true);
+    expect(reflow.rows.find((row) => row.key === firstRow.key)).toBe(firstRow);
+
+    const changed = yield* prepare(late, true);
+    expect(changed.rows.some((row) => row.label.includes("Changed earlier reply"))).toBe(true);
+    expect(changed.rows.find((row) => row.key === firstRow.key)).not.toBe(firstRow);
+    expect(lookups).toBeGreaterThan(0);
+    expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
+
+    const finished = yield* prepare(late, true, WIDE, 48, false);
+    expect(finished.rows.find((row) => row.key === firstRow.key)).not.toBe(
+      changed.rows.find((row) => row.key === firstRow.key),
+    );
+    expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
+    const narrow = { columns: 120, rows: 30 };
+    renderer.resize(narrow);
+    yield* prepare(late, true, narrow, 35);
+    expect(held(wrappingText, 48, WIDE)).toBeUndefined();
+    expect(held(wrappingText, 35, narrow)).not.toBe(originalCuts);
+  });
+
   it("matches fresh preparation after changed source facts and keeps one geometry", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const read = yield* generateTypingHistory(page, 2, 32);
