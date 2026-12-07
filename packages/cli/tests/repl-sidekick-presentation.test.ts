@@ -1346,6 +1346,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* chooseEntry(page, "entry-1");
       yield* sendMessage(page, "review it");
       yield* filing.started();
+      yield* page.until("the reply evaluating", (one) => chatHas(one, "evaluating reply · "));
       yield* selectPane(page, "bindings");
       yield* draftText(page, "mine");
       const fed = page.repl.terminal.fed;
@@ -1368,7 +1369,10 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* intoDraft(page);
       expect(draftShows(page.screen(), "mine-still-draft")).toBe(true);
       yield* selectPane(page, "sidekick");
-      yield* page.until("the notice in its pane", (one) => one.shows("[answer sidekick]"));
+      yield* page.until(
+        "the notice and wait in its pane",
+        (one) => one.shows("[answer sidekick]") && chatHas(one, "waiting for your answer · "),
+      );
       expect(page.screen().shows("[submit]")).toBe(false);
       expect(composerHolds(page.screen(), "review it")).toBe(false);
       yield* openedQuestion(page);
