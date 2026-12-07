@@ -139,7 +139,7 @@ import { markGeneratedRequestRefusal } from "./generated-request-refusal.ts";
 import { GeneratedDataExpressions, validateDataExpression } from "./generated-expressions.ts";
 import { capturedBinding } from "./invocation-rules.ts";
 import { renderSegments } from "./render.ts";
-import { scanSegments } from "./scanner.ts";
+import { scanSegments, type UnfinishedConstruct } from "./scanner.ts";
 import { readsBinding } from "./generated-interpolation.ts";
 import { SourceOwner, sourceOwnerDescription } from "./source-owner.ts";
 import { RESERVED_STRUCTURAL, STRUCTURAL_DECLARATIONS, engineSyntaxEntry } from "./structural.ts";
@@ -201,7 +201,8 @@ type Construct =
   | "content"
   | "form"
   | "construct"
-  | "structure";
+  | "structure"
+  | "unclosed-output";
 
 /**
  * The fixed diagnostics.
@@ -211,6 +212,8 @@ type Construct =
  * candidate is untrusted text, and a refusal is not a reason to publish it.
  */
 const CONSTRUCT: Record<Construct, string> = {
+  "unclosed-output":
+    "The response ended before Output closed. Resend the answer with an explicit </Output>.",
   block: "a generated fragment carries an executable code block, which it may not.",
   expression:
     "a generated fragment states an expression prop that is not declarative data over its own " +
@@ -1614,7 +1617,19 @@ function* preflight(
   // reader of the history say which fragment performed an effect — and it is
   // decided here, in the scan preflight runs, rather than by anything watching
   // the expansion afterwards.
-  const segments = scanSegments(source, { generatedSource: id, baseOffset: 0, baseLine: 1 });
+  const unfinished: UnfinishedConstruct[] | undefined = language === "root" ? [] : undefined;
+  const segments = scanSegments(
+    source,
+    { generatedSource: id, baseOffset: 0, baseLine: 1 },
+    undefined,
+    undefined,
+    unfinished,
+  );
+  if (
+    unfinished?.some((element) => element.name === "Output" && element.contentStart !== undefined)
+  ) {
+    throw new Refusal("unclosed-output");
+  }
   // A generated fragment starts with no bindings: it imports none from the
   // document that admitted it, and exports none back to it.
   yield* walk(segments, table, named, new Set<string>(), topLevelLexical(language));

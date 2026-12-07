@@ -1521,6 +1521,26 @@ before allowing their replies to stream.
   </TempDir>
 </Test>
 
+## Correction of an unfinished answer
+
+<Test name="Sidekick corrects an unfinished Output after submitting one entry" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-unclosed-output.md"}>
+        <XMD.Repl.SidekickPrompt text="Run the fixture entry." as="exchange" />
+        <AssertEquals actual={exchange.ending.outcome} expected="completed" />
+        <AssertStringIncludes actual={exchange.output} expected="The check passed." />
+        <Terminal.Resize columns={72} rows={24} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="[S] The check passed." count={1} />
+        <XMD.Repl.SidekickStatus as="status" />
+        <AssertEquals actual={status.entries.length} expected={1} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 ## Configure from the composer
 
 <Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">

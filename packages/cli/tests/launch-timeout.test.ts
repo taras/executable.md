@@ -16,7 +16,7 @@ import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { cliRuntime, runCli } from "@executablemd/test-support/launch";
+import { cliCommand, cliRuntime, runCli } from "@executablemd/test-support/launch";
 
 // The deadline must expire for the failure to exist, so this test always costs
 // its whole limit — kept as small as the slowest host launch leaves safe.
@@ -42,6 +42,34 @@ function useDocument<T>(body: (dir: string) => Operation<T>): Operation<T> {
     return yield* body(dir);
   });
 }
+
+describe("prepared source CLI launch", () => {
+  it("passes prepared Deno flags before the entrypoint only when requested", function* () {
+    const args = ["--version"];
+    const standard = cliCommand(args).arguments;
+    let launched: string[] | undefined;
+    const result = yield* runCli(args, {
+      preparedDeno: true,
+      stdin: "",
+      observeChild(child) {
+        launched = child.spawnargs.slice(1);
+      },
+    }).join();
+
+    expect(result.code).toBe(0);
+    expect(launched).toEqual(
+      cliRuntime() === "deno"
+        ? [
+            ...standard.slice(0, -2),
+            "--node-modules-dir=manual",
+            "--cached-only",
+            "--frozen",
+            ...standard.slice(-2),
+          ]
+        : standard,
+    );
+  });
+});
 
 describe("Harness deadline — an abandoned xmd run keeps its account", () => {
   it("the failure names the deadline and carries both channels", function* () {

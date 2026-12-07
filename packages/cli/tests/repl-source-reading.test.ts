@@ -28,7 +28,7 @@ import { Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 
 import { inertCommandText } from "../src/repl/command-output.ts";
-import { createMarkdownStore, markdownLines } from "../src/repl/markdown.ts";
+import { createMarkdownStore, markdownLines, parseMarkdown } from "../src/repl/markdown.ts";
 import {
   createSourceInspectionStore,
   entryReading,
@@ -2035,4 +2035,79 @@ describe("1535 a written table as cells and as a measured layout", () => {
         "                     │     gamma │ ",
       ]);
     }));
+});
+
+describe("incremental Markdown for a live preview", () => {
+  const earlier = "Earlier **styled** prose. ".repeat(76) + "\n\n";
+
+  function previewFrames() {
+    const parsed: {
+      readonly tree: ReturnType<typeof parseMarkdown>;
+      readonly fragments: Parameters<typeof parseMarkdown>[1];
+    }[] = [];
+    const store = createMarkdownStore((text, fragments) => {
+      const tree = parseMarkdown(text, fragments);
+      parsed.push({ tree, fragments });
+      return tree;
+    });
+
+    return {
+      parsed,
+      frame(
+        text: string,
+        role: "waiting" | "output" = "waiting",
+        destinations = false,
+        key = "reply",
+      ) {
+        const lines = store.lines(text, role, destinations, key);
+        expect(lines).toEqual(markdownLines(text, role, destinations));
+        store.settle();
+        return lines;
+      },
+      close() {
+        store.settle();
+      },
+    };
+  }
+
+  it("reuses completed parser blocks while resolving a newly defined earlier link", function* () {
+    const { parsed, frame } = previewFrames();
+    const body = earlier + "[manual][guide]\n\nTail";
+    expect(frame(body)[2].text).toBe("[manual][guide]");
+    frame(body);
+    expect(parsed).toHaveLength(1);
+    const first = parsed[0].tree.topNode.firstChild?.tree;
+    expect(first).not.toBe(undefined);
+
+    const link = frame(body + " grows.\n\n[guide]: https://example.test/guide")[2];
+    expect(parsed[1].tree.topNode.firstChild?.tree).toBe(first);
+    expect(link.runs).toEqual([{ text: "manual", token: "markdown-link" }]);
+  });
+
+  it("reparses a trailing paragraph that becomes a heading", function* () {
+    const { parsed, frame } = previewFrames();
+    expect(frame(earlier + "Title\n")[2].runs).toEqual([{ text: "Title", token: "waiting" }]);
+    const before = parsed[0].tree.topNode.firstChild;
+    expect(before?.tree).not.toBe(undefined);
+    const heading = frame(earlier + "Title\n-----\n")[2];
+    const after = parsed[1].tree.topNode.firstChild;
+    expect(after?.tree).toBe(before?.tree);
+    expect(after?.nextSibling?.name).toBe("SetextHeading2");
+    expect(heading.runs).toEqual([{ text: "Title", token: "source-heading" }]);
+  });
+
+  it("starts fresh for a replacement, presentation change, different reply or closed preview", function* () {
+    const { parsed, frame, close } = previewFrames();
+    const replacement =
+      earlier.replace("Earlier", "Changed") + "[manual](https://example.test/guide)\n\n";
+    frame(earlier + "Original");
+    frame(replacement);
+    frame(replacement + "Output", "output");
+    const visible = frame(replacement + "Output grows", "output", true);
+    expect(visible[2].text).toBe("manual (https://example.test/guide)");
+    frame(replacement + "Output grows and changes turn", "output", true, "other");
+    close();
+    frame(replacement + "Output grows and changes turn after close", "output", true, "other");
+    expect(parsed.map((one) => one.fragments)).toEqual(Array(6).fill(undefined));
+  });
 });

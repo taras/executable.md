@@ -1,0 +1,447 @@
+import { describe, it } from "@executablemd/test-support/bdd";
+import { expect } from "@executablemd/test-support/expect";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { exists, ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { exec } from "@effectionx/process";
+import { delimiter, join } from "node:path";
+import { env } from "node:process";
+import { pathToFileURL, fileURLToPath } from "node:url";
+
+const root = new URL("../../", import.meta.url);
+const path = (relative: string) => fileURLToPath(new URL(relative, root));
+const sha = "a".repeat(40);
+const token = "TRIAGE_TOKEN_SENTINEL";
+const rawLog = "TRIAGE_RAW_LOG_SENTINEL";
+const rawMetadata = "TRIAGE_RAW_METADATA_SENTINEL";
+const rawArchive = "TRIAGE_RAW_ARCHIVE_SENTINEL";
+const prefix = "repos/owner/project/actions";
+
+function runTriage(
+  fixture: string,
+  journal: string,
+  fail: boolean,
+  control?: { mode: string; credential: boolean },
+) {
+  return exec("deno", {
+    cwd: path("."),
+    env: {
+      PATH: [fixture, env.PATH].join(delimiter),
+      GH_TOKEN: token,
+      TRIAGE_TEST_FIXTURE: fixture,
+      TRIAGE_TEST_FAIL: fail ? "yes" : "no",
+      TRIAGE_TEST_MODE: control?.mode ?? "",
+      OPENAI_API_KEY: control?.credential ? "TRIAGE_CONTROL_CREDENTIAL" : "",
+    },
+    arguments: [
+      "run",
+      "--allow-all",
+      "--cached-only",
+      "--frozen",
+      "--node-modules-dir=none",
+      "--config",
+      "deno.json",
+      control ? join(fixture, "control.ts") : "packages/cli/src/deno.ts",
+      "run",
+      "--include",
+      "scripts/ci-triage/components",
+      "--raw",
+      "--journal",
+      join(fixture, journal),
+      "scripts/ci-triage/Triage.md",
+      "--props-repo",
+      "owner/project",
+      "--props-run",
+      "42",
+      "--props-attempt",
+      control ? "1" : "3",
+      "--props-sha",
+      sha,
+      "--props-incident",
+      "7",
+      "--props-first",
+      "1",
+    ],
+  });
+}
+
+function* configureGh(fixture: string) {
+  const gh = join(fixture, "gh");
+  yield* writeTextFile(
+    gh,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const directory = process.env.TRIAGE_TEST_FIXTURE;
+if (process.env.GH_TOKEN !== ${JSON.stringify(token)}) process.exit(3);
+if (args.join(" ") === "api --help") {
+  process.stdout.write("--allow-escape-sequences");
+  if (process.env.TRIAGE_TEST_FAIL === "yes") {
+    process.stdout.write(process.env.GH_TOKEN);
+    process.stderr.write(${JSON.stringify(rawLog)});
+    process.exitCode = 17;
+  }
+} else if (args.length === 3 && args[0] === "api" && args[1] === "--allow-escape-sequences") {
+  if (args[2] === ${JSON.stringify(prefix + "/artifacts/501/zip")}) {
+    process.stdout.write(fs.readFileSync(path.join(directory, "artifact.zip")));
+  } else {
+    const route = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"))[args[2]];
+    if (route === undefined) {
+      process.stderr.write(process.env.GH_TOKEN);
+      process.exitCode = 1;
+    } else {
+      process.stdout.write(typeof route === "string" ? route : JSON.stringify(route));
+    }
+  }
+} else process.exitCode = 2;
+`,
+  );
+  yield* exec("chmod", { arguments: ["+x", gh] }).expect();
+}
+
+function* configureReviewControl(fixture: string) {
+  const cli = pathToFileURL(path("packages/cli/src/deno.ts")).href;
+  yield* writeTextFile(
+    join(fixture, "control.ts"),
+    `
+globalThis.fetch = async (url, options) => {
+  const body = JSON.parse(options.body);
+  const evidence = JSON.parse(body.input[1].content[0].text);
+  if (String(url) !== "https://api.openai.com/v1/responses" ||
+      options.headers.authorization !== "Bearer TRIAGE_CONTROL_CREDENTIAL" ||
+      body.model !== "gpt-6-luna" || body.reasoning.effort !== "low" ||
+      !body.input[0].content[0].text.startsWith("Judge whether the original diagnostic") ||
+      body.tools.length || body.tool_choice !== "none" || body.store ||
+      evidence.log.length !== 1 || evidence.log[0].line !== 1964 ||
+      evidence.log[0].text !== 'control: wait failed: Timed out waiting for "Enter closes" in history' ||
+      evidence.assertionLine !== 66 || evidence.source.length > 5 ||
+      !evidence.source.some(row => row.line === 66 && row.text.includes('WaitForText text="Enter closes"')) ||
+      !evidence.source.some(row => row.line === 65 && row.text.includes('Key key="Tab"')) ||
+      evidence.source.some(row => row.line === 54)) {
+    throw new Error("Control did not receive the bounded original evidence.");
+  }
+  await Deno.writeTextFile(Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + Deno.env.get("TRIAGE_TEST_MODE"), "yes");
+  if (Deno.env.get("TRIAGE_TEST_MODE") === "refusal") return new Response("", {status: 403});
+  const mode = Deno.env.get("TRIAGE_TEST_MODE");
+  const source = mode === "invalid" ? 65 : 66;
+  const diagnosis = mode === "invented" ? "Press Enter to close history" : mode === "inconclusive" ? "insufficient-evidence" : "text-wait-timeout";
+  const answer = JSON.stringify({diagnosis,log:1964,source});
+  return Response.json({status:"completed",model:"gpt-6-luna-2026-12-01",output:[
+    {type:"message",role:"assistant",content:[{type:"output_text",text:answer}]}
+  ]});
+};
+await import(${JSON.stringify(cli)});
+`,
+  );
+
+  const codex = join(fixture, "codex");
+  yield* writeTextFile(
+    codex,
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+async function main() {
+  if (process.env.OPENAI_API_KEY || process.env.GH_TOKEN || !process.env.CODEX_HOME ||
+      !args.includes("--ephemeral") || !args.includes("read-only") ||
+      args[args.indexOf("--model") + 1] !== "gpt-6-luna") process.exit(3);
+  const setting = args.find(value => value.startsWith("model_providers.triage.base_url="));
+  const url = JSON.parse(setting.split("=").slice(1).join("="));
+  const fs = require("node:fs");
+  const evidence = fs.readFileSync(0, "utf8");
+  const instructionFile = JSON.parse(args.find(value => value.startsWith("model_instructions_file=")).split("=").slice(1).join("="));
+  const response = await fetch(url + "/responses", {method:"POST",
+    headers:{authorization:"Bearer " + process.env.TRIAGE_GATEWAY_TOKEN},
+    body:JSON.stringify({
+      model:"gpt-6-luna", reasoning:{effort:"low"},
+      input:[{type:"message",role:"developer",content:[{type:"input_text",text:fs.readFileSync(instructionFile,"utf8")}]},{type:"message",role:"user",content:[{type:"input_text",text:evidence}]}],
+      tools:[{type:"function",name:"must_not_reach_provider"}]
+    })});
+  if (!response.ok) process.exit(2);
+  const events = (await response.text()).split("\\n").filter(line => line.startsWith("data: "))
+    .map(line => JSON.parse(line.slice(6)));
+  const text = events.find(event => event.type === "response.output_text.delta").delta;
+  console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text}}));
+}
+main().catch(() => process.exit(4));
+`,
+  );
+  if (env.CI_TRIAGE_CONTROL_CODEX) {
+    yield* writeTextFile(codex, `#!/bin/sh\nexec "${env.CI_TRIAGE_CONTROL_CODEX}" "$@"\n`);
+  }
+  yield* exec("chmod", { arguments: ["+x", codex] }).expect();
+}
+
+function assertPrivateJournal(journal: string) {
+  for (const sentinel of [token, rawLog, rawMetadata, rawArchive, "Held answer", "Bench only"]) {
+    expect(journal).not.toContain(sentinel);
+  }
+  for (const line of journal.trim().split("\n")) {
+    expect(typeof JSON.parse(line)).toBe("object");
+  }
+}
+
+function job(id: number, attempt: number, step: string, conclusion: string, lines: string[]) {
+  return {
+    id,
+    name: step === "Test" ? "REPL bench (linux)" : step,
+    run_attempt: attempt,
+    conclusion,
+    labels: ["ubuntu-latest"],
+    steps: [
+      {
+        name: step,
+        conclusion,
+        started_at: "2026-01-01T12:00:00Z",
+        completed_at: "2026-01-01T12:00:10Z",
+      },
+    ],
+    log: lines.map((line, index) => `2026-01-01T12:00:0${index}Z ${line}`).join("\n"),
+  };
+}
+
+describe("production CI triage", () => {
+  it("cites individual failures and distinguishes a retry suite total from a scenario outcome", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-");
+    yield* configureGh(cwd);
+    const jobs = [
+      job(101, 1, "Test", "failure", [
+        "##[group]Run xmd test suite",
+        '[xmd test] fail test "Held answer" at bench.test.md:1:1 (error)',
+        '[xmd test] fail test "<b>Checkpoint</b>" at bench.test.md:3:1 (error)',
+        "Held answer: prompt did not match the active stage",
+        "expected template: acknowledgement",
+        "actual: ## REPL.Submit",
+        '<b>Checkpoint</b>: Timed out waiting for "ready"',
+        "[xmd test] 0 passed | 2 failed",
+        rawLog,
+      ]),
+      job(102, 2, "Test", "success", [
+        "##[group]Run xmd test suite",
+        "[xmd test] 2 passed | 0 failed",
+      ]),
+      job(103, 3, "Test", "success", [
+        "##[group]Run xmd test suite",
+        '[xmd test] pass test "<b>Checkpoint</b>" at bench.test.md:3:1',
+      ]),
+      job(104, 1, "Install dependencies", "failure", [
+        "##[group]Run bun install",
+        "error: Fail extracting tarball",
+        "Failed to install 1 package",
+      ]),
+      job(105, 1, "green", "failure", []),
+      job(106, 1, "Run product acceptance through a host terminal", "failure", []),
+      job(107, 1, "Oversized logs", "failure", []),
+    ];
+    jobs[5].name = "REPL bench (archive)";
+    const records = jobs.map(({ log: _log, ...record }) => ({
+      ...record,
+      run_id: 42,
+      head_sha: sha,
+      ignored: rawMetadata,
+    }));
+    const routes = {
+      [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 3 },
+      [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: {
+        jobs: Array.from({ length: 100 }, (_, index) => ({
+          ...records[0],
+          id: 1_000 + index,
+          name: "passing page filler",
+          conclusion: "success",
+        })),
+      },
+      [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=2"]: {
+        jobs: [
+          ...records.filter((job) => job.run_attempt === 1),
+          { ...records[0], id: 999, head_sha: "b".repeat(40) },
+        ],
+      },
+      [prefix + "/runs/42/jobs?filter=all&per_page=100&page=1"]: { jobs: records },
+      [prefix + "/runs/42/attempts/3/jobs?per_page=100&page=1"]: { jobs: [records[2]] },
+      [prefix + "/runs/42/artifacts?per_page=100&page=1"]: {
+        artifacts: [{ id: 501, name: "repl-bench-archive-attempt-1", expired: false }],
+      },
+      ...Object.fromEntries(jobs.map((job) => [`${prefix}/jobs/${job.id}/logs`, job.log])),
+      [prefix + "/jobs/107/logs"]: rawLog.repeat(210_000),
+    };
+    yield* writeTextFile(join(cwd, "routes.json"), JSON.stringify(routes));
+    yield* ensureDir(join(cwd, ".bench"));
+    yield* writeTextFile(
+      join(cwd, ".bench/product-specs.log"),
+      `[xmd test] fail test "Bench only" at bench.test.md:8:1 (error)\n${rawArchive}\n`,
+    );
+    yield* exec("zip", {
+      cwd,
+      arguments: ["-q", "artifact.zip", ".bench/product-specs.log"],
+    }).expect();
+
+    const result = yield* runTriage(cwd, "triage.jsonl", false).expect();
+    const findings = result.stdout.split("\n");
+    expect(
+      findings.some(
+        (line) =>
+          line.includes("Fixture diagnosis") &&
+          line.includes("Held answer") &&
+          line.includes("job 101"),
+      ),
+    ).toBe(true);
+    expect(
+      findings.some(
+        (line) =>
+          line.includes("Test candidate") &&
+          line.includes("&#60;b&#62;Checkpoint") &&
+          line.includes("job 101"),
+      ),
+    ).toBe(true);
+    expect(result.stdout).not.toContain("<b>Checkpoint</b>");
+    expect(
+      findings.some(
+        (line) =>
+          line.includes("attempt 2, job 102") && line.includes("Scenario pass evidence is missing"),
+      ),
+    ).toBe(true);
+    expect(findings.filter((line) => line.includes("Matching scenario passed"))).toHaveLength(1);
+    expect(result.stdout).toContain("attempt 3, job 103");
+    expect(result.stdout).toContain("Setup failure (tarball extraction)");
+    expect(result.stdout).toContain("Downstream aggregate");
+    expect(result.stdout).toContain("Job identity did not match attempt 1.");
+    expect(result.stdout).not.toContain("job 999");
+    expect(result.stdout).toContain("Log unavailable or over the evidence limit for [job 107]");
+    expect(
+      findings.some((line) => line.includes("Bench only") && line.includes("/artifacts/501")),
+    ).toBe(true);
+    const journal = yield* readTextFile(join(cwd, "triage.jsonl"));
+    expect(journal).toContain("CI job and artifact listings");
+    expect(journal).toContain("Triage report written");
+    assertPrivateJournal(journal);
+  });
+
+  it("keeps source attribution and a safe receipt when collection cannot start", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-failure-");
+    yield* configureGh(cwd);
+    const result = yield* runTriage(cwd, "failure.jsonl", true).join();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Could not start GitHub CLI for CI evidence.");
+    const journal = yield* readTextFile(join(cwd, "failure.jsonl"));
+    expect(journal).toContain("owner/project");
+    expect(journal).toContain("CI job and artifact listings");
+    expect(journal).not.toContain("Triage report written");
+    assertPrivateJournal(journal);
+  });
+  it("requires a real prompt round trip for an unresolved case and skips known signatures", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-judgment-");
+    yield* configureGh(cwd);
+    yield* configureReviewControl(cwd);
+    const path = "specs/control.test.md";
+    const log = [
+      '[xmd test] fail test "control" at specs/control.test.md:27:1 (error)',
+      'control: wait failed: Timed out waiting for "Enter closes" in history',
+    ];
+    function* routes(known: boolean, witness = "present") {
+      const rows = Array.from({ length: 71 }, () => "");
+      rows[26] = '<Test name="control">';
+      rows[53] = '<ReplBench.Key key="Tab" />';
+      rows[54] = "<ReplBench.WaitForText text={otherRegionText} />";
+      rows[63] = '<ReplBench.Region name="history">';
+      rows[64] = '<ReplBench.Key key="Tab" />';
+      rows[65] = witness === "missing" ? "" : '<ReplBench.WaitForText text="Enter closes" />';
+      rows[66] =
+        witness === "ambiguous"
+          ? '<ReplBench.WaitForText text="Enter closes" />'
+          : witness === "dynamic"
+            ? "<ReplBench.WaitForText text={sameRegionText} />"
+            : "";
+      rows[67] = "</ReplBench.Region>";
+      rows[68] = "</Test>";
+      rows[69] = '<Test name="neighbor">';
+      rows[70] = '<ReplBench.WaitForText text="Enter closes" />';
+      rows.push("</Test>");
+      const scenario = rows.join("\n");
+      const failed = known
+        ? job(101, 1, "Install dependencies", "failure", [
+            "error: Fail extracting tarball",
+            "Failed to install 1 package",
+          ])
+        : job(101, 1, "Test", "failure", log);
+      yield* writeTextFile(
+        join(cwd, "routes.json"),
+        JSON.stringify({
+          [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 1 },
+          [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: {
+            jobs: [{ ...failed, log: undefined, run_id: 42, head_sha: sha }],
+          },
+          [prefix + "/runs/42/artifacts?per_page=100&page=1"]: { artifacts: [] },
+          [prefix + "/jobs/101/logs"]: known ? failed.log : "\n".repeat(1962) + failed.log,
+          [`repos/owner/project/contents/${path}?ref=${sha}`]: {
+            path,
+            encoding: "base64",
+            size: scenario.length,
+            content: btoa(scenario),
+          },
+        }),
+      );
+    }
+
+    yield* routes(true);
+    const known = yield* runTriage(cwd, "known.jsonl", false, {
+      mode: "known",
+      credential: true,
+    }).expect();
+    expect(known.stdout).toContain("Setup failure (tarball extraction)");
+    expect(yield* exists(join(cwd, "provider-called-known"))).toBe(false);
+
+    for (const witness of ["missing", "ambiguous", "dynamic"]) {
+      yield* routes(false, witness);
+      const result = yield* runTriage(cwd, witness + "-witness.jsonl", false, {
+        mode: witness + "-witness",
+        credential: true,
+      }).expect();
+      expect(result.stdout).toContain(
+        witness === "missing"
+          ? "no supported literal text assertion"
+          : "multiple or unresolved timeout witnesses",
+      );
+      expect(yield* exists(join(cwd, "provider-called-" + witness + "-witness"))).toBe(false);
+    }
+
+    yield* routes(false);
+    const missing = yield* runTriage(cwd, "missing.jsonl", false, {
+      mode: "missing",
+      credential: false,
+    }).expect();
+    expect(missing.stdout).toContain("Configure OPENAI_API_KEY");
+    expect(yield* exists(join(cwd, "provider-called-missing"))).toBe(false);
+
+    for (const mode of ["refusal", "invalid", "invented", "inconclusive", "accepted"]) {
+      const result = yield* runTriage(cwd, mode + ".jsonl", false, {
+        mode,
+        credential: true,
+      }).expect();
+      expect(result.stdout).toContain("Test candidate");
+      expect(yield* exists(join(cwd, "provider-called-" + mode))).toBe(true);
+      if (mode === "accepted") {
+        expect(result.stdout).toContain("Codex judgment (gpt-6-luna-2026-12-01, low)");
+        expect(result.stdout).toContain(
+          "Timed out waiting for the literal text “Enter closes” in the history region. The cause is undetermined.",
+        );
+        expect(result.stdout).toContain("[Job 101, log line 1964]");
+        expect(result.stdout).toContain("specs/control.test.md#L66");
+        expect(result.stdout).not.toContain("to close history");
+      } else if (mode === "inconclusive") {
+        expect(result.stdout).toContain("The supplied evidence did not support a diagnosis.");
+        expect(result.stdout).not.toContain("The cause is undetermined.");
+      } else {
+        expect(result.stdout).toContain("provider returned no validated diagnosis");
+        expect(result.stdout).not.toContain("Codex judgment");
+      }
+      const journal = yield* readTextFile(join(cwd, mode + ".jsonl"));
+      for (const privateText of [
+        "TRIAGE_CONTROL_CREDENTIAL",
+        "Judge whether the original diagnostic",
+        "Enter closes",
+        "Press Enter to close history",
+      ]) {
+        expect(journal).not.toContain(privateText);
+      }
+      assertPrivateJournal(journal);
+    }
+  });
+});

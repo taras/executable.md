@@ -9,26 +9,18 @@ without running any of it: no component body expands, no repository TypeScript
 module is imported, and no journal exists. These rows check that against the
 fixture directory beside this document, through the real command.
 
-`$XMD_SYNTAX_BIN` is this repository's `xmd`. The launcher supplies it, because
-which interpreter and entrypoint that is differs by runtime and a document does
-not detect one.
+`<XMD.Syntax>` captures the source CLI under the suite runtime.
 
 ## Running the command
 
 Three invocations, once each: the default Markdown format, the same catalog as
 version-1 JSON, and one more with two includes written in a deliberate order.
 
-```bash exec as="markdown"
-"$XMD_SYNTAX_BIN" syntax --include packages/cli/tests/document-suites/syntax/components
-```
+<XMD.Syntax args={["--include", "packages/cli/tests/document-suites/syntax/components"]} as="markdown" />
 
-```bash exec as="json"
-"$XMD_SYNTAX_BIN" syntax --json --include packages/cli/tests/document-suites/syntax/components
-```
+<XMD.Syntax args={["--json", "--include", "packages/cli/tests/document-suites/syntax/components"]} as="json" />
 
-```bash exec as="ordered"
-"$XMD_SYNTAX_BIN" syntax --json --include packages/cli/tests/document-suites/syntax/alternate --include packages/cli/tests/document-suites/syntax/components
-```
+<XMD.Syntax args={["--json", "--include", "packages/cli/tests/document-suites/syntax/alternate", "--include", "packages/cli/tests/document-suites/syntax/components"]} as="ordered" />
 
 Nothing the fixtures would do if they ran leaves a trace, and one of them writes
 a file when it expands. Looking for that file is how "inspection expands
@@ -66,81 +58,81 @@ rows read.
 ## Rows
 
 <Test name="SM1: both commands succeed, so nothing in the fixtures was run">
-<AssertEquals actual={markdown.exitCode} expected={0} />
-<AssertEquals actual={json.exitCode} expected={0} />
-<AssertEquals actual={ordered.exitCode} expected={0} />
+  <AssertEquals actual={markdown.exitCode} expected={0} />
+  <AssertEquals actual={json.exitCode} expected={0} />
+  <AssertEquals actual={ordered.exitCode} expected={0} />
 </Test>
 
 <Test name="SM2: the three categories render as top-level sections in a fixed order">
-<AssertEquals actual={headingsPresent} expected={true} />
-<AssertEquals actual={headingsOrdered} expected={true} />
-<AssertEquals actual={categoryKinds} expected={["structural", "built-in", "user-provided"]} />
+  <AssertEquals actual={headingsPresent} expected={true} />
+  <AssertEquals actual={headingsOrdered} expected={true} />
+  <AssertEquals actual={categoryKinds} expected={["structural", "built-in", "user-provided"]} />
 </Test>
 
 <Test name="SM3: a documented Markdown component renders its prose and its props">
-<AssertEquals actual={documented.description} expected="Greets the person a caller names." />
-<AssertEquals actual={documented.as} expected="The rendered greeting." />
-<AssertEquals actual={documented.context} expected="Markdown appended after the greeting." />
-<Assert expr={markdown.stdout.includes("Greets the person a caller names.")} msg={"The catalog includes Greets the person a caller names."} />
-<Assert expr={markdown.stdout.includes("**`as`:** The rendered greeting.")} msg={"The catalog includes **`as`:** The rendered greeting."} />
-<Assert expr={markdown.stdout.includes("**Body context:** Markdown appended after the greeting.")} msg={"The catalog includes **Body context:** Markdown appended after the greeting."} />
-<Assert expr={markdown.stdout.includes("| `name` | `string` | yes | Who to greet |")} msg={"The catalog includes | `name` | `string` | yes | Who to greet |"} />
+  <AssertEquals actual={documented.description} expected="Greets the person a caller names." />
+  <AssertEquals actual={documented.as} expected="The rendered greeting." />
+  <AssertEquals actual={documented.context} expected="Markdown appended after the greeting." />
+  <Assert expr={markdown.stdout.includes("Greets the person a caller names.")} msg={"The catalog includes Greets the person a caller names."} />
+  <Assert expr={markdown.stdout.includes("**`as`:** The rendered greeting.")} msg={"The catalog includes **`as`:** The rendered greeting."} />
+  <Assert expr={markdown.stdout.includes("**Body context:** Markdown appended after the greeting.")} msg={"The catalog includes **Body context:** Markdown appended after the greeting."} />
+  <Assert expr={markdown.stdout.includes("| `name` | `string` | yes | Who to greet |")} msg={"The catalog includes | `name` | `string` | yes | Who to greet |"} />
 </Test>
 
 <Test name="SM4: an undocumented Markdown component stays discoverable and complete">
-<AssertEquals actual={undocumented.inspectability} expected="complete" />
-<AssertEquals actual={undocumented.description} expected={undefined} />
-<AssertEquals actual={undocumented.returnMode} expected="text" />
-<AssertEquals actual={undocumented.forms} expected={["self-closing", "paired"]} />
+  <AssertEquals actual={undocumented.inspectability} expected="complete" />
+  <AssertEquals actual={undocumented.description} expected={undefined} />
+  <AssertEquals actual={undocumented.returnMode} expected="text" />
+  <AssertEquals actual={undocumented.forms} expected={["self-closing", "paired"]} />
 </Test>
 
 <Test name="SM5: a non-string metadata value stays metadata and documents nothing">
-<AssertEquals actual={annotated.description} expected={undefined} />
-<AssertEquals actual={annotated.as} expected="Still an ordinary string." />
+  <AssertEquals actual={annotated.description} expected={undefined} />
+  <AssertEquals actual={annotated.as} expected="Still an ordinary string." />
 </Test>
 
 <Test name="SM6: a repository TypeScript component is origin-only, and was not imported">
-<AssertEquals actual={opaque.sourceKind} expected="typescript" />
-<AssertEquals actual={opaque.inspectability} expected="origin-only" />
-<AssertEquals actual={opaque.props} expected={undefined} />
-<AssertEquals actual={opaque.forms} expected={undefined} />
-<Assert expr={markdown.stdout.includes("The module was not imported")} msg={"The catalog includes The module was not imported"} />
-<AssertEquals actual={markdown.stdout.includes("declares no individual props\n\n```json\n{}\n```")} expected={false} />
+  <AssertEquals actual={opaque.sourceKind} expected="typescript" />
+  <AssertEquals actual={opaque.inspectability} expected="origin-only" />
+  <AssertEquals actual={opaque.props} expected={undefined} />
+  <AssertEquals actual={opaque.forms} expected={undefined} />
+  <Assert expr={markdown.stdout.includes("The module was not imported")} msg={"The catalog includes The module was not imported"} />
+  <AssertEquals actual={markdown.stdout.includes("declares no individual props\n\n```json\n{}\n```")} expected={false} />
 </Test>
 
 <Test name="SM7: discovery expanded no component body, so its effect never happened">
-<AssertEquals actual={markers} expected={[]} />
+  <AssertEquals actual={markers} expected={[]} />
 </Test>
 
 <Test name="SM8: repository paths map to direct, dotted and index names">
-<AssertEquals actual={userNames} expected={["Annotated", "Documented", "Effectful", "Indexed", "Nested.Deep", "Opaque", "Undocumented"]} />
+  <AssertEquals actual={userNames} expected={["Annotated", "Documented", "Effectful", "Indexed", "Nested.Deep", "Opaque", "Undocumented"]} />
 </Test>
 
 <Test name="SM9: the two formats describe the same components the same way">
-<AssertEquals actual={rendersEveryName} expected={true} />
-<AssertEquals actual={rendersEveryOrigin} expected={true} />
-<Assert expr={markdown.stdout.includes("**Forms:** `<Documented />`, `<Documented>…</Documented>`")} msg={"The catalog includes **Forms:** `<Documented />`, `<Documented>…</Documented>`"} />
-<Assert expr={markdown.stdout.includes("**Returns:** text")} msg={"The catalog includes **Returns:** text"} />
+  <AssertEquals actual={rendersEveryName} expected={true} />
+  <AssertEquals actual={rendersEveryOrigin} expected={true} />
+  <Assert expr={markdown.stdout.includes("**Forms:** `<Documented />`, `<Documented>…</Documented>`")} msg={"The catalog includes **Forms:** `<Documented />`, `<Documented>…</Documented>`"} />
+  <Assert expr={markdown.stdout.includes("**Returns:** text")} msg={"The catalog includes **Returns:** text"} />
 </Test>
 
 <Test name="SM10: repeated includes select in caller order, and the defaults do not participate">
-<AssertEquals actual={orderedDocumented.origin.path} expected="packages/cli/tests/document-suites/syntax/alternate/Documented.md" />
-<AssertEquals actual={orderedNames.includes("BootstrapNpmPackage")} expected={false} />
-<AssertEquals actual={orderedNames.includes("Opaque")} expected={true} />
+  <AssertEquals actual={orderedDocumented.origin.path} expected="packages/cli/tests/document-suites/syntax/alternate/Documented.md" />
+  <AssertEquals actual={orderedNames.includes("BootstrapNpmPackage")} expected={false} />
+  <AssertEquals actual={orderedNames.includes("Opaque")} expected={true} />
 </Test>
 
 <Test name="SM12: the built-in <Json> entry publishes its prose in both formats">
-<AssertEquals actual={jsonEntry.description} expected="Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it." />
-<AssertEquals actual={jsonEntry.as} expected="Optional. Captures the JSON text instead of emitting it." />
-<Assert expr={markdown.stdout.includes("Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it.")} msg={"The catalog includes Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it."} />
-<Assert expr={markdown.stdout.includes("**`as`:** Optional. Captures the JSON text instead of emitting it.")} msg={"The catalog includes **`as`:** Optional. Captures the JSON text instead of emitting it."} />
+  <AssertEquals actual={jsonEntry.description} expected="Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it." />
+  <AssertEquals actual={jsonEntry.as} expected="Optional. Captures the JSON text instead of emitting it." />
+  <Assert expr={markdown.stdout.includes("Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it.")} msg={"The catalog includes Render a value as JSON text. `<Json value={config} />` writes the JSON where you put it."} />
+  <Assert expr={markdown.stdout.includes("**`as`:** Optional. Captures the JSON text instead of emitting it.")} msg={"The catalog includes **`as`:** Optional. Captures the JSON text instead of emitting it."} />
 </Test>
 
 <Test name="SM11: the built-in category holds the run profile, including <Session>">
-<AssertEquals actual={builtInNames.includes("Session")} expected={true} />
-<AssertEquals actual={builtInNames.includes("Prompt")} expected={true} />
-<AssertEquals actual={builtInNames.includes("AssertEquals")} expected={true} />
-<AssertEquals actual={builtInNames.includes("WebForm")} expected={true} />
-<AssertEquals actual={builtInNames.includes("TempDir")} expected={true} />
-<AssertEquals actual={builtInNames.includes("CodeBlock")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("Session")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("Prompt")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("AssertEquals")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("WebForm")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("TempDir")} expected={true} />
+  <AssertEquals actual={builtInNames.includes("CodeBlock")} expected={true} />
 </Test>

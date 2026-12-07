@@ -4361,6 +4361,8 @@ function sidekickComposedRows(
             : `  ${reading.agent} (preview): `,
           item.text,
           item.incomplete === true ? styleOf("failed-outcome") : styleOf("waiting"),
+          "",
+          { streamKey: item.incomplete === true ? undefined : item.key },
         ),
       );
       metadata();
@@ -4523,13 +4525,14 @@ function chatBody(
   marked: {
     readonly mark?: ReplOriginMark;
     readonly showDestinations?: boolean;
+    readonly streamKey?: string;
     readonly suffix?: string;
     readonly action?: { readonly [name: string]: Json };
   } = {},
 ): ReplChatComposed {
   const showDestinations = marked.showDestinations === true;
   const source =
-    formatted?.lines(body, style.role, showDestinations) ??
+    formatted?.lines(body, style.role, showDestinations, marked.streamKey) ??
     markdownLines(body, style.role, showDestinations);
   const prefixed =
     formatted?.prefix(source, style.role, lead, gutter) ??
@@ -4879,7 +4882,8 @@ export function createChatPreparationStore(
 ): ReplChatPreparationStore {
   const prefixed = new WeakMap<readonly ReplMarkdownLine[], ReturnType<typeof prefixChatBody>>();
   const chatMarkdown: ChatMarkdown = {
-    lines: (source, role, showDestinations) => formatted.lines(source, role, showDestinations),
+    lines: (source, role, showDestinations, streamKey) =>
+      formatted.lines(source, role, showDestinations, streamKey),
     prefix(source, role, lead, gutter) {
       const held = prefixed.get(source);
       if (
@@ -13719,7 +13723,7 @@ function workspaceChatComposed(
           trimLeadingBlankLines(item.text),
           item.incomplete === true ? styleOf("failed-outcome") : styleOf("waiting"),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
-          { mark: SIDEKICK_MARK },
+          { mark: SIDEKICK_MARK, streamKey: item.incomplete === true ? undefined : item.key },
         ),
       );
     } else if (item.kind === "saved") {

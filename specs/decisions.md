@@ -531,7 +531,7 @@ from a fresh clone of this repository.
 **It reconciles; it does not react.** Every completed CI run wakes it and none
 of the delivery's verdict is read. `workflow_run` delivery is unordered, a
 re-run delivers an old conclusion, and a delivery filtered on its own conclusion
-would still consume the workflow's one pending concurrency slot and then
+would still consume the report job's one pending concurrency slot and then
 reconcile nothing — so a `cancelled` delivery could evict the only pending
 failure. The report is decided from the run the workflow selects instead:
 current head, `push` to `main`, highest run number, then highest attempt.
@@ -553,6 +553,31 @@ Three properties follow, and each is the answer to a way the first design broke:
   code that was already reviewed. The gate below is the other side of that rule:
   it holds no write permission at all, so it runs the pull request's own
   checkout, and stays changeable by the pull request that changes it.
+
+The report job passes the authoritative red attempt and incident number to the
+read-only triage job. A successful rerun of the same CI run can also carry the
+incident's earlier failed attempt. The XMD entry starts its diagnostic journal
+before collecting GitHub evidence. The journal contains progress and source
+identity. Logs, archive payloads and the rendered findings stay in live
+evaluation and the findings go to a separate report on the Main Health run. The report job can reconcile newer CI results
+while triage reads evidence. Maintainers decide whether to retry or file a
+flake issue.
+
+Triage can ask Codex to review one unresolved original assertion when an
+OpenAI API key is available. The GitHub Contents API supplies the scenario at
+the failing SHA. The Codex CLI runs in an empty temporary directory through a one-request
+gateway. The gateway forwards the bounded evidence message and review
+instructions from the Codex request. It sends no tool declarations to the
+provider and verifies the model named in the response. The key stays with the gateway. The prompt, raw
+response and evidence stay outside the journal. A literal text timeout must
+match a unique assertion in its named scenario and region at the original
+commit. The
+report accepts only a judgment citing the verified log and assertion lines.
+It describes the observed wait without attributing a cause.
+Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
+`CI_TRIAGE_CODEX_MODEL` and `CI_TRIAGE_CODEX_EFFORT` repository variables for
+operators. Set the `OPENAI_API_KEY` repository secret to enable trusted runs.
+
 
 **Required status checks: one, not eight.** GitHub's rule matches check-run
 names, and every job is its own check run; there is no built-in check meaning

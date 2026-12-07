@@ -372,7 +372,10 @@ describe("reconciliation", () => {
 
     expect(log.calls).toEqual(["ensureLabel", "open", "assign:robot[bot]", "assign:taras"]);
     expect(log.warnings.length).toEqual(2);
-    expect(decision).toEqual({ report: "open", assignment: "robot[bot]" });
+    expect(decision).toEqual({
+      decision: { report: "open", assignment: "robot[bot]" },
+      triage: { run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 },
+    });
   });
 
   /**
@@ -413,6 +416,20 @@ describe("reconciliation", () => {
 
     yield* drive({ runs: [green], handle: handleOf(marked(run())) }, ops);
 
+    expect(log.calls).toEqual(["comment", "close"]);
+  });
+
+  it("hands triage the selected recovery attempt and the earlier incident attempt", function* () {
+    const red = run({ attempt: 2 });
+    const green = run({ attempt: 3, conclusion: "success" });
+    const { ops, log } = recorder();
+
+    const result = yield* drive({ runs: [red, green], handle: handleOf(marked(red)) }, ops);
+
+    expect(result).toEqual({
+      decision: { report: "comment-then-close", assignment: undefined },
+      triage: { run: 900, attempt: 3, sha: HEAD, incident: 7, first: 2 },
+    });
     expect(log.calls).toEqual(["comment", "close"]);
   });
 
@@ -629,7 +646,10 @@ describe("the gh adapter", () => {
       ops,
     );
 
-    expect(decision).toEqual({ report: "none", assignment: undefined });
+    expect(decision).toEqual({
+      decision: { report: "none", assignment: undefined },
+      triage: { run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 },
+    });
     expect(log.calls).toEqual([]);
   });
 

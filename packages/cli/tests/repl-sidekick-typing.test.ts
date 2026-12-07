@@ -40,7 +40,7 @@ import {
   withWorkspace,
 } from "../src/repl/application.ts";
 import { createFitStore, createPlainFitStore } from "../src/repl/fitting.ts";
-import { createMarkdownStore } from "../src/repl/markdown.ts";
+import { createMarkdownStore, parseMarkdown } from "../src/repl/markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "../src/repl/markdown.ts";
 import { initialState } from "../src/repl/application.ts";
 import { prepareFrame } from "../src/repl/program.ts";
@@ -854,17 +854,22 @@ describe("1048 — reuse Transcript facts", () => {
 describe("1342 — formatted bodies are kept for the frames that ask again", () => {
   beforeEach(journalBeforeEach(OWNER));
   function spied() {
-    const real = createMarkdownStore();
+    const previewTrees: ReturnType<typeof parseMarkdown>[] = [];
+    const real = createMarkdownStore((text, fragments) => {
+      const tree = parseMarkdown(text, fragments);
+      previewTrees.push(tree);
+      return tree;
+    });
     const answers: { readonly source: string; readonly lines: readonly ReplMarkdownLine[] }[] = [];
     const store: ReplMarkdownStore = {
-      lines(source, role) {
-        const lines = real.lines(source, role);
+      lines(source, role, showDestinations, streamKey) {
+        const lines = real.lines(source, role, showDestinations, streamKey);
         answers.push({ source, lines });
         return lines;
       },
       settle: () => real.settle(),
     };
-    return { answers, store };
+    return { answers, previewTrees, store };
   }
 
   /** The answers since `from` for the one body holding this marker. */
@@ -1055,7 +1060,7 @@ describe("1342 — formatted bodies are kept for the frames that ask again", () 
     const page = yield* useReplPage({ size: WIDE });
     const read = yield* generateTypingHistory(page, 2, 32);
     const renderer = yield* useReplRenderer(WIDE);
-    const { answers, store: formatted } = spied();
+    const { answers, previewTrees, store: formatted } = spied();
     const store = createChatPreparationStore(createPlainFitStore(), formatted);
     const original = typingView(read, WIDE);
     const reading = original.live.sidekick;
@@ -1076,21 +1081,24 @@ describe("1342 — formatted bodies are kept for the frames that ask again", () 
           },
         ],
       });
-    const first = yield* store.prepare(streamed("# Streamed **reply**"), renderer, 48);
+    const prefix = "Earlier **styled** prose. ".repeat(76) + "\n\n";
+    const body = prefix + "# Streamed **reply**";
+    const grown = body + "\n\n- [ ] and a task";
+    const first = yield* store.prepare(streamed(body), renderer, 48);
     expect(first.ok).toBe(true);
     const cold = new Map(answers.map((one) => [one.source, one.lines]));
     expect(cold.size).toBeGreaterThan(2);
 
     const from = answers.length;
-    const delta = yield* store.prepare(
-      streamed("# Streamed **reply**\n\n- [ ] and a task"),
-      renderer,
-      48,
-    );
+    const delta = yield* store.prepare(streamed(grown), renderer, 48);
     expect(delta.ok).toBe(true);
     const asked = answers.slice(from);
     const changed = asked.filter((one) => !cold.has(one.source));
-    expect(changed.map((one) => one.source)).toEqual(["# Streamed **reply**\n\n- [ ] and a task"]);
+    expect(changed.map((one) => one.source)).toEqual([grown]);
+    expect(previewTrees).toHaveLength(2);
+    const previousBlock = previewTrees[0].topNode.firstChild?.tree;
+    expect(previousBlock).not.toBe(undefined);
+    expect(previewTrees[1].topNode.firstChild?.tree).toBe(previousBlock);
     for (const one of asked.filter((each) => cold.has(each.source))) {
       expect([one.source, one.lines]).toEqual([one.source, cold.get(one.source)]);
       expect(one.lines).toBe(cold.get(one.source));
@@ -1098,7 +1106,7 @@ describe("1342 — formatted bodies are kept for the frames that ask again", () 
 
     // A frame that moved only the Draft composes nothing, so asks for nothing.
     const quiet = answers.length;
-    const drafted = streamed("# Streamed **reply**\n\n- [ ] and a task");
+    const drafted = streamed(grown);
     const redraw = yield* store.prepare(
       { ...drafted, state: { ...drafted.state, draft: "typed" } },
       renderer,
