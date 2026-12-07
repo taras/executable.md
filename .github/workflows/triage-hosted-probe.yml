@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: 61ae6414b4dedd507c790a1450142eafb187c441
+          ref: 7ebb0180d06cc2fbffa3748ab3122e8c560264e4
           persist-credentials: false
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
@@ -57,8 +57,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           TRIAGE_CODEX_BIN: ${{ runner.temp }}/ci-triage-codex/node_modules/.bin/codex
-          TRIAGE_MODEL: ${{ vars.CI_TRIAGE_CODEX_MODEL || 'gpt-6-luna' }}
-          TRIAGE_EFFORT: ${{ vars.CI_TRIAGE_CODEX_EFFORT || 'low' }}
+          TRIAGE_MODEL: gpt-6-luna
+          TRIAGE_EFFORT: low
         run: |
           output="$RUNNER_TEMP/ci-triage"
           stderr="$RUNNER_TEMP/ci-triage.stderr"
@@ -73,7 +73,10 @@ jobs:
             --props-incident "$incident" --props-first "$first" \
             --props-model "$TRIAGE_MODEL" --props-effort "$TRIAGE_EFFORT" \
             > "$output/report.md" 2> "$stderr"; then
-            grep -Fq "Codex judgment (" "$output/report.md" || exit 2
+            if ! grep -Eq '^Codex judgment \(gpt-6-luna(-[0-9]{4}-[0-9]{2}-[0-9]{2})?, low\) for attempt 1: Timed out waiting for the literal text “Enter closes” in the history region\. The cause is undetermined\..*Job 138937190910, log line 1964.*Scenario source line 66' "$output/report.md"; then
+              echo 'The live reply did not satisfy the historical assertion check. Inspect the report artifact.'
+              exit 2
+            fi
             exit 0
           else
             code=$?
