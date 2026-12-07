@@ -1889,12 +1889,13 @@ function* readRetryJournal(frame) {
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
         <File path="invoice-outcome.md">fail</File>
-        <Terminal.WaitForText text="Click X or press Esc" />
+        <Terminal.WaitForText text="Click X or press Esc" as="noticeHelp" />
         <Terminal.WaitForText text="[S] working" present={false} />
         <Terminal.WaitForText text="Held · Sidekick reply failed" />
         <Terminal.WaitForText text="[Resume queue]" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
-        <Terminal.Screenshot name="failed" as="failedFrame" />
+        <Terminal.WaitForText text=" Retry " row={noticeHelp.row} as="retry" />
+        <Terminal.Screenshot name="failure-notification-retry" as="failedFrame" />
 
         ```js eval
         const { initialPrompt, turns: failedTurns } = yield* readRetryJournal(failedFrame);
@@ -1906,8 +1907,7 @@ function* readRetryJournal(frame) {
         <Let as="session" value={failedTurns[0].session} />
 
         <File path="invoice-outcome.md">recover</File>
-        <Terminal.WaitForText text="[retry]" as="retry" />
-        <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+        <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
         <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
         <Terminal.WaitForText text="[S] working" present={false} />
@@ -2018,7 +2018,7 @@ function* readRetryJournal(frame) {
         <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
         <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
         <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
-        <Terminal.WaitForText text="[retry]" row={failedReply.row + 2} as="retry" />
+        <Terminal.WaitForText text=" Retry " row={failedReply.row + 2} as="retry" />
         <Terminal.Screenshot name="failed-entry-after-shipping" as="shippedFrame" />
 
         ```js eval
@@ -2029,7 +2029,7 @@ function* readRetryJournal(frame) {
         <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
         <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>"]} />
 
-        <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+        <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
         <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
         <Terminal.WaitForText text="[S] working" present={false} />
