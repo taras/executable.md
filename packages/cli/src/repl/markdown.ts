@@ -74,33 +74,71 @@ type ReplMarkdownAlignment = "left" | "center" | "right";
  * This answers a body asked for before with the lines it was formatted into,
  * compared by exact text, role and destination display, and keeps only what the owner's latest
  * preparation asked for — so a body that changed, closed or went out of view is
- * dropped at the next {@link settle}, and nothing outlives the owner.
+ * dropped at the next {@link settle}, and nothing outlives the owner. A live
+ * preview can offer its previous tree to the next append. Its lines are still
+ * rebuilt with the new body’s definitions.
  */
 export interface ReplMarkdownStore {
-  /** This body's lines, formatted once while the owner keeps asking for it. */
+  /** This body's lines. A stream key identifies the live preview across appends. */
   lines(
     source: string,
     role: ReplPresentationRole,
     showDestinations?: boolean,
+    streamKey?: string,
   ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
 }
 
-export function createMarkdownStore(): ReplMarkdownStore {
+export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownStore {
   let held = new Map<string, readonly ReplMarkdownLine[]>();
   let asked = new Map<string, readonly ReplMarkdownLine[]>();
+  let previous: PreviewParse | undefined;
+  let current: PreviewParse | undefined;
   return {
-    lines(source, role, showDestinations = false) {
+    lines(source, role, showDestinations = false, streamKey) {
       const key = `${role}\u0000${showDestinations}\u0000${source}`;
-      const found =
-        asked.get(key) ?? held.get(key) ?? markdownLines(source, role, showDestinations);
+      let found = asked.get(key) ?? held.get(key);
+      if (streamKey !== undefined) {
+        const prior = current ?? previous;
+        if (prior?.streamKey === streamKey && prior.key === key) {
+          current = prior;
+        } else if (found === undefined) {
+          const text = inertCommandText(source);
+          const end = prior?.fragmentEnd ?? 0;
+          const fragments =
+            prior !== undefined &&
+            prior.streamKey === streamKey &&
+            prior.role === role &&
+            prior.showDestinations === showDestinations &&
+            end >= 1024 &&
+            source.length > prior.source.length &&
+            source.startsWith(prior.source)
+              ? [{ from: 0, to: end, offset: 0, tree: prior.tree, openStart: false, openEnd: true }]
+              : undefined;
+          const tree = parsePreview(text, fragments);
+          found = renderMarkdown(text, tree, role, showDestinations);
+          current = {
+            streamKey,
+            key,
+            role,
+            showDestinations,
+            source,
+            tree,
+            // Lezer checks this boundary for a newline before looking for reusable blocks.
+            fragmentEnd: text.lastIndexOf("\n") + 1,
+          };
+        }
+      }
+      found ??= markdownLines(source, role, showDestinations);
       asked.set(key, found);
       return found;
     },
     settle() {
       held = asked;
       asked = new Map();
+      previous = current;
+      current = undefined;
     },
   };
 }
@@ -116,7 +154,26 @@ export function markdownLines(
   showDestinations = false,
 ): readonly ReplMarkdownLine[] {
   const text = inertCommandText(source);
-  const top = parseMarkdown(text).topNode;
+  return renderMarkdown(text, parseMarkdown(text), role, showDestinations);
+}
+
+interface PreviewParse {
+  readonly streamKey: string;
+  readonly key: string;
+  readonly role: ReplPresentationRole;
+  readonly showDestinations: boolean;
+  readonly source: string;
+  readonly tree: ReturnType<typeof MARKDOWN.parse>;
+  readonly fragmentEnd: number;
+}
+
+function renderMarkdown(
+  text: string,
+  tree: ReturnType<typeof MARKDOWN.parse>,
+  role: ReplPresentationRole,
+  showDestinations: boolean,
+): readonly ReplMarkdownLine[] {
+  const top = tree.topNode;
   const reading: Reading = {
     text,
     role,
@@ -154,7 +211,7 @@ const MAX_INLINE_EMPHASIS_MARKS = 1024;
  * Keep an oversized run literal. In an inline section dense enough to build
  * the same depth from shorter runs, leave its emphasis delimiters as written.
  */
-function parseMarkdown(text: string) {
+export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDOWN.parse>[1]) {
   let checked: InlineContext | undefined;
   let excessive = false;
   return MARKDOWN.configure({
@@ -197,7 +254,7 @@ function parseMarkdown(text: string) {
         },
       },
     ],
-  }).parse(text);
+  }).parse(text, fragments);
 }
 
 type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
