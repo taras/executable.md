@@ -1582,136 +1582,229 @@ before allowing their replies to stream.
   ~~~~
 </Let>
 
-<Each in={["retry-first", "remove-last"]} let="branch">
-  <Test name={"A failed reply keeps its retry target (" + branch + ")"} timeout="90s">
-    <Cwd as="checkout" />
-    <TempDir>
-      <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
-      <File path="retry-peer.md">{retryPeer}</File>
-      <Cwd as="scratch" />
-      <Let as="invoice" value="Review the invoice." />
-      <Let as="subtotal" value="Check the subtotal." />
-      <Let as="shipping" value="What is the shipping date?" />
-      <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
-      <Let as="checks" value={branch === "retry-first" ? [
-        {action: "failed", payloads: [invoice], answers: []},
-        {action: "retried-held", payloads: [invoice, invoice + recovery], answers: ["Invoice"]},
-        {action: "resumed", payloads: [invoice, invoice + recovery, subtotal], answers: ["Invoice", "Subtotal"]}
-      ] : [
-        {action: "failed", payloads: [invoice], answers: []},
-        {action: "removed", payloads: [invoice], answers: []},
-        {action: "shipping", payloads: [invoice, shipping + recovery], answers: ["Shipping"]},
-        {action: "retried-late", payloads: [invoice, shipping + recovery, invoice], answers: ["Shipping", "Invoice"]}
-      ]} />
-      <XMD.Build checkout={checkout}>
-        <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
-          <Terminal.Type text={invoice} />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] working" />
-          <Terminal.Type text={subtotal} />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text={"[U] " + subtotal} />
-          <File path="invoice-outcome.md">fail</File>
-          <Terminal.WaitForText text="Click X or press Esc" />
-          <Each in={checks} let="check">
-            <If condition={check.action === "retried-held"}>
-              <File path="invoice-outcome.md">recover</File>
-              <Terminal.WaitForText text="[retry]" as="retry" />
-              <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
-            </If>
-            <If condition={check.action === "resumed"}>
-              <Terminal.WaitForText text="[Resume queue]" as="resume" />
-              <Terminal.Click at={resume} />
-            </If>
-            <If condition={check.action === "removed"}>
-              <Terminal.WaitForText text={"[U] " + subtotal} as="waiting" />
-              <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
-              <Terminal.Click at={remove} />
-              <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
-              <Terminal.Key key="Escape" />
-              <Terminal.WaitForText text="dismissed" />
-              <Terminal.WaitForText text="Click X or press Esc" present={false} />
-            </If>
-            <If condition={check.action === "shipping"}>
-              <File path="invoice-outcome.md">recover</File>
-              <Terminal.WaitForText text="Send sidekick a message" as="input" />
-              <Terminal.Click at={input} />
-              <Terminal.Type text={shipping} />
-              <Terminal.WaitForText text="∞" as="controls" />
-              <Terminal.WaitForText text="Send" row={controls.row} as="send" />
-              <Terminal.Click at={send} />
-            </If>
-            <If condition={check.action === "retried-late"}>
-              <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failed" />
-              <Terminal.WaitForText text={"[U] " + invoice} row={failed.row - 2} />
-              <Terminal.WaitForText text="[retry]" row={failed.row + 2} as="retry" />
-              <Terminal.Screenshot name="failed-entry-after-shipping" />
-              <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
-            </If>
-            <If condition={check.answers.length > 0}>
-              <Terminal.WaitForText text={"[S] " + check.answers.at(-1) + " acknowledged."} />
-            </If>
-            <Terminal.WaitForText text="[S] working" present={false} />
-            <Let as="held" value={check.action === "failed" || check.action === "retried-held"} />
-            <Terminal.WaitForText text="Held · Sidekick reply failed" present={held} />
-            <Terminal.WaitForText text="[Resume queue]" present={held} />
-            <If condition={held}><Terminal.WaitForText text={"[U] " + subtotal} /></If>
-            <Terminal.Screenshot name={check.action} as="frame" />
-            ```js eval
-            import { API } from "@executablemd/runtime";
-            import { isAbsolute, parse } from "node:path";
+```js eval
+import { API } from "@executablemd/runtime";
+import { isAbsolute, parse } from "node:path";
 
-            const turns = yield* (function* () {
-              const files = API.Files.operations;
-              function unwrap(result) {
-                if (!result.ok) {
-                  throw result.error;
-                }
-                return result.value;
-              }
+function* readRetryJournal(frame) {
+  const files = API.Files.operations;
+  function unwrap(result) {
+    if (!result.ok) {
+      throw result.error;
+    }
+    return result.value;
+  }
 
-              const { dir: capture, name } = parse(frame);
-              const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
-              if (typeof home !== "string" || !isAbsolute(home)) {
-                throw new Error("Bench run.json must name an absolute child REPL home");
-              }
-              const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
-              if (journals.length !== 1) {
-                throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
-              }
+  const { dir: capture, name } = parse(frame);
+  const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
+  if (typeof home !== "string" || !isAbsolute(home)) {
+    throw new Error("Bench run.json must name an absolute child REPL home");
+  }
+  const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
+  if (journals.length !== 1) {
+    throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
+  }
 
-              const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
-              const prompts = journal.trimEnd().split("\n")
-                .map(line => JSON.parse(JSON.parse(line).event ?? "{}"))
-                .filter(event => event.description?.type === "agent_prompt");
-              if (!prompts[0]?.description.input.includes("Initialize this Sidekick for an ACP attachment.")) {
-                throw new Error("The first journal prompt must initialize the Sidekick ACP attachment");
-              }
-              unwrap(yield* files.writeTextFile({
-                cwd: capture,
-                path: name + ".prompts.json",
-                content: JSON.stringify(prompts, null, 2),
-              }));
+  const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
+  const prompts = journal.trimEnd().split("\n")
+    .map(line => JSON.parse(JSON.parse(line).event ?? "{}"))
+    .filter(event => event.description?.type === "agent_prompt");
+  unwrap(yield* files.writeTextFile({
+    cwd: capture,
+    path: name + ".prompts.json",
+    content: JSON.stringify(prompts, null, 2),
+  }));
 
-              const marker = "The person says:\n\n";
-              return prompts.slice(1).map(({ description, result }) => {
-                const start = description.input.indexOf(marker);
-                if (start === -1) {
-                  throw new Error("Sidekick turn prompt is missing its payload marker");
-                }
-                const { status, sessionKey, text } = result.value;
-                return { payload: description.input.slice(start + marker.length), status, session: sessionKey, answer: text.trim() };
-              });
-            })();
-            ```
-            <AssertEquals actual={turns.map(turn => turn.payload)} expected={check.payloads} />
-            <AssertEquals actual={turns.map(turn => turn.status)} expected={["failed", ...check.answers.map(() => "completed")]} />
-            <AssertEquals actual={typeof turns[0].session === "string" && turns[0].session.length > 0} expected={true} />
-            <AssertEquals actual={new Set(turns.map(turn => turn.session)).size} expected={1} />
-            <AssertEquals actual={turns.slice(1).map(turn => turn.answer)} expected={check.answers.map(subject => "<Output>" + subject + " acknowledged.</Output>")} />
-          </Each>
-        </XMD.Repl>
-      </XMD.Build>
-    </TempDir>
-  </Test>
-</Each>
+  const marker = "The person says:\n\n";
+  const turns = prompts.slice(1).map(({ description, result }) => {
+    const start = description.input.indexOf(marker);
+    if (start === -1) {
+      throw new Error("Sidekick turn prompt is missing its payload marker");
+    }
+    const { status, sessionKey, text } = result.value;
+    return { payload: description.input.slice(start + marker.length), status, session: sessionKey, answer: text.trim() };
+  });
+  return { initialPrompt: prompts[0]?.description.input, turns };
+}
+```
+
+### Retry before resuming the queue
+
+<Test name="Retry sends the failed invoice before the held subtotal" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
+    <File path="retry-peer.md">{retryPeer}</File>
+    <Cwd as="scratch" />
+    <Let as="invoice" value="Review the invoice." />
+    <Let as="subtotal" value="Check the subtotal." />
+    <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
+        <Terminal.Type text={invoice} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[S] working" />
+        <Terminal.Type text={subtotal} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text={"[U] " + subtotal} />
+        <File path="invoice-outcome.md">fail</File>
+        <Terminal.WaitForText text="Click X or press Esc" />
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" />
+        <Terminal.WaitForText text="[Resume queue]" />
+        <Terminal.WaitForText text={"[U] " + subtotal} />
+        <Terminal.Screenshot name="failed" as="failedFrame" />
+
+        ```js eval
+        const { initialPrompt, turns: failedTurns } = yield* readRetryJournal(failedFrame);
+        ```
+        <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
+        <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
+        <AssertStringIncludes actual={initialPrompt} expected="Initialize this Sidekick for an ACP attachment." />
+        <AssertEquals actual={typeof failedTurns[0].session === "string" && failedTurns[0].session.length > 0} expected={true} />
+        <Let as="session" value={failedTurns[0].session} />
+
+        <File path="invoice-outcome.md">recover</File>
+        <Terminal.WaitForText text="[retry]" as="retry" />
+        <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+        <Terminal.WaitForText text="[S] Invoice acknowledged." />
+
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" />
+        <Terminal.WaitForText text="[Resume queue]" />
+        <Terminal.WaitForText text={"[U] " + subtotal} />
+        <Terminal.Screenshot name="retried-held" as="retriedFrame" />
+
+        ```js eval
+        const { turns: retriedTurns } = yield* readRetryJournal(retriedFrame);
+        ```
+        <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery]} />
+        <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
+        <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
+
+        <Terminal.WaitForText text="[Resume queue]" as="resume" />
+        <Terminal.Click at={resume} />
+        <Terminal.WaitForText text="[S] Subtotal acknowledged." />
+
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+        <Terminal.WaitForText text="[Resume queue]" present={false} />
+        <Terminal.Screenshot name="resumed" as="resumedFrame" />
+
+        ```js eval
+        const { turns: resumedTurns } = yield* readRetryJournal(resumedFrame);
+        ```
+        <AssertEquals actual={resumedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery, subtotal]} />
+        <AssertEquals actual={resumedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
+        <AssertEquals actual={resumedTurns.every(turn => turn.session === session)} expected={true} />
+        <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>", "<Output>Subtotal acknowledged.</Output>"]} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+### Withdraw the last queued message before retrying
+
+<Test name="Withdrawing the last queued message leaves the original invoice retryable after shipping" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
+    <File path="retry-peer.md">{retryPeer}</File>
+    <Cwd as="scratch" />
+    <Let as="invoice" value="Review the invoice." />
+    <Let as="subtotal" value="Check the subtotal." />
+    <Let as="shipping" value="What is the shipping date?" />
+    <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
+        <Terminal.Type text={invoice} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[S] working" />
+        <Terminal.Type text={subtotal} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text={"[U] " + subtotal} />
+        <File path="invoice-outcome.md">fail</File>
+        <Terminal.WaitForText text="Click X or press Esc" />
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" />
+        <Terminal.WaitForText text="[Resume queue]" />
+        <Terminal.WaitForText text={"[U] " + subtotal} />
+        <Terminal.Screenshot name="failed" as="failedFrame" />
+
+        ```js eval
+        const { initialPrompt, turns: failedTurns } = yield* readRetryJournal(failedFrame);
+        ```
+        <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
+        <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
+        <AssertStringIncludes actual={initialPrompt} expected="Initialize this Sidekick for an ACP attachment." />
+        <AssertEquals actual={typeof failedTurns[0].session === "string" && failedTurns[0].session.length > 0} expected={true} />
+        <Let as="session" value={failedTurns[0].session} />
+
+        <Terminal.WaitForText text={"[U] " + subtotal} as="waiting" />
+        <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
+        <Terminal.Click at={remove} />
+        <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="dismissed" />
+        <Terminal.WaitForText text="Click X or press Esc" present={false} />
+
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+        <Terminal.WaitForText text="[Resume queue]" present={false} />
+        <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+        <Terminal.Screenshot name="removed" as="removedFrame" />
+
+        ```js eval
+        const { turns: removedTurns } = yield* readRetryJournal(removedFrame);
+        ```
+        <AssertEquals actual={removedTurns.map(turn => turn.payload)} expected={[invoice]} />
+        <AssertEquals actual={removedTurns.map(turn => turn.status)} expected={["failed"]} />
+        <AssertEquals actual={removedTurns.every(turn => turn.session === session)} expected={true} />
+
+        <File path="invoice-outcome.md">recover</File>
+        <Terminal.WaitForText text="Send sidekick a message" as="input" />
+        <Terminal.Click at={input} />
+        <Terminal.Type text={shipping} />
+        <Terminal.WaitForText text="∞" as="controls" />
+        <Terminal.WaitForText text="Send" row={controls.row} as="send" />
+        <Terminal.Click at={send} />
+        <Terminal.WaitForText text="[S] Shipping acknowledged." />
+
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+        <Terminal.WaitForText text="[Resume queue]" present={false} />
+        <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+        <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
+        <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
+        <Terminal.WaitForText text="[retry]" row={failedReply.row + 2} as="retry" />
+        <Terminal.Screenshot name="failed-entry-after-shipping" as="shippedFrame" />
+
+        ```js eval
+        const { turns: shippedTurns } = yield* readRetryJournal(shippedFrame);
+        ```
+        <AssertEquals actual={shippedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery]} />
+        <AssertEquals actual={shippedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
+        <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
+        <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>"]} />
+
+        <Terminal.Click at={{row: retry.row, column: retry.column + 3}} />
+        <Terminal.WaitForText text="[S] Invoice acknowledged." />
+
+        <Terminal.WaitForText text="[S] working" present={false} />
+        <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+        <Terminal.WaitForText text="[Resume queue]" present={false} />
+        <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+        <Terminal.Screenshot name="retried-late" as="retriedFrame" />
+
+        ```js eval
+        const { turns: retriedTurns } = yield* readRetryJournal(retriedFrame);
+        ```
+        <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery, invoice]} />
+        <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
+        <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>", "<Output>Invoice acknowledged.</Output>"]} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
