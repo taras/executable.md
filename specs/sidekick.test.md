@@ -1975,26 +1975,51 @@ before allowing their replies to stream.
 
 <Cwd as="checkout" />
 <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
-<Let as="admissionReader" select="code">
-  ```python
-  import json
-  from pathlib import Path
-  frame = Path(Path("frame-path").read_text().strip())
-  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
-  journal, = home.rglob("sidekick.jsonl")
-  records = map(json.loads, journal.read_text().splitlines())
-  messages = [row["text"] for row in records if row["kind"] == "message"]
-  Path("admitted.json").write_text(json.dumps(messages))
-  Path("queue-files.json").write_text(json.dumps([p.name for p in home.rglob("*.sidekick-queue")]))
-  ```
-</Let>
+```js eval
+import { API } from "@executablemd/runtime";
+import { basename, isAbsolute, parse } from "node:path";
+
+const files = API.Files.operations;
+
+function unwrap(result) {
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
+}
+
+function* reopenEvidence(frame) {
+  const { dir: capture, name } = parse(frame);
+  const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
+  if (typeof home !== "string" || !isAbsolute(home)) {
+    throw new Error("Bench run.json must name an absolute child REPL home");
+  }
+  return { capture, name, home };
+}
+
+function* readAdmissions(frame) {
+  const { capture, name, home } = yield* reopenEvidence(frame);
+  const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
+  if (journals.length !== 1) {
+    throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
+  }
+  const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
+  const messages = journal.trimEnd().split("\n")
+    .map(line => JSON.parse(line))
+    .filter(row => row.kind === "message")
+    .map(row => row.text);
+  unwrap(yield* files.writeTextFile({
+    cwd: capture, path: name + ".admitted.json", content: JSON.stringify(messages),
+  }));
+  return messages;
+}
+```
 
 <Each in={["resume", "remove"]} let="choice">
   <Test name={"Reopen locally queued messages paused (" + choice + ")"} timeout="120s">
     <TempDir>
       <Cwd as="scratch" />
       <File path="peer.cjs">{peer}</File>
-      <File path="admitted.py">{admissionReader}</File>
       <XMD.Build checkout={checkout}>
         <XMD.Repl sidekick-agent="node ./peer.cjs queue-retention" columns={160} rows={36} expectExit={true} as="closed">
           <Terminal.Type text="Hello World!" />
@@ -2015,12 +2040,11 @@ before allowing their replies to stream.
           <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
           <Terminal.WaitForText text="[S] working" />
           <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} as="prior" />
-          <File path="frame-path">{prior}</File>
-          ```sh exec
-          python3 admitted.py
+          ```js eval
+          const preExit = yield* readAdmissions(prior);
           ```
-          <File path="admitted.json" as="preExit" />
-          <File path="pre-exit.json">{preExit}</File>
+          <Let as="preExitJson" value={JSON.stringify(preExit)} />
+          <File path="pre-exit.json">{preExitJson}</File>
           <Terminal.WaitForText text="[exit]" as="exit" />
           <Terminal.Click at={exit} />
         </XMD.Repl>
@@ -2029,14 +2053,12 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
           <Terminal.WaitForText text="SIDEKICK" row={1} />
           <Terminal.Screenshot name={"queue-" + choice + "-reopened"} as="initial" />
-          <File path="frame-path">{initial}</File>
-          ```sh exec
-          python3 admitted.py
+          ```js eval
+          const atRestore = yield* readAdmissions(initial);
           ```
-          <File path="admitted.json" as="atRestore" />
           <File path="pre-exit.json" as="preExit" />
-          <AssertEquals actual={JSON.parse(atRestore)} expected={JSON.parse(preExit)} />
-          <AssertEquals actual={JSON.parse(atRestore).filter(q => ["Receipt alpha.","Tax beta.","Draft gamma."].includes(q))} expected={[]} />
+          <AssertEquals actual={atRestore} expected={JSON.parse(preExit)} />
+          <AssertEquals actual={atRestore.filter(q => ["Receipt alpha.","Tax beta.","Draft gamma."].includes(q))} expected={[]} />
           <File path="calls.jsonl" as="before" />
           <Let as="initialCalls" value={before.trim().split("\n").map(row => JSON.parse(row))} />
           <Let as="providerSession" value={initialCalls[0][2]} />
@@ -2080,11 +2102,16 @@ before allowing their replies to stream.
           <Terminal.Click at={exit} />
         </XMD.Repl>
         <AssertEquals actual={reopened.exitCode} expected={0} />
-        ```sh exec
-        python3 admitted.py
+        <File path="frame-path" as="settledFrame" />
+        ```js eval
+        yield* readAdmissions(settledFrame);
+        const { capture, name, home } = yield* reopenEvidence(settledFrame);
+        const remainingSnapshots = unwrap(yield* files.globFiles({ cwd: home, include: ["**/*.sidekick-queue"], exclude: [] })).map(path => basename(path));
+        unwrap(yield* files.writeTextFile({
+          cwd: capture, path: name + ".queue-files.json", content: JSON.stringify(remainingSnapshots),
+        }));
         ```
-        <File path="queue-files.json" as="remainingSnapshots" />
-        <AssertEquals actual={JSON.parse(remainingSnapshots)} expected={[]} />
+        <AssertEquals actual={remainingSnapshots} expected={[]} />
       </XMD.Build>
     </TempDir>
   </Test>
