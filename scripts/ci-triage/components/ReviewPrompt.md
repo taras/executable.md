@@ -16,7 +16,8 @@ Codex runs with a fresh home, an empty working directory and a read-only
 sandbox. Its only provider endpoint is a one-request loopback gateway. The
 gateway sends no tools, keeps the API key out of the Codex process and checks the
 returned model identity. A review starts only when the original timeout can
-be tied to one literal text assertion inside the named scenario. Codex judges
+be tied to one literal text assertion inside the named scenario and reported
+region. Codex judges
 whether those witnesses support a text timeout. The report describes the wait
 and its target using the validated evidence, without inferring a cause. The journal keeps progress and attribution. Validate the
 structured response in live evaluation so a `SafeParse` capture cannot retain
@@ -327,6 +328,8 @@ function selectTextWait(candidate, text) {
 
   const { row, target, region } = timeouts[0];
   const matches = [];
+  // WaitForText inherits its region from the nearest Region wrapper.
+  const regions = ["viewport"];
   let end = start + 1;
   for (; end < rows.length; end++) {
     const line = rows[end].trim();
@@ -336,23 +339,38 @@ function selectTextWait(candidate, text) {
     if (/^<(?:Test|Scenario)\b|^\x60{3}|^~~~|<!--|-->/.test(line)) {
       return { status: "missing" };
     }
-    const tag = /^<ReplBench\.WaitForText\s+(.+?)\s*\/>$/.exec(line);
-    if (!tag) {
-      if (line.startsWith("<ReplBench.WaitForText")) {
+    const regionOpening = /^<ReplBench\.Region\s+name=(?:"([\w-]+)"|'([\w-]+)')\s*>$/.exec(line);
+    if (regionOpening) {
+      regions.push(regionOpening[1] ?? regionOpening[2]);
+      continue;
+    }
+    if (line === "</ReplBench.Region>") {
+      if (regions.length === 1) {
         return { status: "missing" };
       }
+      regions.pop();
       continue;
+    }
+    if (line.includes("<ReplBench.Region") || line.includes("</ReplBench.Region>")) {
+      return { status: "missing" };
+    }
+    if (regions.at(-1) !== region || !line.includes("<ReplBench.WaitForText")) {
+      continue;
+    }
+    const tag = /^<ReplBench\.WaitForText\s+(.+?)\s*\/>$/.exec(line);
+    if (!tag) {
+      return { status: "ambiguous" };
     }
     const attrs = [
       ...tag[1].matchAll(/(?:^|\s+)([\w.-]+)=(?:"([^"]*)"|'([^']*)'|(\{[\w.]+\}))/g),
     ];
-    if (attrs.map((match) => match[0]).join("") !== tag[1]) {
-      if (tag[1].includes(target)) {
-        return { status: "missing" };
-      }
-      continue;
-    }
     const values = attrs.filter((match) => match[1] === "text");
+    if (
+      attrs.map((match) => match[0]).join("") !== tag[1] ||
+      values.length !== 1 || (values[0][2] ?? values[0][3]) === undefined
+    ) {
+      return { status: "ambiguous" };
+    }
     if (values.length === 1 && (values[0][2] ?? values[0][3]) === target) {
       const positive = attrs.every((match) =>
         match[1] !== "count" && (match[1] !== "present" || match[4] === "{true}")
@@ -361,7 +379,7 @@ function selectTextWait(candidate, text) {
     }
   }
 
-  if (end === rows.length || !matches.length) {
+  if (end === rows.length || regions.length !== 1 || !matches.length) {
     return { status: "missing" };
   }
   if (matches.length > 1) {
@@ -397,7 +415,7 @@ function* review() {
     const selected = selectTextWait(candidate, text);
     if (selected.status !== "matched") {
       const reason = selected.status === "ambiguous"
-        ? "multiple original timeout lines or matching assertions"
+        ? "multiple or unresolved timeout witnesses"
         : "no supported literal text assertion could be tied to the original timeout";
       report.push(`Codex review skipped: ${reason} in the named scenario.`);
       return;
@@ -435,9 +453,9 @@ function* review() {
         (char) => `&#${char.codePointAt(0)};`,
       );
     const diagnosis = result.diagnosis === "text-wait-timeout"
-      ? `Timed out waiting for the literal text “${literal(selected.target)}” in the ${
-        literal(selected.region)
-      } region. The cause is undetermined.`
+      ? `Timed out waiting for the literal text “${
+        literal(excerpt(selected.target, 240))
+      }” in the ${literal(selected.region)} region. The cause is undetermined.`
       : "The supplied evidence did not support a diagnosis.";
     const job = `https://github.com/${repo}/actions/runs/${source.run}/job/${candidate.job}`;
     const scenario =

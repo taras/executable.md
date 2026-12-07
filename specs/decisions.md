@@ -570,7 +570,8 @@ gateway. The gateway forwards the bounded evidence message and review
 instructions from the Codex request. It sends no tool declarations to the
 provider and verifies the model named in the response. The key stays with the gateway. The prompt, raw
 response and evidence stay outside the journal. A literal text timeout must
-match a unique assertion in its named scenario at the original commit. The
+match a unique assertion in its named scenario and region at the original
+commit. The
 report accepts only a judgment citing the verified log and assertion lines.
 It describes the observed wait without attributing a cause.
 Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
