@@ -1659,9 +1659,12 @@ before allowing their replies to stream.
         <Terminal.Click at={opener} />
         <Terminal.WaitForText text=">> Agent:" />
         <Terminal.WaitForText text="This agent offers no model choice." />
-        <Terminal.WaitForText text="Apply" />
+        <Terminal.WaitForText text="Apply" as="apply" />
         <Terminal.WaitForText text="( )" present={false} />
         <Terminal.WaitForText text="Effort" present={false} />
+        <Terminal.Click at={apply} />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="[configure " at={opener} />
       </XMD.Repl>
     </TempDir>
   </XMD.Build>

@@ -3670,7 +3670,9 @@ function editCaret(
   if (configuring) {
     const caret = change(state.configuring.agent, state.configuring.caret);
     const next =
-      action.kind === "move-caret" ? state : renaming(state, caret.value, live.sidekick).state;
+      caret.value === state.configuring.agent
+        ? state
+        : renaming(state, caret.value, live.sidekick).state;
     return settled({ ...next, configuring: { ...next.configuring, caret } });
   }
   if (asking !== undefined || answering) {

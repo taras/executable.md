@@ -1454,6 +1454,14 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
               (key) => key === (kind === "question" ? "drawer:close" : "drawer:configure:close"),
             ),
           ).toHaveLength(1);
+          if (kind === "configure") {
+            const viewport = observed.regionOf("box:drawer:viewport");
+            const apply = observed.boundsOf("drawer:configure:apply");
+            if (viewport === undefined || apply === undefined) {
+              throw new Error("Configure needs a viewport and an Apply action");
+            }
+            expect(apply.y - (viewport.y + viewport.height)).toBe(1);
+          }
           if (kind === "question") {
             expect(observed.keys).not.toContain("drawer:value:last");
             expect(observed.keys).toContain("drawer:form:submit");

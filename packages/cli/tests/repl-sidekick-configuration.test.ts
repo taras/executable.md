@@ -1399,6 +1399,9 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // model nobody selected.
     expect(drawerShows(page.screen(), "( )")).toBe(false);
     expect(drawerShows(page.screen(), "Effort")).toBe(false);
+    yield* applyConfigure(page);
+    yield* drawerGone(page);
+    expect(yield* savedPreference(repl)).toMatchObject({ model: null, effort: null });
     expect(repl.fake.prompts).toEqual([]);
   });
 
@@ -1481,8 +1484,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
   it("CX2: Close stays reachable past an off-window choice, and while a turn runs", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const repl = page.repl;
-    // More models than this drawer draws at once, which is what puts choices
-    // and Apply below the window.
+    // More models than the drawer can show at once.
     const many = Array.from({ length: 24 }, (_, at) => ({
       id: `model-${at + 1}`,
       name: `Model ${at + 1}`,
@@ -1490,8 +1492,6 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     repl.fake.configuration({ model: { selected: "model-1", choices: many }, effort: {} });
     repl.fake.script({ held: true, reply: "<Output>Done at last.</Output>\n" });
 
-    // Opened without asserting its controls: with a list this long they are
-    // below the window too, which is the state this row is about.
     yield* openConfigure(page);
     yield* offeredChoice(page, "Model 1");
     const last = `Model ${many.length}`;
@@ -1500,9 +1500,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     yield* scrollDrawerTo(page, last);
     expect(offered(page.screen(), last)).toBe(true);
     yield* chooseNamed(page, last);
-    // Apply is below the window too, which is the state this is about: the
-    // window has been moved a long way, and the way out is still on the screen.
-    yield* scrollDrawerTo(page, "Apply");
+    expect(page.screen().shows("Apply")).toBe(true);
     expect(page.screen().shows("Close")).toBe(true);
 
     // Reached by real traversal from wherever that scrolling left focus.

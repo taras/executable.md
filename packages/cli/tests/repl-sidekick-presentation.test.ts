@@ -1482,6 +1482,32 @@ describe("PV3/PV4: question and Configure editing", () => {
 
 describe("Configure keyboard, retained values and window ownership", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("Configure fills both actions and a no-op Agent edit preserves staged settings", function* () {
+    const page = yield* useReplPage();
+    page.repl.fake.configuration(ADVERTISED);
+    yield* configureOpened(page);
+    const reading = page.screen();
+    const trigger = reading.locate("[configure scribe]");
+    const terminal = page.repl.terminal.screen;
+    if (terminal === undefined) {
+      throw new Error("the mounted terminal has no screen");
+    }
+    for (const label of ["Apply", "Close"]) {
+      const at = reading.locate(label, { onRow: "[refresh]" });
+      for (let column = at.column - 1; column <= at.column + label.length; column++) {
+        expect(terminal.styleAt(column, at.row).background).toBe(
+          terminal.styleAt(trigger.column, trigger.row).background,
+        );
+      }
+    }
+    yield* chooseOffered(page, "Fast");
+    yield* page.press("Agent:");
+    yield* completedKey(page, "Home");
+    yield* completedKey(page, "Backspace");
+    expect(page.screen().shows("Agent: scribe")).toBe(true);
+    expect(page.screen().shows("(x) Fast")).toBe(true);
+  });
+
   it("CFG6: local arrows reach Configure choices, and Close or Escape return to its opener", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
