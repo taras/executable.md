@@ -339,10 +339,16 @@ describe("production CI triage", () => {
       const rows = Array.from({ length: 71 }, () => "");
       rows[26] = '<Test name="control">';
       rows[53] = '<ReplBench.Key key="Tab" />';
+      rows[54] = "<ReplBench.WaitForText text={otherRegionText} />";
       rows[63] = '<ReplBench.Region name="history">';
       rows[64] = '<ReplBench.Key key="Tab" />';
       rows[65] = witness === "missing" ? "" : '<ReplBench.WaitForText text="Enter closes" />';
-      rows[66] = witness === "ambiguous" ? '<ReplBench.WaitForText text="Enter closes" />' : "";
+      rows[66] =
+        witness === "ambiguous"
+          ? '<ReplBench.WaitForText text="Enter closes" />'
+          : witness === "dynamic"
+            ? "<ReplBench.WaitForText text={sameRegionText} />"
+            : "";
       rows[67] = "</ReplBench.Region>";
       rows[68] = "</Test>";
       rows[69] = '<Test name="neighbor">';
@@ -382,7 +388,7 @@ describe("production CI triage", () => {
     expect(known.stdout).toContain("Setup failure (tarball extraction)");
     expect(yield* exists(join(cwd, "provider-called-known"))).toBe(false);
 
-    for (const witness of ["missing", "ambiguous"]) {
+    for (const witness of ["missing", "ambiguous", "dynamic"]) {
       yield* routes(false, witness);
       const result = yield* runTriage(cwd, witness + "-witness.jsonl", false, {
         mode: witness + "-witness",
@@ -391,7 +397,7 @@ describe("production CI triage", () => {
       expect(result.stdout).toContain(
         witness === "missing"
           ? "no supported literal text assertion"
-          : "multiple original timeout lines or matching assertions",
+          : "multiple or unresolved timeout witnesses",
       );
       expect(yield* exists(join(cwd, "provider-called-" + witness + "-witness"))).toBe(false);
     }
