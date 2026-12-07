@@ -996,11 +996,12 @@ The CLI inherits the environment (`PATH`, the Deno cache and install variables, 
 `TMPDIR` and `XMD_TEST_ARTIFACTS`). Individually registered suites use the
 CLI's default includes and file permissions. Deno launches of `Plan`,
 `NativeSessionLaunch` and `SessionConfiguration` select the test-only worker
-plugin. It carries the
-prepared Deno flags into TestAgent workers. `Syntax` and `Verbose` receive a
-temporary executable that invokes the same runtime's source CLI with its
-arguments intact. Each suite owns and removes its executable. `Verbose`
-also receives the absolute path to its fixture components.
+plugin. It carries the prepared Deno flags into TestAgent workers. The CLI
+document suites load a test-only plugin for subprocess assertions.
+`<XMD.Run>`, `<XMD.Syntax>` and `<XMD.Test>` launch the corresponding source CLI
+subcommand under the suite runtime, with literal arguments and the enclosing
+fixture's working directory. They capture exit status and both streams without
+forwarding the child output to the outer reporter.
 
 The adversarial suites append the following arguments to the source entrypoint:
 `test <file> --plugin packages/cli/tests/fixtures/workflow-test-permissions.mjs

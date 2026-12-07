@@ -15,20 +15,18 @@
  * A Markdown suite runs through the `xmd test` entrypoint of the same runtime,
  * so a shard, a measurement and a local run all launch it the same way.
  */
-import { exit, scoped, until } from "effection";
+import { exit, until } from "effection";
 import type { Context, Operation } from "effection";
 import { createContext } from "effection";
 import { exec, Stdio } from "@effectionx/process";
-import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
+import { exists, readTextFile } from "@effectionx/fs";
 import { timebox } from "@effectionx/timebox";
 import { launchEnvironment, shellQuote } from "@executablemd/test-support/launch";
-import { chmod, readlink } from "node:fs/promises";
-import { join } from "node:path";
+import { readlink } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { DOCUMENT_SUITES } from "./markdown-suites.ts";
-import { useTempDirectory } from "./temp-directory.ts";
 import { applicableTestFiles, isMarkdownSuite } from "./test-files.ts";
 import { testShard } from "./test-shards.ts";
 import type { Shard } from "./test-shards.ts";
@@ -312,14 +310,7 @@ export function* runOneFile(
     document === undefined
       ? MARKDOWN_DEADLINES[suiteName(file)]
       : (document.deadline ?? (runtime === "bun" ? BUN_TEST_TIMEOUT_MS : undefined));
-  const launchSuite = () =>
-    scoped(function* () {
-      const env =
-        document?.shim === undefined
-          ? launch.env
-          : { ...launch.env, ...(yield* documentShim(runtime, document.shim)) };
-      return yield* run({ ...launch, env });
-    });
+  const launchSuite = () => run(launch);
   const status =
     deadline === undefined
       ? yield* launchSuite()
@@ -332,26 +323,6 @@ export function* runOneFile(
     `${file} changed the prepared dependency link ${PREPARED_LINK}: ${before ?? "absent"} -> ${after ?? "absent"}`,
   );
   return status === 0 ? 1 : status;
-}
-
-function* documentShim(
-  runtime: Runtime,
-  purpose: "syntax" | "verbose",
-): Operation<Record<string, string>> {
-  const script = join(yield* useTempDirectory("xmd-suite-"), "xmd");
-  const argv = cliEntry(runtime);
-  if (runtime === "node") {
-    argv[0] = checkoutPath("node_modules/.bin/tsx");
-  }
-  yield* writeTextFile(script, `#!/bin/sh\nexec ${argv.map(shellQuote).join(" ")} "$@"\n`);
-  yield* until(chmod(script, 0o755));
-  if (purpose === "syntax") {
-    return { XMD_SYNTAX_BIN: script };
-  }
-  return {
-    XMD_VERBOSE_BIN: script,
-    XMD_VERBOSE_COMPONENTS: checkoutPath("packages/cli/tests/document-suites/verbose/components"),
-  };
 }
 
 /** `launch`'s status, or 1 once its child is gone when it outlived `deadline` milliseconds. */

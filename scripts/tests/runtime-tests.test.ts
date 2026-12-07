@@ -348,6 +348,25 @@ describe("the grouped adversarial Markdown launch boundary", () => {
   });
 });
 
+describe("registered CLI document suites", () => {
+  it("launches Syntax and Verbose with only the standard document suite environment", function* () {
+    for (const file of [
+      "packages/cli/tests/document-suites/syntax/Syntax.test.md",
+      "packages/cli/tests/document-suites/verbose/Verbose.test.md",
+    ]) {
+      for (const runtime of RUNTIMES) {
+        const expected = oneFileCommand(runtime, file, ROOT);
+        const run: RunLaunch = function* (launch) {
+          expect(launch).toEqual({ ...expected, cwd: fileURLToPath(ROOT) });
+          yield* sleep(0);
+          return 0;
+        };
+        expect(yield* TestRuns.with(run, () => runOneFile(runtime, file, ROOT))).toBe(0);
+      }
+    }
+  });
+});
+
 describe("the local Deno suite", () => {
   const NATIVE = RUNNERS.deno.prefix;
 
