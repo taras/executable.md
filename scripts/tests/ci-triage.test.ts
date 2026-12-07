@@ -106,10 +106,11 @@ function* configureReviewControl(fixture: string) {
     `
 globalThis.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
-  const evidence = JSON.parse(body.input[1].content);
+  const evidence = JSON.parse(body.input[1].content[0].text);
   if (String(url) !== "https://api.openai.com/v1/responses" ||
       options.headers.authorization !== "Bearer TRIAGE_CONTROL_CREDENTIAL" ||
       body.model !== "gpt-6-luna" || body.reasoning.effort !== "low" ||
+      !body.input[0].content[0].text.startsWith("Diagnose the failed assertion") ||
       body.tools.length || body.tool_choice !== "none" || body.store ||
       evidence.log[0].text !== "control: Expected 17 but observed 23. TRIAGE_PRIVATE_ASSERTION" ||
       !evidence.source.some(row => row.text.includes("AssertEquals"))) {
@@ -119,7 +120,7 @@ globalThis.fetch = async (url, options) => {
   if (Deno.env.get("TRIAGE_TEST_MODE") === "refusal") return new Response("", {status: 403});
   const source = Deno.env.get("TRIAGE_TEST_MODE") === "invalid" ? 999 : 2;
   const answer = JSON.stringify({diagnosis:"The observed value differs from the fixture target.",log:2,source});
-  return Response.json({status:"completed",model:"gpt-6-luna",output:[
+  return Response.json({status:"completed",model:"gpt-6-luna-2026-12-01",output:[
     {type:"message",role:"assistant",content:[{type:"output_text",text:answer}]}
   ]});
 };
@@ -138,9 +139,16 @@ async function main() {
       args[args.indexOf("--model") + 1] !== "gpt-6-luna") process.exit(3);
   const setting = args.find(value => value.startsWith("model_providers.triage.base_url="));
   const url = JSON.parse(setting.split("=").slice(1).join("="));
+  const fs = require("node:fs");
+  const evidence = fs.readFileSync(0, "utf8");
+  const instructionFile = JSON.parse(args.find(value => value.startsWith("model_instructions_file=")).split("=").slice(1).join("="));
   const response = await fetch(url + "/responses", {method:"POST",
     headers:{authorization:"Bearer " + process.env.TRIAGE_GATEWAY_TOKEN},
-    body:JSON.stringify({tools:[{type:"function",name:"must_not_reach_provider"}]})});
+    body:JSON.stringify({
+      model:"gpt-6-luna", reasoning:{effort:"low"},
+      input:[{type:"message",role:"developer",content:[{type:"input_text",text:fs.readFileSync(instructionFile,"utf8")}]},{type:"message",role:"user",content:[{type:"input_text",text:evidence}]}],
+      tools:[{type:"function",name:"must_not_reach_provider"}]
+    })});
   if (!response.ok) process.exit(2);
   const events = (await response.text()).split("\\n").filter(line => line.startsWith("data: "))
     .map(line => JSON.parse(line.slice(6)));
@@ -372,6 +380,7 @@ describe("production CI triage", () => {
       expect(result.stdout).toContain("Test candidate");
       expect(yield* exists(join(cwd, "provider-called-" + mode))).toBe(true);
       if (mode === "accepted") {
+        expect(result.stdout).toContain("Codex judgment (gpt-6-luna-2026-12-01, low)");
         expect(result.stdout).toContain("The observed value differs from the fixture target");
         expect(result.stdout).toContain("[Job 101, log line 2]");
         expect(result.stdout).toContain("specs/control.test.md#L2");
