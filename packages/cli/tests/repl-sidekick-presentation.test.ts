@@ -1701,7 +1701,7 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
 function assertReadOnly(reading: ScreenReading): void {
   expect(reading.shows("[Back to current chat]")).toBe(true);
   expect(composerShown(reading)).toBe(false);
-  for (const absent of ["[configure", "[retry]", "[answer sidekick]"]) {
+  for (const absent of ["[configure", "Retry", "[answer sidekick]"]) {
     expect(reading.shows(absent)).toBe(false);
   }
   expect(trayFound(reading, SEND)).toBe(0);

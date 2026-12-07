@@ -5274,7 +5274,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       throw new Error("The failed request was not retained");
     }
     expect(retryable(failed, held.conversation, request.message)).toEqual(Ok(text));
-    expect(page.screen().shows("[retry]")).toBe(true);
+    expect(page.screen().shows("Retry")).toBe(true);
     held.host.fake.refuseSessionResume(held.session, "unknown pre-send fault", true);
     yield* page.until("the first failure notice", (one) => one.shows("Click X or press Esc"));
     yield* page.key("Escape");
@@ -5300,7 +5300,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       (one) => !one.shows("Click X or press Esc"),
     );
     yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
-    yield* page.press("[retry]", { after: secondText });
+    yield* page.press("Retry", { after: secondText });
     yield* page.until("the retry's reply", (one) => one.shows("Retried once."));
     expect(held.host.fake.prompts).toHaveLength(prompts + 1);
     expect(held.host.fake.prompts.at(-1)).toContain(secondText);

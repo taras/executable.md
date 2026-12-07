@@ -1169,7 +1169,7 @@ an absence of messages.
 Omitting the chat follows the current one. An explicit identifier pins the
 reading to that chat, and it has the usual controls only while it *is* the
 active association. Every other saved chat is read-only: no composer, no
-Send, no `[retry]`, no Configure, no pending question, no Follow, TODO or
+Send, no Retry, no Configure, no pending question, no Follow, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
 rather than drawn and refused. A current-chat question or Configure drawer is
 hidden while an older chat is read and keeps every value already typed into it.
@@ -1849,8 +1849,9 @@ without moving focus. Uncertain automatic feedback uses its existing inline
 recovery controls. With Sidekick visible, it sits one cell inside the right
 edge below the Sidekick header and spans 52 columns in a three-column frame. In the
 narrow Sidekick outlet it leaves one column on each side. The notification
-includes a short diagnostic and offers Retry while the saved request is still
-eligible. Escape or X dismisses it. A modal takes precedence while open. The
+includes a short diagnostic and offers a filled **Retry** button while the saved
+request is still eligible. On the failed exchange, Retry uses the same button
+style. Escape or X dismisses it. A modal takes precedence while open. The
 notification has no timeout. The conversation keeps the failed reply and its
 diagnostic after dismissal, and the Sidekick header shows the failed status
 until the next turn. Dismissal and retry presentation belong to the current

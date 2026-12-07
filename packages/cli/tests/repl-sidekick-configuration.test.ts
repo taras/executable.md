@@ -33,6 +33,7 @@ import { assembleReplProfile } from "../src/repl-profile.ts";
 import type { ReplExecutionProfile } from "../src/repl-profile.ts";
 import { NO_PLUGINS } from "../src/plugin-host.ts";
 
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { rootReads } from "../src/repl/sidekick/requests.ts";
 import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
 import type { SidekickOwner, SidekickTurn } from "../src/repl/sidekick/owner.ts";
@@ -902,7 +903,7 @@ function headerNames(reading: ScreenReading, agent: string): boolean {
 
 /** Whether this screen offers to ask the failed request again. */
 function retryOffered(reading: ScreenReading): boolean {
-  return reading.shows("[retry]");
+  return reading.shows("Retry");
 }
 
 /**
@@ -2110,12 +2111,30 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
       "the failure notification and its retry",
       (one) => one.shows("Sidekick reply failed") && retryOffered(one),
     );
-    expect(failed.occurrences("[retry]")).toBe(1);
+    const expectRetryButton = (reading: ScreenReading) => {
+      expect(reading.occurrences("Retry")).toBe(1);
+      const label = reading.locate("Retry");
+      const { row } = label;
+      const column = label.column - 1;
+      const screen = repl.terminal.screen;
+      if (screen === undefined) {
+        throw new Error("the mounted terminal has no screen");
+      }
+      expect(screen.styleAt(label.column, row).foreground).toBe(REPL_PALETTE.buttonTitle);
+      for (let offset = 0; offset < " Retry ".length; offset += 1) {
+        expect(screen.styleAt(column + offset, row).background).toBe(REPL_PALETTE.buttonSurface);
+      }
+      expect(screen.styleAt(column + " Retry ".length, row).background).not.toBe(
+        REPL_PALETTE.buttonSurface,
+      );
+    };
+    expectRetryButton(failed);
     yield* page.press("[X]");
-    yield* page.until(
+    const dismissed = yield* page.until(
       "the dismissed failure and its retained retry",
       (one) => !one.shows("Sidekick reply failed") && one.shows("dismissed") && retryOffered(one),
     );
+    expectRetryButton(dismissed);
     yield* page.until("the empty queue is unheld", (one) => !one.shows("[Resume queue]"));
     yield* intoComposer(page);
 
@@ -2126,10 +2145,10 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
     yield* draftText(page, "mine");
 
     // A second explicit Retry waits behind the first; it consumes no newer text.
-    yield* page.press("[retry]");
+    yield* page.press("Retry");
     yield* repl.fake.holdingTurns(1);
     yield* page.until("active Retry", (one) => sidekickStopShown(one));
-    yield* page.press("[retry]");
+    yield* page.press("Retry");
     yield* page.until("Retry accepted while busy", (one) =>
       one.shows("Waiting messages are kept only in this REPL."),
     );
@@ -2228,7 +2247,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
       // cannot say whether the agent already has it. A control that refused
       // when it was pressed would be offering a decision nothing can make.
       yield* page.until("the chat this history holds", (one) => one.shows("inspect it"));
-      expect(page.screen().shows("[retry]")).toBe(false);
+      expect(page.screen().shows("Retry")).toBe(false);
       expect(retryOffered(page.screen())).toBe(false);
 
       // And reading it cost nothing: no turn, no session, and not one byte
@@ -2252,7 +2271,7 @@ describe("Tier CFG — Retry for a request whose turn failed", () => {
 
     // A request that was answered has nothing to ask again, so there is no
     // control for it at all.
-    expect(page.screen().shows("[retry]")).toBe(false);
+    expect(page.screen().shows("Retry")).toBe(false);
     expect(retryOffered(page.screen())).toBe(false);
     expect(repl.fake.prompts).toHaveLength(1);
   });

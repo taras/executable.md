@@ -1113,7 +1113,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       const read = yield* settledReading(repl);
       expect(read.chat.filter((record) => record.kind === "response")).toEqual([]);
       expect(read.chat.filter((record) => record.kind === "control")).toEqual([]);
-      expect(page.screen().shows("[retry]")).toBe(false);
+      expect(page.screen().shows("Retry")).toBe(false);
       // None of the candidate's controls ran, and no successor turn started.
       expect(repl.fake.prompts).toHaveLength(1);
 

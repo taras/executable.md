@@ -4222,7 +4222,22 @@ type ReplChatComposed =
       readonly label: string;
       readonly action: { readonly [name: string]: Json };
       readonly style: ReplRowStyle;
+      readonly button?: true;
     };
+
+function chatRetry(asked: {
+  readonly conversation: string;
+  readonly message: number;
+}): ReplChatComposed {
+  return Object.freeze({
+    kind: "control",
+    key: `sidekick:retry:${asked.message}`,
+    label: "Retry",
+    action: { select: "retry-message", conversation: asked.conversation, message: asked.message },
+    style: styleOf("button-title"),
+    button: true,
+  });
+}
 
 function sidekickComposedRows(
   reading: ReplSidekickReading | undefined,
@@ -4244,13 +4259,6 @@ function sidekickComposedRows(
   /** One row of readable text, which a width still has to cut into rows. */
   const text = (key: string, label: string, style: ReplRowStyle): ReplChatComposed =>
     Object.freeze({ kind: "text" as const, key, text: label, style });
-  /** One row that is activated rather than read, which is never cut. */
-  const control = (
-    key: string,
-    label: string,
-    action: { readonly [name: string]: Json },
-  ): ReplChatComposed =>
-    Object.freeze({ kind: "control" as const, key, label, action, style: styleOf("action") });
   if (reading === undefined) {
     // No Sidekick on this screen at all. Said rather than drawn as an empty
     // conversation, because the two are different facts.
@@ -4381,13 +4389,7 @@ function sidekickComposedRows(
         );
       }
       if (asked !== undefined && reading.current) {
-        items.push(
-          control(`sidekick:retry:${asked.message}`, "[retry]", {
-            select: "retry-message",
-            conversation: asked.conversation,
-            message: asked.message,
-          }),
-        );
+        items.push(chatRetry(asked));
       }
       metadata();
       continue;
@@ -4671,7 +4673,10 @@ function chatSequence(
 
 function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefined): Described {
   if (one.kind === "control") {
-    return row(one.key, one.label, one.action, one.style, { here: focused });
+    return row(one.key, one.label, one.action, one.style, {
+      here: focused,
+      ...(one.button === true ? { button: true } : {}),
+    });
   }
   const { action, mark } = one.item;
   if (one.first && action !== undefined) {
@@ -6619,15 +6624,15 @@ function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): rea
       : [
           row(
             "notice:retry",
-            "[retry]",
+            "Retry",
             {
               select: "retry-message",
               conversation: notice.retry.conversation,
               message: notice.retry.message,
               noticeTurn: notice.turn,
             },
-            styleOf("action"),
-            { here: view.focused },
+            styleOf("button-title"),
+            { here: view.focused, button: true },
           ),
         ]),
   ];
@@ -11490,6 +11495,7 @@ interface ReplCandidate {
   readonly slot: ReplSlot;
   readonly text: string;
   readonly control: boolean;
+  readonly button?: true;
   readonly style: ReplRowStyle;
   readonly runs: readonly ReplTokenRun[] | undefined;
 }
@@ -11551,6 +11557,7 @@ function candidatesOf(
         slot,
         text: measurementTextOf(read.component, read.input),
         control: isControl(read.component, read.input),
+        ...(fields(read.input)?.["button"] === true ? { button: true } : {}),
         style:
           styles.get(read.key) ??
           (typeof fields(read.input)?.["historyRound"] === "string"
@@ -11715,7 +11722,12 @@ function rowBox(
     id: `box:${region}:${candidate.key}`,
     key: candidate.key,
     region,
-    props: surface === undefined ? rowProps(width) : headerRowProps(width, surface),
+    props:
+      candidate.button === true
+        ? BUTTON_PROPS
+        : surface === undefined
+          ? rowProps(width)
+          : headerRowProps(width, surface),
     text: candidate.text,
     control: candidate.control,
     style: candidate.style,
@@ -12170,7 +12182,24 @@ export function presentationFor(
    */
   const bodyWidth = (): number | undefined => context.widths?.body;
   const chatColumn = (region: ReplRegion): readonly ReplBox[] => {
-    const rows = of("inspection").map((candidate) => rowBox(candidate, region, bodyWidth()));
+    const rows = of("inspection").map((candidate) => {
+      const item = rowBox(candidate, region, bodyWidth());
+      return candidate.button !== true
+        ? item
+        : box({
+            id: `${item.id}:inset`,
+            region,
+            props: partsRowProps(1, 0, bodyWidth()),
+            children: [
+              box({
+                id: `${item.id}:gutter`,
+                region,
+                props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1),
+              }),
+              item,
+            ],
+          });
+    });
     const id = "box:inspection:viewport";
     const windowed =
       showingSidekick(view) &&
@@ -13616,19 +13645,7 @@ function workspaceChatComposed(
         reading.current &&
         (notice === undefined || notice.decision !== undefined)
       ) {
-        items.push(
-          Object.freeze({
-            kind: "control" as const,
-            key: `sidekick:retry:${item.retry.message}`,
-            label: `${MARKER_ROOM}[retry]`,
-            action: {
-              select: "retry-message",
-              conversation: item.retry.conversation,
-              message: item.retry.message,
-            },
-            style: styleOf("action"),
-          }),
-        );
+        items.push(chatRetry(item.retry));
       }
     } else if (item.hasOutput) {
       const saved = savedTurns.get(`${item.conversation}:${item.turn}`);
@@ -15296,10 +15313,12 @@ function workspacePresentation(input: {
       region,
       // Fixed panel labels contain only single-cell glyphs; fit can leave fractional widths.
       props:
-        candidate.key === "identity:usage" ||
-        (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
-          ? statedPartProps(candidate.text.length)
-          : fittedPartProps(surface),
+        candidate.button === true
+          ? BUTTON_PROPS
+          : candidate.key === "identity:usage" ||
+              (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
+            ? statedPartProps(candidate.text.length)
+            : fittedPartProps(surface),
       text: candidate.text,
       control: candidate.control,
       style: candidate.style,
