@@ -1,4 +1,4 @@
-import { ensureDir } from "@effectionx/fs";
+import { ensureDir, exists, writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
 import {
   capture,
@@ -37,6 +37,7 @@ import {
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
 import { observeEntry, entryStatuses } from "./lib/entry.ts";
+import { observationFile, readSidekickMessages } from "./lib/messages.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
@@ -86,6 +87,10 @@ function createTerminal(initial: Size, entryHome?: string) {
 }
 
 const TerminalContext = createContext<ReturnType<typeof createTerminal>>("xmd.repl-bench.terminal");
+const ObservationHome = createContext<string | undefined>(
+  "xmd.repl-bench.observation-home",
+  undefined,
+);
 const LaunchRevision = createContext<string | null>("xmd.repl-bench.launch-revision");
 const EntryBench = createContext("xmd.repl-bench.entry", false);
 const buildProps = z.object({
@@ -123,6 +128,7 @@ const bench = size.partial().extend({
   expectExit: z.boolean().default(false),
   waitTimeout: z.string().optional(),
   scenario: z.string().min(1).optional(),
+  observeMessages: z.boolean().default(false),
   "sidekick-agent": z.string().min(1).optional(),
   entryPermissionFixture: z.boolean().default(false),
   entryBenchFixture: z.boolean().default(false),
@@ -194,6 +200,7 @@ function* mountedRepl(
   waitTimeout: number | undefined,
 ) {
   if (
+    wanted.observeMessages ||
     wanted.expectExit ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
@@ -251,7 +258,8 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const build = yield* Build.get();
   if (
     test === undefined &&
-    (wanted.entryBenchFixture ||
+    (wanted.observeMessages ||
+      wanted.entryBenchFixture ||
       wanted.entryPermissionFixture ||
       wanted.scenario !== undefined ||
       wanted.include.length > 0 ||
@@ -403,6 +411,18 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
       });
     }
   }
+  const observationPath = join(launch.home, observationFile);
+  if (wanted.observeMessages && !resume) {
+    if (scenario === undefined && sidekickAgent === undefined) {
+      throw new Error("observeMessages needs a controlled Sidekick provider.");
+    }
+    yield* ensureDir(launch.home);
+    yield* writeTextFile(observationPath, "");
+  }
+  const observing = test !== undefined && (yield* exists(observationPath));
+  if (wanted.observeMessages && !observing) {
+    throw new Error("This resumed launch did not observe the original conversation.");
+  }
   const { dispatch, close } = yield* connectDriver(launch);
   yield* dispatch({ action: "ready" });
   let sidekick: Yielded<ReturnType<typeof attachSidekick>> | undefined;
@@ -414,6 +434,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   yield* ensure(() => {
     delete active.dispatch;
   });
+  yield* ObservationHome.set(observing ? launch.home : undefined);
   yield* Sidekick.set(sidekick);
   yield* TerminalContext.set(terminal);
   yield* LaunchRevision.set(revision);
@@ -491,6 +512,7 @@ const replLaunch = {
     expectExit: boolean,
     waitTimeout: string,
     scenario: string,
+    observeMessages: boolean,
     "sidekick-agent": string,
     entryPermissionFixture: boolean,
     entryBenchFixture: boolean,
@@ -775,6 +797,19 @@ export default Plugin({
             report: string,
           },
           ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
+        ),
+        registration(
+          "ReplBench.SidekickMessages",
+          function* (props) {
+            const home = yield* ObservationHome.get();
+            if (!home) {
+              throw new Error(
+                "SidekickMessages needs a Bench launch with observeMessages enabled.",
+              );
+            }
+            return yield* readSidekickMessages(home, props.includeSetup === true);
+          },
+          { includeSetup: boolean },
         ),
         ...launchActions,
         ...launchActions.map((entry) => ({

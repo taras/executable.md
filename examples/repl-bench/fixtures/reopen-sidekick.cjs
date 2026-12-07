@@ -7,12 +7,36 @@ function send(message) {
 
 let sessionId;
 let loaded = false;
+let held;
+const observed = process.argv[2] === "observed";
+const { appendFile } = require("node:fs");
+const { join } = require("node:path");
+
+function record(event, next) {
+  appendFile(
+    join(process.env.HOME, "bench-sidekick-messages.jsonl"),
+    JSON.stringify(event) + "\n",
+    (error) => {
+      if (error) {
+        throw error;
+      }
+      next();
+    },
+  );
+}
 const input = createInterface({ input: process.stdin });
 input.on("line", handle);
 input.once("close", () => input.off("line", handle));
 
 function handle(line) {
   const { id, method, params } = JSON.parse(line);
+  if (method === "session/cancel" && held && params.sessionId === sessionId) {
+    const call = held;
+    held = undefined;
+    record({ id: call.key, status: "cancelled" }, () => {
+      send({ id: call.id, result: { stopReason: "cancelled" } });
+    });
+  }
   if (id === undefined) {
     return;
   }
@@ -40,6 +64,31 @@ function handle(line) {
       }
       const text = params.prompt.map((block) => block.text ?? "").join("");
       const message = text.split("The person says:\n\n").at(-1);
+      function answerWith(answer) {
+        send({
+          method: "session/update",
+          params: {
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: answer },
+            },
+          },
+        });
+        reply({ stopReason: "end_turn" });
+      }
+      if (observed) {
+        const key = randomUUID();
+        record({ id: key, session: sessionId, prompt: text }, () => {
+          if (message === "Hello World!") {
+            held = { id, key };
+            return;
+          }
+          const answer = `<Output>${loaded ? "Received " + message : "Expected the saved session."}</Output>`;
+          record({ id: key, status: "completed", answer }, () => answerWith(answer));
+        });
+        break;
+      }
       if (message === "Hold this exchange.") {
         break;
       }
@@ -49,17 +98,7 @@ function handle(line) {
           : loaded && message === "  Local draft A &?=\n\nLocal draft B #%+  "
             ? "Draft received."
             : "Unexpected message.";
-      send({
-        method: "session/update",
-        params: {
-          sessionId: params.sessionId,
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: `<Output>${response}</Output>` },
-          },
-        },
-      });
-      reply({ stopReason: "end_turn" });
+      answerWith(`<Output>${response}</Output>`);
       break;
     }
     default:

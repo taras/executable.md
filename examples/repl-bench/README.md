@@ -512,6 +512,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
 | `XMD.Repl.Entry` | Observe an acknowledged entry by its one-based `entry` number, its `status`, or both. Use `as` to bind the first matching reading, `{entry, status}`. |
+| `ReplBench.SidekickMessages` | Binds a snapshot of observed provider calls. Use `observeMessages={true}` on the fresh Bench launch. `includeSetup={true}` includes the attachment initialization. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
@@ -639,3 +640,24 @@ With `entryPermissionFixture={true}`, the child loads the permission-wheel
 fixture provider for the entry to select as `wheel-permission-fixture`. The
 fixture answers no live agent requests and presents a synthetic permission
 request through the REPL's normal entry permission UI.
+
+### Check what reached the controlled Sidekick
+
+Enable `observeMessages={true}` on a fresh Bench `scenario` launch. Each
+`ReplBench.SidekickMessages` read returns one row per provider receipt in
+receipt order. Each row has the actual provider `session`, full `prompt`,
+person `payload` (including recovery text, or `null` for standalone feedback),
+and a `setup` flag. Its `status` starts as `pending`. When the provider
+settles, the same row reports `completed`, `failed`, or `cancelled`. `answer`
+contains the exact completed answer source, including trailing whitespace,
+or `null` while no completed answer has been observed.
+
+Compare the whole list at each checkpoint. For example, while the invoice is
+held, `messages.map(m => [m.payload, m.status])` should equal
+`[["Review the invoice.", "pending"]]`. Bind that call’s session ID and reuse it
+after Retry. Inspect `prompt` to check for a Round receipt outside the payload.
+
+Reads return immediately while a call is held. A clean `resume` handle
+carries the private observation file into the next launch. The `observed`
+mode of the reopen fixture records at its ACP handler and supports session
+load. Assertions about durable admission still use the Sidekick journal.

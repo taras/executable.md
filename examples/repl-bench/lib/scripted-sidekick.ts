@@ -8,7 +8,9 @@ import { useTestAgentController } from "@executablemd/test-agent";
 import { createContext } from "effection";
 import type { Operation } from "effection";
 import { basename, dirname, join } from "node:path";
-import { denoCommand } from "./run.ts";
+import { exists } from "@effectionx/fs";
+import { observationFile } from "./messages.ts";
+import { denoCommand, root } from "./run.ts";
 
 const AGENT = "scripted";
 const Worker = createContext<string[]>("xmd.repl-bench.scripted-sidekick.worker");
@@ -32,7 +34,17 @@ export default Plugin({
             document: { path: basename(path), source },
             rootDir: dirname(path),
           });
-          const worker = denoCommand(["test-agent", "--connect", scenario.route]);
+          const home = yield* env("HOME");
+          if (!home) {
+            throw new Error("Missing private Bench home");
+          }
+          const worker = (yield* exists(join(home, observationFile)))
+            ? denoCommand(
+                [scenario.route, home],
+                root,
+                "examples/repl-bench/lib/observed-worker-deno.ts",
+              )
+            : denoCommand(["test-agent", "--connect", scenario.route]);
           yield* Worker.set(worker);
         },
         *sidekick() {

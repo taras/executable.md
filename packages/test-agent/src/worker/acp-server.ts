@@ -21,6 +21,13 @@ const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
 
 export type TurnResult = { cancelled: true } | { cancelled: false; text: string };
 
+/** A controlled worker can report a received turn and its outcome to its harness. */
+export type ObserveTurn = (
+  session: string,
+  prompt: string,
+  turn: Operation<TurnResult>,
+) => Operation<TurnResult>;
+
 export interface WorkerAgent {
   /** Resolves once the behavior document reached its first matcher. */
   ready(): Operation<void>;
@@ -85,7 +92,11 @@ function extractText(prompt: ContentBlock[]): string {
   return text;
 }
 
-export function* serveAcp(worker: WorkerAgent, streams: AcpByteStreams): Operation<void> {
+export function* serveAcp(
+  worker: WorkerAgent,
+  streams: AcpByteStreams,
+  observeTurn?: ObserveTurn,
+): Operation<void> {
   const scope = yield* useScope();
 
   // The SDK awaits the handler's return. A scope.run task that throws raises
@@ -110,7 +121,7 @@ export function* serveAcp(worker: WorkerAgent, streams: AcpByteStreams): Operati
       });
   }
 
-  const connection = yield* useAcpConnection(worker, handle, streams);
+  const connection = yield* useAcpConnection(worker, handle, streams, observeTurn);
   // Settles on EOF/error (which close the input stream, closing the
   // connection), explicit connection closure, and worker cancellation (this
   // scope halts, tearing the connection down).
@@ -121,6 +132,7 @@ function useAcpConnection(
   worker: WorkerAgent,
   handle: <T>(op: () => Operation<T>) => Promise<T>,
   streams: AcpByteStreams,
+  observeTurn?: ObserveTurn,
 ): Operation<acp.AgentConnection> {
   return resource(function* (provide) {
     const connection = acp
@@ -196,7 +208,11 @@ function useAcpConnection(
               },
             }),
           );
-          const result = yield* worker.runTurn(extractText(ctx.params.prompt));
+          const prompt = extractText(ctx.params.prompt);
+          const turn = worker.runTurn(prompt);
+          const result = yield* (
+            observeTurn?.(worker.identity().nativeSessionId, prompt, turn) ?? turn
+          );
           if (result.cancelled) {
             return { stopReason: "cancelled" };
           }
