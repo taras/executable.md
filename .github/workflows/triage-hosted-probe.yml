@@ -45,7 +45,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ci-triage-codex" --ignore-scripts --no-audit --no-fund @openai/codex@0.172.0
           "$RUNNER_TEMP/ci-triage-codex/node_modules/.bin/codex" --version
 
-      - name: Control with native Codex and fake OpenAI upstream
+      - name: Exact-head control with native Codex and fake OpenAI upstream
         working-directory: .
         run: |
           CI_TRIAGE_CONTROL_CODEX="$RUNNER_TEMP/ci-triage-codex/node_modules/.bin/codex" \
