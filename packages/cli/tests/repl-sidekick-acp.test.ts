@@ -770,9 +770,8 @@ describe("minimal live Sidekick ACP attachment", () => {
       })
       .strict();
     type Page = z.infer<typeof pageSchema>;
-    function* command(yq: string, maxBytes?: number, entry = 1) {
-      const cli = cliCommand([
-        "sidekick",
+    function readArgs(yq: string, maxBytes: number | undefined, entry: number): string[] {
+      return [
         "read",
         "--attach",
         one.path,
@@ -782,7 +781,10 @@ describe("minimal live Sidekick ACP attachment", () => {
         "--yq",
         yq,
         ...(maxBytes === undefined ? [] : ["--max-bytes", String(maxBytes)]),
-      ]);
+      ];
+    }
+    function* command(yq: string, maxBytes?: number, entry = 1) {
+      const cli = cliCommand(["sidekick", ...readArgs(yq, maxBytes, entry)]);
       return yield* scoped(function* () {
         // exec().join() coerces each Buffer separately, which can split a UTF-8 character.
         const out = new TextDecoder();
@@ -881,12 +883,39 @@ describe("minimal live Sidekick ACP attachment", () => {
         return pageSchema.parse(observed);
       });
     }
-    function* page(yq: string, maxBytes?: number, entry = 1): Operation<Page> {
+    function* externalPage(yq: string, maxBytes?: number, entry = 1): Operation<Page> {
       const actual = yield* command(yq, maxBytes, entry);
       if (actual.code !== 0) {
         throw new Error(actual.stderr + actual.stdout);
       }
-      const result = pageSchema.parse(JSON.parse(actual.stdout));
+      return pageSchema.parse(JSON.parse(actual.stdout));
+    }
+    function* attachmentPage(
+      yq: string,
+      maxBytes: number | undefined,
+      entry: number,
+    ): Operation<Page> {
+      return yield* scoped(function* () {
+        const host = yield* SidekickTransport.expect();
+        let written = "";
+        const decoder = new TextDecoder();
+        const output = new WritableStream<Uint8Array>({
+          write(bytes) {
+            written += decoder.decode(bytes, { stream: true });
+          },
+        });
+        yield* SidekickTransport.set({
+          ...host,
+          *stdio() {
+            return { input: new ReadableStream<Uint8Array>(), output };
+          },
+        });
+        yield* runSidekickCommand(readArgs(yq, maxBytes, entry));
+        return pageSchema.parse(JSON.parse(written + decoder.decode()));
+      });
+    }
+    function* page(yq: string, maxBytes?: number, entry = 1): Operation<Page> {
+      const result = yield* externalPage(yq, maxBytes, entry);
       expect(result).toEqual(yield* componentPage(yq, maxBytes, entry));
       return result;
     }
@@ -1001,15 +1030,22 @@ describe("minimal live Sidekick ACP attachment", () => {
     for (const maxBytes of [16384, 8388608]) {
       let yq: string | null = ".records[1].exec.stderr";
       let joined = "";
-      let first = true;
       let shortened = false;
-      let count = 0;
+      const visited = new Set<string>();
       while (yq !== null) {
-        const actual: Page = yield* page(yq, first ? maxBytes : undefined, 2);
+        expect(visited.has(yq)).toBe(false);
+        const pageBudget = visited.size === 0 ? maxBytes : undefined;
+        visited.add(yq);
+        const actual: Page = yield* attachmentPage(yq, pageBudget, 2);
+        expect(actual).toEqual(yield* componentPage(yq, pageBudget, 2));
+        // Keep process-level parity at the explicit budget, inherited budget and terminal page.
+        if (visited.size <= 2 || actual.next === null) {
+          expect(yield* externalPage(yq, pageBudget, 2)).toEqual(actual);
+        }
         const shared = yield* reads.inspectJournal({
           entry: 2,
           yq,
-          ...(first ? { maxBytes } : {}),
+          ...(pageBudget === undefined ? {} : { maxBytes: pageBudget }),
         });
         if (!shared.ok) {
           throw shared.error;
@@ -1025,17 +1061,17 @@ describe("minimal live Sidekick ACP attachment", () => {
           shortened = true;
         }
         joined += text;
-        count += 1;
         yq = actual.next;
-        first = false;
       }
+      expect(visited.size).toBeGreaterThan(2);
+      expect(joined.length).toBe(channel.length);
       expect(joined).toBe(channel);
       expect(shortened).toBe(maxBytes === 16384);
       console.log(
         JSON.stringify({
           kind: "1077-cli-channel-walk",
           maxBytes,
-          pages: count,
+          pages: visited.size,
           originalBytes: new TextEncoder().encode(channel).length,
         }),
       );
