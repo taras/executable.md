@@ -566,8 +566,9 @@ flake issue.
 Triage can ask Codex to review one unresolved original assertion when an
 OpenAI API key is available. The GitHub Contents API supplies the scenario at
 the failing SHA. The Codex CLI runs in an empty temporary directory through a one-request
-gateway. The gateway accepts the configured model's text response and submits
-no tools to the provider. The key stays with the gateway. The prompt, raw
+gateway. The gateway forwards the bounded evidence message and review
+instructions from the Codex request. It sends no tool declarations to the
+provider and verifies the model named in the response. The key stays with the gateway. The prompt, raw
 response and evidence stay outside the journal. Only a bounded diagnosis that
 cites the supplied original log and scenario source can enter the report.
 Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
