@@ -148,10 +148,22 @@ describe("wheel bursts in one input chunk", () => {
   it("Sidekick chat reaches the sequential endpoint and keeps follow", function* () {
     const page = yield* useReplPage({ size: SIZE });
     yield* intoComposer(page);
+    page.repl.fake.script({ reply: "<Output>Settled before streaming.</Output>" });
+    yield* typed(page, "first request");
+    yield* page.key("Enter");
+    yield* page.until(
+      "settled prefix",
+      (one) => one.shows("Settled before streaming.") && !sidekickStopShown(one),
+    );
     const rows = (from: number, to: number) =>
       Array.from({ length: to - from }, (_, at) => `Chat row ${from + at}`).join("\n");
     page.repl.fake.script({
-      deltas: [`<Output>${rows(0, 120)}`, `\n${rows(120, 130)}`, `\n${rows(130, 140)}</Output>`],
+      deltas: [
+        `<Output>${rows(0, 120)}`,
+        `\n${rows(120, 130)}`,
+        `\n${rows(130, 140)}`,
+        `\n${rows(140, 150)}</Output>`,
+      ],
       holdsEachPiece: true,
     });
     yield* typed(page, "read this");
@@ -176,17 +188,20 @@ describe("wheel bursts in one input chunk", () => {
     yield* ticked(page, "up", cell, 10);
     expect(page.screen().rows).toEqual(burstEnd);
 
-    // Overrunning the tail lands on the exact last page and resumes following.
-    yield* burst(page, "down", cell, 20);
-    expect(page.screen().rows).toEqual(tail);
     page.repl.fake.releaseDeltas();
-    yield* page.until("following resumed", (one) => one.shows("Chat row 129"));
+    yield* page.repl.fake.streamingTurns(1);
+    expect(chatRows(page)).toEqual(moved);
+    // The next burst must use the extent after the held preview grew.
+    yield* burst(page, "down", cell, 20);
+    expect(chatRows(page).at(-1)).toBe(129);
+    page.repl.fake.releaseDeltas();
+    yield* page.until("following resumed", (one) => one.shows("Chat row 139"));
     yield* sleep(60);
     const followed = chatRows(page);
-    expect(followed.at(-1)).toBe(129);
+    expect(followed.at(-1)).toBe(139);
 
     // Leaving the tail by a burst stops following.
-    const reading = page.screen().locate("Chat row 129");
+    const reading = page.screen().locate("Chat row 139");
     yield* burst(page, "up", reading, 10);
     const held = chatRows(page);
     expect(held).toEqual(consecutive(followed[0] - 30, held.length));
