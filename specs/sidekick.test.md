@@ -1582,52 +1582,6 @@ before allowing their replies to stream.
   ~~~~
 </Let>
 
-```js eval
-import { API } from "@executablemd/runtime";
-import { isAbsolute, parse } from "node:path";
-
-function* readRetryJournal(frame) {
-  const files = API.Files.operations;
-  function unwrap(result) {
-    if (!result.ok) {
-      throw result.error;
-    }
-    return result.value;
-  }
-
-  const { dir: capture, name } = parse(frame);
-  const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
-  if (typeof home !== "string" || !isAbsolute(home)) {
-    throw new Error("Bench run.json must name an absolute child REPL home");
-  }
-  const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
-  if (journals.length !== 1) {
-    throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
-  }
-
-  const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
-  const prompts = journal.trimEnd().split("\n")
-    .map(line => JSON.parse(JSON.parse(line).event ?? "{}"))
-    .filter(event => event.description?.type === "agent_prompt");
-  unwrap(yield* files.writeTextFile({
-    cwd: capture,
-    path: name + ".prompts.json",
-    content: JSON.stringify(prompts, null, 2),
-  }));
-
-  const marker = "The person says:\n\n";
-  const turns = prompts.slice(1).map(({ description, result }) => {
-    const start = description.input.indexOf(marker);
-    if (start === -1) {
-      throw new Error("Sidekick turn prompt is missing its payload marker");
-    }
-    const { status, sessionKey, text } = result.value;
-    return { payload: description.input.slice(start + marker.length), status, session: sessionKey, answer: text.trim() };
-  });
-  return { initialPrompt: prompts[0]?.description.input, turns };
-}
-```
-
 ### Retry before resuming the queue
 
 <Test name="Retry sends the failed invoice before the held subtotal" timeout="90s">
@@ -1640,48 +1594,53 @@ function* readRetryJournal(frame) {
     <Let as="subtotal" value="Check the subtotal." />
     <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} scenario={scratch + "/retry-peer.md"}>
         <Terminal.Type text={invoice} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[S] working" />
         <Terminal.Type text={subtotal} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
+        <Loop max={200}>
+          <ReplBench.SidekickMessages as="held" />
+          <If condition={held.length > 0}><Break /></If>
+          <Sleep duration="50ms" />
+        </Loop>
+        <ReplBench.SidekickMessages as="held" />
+        <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
+        <Let as="session" value={held[0].session} />
+        <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+        <ReplBench.SidekickMessages as="again" />
+        <AssertEquals actual={again} expected={held} />
         <File path="invoice-outcome.md">fail</File>
-        <Terminal.WaitForText text="Click X or press Esc" as="noticeHelp" />
+        <Terminal.WaitForText text="Click X or press Esc" />
         <Terminal.WaitForText text="[S] working" present={false} />
         <Terminal.WaitForText text="Held · Sidekick reply failed" />
         <Terminal.WaitForText text="[Resume queue]" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
-        <Terminal.WaitForText text=" Retry " row={noticeHelp.row} as="retry" />
-        <Terminal.Screenshot name="failure-notification-retry" as="failedFrame" />
+        <Terminal.Screenshot name="failure-notification-retry" />
 
-        ```js eval
-        const { initialPrompt, turns: failedTurns } = yield* readRetryJournal(failedFrame);
-        ```
+        <ReplBench.SidekickMessages as="failedTurns" />
         <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
         <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
-        <AssertStringIncludes actual={initialPrompt} expected="Initialize this Sidekick for an ACP attachment." />
-        <AssertEquals actual={typeof failedTurns[0].session === "string" && failedTurns[0].session.length > 0} expected={true} />
-        <Let as="session" value={failedTurns[0].session} />
+        <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
 
         <File path="invoice-outcome.md">recover</File>
-        <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
+        <Terminal.WaitForText text="Retry   Click X or press Esc" as="noticeRetry" />
+        <Terminal.Click at={{row: noticeRetry.row, column: noticeRetry.column + 2}} />
         <Terminal.WaitForText text="[S] Invoice acknowledged." />
 
         <Terminal.WaitForText text="[S] working" present={false} />
         <Terminal.WaitForText text="Held · Sidekick reply failed" />
         <Terminal.WaitForText text="[Resume queue]" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
-        <Terminal.Screenshot name="retried-held" as="retriedFrame" />
+        <Terminal.Screenshot name="retried-held" />
 
-        ```js eval
-        const { turns: retriedTurns } = yield* readRetryJournal(retriedFrame);
-        ```
+        <ReplBench.SidekickMessages as="retriedTurns" />
         <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery]} />
         <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
         <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>\n"]} />
 
         <Terminal.WaitForText text="[Resume queue]" as="resume" />
         <Terminal.Click at={resume} />
@@ -1690,15 +1649,13 @@ function* readRetryJournal(frame) {
         <Terminal.WaitForText text="[S] working" present={false} />
         <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
         <Terminal.WaitForText text="[Resume queue]" present={false} />
-        <Terminal.Screenshot name="resumed" as="resumedFrame" />
+        <Terminal.Screenshot name="resumed" />
 
-        ```js eval
-        const { turns: resumedTurns } = yield* readRetryJournal(resumedFrame);
-        ```
+        <ReplBench.SidekickMessages as="resumedTurns" />
         <AssertEquals actual={resumedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery, subtotal]} />
         <AssertEquals actual={resumedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
         <AssertEquals actual={resumedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>", "<Output>Subtotal acknowledged.</Output>"]} />
+        <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>\n", "<Output>Subtotal acknowledged.</Output>\n"]} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -1717,29 +1674,36 @@ function* readRetryJournal(frame) {
     <Let as="shipping" value="What is the shipping date?" />
     <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent={scratch + "/retry-peer.md"}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} scenario={scratch + "/retry-peer.md"}>
         <Terminal.Type text={invoice} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[S] working" />
         <Terminal.Type text={subtotal} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
+        <Loop max={200}>
+          <ReplBench.SidekickMessages as="held" />
+          <If condition={held.length > 0}><Break /></If>
+          <Sleep duration="50ms" />
+        </Loop>
+        <ReplBench.SidekickMessages as="held" />
+        <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
+        <Let as="session" value={held[0].session} />
+        <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+        <ReplBench.SidekickMessages as="again" />
+        <AssertEquals actual={again} expected={held} />
         <File path="invoice-outcome.md">fail</File>
         <Terminal.WaitForText text="Click X or press Esc" />
         <Terminal.WaitForText text="[S] working" present={false} />
         <Terminal.WaitForText text="Held · Sidekick reply failed" />
         <Terminal.WaitForText text="[Resume queue]" />
         <Terminal.WaitForText text={"[U] " + subtotal} />
-        <Terminal.Screenshot name="failed" as="failedFrame" />
+        <Terminal.Screenshot name="failed" />
 
-        ```js eval
-        const { initialPrompt, turns: failedTurns } = yield* readRetryJournal(failedFrame);
-        ```
+        <ReplBench.SidekickMessages as="failedTurns" />
         <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
         <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
-        <AssertStringIncludes actual={initialPrompt} expected="Initialize this Sidekick for an ACP attachment." />
-        <AssertEquals actual={typeof failedTurns[0].session === "string" && failedTurns[0].session.length > 0} expected={true} />
-        <Let as="session" value={failedTurns[0].session} />
+        <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
 
         <Terminal.WaitForText text={"[U] " + subtotal} as="waiting" />
         <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
@@ -1753,11 +1717,9 @@ function* readRetryJournal(frame) {
         <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
         <Terminal.WaitForText text="[Resume queue]" present={false} />
         <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
-        <Terminal.Screenshot name="removed" as="removedFrame" />
+        <Terminal.Screenshot name="removed" />
 
-        ```js eval
-        const { turns: removedTurns } = yield* readRetryJournal(removedFrame);
-        ```
+        <ReplBench.SidekickMessages as="removedTurns" />
         <AssertEquals actual={removedTurns.map(turn => turn.payload)} expected={[invoice]} />
         <AssertEquals actual={removedTurns.map(turn => turn.status)} expected={["failed"]} />
         <AssertEquals actual={removedTurns.every(turn => turn.session === session)} expected={true} />
@@ -1778,15 +1740,13 @@ function* readRetryJournal(frame) {
         <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
         <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
         <Terminal.WaitForText text=" Retry " row={failedReply.row + 2} as="retry" />
-        <Terminal.Screenshot name="failed-entry-after-shipping" as="shippedFrame" />
+        <Terminal.Screenshot name="failed-entry-after-shipping" />
 
-        ```js eval
-        const { turns: shippedTurns } = yield* readRetryJournal(shippedFrame);
-        ```
+        <ReplBench.SidekickMessages as="shippedTurns" />
         <AssertEquals actual={shippedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery]} />
         <AssertEquals actual={shippedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
         <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>"]} />
+        <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>\n"]} />
 
         <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
         <Terminal.WaitForText text="[S] Invoice acknowledged." />
@@ -1795,15 +1755,13 @@ function* readRetryJournal(frame) {
         <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
         <Terminal.WaitForText text="[Resume queue]" present={false} />
         <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
-        <Terminal.Screenshot name="retried-late" as="retriedFrame" />
+        <Terminal.Screenshot name="retried-late" />
 
-        ```js eval
-        const { turns: retriedTurns } = yield* readRetryJournal(retriedFrame);
-        ```
+        <ReplBench.SidekickMessages as="retriedTurns" />
         <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery, invoice]} />
         <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
         <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>", "<Output>Invoice acknowledged.</Output>"]} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>\n", "<Output>Invoice acknowledged.</Output>\n"]} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>

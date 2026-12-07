@@ -17,7 +17,7 @@ const evidence = join(root, ".bench");
 const cachedDenoFlags = ["--cached-only", "--frozen", "--node-modules-dir=none"];
 const cliEntry = "packages/cli/src/deno.ts";
 
-export function denoCommand(args: string[], checkout = root): string[] {
+export function denoCommand(args: string[], checkout = root, entry = cliEntry): string[] {
   return [
     "deno",
     "run",
@@ -25,7 +25,7 @@ export function denoCommand(args: string[], checkout = root): string[] {
     ...cachedDenoFlags,
     "--config",
     join(checkout, "deno.json"),
-    join(checkout, cliEntry),
+    join(checkout, entry),
     ...args,
   ];
 }
