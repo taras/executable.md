@@ -528,9 +528,11 @@ describe("TODO human semantic actions", () => {
     inputCount++;
     yield* page.type("renamed ");
     yield* page.resize({ columns: 120, rows: 30 });
-    yield* page.until("Configure is visible after resize", (one) => one.shows("scribe"));
+    yield* page.until("Configure is visible after resize", (one) =>
+      one.rows.some((row) => row.includes("∞") && row.includes("scribe")),
+    );
     inputCount++;
-    yield* page.press("scribe");
+    yield* page.press("scribe", { onRow: "∞" });
     yield* page.until("Configure covers task editor", (one) => one.shows("[refresh]"));
     inputCount++;
     yield* page.press("Close", { onRow: "[refresh]" });

@@ -54,6 +54,7 @@ import {
   scrollDrawerTo,
   chooseOffered,
   chosen,
+  configureLabel,
   applyConfigure,
   answerField,
   selectPane,
@@ -1512,13 +1513,61 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* chooseOffered(page, "Fast");
     const selected = page.screen().locate("Fast (fast)");
     const unselected = page.screen().locate("Balanced (balanced)");
-    expect(terminal.styleAt(selected.column, selected.row).background).toBe(0x515151);
-    expect(terminal.styleAt(unselected.column, unselected.row).background).not.toBe(0x515151);
+    expect(terminal.styleAt(selected.column, selected.row).background).toBe(
+      REPL_PALETTE.configureSelected,
+    );
+    expect(terminal.styleAt(unselected.column, unselected.row).background).not.toBe(
+      REPL_PALETTE.configureSelected,
+    );
     yield* page.press("Agent");
     yield* completedKey(page, "Home");
     yield* completedKey(page, "Backspace");
     expect(page.screen().shows("Agent  scribe")).toBe(true);
     expect(chosen(page, "Fast")).toBe(true);
+  });
+
+  it("wraps provider efforts as whole choices and reaches the next row by keyboard and pointer", function* () {
+    const page = yield* useReplPage();
+    const choices = Array.from({ length: 6 }, (_, index) => ({
+      id: `level-${index}`,
+      name: `Provider effort ${index + 1}`,
+    }));
+    page.repl.fake.configuration({
+      model: ADVERTISED.model,
+      effort: { balanced: { selected: choices[0].id, choices } },
+    });
+    yield* configureOpened(page);
+    yield* chooseOffered(page, "Balanced");
+    yield* page.press("[refresh]");
+    const last = choices.at(-1)!;
+    const reading = yield* page.until("all efforts offered", (one) => one.shows(last.name));
+    const first = reading.locate(choices[0].name);
+    const wrapped = choices.find((choice) => reading.locate(choice.name).row > first.row);
+    if (wrapped === undefined) {
+      throw new Error("no effort wrapped to a second row");
+    }
+    const next = reading.locate(wrapped.name);
+    const label = reading.locate("Effort", { onRow: choices[0].name });
+    expect(next.row).toBe(first.row + 1);
+    expect(next.column).toBe(first.column);
+    expect(reading.rows[next.row].slice(label.column, next.column).trim()).toBe("");
+
+    yield* page.press("Agent", { onRow: "Agent  scribe" });
+    for (let index = 0; index < choices.length + ADVERTISED.model.choices.length; index++) {
+      yield* completedKey(page, "Alt+ArrowDown");
+      if (page.screen().shows(`>${wrapped.name}`)) {
+        break;
+      }
+    }
+    expect(page.screen().shows(`>${wrapped.name}`)).toBe(true);
+    yield* page.key("Enter");
+    yield* page.until("wrapped choice selected by keyboard", () => chosen(page, wrapped.name));
+    yield* chooseOffered(page, last.name);
+    expect(chosen(page, wrapped.name)).toBe(false);
+    const at = page.screen().locate(last.name);
+    const ink = page.repl.terminal.screen?.styleAt(at.column, at.row);
+    expect(ink?.foreground).toBe(REPL_PALETTE.focus);
+    expect(ink?.attrs).toContain(4);
   });
 
   it("CFG6: local arrows reach Configure choices, and Close or Escape return to its opener", function* () {
@@ -1969,7 +2018,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     expect(composerShown(page.screen())).toBe(false);
     yield* backToCurrent(page, "Arrived later.");
     expect(trayFound(page.screen(), SEND)).toBe(1);
-    expect(page.screen().shows(OTHER_MOUNTED_AGENT)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
   });
 
   it("SS4: a pending question and its partial answer survive reading an older chat", function* () {
@@ -2408,7 +2457,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
     expect([cold.fake.created, cold.fake.ensured, cold.fake.prompts]).toEqual([[], [], []]);
     expect(yield* pairBytes(root, execution)).toEqual(before);
     yield* backToCurrent(page, "The only answer.");
-    expect(page.screen().shows(MOUNTED_AGENT)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(MOUNTED_AGENT);
     expect(yield* pairBytes(root, execution)).toEqual(before);
   });
 
@@ -3520,7 +3569,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     assertReadOnly(page.screen());
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "half typed")).toBe(true);
-    expect(page.screen().shows(OTHER_MOUNTED_AGENT)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));

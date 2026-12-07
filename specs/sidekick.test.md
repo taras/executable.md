@@ -1670,7 +1670,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text=">Agent" />
         <Terminal.WaitForText text="This agent offers no model choice." />
         <Terminal.WaitForText text="Apply" as="apply" />
-        <Terminal.WaitForText text="( )" present={false} />
+        <Terminal.WaitForText text="Model" present={false} />
         <Terminal.WaitForText text="Effort" present={false} />
         <Terminal.Click at={apply} />
         <Terminal.WaitForText text="[refresh]" present={false} />

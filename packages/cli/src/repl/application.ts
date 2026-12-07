@@ -9782,6 +9782,11 @@ export function configureNoticesOf(view: ReplView): readonly ReplDrawerNotice[] 
 }
 
 /** The same, for a caller that already has the drawer this view is holding. */
+function configureModelLabel(choice: ReplOfferedChoice): string {
+  const name = choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
+  return choice.id === choice.name ? name : `${name} (${choice.id})`;
+}
+
 function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNotice[] {
   const reading = view.live.sidekick;
   const found: ReplDrawerNotice[] = [];
@@ -9845,10 +9850,9 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
   }
   for (const choice of offered?.models ?? []) {
     const key = `drawer:configure:model:${choice.id}`;
-    const named = choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
-    found.push({ key, text: choice.id === choice.name ? named : `${named} (${choice.id})` });
+    found.push({ key, text: configureModelLabel(choice) });
     if (choice.description !== undefined) {
-      found.push({ key: `${key}:about`, text: choice.description });
+      found.push({ key: `drawer:configure:model-about:${choice.id}`, text: choice.description });
     }
   }
   for (const level of offered?.effort?.levels ?? []) {
@@ -9916,6 +9920,7 @@ function configureContent(
   for (const notice of noticesOf(view, held)) {
     if (
       notice.key.startsWith("drawer:configure:model:") ||
+      notice.key.startsWith("drawer:configure:model-about:") ||
       notice.key.startsWith("drawer:configure:effort:")
     ) {
       continue;
@@ -9944,13 +9949,11 @@ function configureContent(
   );
   for (const [at, choice] of models.entries()) {
     const key = `drawer:configure:model:${choice.id}`;
-    const named = choice.group === undefined ? choice.name : `${choice.group} · ${choice.name}`;
-    const label = choice.id === choice.name ? named : `${named} (${choice.id})`;
     const fitted = notices?.get(key)?.lines;
-    const first = fitted?.[0] ?? label;
+    const first = fitted?.[0] ?? configureModelLabel(choice);
     content.push(
       configureLine(
-        `${key}:label`,
+        `drawer:configure:model-label:${choice.id}`,
         at === 0 ? "Model" : "",
         [
           row(
@@ -9967,7 +9970,7 @@ function configureContent(
     for (const [offset, rest] of (fitted?.slice(1) ?? []).entries()) {
       content.push({
         described: drawerLine(
-          `${key}:rest:${offset}`,
+          `drawer:configure:model-rest:${offset}:${choice.id}`,
           `${" ".repeat(CONFIGURE_LABEL_WIDTH)}${rest}`,
           width,
           styleOf("field-hint"),
@@ -9976,7 +9979,13 @@ function configureContent(
     }
     if (choice.description !== undefined) {
       content.push(
-        ...noticeRows(`${key}:about`, choice.description, width, styleOf("field-hint"), notices),
+        ...noticeRows(
+          `drawer:configure:model-about:${choice.id}`,
+          choice.description,
+          width,
+          styleOf("field-hint"),
+          notices,
+        ),
       );
     }
   }

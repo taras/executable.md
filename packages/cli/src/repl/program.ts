@@ -6886,8 +6886,7 @@ function* prepareNotices(
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
   const choice = (key: string) =>
-    key.startsWith("drawer:configure:effort:") ||
-    (key.startsWith("drawer:configure:model:") && !key.endsWith(":about"));
+    key.startsWith("drawer:configure:effort:") || key.startsWith("drawer:configure:model:");
   for (const inline of [false, true]) {
     const lines = notices.filter((one) => choice(one.key) === inline);
     if (lines.length === 0) {
