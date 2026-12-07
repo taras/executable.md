@@ -350,7 +350,11 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   }
   const scenario = wanted.scenario === undefined ? undefined : resolve(directory, wanted.scenario);
   let attachment: string | undefined;
+  const observedPeer = sidekickAgent === "bench-observed-peer";
   if (sidekickAgent !== undefined) {
+    if (observedPeer) {
+      args.push("--plugin", fileURLToPath(new URL("./lib/scripted-sidekick.ts", import.meta.url)));
+    }
     args.push("--sidekick-agent", sidekickAgent);
   }
   if (scenario !== undefined || scripted) {
@@ -411,13 +415,19 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   }
   const observationPath = join(launch.home, observationFile);
   if (wanted.observeMessages && !resume) {
-    if (scenario === undefined && sidekickAgent === undefined) {
-      throw new Error("observeMessages needs a controlled Sidekick provider.");
+    if (scenario === undefined && !observedPeer) {
+      throw new Error("observeMessages requires a Bench scenario or bench-observed-peer.");
     }
     yield* ensureDir(launch.home);
     yield* writeTextFile(observationPath, "");
   }
   const observing = test !== undefined && (yield* exists(observationPath));
+  if (observing && scenario === undefined && !observedPeer) {
+    throw new Error("Resume this observed conversation with bench-observed-peer.");
+  }
+  if (observedPeer && !observing) {
+    throw new Error("Select observeMessages on the first bench-observed-peer launch.");
+  }
   if (wanted.observeMessages && !observing) {
     throw new Error("This resumed launch did not observe the original conversation.");
   }
