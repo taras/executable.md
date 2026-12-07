@@ -381,6 +381,7 @@ export interface SidekickSubmitIntent {
 
 /** The model and effort this history last asked for. */
 export interface SidekickPreferences {
+  readonly at: number;
   readonly conversation: string;
   readonly model: string | null;
   readonly effort: string | null;
@@ -1243,6 +1244,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       }
       case "preferences":
         preferences = {
+          at: index,
           conversation: record.conversation,
           model: record.model,
           effort: record.effort,

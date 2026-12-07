@@ -907,6 +907,7 @@ export function bandProps(): ReplBoxProps {
 export function drawerLayerProps(
   rect: ReplBounds,
   capture: "capture" | "passthrough" = "capture",
+  framed = true,
 ): ReplBoxProps {
   return {
     layout: {
@@ -915,8 +916,8 @@ export function drawerLayerProps(
       direction: "ttb",
       padding: { left: DRAWER_INSET, right: DRAWER_INSET },
     },
-    bg: DRAWER_BACKGROUND,
-    border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 },
+    bg: framed ? DRAWER_BACKGROUND : terminalColour(REPL_PALETTE.configureSurface),
+    ...(framed ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } } : {}),
     // Vertically only: every row inside clips itself to the layer's width, so
     // nothing paints past the rectangle. Clipping horizontally here would make
     // each of those rows resolve its width against its own text instead.
@@ -1097,6 +1098,16 @@ function appendWritten(ops: Op[], content: string, box: ReplBox, focused: boolea
       continue;
     }
     const { colour, attrs } = runStyleOf(run.token, style, focused);
+    if (run.token === "configure-agent-value") {
+      ops.push(
+        text(run.text, {
+          color: terminalColour(colour),
+          bg: terminalColour(REPL_PALETTE.buttonSurface),
+          attrs,
+        }),
+      );
+      continue;
+    }
     if (run.token === "person-chip") {
       ops.push(
         text(run.text, {

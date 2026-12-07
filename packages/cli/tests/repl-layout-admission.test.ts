@@ -1444,12 +1444,24 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           const keys =
             kind === "question"
               ? ["drawer:close", "drawer:value:one"]
-              : ["drawer:close", "drawer:configure:refresh"];
+              : ["drawer:configure:close", "drawer:configure:refresh"];
           for (const key of keys) {
             expect([kind, key, within(layer, observed.boundsOf(key))]).toEqual([kind, key, true]);
             expect([kind, key, within(pane, observed.boundsOf(key))]).toEqual([kind, key, true]);
           }
-          expect(observed.keys.filter((key) => key === "drawer:close")).toHaveLength(1);
+          expect(
+            observed.keys.filter(
+              (key) => key === (kind === "question" ? "drawer:close" : "drawer:configure:close"),
+            ),
+          ).toHaveLength(1);
+          if (kind === "configure") {
+            const viewport = observed.regionOf("box:drawer:viewport");
+            const apply = observed.boundsOf("drawer:configure:apply");
+            if (viewport === undefined || apply === undefined) {
+              throw new Error("Configure needs a viewport and an Apply action");
+            }
+            expect(apply.y - (viewport.y + viewport.height)).toBe(1);
+          }
           if (kind === "question") {
             expect(observed.keys).not.toContain("drawer:value:last");
             expect(observed.keys).toContain("drawer:form:submit");
@@ -1988,24 +2000,17 @@ describe("accepted rendered scrolling guidance", () => {
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
         yield* page.press("Sidekick");
-        yield* page.until("Sidekick outlet", (one) => one.shows("[configure scribe]"));
+        yield* page.until("Sidekick outlet", (one) => one.shows("scribe"));
       }
-      yield* page.press("[configure scribe]");
-      yield* page.until(
-        "Configure help",
-        (one) => one.shows("Agent: scribe") && one.shows("PageUp/PageDown reads"),
-      );
+      yield* page.press("scribe");
+      yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      expect(words()).toContain(wheelHelp);
-      expect(words()).toContain(
-        "PageUp/PageDown reads more content. Arrows and Home/End keep editing a field.",
-      );
-      for (const label of ["[refresh]", "[close]", "[History]", "[exit]", "Esc closes"]) {
+      for (const label of ["[refresh]", "Close", "[History]", "[exit]"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       yield* page.key("ArrowLeft");
       yield* page.type("X");
-      yield* page.until("Agent caret", (one) => one.shows("Agent: scribXe"));
+      yield* page.until("Agent caret", (one) => one.shows("Agent  scribXe"));
       expect(page.repl.fake.prompts).toHaveLength(0);
     });
   }

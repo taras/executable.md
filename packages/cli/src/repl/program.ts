@@ -117,7 +117,9 @@ import {
   wheelDestination,
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
+  CONFIGURE_LABEL_WIDTH,
   configureNoticesOf,
+  configurePanelHeight,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -235,6 +237,7 @@ import {
   createPlainFitStore,
   fitCells,
   fitPlain,
+  measureCellWidths,
   fitEditor,
   prepareReading,
 } from "./fitting.ts";
@@ -3442,7 +3445,9 @@ function* drive(
       const route =
         (previous === "wide" || previous === "medium") &&
         profileFor(at) === "narrow" &&
-        keyOfFocus(tree) === "sidekick:message"
+        (keyOfFocus(tree) === "sidekick:message" ||
+          keyOfFocus(tree) === "sidekick:configure" ||
+          presenting?.kind === "configure")
           ? shortcutRoute(state.route, MESSAGE_REGION.key, true)
           : state.route;
       const candidate = route === state.route ? state : { ...state, route };
@@ -4250,8 +4255,9 @@ function sidekickReadingOf(
     // What was asked for, read back out of the history rather than out of
     // anything this process remembered.
     requested: requestedBy(read.value, active),
+    configurationRefusal: owner.configurationRefusal,
     // And what an agent was actually verified on, which is Core's own saved
-    // account of a turn that started. Two different facts, shown as two.
+    // account of a turn that started.
     verified: read.value.conversations.find((one) => one.id === active)?.verified,
     conversation: active,
     reading,
@@ -6105,12 +6111,18 @@ export function* prepareFrame(
     !workspace ||
     !modalOpen(view) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
+    presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1
       ? Ok([])
       : yield* fitPlain(
           renderer,
           view.size,
-          [{ key: "drawer-help", text: drawerGuidance(view) }],
+          [
+            {
+              key: "drawer-help",
+              text: drawerGuidance(view),
+            },
+          ],
           drawerRoom,
         );
   if (!help.ok) {
@@ -6412,12 +6424,13 @@ export function* prepareFrame(
   // inside the tray's viewport so the engine would size that row's control,
   // and a viewport stretched by its own contents reports the room its contents
   // wanted.
-  const measuringComposerAt = (rows: number): ReplPresentation =>
+  const measuringComposerAt = (rows: number, configureDrawer?: ReplBounds): ReplPresentation =>
     presentationFor(
       view,
-      queuing(
-        measuringAt(widths, windowed, entriesRows, guidanceRows?.length ?? 1, rows, envelope),
-      ),
+      queuing({
+        ...measuringAt(widths, windowed, entriesRows, guidanceRows?.length ?? 1, rows, envelope),
+        ...(configureDrawer === undefined ? {} : { configureDrawer }),
+      }),
     );
   // A waiting queue can change its own height as the composer grows.
   let measuredRows = (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS;
@@ -6565,14 +6578,41 @@ export function* prepareFrame(
             .map((own) => own.text)
             .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
         );
-  const placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
+  let placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
 
-  const geometry =
+  let geometry =
     placed === measured
       ? third
       : yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
   if (!geometry.ok) {
     return geometry;
+  }
+  const notices = yield* prepareNotices(renderer, view, widths.drawer);
+  if (!notices.ok) {
+    return notices;
+  }
+  let configureDrawer: ReplBounds | undefined;
+  if (workspace && presentedDrawer(view)?.kind === "configure") {
+    const trigger = geometry.value.boundsOf(`box:${inspection}:sidekick:configure`);
+    const layer = geometry.value.boundsOf("box:drawer:layer");
+    if (trigger !== undefined && layer !== undefined) {
+      const bottom = Math.floor(trigger.y);
+      const top = Math.max(
+        Math.floor(layer.y),
+        bottom - configurePanelHeight(view, widths.drawer, notices.value),
+      );
+      configureDrawer = {
+        x: Math.floor(trigger.x),
+        y: top,
+        width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+        height: Math.max(0, bottom - top),
+      };
+      placed = measuringComposerAt(height, configureDrawer);
+      geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
+      if (!geometry.ok) {
+        return geometry;
+      }
+    }
   }
   // The History band, measured against the terminal's own width. Prepared
   // beside the reading: where a mark lands is a proportion of the rail's
@@ -6656,10 +6696,6 @@ export function* prepareFrame(
   // rather than in the builder that draws them: the engine is what knows how
   // many cells a grapheme takes, and the same answer has to serve the window's
   // row count, its admission, its offsets and the rows finally described.
-  const notices = yield* prepareNotices(renderer, view, widths.drawer);
-  if (!notices.ok) {
-    return notices;
-  }
   const failure = visibleSidekickNotice(view)?.failure;
   const diagnostic =
     failure === undefined
@@ -6725,6 +6761,7 @@ export function* prepareFrame(
     refusal: refusalRows,
     rail: rail.value,
     drawer: envelope,
+    ...(configureDrawer === undefined ? {} : { configureDrawer }),
     queueText: messageText,
     historyMap: historyRoom,
     historyGap: historySpace,
@@ -6881,23 +6918,43 @@ function* prepareNotices(
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
-  const prepared = new Map<string, readonly string[]>();
-  for (const notice of notices) {
+  const prepared = new Map<string, { lines: string[]; cells?: number }>();
+  const choice = (key: string) =>
+    key.startsWith("drawer:configure:effort:") || key.startsWith("drawer:configure:model:");
+  for (const inline of [false, true]) {
+    const lines = notices.filter((one) => choice(one.key) === inline);
+    if (lines.length === 0) {
+      continue;
+    }
     const fitted = yield* fitPlain(
       renderer,
       view.size,
-      [{ key: notice.key, text: notice.text }],
-      room,
+      lines,
+      inline ? Math.max(1, width - CONFIGURE_LABEL_WIDTH) : room,
     );
     if (!fitted.ok) {
       return fitted;
     }
-    prepared.set(
-      notice.key,
-      Object.freeze(
-        fitted.value.map((one) => `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`),
-      ),
-    );
+    const first = fitted.value.filter((one) => !one.continuation);
+    const measured = inline
+      ? yield* measureCellWidths(
+          renderer,
+          view.size,
+          first.map((one) => one.text),
+        )
+      : Ok([]);
+    if (!measured.ok) {
+      return measured;
+    }
+    for (const [index, one] of first.entries()) {
+      const cells = measured.value[index];
+      prepared.set(one.line, { lines: [], ...(cells === undefined ? {} : { cells }) });
+    }
+    for (const one of fitted.value) {
+      prepared
+        .get(one.line)
+        ?.lines.push(inline ? one.text : `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`);
+    }
   }
   return Ok(prepared);
 }

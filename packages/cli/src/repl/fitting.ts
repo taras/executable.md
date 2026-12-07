@@ -455,7 +455,7 @@ function* widths(
       carried += cost;
       to += 1;
     }
-    const batch = yield* batchWidths(renderer, size, texts.slice(from, to));
+    const batch = yield* measureCellWidths(renderer, size, texts.slice(from, to));
     if (!batch.ok) {
       return batch;
     }
@@ -475,7 +475,7 @@ function* widths(
  * each time keeps that set no larger than one batch. A refusal names the text
  * rather than the position, so nothing outside here needs the numbering.
  */
-function* batchWidths(
+export function* measureCellWidths(
   renderer: ReplRenderer,
   size: ReplTerminalSize,
   texts: readonly string[],

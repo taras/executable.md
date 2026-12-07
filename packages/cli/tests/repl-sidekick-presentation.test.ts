@@ -53,10 +53,13 @@ import {
   tab,
   scrollDrawerTo,
   chooseOffered,
+  chosen,
+  configureLabel,
   applyConfigure,
   answerField,
   selectPane,
   closeDrawer,
+  closeConfigure,
   entrySettles,
   DRAFT_VALUE,
   draftText,
@@ -633,11 +636,19 @@ describe("Flow 1 composer presentation", () => {
     expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOn);
     // Disabled and muted while the draft is empty.
     expect(controlInks(ink, send, SEND)).toEqual(inks(SEND, SPEC.sendMuted));
-    // The pane stays unshaded around and under the toggle; only Send is filled.
+    const configure = empty.locate("scribe");
+    const configFill = {
+      from: configure.column - 1,
+      to: configure.column + "scribe".length,
+    };
+    // Only the two buttons fill their own cells.
     for (let column = corner.column - 1; column < WIDE.columns; column += 1) {
       expect([column, ink(column, send.row).background]).toEqual([
         column,
-        column >= fill.from && column <= fill.to ? SPEC.buttonFill : SPEC.pane,
+        (column >= fill.from && column <= fill.to) ||
+        (column >= configFill.from && column <= configFill.to)
+          ? SPEC.buttonFill
+          : SPEC.pane,
       ]);
     }
 
@@ -1451,9 +1462,10 @@ describe("PV3/PV4: question and Configure editing", () => {
     yield* page.key("ArrowRight");
     yield* sleep(30);
     yield* page.type("X");
-    yield* page.until("the Agent middle caret", (one) => one.shows("Agent: sXcribe"));
+    yield* page.until("the Agent middle caret", (one) => one.shows("Agent  sXcribe"));
     yield* page.key("Backspace");
-    yield* page.until("the Agent value restored", (one) => one.shows("Agent: scribe"));
+    yield* page.until("the Agent value restored", (one) => one.shows("Agent  scribe"));
+    yield* tab(page);
     yield* tab(page);
     yield* tab(page);
     yield* page.key("Enter");
@@ -1463,15 +1475,101 @@ describe("PV3/PV4: question and Configure editing", () => {
     );
     yield* page.key("Escape");
     yield* page.until("the held Configure restored", (one) => one.shows("[refresh]"));
-    yield* page.until("Configure owns focus again", (one) => one.shows(">> Agent:"));
+    yield* page.until("Configure owns focus again", (one) => one.shows(">Agent"));
     yield* page.type("!");
-    yield* page.until("the Agent caret survived History", (one) => one.shows("Agent: s!cribe"));
+    yield* page.until("the Agent caret survived History", (one) => one.shows("Agent  s!cribe"));
     expect(draftShows(page.screen(), "draft-kept")).toBe(true);
   });
 });
 
 describe("Configure keyboard, retained values and window ownership", () => {
   beforeEach(journalBeforeEach(OWNER));
+  it("Configure fills both actions and a no-op Agent edit preserves staged settings", function* () {
+    const page = yield* useReplPage();
+    page.repl.fake.configuration(ADVERTISED);
+    yield* configureOpened(page);
+    const reading = page.screen();
+    const trigger = reading.locate("scribe", { onRow: "∞" });
+    const agent = reading.locate("Agent");
+    const value = reading.locate("scribe", { onRow: "Agent" });
+    const model = reading.locate("Model");
+    const balanced = reading.locate("Balanced (balanced)");
+    const fast = reading.locate("Fast (fast)");
+    expect(model.column).toBe(agent.column);
+    expect([balanced.column, fast.column]).toEqual([value.column, value.column]);
+    expect(fast.row).toBe(balanced.row + 1);
+    const terminal = page.repl.terminal.screen;
+    if (terminal === undefined) {
+      throw new Error("the mounted terminal has no screen");
+    }
+    for (const label of ["Apply", "Close"]) {
+      const at = reading.locate(label, { onRow: "[refresh]" });
+      for (let column = at.column - 1; column <= at.column + label.length; column++) {
+        expect(terminal.styleAt(column, at.row).background).toBe(
+          terminal.styleAt(trigger.column, trigger.row).background,
+        );
+      }
+    }
+    yield* chooseOffered(page, "Fast");
+    const selected = page.screen().locate("Fast (fast)");
+    const unselected = page.screen().locate("Balanced (balanced)");
+    expect(terminal.styleAt(selected.column, selected.row).background).toBe(
+      REPL_PALETTE.configureSelected,
+    );
+    expect(terminal.styleAt(unselected.column, unselected.row).background).not.toBe(
+      REPL_PALETTE.configureSelected,
+    );
+    yield* page.press("Agent");
+    yield* completedKey(page, "Home");
+    yield* completedKey(page, "Backspace");
+    expect(page.screen().shows("Agent  scribe")).toBe(true);
+    expect(chosen(page, "Fast")).toBe(true);
+  });
+
+  it("wraps provider efforts as whole choices and reaches the next row by keyboard and pointer", function* () {
+    const page = yield* useReplPage();
+    const choices = Array.from({ length: 6 }, (_, index) => ({
+      id: `level-${index}`,
+      name: `Provider effort ${index + 1}`,
+    }));
+    page.repl.fake.configuration({
+      model: ADVERTISED.model,
+      effort: { balanced: { selected: choices[0].id, choices } },
+    });
+    yield* configureOpened(page);
+    yield* chooseOffered(page, "Balanced");
+    yield* page.press("[refresh]");
+    const last = choices.at(-1)!;
+    const reading = yield* page.until("all efforts offered", (one) => one.shows(last.name));
+    const first = reading.locate(choices[0].name);
+    const wrapped = choices.find((choice) => reading.locate(choice.name).row > first.row);
+    if (wrapped === undefined) {
+      throw new Error("no effort wrapped to a second row");
+    }
+    const next = reading.locate(wrapped.name);
+    const label = reading.locate("Effort", { onRow: choices[0].name });
+    expect(next.row).toBe(first.row + 1);
+    expect(next.column).toBe(first.column);
+    expect(reading.rows[next.row].slice(label.column, next.column).trim()).toBe("");
+
+    yield* page.press("Agent", { onRow: "Agent  scribe" });
+    for (let index = 0; index < choices.length + ADVERTISED.model.choices.length; index++) {
+      yield* completedKey(page, "Alt+ArrowDown");
+      if (page.screen().shows(`>${wrapped.name}`)) {
+        break;
+      }
+    }
+    expect(page.screen().shows(`>${wrapped.name}`)).toBe(true);
+    yield* page.key("Enter");
+    yield* page.until("wrapped choice selected by keyboard", () => chosen(page, wrapped.name));
+    yield* chooseOffered(page, last.name);
+    expect(chosen(page, wrapped.name)).toBe(false);
+    const at = page.screen().locate(last.name);
+    const ink = page.repl.terminal.screen?.styleAt(at.column, at.row);
+    expect(ink?.foreground).toBe(REPL_PALETTE.focus);
+    expect(ink?.attrs).toContain(4);
+  });
+
   it("CFG6: local arrows reach Configure choices, and Close or Escape return to its opener", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
@@ -1480,10 +1578,10 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.key("Alt+ArrowDown");
     yield* page.key("Alt+ArrowDown");
     yield* page.key("Enter");
-    yield* page.until("the second choice selected by keyboard", (one) => one.shows("(x) Fast"));
+    yield* page.until("the second choice selected by keyboard", () => chosen(page, "Fast"));
     yield* page.key("ArrowUp");
     yield* page.key("Enter");
-    yield* page.until("Up returning to the first choice", (one) => one.shows("(x) Balanced"));
+    yield* page.until("Up returning to the first choice", () => chosen(page, "Balanced"));
     yield* page.type("zz");
     yield* page.key("Escape");
     yield* configured(page);
@@ -1491,7 +1589,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     expect(composerHolds(page.screen(), "zz")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("the opener receiving Enter after Escape", (one) => one.shows("[refresh]"));
-    yield* page.press("[close]");
+    yield* page.press("Close", { onRow: "[refresh]" });
     yield* configured(page);
     yield* page.key("Enter");
     yield* page.until("the opener receiving Enter after Close", (one) => one.shows("[refresh]"));
@@ -1508,21 +1606,23 @@ describe("Configure keyboard, retained values and window ownership", () => {
       name: `Model ${at + 1}`,
     }));
     page.repl.fake.configuration({ model: { selected: "model-1", choices: many }, effort: {} });
-    yield* page.press("[configure scribe]");
+    yield* page.press("scribe");
     yield* page.until(
       "the model choices and focused Agent field",
-      (one) => one.rows.some((row) => row.endsWith("( ) Model 1")) && one.shows(">> Agent: scribe"),
+      (one) =>
+        one.rows.some((row) => row.trimEnd().endsWith("Model 1 (model-1)")) &&
+        one.shows(">Agent  scribe"),
     );
-    expect(page.screen().shows("( ) Model 64")).toBe(false);
+    expect(page.screen().shows("Model 64 (model-64)")).toBe(false);
     for (const choice of many) {
       yield* page.key("Alt+ArrowDown");
       yield* page.until(`keyboard focus on ${choice.name}`, (one) =>
-        one.rows.some((row) => row.endsWith(`>   ( ) ${choice.name}`)),
+        one.rows.some((row) => row.includes(`>${choice.name} (${choice.id})`)),
       );
     }
     yield* page.key("Enter");
-    yield* page.until("Model 64 selected by keyboard", (one) => one.shows("(x) Model 64"));
-    yield* scrollDrawerTo(page, "[apply]");
+    yield* page.until("Model 64 selected by keyboard", () => chosen(page, "Model 64"));
+    yield* scrollDrawerTo(page, "Apply");
     yield* applyConfigure(page);
     yield* configured(page);
     yield* page.until("the pane's Send", sidekickIdle);
@@ -1544,7 +1644,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.until("the first reply", (one) => one.shows("Ready."));
     yield* page.until("the idle Sidekick", sidekickIdle);
     yield* configureOpened(page);
-    yield* closeDrawer(page);
+    yield* closeConfigure(page);
     yield* pendingQuestion(page, "Approve the plan?", REVIEW_SCHEMA);
     page.repl.fake.script({ reply: "<Output>Thanks for deciding.</Output>\n" });
     yield* openedQuestion(page);
@@ -1554,7 +1654,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* closeDrawer(page);
     yield* configureOpened(page);
     yield* chooseOffered(page, "Fast");
-    yield* closeDrawer(page);
+    yield* closeConfigure(page);
     yield* openedQuestion(page);
     expect(page.screen().shows("(x) approve")).toBe(true);
     expect(page.screen().shows("message: ok")).toBe(true);
@@ -1580,10 +1680,10 @@ describe("Configure keyboard, retained values and window ownership", () => {
     expect(page.screen().shows("Balanced")).toBe(true);
     yield* page.type("-two");
     yield* page.until("the narrow Agent field taking keys", (one) =>
-      one.shows("Agent: scribe-two"),
+      one.shows("Agent  scribe-two"),
     );
     expect(draftOpen(page.screen())).toBe(false);
-    yield* page.press("[close]");
+    yield* closeConfigure(page);
     yield* configured(page);
     yield* openEntryCatalog(page);
     yield* closeDrawer(page);
@@ -1602,25 +1702,25 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.key("Escape");
     yield* page.until(
       "History closing over Configure",
-      (one) => one.shows("[refresh]") && one.shows(">> Agent: scribe"),
+      (one) => one.shows("[refresh]") && one.shows(">Agent  scribe"),
     );
     yield* page.key("End");
     yield* page.type("X");
-    yield* page.until("restored Configure input is usable", (one) => one.shows("Agent: scribeX"));
+    yield* page.until("restored Configure input is usable", (one) => one.shows("Agent  scribeX"));
     yield* page.key("Backspace");
     yield* page.until(
       "restored Configure input is unchanged",
-      (one) => one.shows("Agent: scribe") && !one.shows("scribeX"),
+      (one) => one.shows("Agent  scribe") && !one.shows("scribeX"),
     );
     expect(page.repl.outcome()).toBeUndefined();
-    expect(page.screen().shows("(x) Fast")).toBe(true);
+    expect(chosen(page, "Fast")).toBe(false);
     yield* page.key("Escape");
     yield* configured(page);
     expect((yield* settledReading(page.repl)).chat.some((one) => one.kind === "preferences")).toBe(
       false,
     );
     yield* configureOpened(page);
-    expect(page.screen().shows("(x) Fast")).toBe(false);
+    expect(chosen(page, "Fast")).toBe(false);
     expect(yield* finishDraft(page)).toBe("note");
   });
 });
@@ -1668,7 +1768,7 @@ function* chooseTurn(page: ReplPage, text: string): Operation<void> {
 function* newConversation(page: ReplPage): Operation<void> {
   yield* openConfigure(page);
   yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-  yield* page.until("the new conversation offer", (one) => one.shows("[start new conversation]"));
+  yield* page.until("the new conversation offer", (one) => one.shows("starts a new conversation"));
   yield* applyConfigure(page);
   yield* configured(page);
   yield* page.until("the new empty conversation", (one) => one.shows("No messages yet."));
@@ -1918,7 +2018,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     expect(composerShown(page.screen())).toBe(false);
     yield* backToCurrent(page, "Arrived later.");
     expect(trayFound(page.screen(), SEND)).toBe(1);
-    expect(page.screen().shows(`[configure ${OTHER_MOUNTED_AGENT}]`)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
   });
 
   it("SS4: a pending question and its partial answer survive reading an older chat", function* () {
@@ -2008,7 +2108,7 @@ describe("Sidekick resize ownership", () => {
     expect(yield* finishDraft(page)).toBeUndefined();
   });
 
-  it("CFG6: History over Configure closes once, and a hidden Configure takes no keys", function* () {
+  it("CFG6: History over Configure closes once, and Configure survives resizing", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
     yield* draftText(page, "note");
@@ -2016,15 +2116,12 @@ describe("Sidekick resize ownership", () => {
     expect(yield* historyOver(page)).toBe(false);
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("[refresh]")).toBe(true);
-    expect((yield* page.resize(NARROW)).shows("[refresh]")).toBe(false);
-    yield* draftText(page, "-more");
-    yield* page.until("the visible Draft receiving the text", (one) =>
-      draftShows(one, "note-more"),
-    );
+    expect((yield* page.resize(NARROW)).shows("[refresh]")).toBe(true);
     yield* page.resize(WIDE);
-    yield* page.until("Configure returning", (one) => one.shows("[refresh]"));
-    expect(page.screen().shows("Balanced")).toBe(true);
-    expect(page.screen().shows("scribe-more")).toBe(false);
+    yield* page.until("Configure returning", (one) => one.shows("Balanced"));
+    yield* page.key("Escape");
+    yield* configured(page);
+    yield* draftText(page, "-more");
     expect(yield* finishDraft(page)).toBe("note-more");
   });
 });
@@ -2133,9 +2230,9 @@ describe("Sidekick drawers across every supported size", () => {
     yield* chooseOffered(page, "Fast");
     for (const size of PROFILES) {
       const reading = yield* atSize(page, size);
-      expect(reading.shows("(x) Fast")).toBe(true);
+      expect(chosen(page, "Fast")).toBe(true);
       expect(reading.shows("[refresh]")).toBe(true);
-      expect(reading.occurrences("[close]")).toBe(1);
+      expect(reading.occurrences("Close")).toBe(1);
       expect(reading.shows("[exit]")).toBe(true);
       if (size.columns > NARROW.columns) {
         expect(reading.found("note", DRAFT_VALUE)).toBe(1);
@@ -2147,7 +2244,7 @@ describe("Sidekick drawers across every supported size", () => {
     expect(refused.shows("needs at least 72x20")).toBe(true);
     expect(refused.shows("[refresh]")).toBe(false);
     yield* page.resize(WIDE);
-    yield* page.until("Configure restoring its unapplied choice", (one) => one.shows("(x) Fast"));
+    yield* page.until("Configure restoring its unapplied choice", () => chosen(page, "Fast"));
     expect(page.screen().found("note", DRAFT_VALUE)).toBe(1);
     yield* page.key("Escape");
     yield* configured(page);
@@ -2164,22 +2261,22 @@ describe("Sidekick drawers across every supported size", () => {
     }));
     const page = yield* useReplPage();
     page.repl.fake.configuration({ model: { selected: "model-1", choices: many }, effort: {} });
-    yield* page.press("[configure scribe]");
+    yield* page.press("scribe");
     yield* page.until("the advertised models", (one) => one.shows("Model 1"));
     for (const { size, choice } of [
       { size: WIDE, choice: 64 },
       { size: { columns: 120, rows: 30 }, choice: 63 },
     ]) {
       yield* atSize(page, size);
-      expect(page.screen().found("[↑ scroll up]", { rightOf: "[close]" })).toBe(0);
-      expect(page.screen().found("[↓ scroll down]", { rightOf: "[close]" })).toBe(0);
-      expect(page.screen().found("[↑ earlier]", { rightOf: "[close]" })).toBe(0);
-      expect(page.screen().found("[↓ later]", { rightOf: "[close]" })).toBe(0);
+      expect(page.screen().found("[↑ scroll up]", { rightOf: "Close" })).toBe(0);
+      expect(page.screen().found("[↓ scroll down]", { rightOf: "Close" })).toBe(0);
+      expect(page.screen().found("[↑ earlier]", { rightOf: "Close" })).toBe(0);
+      expect(page.screen().found("[↓ later]", { rightOf: "Close" })).toBe(0);
       expect(page.screen().shows("[↑ earlier]")).toBe(false);
-      expect(page.screen().shows(`( ) Model ${choice}`)).toBe(false);
-      yield* scrollDrawerTo(page, `( ) Model ${choice}`);
+      expect(page.screen().shows(`Model ${choice} (model-${choice})`)).toBe(false);
+      yield* scrollDrawerTo(page, `Model ${choice} (model-${choice})`);
       yield* chooseOffered(page, `Model ${choice}`);
-      expect(page.screen().shows(`(x) Model ${choice}`)).toBe(true);
+      expect(chosen(page, `Model ${choice}`)).toBe(true);
       for (let press = 0; press < 100 && !page.screen().shows("Model 1"); press += 1) {
         const before = page.screen().index;
         yield* page.key("PageUp");
@@ -2360,7 +2457,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
     expect([cold.fake.created, cold.fake.ensured, cold.fake.prompts]).toEqual([[], [], []]);
     expect(yield* pairBytes(root, execution)).toEqual(before);
     yield* backToCurrent(page, "The only answer.");
-    expect(page.screen().shows(`[configure ${MOUNTED_AGENT}]`)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(MOUNTED_AGENT);
     expect(yield* pairBytes(root, execution)).toEqual(before);
   });
 
@@ -3472,7 +3569,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     assertReadOnly(page.screen());
     yield* backToCurrent(page);
     expect(composerHolds(page.screen(), "half typed")).toBe(true);
-    expect(page.screen().shows(`[configure ${OTHER_MOUNTED_AGENT}]`)).toBe(true);
+    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));

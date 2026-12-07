@@ -137,6 +137,11 @@ const DRAWER_ACTIONS_REGION: ReplFocusRegion = Object.freeze({
   rank: 2,
   axis: "vertical",
 });
+const CONFIGURE_CLOSE_REGION: ReplFocusRegion = Object.freeze({
+  key: "configure-close",
+  rank: 2.5,
+  axis: "horizontal",
+});
 const DRAWER_EXIT_REGION: ReplFocusRegion = Object.freeze({
   key: "drawer-exit",
   rank: 3,
@@ -178,7 +183,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:reading:anchor") {
     return { region: DRAWER_CONTENT_REGION, entry: 1 };
   }
-  if (key === "drawer:form:submit") {
+  if (key === "drawer:form:submit" || key === "drawer:configure:apply") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS], entry: 0 };
   }
   if (key.startsWith("drawer:value:") && typeof field === "string") {
@@ -200,10 +205,13 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "footer:exit" || key === "footer:top:exit") {
     return { region: DRAWER_EXIT_REGION };
   }
+  if (key === "drawer:configure:close") {
+    return { region: CONFIGURE_CLOSE_REGION };
+  }
   if (key === "drawer:close") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS], entry: 1 };
   }
-  if (key === "drawer:history:positions") {
+  if (key === "drawer:history:positions" || key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key === "drawer:sidekick:stop") {
@@ -286,9 +294,6 @@ function screenPlacement(
   if (key === "sidekick:anchor" || key === "binding:anchor") {
     return { region: reading, entry: 0 };
   }
-  if (key === "sidekick:configure") {
-    return facts.narrow ? { region: reading } : { region: TABS_REGION };
-  }
   if (
     key === "sidekick:back" ||
     key.startsWith("sidekick:chat:") ||
@@ -327,6 +332,7 @@ function screenPlacement(
   }
   if (
     key === "follow" ||
+    key === "sidekick:configure" ||
     key === "sidekick:recovery" ||
     key === "sidekick:answer" ||
     key === "sidekick:send" ||

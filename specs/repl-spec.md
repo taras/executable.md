@@ -1380,14 +1380,15 @@ answered yet — the question itself, or a pending permission request — is nam
 the accent this screen uses for waiting, so the drawer you have to act on says so
 before you have read a word of it.
 
-The title and `[close]` stay outside the moving content.
+The title and Close stay outside the moving content.
 A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
 even when its fields are below the content window. Tab cycles Content -> Actions
 -> History/Exit; Shift+Tab reverses it. Content enters the first admitted editable
 value for a question, Agent for Configure, the first admitted list row for
 History/catalog, the first offered permission option, or a reading anchor.
-Actions enters Submit for a question and Close otherwise. Local arrows and
-Alt+Up/Down reach the other controls. Opening a question reveals its first
+Actions enters Submit for a question, Apply for Configure, and Close
+otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
+and Alt+Up/Down reach the other controls. Opening a question reveals its first
 editable value. Escape closes the top drawer, including the catalog.
 
 History over a held form or Configure contains input in its own modal and closes
@@ -1490,8 +1491,8 @@ Transcript's band, the right pane's tab row, `Sessions` and `Entries` — spans 
 whole column, because a column says what it is across its full width, and the
 edge under a band spans it too. The gutters hold no text, are part of no row and
 are no part of any pointer target; they carry the surface of the column they are
-in. Bindings keeps its own layout, and the question and Configure drawers keep
-the whole pane.
+in. Bindings keeps its own layout, and the question drawer keeps the whole pane.
+Configure anchors to its composer button.
 
 Text is fitted to the body that holds it rather than to the pane above it, so a
 line too long for a narrowed body is paid out over more rows and the rows a
@@ -4000,15 +4001,37 @@ entry may be asking at the same moment, neither answer can be taken for the
 other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
-The agent, the model and the thinking effort are configured in the Sidekick's
-own pane. Configure says which agent this conversation is with, what has been
-*asked for* and what the agent was last *verified* on — two separate lines,
-because a preference is a request and only a turn that actually started says
-what was applied. Opening Configure explicitly asks the agent what it offers;
-while a turn is running that read refuses and says so, and the choices already
-read for this conversation stay usable. Effort belongs to a model: choosing a
-model leaves the previous model's levels behind rather than carrying them over,
-and an unread model's levels say so instead of being filled in from another's.
+The current Sidekick composer has one filled Configure button immediately above
+the input at its left edge. The button shows only the saved model and effort,
+or the last confirmed settings when there is no saved request. It uses names
+from the connected agent's offers when known, and IDs otherwise. With neither
+setting, it identifies the agent. The idle loop and Send controls, or Stop, loop and
+Enqueue while working, stay grouped at the right.
+
+Configure opens immediately above the still-visible button, aligned with its
+left edge where room permits. The panel fits its content up to the available
+height and follows the button when the composer grows or the terminal resizes.
+Its fixed bottom row starts with filled Apply and Close, in that keyboard
+order, with one blank row above and one cell between the buttons. Refresh
+stays available at the other end of the row. The editable applied Agent name
+and stacked model choices start at the same column, beside left-aligned
+Agent and Model labels.
+Another name or alias does not require list membership. Editing the name
+discards the previous agent's staged model and effort, and Apply warns before
+replacing the conversation.
+
+Opening Configure reads the connected agent's offers. A running turn refuses
+the read and the choices already read for this conversation stay usable.
+The model picker shows display names with distinct full IDs in parentheses.
+The selected model has a gray background. Effort choices belong only to the
+selected model. They run left to right and wrap at choice boundaries when
+needed. The active choice uses accent text and an underline. A read of that model with no offered effort leaves
+no effort picker. An agent that advertises no models can be applied alone.
+
+A saved request that differs from the provider's confirmation shows one
+pending line naming the requested settings. Confirmation removes it. Refusal
+shows the provider's reason and the last confirmed settings only if known.
+Matched settings and edits not yet applied add no confirmation feedback.
 
 Only one of these actions runs at a time, and each of them is one thing a
 person asked for: while an inspection, an Apply or a replacement is running, a
@@ -4039,7 +4062,7 @@ question, entry completion, inspection or setup.
 
 An agent that advertises more choices than the drawer can draw is read with the
 wheel or Content paging keys. A choice below the window remains available;
-nothing is dropped to make the list fit. `[close]` and Apply stay outside the
+nothing is dropped to make the list fit. Apply and Close stay outside the
 window, so the list cannot scroll them away.
 
 Apply saves and closes — the selection that asked for it, and only that one. A
@@ -4054,7 +4077,7 @@ reuses it and shows the saved preference again. A failed Apply keeps every
 choice and says why.
 
 Escape closes Configure, and closing it means that one thing: the visible
-`[close]` control and Escape are two ways to ask for the same act, not two
+Close control and Escape are two ways to ask for the same act, not two
 meanings of it. Either way nothing is saved, no agent is asked, neither composer
 is touched, a pending question keeps its own values, a preference already
 acknowledged stays saved, and focus goes back to the control that opened the
@@ -4123,7 +4146,7 @@ next turn puts into effect, because a configuration can only be asked of an
 agent on a turn. It is applied model first — effort levels belong to a model —
 and read back, so a turn that happened ran under what was asked for. A model
 the conversation's latest started turn that named one already ran under is not
-asked again, and Verified keeps showing it. An agent
+asked again, and the last confirmed model remains known. An agent
 that refuses the request leaves the turn unsent and says what it does offer, and
 the request stays recorded: a Sidekick that quietly dropped it would answer as
 something nobody chose. What a person chooses between is the agent's own answer,
