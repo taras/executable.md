@@ -646,12 +646,22 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     let time = 10;
     yield* ReplClock.around({
       *now() {
-        const now = time;
-        time += 0.25;
-        return now;
+        return time;
       },
     });
-    const held = yield* useHarness();
+    const held = yield* useHarness(undefined, {
+      entryInstallation: {
+        *install() {
+          yield* Execution.around({
+            *document([request], next) {
+              const result = yield* next(request);
+              time = 10.25;
+              return result;
+            },
+          });
+        },
+      },
+    });
     const beginning = "BEGIN🙂e\u0301";
     const text = beginning + "🙂".repeat(17000) + "TAIL-MARKER";
     const limit = 16384;

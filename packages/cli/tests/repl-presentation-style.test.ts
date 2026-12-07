@@ -3833,6 +3833,91 @@ describe("REPL responsiveness: a chat the keystroke did not change", () => {
     };
   }
 
+  it("fits streamed appends from the last prepared preview with exact cuts", function* () {
+    const model = projectRepl([]);
+    if (!model.ok) {
+      throw model.error;
+    }
+    const renderer = yield* useCountingRenderer(WIDE);
+    const cuts = createPlainFitStore();
+    const warm = createChatPreparationStore(cuts);
+    const paragraph = "some words fit before the append seam ".repeat(130);
+    const longWord = "x".repeat(WIDE.columns + 8);
+    const initial = `lead\n${paragraph}`;
+    const skipped = initial + "one more ";
+    const reinterpreted = initial + "a new line\nplain heading";
+    const steps = [
+      { text: initial, room: 48, size: WIDE },
+      { text: skipped + "and another addition", room: 48, size: WIDE, bounded: true },
+      { text: reinterpreted, room: 48, size: WIDE },
+      { text: reinterpreted + "\n---", room: 48, size: WIDE },
+      { text: initial, room: 48, size: { ...WIDE, rows: WIDE.rows - 1 } },
+      { text: initial + "resize append", room: 45, size: { ...WIDE, columns: 140 } },
+      { text: "lead\n  ", room: 7, size: WIDE },
+      { text: "lead\n     indented words", room: 7, size: WIDE },
+      { text: "lead\na🇦\ud83c", room: 2, size: WIDE },
+      { text: "lead\na🇦🇦", room: 2, size: WIDE },
+      { text: "lead\n🇦\ud83c", room: 1, size: WIDE },
+      { text: "lead\n🇦🇧", room: 1, size: WIDE },
+      { text: "lead\nrecovered", room: 1, size: WIDE },
+    ];
+    for (const { text, room, size, bounded } of steps) {
+      renderer.resize(size);
+      const earlier = replyRow("chat-one", 1, longWord);
+      const preview = previewRow("chat-one", 2, text);
+      const view = frameOf({ ...chatOf([earlier, preview]), busy: true }, {}, model.value, size);
+      const fullCuts = createPlainFitStore();
+      const full = yield* createChatPreparationStore(fullCuts).prepare(view, renderer, room);
+      const fullCalls = renderer.measures();
+      renderer.reset();
+      const resumed = yield* warm.prepare(view, renderer, room);
+      if (full.ok) {
+        expect(resumed).toEqual(full);
+        const laid = full.value.rows.flatMap((row) =>
+          row.kind === "text" && row.item.lines !== undefined ? row.item.lines : [],
+        );
+        for (const line of new Set(laid.map(({ text }) => text))) {
+          expect(cuts.held(line, room, size)).toEqual(fullCuts.held(line, room, size));
+        }
+      } else {
+        expect(resumed.ok).toBe(false);
+        if (!resumed.ok) {
+          expect(resumed.error.message).toBe(full.error.message);
+        }
+      }
+      if (bounded) {
+        expect(renderer.measures()).toBeLessThan(125);
+        expect(fullCalls).toBeGreaterThan(500);
+      }
+      renderer.reset();
+    }
+  });
+
+  it("falls back when proposed append cuts do not tile from zero", function* () {
+    const renderer = yield* useCountingRenderer(WIDE);
+    const old = "a few words ".repeat(80);
+    const next = { key: "live", text: old + "tail" };
+    const room = 20;
+    const store = createPlainFitStore();
+    const full = yield* fitPlain(renderer, WIDE, [next], room, store);
+    const fullCalls = renderer.measures();
+    const prior = yield* fitPlain(renderer, WIDE, [{ ...next, text: old }], room, store);
+    const tiles = store.held(old, room, WIDE);
+    if (!prior.ok || tiles === undefined || tiles.length < 3) {
+      throw new Error("Expected several fitted rows");
+    }
+    const [first, second, ...rest] = tiles;
+    store.settle([old], room, WIDE);
+    renderer.reset();
+    const actual = yield* fitPlain(renderer, WIDE, [next], room, store, {
+      key: next.key,
+      text: old,
+      cuts: [first, { ...second, from: second.from + 1 }, ...rest],
+    });
+    expect(actual).toEqual(full);
+    expect(renderer.measures()).toBe(fullCalls);
+  });
+
   it("feedback links retain exact identities, order and selected-prefix settlement", function* () {
     const model = yield* settledFailedAndRunning();
     const identities = ["response", "response-extra", "unsettled"];

@@ -712,6 +712,7 @@ const terminalActions = [
       count: integer,
       present: boolean,
       bold: boolean,
+      endOfLine: boolean,
     },
     ["text"],
   ),
