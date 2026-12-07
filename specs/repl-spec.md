@@ -1579,6 +1579,8 @@ once. Passive examples stay literal, and unfinished enclosing syntax does not
 expose its nested declarations as top-level text. A complete conditional response
 can therefore be valid and have no preview text.
 
+When a finished response leaves an `Output` element open, validation refuses the response before its controls run. Sidekick receives feedback asking it to resend the answer with an explicit `</Output>`. Earlier completed actions stand.
+
 A preview stays a preview while the response runs its controls, and only the
 evaluated reply replaces it: actual Output, including the partial Output an
 ordinary runtime failure leaves, with the effects it performed before failing
