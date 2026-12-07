@@ -16,7 +16,7 @@ the checked-in components.
   <TempDir>
     <Let as="source" value={"Start\n\n<Verbose>\nHidden\n</Verbose>\n\nEnd\n"} />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw"]} as="plain" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw"]} as="plain" />
 
     <AssertEquals actual={plain.exitCode} expected={0} />
     <AssertStringIncludes actual={plain.stdout} expected="Start" />
@@ -29,7 +29,7 @@ the checked-in components.
   <TempDir>
     <Let as="source" value={"Start\n\n<Verbose>\nShown\n</Verbose>\n\nEnd\n"} />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw", "--verbose"]} as="verbose" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw", "--verbose"]} as="verbose" />
 
     <AssertEquals actual={verbose.exitCode} expected={0} />
     <AssertStringIncludes actual={verbose.stdout} expected="Start" />
@@ -42,7 +42,7 @@ the checked-in components.
   <TempDir>
     <Let as="source" value={"Before\n\n<Verbose>\n<Missing />\n</Verbose>\n\nAfter\n"} />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw"]} as="plain" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw"]} as="plain" />
 
     <AssertEquals actual={plain.exitCode} expected={0} />
     <AssertStringIncludes actual={plain.stdout} expected="Before" />
@@ -55,9 +55,11 @@ the checked-in components.
   <TempDir>
     <File path="components/Verbose.md">Replacement
     </File>
+    <File path="components/Verbose.md" as="fixture" />
+    <AssertEquals actual={fixture} expected={"Replacement\n"} />
     <Let as="source" value={"<Verbose>Ignored</Verbose>\n"} />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw"]} as="plain" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw"]} as="plain" />
 
     <AssertEquals actual={plain.exitCode} expected={0} />
     <AssertStringIncludes actual={plain.stdout} expected="Replacement" />
@@ -98,7 +100,7 @@ the checked-in components.
    value={"<Verbose>outer-before-hidden</Verbose>\n\n<Verbose.Enable>\n<Verbose>inner-visible</Verbose>\n</Verbose.Enable>\n\n<Verbose>outer-after-hidden</Verbose>\n"}
 />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw", "--include", verboseComponents]} as="nested" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw", "--include", verboseComponents]} as="nested" />
 
     <AssertEquals actual={nested.exitCode} expected={0} />
     <AssertStringIncludes actual={nested.stdout} expected="inner-visible" />
@@ -114,7 +116,7 @@ the checked-in components.
    value={"<Verbose>outer-before-visible</Verbose>\n\n<Verbose.Disable>\n<Verbose>\n<Fail message=\"verbose sentinel executed\" />\n</Verbose>\n</Verbose.Disable>\n\n<Verbose>outer-after-visible</Verbose>\n"}
 />
     <File path="doc.md">{source}</File>
-    <XMD.Run args={["doc.md", "--raw", "--verbose", "--include", verboseComponents]} as="nested" />
+    <XMD.Run preparedDeno={true} args={["doc.md", "--raw", "--verbose", "--include", verboseComponents]} as="nested" />
 
     <Let as="combined" value={nested.stdout + nested.stderr} />
     <AssertEquals actual={nested.exitCode} expected={0} />

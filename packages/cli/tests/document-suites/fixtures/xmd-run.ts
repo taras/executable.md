@@ -20,7 +20,10 @@ function cliComponent(
     description,
     props: {
       type: "object",
-      properties: { args: { type: "array", items: { type: "string" } } },
+      properties: {
+        args: { type: "array", items: { type: "string" } },
+        ...(subcommand === "run" ? { preparedDeno: { type: "boolean" } } : {}),
+      },
       required: ["args"],
       additionalProperties: false,
     },
@@ -34,12 +37,13 @@ function cliComponent(
       required: ["exitCode", "stdout", "stderr"],
       additionalProperties: false,
     },
-    *fn({ args }) {
+    *fn({ args, preparedDeno }) {
       const { code, signal, stdout, stderr } = yield* scoped(function* () {
         // The launcher captures the child streams separately from Stdio forwarding.
         yield* Stdio.around({ *stdout() {}, *stderr() {} });
         return yield* runCli([subcommand, ...argumentsSchema.parse(args)], {
           cwd: yield* cwd(),
+          preparedDeno: subcommand !== "run" || preparedDeno === true,
         }).join();
       });
       if (typeof code !== "number") {
