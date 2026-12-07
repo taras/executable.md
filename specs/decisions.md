@@ -569,8 +569,10 @@ the failing SHA. The Codex CLI runs in an empty temporary directory through a on
 gateway. The gateway forwards the bounded evidence message and review
 instructions from the Codex request. It sends no tool declarations to the
 provider and verifies the model named in the response. The key stays with the gateway. The prompt, raw
-response and evidence stay outside the journal. Only a bounded diagnosis that
-cites the supplied original log and scenario source can enter the report.
+response and evidence stay outside the journal. A literal text timeout must
+match a unique assertion in its named scenario at the original commit. The
+report accepts only a judgment citing the verified log and assertion lines.
+It describes the observed wait without attributing a cause.
 Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
 `CI_TRIAGE_CODEX_MODEL` and `CI_TRIAGE_CODEX_EFFORT` repository variables for
 operators. Set the `OPENAI_API_KEY` repository secret to enable trusted runs.

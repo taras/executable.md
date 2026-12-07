@@ -110,16 +110,22 @@ globalThis.fetch = async (url, options) => {
   if (String(url) !== "https://api.openai.com/v1/responses" ||
       options.headers.authorization !== "Bearer TRIAGE_CONTROL_CREDENTIAL" ||
       body.model !== "gpt-6-luna" || body.reasoning.effort !== "low" ||
-      !body.input[0].content[0].text.startsWith("Diagnose the failed assertion") ||
+      !body.input[0].content[0].text.startsWith("Judge whether the original diagnostic") ||
       body.tools.length || body.tool_choice !== "none" || body.store ||
-      evidence.log[0].text !== "control: Expected 17 but observed 23. TRIAGE_PRIVATE_ASSERTION" ||
-      !evidence.source.some(row => row.text.includes("AssertEquals"))) {
+      evidence.log.length !== 1 || evidence.log[0].line !== 1964 ||
+      evidence.log[0].text !== 'control: wait failed: Timed out waiting for "Enter closes" in history' ||
+      evidence.assertionLine !== 66 || evidence.source.length > 5 ||
+      !evidence.source.some(row => row.line === 66 && row.text.includes('WaitForText text="Enter closes"')) ||
+      !evidence.source.some(row => row.line === 65 && row.text.includes('Key key="Tab"')) ||
+      evidence.source.some(row => row.line === 54)) {
     throw new Error("Control did not receive the bounded original evidence.");
   }
   await Deno.writeTextFile(Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + Deno.env.get("TRIAGE_TEST_MODE"), "yes");
   if (Deno.env.get("TRIAGE_TEST_MODE") === "refusal") return new Response("", {status: 403});
-  const source = Deno.env.get("TRIAGE_TEST_MODE") === "invalid" ? 999 : 2;
-  const answer = JSON.stringify({diagnosis:"The observed value differs from the fixture target.",log:2,source});
+  const mode = Deno.env.get("TRIAGE_TEST_MODE");
+  const source = mode === "invalid" ? 65 : 66;
+  const diagnosis = mode === "invented" ? "Press Enter to close history" : mode === "inconclusive" ? "insufficient-evidence" : "text-wait-timeout";
+  const answer = JSON.stringify({diagnosis,log:1964,source});
   return Response.json({status:"completed",model:"gpt-6-luna-2026-12-01",output:[
     {type:"message",role:"assistant",content:[{type:"output_text",text:answer}]}
   ]});
@@ -324,13 +330,25 @@ describe("production CI triage", () => {
     const cwd = yield* useTempDirectory("ci-triage-judgment-");
     yield* configureGh(cwd);
     yield* configureReviewControl(cwd);
-    const scenario = "# Control\n<AssertEquals actual={23} expected={17} />\n";
     const path = "specs/control.test.md";
     const log = [
-      '[xmd test] fail test "control" at specs/control.test.md:1:1 (error)',
-      "control: Expected 17 but observed 23. TRIAGE_PRIVATE_ASSERTION",
+      '[xmd test] fail test "control" at specs/control.test.md:27:1 (error)',
+      'control: wait failed: Timed out waiting for "Enter closes" in history',
     ];
-    function* routes(known: boolean) {
+    function* routes(known: boolean, witness = "present") {
+      const rows = Array.from({ length: 71 }, () => "");
+      rows[26] = '<Test name="control">';
+      rows[53] = '<ReplBench.Key key="Tab" />';
+      rows[63] = '<ReplBench.Region name="history">';
+      rows[64] = '<ReplBench.Key key="Tab" />';
+      rows[65] = witness === "missing" ? "" : '<ReplBench.WaitForText text="Enter closes" />';
+      rows[66] = witness === "ambiguous" ? '<ReplBench.WaitForText text="Enter closes" />' : "";
+      rows[67] = "</ReplBench.Region>";
+      rows[68] = "</Test>";
+      rows[69] = '<Test name="neighbor">';
+      rows[70] = '<ReplBench.WaitForText text="Enter closes" />';
+      rows.push("</Test>");
+      const scenario = rows.join("\n");
       const failed = known
         ? job(101, 1, "Install dependencies", "failure", [
             "error: Fail extracting tarball",
@@ -345,7 +363,7 @@ describe("production CI triage", () => {
             jobs: [{ ...failed, log: undefined, run_id: 42, head_sha: sha }],
           },
           [prefix + "/runs/42/artifacts?per_page=100&page=1"]: { artifacts: [] },
-          [prefix + "/jobs/101/logs"]: failed.log,
+          [prefix + "/jobs/101/logs"]: known ? failed.log : "\n".repeat(1962) + failed.log,
           [`repos/owner/project/contents/${path}?ref=${sha}`]: {
             path,
             encoding: "base64",
@@ -364,6 +382,20 @@ describe("production CI triage", () => {
     expect(known.stdout).toContain("Setup failure (tarball extraction)");
     expect(yield* exists(join(cwd, "provider-called-known"))).toBe(false);
 
+    for (const witness of ["missing", "ambiguous"]) {
+      yield* routes(false, witness);
+      const result = yield* runTriage(cwd, witness + "-witness.jsonl", false, {
+        mode: witness + "-witness",
+        credential: true,
+      }).expect();
+      expect(result.stdout).toContain(
+        witness === "missing"
+          ? "no supported literal text assertion"
+          : "multiple original timeout lines or matching assertions",
+      );
+      expect(yield* exists(join(cwd, "provider-called-" + witness + "-witness"))).toBe(false);
+    }
+
     yield* routes(false);
     const missing = yield* runTriage(cwd, "missing.jsonl", false, {
       mode: "missing",
@@ -372,7 +404,7 @@ describe("production CI triage", () => {
     expect(missing.stdout).toContain("Configure OPENAI_API_KEY");
     expect(yield* exists(join(cwd, "provider-called-missing"))).toBe(false);
 
-    for (const mode of ["refusal", "invalid", "accepted"]) {
+    for (const mode of ["refusal", "invalid", "invented", "inconclusive", "accepted"]) {
       const result = yield* runTriage(cwd, mode + ".jsonl", false, {
         mode,
         credential: true,
@@ -381,9 +413,15 @@ describe("production CI triage", () => {
       expect(yield* exists(join(cwd, "provider-called-" + mode))).toBe(true);
       if (mode === "accepted") {
         expect(result.stdout).toContain("Codex judgment (gpt-6-luna-2026-12-01, low)");
-        expect(result.stdout).toContain("The observed value differs from the fixture target");
-        expect(result.stdout).toContain("[Job 101, log line 2]");
-        expect(result.stdout).toContain("specs/control.test.md#L2");
+        expect(result.stdout).toContain(
+          "Timed out waiting for the literal text “Enter closes” in the history region. The cause is undetermined.",
+        );
+        expect(result.stdout).toContain("[Job 101, log line 1964]");
+        expect(result.stdout).toContain("specs/control.test.md#L66");
+        expect(result.stdout).not.toContain("to close history");
+      } else if (mode === "inconclusive") {
+        expect(result.stdout).toContain("The supplied evidence did not support a diagnosis.");
+        expect(result.stdout).not.toContain("The cause is undetermined.");
       } else {
         expect(result.stdout).toContain("provider returned no validated diagnosis");
         expect(result.stdout).not.toContain("Codex judgment");
@@ -391,10 +429,9 @@ describe("production CI triage", () => {
       const journal = yield* readTextFile(join(cwd, mode + ".jsonl"));
       for (const privateText of [
         "TRIAGE_CONTROL_CREDENTIAL",
-        "TRIAGE_PRIVATE_ASSERTION",
-        "Diagnose the failed assertion",
-        "AssertEquals",
-        "The observed value differs from the fixture target",
+        "Judge whether the original diagnostic",
+        "Enter closes",
+        "Press Enter to close history",
       ]) {
         expect(journal).not.toContain(privateText);
       }
