@@ -3,6 +3,8 @@ required: [source, repo]
 props:
   source: { type: object, description: Validated run and incident identity from Main Health }
   repo: { type: string, description: GitHub repository in owner/name form }
+  model: { type: string, default: gpt-6-luna, pattern: "^[a-zA-Z0-9][a-zA-Z0-9.-]{0,79}$" }
+  effort: { type: string, enum: [none, low, medium, high, xhigh, max], default: low }
 ---
 
 # Collect the selected attempt
@@ -46,6 +48,7 @@ function* bounded(
       stderr: "null",
       stdin: "null",
       clearEnv: program === "unzip",
+      env: program === "gh" ? { OPENAI_API_KEY: "" } : {},
     }).spawn();
     let exited = false;
     yield* ensure(function* () {
@@ -169,7 +172,9 @@ if (!known) {
 
 const attempts = new Set([selected, first]);
 for (
-  let attempt = Math.max(1, selected - 4); attempt <= Math.min(last, selected + 4); attempt++
+  let attempt = Math.max(1, selected - 4);
+  attempt <= Math.min(last, selected + 4);
+  attempt++
 ) {
   attempts.add(attempt);
 }
@@ -327,9 +332,25 @@ for (const job of relevant) {
 ```
 
 ```js persist ephemeral eval
-yield* LiveEvidence.set({ jobs: relevant, gaps });
+function* scenarioSource(path) {
+  const record = yield* json(`repos/${repo}/contents/${path}?ref=${sha}`);
+  if (
+    record?.path !== path || record.encoding !== "base64" || typeof record.content !== "string" ||
+    !Number.isSafeInteger(record.size) || record.size < 1 || record.size > 128 * 1024 ||
+    record.content.length > 180_000
+  ) {
+    return undefined;
+  }
+  try {
+    return decode(Uint8Array.from(atob(record.content), (char) => char.charCodeAt(0)));
+  } catch {
+    return undefined;
+  }
+}
+
+yield* LiveEvidence.set({ jobs: relevant, gaps, scenarioSource });
 ```
 
-<Analyze source={props.source} repo={props.repo} />
+<Analyze source={props.source} repo={props.repo} model={props.model} effort={props.effort} />
 
 <Output />
