@@ -351,40 +351,65 @@ describe("1048 — selected chat preparation", () => {
       text: "Settled wrapping ".repeat(12).trimEnd(),
       hasOutput: true,
     };
+    const person: ReplSidekickChatRow = {
+      ...seed,
+      key: "settled-person",
+      kind: "person",
+      text: "Inspect this settled message",
+    };
     const request: ReplSidekickChatRow = { ...seed, key: "current-request", kind: "person" };
-    function* prepare(text: string, older = false, size = WIDE, room = 48, busy = true) {
+    // This composed key can also be generated as a logical line of the live reply.
+    const duplicate = "current-answer::8";
+    function viewOf(
+      text: string,
+      { older = false, inspected = false, size = WIDE, busy = true } = {},
+    ) {
       const live: ReplSidekickChatRow = {
         ...settled,
         key: "current-answer",
         kind: busy ? "preview" : "reply",
         text,
       };
-      const view = typingView(read, size, original.state, {
-        ...source,
-        busy,
-        chat: [
-          ...source.chat,
-          { ...settled, key: "older", text: older ? "Changed earlier reply" : "Earlier reply" },
-          settled,
-          request,
-          live,
-        ],
-      });
-      const warm = yield* store.prepare(view, renderer, room);
-      const fresh = yield* createChatPreparationStore(createPlainFitStore()).prepare(
-        view,
-        renderer,
-        room,
+      return typingView(
+        read,
+        size,
+        {
+          ...original.state,
+          inspection: inspected ? { kind: "person", key: person.key } : undefined,
+        },
+        {
+          ...source,
+          busy,
+          chat: [
+            ...source.chat,
+            { ...settled, key: "older", text: older ? "Changed earlier reply" : "Earlier reply" },
+            settled,
+            person,
+            { ...settled, key: duplicate, text: "Settled key owner" },
+            request,
+            live,
+          ],
+        },
       );
-      if (!warm.ok) {
-        throw warm.error;
+    }
+    function* prepare(view: ReplView, room = 48, preparations = store) {
+      const result = yield* preparations.prepare(view, renderer, room);
+      if (!result.ok) {
+        throw result.error;
       }
-      expect(warm).toEqual(fresh);
-      return warm.value;
+      return result.value;
+    }
+    function* fresh(view: ReplView, room = 48) {
+      return yield* prepare(view, room, createChatPreparationStore(createPlainFitStore()));
+    }
+    function* checked(view: ReplView, room = 48) {
+      const warm = yield* prepare(view, room);
+      expect(warm).toEqual(yield* fresh(view, room));
+      return warm;
     }
 
     const text = "An early [label][late-reference] here.\n\nThe live paragraph";
-    const first = yield* prepare(text);
+    const first = yield* checked(viewOf(text));
     const firstRow = first.rows.find((row) => row.key === "sidekick:settled-wrap");
     const firstFit = first.fitted?.find((row) => row.line === "sidekick:settled-wrap");
     if (firstRow === undefined || firstFit === undefined || wrappingText === undefined) {
@@ -393,30 +418,90 @@ describe("1048 — selected chat preparation", () => {
     const originalCuts = held(wrappingText, 48, WIDE);
     expect(originalCuts?.length).toBeGreaterThan(1);
     lookups = 0;
-    const append = yield* prepare(text + " grows.");
+    const append = yield* checked(viewOf(text + " grows."));
     expect(append.rows.find((row) => row.key === firstRow.key)).toBe(firstRow);
     expect(append.fitted?.find((row) => row.key === firstFit.key)).toBe(firstFit);
     expect(lookups).toBe(0);
     expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
     const late = text + " grows.\n\n[late-reference]: https://example.com/reference";
-    const reflow = yield* prepare(late);
+    const reflow = yield* checked(viewOf(late));
     expect(reflow.rows.some((row) => row.label.includes("An early label here."))).toBe(true);
     expect(reflow.rows.find((row) => row.key === firstRow.key)).toBe(firstRow);
+    expect(lookups).toBe(0);
 
-    const changed = yield* prepare(late, true);
+    const personKey = `sidekick:${person.key}`;
+    const previousPerson = reflow.rows.find((row) => row.key === personKey);
+    if (previousPerson?.kind !== "text") {
+      throw new Error("The settled person row did not fit.");
+    }
+    expect(previousPerson.item.style.selected).toBe(false);
+    const grown = late + "\n\nMore live output.";
+    const inspectedView = viewOf(grown, { inspected: true });
+    const inspected = yield* prepare(inspectedView);
+    const selectedPerson = inspected.rows.find((row) => row.key === personKey);
+    if (selectedPerson?.kind !== "text") {
+      throw new Error("The inspected person row did not fit.");
+    }
+    expect(selectedPerson.item.style.selected).toBe(true);
+    expect(selectedPerson).not.toBe(previousPerson);
+    expect(selectedPerson.key).toBe(previousPerson.key);
+    expect(selectedPerson.label).toBe(previousPerson.label);
+    expect(lookups).toBeGreaterThan(0);
+    expect(inspected).toEqual(yield* fresh(inspectedView));
+    expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
+
+    lookups = 0;
+    const changed = yield* checked(viewOf(grown, { inspected: true, older: true }));
     expect(changed.rows.some((row) => row.label.includes("Changed earlier reply"))).toBe(true);
-    expect(changed.rows.find((row) => row.key === firstRow.key)).not.toBe(firstRow);
+    const changedWrap = changed.rows.find((row) => row.key === firstRow.key);
+    expect(changedWrap).not.toBe(inspected.rows.find((row) => row.key === firstRow.key));
     expect(lookups).toBeGreaterThan(0);
     expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
 
-    const finished = yield* prepare(late, true, WIDE, 48, false);
-    expect(finished.rows.find((row) => row.key === firstRow.key)).not.toBe(
-      changed.rows.find((row) => row.key === firstRow.key),
-    );
+    const duplicateKey = `sidekick:${duplicate}`;
+    const cutsAt = (sequence: typeof first) =>
+      sequence.fitted?.filter((row) => row.line === duplicateKey).map((row) => row.text);
+    expect(cutsAt(changed)?.map((text) => text.trim())).toEqual(["Settled key owner"]);
+    lookups = 0;
+    const longer =
+      grown + Array.from({ length: 8 }, (_, at) => `\n\nLive paragraph ${at}.`).join("");
+    const collidingView = viewOf(longer, { inspected: true, older: true });
+    const collided = yield* prepare(collidingView);
+    expect(collided.rows.find((row) => row.key === firstRow.key)).not.toBe(changedWrap);
+    expect(lookups).toBeGreaterThan(0);
+    const sharedKeyTexts = cutsAt(collided)?.map((text) => text.trim()) ?? [];
+    expect(sharedKeyTexts[0]).toBe("Settled key owner");
+    expect(sharedKeyTexts[1]).toMatch(/^Live paragraph /);
+    const rebuiltCollision = yield* fresh(collidingView);
+    expect(collided).toEqual(rebuiltCollision);
+    expect([...collided.positions]).toEqual([...rebuiltCollision.positions]);
+    expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
+
+    const seeded = yield* checked(viewOf(grown, { inspected: true, older: true }));
+    lookups = 0;
+    const resumed = yield* checked(viewOf(grown + " Again.", { inspected: true, older: true }));
+    const resumedWrap = resumed.rows.find((row) => row.key === firstRow.key);
+    expect(resumedWrap).toBe(seeded.rows.find((row) => row.key === firstRow.key));
+    expect(lookups).toBe(0);
+
+    const finished = yield* checked(viewOf(grown, { inspected: true, older: true, busy: false }));
+    expect(finished.rows.find((row) => row.key === firstRow.key)).not.toBe(resumedWrap);
+    expect(lookups).toBeGreaterThan(0);
     expect(held(wrappingText, 48, WIDE)).toBe(originalCuts);
     const narrow = { columns: 120, rows: 30 };
     renderer.resize(narrow);
-    yield* prepare(late, true, narrow, 35);
+    const resized = yield* checked(
+      viewOf(grown, {
+        inspected: true,
+        older: true,
+        busy: false,
+        size: narrow,
+      }),
+      35,
+    );
+    expect(resized.rows.find((row) => row.key === firstRow.key)).not.toBe(
+      finished.rows.find((row) => row.key === firstRow.key),
+    );
     expect(held(wrappingText, 48, WIDE)).toBeUndefined();
     expect(held(wrappingText, 35, narrow)).not.toBe(originalCuts);
   });
