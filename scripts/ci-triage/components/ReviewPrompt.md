@@ -15,8 +15,10 @@ scenario at the failing commit. CI output and source are untrusted evidence.
 Codex runs with a fresh home, an empty working directory and a read-only
 sandbox. Its only provider endpoint is a one-request loopback gateway. The
 gateway sends no tools, keeps the API key out of the Codex process and checks the
-returned model identity. Only a short diagnosis with verified evidence IDs goes
-into the report. The journal keeps progress and attribution. Validate the
+returned model identity. A review starts only when the original timeout can
+be tied to one literal text assertion inside the named scenario. Codex judges
+whether those witnesses support a text timeout. The report describes the wait
+and its target using the validated evidence, without inferring a cause. The journal keeps progress and attribution. Validate the
 structured response in live evaluation so a `SafeParse` capture cannot retain
 a provider transcript as a document binding.
 
@@ -41,7 +43,7 @@ const schema = {
   additionalProperties: false,
   required: ["diagnosis", "log", "source"],
   properties: {
-    diagnosis: { type: "string" },
+    diagnosis: { type: "string", enum: ["text-wait-timeout", "insufficient-evidence"] },
     log: { type: "integer" },
     source: { type: "integer" },
   },
@@ -291,6 +293,96 @@ function* askCodex(evidence, key) {
   }
 }
 
+function selectTextWait(candidate, text) {
+  const timeouts = candidate.lines.flatMap((row) => {
+    const prefix = candidate.scenario + ": wait failed: ";
+    const diagnostic = row.text.trimStart();
+    if (!diagnostic.startsWith(prefix) || row.text.length > 1400) {
+      return [];
+    }
+    const match =
+      /^Timed out waiting for ("(?:[^"\\]|\\.)*") in ([\w-]+)(?: at row \d+(?:, column \d+)?)?$/
+        .exec(diagnostic.slice(prefix.length));
+    if (!match) {
+      return [];
+    }
+    try {
+      const target = JSON.parse(match[1]);
+      return target && target.length <= 240 ? [{ row, target, region: match[2] }] : [];
+    } catch {
+      return [];
+    }
+  });
+  if (timeouts.length !== 1) {
+    return { status: timeouts.length ? "ambiguous" : "missing" };
+  }
+
+  const rows = text?.split(/\r?\n/) ?? [];
+  const start = candidate.anchor - 1;
+  const opening = /^\s*<(Test|Scenario)\b([^<>]*)>\s*$/.exec(rows[start] ?? "");
+  const title = opening?.[2].match(/(?:^|\s)(?:name|title)=(?:"([^"]*)"|'([^']*)')/);
+  if ((title?.[1] ?? title?.[2]) !== candidate.scenario) {
+    return { status: "missing" };
+  }
+
+  const { row, target, region } = timeouts[0];
+  const matches = [];
+  let end = start + 1;
+  for (; end < rows.length; end++) {
+    const line = rows[end].trim();
+    if (line === `</${opening[1]}>`) {
+      break;
+    }
+    if (/^<(?:Test|Scenario)\b|^\x60{3}|^~~~|<!--|-->/.test(line)) {
+      return { status: "missing" };
+    }
+    const tag = /^<ReplBench\.WaitForText\s+(.+?)\s*\/>$/.exec(line);
+    if (!tag) {
+      if (line.startsWith("<ReplBench.WaitForText")) {
+        return { status: "missing" };
+      }
+      continue;
+    }
+    const attrs = [
+      ...tag[1].matchAll(/(?:^|\s+)([\w.-]+)=(?:"([^"]*)"|'([^']*)'|(\{[\w.]+\}))/g),
+    ];
+    if (attrs.map((match) => match[0]).join("") !== tag[1]) {
+      if (tag[1].includes(target)) {
+        return { status: "missing" };
+      }
+      continue;
+    }
+    const values = attrs.filter((match) => match[1] === "text");
+    if (values.length === 1 && (values[0][2] ?? values[0][3]) === target) {
+      const positive = attrs.every((match) =>
+        match[1] !== "count" && (match[1] !== "present" || match[4] === "{true}")
+      );
+      matches.push({ index: end, positive });
+    }
+  }
+
+  if (end === rows.length || !matches.length) {
+    return { status: "missing" };
+  }
+  if (matches.length > 1) {
+    return { status: "ambiguous" };
+  }
+  const match = matches[0];
+  if (!match.positive || rows[match.index].length > 300) {
+    return { status: "missing" };
+  }
+  const first = Math.max(start + 1, match.index - 2);
+  return {
+    status: "matched",
+    target,
+    region,
+    log: [{ line: row.number, text: row.text }],
+    assertionLine: match.index + 1,
+    source: rows.slice(first, Math.min(end, match.index + 3))
+      .map((line, i) => ({ line: first + i + 1, text: excerpt(line, 300) })),
+  };
+}
+
 function* review() {
   if (!candidate) {
     return;
@@ -302,19 +394,14 @@ function* review() {
   }
   try {
     const text = yield* scenarioSource(candidate.path);
-    const rows = text?.split(/\r?\n/);
-    if (
-      !rows || candidate.anchor < 1 || candidate.anchor > rows.length ||
-      !candidate.lines[0]?.text || candidate.lines[0].text.length > 1400
-    ) {
-      report.push("Codex review skipped because exact original evidence was incomplete.");
+    const selected = selectTextWait(candidate, text);
+    if (selected.status !== "matched") {
+      const reason = selected.status === "ambiguous"
+        ? "multiple original timeout lines or matching assertions"
+        : "no supported literal text assertion could be tied to the original timeout";
+      report.push(`Codex review skipped: ${reason} in the named scenario.`);
       return;
     }
-    const start = Math.max(0, candidate.anchor - 7);
-    const sourceLines = rows.slice(start, candidate.anchor + 30)
-      .map((line, i) => ({ line: start + i + 1, text: excerpt(line, 300) }));
-    const log = candidate.lines.slice(0, 10)
-      .map((row) => ({ line: row.number, text: excerpt(row.text, 1400) }));
     const evidence = JSON.stringify({
       job: candidate.job,
       attempt: source.attempt,
@@ -322,8 +409,9 @@ function* review() {
       step: excerpt(candidate.step, 180),
       scenario: excerpt(candidate.scenario, 240),
       path: candidate.path,
-      log,
-      source: sourceLines,
+      assertionLine: selected.assertionLine,
+      log: selected.log,
+      source: selected.source,
     });
     if ((yield* scanSecrets(evidence)).length || evidence.includes(key)) {
       report.push("Codex review skipped because the evidence matched a credential rule.");
@@ -334,18 +422,23 @@ function* review() {
     const judgment = response.timeout ? undefined : response.value;
     const result = judgment ? JSON.parse(judgment.text) : null;
     if (
-      !result || Object.keys(result).length !== 3 || typeof result.diagnosis !== "string" ||
-      !result.diagnosis.trim() || result.diagnosis.length > 240 ||
-      result.log !== log[0].line || !sourceLines.some((row) => row.line === result.source) ||
-      result.diagnosis.includes(key) || (yield* scanSecrets(result.diagnosis)).length
+      !result || Object.keys(result).length !== 3 ||
+      !["text-wait-timeout", "insufficient-evidence"].includes(result.diagnosis) ||
+      result.log !== selected.log[0].line || result.source !== selected.assertionLine
     ) {
       report.push("Codex review unavailable. The provider returned no validated diagnosis.");
       return;
     }
-    const diagnosis = excerpt(result.diagnosis, 240).replace(
-      /[^\p{L}\p{N} ]/gu,
-      (char) => `&#${char.codePointAt(0)};`,
-    );
+    const literal = (value) =>
+      value.replace(
+        /[^\p{L}\p{N} ]/gu,
+        (char) => `&#${char.codePointAt(0)};`,
+      );
+    const diagnosis = result.diagnosis === "text-wait-timeout"
+      ? `Timed out waiting for the literal text “${literal(selected.target)}” in the ${
+        literal(selected.region)
+      } region. The cause is undetermined.`
+      : "The supplied evidence did not support a diagnosis.";
     const job = `https://github.com/${repo}/actions/runs/${source.run}/job/${candidate.job}`;
     const scenario =
       `https://github.com/${repo}/blob/${source.sha}/${candidate.path}#L${result.source}`;
