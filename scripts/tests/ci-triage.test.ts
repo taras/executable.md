@@ -392,6 +392,7 @@ describe("production CI triage", () => {
       for (const privateText of [
         "TRIAGE_CONTROL_CREDENTIAL",
         "TRIAGE_PRIVATE_ASSERTION",
+        "Diagnose the failed assertion",
         "AssertEquals",
         "The observed value differs from the fixture target",
       ]) {
