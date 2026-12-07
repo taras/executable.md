@@ -60,6 +60,7 @@ import type { ReplTesting, ReplTestReport } from "./testing.ts";
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
 import { content, hasBinding } from "@executablemd/core";
+import { retainsOptionalText } from "@executablemd/core/host";
 import type { InvocationForm } from "@executablemd/core";
 import type {
   FunctionComponentDefinition,
@@ -849,6 +850,30 @@ export function sidekickMutations(
   journal: ControlJournal,
 ): SidekickControl[] {
   return [
+    writing("Status", "Status", "paired", {
+      kind: "function",
+      name: "Status",
+      props: {
+        type: "object",
+        properties: { id: { type: "string", minLength: 1 } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      description:
+        'Show progress in the current Sidekick exchange with `<Status id="receipt">Checking the receipt.</Status>`. Reuse the id to update that activity in place.',
+      *fn(props: Record<string, Json>): Operation<string> {
+        const { id } = props;
+        if (typeof id !== "string") {
+          throw new Error("Status requires an id");
+        }
+        const text = String(yield* content()).trim();
+        if ((yield* retainsOptionalText(id)) && (yield* retainsOptionalText(text))) {
+          const order = yield* journal.began({ component: "Status", arguments: { id } });
+          yield* journal.settled(order, Ok(undefined), text);
+        }
+        return "";
+      },
+    }),
     writing("REPL.EntryInput", "EntryInput", "paired", {
       kind: "function",
       name: "REPL.EntryInput",

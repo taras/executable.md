@@ -1,6 +1,11 @@
 import { submitObservation } from "./controls.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
-import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
+import {
+  recoveryBlocked,
+  recoveryFacts,
+  tracksUnfinishedControl,
+  uncertainRequests,
+} from "./recovery-state.ts";
 import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
 /**
  * What a Sidekick history says, read without running anything.
@@ -197,6 +202,7 @@ export type SidekickChatItem =
        */
       readonly turn: number | null;
       readonly text: string;
+      readonly statuses?: readonly (readonly [id: string, text: string])[];
     }
   | {
       /**
@@ -1036,6 +1042,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     }
     answers.push({ conversation: request.conversation, turn: request.turn, message: began });
   }
+  // Read the exchange at each acknowledged update, before the next message begins.
+  asking.clear();
+  const statuses = new Map<string, Map<string, string>>();
   const conversations = new Map<
     string,
     {
@@ -1202,6 +1211,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     const request = began.get(index);
     if (request !== undefined) {
       readingRequest.set(request.conversation, request);
+      if (request.kind === "message" && request.message !== undefined) {
+        asking.set(request.conversation, request.message);
+      }
     }
     switch (record.kind) {
       case "owner":
@@ -1416,6 +1428,24 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           );
         }
         settled.add(key);
+        if (intent.record.component === "Status") {
+          const args = intent.record.arguments;
+          const id =
+            typeof args === "object" && args !== null && "id" in args ? args.id : undefined;
+          const message = asking.get(record.conversation);
+          if (
+            record.outcome.status === "ok" &&
+            typeof id === "string" &&
+            typeof record.observed === "string" &&
+            message !== undefined
+          ) {
+            const exchange = JSON.stringify([record.conversation, message]);
+            const activities = statuses.get(exchange) ?? new Map<string, string>();
+            activities.set(id, record.observed);
+            statuses.set(exchange, activities);
+          }
+          break;
+        }
         if (
           intent.record.submit !== undefined &&
           (record.observed === intent.record.submit.entry ||
@@ -1514,7 +1544,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   // family is two records.
   const unfinished: SidekickOperation[] = [];
   for (const [key, held] of intents) {
-    if (settled.has(key)) {
+    if (settled.has(key) || !tracksUnfinishedControl(held.record)) {
       continue;
     }
     unfinished.push({
@@ -1631,7 +1661,24 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
         }),
       ),
       active,
-      chat: Object.freeze(ordered.map((item) => Object.freeze(item))),
+      chat: Object.freeze(
+        ordered.map((item) => {
+          if (statuses.size === 0 || item.kind !== "person") {
+            return Object.freeze(item);
+          }
+          const activities = statuses.get(JSON.stringify([item.conversation, item.message]));
+          return Object.freeze(
+            activities === undefined
+              ? item
+              : {
+                  ...item,
+                  statuses: Object.freeze(
+                    [...activities].map((activity) => Object.freeze(activity)),
+                  ),
+                },
+          );
+        }),
+      ),
       turns: Object.freeze(turns),
       operations: Object.freeze(operations.map((held) => Object.freeze(held))),
       preferences: preferences === undefined ? undefined : Object.freeze(preferences),

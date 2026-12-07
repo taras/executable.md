@@ -1579,6 +1579,18 @@ once. Passive examples stay literal, and unfinished enclosing syntax does not
 expose its nested declarations as top-level text. A complete conditional response
 can therefore be valid and have no preview text.
 
+A Sidekick response can publish activity during evaluation with
+`<Status id="receipt">I’ll compare the line items with the total.</Status>`.
+The first update places the activity in its exchange above the reply. Later
+updates to the same id replace the text in that position, including in a
+response sent after control feedback. Different ids keep their own positions.
+The next exchange starts with its own ids. Reopening reads acknowledged updates
+from the chat history. Only disclosure-cleared ids and text are published.
+Status contributes no Output or control feedback.
+Ordinary XMD documents, including Rounds submitted by Sidekick, have no Status
+component. The first provider prompt guides Sidekick to use plain language and
+at most 159 visible characters per update, excluding markup.
+
 A preview stays a preview while the response runs its controls, and only the
 evaluated reply replaces it: actual Output, including the partial Output an
 ordinary runtime failure leaves, with the effects it performed before failing
