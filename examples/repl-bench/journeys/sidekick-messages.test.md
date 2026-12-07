@@ -44,10 +44,8 @@
 </Each>
 
 <Test name="A reopened controlled peer reports the original session and its next answer" timeout="90s">
-  <File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
   <TempDir>
-    <File path="peer.cjs">{peer}</File>
-    <Let as="agent" value="node ./peer.cjs observed" />
+    <Let as="agent" value="bench-observed-peer" />
     <XMD.Build checkout={checkout}>
       <XMD.Repl observeMessages={true} sidekick-agent={agent} columns={160} rows={36} expectExit={true} as="closed">
         <Terminal.Type text="Hello World!" />
@@ -79,6 +77,18 @@
         <ReplBench.SidekickMessages as="settled" />
         <AssertEquals actual={settled.map(m => [m.session, m.payload, m.status, m.answer])} expected={[[session, "Hello World!", restore[0].status, null], [session, "Fresh delta.", "completed", "<Output>Received Fresh delta.</Output>"]]} />
       </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="Bench refuses message observation for an uninstrumented provider">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <AssertThrows message={/observeMessages requires a Bench scenario or bench-observed-peer/}>
+        <XMD.Repl observeMessages={true} sidekick-agent="node ./unobserved.cjs">
+          <ReplBench.SidekickMessages as="messages" />
+        </XMD.Repl>
+      </AssertThrows>
     </XMD.Build>
   </TempDir>
 </Test>

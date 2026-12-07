@@ -1784,58 +1784,16 @@ before allowing their replies to stream.
 
 ## Retry a failed request while other messages wait
 
-<Let as="retrySetupPeer" select="code">
-  ~~~~xmd
-  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
-  <Let as="ready" select="code">
-  ```xmd
-  <Output>Retry fixture ready.</Output>
-  ```
-  </Let>
-  {ready}
-  ~~~~
-</Let>
-
-<Let as="retryTurnPeer" select="code">
-  ~~~~xmd
-  <WhenPrompt template={"{?context}The person says:\n\n{?payload}"} as="call" />
-  <Let as="question" value={call.payload.replace("\n\nCurrent TODO checklist (fresh recovery state):\n[]", "")} />
-  <If condition={question === "Review the invoice."}>
-    <Loop max={300}>
-      <Try>
-        <File path="invoice-outcome.md" as="decision" />
-        <Break />
-        <Catch>
-          ```js eval
-          yield* sleep(50);
-          return "";
-          ```
-        </Catch>
-      </Try>
-    </Loop>
-    <File path="invoice-outcome.md" as="decision" />
-    <If condition={decision.trim() === "fail"}><Fail message="Invoice provider failure." /></If>
-  </If>
-  <Let as="subject" value={{"Review the invoice.": "Invoice", "Check the subtotal.": "Subtotal", "What is the shipping date?": "Shipping"}[question]} />
-  <If condition={subject === undefined}><Fail message={"Unexpected question: " + call.payload} /></If>
-  <Let as="answer" value={"<Output>" + subject + " acknowledged.</Output>"} />
-  {answer}
-  ~~~~
-</Let>
-
 ### Retry before resuming the queue
 
 <Test name="Retry sends the failed invoice before the held subtotal" timeout="90s">
   <Cwd as="checkout" />
   <TempDir>
-    <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
-    <File path="retry-peer.md">{retryPeer}</File>
-    <Cwd as="scratch" />
     <Let as="invoice" value="Review the invoice." />
     <Let as="subtotal" value="Check the subtotal." />
     <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} scenario={scratch + "/retry-peer.md"}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} sidekick-agent="bench-observed-peer">
         <Terminal.Type text={invoice} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[S] working" />
@@ -1881,7 +1839,7 @@ before allowing their replies to stream.
         <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery]} />
         <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
         <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>\n"]} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
 
         <Terminal.WaitForText text="[Resume queue]" as="resume" />
         <Terminal.Click at={resume} />
@@ -1896,7 +1854,7 @@ before allowing their replies to stream.
         <AssertEquals actual={resumedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery, subtotal]} />
         <AssertEquals actual={resumedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
         <AssertEquals actual={resumedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>\n", "<Output>Subtotal acknowledged.</Output>\n"]} />
+        <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>", "<Output>Subtotal acknowledged.</Output>"]} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -1907,15 +1865,12 @@ before allowing their replies to stream.
 <Test name="Withdrawing the last queued message leaves the original invoice retryable after shipping" timeout="90s">
   <Cwd as="checkout" />
   <TempDir>
-    <Let as="retryPeer" value={[retrySetupPeer, retryTurnPeer, retryTurnPeer, retryTurnPeer].join("\n")} />
-    <File path="retry-peer.md">{retryPeer}</File>
-    <Cwd as="scratch" />
     <Let as="invoice" value="Review the invoice." />
     <Let as="subtotal" value="Check the subtotal." />
     <Let as="shipping" value="What is the shipping date?" />
     <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
     <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} scenario={scratch + "/retry-peer.md"}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="12s" observeMessages={true} sidekick-agent="bench-observed-peer">
         <Terminal.Type text={invoice} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[S] working" />
@@ -1987,7 +1942,7 @@ before allowing their replies to stream.
         <AssertEquals actual={shippedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery]} />
         <AssertEquals actual={shippedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
         <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>\n"]} />
+        <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>"]} />
 
         <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
         <Terminal.WaitForText text="[S] Invoice acknowledged." />
@@ -2002,7 +1957,7 @@ before allowing their replies to stream.
         <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery, invoice]} />
         <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
         <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
-        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>\n", "<Output>Invoice acknowledged.</Output>\n"]} />
+        <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>", "<Output>Invoice acknowledged.</Output>"]} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>

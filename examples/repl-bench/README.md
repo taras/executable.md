@@ -643,7 +643,8 @@ request through the REPL's normal entry permission UI.
 
 ### Check what reached the controlled Sidekick
 
-Enable `observeMessages={true}` on a fresh Bench `scenario` launch. Each
+Enable `observeMessages={true}` on a fresh Bench launch with a Markdown
+`scenario` or `sidekick-agent="bench-observed-peer"`. Each
 `ReplBench.SidekickMessages` read returns one row per provider receipt in
 receipt order. Each row has the actual provider `session`, full `prompt`,
 person `payload` (including recovery text, or `null` for standalone feedback),
@@ -658,6 +659,6 @@ held, `messages.map(m => [m.payload, m.status])` should equal
 after Retry. Inspect `prompt` to check for a Round receipt outside the payload.
 
 Reads return immediately while a call is held. A clean `resume` handle
-carries the private observation file into the next launch. The `observed`
-mode of the reopen fixture records at its ACP handler and supports session
-load. Assertions about durable admission still use the Sidekick journal.
+carries the private observation file into the next launch. Select `bench-observed-peer` on both launches to check session reuse.
+The peer assigns a fresh ID on each ACP session creation and restores the
+requested ID on session load, so a replacement session changes the observed ID. Assertions about durable admission still use the Sidekick journal.

@@ -9,7 +9,7 @@ let sessionId;
 let loaded = false;
 let held;
 const observed = process.argv[2] === "observed";
-const { appendFile } = require("node:fs");
+const { appendFile, readFile } = require("node:fs");
 const { join } = require("node:path");
 
 function record(event, next) {
@@ -84,8 +84,40 @@ function handle(line) {
             held = { id, key };
             return;
           }
-          const answer = `<Output>${loaded ? "Received " + message : "Expected the saved session."}</Output>`;
-          record({ id: key, status: "completed", answer }, () => answerWith(answer));
+          function complete(answer) {
+            record({ id: key, status: "completed", answer }, () => answerWith(answer));
+          }
+          const question = message.split("\n\nCurrent TODO checklist (fresh recovery state):")[0];
+          if (question === "Review the invoice.") {
+            function checkInvoice() {
+              readFile("invoice-outcome.md", "utf8", (error, decision) => {
+                if (error?.code === "ENOENT") {
+                  setTimeout(checkInvoice, 50);
+                } else if (error) {
+                  throw error;
+                } else if (decision.trim() === "fail") {
+                  record({ id: key, status: "failed" }, () => {
+                    send({ id, error: { code: -32603, message: "Invoice provider failure." } });
+                  });
+                } else {
+                  complete("<Output>Invoice acknowledged.</Output>");
+                }
+              });
+            }
+            checkInvoice();
+            return;
+          }
+          if (question === "Check the subtotal." || question === "What is the shipping date?") {
+            complete(
+              question === "Check the subtotal."
+                ? "<Output>Subtotal acknowledged.</Output>"
+                : "<Output>Shipping acknowledged.</Output>",
+            );
+            return;
+          }
+          complete(
+            `<Output>${loaded ? "Received " + message : "Expected the saved session."}</Output>`,
+          );
         });
         break;
       }
