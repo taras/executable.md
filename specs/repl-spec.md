@@ -4000,24 +4000,30 @@ other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
 The current Sidekick composer has one filled Configure button immediately above
-the input at its left edge. Its label summarizes the saved model and effort,
-or the last confirmed settings when there is no saved request. With neither,
-it identifies the agent. The idle loop and Send controls, or Stop, loop and
+the input at its left edge. The button shows only the saved model and effort,
+or the last confirmed settings when there is no saved request. It uses names
+from the connected agent's offers when known, and IDs otherwise. With neither
+setting, it identifies the agent. The idle loop and Send controls, or Stop, loop and
 Enqueue while working, stay grouped at the right.
 
 Configure opens immediately above the still-visible button, aligned with its
-left edge where room permits. The panel follows the button when the composer
-grows or the terminal resizes. Its fixed bottom row starts with filled Apply
-and Close, in that keyboard order, with one blank row above and one cell
-between the buttons. The first field is the editable applied Agent name.
+left edge where room permits. The panel fits its content up to the available
+height and follows the button when the composer grows or the terminal resizes.
+Its fixed bottom row starts with filled Apply and Close, in that keyboard
+order, with one blank row above and one cell between the buttons. Refresh
+stays available at the other end of the row. The editable applied Agent name
+and stacked model choices start at the same column, beside left-aligned
+Agent and Model labels.
 Another name or alias does not require list membership. Editing the name
 discards the previous agent's staged model and effort, and Apply warns before
 replacing the conversation.
 
 Opening Configure reads the connected agent's offers. A running turn refuses
 the read and the choices already read for this conversation stay usable.
-The model picker shows display names and full IDs. A model's effort choices
-belong only to that model. A read of that model with no offered effort leaves
+The model picker shows display names with distinct full IDs in parentheses.
+The selected model has a gray background. Effort choices belong only to the
+selected model. They run left to right and wrap at choice boundaries when
+needed. The active choice uses accent text and an underline. A read of that model with no offered effort leaves
 no effort picker. An agent that advertises no models can be applied alone.
 
 A saved request that differs from the provider's confirmation shows one

@@ -14,6 +14,7 @@
 import { race, sleep, withResolvers } from "effection";
 import type { Operation } from "effection";
 
+import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
 import type { Terminal } from "./mounted-repl.ts";
@@ -514,7 +515,14 @@ export function submitForm(page: ReplPage): Operation<void> {
 
 /** Open Configure from the Sidekick composer and wait for what it draws. */
 export function* openConfigure(page: ReplPage): Operation<void> {
-  yield* page.press(configureLabel(page.screen()));
+  const screen = page.screen();
+  const composer = screen.composer;
+  if (composer === undefined) {
+    throw new Error("this screen draws no Sidekick composer");
+  }
+  yield* page.press(configureLabel(screen), {
+    within: { ...composer, top: composer.top - 2, bottom: composer.top - 1 },
+  });
   yield* page.until("Configure", (one) => one.shows("[refresh]"));
 }
 
@@ -526,19 +534,12 @@ export function* openConfigure(page: ReplPage): Operation<void> {
  * case that would then be naming an agent instead of a control.
  */
 export function configureLabel(reading: ScreenReading): string {
-  const row = reading.rows.find((one) => one.includes("[configure ")) ?? "";
-  const from = row.indexOf("[configure ");
-  const to = row.indexOf("]", from);
-  if (from === -1 || to === -1) {
-    throw new Error("this screen draws no way to configure the Sidekick");
-  }
-  return row.slice(from, to + 1);
-}
-
-/** Choose one of Configure's own offers, which it draws as options. */
-export function* chooseOffer(page: ReplPage, label: string): Operation<void> {
-  yield* page.press(`( ) ${label}`);
-  yield* page.until(`${label} being chosen`, (one) => one.shows(`(x) ${label}`));
+  const composer = reading.composer;
+  const row =
+    composer === undefined
+      ? ""
+      : (reading.rows[composer.top - 2]?.slice(composer.left - 1, composer.right + 1) ?? "");
+  return row.trimStart().replace(/^>/, "").split(/ {2,}/)[0].trim();
 }
 
 /** Select one of the inspection column's two tabs and wait for its reading. */
@@ -566,9 +567,13 @@ export function drawerShows(reading: ScreenReading, text: string): boolean {
  * mark and the name together rather than by one string.
  */
 function choiceRow(reading: ScreenReading, name: string): string | undefined {
-  return drawerLines(reading).find(
-    (row) => (row.includes("( ) ") || row.includes("(x) ")) && row.includes(name),
-  );
+  if (!reading.shows("[refresh]")) {
+    return undefined;
+  }
+  const bottom = reading.locate("Apply", { onRow: "[refresh]" }).row;
+  return drawerLines(reading)
+    .slice(0, bottom)
+    .find((row) => row.includes(name));
 }
 
 /** Wait until the open drawer offers this choice. */
@@ -582,15 +587,24 @@ export function offered(reading: ScreenReading, name: string): boolean {
 }
 
 /** Whether this choice wears the mark the chosen one wears. */
-export function chosen(reading: ScreenReading, name: string): boolean {
-  return choiceRow(reading, name)?.includes("(x) ") ?? false;
+export function chosen(page: ReplPage, name: string): boolean {
+  const reading = page.screen();
+  const onRow = choiceRow(reading, name);
+  if (onRow === undefined) {
+    return false;
+  }
+  const at = reading.locate(name, { onRow });
+  const style = page.repl.terminal.screen?.styleAt(at.column, at.row);
+  return (
+    style?.background === REPL_PALETTE.configureSelected || style?.foreground === REPL_PALETTE.focus
+  );
 }
 
 /** Press this choice, inside the drawer that offers it, and wait for its mark. */
 export function* chooseOffered(page: ReplPage, name: string): Operation<void> {
   yield* offeredChoice(page, name);
   yield* page.press(name, { onRow: choiceRow(page.screen(), name) });
-  yield* page.until(`${name} being chosen`, (one) => chosen(one, name));
+  yield* page.until(`${name} being chosen`, () => chosen(page, name));
 }
 
 /** Wait for the open drawer to go, however it was asked to. */
@@ -635,8 +649,8 @@ export function* retypeAgent(page: ReplPage, name: string): Operation<void> {
 
 /** The name Configure's Agent field is drawn holding, after its own prompt. */
 export function agentName(reading: ScreenReading): string {
-  const row = drawerLines(reading).find((one) => one.includes("Agent:")) ?? "";
-  return row.slice(row.indexOf("Agent:") + "Agent:".length).trim();
+  const row = drawerLines(reading).find((one) => one.includes("Agent ")) ?? "";
+  return row.slice(row.indexOf("Agent ") + "Agent ".length).trim();
 }
 
 /**
@@ -684,7 +698,10 @@ export function drawerLines(reading: ScreenReading): string[] {
     return [];
   }
   const edge = drawerEdge(reading);
-  return reading.rows.map((row) => row.slice(Math.min(edge, row.length)));
+  const bottom = reading.shows("[refresh]")
+    ? reading.locate("Apply", { onRow: "[refresh]" }).row + 1
+    : reading.rows.length;
+  return reading.rows.slice(0, bottom).map((row) => row.slice(Math.min(edge, row.length)));
 }
 
 /** The rows to the left of the open drawer, which is what it does not cover. */

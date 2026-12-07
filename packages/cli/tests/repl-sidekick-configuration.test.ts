@@ -71,6 +71,7 @@ import {
   offered,
   offeredChoice,
   openConfigure,
+  configureLabel,
   pasteDraft,
   replaceAgent,
   saidByPerson,
@@ -897,7 +898,7 @@ function applyReads(reading: ScreenReading, label: string): boolean {
 
 /** Whether the pane's header names this agent, which it does once the drawer has gone. */
 function headerNames(reading: ScreenReading, agent: string): boolean {
-  return reading.shows(`[configure ${agent}]`);
+  return !reading.shows("[refresh]") && configureLabel(reading) === agent;
 }
 
 /** Whether this screen offers to ask the failed request again. */
@@ -1045,10 +1046,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
 
     // Read explicitly, for the model selected now.
     yield* page.press("[refresh]");
-    yield* page.until(
-      "this model's own levels",
-      (one) => drawerShows(one, "( ) High") || drawerShows(one, "(x) High"),
-    );
+    yield* page.until("this model's own levels", (one) => drawerShows(one, "High"));
     // `fast`'s levels, which `balanced` does not have.
     expect(drawerShows(page.screen(), "Low")).toBe(true);
     expect(drawerShows(page.screen(), "Medium")).toBe(false);
@@ -1062,16 +1060,13 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     yield* offeredChoice(page, NAMED["fast"]);
     // Nothing of what was chosen and abandoned: no model marked, and still no
     // request saved.
-    expect(chosen(page.screen(), NAMED["fast"])).toBe(false);
+    expect(chosen(page, NAMED["fast"])).toBe(false);
     expect(drawerShows(page.screen(), "Pending:")).toBe(false);
 
     // Chosen again and applied, which saves and closes.
     yield* chooseNamed(page, "fast");
     yield* page.press("[refresh]");
-    yield* page.until(
-      "this model's own levels",
-      (one) => drawerShows(one, "( ) High") || drawerShows(one, "(x) High"),
-    );
+    yield* page.until("this model's own levels", (one) => drawerShows(one, "High"));
     yield* chooseNamed(page, "high");
     const askingBefore = repl.fake.configCalls.length;
     yield* applyConfigure(page);
@@ -1158,8 +1153,8 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // `fast` is not what is selected any more. No level from it is offered
     // under the model that is, and the drawer is where the person left it.
     expect(drawerShows(page.screen(), "High")).toBe(false);
-    expect(drawerShows(page.screen(), "( ) Low")).toBe(false);
-    expect(chosen(page.screen(), NAMED["balanced"])).toBe(true);
+    expect(drawerShows(page.screen(), "Low")).toBe(false);
+    expect(chosen(page, NAMED["balanced"])).toBe(true);
   });
 
   it("CFG2: control — a read of the selected model offers that model's own levels", function* () {
@@ -1184,7 +1179,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
       "the read being applied",
       (one) => offered(one, "High") && !drawerShows(page.screen(), "Reading what this agent"),
     );
-    expect(drawerShows(page.screen(), "( ) Low")).toBe(true);
+    expect(drawerShows(page.screen(), "Low")).toBe(true);
     expect(drawerShows(page.screen(), "not read yet")).toBe(false);
   });
 
@@ -1460,7 +1455,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // preference, which is the only thing a next turn would use.
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
-    expect(chosen(page.screen(), NAMED["fast"])).toBe(false);
+    expect(chosen(page, NAMED["fast"])).toBe(false);
     expect(drawerShows(page.screen(), "Pending:")).toBe(false);
   }
 
@@ -1629,7 +1624,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       // Reopened deliberately, on the preference that was just saved.
       yield* openConfigure(page);
       yield* page.until("the saved model in the reopened drawer", () =>
-        chosen(page.screen(), NAMED["fast"]),
+        chosen(page, NAMED["fast"]),
       );
     }
 
@@ -1734,7 +1729,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       yield* page.until("the other agent's own settings being said", () =>
         drawerShows(page.screen(), "has its own settings"),
       );
-      expect(drawerShows(page.screen(), "( ) Balanced")).toBe(false);
+      expect(drawerShows(page.screen(), "Balanced")).toBe(false);
       expect(drawerShows(page.screen(), "Effort for")).toBe(false);
       yield* page.until("the control saying it stops first", (one) =>
         applyReads(one, "stops the turn and starts"),

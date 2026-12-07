@@ -117,7 +117,9 @@ import {
   wheelDestination,
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
+  CONFIGURE_LABEL_WIDTH,
   configureNoticesOf,
+  configurePanelHeight,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -235,6 +237,7 @@ import {
   createPlainFitStore,
   fitCells,
   fitPlain,
+  measureCellWidths,
   fitEditor,
   prepareReading,
 } from "./fitting.ts";
@@ -6074,6 +6077,7 @@ export function* prepareFrame(
     !workspace ||
     !modalOpen(view) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
+    presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1
       ? Ok([])
       : yield* fitPlain(
@@ -6082,10 +6086,7 @@ export function* prepareFrame(
           [
             {
               key: "drawer-help",
-              text:
-                presentedDrawer(view)?.kind === "configure"
-                  ? "Esc closes · PageUp/PageDown scrolls"
-                  : drawerGuidance(view),
+              text: drawerGuidance(view),
             },
           ],
           drawerRoom,
@@ -6552,13 +6553,20 @@ export function* prepareFrame(
   if (!geometry.ok) {
     return geometry;
   }
+  const notices = yield* prepareNotices(renderer, view, widths.drawer);
+  if (!notices.ok) {
+    return notices;
+  }
   let configureDrawer: ReplBounds | undefined;
   if (workspace && presentedDrawer(view)?.kind === "configure") {
     const trigger = geometry.value.boundsOf(`box:${inspection}:sidekick:configure`);
     const layer = geometry.value.boundsOf("box:drawer:layer");
     if (trigger !== undefined && layer !== undefined) {
-      const top = Math.floor(layer.y);
       const bottom = Math.floor(trigger.y);
+      const top = Math.max(
+        Math.floor(layer.y),
+        bottom - configurePanelHeight(view, widths.drawer, notices.value),
+      );
       configureDrawer = {
         x: Math.floor(trigger.x),
         y: top,
@@ -6654,10 +6662,6 @@ export function* prepareFrame(
   // rather than in the builder that draws them: the engine is what knows how
   // many cells a grapheme takes, and the same answer has to serve the window's
   // row count, its admission, its offsets and the rows finally described.
-  const notices = yield* prepareNotices(renderer, view, widths.drawer);
-  if (!notices.ok) {
-    return notices;
-  }
   const failure = visibleSidekickNotice(view)?.failure;
   const diagnostic =
     failure === undefined
@@ -6880,23 +6884,44 @@ function* prepareNotices(
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
-  const prepared = new Map<string, readonly string[]>();
-  const fitted = yield* fitPlain(renderer, view.size, notices, room);
-  if (!fitted.ok) {
-    return fitted;
-  }
-  const rows = new Map<string, string[]>();
-  for (const one of fitted.value) {
-    const line = `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`;
-    const held = rows.get(one.line);
-    if (held === undefined) {
-      rows.set(one.line, [line]);
-    } else {
-      held.push(line);
+  const prepared = new Map<string, { lines: string[]; cells?: number }>();
+  const choice = (key: string) =>
+    key.startsWith("drawer:configure:effort:") ||
+    (key.startsWith("drawer:configure:model:") && !key.endsWith(":about"));
+  for (const inline of [false, true]) {
+    const lines = notices.filter((one) => choice(one.key) === inline);
+    if (lines.length === 0) {
+      continue;
     }
-  }
-  for (const [key, lines] of rows) {
-    prepared.set(key, Object.freeze(lines));
+    const fitted = yield* fitPlain(
+      renderer,
+      view.size,
+      lines,
+      inline ? Math.max(1, width - CONFIGURE_LABEL_WIDTH) : room,
+    );
+    if (!fitted.ok) {
+      return fitted;
+    }
+    const first = fitted.value.filter((one) => !one.continuation);
+    const measured = inline
+      ? yield* measureCellWidths(
+          renderer,
+          view.size,
+          first.map((one) => one.text),
+        )
+      : Ok([]);
+    if (!measured.ok) {
+      return measured;
+    }
+    for (const [index, one] of first.entries()) {
+      const cells = measured.value[index];
+      prepared.set(one.line, { lines: [], ...(cells === undefined ? {} : { cells }) });
+    }
+    for (const one of fitted.value) {
+      prepared
+        .get(one.line)
+        ?.lines.push(inline ? one.text : `${NOTICE_INDENT}${" ".repeat(one.indent)}${one.text}`);
+    }
   }
   return Ok(prepared);
 }

@@ -340,7 +340,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
       effort: { balanced: { selected: "medium", choices: [{ id: "medium", name: "Medium" }] } },
     });
 
-    yield* page.press("[configure scribe]");
+    yield* page.press("scribe");
     yield* page.until("Configure", (one) => one.shows("[refresh]"));
     // Agent is the drawer's fixed Content entry.
     for (let press = 0; press < "scribe".length; press += 1) {
@@ -349,8 +349,8 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
       yield* page.until("the screen after a Backspace", (one) => one.index > before);
     }
     yield* typed(page, "scrivener");
-    expect(page.screen().shows("Agent: scrivener")).toBe(true);
-    expect(page.screen().shows("Agent: scribe")).toBe(false);
+    expect(page.screen().shows("Agent  scrivener")).toBe(true);
+    expect(page.screen().shows("Agent  scribe")).toBe(false);
 
     // What the drawer then offers is the outcome a replacement has: this agent
     // has its own settings, so the way to adopt it is a conversation of its own.

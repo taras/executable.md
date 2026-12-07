@@ -2000,20 +2000,17 @@ describe("accepted rendered scrolling guidance", () => {
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
         yield* page.press("Sidekick");
-        yield* page.until("Sidekick outlet", (one) => one.shows("[configure scribe]"));
+        yield* page.until("Sidekick outlet", (one) => one.shows("scribe"));
       }
-      yield* page.press("[configure scribe]");
-      yield* page.until(
-        "Configure help",
-        (one) => one.shows("Agent: scribe") && one.shows("PageUp/PageDown scrolls"),
-      );
+      yield* page.press("scribe");
+      yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      for (const label of ["[refresh]", "Close", "[History]", "[exit]", "Esc closes"]) {
+      for (const label of ["[refresh]", "Close", "[History]", "[exit]"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       yield* page.key("ArrowLeft");
       yield* page.type("X");
-      yield* page.until("Agent caret", (one) => one.shows("Agent: scribXe"));
+      yield* page.until("Agent caret", (one) => one.shows("Agent  scribXe"));
       expect(page.repl.fake.prompts).toHaveLength(0);
     });
   }

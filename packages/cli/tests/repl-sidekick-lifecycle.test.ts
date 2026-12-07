@@ -69,7 +69,9 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
   answerField,
-  chooseOffer,
+  chooseOffered,
+  closeConfigure,
+  applyConfigure,
   composerShown,
   composerHolds,
   DRAFT,
@@ -2097,15 +2099,14 @@ describe("Tier CFG — a preference being written when the command leaves", () =
 
     yield* configure(page);
     yield* page.until("the advertised models", (one) => one.shows("Fast"));
-    yield* chooseOffer(page, "Fast");
-    yield* page.until("the model being chosen", (one) => one.shows("(x) Fast"));
+    yield* chooseOffered(page, "Fast");
 
     // The record this save writes, held open inside the host: the bytes are on
     // their way and this writer's memory of them is not there yet, which is the
     // one window the ordering is about.
     const saving = gate.holdNext((_path, record) => record.includes('"kind":"preferences"'));
     try {
-      yield* page.press("[apply]");
+      yield* applyConfigure(page);
       yield* saving.started();
 
       // Leave while it is in flight.
@@ -2155,7 +2156,7 @@ describe("Tier CFG — a preference being written when the command leaves", () =
     // while the Sidekick is busy.
     yield* configure(page);
     yield* page.until("the advertised models", (one) => one.shows("Fast"));
-    yield* page.press("[close]");
+    yield* closeConfigure(page);
     yield* page.until("the pane again", (one) => sidekickIdle(one));
 
     // Somebody else's record held inside the host, so the writer is occupied
@@ -2168,9 +2169,8 @@ describe("Tier CFG — a preference being written when the command leaves", () =
       // And now the save, which is admitted and then *waits*: it is behind that
       // append in the one order this history has.
       yield* configure(page);
-      yield* chooseOffer(page, "Fast");
-      yield* page.until("the model being chosen", (one) => one.shows("(x) Fast"));
-      yield* page.press("[apply]");
+      yield* chooseOffered(page, "Fast");
+      yield* applyConfigure(page);
       yield* lingering();
       const before = yield* readSidekickRecords(savedAt(repl, yield* mountedExecution(repl)));
       expect(before.filter((record) => record.kind === "preferences")).toEqual([]);
@@ -2242,8 +2242,7 @@ describe("Tier CFG — a preference being written when the command leaves", () =
     // Chosen and *not* applied, so nothing was ever admitted to write.
     yield* configure(page);
     yield* page.until("the advertised models", (one) => one.shows("Fast"));
-    yield* chooseOffer(page, "Fast");
-    yield* page.until("the model being chosen", (one) => one.shows("(x) Fast"));
+    yield* chooseOffered(page, "Fast");
 
     repl.terminal.feed("\x03");
     yield* awaited("the command returning", () => repl.outcome() !== undefined);

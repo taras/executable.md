@@ -90,6 +90,11 @@ export type ReplPresentationRole =
   | "inactive"
   /** Something activating does. */
   | "action"
+  | "action-label"
+  | "configure-agent"
+  | "configure-agent-value"
+  | "configure-model"
+  | "configure-effort-active"
   /** A navigation control that keeps the surface of its pane. */
   | "navigate"
   /** The name of the reading a drawer is showing. */
@@ -220,6 +225,8 @@ export const REPL_PALETTE = Object.freeze({
   focusHint: 0xffd35a,
   /** Behind a selected row, for the whole width the frame measured it at. */
   selectedSurface: 0x122026,
+  configureSurface: 0x11171b,
+  configureSelected: 0x515151,
   focusSurface: 0x243747,
   selectedFocusSurface: 0x264853,
   /** A retained reading, and the band that holds the positions. */
@@ -395,10 +402,15 @@ export function runStyleOf(
     colour:
       focused && (role === "field-label" || role === "metadata" || role === "field-hint")
         ? REPL_PALETTE.heading
-        : struck && !focused
-          ? REPL_PALETTE.historical
-          : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
-    attrs: attrsOf(role) | (struck ? 64 | (focused ? 0 : 2) : 0) | (focused ? BOLD | UNDERLINE : 0),
+        : row.role === "configure-model" && row.selected && role !== "focus-marker"
+          ? REPL_PALETTE.output
+          : struck && !focused
+            ? REPL_PALETTE.historical
+            : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
+    attrs:
+      attrsOf(role) |
+      (struck ? 64 | (focused ? 0 : 2) : 0) |
+      (focused && row.role !== "configure-agent" ? BOLD | UNDERLINE : 0),
   });
 }
 
@@ -419,6 +431,16 @@ const INHERITS_ROW_COLOUR: ReadonlySet<ReplPresentationRole> = new Set([
  * of them.
  */
 export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undefined {
+  if (style.role === "configure-agent") {
+    return undefined;
+  }
+  if (style.role === "configure-model") {
+    return style.selected
+      ? REPL_PALETTE.configureSelected
+      : focused
+        ? REPL_PALETTE.focusSurface
+        : REPL_PALETTE.buttonSurface;
+  }
   if (focused) {
     return style.selected ? REPL_PALETTE.selectedFocusSurface : REPL_PALETTE.focusSurface;
   }
@@ -467,10 +489,14 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "markdown-em":
     case "output":
     case "field-value":
+    case "configure-agent-value":
       return REPL_PALETTE.output;
     case "pane-heading":
     case "drawer-title":
     case "action":
+    case "action-label":
+    case "configure-model":
+    case "configure-agent":
     case "navigate":
     case "markdown-link":
       return REPL_PALETTE.heading;
@@ -483,6 +509,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.delimiter;
     case "xmd-tag":
     case "caret":
+    case "configure-effort-active":
     case "focus-marker":
       return REPL_PALETTE.focus;
     case "xmd-attribute":
@@ -596,6 +623,7 @@ function attrsOf(role: ReplPresentationRole): number {
     case "markdown-em":
       return ITALIC;
     case "markdown-link":
+    case "configure-effort-active":
       return UNDERLINE;
     case "subdued-strikethrough":
       return 64 | 2;

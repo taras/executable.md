@@ -179,25 +179,25 @@ describe("wheel real consumers", () => {
       effort: { "model-0": { selected: "medium", choices: [{ id: "medium", name: "Medium" }] } },
     });
     const inspecting = page.repl.fake.holdStatus();
-    yield* page.press("[configure scribe]");
+    yield* page.press("scribe");
     yield* inspecting.reached;
     yield* page.until(
       "Configure waiting for its choices",
-      (one) => one.shows("Agent: scribe") && one.shows("Reading what this agent"),
+      (one) => one.shows("Agent  scribe") && one.shows("Reading what this agent"),
     );
     expect(page.screen().shows("Model choice 0")).toBe(false);
     inspecting.release();
     yield* page.until(
       "Configure choices mounted",
-      (one) => one.shows("Agent: scribe") && one.shows("Model choice 0"),
+      (one) => one.shows("Agent  scribe") && one.shows("Model choice 0"),
     );
     yield* key(page, "ArrowLeft");
     yield* key(page, "Tab");
-    const cell = page.screen().locate("Agent: scribe");
+    const cell = page.screen().locate("Agent  scribe");
     yield* wheel(page, "down", cell);
-    expect(page.screen().shows("Agent: scribe")).toBe(false);
+    expect(page.screen().shows("Agent  scribe")).toBe(false);
     yield* wheel(page, "up", cell);
-    expect(page.screen().shows("Agent: scribe")).toBe(true);
+    expect(page.screen().shows("Agent  scribe")).toBe(true);
     for (let tick = 0; tick < 24; tick += 1) {
       yield* wheel(page, "down", cell);
     }
@@ -207,18 +207,18 @@ describe("wheel real consumers", () => {
     }
     yield* key(page, "Backtab");
     yield* page.type("X");
-    yield* page.until("Agent retained caret", (one) => one.shows("Agent: scribXe"));
+    yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
     yield* page.press("[History]");
     yield* page.until(
       "nested History",
-      (one) => one.shows("History") && !one.shows("Agent: scribXe"),
+      (one) => one.shows("History") && !one.shows("Agent  scribXe"),
     );
     yield* page.key("Escape");
-    yield* page.until("Configure restored", (one) => one.shows("Agent: scribXe"));
+    yield* page.until("Configure restored", (one) => one.shows("Agent  scribXe"));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("Y");
-    yield* page.until("Agent caret after coverage", (one) => one.shows("Agent: scribXYe"));
+    yield* page.until("Agent caret after coverage", (one) => one.shows("Agent  scribXYe"));
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
