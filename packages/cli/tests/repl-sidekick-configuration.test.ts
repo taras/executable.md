@@ -513,7 +513,7 @@ describe("Tier R7 — the configuration a Sidekick conversation runs under", () 
 
     // Read back out of the history, which is where a drawer reads what was
     // asked for — not out of anything this process remembered.
-    expect(reading(held.owner).preferences).toEqual({
+    expect(reading(held.owner).preferences).toMatchObject({
       conversation: sent.value.conversation,
       model: "fast",
       effort: "high",
@@ -1015,8 +1015,8 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // And no turn: an inspection takes a session of its own and sends nothing.
     expect(repl.fake.prompts).toEqual([]);
     // Nothing has been asked for yet, and nothing has been verified.
-    expect(drawerShows(page.screen(), "Requested: none")).toBe(true);
-    expect(drawerShows(page.screen(), "Verified: none")).toBe(true);
+    expect(drawerShows(page.screen(), "Pending:")).toBe(false);
+    expect(drawerShows(page.screen(), "Last confirmed:")).toBe(false);
 
     // Both composers still hold exactly what was typed into them.
     yield* closeConfigure(page);
@@ -1063,7 +1063,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // Nothing of what was chosen and abandoned: no model marked, and still no
     // request saved.
     expect(chosen(page.screen(), NAMED["fast"])).toBe(false);
-    expect(drawerShows(page.screen(), "Requested: none")).toBe(true);
+    expect(drawerShows(page.screen(), "Pending:")).toBe(false);
 
     // Chosen again and applied, which saves and closes.
     yield* chooseNamed(page, "fast");
@@ -1091,9 +1091,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // The label and the model, which is what the pane's width holds: the
     // assertion below reads the whole of what was saved out of the history,
     // where nothing clips it.
-    yield* page.until("the saved request", () =>
-      drawerShows(page.screen(), "Requested: model=fast"),
-    );
+    yield* page.until("the saved request", () => drawerShows(page.screen(), "Pending: fast"));
     // And the whole of what was saved, read out of the history rather than off
     // a row the pane's width may clip.
     expect(yield* savedPreference(repl)).toMatchObject({ model: "fast", effort: "high" });
@@ -1117,8 +1115,9 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // it because Core saved it against a turn that started, not because this
     // screen remembered asking.
     yield* openConfigure(page);
-    yield* page.until("the verified settings", () =>
-      drawerShows(page.screen(), "Verified: model=fast"),
+    yield* page.until(
+      "the confirmed selection is quiet",
+      () => !drawerShows(page.screen(), "Pending:"),
     );
   });
 
@@ -1435,7 +1434,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
       yield* page.key("Escape");
     } else {
       // And the visible control, pressed where this screen draws it.
-      yield* page.press("[close]");
+      yield* page.press("Close");
     }
     yield* drawerGone(page);
     expect(page.screen().shows("[refresh]")).toBe(false);
@@ -1459,7 +1458,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
     expect(chosen(page.screen(), NAMED["fast"])).toBe(false);
-    expect(drawerShows(page.screen(), "Requested: none")).toBe(true);
+    expect(drawerShows(page.screen(), "Pending:")).toBe(false);
   }
 
   it("CX1: one Escape closes Configure, saving nothing and asking nobody", function* () {
@@ -1499,23 +1498,24 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // Genuinely below the window before it is scrolled to.
     expect(offered(page.screen(), last)).toBe(false);
     yield* scrollDrawerTo(page, last);
-    yield* page.until("the scrolled Content focus", (one) =>
-      one.rows.some((row) => />\s+\([ x]\) Model \d+\s*$/.test(row)),
-    );
+    expect(offered(page.screen(), last)).toBe(true);
     yield* chooseNamed(page, last);
     // Apply is below the window too, which is the state this is about: the
     // window has been moved a long way, and the way out is still on the screen.
-    yield* scrollDrawerTo(page, "[apply]");
-    expect(page.screen().shows("[close]")).toBe(true);
+    yield* scrollDrawerTo(page, "Apply");
+    expect(page.screen().shows("Close")).toBe(true);
 
     // Reached by real traversal from wherever that scrolling left focus.
     const closing = function* (): Operation<void> {
-      yield* page.press("[close]");
+      yield* page.key("Tab");
+      yield* page.until("Apply focused", (one) => one.shows(">Apply"));
+      yield* page.key("Tab");
+      yield* page.until("Close focused", (one) => one.shows(">Close"));
       yield* page.key("Enter");
       yield* drawerGone(page);
     };
     yield* closing();
-    expect(page.screen().shows("[apply]")).toBe(false);
+    expect(page.screen().shows("Apply")).toBe(false);
     expect((yield* chatKinds(repl)).includes("preferences")).toBe(false);
 
     // Again, with a real message held in flight. Both composers hold their own
@@ -1529,7 +1529,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // refusal is the established behaviour and is not what this row is about:
     // the question here is whether the way out is still reachable.
     yield* openConfigure(page);
-    yield* page.until("the drawer over a working Sidekick", (one) => one.shows("[apply]"));
+    yield* page.until("the drawer over a working Sidekick", (one) => one.shows("Apply"));
     // Read across the drawer's rows: it is the Sidekick's own pane, 30 cells of
     // interior at this size, and a sentence that long is wrapped prose there
     // rather than one row.
@@ -1539,7 +1539,7 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     yield* closing();
     // The drawer is gone, the turn is not: nothing stopped it, and it finishes
     // on its own when the provider is released.
-    expect(page.screen().shows("[apply]")).toBe(false);
+    expect(page.screen().shows("Apply")).toBe(false);
     expect(repl.outcome()).toBe(undefined);
     repl.fake.releaseTurn();
     yield* page.until("the reply that was never stopped", (one) => one.shows("Done at last."));
@@ -1583,7 +1583,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     // The control says what it will do, because a different agent is a
     // different conversation and somebody has to know that before pressing it.
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "[start new conversation]"),
+      applyReads(one, "starts a new conversation"),
     );
 
     yield* applyConfigure(page);
@@ -1637,7 +1637,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
 
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "[start new conversation]"),
+      applyReads(one, "starts a new conversation"),
     );
     yield* applyConfigure(page);
 
@@ -1704,7 +1704,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       expect(agentName(page.screen())).toBe(OTHER_MOUNTED_AGENT);
       // And no replacement happened: that is still something to press.
       expect(repl.fake.ensured.map((one) => one.agent)).not.toContain(OTHER_MOUNTED_AGENT);
-      expect(applyReads(page.screen(), "[start new conversation]")).toBe(true);
+      expect(applyReads(page.screen(), "starts a new conversation")).toBe(true);
     } finally {
       writing.release();
     }
@@ -1739,7 +1739,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       expect(drawerShows(page.screen(), "( ) Balanced")).toBe(false);
       expect(drawerShows(page.screen(), "Effort for")).toBe(false);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "[stop and start new conversation"),
+        applyReads(one, "stops the turn and starts"),
       );
 
       const before = repl.fake.ensured.length;
@@ -1793,7 +1793,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       yield* openConfigure(page);
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "[stop and start new conversation"),
+        applyReads(one, "stops the turn and starts"),
       );
       yield* applyConfigure(page);
       yield* page.until("the new agent after the join", (one) =>
@@ -1835,7 +1835,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the control saying it starts a new conversation", (one) =>
-      applyReads(one, "[start new conversation]"),
+      applyReads(one, "starts a new conversation"),
     );
     yield* applyConfigure(page);
 
@@ -1864,7 +1864,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the replacement control", (one) =>
-      applyReads(one, "[start new conversation]"),
+      applyReads(one, "starts a new conversation"),
     );
     yield* applyConfigure(page);
     yield* drawerGone(page);
@@ -1892,7 +1892,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the replacement control", (one) =>
-      applyReads(one, "[start new conversation]"),
+      applyReads(one, "starts a new conversation"),
     );
     yield* applyConfigure(page);
     yield* page.until("the reason in the drawer", () =>
@@ -2032,7 +2032,7 @@ describe("Tier CFG — one order for everything this conversation writes", () =>
       yield* openConfigure(page);
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* page.until("the control saying it stops first", (one) =>
-        applyReads(one, "[stop and start new conversation"),
+        applyReads(one, "stops the turn and starts"),
       );
       yield* applyConfigure(page);
       yield* cancelling.reached;
@@ -2042,7 +2042,7 @@ describe("Tier CFG — one order for everything this conversation writes", () =>
       // thing this Sidekick is doing. The field still has the keystrokes from
       // the replacement above, so this types over what it holds.
       yield* retypeAgent(page, MOUNTED_AGENT);
-      yield* page.until("Apply being offered again", (one) => applyReads(one, "[apply]"));
+      yield* page.until("Apply being offered again", (one) => applyReads(one, "Apply"));
       yield* applyConfigure(page);
       yield* page.until("the refusal the drawer gives", () =>
         // The beginning of it, which is what this pane's width holds.
@@ -2055,8 +2055,9 @@ describe("Tier CFG — one order for everything this conversation writes", () =>
       // The replacement finishes, and leaves this drawer open: the name in its
       // field is not the agent that was set up any more, so the outcome is not
       // the one this drawer asked for and it does not close on it.
-      yield* page.until("the new conversation in the drawer", () =>
-        drawerShows(page.screen(), "Requested: none"),
+      yield* page.until(
+        "the new conversation in the drawer",
+        () => !drawerShows(page.screen(), "Pending:"),
       );
       yield* closeConfigure(page);
       yield* page.until("the new agent in the pane", (one) =>
@@ -2070,7 +2071,7 @@ describe("Tier CFG — one order for everything this conversation writes", () =>
     // preference is not its — and a save made now belongs to it.
     yield* page.until("the Sidekick at rest", sidekickIdle);
     yield* openConfigure(page);
-    yield* page.until("nothing requested", () => drawerShows(page.screen(), "Requested: none"));
+    expect(drawerShows(page.screen(), "Pending:")).toBe(false);
     yield* offeredChoice(page, NAMED["balanced"]);
     yield* chooseNamed(page, "balanced");
     yield* applyConfigure(page);
@@ -2392,8 +2393,8 @@ describe("Configure notice fitting", () => {
     yield* openConfigure(page);
     // The drawer as it stands before any of this: its own way out, the way to
     // apply a choice and the way to read the agent again.
-    expect(page.screen().shows("[close]")).toBe(true);
-    expect(page.screen().shows("[apply]")).toBe(true);
+    expect(page.screen().shows("Close")).toBe(true);
+    expect(page.screen().shows("Apply")).toBe(true);
     expect(page.screen().shows("[refresh]")).toBe(true);
 
     // Seventy characters with nothing to break on, inside an interior of
@@ -2406,7 +2407,9 @@ describe("Configure notice fitting", () => {
 
     // And none of it is drawn outside the drawer. A row reaching past the
     // drawer's own width is a row written over the pane behind.
-    const width = page.screen().size.columns - page.screen().locate("[close]").column;
+    const width =
+      page.screen().size.columns -
+      (page.screen().locate("Apply", { onRow: "[refresh]" }).column - 2);
     expect(width).toBeGreaterThan(0);
     for (const row of drawerLines(page.screen())) {
       expect(row.length).toBeLessThanOrEqual(width);
@@ -2417,9 +2420,9 @@ describe("Configure notice fitting", () => {
     // this long has not moved them: fitting a sentence moves no control. Apply
     // is deliberately not among them while a replacement is what it would do —
     // that is this drawer's established semantics, not an effect of fitting.
-    expect(page.screen().shows("[close]")).toBe(true);
+    expect(page.screen().shows("Close")).toBe(true);
     expect(page.screen().shows("[refresh]")).toBe(true);
-    expect(applyReads(page.screen(), "[start new conversation]")).toBe(true);
+    expect(applyReads(page.screen(), "starts a new conversation")).toBe(true);
   });
 
   it("wide, combining and joined graphemes survive, and a shorter notice erases the longer", function* () {
@@ -2455,7 +2458,8 @@ describe("Configure notice fitting", () => {
     expect(wide.filter((row) => row.includes("界")).length).toBeGreaterThan(1);
     for (const row of wide) {
       expect(row.length).toBeLessThanOrEqual(
-        page.screen().size.columns - page.screen().locate("[close]").column,
+        page.screen().size.columns -
+          (page.screen().locate("Apply", { onRow: "[refresh]" }).column - 2),
       );
     }
     expect(outside(page).filter((row) => row.includes("界"))).toEqual([]);
@@ -2474,7 +2478,7 @@ describe("Configure notice fitting", () => {
 
     // Closing still chooses nothing: no preference was written by any of this.
     yield* closeConfigure(page);
-    expect(page.screen().shows("[apply]")).toBe(false);
+    expect(page.screen().shows("Apply")).toBe(false);
     expect(yield* savedPreference(repl)).toBe(undefined);
   });
 

@@ -1520,3 +1520,200 @@ before allowing their replies to stream.
     </XMD.Build>
   </TempDir>
 </Test>
+
+## Configure from the composer
+
+<Test name="Configure anchors to the composer and returns focus after Close and Escape" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <XMD.Build checkout={checkout}>
+    <TempDir>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
+        <Terminal.Focus target="sidekick-composer" />
+        <Terminal.Type text="Unsent draft" />
+        <Terminal.WaitForText text="Unsent draft" />
+        <Repl.Sidekick.ReadComposer as="composer" />
+        <Terminal.WaitForText text="[configure " row={composer.top - 2} as="opener" />
+        <Terminal.WaitForText text="∞" row={opener.row} as="loop" />
+        <Terminal.WaitForText text="Send" row={opener.row} as="send" />
+        <AssertEquals actual={opener.column < loop.column && loop.column < send.column} expected={true} />
+        <Terminal.Click at={opener} />
+        <Terminal.WaitForText text=">> Agent:" />
+        <Terminal.WaitForText text="Balanced" />
+        <Terminal.WaitForText text="fixture-balanced" />
+        <Terminal.WaitForText text="Requested:" present={false} />
+        <Terminal.WaitForText text="Verified:" present={false} />
+        <Terminal.WaitForText text="Apply" row={opener.row - 1} as="apply" />
+        <Terminal.WaitForText text="Close" row={apply.row} as="close" />
+        <AssertEquals actual={apply.column} expected={opener.column + 1} />
+        <AssertEquals actual={close.column - apply.column} expected={8} />
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text=">Apply" row={apply.row} />
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text=">Close" row={apply.row} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[refresh]" />
+
+        <Terminal.Resize columns={72} rows={20} />
+        <Terminal.WaitForText text="[configure " as="narrow" />
+        <Terminal.WaitForText text="Apply" row={narrow.row - 1} />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.Focus target="sidekick-composer" />
+        <Each in={[2, 3, 4, 5, 6]} let="line">
+          <Terminal.Key key="Ctrl+J" />
+          <Terminal.Type text={"Draft " + line} />
+        </Each>
+        <Terminal.WaitForText text="Draft 6" />
+        <Repl.Sidekick.ReadComposer as="grown" />
+        <AssertEquals actual={grown.rows.length} expected={6} />
+        <Terminal.WaitForText text="[configure " row={grown.top - 2} as="raised" />
+        <Terminal.Click at={raised} />
+        <Terminal.WaitForText text="Apply" row={raised.row - 1} />
+        <Terminal.WaitForText text="Agent:" />
+        <Terminal.Screenshot name="configure-above-six-rows" />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="Draft 6" />
+      </XMD.Repl>
+    </TempDir>
+  </XMD.Build>
+</Test>
+
+<Test name="Configure keeps unapplied edits quiet and reports pending and confirmed settings" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <XMD.Build checkout={checkout}>
+    <TempDir>
+      <File path="provider-mode">normal</File>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
+        <Terminal.WaitForText text="[configure " as="opener" />
+        <Terminal.Click at={opener} />
+        <Terminal.WaitForText text="( ) Balanced" as="balanced" />
+        <Terminal.Click at={balanced} />
+        <Terminal.WaitForText text="[refresh]" as="refresh" />
+        <Terminal.Click at={refresh} />
+        <Terminal.WaitForText text="( ) Medium" as="medium" />
+        <Terminal.Click at={medium} />
+        <Terminal.WaitForText text="Pending:" present={false} />
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text=">Apply" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[configure fixture-balanced · medium]" as="applied" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Pending: fixture-balanced · medium" count={1} />
+        <Terminal.WaitForText text="Reading what this agent offers" present={false} />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.Focus target="sidekick-composer" />
+        <Terminal.Type text="Confirm the selected settings." />
+        <Terminal.WaitForText text="Send" row={applied.row} as="send" />
+        <Terminal.Click at={send} />
+        <Terminal.WaitForText text="Fixture confirmed." />
+        <Terminal.WaitForText text="Send" row={applied.row} />
+        <Terminal.Click at={applied} />
+        <Terminal.WaitForText text="(x) Balanced" />
+        <Terminal.WaitForText text="Pending:" present={false} />
+
+        <Terminal.WaitForText text="( ) Plain" as="plain" />
+        <Terminal.Click at={plain} />
+        <Terminal.Click at={refresh} />
+        <Terminal.WaitForText text="(x) Plain" />
+        <Terminal.WaitForText text="( ) Medium" present={false} />
+        <Terminal.WaitForText text="Pending:" present={false} />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="[configure fixture-balanced · medium]" />
+        <Terminal.Click at={applied} />
+        <Terminal.WaitForText text="(x) Balanced" />
+        <Terminal.WaitForText text=">> Agent:" />
+        <Terminal.Key key="End" />
+        <Terminal.Type text="-unlisted" />
+        <Terminal.WaitForText text="-unlisted" />
+        <Terminal.WaitForText text="(x) Balanced" present={false} />
+        <Terminal.WaitForText text="starts a new conversation" />
+        <Terminal.Key key="Tab" />
+        <Terminal.Key key="Tab" />
+        <Terminal.WaitForText text=">Close" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[refresh]" present={false} />
+        <Terminal.WaitForText text="[configure fixture-balanced · medium]" />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="(x) Balanced" />
+        <Terminal.WaitForText text="-unlisted" present={false} />
+      </XMD.Repl>
+    </TempDir>
+  </XMD.Build>
+</Test>
+
+<Test name="Configure offers only the editable Agent field for a provider without models" timeout="60s">
+  <Cwd as="checkout" />
+  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <XMD.Build checkout={checkout}>
+    <TempDir>
+      <File path="provider-mode">no-models</File>
+      <XMD.Repl columns={72} rows={20} sidekick-agent={agent}>
+        <Terminal.WaitForText text="[configure " as="opener" />
+        <Terminal.Click at={opener} />
+        <Terminal.WaitForText text=">> Agent:" />
+        <Terminal.WaitForText text="This agent offers no model choice." />
+        <Terminal.WaitForText text="Apply" />
+        <Terminal.WaitForText text="( )" present={false} />
+        <Terminal.WaitForText text="Effort" present={false} />
+      </XMD.Repl>
+    </TempDir>
+  </XMD.Build>
+</Test>
+
+<Test name="A provider refusal names the last confirmed settings only when known" timeout="90s">
+  <Cwd as="checkout" />
+  <Let as="agent" value={checkout + "/packages/cli/tests/fixtures/sidekick-config-peer.cjs"} />
+  <XMD.Build checkout={checkout}>
+    <Each in={[true, false]} let="prior">
+      <TempDir>
+        <File path="provider-mode">normal</File>
+        <XMD.Repl columns={160} rows={36} sidekick-agent={agent}>
+          <Terminal.WaitForText text="[configure " as="opener" />
+          <Terminal.Click at={opener} />
+          <If condition={prior}>
+            <Terminal.WaitForText text="( ) Balanced" as="balanced" />
+            <Terminal.Click at={balanced} />
+            <Terminal.WaitForText text="Apply" as="initialApply" />
+            <Terminal.Click at={initialApply} />
+            <Terminal.WaitForText text="[refresh]" present={false} />
+            <Terminal.Focus target="sidekick-composer" />
+            <Terminal.Type text="Establish a confirmed model." />
+            <Terminal.WaitForText text="Send" row={opener.row} as="firstSend" />
+            <Terminal.Click at={firstSend} />
+            <Terminal.WaitForText text="Fixture confirmed." />
+            <Terminal.WaitForText text="Send" row={opener.row} />
+            <Terminal.Click at={opener} />
+          </If>
+          <Terminal.WaitForText text="( ) Fast" as="fast" />
+          <Terminal.Click at={fast} />
+          <Terminal.WaitForText text="[refresh]" as="refresh" />
+          <Terminal.Click at={refresh} />
+          <Terminal.WaitForText text="( ) High" as="high" />
+          <Terminal.Click at={high} />
+          <Terminal.WaitForText text="Apply" as="apply" />
+          <Terminal.Click at={apply} />
+          <Terminal.WaitForText text="[refresh]" present={false} />
+          <File path="provider-mode">refuse</File>
+          <Terminal.Focus target="sidekick-composer" />
+          <Terminal.Type text="Ask with a refused model." />
+          <Terminal.WaitForText text="Send" row={opener.row} as="send" />
+          <Terminal.Click at={send} />
+          <Terminal.WaitForText text="did not apply the model" />
+          <Terminal.WaitForText text="Send" row={opener.row} />
+          <File path="provider-mode">normal</File>
+          <Terminal.Click at={opener} />
+          <Terminal.WaitForText text="did not apply the model" />
+          <Terminal.WaitForText text="Last confirmed:" present={prior} />
+          <Terminal.WaitForText text="Pending:" present={false} />
+        </XMD.Repl>
+      </TempDir>
+    </Each>
+  </XMD.Build>
+</Test>

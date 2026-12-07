@@ -1444,12 +1444,16 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           const keys =
             kind === "question"
               ? ["drawer:close", "drawer:value:one"]
-              : ["drawer:close", "drawer:configure:refresh"];
+              : ["drawer:configure:close", "drawer:configure:refresh"];
           for (const key of keys) {
             expect([kind, key, within(layer, observed.boundsOf(key))]).toEqual([kind, key, true]);
             expect([kind, key, within(pane, observed.boundsOf(key))]).toEqual([kind, key, true]);
           }
-          expect(observed.keys.filter((key) => key === "drawer:close")).toHaveLength(1);
+          expect(
+            observed.keys.filter(
+              (key) => key === (kind === "question" ? "drawer:close" : "drawer:configure:close"),
+            ),
+          ).toHaveLength(1);
           if (kind === "question") {
             expect(observed.keys).not.toContain("drawer:value:last");
             expect(observed.keys).toContain("drawer:form:submit");
@@ -1993,14 +1997,10 @@ describe("accepted rendered scrolling guidance", () => {
       yield* page.press("[configure scribe]");
       yield* page.until(
         "Configure help",
-        (one) => one.shows("Agent: scribe") && one.shows("PageUp/PageDown reads"),
+        (one) => one.shows("Agent: scribe") && one.shows("PageUp/PageDown scrolls"),
       );
       yield* sleep(30);
-      expect(words()).toContain(wheelHelp);
-      expect(words()).toContain(
-        "PageUp/PageDown reads more content. Arrows and Home/End keep editing a field.",
-      );
-      for (const label of ["[refresh]", "[close]", "[History]", "[exit]", "Esc closes"]) {
+      for (const label of ["[refresh]", "Close", "[History]", "[exit]", "Esc closes"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       yield* page.key("ArrowLeft");

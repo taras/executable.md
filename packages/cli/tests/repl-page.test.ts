@@ -355,7 +355,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     // What the drawer then offers is the outcome a replacement has: this agent
     // has its own settings, so the way to adopt it is a conversation of its own.
     expect(page.screen().shows("scrivener has its own settings.")).toBe(true);
-    expect(page.screen().shows("[start new conversation]")).toBe(true);
+    expect(page.screen().shows("Apply starts a new conversation.")).toBe(true);
   });
 
   it("answers the second field of a question form and submits it", function* () {

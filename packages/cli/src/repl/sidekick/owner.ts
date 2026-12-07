@@ -501,6 +501,7 @@ export interface SidekickOwnerInput {
 
 /** The conversation this execution owns, for as long as the caller holds it. */
 export interface SidekickOwner {
+  readonly configurationRefusal: string | undefined;
   readonly followSkipped: ReadonlySet<string>;
   reviewRecovery(): Operation<Result<RecoveryReview>>;
   recoveryStatus(conversation: string): string | undefined;
@@ -2160,6 +2161,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       return yield* ready.value.handle.options(request);
     }
 
+    let configurationFailure:
+      | {
+          readonly preference: NonNullable<SidekickReading["preferences"]>;
+          readonly message: string;
+        }
+      | undefined;
+
     function* configure(desired: SessionConfiguration): Operation<Result<void>> {
       // Saving is not inspecting. A preference is a record in this history and
       // nothing else: it opens no handle, asks the provider nothing and sends no
@@ -2862,11 +2870,19 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           todo?.finishPrompt(false);
         }
       });
+      const requested = desired(settings.value, conversation);
       const replied = yield* handle.prompt(
         request,
-        desired(settings.value, conversation),
+        requested,
         sending.kind === "feedback" ? sending.images : sending.finished?.images,
       );
+      configurationFailure =
+        requested !== undefined &&
+        settings.value.preferences !== undefined &&
+        !replied.ok &&
+        replied.error.name === "AcpConfigurationError"
+          ? { preference: settings.value.preferences, message: replied.error.message }
+          : undefined;
       // A withheld reply is a completion the provider made, so the TODO batch
       // it carried was delivered — but only where Core said so with its own
       // refusal and this request's saved turn agrees. A withheld record beside
@@ -3100,6 +3116,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     }
 
     yield* provide({
+      get configurationRefusal(): string | undefined {
+        const preference = reading.ok ? reading.value.preferences : undefined;
+        return preference !== undefined && preference.at === configurationFailure?.preference.at
+          ? configurationFailure.message
+          : undefined;
+      },
       get followSkipped(): ReadonlySet<string> {
         return followSkipped;
       },

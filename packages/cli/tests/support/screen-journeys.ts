@@ -512,7 +512,7 @@ export function submitForm(page: ReplPage): Operation<void> {
   return page.press("[submit]");
 }
 
-/** Open Configure from the Sidekick's own header and wait for what it draws. */
+/** Open Configure from the Sidekick composer and wait for what it draws. */
 export function* openConfigure(page: ReplPage): Operation<void> {
   yield* page.press(configureLabel(page.screen()));
   yield* page.until("Configure", (one) => one.shows("[refresh]"));
@@ -595,12 +595,15 @@ export function* chooseOffered(page: ReplPage, name: string): Operation<void> {
 
 /** Wait for the open drawer to go, however it was asked to. */
 export function drawerGone(page: ReplPage): Operation<ScreenReading> {
-  return page.until("the drawer closing", (one) => !one.shows("[close]"));
+  return page.until(
+    "the drawer closing",
+    (one) => !one.shows("[close]") && !one.shows("[refresh]"),
+  );
 }
 
 /** Press the drawer's own way out and wait for it to go. */
 export function* closeConfigure(page: ReplPage): Operation<void> {
-  yield* page.press("[close]");
+  yield* page.press("Close", { onRow: "[refresh]" });
   yield* drawerGone(page);
 }
 
@@ -654,7 +657,7 @@ export function* clearAgentField(page: ReplPage): Operation<void> {
 
 /** Page through drawer Content until it shows this text. */
 export function* scrollDrawerTo(page: ReplPage, text: string): Operation<void> {
-  for (let press = 0; press < 60 && !drawerShows(page.screen(), text); press += 1) {
+  for (let press = 0; press < 180 && !drawerShows(page.screen(), text); press += 1) {
     const before = page.screen().index;
     yield* page.key("PageDown");
     yield* page.until("the drawer scrolling", (one) => one.index > before);
@@ -666,6 +669,9 @@ export function* scrollDrawerTo(page: ReplPage, text: string): Operation<void> {
 
 /** The open drawer's own rows, from the way out it draws rightward. */
 function drawerEdge(reading: ScreenReading): number {
+  if (reading.shows("[refresh]")) {
+    return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
+  }
   return Math.min(
     ...["[submit]", "[stop]", "[Rounds]", "[Positions]", "[close]"]
       .filter((label) => reading.found(label, { onRow: "[close]" }) === 1)
@@ -674,7 +680,7 @@ function drawerEdge(reading: ScreenReading): number {
 }
 
 export function drawerLines(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]")) {
+  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
     return [];
   }
   const edge = drawerEdge(reading);
@@ -683,7 +689,7 @@ export function drawerLines(reading: ScreenReading): string[] {
 
 /** The rows to the left of the open drawer, which is what it does not cover. */
 export function besideDrawer(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]")) {
+  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
     return [...reading.rows];
   }
   const edge = drawerEdge(reading);
@@ -698,12 +704,5 @@ export function besideDrawer(reading: ScreenReading): string[] {
  * its place. Waits for nothing: what adopting does is the case's question.
  */
 export function* applyConfigure(page: ReplPage): Operation<void> {
-  // Apply, except while what it would do is a replacement: then the drawer
-  // draws the way to start the conversation that replacement needs, and says
-  // so with "stop and" while a turn of the old one is still running.
-  const offers = ["[apply]", "[start new conversation]", "[stop and start new conversation]"];
-  const drawn = yield* page.until("the way to adopt what Configure holds", (one) =>
-    offers.some((label) => one.shows(label)),
-  );
-  yield* page.press(offers.find((label) => drawn.shows(label)) ?? offers[0]);
+  yield* page.press("Apply", { onRow: "[refresh]" });
 }
