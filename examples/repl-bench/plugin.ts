@@ -557,11 +557,7 @@ const launchActions = [
       const sidekick = yield* scriptedSidekick();
       const status = z.object({
         entries: z.array(z.object({ entry: z.int(), outcome: z.string().nullable() })),
-        exchange: z
-          .object({
-            ending: z.object({ outcome: z.string(), error: z.string().nullable() }).nullable(),
-          })
-          .nullable(),
+        exchange: z.object({}).nullable(),
       });
       while (true) {
         const observed = status.parse(yield* sidekick.status());
@@ -572,11 +568,8 @@ const launchActions = [
           }
           return;
         }
-        const ending = observed.exchange?.ending;
-        if (ending !== undefined && ending !== null) {
-          throw new Error(
-            `Sidekick ${ending.outcome} before admitting entry ${entry}: ${ending.error ?? "no entry"}`,
-          );
+        if (observed.exchange === null) {
+          throw new Error(`No Sidekick exchange is running and entry ${entry} was not admitted.`);
         }
         yield* sleep(50);
       }
