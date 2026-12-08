@@ -588,7 +588,10 @@ function textOf(turn: ReplAgentTurn, field: PromptField): string | undefined {
  * running; every other unsettled entry is unfinished, which is what a history
  * ending without a close says about itself.
  */
-function statusOf(entry: ReplEntry, printing: { readonly entry: string } | undefined): EntryStatus {
+export function statusOf(
+  entry: ReplEntry,
+  printing: { readonly entry: string } | undefined,
+): EntryStatus {
   switch (entry.terminal?.status) {
     case "ok":
       return "completed";

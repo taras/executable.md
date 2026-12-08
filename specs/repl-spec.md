@@ -3439,8 +3439,12 @@ A new authenticated connection to the same surviving root reads that exact
 entry's session-owned `execution` observation alongside its retained Journal.
 The original submit connection need not remain attached. After root loss a saved
 journal has unknown execution, and the old attachment refuses; no replacement
-host or cold attachment endpoint is created. Idle Sidekick status proves no
-entry outcome: a live entry can be awaiting Elicit while `busy` is false.
+host or cold attachment endpoint is created. The attachment's status lists
+entries from the acknowledged history. Each row's `entry` is its one-based
+admission order, and `status` has the same meaning as on the entry read
+pages. In particular, only the live printing entry without a terminal
+outcome is `running`. Idle Sidekick status proves no entry outcome: a live
+entry can be awaiting Elicit while `busy` is false.
 
 The private versioned framed protocol bounds Sidekick message text and each
 direct source part at 64 KiB, descriptors at

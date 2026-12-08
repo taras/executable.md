@@ -18,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { MessageReference } from "../../packages/cli/src/sidekick-acp/protocol.ts";
 import { MarkdownCapture } from "../../packages/cli/src/test-diagnostics.ts";
 import { snapshotChild } from "./lib/child-capture.ts";
 import { useTempDirectory } from "../../scripts/lib/temp-directory.ts";
@@ -35,6 +36,7 @@ import {
 } from "./lib/protocol.ts";
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
+import { observeEntry, entryStatuses } from "./lib/entry.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
@@ -548,34 +550,34 @@ const launchActions = [
     { timeout: string },
   ),
   registration(
-    "XMD.Repl.WaitForRunningEntry",
+    "XMD.Repl.Entry",
     function* (props) {
-      if (!(yield* Test.operations.inTest)) {
-        throw new Error("WaitForRunningEntry requires a <Test> deadline.");
-      }
-      const entry = z.int().positive().parse(props.entry);
+      const { entry, status, timeout, during } = z
+        .object({
+          entry: z.int().positive().optional(),
+          status: z.enum(entryStatuses).optional(),
+          during: MessageReference.optional(),
+          timeout: z.string().optional(),
+        })
+        .parse(props);
+      const duration =
+        timeout === undefined
+          ? yield* WaitTimeout.get()
+          : parseDuration(timeout, "<XMD.Repl.Entry timeout>");
       const sidekick = yield* scriptedSidekick();
-      const status = z.object({
-        entries: z.array(z.object({ entry: z.int(), outcome: z.string().nullable() })),
-        exchange: z.object({}).nullable(),
-      });
-      while (true) {
-        const observed = status.parse(yield* sidekick.status());
-        const admitted = observed.entries.find((one) => one.entry === entry);
-        if (admitted !== undefined) {
-          if (admitted.outcome !== null) {
-            throw new Error(`Entry ${entry} settled before it could be observed running.`);
-          }
-          return;
-        }
-        if (observed.exchange === null) {
-          throw new Error(`No Sidekick exchange is running and entry ${entry} was not admitted.`);
-        }
-        yield* sleep(50);
-      }
+      return yield* observeEntry(
+        sidekick.status,
+        { entry, status },
+        duration,
+        during === undefined ? undefined : sidekick.follow(during),
+      );
     },
-    { entry: integer },
-    ["entry"],
+    {
+      entry: integer,
+      status: { type: "string", enum: [...entryStatuses] },
+      timeout: string,
+      during: { type: "object" },
+    },
   ),
   registration(
     "XMD.Repl.EntryOutput",
