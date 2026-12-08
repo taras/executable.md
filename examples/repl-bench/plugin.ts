@@ -88,6 +88,38 @@ const TerminalContext = createContext<ReturnType<typeof createTerminal>>("xmd.re
 const ProviderRequests = createContext<
   ((includeSetup: boolean, method?: string) => ReturnType<typeof readProviderRequests>) | undefined
 >("xmd.repl-bench.provider-requests", undefined);
+const PrepareProviderRequests = createContext<
+  ((home: string, resumed: boolean, controlled: boolean) => Operation<void>) | undefined
+>("xmd.repl-bench.prepare-provider-requests", undefined);
+
+const RecordProviderRequests: FunctionComponent = function* (_, invocation) {
+  if (!invocation.hasContent()) {
+    throw new Error("Use a paired <ReplBench.SidekickProvider.Record>");
+  }
+  yield* PrepareProviderRequests.set(function* (home, resumed, controlled) {
+    if (!controlled) {
+      throw new Error(
+        "ReplBench.SidekickProvider.Record requires a Bench scenario or bench-session-peer.",
+      );
+    }
+    const path = join(home, requestFile);
+    if (resumed) {
+      if (!(yield* exists(path))) {
+        throw new Error(
+          "This resumed launch has no request history for the original conversation.",
+        );
+      }
+    } else {
+      yield* ensureDir(home);
+      yield* writeTextFile(path, "");
+    }
+    yield* ProviderRequests.set((includeSetup, method) =>
+      readProviderRequests(path, includeSetup, method),
+    );
+  });
+  return yield* content();
+};
+
 const LaunchRevision = createContext<string | null>("xmd.repl-bench.launch-revision");
 const EntryBench = createContext("xmd.repl-bench.entry", false);
 const buildProps = z.object({
@@ -125,7 +157,6 @@ const bench = size.partial().extend({
   expectExit: z.boolean().default(false),
   waitTimeout: z.string().optional(),
   scenario: z.string().min(1).optional(),
-  recordProviderRequests: z.boolean().default(false),
   "sidekick-agent": z.string().min(1).optional(),
   entryPermissionFixture: z.boolean().default(false),
   entryBenchFixture: z.boolean().default(false),
@@ -197,7 +228,7 @@ function* mountedRepl(
   waitTimeout: number | undefined,
 ) {
   if (
-    wanted.recordProviderRequests ||
+    (yield* PrepareProviderRequests.get()) !== undefined ||
     wanted.expectExit ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
@@ -255,7 +286,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const build = yield* Build.get();
   if (
     test === undefined &&
-    (wanted.recordProviderRequests ||
+    ((yield* PrepareProviderRequests.get()) !== undefined ||
       wanted.entryBenchFixture ||
       wanted.entryPermissionFixture ||
       wanted.scenario !== undefined ||
@@ -412,23 +443,15 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
       });
     }
   }
-  const requestPath = join(launch.home, requestFile);
-  if (wanted.recordProviderRequests && !resume) {
-    if (scenario === undefined && !sessionPeer) {
-      throw new Error("recordProviderRequests requires a Bench scenario or bench-session-peer.");
-    }
-    yield* ensureDir(launch.home);
-    yield* writeTextFile(requestPath, "");
-  }
-  const recordingRequests = test !== undefined && (yield* exists(requestPath));
-  if (recordingRequests && scenario === undefined && !sessionPeer) {
-    throw new Error("Resume this recorded conversation with bench-session-peer.");
-  }
-  if (sessionPeer && !recordingRequests) {
-    throw new Error("Select recordProviderRequests on the first bench-session-peer launch.");
-  }
-  if (wanted.recordProviderRequests && !recordingRequests) {
-    throw new Error("This resumed launch has no request history for the original conversation.");
+  const prepareRequests = yield* PrepareProviderRequests.get();
+  if (prepareRequests) {
+    yield* prepareRequests(
+      launch.home,
+      resume !== undefined,
+      scenario !== undefined || sessionPeer,
+    );
+  } else if (sessionPeer) {
+    throw new Error("Use bench-session-peer inside <ReplBench.SidekickProvider.Record>.");
   }
   const { dispatch, close } = yield* connectDriver(launch);
   yield* dispatch({ action: "ready" });
@@ -441,11 +464,6 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   yield* ensure(() => {
     delete active.dispatch;
   });
-  yield* ProviderRequests.set(
-    recordingRequests
-      ? (includeSetup, method) => readProviderRequests(requestPath, includeSetup, method)
-      : undefined,
-  );
   yield* Sidekick.set(sidekick);
   yield* TerminalContext.set(terminal);
   yield* LaunchRevision.set(revision);
@@ -523,7 +541,6 @@ const replLaunch = {
     expectExit: boolean,
     waitTimeout: string,
     scenario: string,
-    recordProviderRequests: boolean,
     "sidekick-agent": string,
     entryPermissionFixture: boolean,
     entryBenchFixture: boolean,
@@ -762,6 +779,7 @@ export default Plugin({
     if (command === "test" || command === "repl") {
       yield* registerComponents([
         registration("Terminal", Terminal, dimensions, ["columns", "rows"]),
+        registration("ReplBench.SidekickProvider.Record", RecordProviderRequests),
         registration("XMD.Build", XmdBuild, { checkout: string, expectedRevision: string }, [
           "checkout",
         ]),
@@ -785,7 +803,7 @@ export default Plugin({
             const requests = yield* ProviderRequests.get();
             if (!requests) {
               throw new Error(
-                "SidekickProviderRequests needs a Bench launch with recordProviderRequests enabled.",
+                "Read Sidekick provider requests inside a ReplBench.SidekickProvider.Record launch.",
               );
             }
             return yield* requests(
