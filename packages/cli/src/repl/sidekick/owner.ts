@@ -2914,7 +2914,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           settings.value.preferences !== undefined &&
           refusal.name === "AcpConfigurationError"
         ) {
-          configurationFailure = { preference: settings.value.preferences, message: refusal.message };
+          configurationFailure = {
+            preference: settings.value.preferences,
+            message: refusal.message,
+          };
         }
         yield* refresh();
         relinquish(asked);

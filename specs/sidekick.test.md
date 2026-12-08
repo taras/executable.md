@@ -1119,6 +1119,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1158,6 +1159,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1197,6 +1199,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1236,6 +1239,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: multiline." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: multiline." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1275,6 +1279,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: shell." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: shell." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1325,6 +1330,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1374,6 +1380,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1423,6 +1430,7 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
+        <XMD.Repl.WaitForRunningEntry entry={1} />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">

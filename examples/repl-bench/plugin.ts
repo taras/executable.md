@@ -548,6 +548,43 @@ const launchActions = [
     { timeout: string },
   ),
   registration(
+    "XMD.Repl.WaitForRunningEntry",
+    function* (props) {
+      if (!(yield* Test.operations.inTest)) {
+        throw new Error("WaitForRunningEntry requires a <Test> deadline.");
+      }
+      const entry = z.int().positive().parse(props.entry);
+      const sidekick = yield* scriptedSidekick();
+      const status = z.object({
+        entries: z.array(z.object({ entry: z.int(), outcome: z.string().nullable() })),
+        exchange: z
+          .object({
+            ending: z.object({ outcome: z.string(), error: z.string().nullable() }).nullable(),
+          })
+          .nullable(),
+      });
+      while (true) {
+        const observed = status.parse(yield* sidekick.status());
+        const admitted = observed.entries.find((one) => one.entry === entry);
+        if (admitted !== undefined) {
+          if (admitted.outcome !== null) {
+            throw new Error(`Entry ${entry} settled before it could be observed running.`);
+          }
+          return;
+        }
+        const ending = observed.exchange?.ending;
+        if (ending !== undefined && ending !== null) {
+          throw new Error(
+            `Sidekick ${ending.outcome} before admitting entry ${entry}: ${ending.error ?? "no entry"}`,
+          );
+        }
+        yield* sleep(50);
+      }
+    },
+    { entry: integer },
+    ["entry"],
+  ),
+  registration(
     "XMD.Repl.EntryOutput",
     function* (props) {
       return yield* (yield* scriptedSidekick()).output(z.int().positive().parse(props.entry));
