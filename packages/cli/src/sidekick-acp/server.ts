@@ -16,6 +16,7 @@ import {
   readEntryOutputWindow,
   readEntryPrompt,
   readEntrySource,
+  statusOf,
 } from "../repl/sidekick/entry-inspection.ts";
 import type { SidekickOwner } from "../repl/sidekick/owner.ts";
 import type {
@@ -134,6 +135,7 @@ function status(root: AttachmentRoot, descriptor: Descriptor) {
   if (!head.ok) {
     throw head.error;
   }
+  const printing = root.reads.printing();
   return {
     owner: descriptor.owner,
     execution: descriptor.execution,
@@ -153,10 +155,11 @@ function status(root: AttachmentRoot, descriptor: Descriptor) {
         ? [{ execution: descriptor.execution, conversation: one.conversation, id: one.id }]
         : [],
     ),
-    entries: head.value.entries.map((one, index) => ({
-      entry: index + 1,
+    entries: head.value.entries.map((one) => ({
+      entry: one.order,
       key: one.key,
       outcome: one.terminal?.status ?? null,
+      status: statusOf(one, printing),
     })),
     questionPending: root.owner.questions.pending !== undefined,
   };

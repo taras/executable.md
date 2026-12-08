@@ -1119,7 +1119,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1159,7 +1160,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1199,7 +1201,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: plain." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1239,7 +1242,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: multiline." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: multiline." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1279,7 +1283,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: shell." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: shell." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1330,7 +1335,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1380,7 +1386,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1430,7 +1437,8 @@ before allowing their replies to stream.
         <Terminal.Type text="Inspect active work: named." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="[U] Inspect active work: named." />
-        <XMD.Repl.WaitForRunningEntry entry={1} />
+        <XMD.Repl.SidekickStatus as="chat" />
+        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
         <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
@@ -1544,6 +1552,10 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="[S] The check passed." count={1} />
         <XMD.Repl.SidekickStatus as="status" />
         <AssertEquals actual={status.entries.length} expected={1} />
+        <XMD.Repl.Entry entry={1} as="byNumber" />
+        <XMD.Repl.Entry status="completed" as="byStatus" />
+        <AssertEquals actual={byNumber.status} expected="completed" />
+        <AssertEquals actual={byStatus.entry} expected={1} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>

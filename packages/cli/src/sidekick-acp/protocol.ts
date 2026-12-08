@@ -26,10 +26,10 @@ export const Descriptor = z
   })
   .strict();
 export type Descriptor = z.infer<typeof Descriptor>;
-const MessageReference = z
+export const MessageReference = z
   .object({ execution: identity, conversation: identity, id: identity })
   .strict();
-type MessageReference = z.infer<typeof MessageReference>;
+export type MessageReference = z.infer<typeof MessageReference>;
 const continuation = z
   .object({
     entry: z.number().int().positive(),

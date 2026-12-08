@@ -5,6 +5,8 @@ import {
   requestAttachment,
 } from "../../../packages/cli/src/sidekick-acp/client.ts";
 
+import type { MessageReference } from "../../../packages/cli/src/sidekick-acp/protocol.ts";
+
 const exchange = z.object({
   ending: z.object({
     joined: z.literal(true),
@@ -69,6 +71,18 @@ export function* attachSidekick(path: string, directory: string) {
         "read status",
         directory,
         requestAttachment(path, { method: "status" }, undefined, descriptor),
+      );
+    },
+    follow(reference: MessageReference) {
+      return step(
+        `follow message ${reference.id}`,
+        directory,
+        requestAttachment(
+          path,
+          { method: "message", reference, follow: true },
+          undefined,
+          descriptor,
+        ),
       );
     },
     output(entry: number) {

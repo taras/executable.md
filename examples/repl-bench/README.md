@@ -511,7 +511,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
-| `XMD.Repl.WaitForRunningEntry` | Waits for the scripted Sidekick to acknowledge the given `entry` as running, under the enclosing test's deadline. Call it after the triggering message appears. Fails if that entry has settled or no exchange remains to admit it. Use a separate terminal assertion to check what the REPL draws. |
+| `XMD.Repl.Entry` | Observe an acknowledged entry by its one-based `entry` number, its `status`, or both. Use `as` to bind the first matching reading, `{entry, status}`. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
@@ -525,6 +525,18 @@ retained session again to verify that the current viewport supplies the size.
 | `Repl.Sidekick.Activate` | Clicks the visible Sidekick tab and waits for the composer to gain focus. Start with focus elsewhere to exercise tab activation. |
 | `Repl.Sidekick.OpenAnswer` | Clicks the visible Sidekick answer control and waits for focus in the answer editor. |
 | `Repl.Sidekick.ReadComposer` | Reads the visible bordered composer in the active PTY. With `as`, binds its zero-based interior `top` and exclusive `bottom`, the editable `rows` with trailing spaces removed, and the painted `caret` cell or null. |
+
+For example, `<XMD.Repl.Entry entry={1} status="running" timeout="30s" />`
+matches only when entry 1 is running. A different running entry does not
+satisfy it. The other statuses are `unfinished`, `completed`, `failed`, and
+`cancelled`. The check starts with the current reading, then observes changes.
+It uses its own `timeout`, the launch's `waitTimeout`, or two seconds in that
+order. The enclosing Test can stop it earlier. If the numbered entry has
+already settled in a different status, the check fails on that reading.
+For work triggered by a particular Sidekick message, pass its reference from
+`XMD.Repl.SidekickStatus` as `during`. When that exchange joins, the
+check takes a final reading and fails if nothing matches. Otherwise an idle
+Sidekick does not stop observation. Assert rendered text separately.
 
 For builds with numbered focus shortcuts, use the component for the region
 that should receive the next input. For example, use `<Repl.Focus.Draft />`
