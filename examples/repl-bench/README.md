@@ -646,11 +646,13 @@ request through the REPL's normal entry permission UI.
 
 Wrap a Markdown `scenario` or `bench-session-peer` launch to record its requests.
 
-  <ReplBench.SidekickProvider.Record>
-    <XMD.Repl sidekick-agent="bench-session-peer">
-      <ReplBench.SidekickProviderRequests as="requests" />
-    </XMD.Repl>
-  </ReplBench.SidekickProvider.Record>
+```xmd
+<ReplBench.SidekickProvider.Record>
+  <XMD.Repl sidekick-agent="bench-session-peer">
+    <ReplBench.SidekickProviderRequests as="requests" />
+  </XMD.Repl>
+</ReplBench.SidekickProvider.Record>
+```
 
 Each row identifies the
 ACP `method` and the provider `session`, in receipt order. The history covers
