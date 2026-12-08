@@ -1561,15 +1561,15 @@ before allowing their replies to stream.
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Loop max={200}>
-            <ReplBench.SidekickProviderRequests method="session/prompt" as="held" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
             <If condition={held.length > 0}><Break /></If>
             <Sleep duration="50ms" />
           </Loop>
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="held" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
           <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
           <Let as="session" value={held[0].session} />
           <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="again" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
           <Terminal.WaitForText text="Click X or press Esc" />
@@ -1579,7 +1579,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="failure-notification-retry" />
 
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="failedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="failedTurns" />
           <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
           <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
           <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
@@ -1595,9 +1595,9 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="retried-held" />
 
-          <ReplBench.SidekickProviderRequests as="requests" />
+          <ReplBench.SidekickProvider.Requests as="requests" />
           <AssertEquals actual={requests.map(r => r.method)} expected={["session/new", "session/prompt", "session/load", "session/prompt"]} />
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="retriedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="retriedTurns" />
           <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery]} />
           <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
           <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
@@ -1612,7 +1612,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.Screenshot name="resumed" />
 
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="resumedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="resumedTurns" />
           <AssertEquals actual={resumedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery, subtotal]} />
           <AssertEquals actual={resumedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
           <AssertEquals actual={resumedTurns.every(turn => turn.session === session)} expected={true} />
@@ -1642,15 +1642,15 @@ before allowing their replies to stream.
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Loop max={200}>
-            <ReplBench.SidekickProviderRequests method="session/prompt" as="held" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
             <If condition={held.length > 0}><Break /></If>
             <Sleep duration="50ms" />
           </Loop>
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="held" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
           <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
           <Let as="session" value={held[0].session} />
           <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="again" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
           <AssertEquals actual={again} expected={held} />
           <File path="invoice-outcome.md">fail</File>
           <Terminal.WaitForText text="Click X or press Esc" />
@@ -1660,7 +1660,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"[U] " + subtotal} />
           <Terminal.Screenshot name="failed" />
 
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="failedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="failedTurns" />
           <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
           <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
           <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
@@ -1679,7 +1679,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="removed" />
 
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="removedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="removedTurns" />
           <AssertEquals actual={removedTurns.map(turn => turn.payload)} expected={[invoice]} />
           <AssertEquals actual={removedTurns.map(turn => turn.status)} expected={["failed"]} />
           <AssertEquals actual={removedTurns.every(turn => turn.session === session)} expected={true} />
@@ -1702,7 +1702,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text=" Retry " row={failedReply.row + 2} as="retry" />
           <Terminal.Screenshot name="failed-entry-after-shipping" />
 
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="shippedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="shippedTurns" />
           <AssertEquals actual={shippedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery]} />
           <AssertEquals actual={shippedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
           <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
@@ -1717,9 +1717,9 @@ before allowing their replies to stream.
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.Screenshot name="retried-late" />
 
-          <ReplBench.SidekickProviderRequests as="requests" />
+          <ReplBench.SidekickProvider.Requests as="requests" />
           <AssertEquals actual={requests.map(r => r.method)} expected={["session/new", "session/prompt", "session/load", "session/prompt", "session/load", "session/prompt"]} />
-          <ReplBench.SidekickProviderRequests method="session/prompt" as="retriedTurns" />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="retriedTurns" />
           <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery, invoice]} />
           <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
           <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
