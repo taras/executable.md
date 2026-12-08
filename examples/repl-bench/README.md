@@ -513,7 +513,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
 | `XMD.Repl.Entry` | Observe an acknowledged entry by its one-based `entry` number, its `status`, or both. Use `as` to bind the first matching reading, `{entry, status}`. |
 | `ReplBench.SidekickProvider.Record` | Record provider requests for the enclosed controlled REPL launches. |
-| `ReplBench.SidekickProviderRequests` | Returns Sidekick session requests in receipt order. Use `method` to filter and `includeSetup` to include the attachment prompt. |
+| `ReplBench.SidekickProvider.Requests` | Returns Sidekick session requests in receipt order. Use `method` to filter and `includeSetup` to include the attachment prompt. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
@@ -649,7 +649,7 @@ Wrap a Markdown `scenario` or `bench-session-peer` launch to record its requests
 ```xmd
 <ReplBench.SidekickProvider.Record>
   <XMD.Repl sidekick-agent="bench-session-peer">
-    <ReplBench.SidekickProviderRequests as="requests" />
+    <ReplBench.SidekickProvider.Requests as="requests" />
   </XMD.Repl>
 </ReplBench.SidekickProvider.Record>
 ```

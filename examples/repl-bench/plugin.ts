@@ -830,7 +830,7 @@ export default Plugin({
           ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
         ),
         registration(
-          "ReplBench.SidekickProviderRequests",
+          "ReplBench.SidekickProvider.Requests",
           function* (props) {
             const requests = yield* ProviderRequests.get();
             if (!requests) {
