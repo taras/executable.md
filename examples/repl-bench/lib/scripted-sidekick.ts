@@ -10,7 +10,7 @@ import type { Operation } from "effection";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { exists } from "@effectionx/fs";
-import { observationFile } from "./messages.ts";
+import { requestFile } from "./provider-requests.ts";
 import { denoCommand, root } from "./run.ts";
 
 const AGENT = "scripted";
@@ -30,11 +30,11 @@ export default Plugin({
           const path = yield* env("XMD_SIDEKICK_SCENARIO");
           if (path === undefined) {
             yield* Worker.set({
-              name: "bench-observed-peer",
+              name: "bench-session-peer",
               command: [
                 "node",
                 fileURLToPath(new URL("../fixtures/reopen-sidekick.cjs", import.meta.url)),
-                "observed",
+                "session-peer",
               ],
             });
             return;
@@ -49,11 +49,11 @@ export default Plugin({
           if (!home) {
             throw new Error("Missing private Bench home");
           }
-          const worker = (yield* exists(join(home, observationFile)))
+          const worker = (yield* exists(join(home, requestFile)))
             ? denoCommand(
                 [scenario.route, home],
                 root,
-                "examples/repl-bench/lib/observed-worker-deno.ts",
+                "examples/repl-bench/lib/provider-requests-worker-deno.ts",
               )
             : denoCommand(["test-agent", "--connect", scenario.route]);
           yield* Worker.set({ name: AGENT, command: worker });

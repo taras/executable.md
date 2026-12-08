@@ -1,8 +1,7 @@
 import { readTextFile } from "@effectionx/fs";
-import { join } from "node:path";
 import { z } from "zod";
 
-export const observationFile = "bench-sidekick-messages.jsonl";
+export const requestFile = "bench-sidekick-provider-requests.jsonl";
 
 const receipt = z.object({
   id: z.string(),
@@ -17,7 +16,11 @@ const settlement = z.discriminatedUnion("status", [
     status: z.enum(["failed", "cancelled"]),
   }),
 ]);
-const observation = z.union([receipt, settlement]);
+const sessionRequest = z.object({
+  method: z.enum(["session/new", "session/load"]),
+  session: z.string().min(1),
+});
+const eventSchema = z.union([sessionRequest, receipt, settlement]);
 
 interface Message {
   session: string;
@@ -32,28 +35,34 @@ const marker = "The person says:\n\n";
 const setup =
   "Initialize this Sidekick for an ACP attachment. Reply briefly in an Output region that you are ready, without submitting an entry or changing the draft.";
 
-export function* readSidekickMessages(home: string, includeSetup: boolean) {
-  const path = join(home, observationFile);
-  const calls = new Map<string, Message>();
+export function* readProviderRequests(path: string, includeSetup: boolean, method?: string) {
+  const requests: (z.infer<typeof sessionRequest> | (Message & { method: "session/prompt" }))[] =
+    [];
+  const calls = new Map<string, Message & { method: "session/prompt" }>();
   const lines = (yield* readTextFile(path)).split("\n");
   // A concurrent append is visible only once the provider finishes its record.
   lines.pop();
   for (const line of lines) {
-    const event = observation.parse(JSON.parse(line));
-    if ("prompt" in event) {
+    const event = eventSchema.parse(JSON.parse(line));
+    if ("method" in event) {
+      requests.push(event);
+    } else if ("prompt" in event) {
       if (calls.has(event.id)) {
         throw new Error("Duplicate Sidekick receipt identifier");
       }
       const offset = event.prompt.indexOf(marker);
       const payload = offset < 0 ? null : event.prompt.slice(offset + marker.length);
-      calls.set(event.id, {
+      const request: Message & { method: "session/prompt" } = {
+        method: "session/prompt",
         session: event.session,
         prompt: event.prompt,
         payload,
         setup: event.attachment === true && calls.size === 0 && payload === setup,
         status: "pending",
         answer: null,
-      });
+      };
+      calls.set(event.id, request);
+      requests.push(request);
     } else {
       const call = calls.get(event.id);
       if (!call || call.status !== "pending") {
@@ -63,5 +72,9 @@ export function* readSidekickMessages(home: string, includeSetup: boolean) {
       call.answer = event.status === "completed" ? event.answer : null;
     }
   }
-  return [...calls.values()].filter((call) => includeSetup || !call.setup);
+  return requests.filter(
+    (request) =>
+      (!method || method === request.method) &&
+      (includeSetup || !("setup" in request && request.setup)),
+  );
 }

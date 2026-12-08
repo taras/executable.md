@@ -3,7 +3,7 @@ import { run } from "effection";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
-import { observationFile, readSidekickMessages } from "../lib/messages.ts";
+import { requestFile, readProviderRequests } from "../lib/provider-requests.ts";
 
 Deno.test("a Bench snapshot preserves each receipt, its session and its exact text", () =>
   run(function* () {
@@ -20,10 +20,12 @@ Deno.test("a Bench snapshot preserves each receipt, its session and its exact te
       { id: "c", status: "failed" },
     ];
     yield* writeTextFile(
-      join(home, observationFile),
+      join(home, requestFile),
       records.map((r) => JSON.stringify(r)).join("\n") + "\n",
     );
-    const rows = yield* readSidekickMessages(home, false);
+    const path = join(home, requestFile);
+    const requests = yield* readProviderRequests(path, false);
+    const rows = requests.filter((r) => r.method === "session/prompt");
     assert.deepEqual(
       rows.map((m) => [m.session, m.payload, m.status, m.answer]),
       [
@@ -37,5 +39,5 @@ Deno.test("a Bench snapshot preserves each receipt, its session and its exact te
       rows.map((m) => m.prompt),
       [prompt, marker + "Subtotal", prompt, "Unexpected feedback"],
     );
-    assert.deepEqual(yield* readSidekickMessages(home, false), rows);
+    assert.deepEqual(yield* readProviderRequests(path, false), requests);
   }));

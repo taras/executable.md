@@ -8,13 +8,13 @@ function send(message) {
 let sessionId;
 let loaded = false;
 let held;
-const observed = process.argv[2] === "observed";
+const sessionPeer = process.argv[2] === "session-peer";
 const { appendFile, readFile } = require("node:fs");
 const { join } = require("node:path");
 
 function record(event, next) {
   appendFile(
-    join(process.env.HOME, "bench-sidekick-messages.jsonl"),
+    join(process.env.HOME, "bench-sidekick-provider-requests.jsonl"),
     JSON.stringify(event) + "\n",
     (error) => {
       if (error) {
@@ -50,12 +50,20 @@ function handle(line) {
     case "session/new":
       sessionId = randomUUID();
       loaded = false;
-      reply({ sessionId });
+      if (sessionPeer) {
+        record({ method, session: sessionId }, () => reply({ sessionId }));
+      } else {
+        reply({ sessionId });
+      }
       break;
     case "session/load":
       sessionId = params.sessionId;
       loaded = true;
-      reply({ sessionId });
+      if (sessionPeer) {
+        record({ method, session: sessionId }, () => reply({ sessionId }));
+      } else {
+        reply({ sessionId });
+      }
       break;
     case "session/prompt": {
       if (sessionId === undefined || params.sessionId !== sessionId) {
@@ -77,7 +85,7 @@ function handle(line) {
         });
         reply({ stopReason: "end_turn" });
       }
-      if (observed) {
+      if (sessionPeer) {
         const key = randomUUID();
         record({ id: key, session: sessionId, prompt: text }, () => {
           if (message === "Hello World!") {
