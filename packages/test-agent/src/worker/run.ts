@@ -33,7 +33,7 @@ import { useLineClient } from "../net.ts";
 import { installWhenPromptComponent } from "./when-prompt.ts";
 import { installWorkerProfile } from "./profile.ts";
 import { serveAcp, useProcessStdio } from "./acp-server.ts";
-import type { ObserveTurn, TurnResult } from "./acp-server.ts";
+import type { ProviderRequestRecorder, TurnResult } from "./acp-server.ts";
 
 interface ControllerClient {
   send(message: WorkerMessage): void;
@@ -71,7 +71,7 @@ function* readyInspection(): Operation<void> {}
 
 export function* runTestAgentWorker(options: {
   connect: string;
-  observeTurn?: ObserveTurn;
+  requestRecorder?: ProviderRequestRecorder;
 }): Operation<void> {
   const route = parseRoute(options.connect);
   if (!route.ok) {
@@ -438,6 +438,6 @@ export function* runTestAgentWorker(options: {
       },
     },
     yield* useProcessStdio(),
-    options.observeTurn,
+    options.requestRecorder,
   );
 }

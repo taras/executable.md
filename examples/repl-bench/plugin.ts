@@ -37,7 +37,7 @@ import {
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
 import { observeEntry, entryStatuses } from "./lib/entry.ts";
-import { observationFile, readSidekickMessages } from "./lib/messages.ts";
+import { requestFile, readProviderRequests } from "./lib/provider-requests.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
@@ -87,10 +87,9 @@ function createTerminal(initial: Size, entryHome?: string) {
 }
 
 const TerminalContext = createContext<ReturnType<typeof createTerminal>>("xmd.repl-bench.terminal");
-const ObservationHome = createContext<string | undefined>(
-  "xmd.repl-bench.observation-home",
-  undefined,
-);
+const ProviderRequests = createContext<
+  ((includeSetup: boolean, method?: string) => ReturnType<typeof readProviderRequests>) | undefined
+>("xmd.repl-bench.provider-requests", undefined);
 const LaunchRevision = createContext<string | null>("xmd.repl-bench.launch-revision");
 const EntryBench = createContext("xmd.repl-bench.entry", false);
 const buildProps = z.object({
@@ -128,7 +127,7 @@ const bench = size.partial().extend({
   expectExit: z.boolean().default(false),
   waitTimeout: z.string().optional(),
   scenario: z.string().min(1).optional(),
-  observeMessages: z.boolean().default(false),
+  recordProviderRequests: z.boolean().default(false),
   "sidekick-agent": z.string().min(1).optional(),
   entryPermissionFixture: z.boolean().default(false),
   entryBenchFixture: z.boolean().default(false),
@@ -200,7 +199,7 @@ function* mountedRepl(
   waitTimeout: number | undefined,
 ) {
   if (
-    wanted.observeMessages ||
+    wanted.recordProviderRequests ||
     wanted.expectExit ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
@@ -258,7 +257,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const build = yield* Build.get();
   if (
     test === undefined &&
-    (wanted.observeMessages ||
+    (wanted.recordProviderRequests ||
       wanted.entryBenchFixture ||
       wanted.entryPermissionFixture ||
       wanted.scenario !== undefined ||
@@ -352,9 +351,9 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   }
   const scenario = wanted.scenario === undefined ? undefined : resolve(directory, wanted.scenario);
   let attachment: string | undefined;
-  const observedPeer = sidekickAgent === "bench-observed-peer";
+  const sessionPeer = sidekickAgent === "bench-session-peer";
   if (sidekickAgent !== undefined) {
-    if (observedPeer) {
+    if (sessionPeer) {
       args.push("--plugin", fileURLToPath(new URL("./lib/scripted-sidekick.ts", import.meta.url)));
     }
     args.push("--sidekick-agent", sidekickAgent);
@@ -415,23 +414,23 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
       });
     }
   }
-  const observationPath = join(launch.home, observationFile);
-  if (wanted.observeMessages && !resume) {
-    if (scenario === undefined && !observedPeer) {
-      throw new Error("observeMessages requires a Bench scenario or bench-observed-peer.");
+  const requestPath = join(launch.home, requestFile);
+  if (wanted.recordProviderRequests && !resume) {
+    if (scenario === undefined && !sessionPeer) {
+      throw new Error("recordProviderRequests requires a Bench scenario or bench-session-peer.");
     }
     yield* ensureDir(launch.home);
-    yield* writeTextFile(observationPath, "");
+    yield* writeTextFile(requestPath, "");
   }
-  const observing = test !== undefined && (yield* exists(observationPath));
-  if (observing && scenario === undefined && !observedPeer) {
-    throw new Error("Resume this observed conversation with bench-observed-peer.");
+  const recordingRequests = test !== undefined && (yield* exists(requestPath));
+  if (recordingRequests && scenario === undefined && !sessionPeer) {
+    throw new Error("Resume this recorded conversation with bench-session-peer.");
   }
-  if (observedPeer && !observing) {
-    throw new Error("Select observeMessages on the first bench-observed-peer launch.");
+  if (sessionPeer && !recordingRequests) {
+    throw new Error("Select recordProviderRequests on the first bench-session-peer launch.");
   }
-  if (wanted.observeMessages && !observing) {
-    throw new Error("This resumed launch did not observe the original conversation.");
+  if (wanted.recordProviderRequests && !recordingRequests) {
+    throw new Error("This resumed launch has no request history for the original conversation.");
   }
   const { dispatch, close } = yield* connectDriver(launch);
   yield* dispatch({ action: "ready" });
@@ -444,7 +443,11 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   yield* ensure(() => {
     delete active.dispatch;
   });
-  yield* ObservationHome.set(observing ? launch.home : undefined);
+  yield* ProviderRequests.set(
+    recordingRequests
+      ? (includeSetup, method) => readProviderRequests(requestPath, includeSetup, method)
+      : undefined,
+  );
   yield* Sidekick.set(sidekick);
   yield* TerminalContext.set(terminal);
   yield* LaunchRevision.set(revision);
@@ -522,7 +525,7 @@ const replLaunch = {
     expectExit: boolean,
     waitTimeout: string,
     scenario: string,
-    observeMessages: boolean,
+    recordProviderRequests: boolean,
     "sidekick-agent": string,
     entryPermissionFixture: boolean,
     entryBenchFixture: boolean,
@@ -809,17 +812,23 @@ export default Plugin({
           ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
         ),
         registration(
-          "ReplBench.SidekickMessages",
+          "ReplBench.SidekickProviderRequests",
           function* (props) {
-            const home = yield* ObservationHome.get();
-            if (!home) {
+            const requests = yield* ProviderRequests.get();
+            if (!requests) {
               throw new Error(
-                "SidekickMessages needs a Bench launch with observeMessages enabled.",
+                "SidekickProviderRequests needs a Bench launch with recordProviderRequests enabled.",
               );
             }
-            return yield* readSidekickMessages(home, props.includeSetup === true);
+            return yield* requests(
+              props.includeSetup === true,
+              z.string().optional().parse(props.method),
+            );
           },
-          { includeSetup: boolean },
+          {
+            includeSetup: boolean,
+            method: { type: "string", enum: ["session/new", "session/load", "session/prompt"] },
+          },
         ),
         ...launchActions,
         ...launchActions.map((entry) => ({
