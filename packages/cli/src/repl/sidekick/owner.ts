@@ -2876,13 +2876,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         requested,
         sending.kind === "feedback" ? sending.images : sending.finished?.images,
       );
-      configurationFailure =
-        requested !== undefined &&
-        settings.value.preferences !== undefined &&
-        !replied.ok &&
-        replied.error.name === "AcpConfigurationError"
-          ? { preference: settings.value.preferences, message: replied.error.message }
-          : undefined;
+      configurationFailure = undefined;
       // A withheld reply is a completion the provider made, so the TODO batch
       // it carried was delivered — but only where Core said so with its own
       // refusal and this request's saved turn agrees. A withheld record beside
@@ -2911,6 +2905,17 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         //
         // It also ends the exchange. A provider that failed is not a reply to
         // correct, so the next move is a person's.
+        const attempted = withheld ?? (yield* turnForRequest(paired, began, conversation));
+        // The first Prompt applies settings inside the turn, so its result
+        // wraps the provider error. The record retains the original name.
+        const refusal = attempted?.error ?? replied.error;
+        if (
+          requested !== undefined &&
+          settings.value.preferences !== undefined &&
+          refusal.name === "AcpConfigurationError"
+        ) {
+          configurationFailure = { preference: settings.value.preferences, message: refusal.message };
+        }
         yield* refresh();
         relinquish(asked);
         if (completedWithheld !== undefined) {
@@ -2943,7 +2948,6 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             next: undefined,
           });
         }
-        const attempted = withheld ?? (yield* turnForRequest(paired, began, conversation));
         const failure = sidekickFailureText(
           attempted?.error ?? {
             message: replied.error.message,

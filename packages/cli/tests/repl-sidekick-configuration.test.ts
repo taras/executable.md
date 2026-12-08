@@ -597,6 +597,7 @@ describe("Tier R7 — the configuration a Sidekick conversation runs under", () 
     // only thing that tells a person what to pick instead.
     expect(sent.value.failure).toContain('Unknown model "nonesuch"');
     expect(sent.value.failure).toContain("balanced, fast, thorough");
+    expect(held.owner.configurationRefusal).toContain('Unknown model "nonesuch"');
     // And the person reads it where they are reading the conversation.
     expect(reading(held.owner).chat.at(-1)).toMatchObject({
       kind: "incomplete",
