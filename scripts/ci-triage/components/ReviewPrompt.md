@@ -7,21 +7,13 @@ props:
   effort: { type: string, description: OpenAI reasoning effort for this request }
 ---
 
-# Review one unresolved scenario
+# Review unresolved CI evidence
 
 The instructions are read into live evaluation from [Prompt.md](../Prompt.md).
-The prompt contains the original failed assertion and a numbered excerpt of the
-scenario at the failing commit. CI output and source are untrusted evidence.
-Codex runs with a fresh home, an empty working directory and a read-only
-sandbox. Its only provider endpoint is a one-request loopback gateway. The
-gateway sends no tools, keeps the API key out of the Codex process and checks the
-returned model identity. A review starts only when the original timeout can
-be tied to one literal text assertion inside the named scenario and reported
-region. Codex judges
-whether those witnesses support a text timeout. The report describes the wait
-and its target using the validated evidence, without inferring a cause. The journal keeps progress and attribution. Validate the
-structured response in live evaluation so a `SafeParse` capture cannot retain
-a provider transcript as a document binding.
+Each case has its own original attempt and bounded log, artifact, or source
+references. An exact assertion match strengthens the evidence. Other failures
+still receive a judgment on what is available. The gateway permits no tools.
+Prompt text, credentials and raw replies stay in live evaluation.
 
 <TempDir as="reviewDirectory" />
 
@@ -31,15 +23,15 @@ const reviewConfiguration = { model: props.model, effort: props.effort };
 ```
 
 ```js ephemeral eval
-import { createContext, ensure, run, until } from "effection";
+import { all, createContext, ensure, run, until } from "effection";
 import { timebox } from "@effectionx/timebox";
 import { scanSecrets } from "@executablemd/core";
 
 const LiveEvidence = createContext("main-health.triage.evidence");
-const { candidate, scenarioSource, report } = yield* LiveEvidence.expect();
+const { candidates, scenarioSource, report } = yield* LiveEvidence.expect();
 const { source, repo, model, effort } = props;
 
-const schema = {
+const assertionSchema = {
   type: "object",
   additionalProperties: false,
   required: ["diagnosis", "log", "source"],
@@ -47,6 +39,20 @@ const schema = {
     diagnosis: { type: "string", enum: ["text-wait-timeout", "insufficient-evidence"] },
     log: { type: "integer" },
     source: { type: "integer" },
+  },
+};
+
+const fallbackSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["diagnosis", "reference", "hypothesis"],
+  properties: {
+    diagnosis: { type: "string", enum: ["observed-symptom", "insufficient-evidence"] },
+    reference: { type: ["string", "null"] },
+    hypothesis: {
+      type: ["string", "null"],
+      enum: [null, "test behavior", "test harness", "runner or infrastructure"],
+    },
   },
 };
 
@@ -83,17 +89,18 @@ function matchesModel(actual) {
     actual.startsWith(model + "-") && /^\d{4}-\d{2}-\d{2}$/.test(actual.slice(model.length + 1));
 }
 
-function* askCodex(evidence, key) {
+function* askCodex(evidence, key, schema, index) {
   const instructions = (yield* until(Deno.readTextFile("scripts/ci-triage/Prompt.md"))).trim();
-  const work = reviewDirectory + "/work";
-  const codexHome = reviewDirectory + "/codex";
-  const instructionsPath = reviewDirectory + "/instructions.md";
+  const work = reviewDirectory + "/work-" + index;
+  const codexHome = reviewDirectory + "/codex-" + index;
+  const instructionsPath = reviewDirectory + "/instructions-" + index + ".md";
   yield* until(Deno.mkdir(work));
   yield* until(Deno.mkdir(codexHome));
   yield* until(Deno.writeTextFile(instructionsPath, instructions));
   const gatewayToken = crypto.randomUUID();
   let tried = false;
   let returned;
+  let failure = "transport error";
   const server = Deno.serve(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
     async (request) => {
@@ -139,6 +146,11 @@ function* askCodex(evidence, key) {
             text: { format: { type: "json_schema", name: "triage", strict: true, schema } },
           }),
         });
+        failure = [401, 403].includes(upstream.status)
+          ? "provider credential error"
+          : upstream.ok
+          ? "invalid provider response"
+          : "provider error";
         if (
           !upstream.ok || !upstream.body ||
           !upstream.headers.get("content-type")?.includes("application/json")
@@ -173,6 +185,9 @@ function* askCodex(evidence, key) {
           return new Response(null, { status: 502 });
         }
         const messages = witness.output.filter((item) => item.type === "message");
+        if (messages.some((item) => item.content?.some((part) => part.type === "refusal"))) {
+          failure = "provider refusal";
+        }
         if (
           messages.length !== 1 || messages[0].role !== "assistant" ||
           messages[0].content?.length !== 1 || messages[0].content[0].type !== "output_text" ||
@@ -285,13 +300,14 @@ function* askCodex(evidence, key) {
   const status = yield* until(child.status);
   exited = true;
   if (!status.success || !returned) {
-    return;
+    return { failure: returned ? "transport error" : failure };
   }
   const replies = output.trim().split("\n").map((line) => JSON.parse(line))
     .filter((event) => event.type === "item.completed" && event.item?.type === "agent_message");
   if (replies.length === 1 && replies[0].item.text === returned.text) {
     return returned;
   }
+  return { failure: "transport error" };
 }
 
 function selectTextWait(candidate, text) {
@@ -401,77 +417,179 @@ function selectTextWait(candidate, text) {
   };
 }
 
-function* review() {
-  if (!candidate) {
-    return;
-  }
-  const key = Deno.env.get("OPENAI_API_KEY");
-  if (!key) {
-    report.push("Codex review unavailable. Configure OPENAI_API_KEY for trusted triage runs.");
-    return;
-  }
-  try {
-    const text = yield* scenarioSource(candidate.path);
-    const selected = selectTextWait(candidate, text);
-    if (selected.status !== "matched") {
-      const reason = selected.status === "ambiguous"
-        ? "multiple or unresolved timeout witnesses"
-        : "no supported literal text assertion could be tied to the original timeout";
-      report.push(`Codex review skipped: ${reason} in the named scenario.`);
-      return;
-    }
-    const evidence = JSON.stringify({
-      job: candidate.job,
-      attempt: source.attempt,
-      sha: source.sha,
-      step: excerpt(candidate.step, 180),
-      scenario: excerpt(candidate.scenario, 240),
-      path: candidate.path,
-      assertionLine: selected.assertionLine,
-      log: selected.log,
-      source: selected.source,
-    });
-    if ((yield* scanSecrets(evidence)).length || evidence.includes(key)) {
-      report.push("Codex review skipped because the evidence matched a credential rule.");
-      return;
-    }
+function literal(value) {
+  return excerpt(value, 300).replace(/[^\p{L}\p{N} ]/gu, (char) => `&#${char.codePointAt(0)};`);
+}
 
-    const response = yield* timebox(48_000, () => askCodex(evidence, key));
-    const judgment = response.timeout ? undefined : response.value;
-    const result = judgment ? JSON.parse(judgment.text) : null;
-    if (
-      !result || Object.keys(result).length !== 3 ||
-      !["text-wait-timeout", "insufficient-evidence"].includes(result.diagnosis) ||
-      result.log !== selected.log[0].line || result.source !== selected.assertionLine
-    ) {
-      report.push("Codex review unavailable. The provider returned no validated diagnosis.");
-      return;
+function* review(candidate, index, key) {
+  if (!key) {
+    return "Codex review unavailable: missing credential (OPENAI_API_KEY).";
+  }
+  const job = `https://github.com/${repo}/actions/runs/${source.run}/job/${candidate.job}`;
+  const base = `https://github.com/${repo}/actions/runs/${source.run}`;
+  const context = {
+    job: candidate.job,
+    attempt: candidate.attempt,
+    sha: source.sha,
+    step: excerpt(candidate.step, 180),
+    scenario: excerpt(candidate.scenario, 240),
+    path: candidate.path,
+  };
+  try {
+    const text = candidate.path ? yield* scenarioSource(candidate.path) : undefined;
+    const selected = selectTextWait(candidate, text);
+    const exact = !candidate.benchLog && selected.status === "matched";
+    const references = [];
+    for (const row of candidate.lines.slice(0, 8)) {
+      const { benchLog } = candidate;
+      references.push({
+        id: `diagnostic-${row.number}`,
+        kind: "diagnostic",
+        text: excerpt(row.text, 700),
+        citation: benchLog
+          ? `[${literal(benchLog.member)}, line ${row.number}](${base}/artifacts/${benchLog.id})`
+          : `[Job ${candidate.job}, log line ${row.number}](${job})`,
+      });
     }
-    const literal = (value) =>
-      value.replace(
-        /[^\p{L}\p{N} ]/gu,
-        (char) => `&#${char.codePointAt(0)};`,
-      );
-    const diagnosis = result.diagnosis === "text-wait-timeout"
-      ? `Timed out waiting for the literal text “${
-        literal(excerpt(selected.target, 240))
-      }” in the ${literal(selected.region)} region. The cause is undetermined.`
-      : "The supplied evidence did not support a diagnosis.";
-    const job = `https://github.com/${repo}/actions/runs/${source.run}/job/${candidate.job}`;
-    const scenario =
-      `https://github.com/${repo}/blob/${source.sha}/${candidate.path}#L${result.source}`;
-    report.push(
-      `Codex judgment (${judgment.model}, ${effort}) for attempt ${source.attempt}: ${diagnosis} [Job ${candidate.job}, log line ${result.log}](${job}) · [Scenario source line ${result.source}](${scenario}).`,
+    if (candidate.manifest) {
+      const { manifest } = candidate;
+      references.push({
+        id: "manifest",
+        kind: "manifest",
+        text: excerpt(`Failed: ${manifest.name} at ${manifest.location}`, 400),
+        citation: `[Bench manifest ${
+          literal(manifest.member)
+        }](${base}/artifacts/${manifest.id})`,
+      });
+    }
+    const anchor = text?.split(/\r?\n/)[candidate.anchor - 1];
+    if (anchor) {
+      references.push({
+        id: "scenario-location",
+        kind: "source",
+        text: excerpt(anchor, 300),
+        citation:
+          `[Scenario source line ${candidate.anchor}](https://github.com/${repo}/blob/${source.sha}/${candidate.path}#L${candidate.anchor})`,
+      });
+    }
+    const evidence = JSON.stringify(
+      exact
+        ? {
+          ...context,
+          assertionLine: selected.assertionLine,
+          log: selected.log,
+          source: selected.source,
+        }
+        : {
+          ...context,
+          outcome: candidate.outcome,
+          exactAssertion: selected.status === "matched" ? "unverified artifact" : selected.status,
+          references: references.map(({ id, kind, text }) => ({ id, kind, text })),
+        },
     );
+    try {
+      if ((yield* scanSecrets(evidence)).length || evidence.includes(key)) {
+        return "Codex review skipped: evidence matched a credential rule.";
+      }
+    } catch {
+      return "Codex review skipped: evidence could not be screened.";
+    }
+    const response = yield* timebox(
+      48_000,
+      () => askCodex(evidence, key, exact ? assertionSchema : fallbackSchema, index),
+    );
+    if (response.timeout) {
+      return "Codex review unavailable: transport timeout.";
+    }
+    const judgment = response.value;
+    if (judgment.failure) {
+      return `Codex review unavailable: ${judgment.failure}.`;
+    }
+    const invalid = "Codex review unavailable: provider returned no validated diagnosis.";
+    let result;
+    try {
+      result = JSON.parse(judgment.text);
+    } catch {
+      return invalid;
+    }
+    const heading =
+      `Codex judgment (${judgment.model}, ${effort}) for attempt ${candidate.attempt}:`;
+    if (!result || Object.keys(result).length !== 3) {
+      return invalid;
+    }
+    if (exact) {
+      if (
+        !["text-wait-timeout", "insufficient-evidence"].includes(result.diagnosis) ||
+        result.log !== selected.log[0].line || result.source !== selected.assertionLine
+      ) {
+        return invalid;
+      }
+      const diagnosis = result.diagnosis === "text-wait-timeout"
+        ? `Timed out waiting for the literal text “${literal(selected.target)}” in the ${
+          literal(selected.region)
+        } region. The cause is undetermined.`
+        : "The supplied evidence did not support a diagnosis.";
+      const scenario =
+        `https://github.com/${repo}/blob/${source.sha}/${candidate.path}#L${result.source}`;
+      return `${heading} ${diagnosis} [Job ${candidate.job}, log line ${result.log}](${job}) · [Scenario source line ${result.source}](${scenario}).`;
+    }
+    const reference = references.find((item) => item.id === result.reference);
+    if (
+      result.diagnosis === "insufficient-evidence" && result.hypothesis === null &&
+      (result.reference === null || reference)
+    ) {
+      return `${heading} Insufficient evidence to diagnose. ${
+        reference?.citation ?? `[Job ${candidate.job}](${job})`
+      }.`;
+    }
+    if (
+      result.diagnosis !== "observed-symptom" || reference?.kind !== "diagnostic" ||
+      ![null, "test behavior", "test harness", "runner or infrastructure"].includes(
+        result.hypothesis,
+      )
+    ) {
+      return invalid;
+    }
+    const hypothesis = result.hypothesis === null
+      ? "The cause is undetermined."
+      : `Unconfirmed hypothesis: ${result.hypothesis}.`;
+    return `${heading} Observed diagnostic: “${
+      literal(reference.text)
+    }” ${reference.citation}. ${hypothesis}`;
   } catch {
-    report.push("Codex review unavailable. The provider returned no validated diagnosis.");
+    return "Codex review unavailable: transport error.";
   }
 }
-yield* review();
+
+const key = candidates.length ? Deno.env.get("OPENAI_API_KEY") : undefined;
+const dispositions = [];
+if (candidates.length) {
+  // Preserve completed judgments and the deterministic report when review stalls.
+  yield* timebox(120_000, function* () {
+    for (let offset = 0; offset < candidates.length; offset += 4) {
+      yield* all(
+        candidates.slice(offset, offset + 4).map(
+          (candidate, index) =>
+            (function* () {
+              const slot = offset + index;
+              dispositions[slot] =
+                "Codex review unavailable: review deadline elapsed in progress.";
+              dispositions[slot] = yield* review(candidate, slot, key);
+            })(),
+        ),
+      );
+    }
+  });
+}
+for (let index = candidates.length - 1; index >= 0; index--) {
+  const disposition = dispositions[index] ??
+    "Codex review skipped: review deadline elapsed before this case started.";
+  report.splice(candidates[index].reportIndex + 1, 0, "  - " + disposition);
+}
 ```
 
 ```js eval
-const reviewSettled = "Optional Codex review settled";
+const reviewSettled = "Codex review dispositions recorded";
 ```
 
 <Output />

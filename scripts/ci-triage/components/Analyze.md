@@ -91,7 +91,7 @@ function setupSignature(step, text) {
   if (/^Error: https?:\/\/\S+: HTTP [45]\d\d\b/m.test(text)) {
     return "HTTP download failure";
   }
-  return "cause needs review";
+  return null;
 }
 
 function findings(step, lines, bench) {
@@ -105,6 +105,10 @@ function findings(step, lines, bench) {
     return [{
       label: lines.length ? "Review required" : "Evidence gap (no step log)",
       line: witness?.number,
+      excerpt: witness
+        ? lines.slice(lines.indexOf(witness), lines.indexOf(witness) + 5)
+        : lines.slice(-5),
+      unresolved: true,
     }];
   }
   const diagnosticStarts = records.map((record) =>
@@ -138,7 +142,8 @@ function findings(step, lines, bench) {
         ? "Fixture diagnosis (scripted stage prompt mismatch)"
         : "Test candidate (cause needs review)",
       record,
-      excerpt,
+      unresolved: !fixture,
+      excerpt: excerpt.length ? excerpt : [lines[record.index]],
       line: start >= 0 ? lines[start].number : record.line,
       bench: corroborated ? bench : undefined,
       checkpoint: diagnostic.match(/Timed out waiting for (?:\d+ matches for )?"([^"]+)"/)?.[1],
@@ -243,7 +248,7 @@ if (!originals.length) {
   report.push("Evidence gap. No failed jobs were available for the incident attempts.");
 }
 
-const selection = {};
+const candidates = [];
 for (const job of originals) {
   const citation = `[job ${job.id}](${runUrl}/job/${job.id}), attempt ${job.run_attempt}`;
   const name = literal(job.name);
@@ -254,14 +259,26 @@ for (const job of originals) {
   const steps = job.steps?.filter((step) => failed.includes(step.conclusion)) ?? [];
   if (!steps.length) {
     report.push(`- **Evidence gap (no failed step recorded)** · ${name} · ${citation}`);
+    candidates.push({
+      job: job.id,
+      attempt: job.run_attempt,
+      step: "No failed step recorded",
+      scenario: "",
+      outcome: job.conclusion,
+      lines: [],
+      reportIndex: report.length - 1,
+    });
   }
   for (const step of steps) {
     const log = stepLines(job, step);
     const bench = job.bench?.find((item) => item.member === benchSteps[step.name]);
-    const fromBench = bench && !scenarios(log).some((item) => item.status === "fail");
-    const lines = fromBench
-      ? clean(bench.log).split("\n").map((text, index) => ({ number: index + 1, text }))
-      : log;
+    const benchLines = bench
+      ? clean(bench.log).split("\n")
+        .map((text, index) => ({ number: index + 1, text }))
+      : [];
+    const fromBench = !scenarios(log).some((item) => item.status === "fail") &&
+      scenarios(benchLines).some((item) => item.status === "fail");
+    const lines = fromBench ? benchLines : log;
     for (const row of findings(step, lines, bench)) {
       const occurrence = row.record
         ? ` · ${literal(row.record.name)} (${literal(row.record.location)})`
@@ -278,6 +295,7 @@ for (const job of originals) {
         })`
         : "";
       const line = row.line ? ` · ${fromBench ? "artifact" : "job log"} line ${row.line}` : "";
+      const reportIndex = report.length;
       report.push(
         `- **${row.label}** · ${name} · ${
           literal(step.name)
@@ -286,26 +304,26 @@ for (const job of originals) {
       if (row.checkpoint) {
         report.push(`  - Expected checkpoint: ${literal(row.checkpoint)}`);
       }
-      if (
-        !selection.candidate && job.run_attempt === source.attempt && !fromBench &&
-        row.label === "Test candidate (cause needs review)" && row.excerpt?.length
-      ) {
+      if (row.unresolved) {
         const location = /^((?:specs|examples|packages|scripts)\/[\w./-]+\.md):(\d+):\d+$/.exec(
-          row.record.location,
+          row.record?.location ?? "",
         );
-        if (
-          location &&
-          !location[1].split("/").some((part) => part === "." || part === ".." || !part)
-        ) {
-          selection.candidate = {
-            job: job.id,
-            step: step.name,
-            scenario: row.record.name,
-            path: location[1],
-            anchor: Number(location[2]),
-            lines: row.excerpt,
-          };
-        }
+        const safePath = location && !location[1].split("/").some(
+          (part) => part === "." || part === ".." || !part,
+        );
+        candidates.push({
+          job: job.id,
+          attempt: job.run_attempt,
+          step: step.name,
+          outcome: step.conclusion,
+          scenario: row.record?.name ?? "",
+          path: safePath ? location[1] : undefined,
+          anchor: safePath ? Number(location[2]) : undefined,
+          lines: row.excerpt ?? [],
+          benchLog: fromBench ? bench : undefined,
+          manifest,
+          reportIndex,
+        });
       }
       const comparisons = comparison(job, step, log, row.record);
       report.push(...comparisons.map((item) => "  - " + item));
@@ -325,11 +343,11 @@ report.push(
 );
 ```
 
-Supply only the exact attempt's failure excerpt and the scenario at the selected
-SHA. A single review stays within the incident's latency and inference budget.
+Each unresolved observation keeps its own attempt, job and evidence. A missing
+current listing does not hide the earlier failures already in the report.
 
 ```js persist ephemeral eval
-yield* LiveEvidence.set({ candidate: selection.candidate, scenarioSource, report });
+yield* LiveEvidence.set({ candidates, scenarioSource, report });
 ```
 
 <ReviewPrompt source={props.source} repo={props.repo} model={props.model} effort={props.effort} />
