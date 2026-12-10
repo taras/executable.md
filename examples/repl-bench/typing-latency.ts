@@ -14,6 +14,7 @@ if (import.meta.main) {
       { checkout: baselinePath },
       { checkout: candidatePath },
       resolve(reportPath),
+      (path) => console.log(`ReplBench result: ${path}`),
     );
     console.log(pairedTypingTables(report).join("\n"));
   });

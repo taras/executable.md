@@ -9,8 +9,10 @@ if (import.meta.main) {
     const { revision, dirty } = yield* checkoutState(root);
     yield* recordBenchmark(
       {
+        checkout: root,
         revision,
         dirty,
+        tooling: null,
         fixture: FIXTURE,
         viewport: VIEWPORT,
         inputCadence: INPUT,
@@ -18,7 +20,8 @@ if (import.meta.main) {
         order: null,
       },
       SCROLL_SAMPLE_PREFIX,
-      function* (execute) {
+      function* (execute, resultPath) {
+        console.log(`ReplBench result: ${resultPath}`);
         yield* execute(Deno.execPath(), {
           cwd: root,
           arguments: [

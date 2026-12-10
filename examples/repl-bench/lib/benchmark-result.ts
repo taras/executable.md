@@ -8,9 +8,14 @@ import { replaceThroughStaging } from "../../../scripts/lib/staged-write.ts";
 import { createRunDirectory } from "./run.ts";
 import type { Size } from "./protocol.ts";
 
-interface BenchmarkLaunch {
+interface CheckoutProvenance {
+  checkout: string;
   revision: string;
   dirty: boolean;
+}
+
+interface BenchmarkLaunch extends CheckoutProvenance {
+  tooling: CheckoutProvenance | null;
   fixture: object;
   viewport: Size;
   inputCadence: object;
@@ -33,11 +38,15 @@ const scrollCheck = z.object({
 export function* recordBenchmark<T>(
   launch: BenchmarkLaunch,
   samplePrefix: string,
-  work: (execute: (executable: string, options: ExecOptions) => Operation<string>) => Operation<T>,
+  work: (
+    execute: (executable: string, options: ExecOptions) => Operation<string>,
+    resultPath: string,
+  ) => Operation<T>,
 ): Operation<T> {
   return yield* scoped(function* () {
     const { id, directory } = yield* createRunDirectory();
-    const record = pathToFileURL(join(directory, "result.json"));
+    const resultPath = join(directory, "result.json");
+    const record = pathToFileURL(resultPath);
     const startedAt = new Date().toISOString();
     const base = { schemaVersion: 1, id, startedAt, ...launch };
     const persist = (completion: object | null) =>
@@ -45,7 +54,6 @@ export function* recordBenchmark<T>(
         replaceThroughStaging(record, JSON.stringify({ ...base, completion }, null, 2) + "\n"),
       );
     yield* persist(null);
-    console.log(`ReplBench result: ${join(directory, "result.json")}`);
     let outcome: "interrupted" | "passed" | "failed" = "interrupted";
     let firstFailure: string | null = null;
     let exitCode: number | null = null;
@@ -91,7 +99,7 @@ export function* recordBenchmark<T>(
         if (firstFailure === null) {
           throw error;
         }
-        console.error(`Could not finalize ${join(directory, "result.json")}: ${String(error)}`);
+        // A finalization failure must not replace the failure that ended the run.
       }
     });
 
@@ -128,7 +136,7 @@ export function* recordBenchmark<T>(
           }
           return stdout;
         });
-      });
+      }, resultPath);
       outcome = "passed";
       return value;
     } catch (error) {
