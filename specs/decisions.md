@@ -563,17 +563,17 @@ evaluation and the findings go to a separate report on the Main Health run. The 
 while triage reads evidence. Maintainers decide whether to retry or file a
 flake issue.
 
-Triage can ask Codex to review one unresolved original assertion when an
-OpenAI API key is available. The GitHub Contents API supplies the scenario at
-the failing SHA. The Codex CLI runs in an empty temporary directory through a one-request
-gateway. The gateway forwards the bounded evidence message and review
-instructions from the Codex request. It sends no tool declarations to the
-provider and verifies the model named in the response. The key stays with the gateway. The prompt, raw
-response and evidence stay outside the journal. A literal text timeout must
-match a unique assertion in its named scenario and region at the original
-commit. The
-report accepts only a judgment citing the verified log and assertion lines.
-It describes the observed wait without attributing a cause.
+Codex reviews each unresolved observation with its original attempt and bounded
+evidence. A missing or ambiguous assertion match is part of that evidence.
+When a literal text timeout matches a unique assertion in the named scenario and
+region, the report requires its exact diagnostic and assertion citations.
+Otherwise Codex selects a supplied diagnostic or records insufficient evidence.
+The report quotes the selected diagnostic and labels any hypothesis as
+unconfirmed. Credential, provider and transport failures have their own
+dispositions. A shared review deadline preserves completed judgments and marks
+interrupted or unstarted cases without discarding deterministic findings. The
+isolated one-request gateway exposes no tools, verifies the
+model identity, and keeps credentials, evidence and replies outside the journal.
 Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
 `CI_TRIAGE_CODEX_MODEL` and `CI_TRIAGE_CODEX_EFFORT` repository variables for
 operators. Set the `OPENAI_API_KEY` repository secret to enable trusted runs.

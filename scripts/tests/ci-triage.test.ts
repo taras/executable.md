@@ -20,7 +20,7 @@ function runTriage(
   fixture: string,
   journal: string,
   fail: boolean,
-  control?: { mode: string; credential: boolean },
+  control?: { mode: string; credential: boolean; attempt?: number },
 ) {
   return exec("deno", {
     cwd: path("."),
@@ -53,7 +53,7 @@ function runTriage(
       "--props-run",
       "42",
       "--props-attempt",
-      control ? "1" : "3",
+      String(control?.attempt ?? (control ? 1 : 3)),
       "--props-sha",
       sha,
       "--props-incident",
@@ -111,18 +111,55 @@ globalThis.fetch = async (url, options) => {
       options.headers.authorization !== "Bearer TRIAGE_CONTROL_CREDENTIAL" ||
       body.model !== "gpt-6-luna" || body.reasoning.effort !== "low" ||
       !body.input[0].content[0].text.startsWith("Judge whether the original diagnostic") ||
-      body.tools.length || body.tool_choice !== "none" || body.store ||
-      evidence.log.length !== 1 || evidence.log[0].line !== 1964 ||
+      body.tools.length || body.tool_choice !== "none" || body.store) {
+    throw new Error("Control did not receive a scoped request.");
+  }
+  const mode = Deno.env.get("TRIAGE_TEST_MODE");
+  const receipt = Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + mode;
+  if (evidence.references) {
+    if (mode === "historical") {
+      const previous = evidence.job === 101 && evidence.attempt === 1 &&
+        evidence.references.some(row => row.id === "diagnostic-1984" &&
+          row.text.includes("Function component Terminal.WaitForText error"));
+      const setup = evidence.job === 102 && evidence.attempt === 2 &&
+        evidence.references.some(row => row.id === "diagnostic-1" && row.text.includes("unknown install error"));
+      const noStep = evidence.job === 103 && evidence.attempt === 2 &&
+        evidence.step === "No failed step recorded" && evidence.references.length === 0;
+      if (!previous && !setup && !noStep) throw new Error("Mixing original evidence across jobs or attempts.");
+      await Deno.writeTextFile(receipt + "-" + evidence.job, "yes");
+      const text = JSON.stringify(previous
+        ? {diagnosis:"observed-symptom", reference:"diagnostic-1984", hypothesis:null}
+        : {diagnosis:"insufficient-evidence", reference:null, hypothesis:null});
+      return Response.json({status:"completed",model:"gpt-6-luna",output:[
+        {type:"message",role:"assistant",content:[{type:"output_text",text}]}
+      ]});
+    }
+    if (evidence.assertionLine || !["missing","ambiguous"].includes(evidence.exactAssertion) ||
+        !evidence.references.some(row => row.id === "diagnostic-1964")) {
+      throw new Error("Fallback did not receive the bounded original evidence.");
+    }
+    await Deno.writeTextFile(receipt, "yes");
+    const text = JSON.stringify({diagnosis:"insufficient-evidence",
+      reference:mode === "invalid-fallback" ? "diagnostic-999" : "diagnostic-1964",hypothesis:null});
+    return Response.json({status:"completed",model:"gpt-6-luna",output:[
+      {type:"message",role:"assistant",content:[{type:"output_text",text}]}
+    ]});
+  }
+  if (evidence.log.length !== 1 || evidence.log[0].line !== 1964 ||
       evidence.log[0].text !== 'control: wait failed: Timed out waiting for "Enter closes" in history' ||
       evidence.assertionLine !== 66 || evidence.source.length > 5 ||
       !evidence.source.some(row => row.line === 66 && row.text.includes('WaitForText text="Enter closes"')) ||
       !evidence.source.some(row => row.line === 65 && row.text.includes('Key key="Tab"')) ||
       evidence.source.some(row => row.line === 54)) {
-    throw new Error("Control did not receive the bounded original evidence.");
+    throw new Error("Control did not receive the bounded exact assertion.");
   }
-  await Deno.writeTextFile(Deno.env.get("TRIAGE_TEST_FIXTURE") + "/provider-called-" + Deno.env.get("TRIAGE_TEST_MODE"), "yes");
-  if (Deno.env.get("TRIAGE_TEST_MODE") === "refusal") return new Response("", {status: 403});
-  const mode = Deno.env.get("TRIAGE_TEST_MODE");
+  await Deno.writeTextFile(receipt, "yes");
+  if (mode === "refusal") return Response.json({status:"completed",model:"gpt-6-luna",output:[
+    {type:"message",role:"assistant",content:[{type:"refusal",refusal:"private refusal"}]}
+  ]});
+  if (mode === "auth") return new Response("", {status:401});
+  if (mode === "provider") return new Response("", {status:503});
+  if (mode === "transport") throw new Error("private transport failure");
   const source = mode === "invalid" ? 65 : 66;
   const diagnosis = mode === "invented" ? "Press Enter to close history" : mode === "inconclusive" ? "insufficient-evidence" : "text-wait-timeout";
   const answer = JSON.stringify({diagnosis,log:1964,source});
@@ -394,23 +431,37 @@ describe("production CI triage", () => {
         mode: witness + "-witness",
         credential: true,
       }).expect();
-      expect(result.stdout).toContain(
-        witness === "missing"
-          ? "no supported literal text assertion"
-          : "multiple or unresolved timeout witnesses",
-      );
-      expect(yield* exists(join(cwd, "provider-called-" + witness + "-witness"))).toBe(false);
+      expect(result.stdout).toContain("Insufficient evidence to diagnose");
+      expect(yield* exists(join(cwd, "provider-called-" + witness + "-witness"))).toBe(true);
     }
+
+    yield* routes(false, "missing");
+    const invalidFallback = yield* runTriage(cwd, "invalid-fallback.jsonl", false, {
+      mode: "invalid-fallback",
+      credential: true,
+    }).expect();
+    expect(yield* exists(join(cwd, "provider-called-invalid-fallback"))).toBe(true);
+    expect(invalidFallback.stdout).toContain("provider returned no validated diagnosis");
+    expect(invalidFallback.stdout).not.toContain("diagnostic-999");
 
     yield* routes(false);
     const missing = yield* runTriage(cwd, "missing.jsonl", false, {
       mode: "missing",
       credential: false,
     }).expect();
-    expect(missing.stdout).toContain("Configure OPENAI_API_KEY");
+    expect(missing.stdout).toContain("missing credential (OPENAI_API_KEY)");
     expect(yield* exists(join(cwd, "provider-called-missing"))).toBe(false);
 
-    for (const mode of ["refusal", "invalid", "invented", "inconclusive", "accepted"]) {
+    for (const mode of [
+      "refusal",
+      "auth",
+      "provider",
+      "transport",
+      "invalid",
+      "invented",
+      "inconclusive",
+      "accepted",
+    ]) {
       const result = yield* runTriage(cwd, mode + ".jsonl", false, {
         mode,
         credential: true,
@@ -429,7 +480,16 @@ describe("production CI triage", () => {
         expect(result.stdout).toContain("The supplied evidence did not support a diagnosis.");
         expect(result.stdout).not.toContain("The cause is undetermined.");
       } else {
-        expect(result.stdout).toContain("provider returned no validated diagnosis");
+        const status = {
+          refusal: "provider refusal",
+          auth: "provider credential error",
+          provider: "provider error",
+          transport: "transport error",
+        };
+        expect(result.stdout).toContain(
+          Object.entries(status).find(([name]) => name === mode)?.[1] ??
+            "provider returned no validated diagnosis",
+        );
         expect(result.stdout).not.toContain("Codex judgment");
       }
       const journal = yield* readTextFile(join(cwd, mode + ".jsonl"));
@@ -443,5 +503,52 @@ describe("production CI triage", () => {
       }
       assertPrivateJournal(journal);
     }
+  });
+  it("reviews a formerly skipped production diagnostic and an unknown setup failure on earlier attempts", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-prior-attempt-");
+    yield* configureGh(cwd);
+    yield* configureReviewControl(cwd);
+    const scenario = "Detailed activity follows the component that entered";
+    const failure = job(101, 1, "Test", "failure", [
+      `[xmd test] fail test "${scenario}" at specs/sidekick.test.md:1110:1 (error)`,
+      `${scenario}: Function component TempDir error: Function component XMD.Build error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Round 1 · ● running" in viewport`,
+    ]);
+    const setup = job(102, 2, "Install dependencies", "failure", ["Error: unknown install error"]);
+    const noStep = job(103, 2, "No steps in listing", "failure", []);
+    yield* writeTextFile(
+      join(cwd, "routes.json"),
+      JSON.stringify({
+        [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 3 },
+        [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: {
+          jobs: [{ ...failure, log: undefined, run_id: 42, head_sha: sha }],
+        },
+        [prefix + "/runs/42/attempts/2/jobs?per_page=100&page=1"]: {
+          jobs: [
+            { ...setup, log: undefined, run_id: 42, head_sha: sha },
+            { ...noStep, log: undefined, steps: [], run_id: 42, head_sha: sha },
+          ],
+        },
+        [prefix + "/runs/42/artifacts?per_page=100&page=1"]: { artifacts: [] },
+        [prefix + "/jobs/101/logs"]: "\n".repeat(1982) + failure.log,
+        [prefix + "/jobs/102/logs"]: setup.log,
+      }),
+    );
+    const result = yield* runTriage(cwd, "historical.jsonl", false, {
+      mode: "historical",
+      credential: true,
+      attempt: 3,
+    }).expect();
+    expect(result.stdout).toContain("Job listing unavailable for attempt 3");
+    expect(result.stdout).toContain("for attempt 1: Observed diagnostic");
+    expect(result.stdout).toContain("[Job 101, log line 1984]");
+    expect(result.stdout).toContain("for attempt 2: Insufficient evidence");
+    expect(yield* exists(join(cwd, "provider-called-historical-101"))).toBe(true);
+    expect(yield* exists(join(cwd, "provider-called-historical-102"))).toBe(true);
+    expect(yield* exists(join(cwd, "provider-called-historical-103"))).toBe(true);
+    expect(result.stdout).toContain("for attempt 2: Insufficient evidence to diagnose. [Job 103]");
+    const journal = yield* readTextFile(join(cwd, "historical.jsonl"));
+    expect(journal).not.toContain("unknown install error");
+    expect(journal).not.toContain("Detailed activity follows the component that entered");
+    expect(journal).not.toContain("TRIAGE_CONTROL_CREDENTIAL");
   });
 });
