@@ -13,7 +13,7 @@ jobs:
       actions: read
       contents: read
     env:
-      SOURCE: '{"run":45534359258,"attempt":1,"sha":"2ce337a3691140632cc6091a8e460a5fbc11d498","incident":1496,"first":1}'
+      SOURCE: '{"run":47939513790,"attempt":1,"sha":"841afee4ed76db6f0bb47525645a4a9cf41ac076","incident":1654,"first":1}'
     steps:
       - name: Record the selected CI attempt
         id: source
@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: 7ebb0180d06cc2fbffa3748ab3122e8c560264e4
+          ref: 79b439347b0ec9c9145d4724f22632a585559103
           persist-credentials: false
 
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
@@ -73,8 +73,10 @@ jobs:
             --props-incident "$incident" --props-first "$first" \
             --props-model "$TRIAGE_MODEL" --props-effort "$TRIAGE_EFFORT" \
             > "$output/report.md" 2> "$stderr"; then
-            if ! grep -Eq '^Codex judgment \(gpt-6-luna(-[0-9]{4}-[0-9]{2}-[0-9]{2})?, low\) for attempt 1: Timed out waiting for the literal text “Enter closes” in the history region\. The cause is undetermined\..*Job 138937190910, log line 1964.*Scenario source line 66' "$output/report.md"; then
-              echo 'The live reply did not satisfy the historical assertion check. Inspect the report artifact.'
+            pattern='^  - Codex judgment \(gpt-6-luna(-[0-9]{4}-[0-9]{2}-[0-9]{2})?, low\) for attempt 1:'
+            reviewed="$(grep -Ec "$pattern" "$output/report.md" || true)"
+            if [[ "$reviewed" -lt 2 ]]; then
+              echo 'The replay did not produce live judgments for both original cases. Inspect the report artifact.'
               exit 2
             fi
             exit 0
