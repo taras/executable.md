@@ -581,6 +581,14 @@ const launchActions = [
     ["text"],
   ),
   registration(
+    "XMD.Repl.SidekickExchange",
+    function* (props) {
+      return yield* (yield* scriptedSidekick()).exchange(MessageReference.parse(props.message));
+    },
+    { message: { type: "object" } },
+    ["message"],
+  ),
+  registration(
     "XMD.Repl.SidekickStatus",
     function* ({ timeout }) {
       const sidekick = yield* scriptedSidekick();

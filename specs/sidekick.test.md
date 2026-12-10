@@ -199,6 +199,8 @@
             <Fail message={failure.message + "\nSidekick busy=" + status.busy + ", phase=" + (status.exchange?.activity?.phase ?? "none") + ", preview=" + (status.exchange?.preview != null) + ", admitted entries=" + status.entries.length} />
           </Catch>
         </Try>
+        <XMD.Repl.SidekickStatus as="chat" />
+        <AssertEquals actual={chat.messages.length} expected={2} msg="The fixture's initialization and the review request" />
         <File path="start">release</File>
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Alpha one." />
@@ -220,6 +222,8 @@
         <File path="stream-second">release</File>
         <Terminal.WaitForText text="claude · second · streaming · " at={{row: round.row + 2, column: round.column}} />
         <File path="finish-second">release</File>
+        <XMD.Repl.SidekickExchange message={chat.messages.at(-1)} as="review" />
+        <AssertStringIncludes actual={review.output} expected="Checkout review complete." />
         <Terminal.WaitForText text="[S] Checkout review complete." count={2} />
         <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="settled" />
         <Terminal.WaitForText text="claude · first · Completed · " at={{row: settled.row + 1, column: settled.column}} />
