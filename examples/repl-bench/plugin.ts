@@ -216,12 +216,15 @@ const TypingLatency: FunctionComponent = function* (props) {
   }
   const wanted = typingProps.parse(props);
   const directory = yield* cwd();
+  const reportPath = resolve(directory, wanted.report);
   const report = yield* measurePairedTyping(
     { checkout: resolve(directory, wanted.baseline), revision: wanted.baselineRevision },
     { checkout: resolve(directory, wanted.candidate), revision: wanted.candidateRevision },
-    resolve(directory, wanted.report),
+    reportPath,
   );
-  return (yield* hasBinding()) ? report : pairedTypingTables(report).join("\n");
+  return (yield* hasBinding())
+    ? report
+    : [...pairedTypingTables(report), `Run records are linked from ${reportPath}`].join("\n");
 };
 
 function* mountedRepl(
