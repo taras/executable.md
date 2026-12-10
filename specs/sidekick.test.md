@@ -222,7 +222,7 @@
         <File path="stream-second">release</File>
         <Terminal.WaitForText text="claude · second · streaming · " at={{row: round.row + 2, column: round.column}} />
         <File path="finish-second">release</File>
-        <XMD.Repl.SidekickExchange message={chat.messages.at(-1)} as="review" />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={chat.messages.at(-1)} as="review" />
         <AssertStringIncludes actual={review.output} expected="Checkout review complete." />
         <Terminal.WaitForText text="[S] Checkout review complete." count={2} />
         <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="settled" />

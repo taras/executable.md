@@ -581,7 +581,7 @@ const launchActions = [
     ["text"],
   ),
   registration(
-    "XMD.Repl.SidekickExchange",
+    "XMD.Repl.Sidekick.AwaitMessageHandled",
     function* (props) {
       return yield* (yield* scriptedSidekick()).exchange(MessageReference.parse(props.message));
     },
