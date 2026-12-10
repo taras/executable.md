@@ -29,13 +29,13 @@ const Run = z.object({
   samples: z.array(TypingSampleSchema).length(EDITS),
 });
 type Run = z.infer<typeof Run>;
-const PREFIX = "XMD_TYPING_SAMPLE ";
+export const TYPING_SAMPLE_PREFIX = "XMD_TYPING_SAMPLE ";
 
-function readRuns(stdout: string, revision: string): Map<string, Run> {
+export function readTypingRuns(stdout: string, revision: string): Map<string, Run> {
   const runs = new Map<string, Run>();
   for (const line of stdout.split("\n")) {
-    if (line.startsWith(PREFIX)) {
-      const run = Run.parse(JSON.parse(line.slice(PREFIX.length)));
+    if (line.startsWith(TYPING_SAMPLE_PREFIX)) {
+      const run = Run.parse(JSON.parse(line.slice(TYPING_SAMPLE_PREFIX.length)));
       if (run.revision !== revision || runs.has(run.workload.name)) {
         throw new Error(
           `Unexpected or repeated result for ${run.workload.name} at ${run.revision}.`,
@@ -70,8 +70,8 @@ export function compareTypingRuns(
   baseline: { readonly revision: string; readonly stdout: string },
   candidate: { readonly revision: string; readonly stdout: string },
 ) {
-  const beforeRuns = readRuns(baseline.stdout, baseline.revision);
-  const afterRuns = readRuns(candidate.stdout, candidate.revision);
+  const beforeRuns = readTypingRuns(baseline.stdout, baseline.revision);
+  const afterRuns = readTypingRuns(candidate.stdout, candidate.revision);
   const workloads = WORKLOADS.map((workload) => {
     const before = beforeRuns.get(workload.name);
     const after = afterRuns.get(workload.name);

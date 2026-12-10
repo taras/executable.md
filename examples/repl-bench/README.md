@@ -193,6 +193,31 @@ dirty status, working directory, and dimensions. Failed launches keep their
 available evidence. `Terminal.Screenshot` saves the visible viewport and
 binds its path. Use separate names for the checkpoints you compare.
 
+## Read a benchmark result
+
+The typing comparison below prints a `result.json` path for each of its four
+measurements. The mounted Sidekick scroll benchmark prints one path:
+
+```text
+deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+  examples/repl-bench/scroll-latency.ts
+```
+
+Each path is under `.bench/<run-id>/` in the tooling checkout. The record exists
+before the measurement process starts. Once the process finishes, it records
+the outcome, available exit status, and links to captured samples and logs.
+Resolve those paths relative to `result.json`. Copy the whole run directory to
+move the evidence. A null field means there is no observed or applicable value.
+If the runner cannot finalize the record, `completion` stays null. A failed run
+keeps its first error and any available child output.
+
+Result and sample files are written outside the timed samples. Typing measures
+character dispatch to the completed emulator write. Scrolling measures dispatch
+of a three-notch burst until the mounted screen shows the expected nine-row
+movement. The scroll fixture is idle and has no release cadence. Its result
+checks both directions, the return to the starting row, and the final Sidekick
+pane against the starting pane. This is a local measurement, not a CI budget.
+
 ## Compare mounted typing latency
 
 Prepare a clean baseline and candidate worktree with `deno task setup`. Run

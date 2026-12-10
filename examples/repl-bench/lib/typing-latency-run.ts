@@ -5,7 +5,16 @@ import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertPinnedWorktree } from "./run.ts";
-import { comparePairedTypingRuns } from "./typing-latency-report.ts";
+import {
+  comparePairedTypingRuns,
+  EDITS,
+  readTypingRuns,
+  TYPING_SAMPLE_PREFIX,
+  VIEWPORT,
+  WARMUP,
+  WORKLOADS,
+} from "./typing-latency-report.ts";
+import { recordBenchmark } from "./benchmark-result.ts";
 
 const STAGED = [
   ["../tests/mounted-typing.test.ts", "tests/mounted-typing.ts"],
@@ -40,34 +49,49 @@ function* pin(checkout: string, expected: string | undefined) {
   return { checkout, revision };
 }
 
-// The executable and arguments are fixed; only a pinned, clean, prepared worktree root varies.
-function* measure({ checkout, revision }: { checkout: string; revision: string }) {
-  return yield* quietly(function* () {
-    yield* assertPinnedWorktree(checkout, revision);
-    // Keep the same import depth as examples/repl-bench in both worktrees.
-    const scratch = join(checkout, ".bench", `typing-${crypto.randomUUID()}`);
-    yield* ensure(() => rm(scratch, { recursive: true, force: true }));
-    for (const [file, local] of STAGED) {
-      const staged = join(scratch, local);
-      yield* ensureDir(dirname(staged));
-      yield* copyFile(fileURLToPath(new URL(file, import.meta.url)), staged);
-    }
-    const result = yield* exec(Deno.execPath(), {
-      cwd: checkout,
-      env: { ...Deno.env.toObject(), XMD_TYPING_BENCH_REVISION: revision },
-      arguments: [
-        "test",
-        "--allow-all",
-        "--cached-only",
-        "--frozen",
-        "--node-modules-dir=none",
-        "--no-check",
-        join(scratch, STAGED[0][1]),
-      ],
-    }).expect();
-    yield* assertPinnedWorktree(checkout, revision);
-    return { revision, stdout: result.stdout };
-  });
+function* measure(
+  { checkout, revision }: { checkout: string; revision: string },
+  order: { comparisonId: string; position: number; side: string },
+) {
+  yield* assertPinnedWorktree(checkout, revision);
+  return yield* recordBenchmark(
+    {
+      revision,
+      dirty: false,
+      fixture: { kind: "mounted-typing", workloads: WORKLOADS, edits: EDITS, warmup: WARMUP },
+      viewport: VIEWPORT,
+      inputCadence: { kind: "after-visible-edit" },
+      releaseCadence: null,
+      order,
+    },
+    TYPING_SAMPLE_PREFIX,
+    function* (execute) {
+      // Keep the same import depth as examples/repl-bench in both worktrees.
+      const scratch = join(checkout, ".bench", `typing-${crypto.randomUUID()}`);
+      yield* ensure(() => rm(scratch, { recursive: true, force: true }));
+      for (const [file, local] of STAGED) {
+        const staged = join(scratch, local);
+        yield* ensureDir(dirname(staged));
+        yield* copyFile(fileURLToPath(new URL(file, import.meta.url)), staged);
+      }
+      const stdout = yield* execute(Deno.execPath(), {
+        cwd: checkout,
+        env: { ...Deno.env.toObject(), XMD_TYPING_BENCH_REVISION: revision },
+        arguments: [
+          "test",
+          "--allow-all",
+          "--cached-only",
+          "--frozen",
+          "--node-modules-dir=none",
+          "--no-check",
+          join(scratch, STAGED[0][1]),
+        ],
+      });
+      yield* assertPinnedWorktree(checkout, revision);
+      readTypingRuns(stdout, revision);
+      return { revision, stdout };
+    },
+  );
 }
 
 export interface TypingSide {
@@ -84,8 +108,15 @@ export function* measurePairedTyping(baseline: TypingSide, candidate: TypingSide
     throw new Error("Supply two separate prepared worktrees.");
   }
   const runs = [];
-  for (const side of [base, head, head, base]) {
-    runs.push(yield* measure(side));
+  const comparisonId = crypto.randomUUID();
+  for (const [index, side] of [base, head, head, base].entries()) {
+    runs.push(
+      yield* measure(side, {
+        comparisonId,
+        position: index + 1,
+        side: side === base ? "baseline" : "candidate",
+      }),
+    );
   }
   const paired = comparePairedTypingRuns([runs[0], runs[1], runs[2], runs[3]]);
   yield* ensureDir(dirname(report));
