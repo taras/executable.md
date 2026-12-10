@@ -21,7 +21,12 @@ const actions: readonly WheelAction[] = [
   { direction: "up", expectedRows: -9 },
   { direction: "down", expectedRows: 9 },
 ];
-export const INPUT = { kind: "frame-paced-wheel-bursts", notches: 3, pauseMs: 50, actions };
+export const INPUT = {
+  kind: "single-feed-wheel-bursts",
+  notchesPerFeed: 3,
+  idleBeforeFeedMs: 50,
+  actions,
+};
 
 interface Sample {
   direction: WheelAction["direction"];
@@ -76,7 +81,7 @@ if (import.meta.main) {
     const cell = initial.locate(tail);
     const point = { row: cell.row - 4, column: cell.column };
     for (const { direction, expectedRows: expected } of INPUT.actions) {
-      yield* sleep(INPUT.pauseMs);
+      yield* sleep(INPUT.idleBeforeFeedMs);
       const before = page.screen();
       const from = marker(before);
       if (from === null) {
@@ -85,7 +90,7 @@ if (import.meta.main) {
       const check: Observation = { expected, observed: null, passed: false };
       movement.push(check);
       const started = performance.now();
-      yield* page.wheel(direction, point, INPUT.notches);
+      yield* page.wheel(direction, point, INPUT.notchesPerFeed);
       const changed = yield* page.until(`wheel movement of ${expected} rows`, (screen) => {
         if (screen.index <= before.index) {
           return false;
@@ -101,7 +106,7 @@ if (import.meta.main) {
         writes: changed.index - before.index,
       });
     }
-    yield* sleep(INPUT.pauseMs);
+    yield* sleep(INPUT.idleBeforeFeedMs);
     const final = page.screen();
     const observed = marker(final);
     endpoint = { expected: anchor, observed, passed: observed === anchor };

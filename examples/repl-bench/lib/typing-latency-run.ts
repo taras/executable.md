@@ -2,9 +2,9 @@ import { copyFile, ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
 import { ensure, scoped, until, type Operation } from "effection";
 import { realpath } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertPinnedWorktree } from "./run.ts";
+import { assertPinnedWorktree, checkoutState, root } from "./run.ts";
 import {
   comparePairedTypingRuns,
   EDITS,
@@ -52,12 +52,16 @@ function* pin(checkout: string, expected: string | undefined) {
 function* measure(
   { checkout, revision }: { checkout: string; revision: string },
   order: { comparisonId: string; position: number; side: string },
+  announce?: (resultPath: string) => void,
 ) {
-  yield* assertPinnedWorktree(checkout, revision);
+  const measured = yield* checkoutState(checkout, revision);
+  const tooling = yield* checkoutState(root);
   return yield* recordBenchmark(
     {
-      revision,
-      dirty: false,
+      checkout,
+      revision: measured.revision,
+      dirty: measured.dirty,
+      tooling: { checkout: root, revision: tooling.revision, dirty: tooling.dirty },
       fixture: { kind: "mounted-typing", workloads: WORKLOADS, edits: EDITS, warmup: WARMUP },
       viewport: VIEWPORT,
       inputCadence: { kind: "after-visible-edit" },
@@ -65,7 +69,8 @@ function* measure(
       order,
     },
     TYPING_SAMPLE_PREFIX,
-    function* (execute) {
+    function* (execute, resultPath) {
+      announce?.(resultPath);
       // Keep the same import depth as examples/repl-bench in both worktrees.
       const scratch = join(checkout, ".bench", `typing-${crypto.randomUUID()}`);
       yield* ensure(() => rm(scratch, { recursive: true, force: true }));
@@ -89,7 +94,7 @@ function* measure(
       });
       yield* assertPinnedWorktree(checkout, revision);
       readTypingRuns(stdout, revision);
-      return { revision, stdout };
+      return { revision, stdout, resultPath };
     },
   );
 }
@@ -101,24 +106,40 @@ export interface TypingSide {
 }
 
 /** Measures base, candidate, candidate, base sequentially and writes the paired report. */
-export function* measurePairedTyping(baseline: TypingSide, candidate: TypingSide, report: string) {
+export function* measurePairedTyping(
+  baseline: TypingSide,
+  candidate: TypingSide,
+  report: string,
+  announce?: (resultPath: string) => void,
+) {
   const base = yield* pin(yield* until(realpath(baseline.checkout)), baseline.revision);
   const head = yield* pin(yield* until(realpath(candidate.checkout)), candidate.revision);
   if (base.checkout === head.checkout) {
     throw new Error("Supply two separate prepared worktrees.");
   }
-  const runs = [];
+  const runs: { revision: string; stdout: string; resultPath: string }[] = [];
   const comparisonId = crypto.randomUUID();
   for (const [index, side] of [base, head, head, base].entries()) {
     runs.push(
-      yield* measure(side, {
-        comparisonId,
-        position: index + 1,
-        side: side === base ? "baseline" : "candidate",
-      }),
+      yield* measure(
+        side,
+        {
+          comparisonId,
+          position: index + 1,
+          side: side === base ? "baseline" : "candidate",
+        },
+        announce,
+      ),
     );
   }
-  const paired = comparePairedTypingRuns([runs[0], runs[1], runs[2], runs[3]]);
+  const compared = comparePairedTypingRuns([runs[0], runs[1], runs[2], runs[3]]);
+  const paired = {
+    ...compared,
+    sequence: compared.sequence.map((entry, index) => ({
+      ...entry,
+      result: relative(dirname(report), runs[index].resultPath),
+    })),
+  };
   yield* ensureDir(dirname(report));
   yield* writeTextFile(report, JSON.stringify(paired, null, 2) + "\n");
   return paired;
