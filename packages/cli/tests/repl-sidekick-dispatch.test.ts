@@ -119,7 +119,7 @@ describe("shared Sidekick dispatch", () => {
         "pasted tail at the middle caret",
         (one) => one.found("lastafter", COMPOSER_VALUE) > 0,
       );
-      expect(page.screen().shows("Exit saves local waiting messages.")).toBe(false);
+      expect(page.screen().rows.some((row) => /\sX\s*$/.test(row))).toBe(false);
       expect(page.repl.fake.prompts).toHaveLength(busy ? 1 : 0);
       const pasted = yield* settledReading(page.repl);
       expect(pasted.chat.filter((one) => one.kind === "message")).toEqual(
@@ -133,7 +133,7 @@ describe("shared Sidekick dispatch", () => {
           (one) => sidekickIdle(one) && one.shows("original joined"),
         );
         expect(page.screen().found("lastafter", COMPOSER_VALUE)).toBe(1);
-        expect(page.screen().shows("Exit saves local waiting messages.")).toBe(false);
+        expect(page.screen().rows.some((row) => /\sX\s*$/.test(row))).toBe(false);
         expect(page.repl.fake.prompts).toHaveLength(1);
         expect(
           (yield* settledReading(page.repl)).chat.filter((one) => one.kind === "message"),
@@ -305,7 +305,7 @@ describe("shared Sidekick dispatch", () => {
       "preview and queued message visible",
       (one) =>
         one.shows("Overlapping delta.") &&
-        one.shows("Exit saves local waiting messages.") &&
+        one.rows.some((row) => row.includes("queued during preview") && /\sX\s*$/.test(row)) &&
         one.found("queued during preview", COMPOSER_VALUE) === 0,
     );
     fake.releaseDeltas();
@@ -314,7 +314,7 @@ describe("shared Sidekick dispatch", () => {
       "queue advanced without another key",
       (one) =>
         one.shows("queued during preview") &&
-        !one.shows("Exit saves local waiting messages.") &&
+        !one.rows.some((row) => row.includes("queued during preview") && /\sX\s*$/.test(row)) &&
         sidekickStopShown(one),
     );
     fake.releaseTurn();
@@ -377,7 +377,7 @@ describe("shared Sidekick dispatch", () => {
       yield* page.repl.fake.startedTurns(1);
       yield* queueSend(page, "withdraw me", ENQUEUE);
       yield* page.until("first waiting row", (one) =>
-        one.shows("Exit saves local waiting messages."),
+        one.rows.some((row) => row.includes("withdraw me") && /\sX\s*$/.test(row)),
       );
       yield* queueSend(page, "remaining request", ENQUEUE);
       yield* page.until(
@@ -496,9 +496,11 @@ describe("shared Sidekick dispatch", () => {
     yield* page.press(ENQUEUE, TRAY_CONTROLS);
     yield* page.until(
       "freed capacity accepts the previously refused text",
-      (one) =>
-        one.found("refused seventeenth", COMPOSER_VALUE) === 0 &&
-        one.shows("Exit saves local waiting messages."),
+      (one) => one.found("refused seventeenth", COMPOSER_VALUE) === 0,
+    );
+    yield* page.wheel("down", page.screen().locate("waiting-14"));
+    yield* page.until("newly accepted text has a queue removal control", (one) =>
+      one.rows.some((row) => row.includes("refused seventeenth") && /\sX\s*$/.test(row)),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
     const visibleWaiting = () =>
@@ -520,7 +522,7 @@ describe("shared Sidekick dispatch", () => {
     yield* page.repl.fake.startedTurns(1);
     yield* queueSend(page, "next request", ENQUEUE);
     yield* page.until("pending before failure", (one) =>
-      one.shows("Exit saves local waiting messages."),
+      one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     page.repl.fake.releaseTurn();
     yield* page.until("failure Resume", (one) => one.shows("[Resume queue]"));
@@ -529,7 +531,7 @@ describe("shared Sidekick dispatch", () => {
       "blocked Send remains",
       (one) =>
         one.found("blocked composer", COMPOSER_VALUE) === 1 &&
-        one.shows("Exit saves local waiting messages."),
+        one.rows.some((row) => row.includes("next request") && /\sX\s*$/.test(row)),
     );
     expect(page.repl.fake.prompts).toHaveLength(1);
     yield* page.press("[Resume queue]");

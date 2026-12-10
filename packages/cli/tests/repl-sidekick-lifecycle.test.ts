@@ -1345,7 +1345,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       yield* selectPane(page, "bindings");
       yield* selectPane(page, "sidekick");
       const before = page.screen();
-      const queue = before.rows.find((row) => row.includes("Exit saves local waiting messages."));
+      const queue = before.rows.find((row) => /\sX\s*$/.test(row));
       yield* typed(page, "next question");
       expect(page.screen().shows("kept draftnext")).toBe(false);
       repl.terminal.feed("\x03");
@@ -1359,9 +1359,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
       expect(cleared.shows("Entry 1 running")).toBe(true);
       const held = (yield* settledReading(repl)).model.entries;
       expect(held.map((entry) => [entry.key, entry.terminal])).toEqual([["entry-1", undefined]]);
-      expect(cleared.rows.find((row) => row.includes("Exit saves local waiting messages."))).toBe(
-        queue,
-      );
+      expect(cleared.rows.find((row) => /\sX\s*$/.test(row))).toBe(queue);
       expect(repl.fake.prompts).toHaveLength(1);
       expect(repl.outcome()).toBe(undefined);
       // Still the message box's keystrokes, and still a running command.

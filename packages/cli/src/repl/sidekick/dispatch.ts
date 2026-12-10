@@ -140,7 +140,7 @@ export interface SidekickPendingMessage {
 export interface SidekickQueueSnapshot {
   readonly pending: readonly SidekickPendingMessage[];
   readonly held:
-    | { readonly kind: "paused"; readonly reason: string }
+    | { readonly kind: "paused"; readonly reason?: never }
     | { readonly kind: "stopped"; readonly reason: string }
     | { readonly kind: "failure"; readonly reason: string }
     | undefined;
@@ -299,7 +299,7 @@ export function* useSidekickDispatch(options: {
       if (!owner.reading.ok || saved.conversation !== (owner.reading.value.active ?? null)) {
         return;
       }
-      held = Object.freeze({ kind: "paused", reason: "Held · Saved on Exit" });
+      held = Object.freeze({ kind: "paused" });
       for (const text of saved.messages) {
         const staged = yield* dispatch.send(text, undefined, false, true);
         if (!staged.ok) {

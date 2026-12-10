@@ -741,18 +741,20 @@ describe("Flow 1 composer beside waiting messages", () => {
     yield* typed(page, "waiting message");
     yield* page.press(ENQUEUE, TRAY_CONTROLS);
     const queued = yield* page.until("the waiting message", (one) =>
-      one.shows("Exit saves local waiting messages."),
+      one.rows.some((row) => row.includes("waiting message") && /\sX\s*$/.test(row)),
     );
     const screen = page.repl.terminal.screen;
     if (screen === undefined) {
       throw new Error("the mounted terminal has no screen");
     }
-    const notice = queued.locate("Exit saves local waiting messages.");
+    const item = queued.locate("[U] waiting message");
+    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 1);
+
     const corner = composerAt(queued);
     const enqueue = queued.locate(ENQUEUE, TRAY_CONTROLS);
-    // The tray's gutter column and the notice itself keep the shaded tray.
-    for (const column of [corner.column - 1, notice.column, WIDE.columns - 1]) {
-      expect([column, screen.styleAt(column, notice.row).background]).toEqual([
+    // The tray's gutter column and the waiting row keep the shaded tray.
+    for (const column of [corner.column - 1, item.column, WIDE.columns - 1]) {
+      expect([column, screen.styleAt(column, item.row).background]).toEqual([
         column,
         REPL_PALETTE.composerSurface,
       ]);
