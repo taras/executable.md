@@ -1,4 +1,4 @@
-import { ensureDir, exists, writeTextFile } from "@effectionx/fs";
+import { ensureDir } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
 import {
   capture,
@@ -35,7 +35,7 @@ import {
 } from "./lib/protocol.ts";
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
-import { requestFile, readProviderRequests } from "./lib/provider-requests.ts";
+import { createSidekickAgentCallLog } from "./lib/sidekick-agent-call-log.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
@@ -85,40 +85,9 @@ function createTerminal(initial: Size, entryHome?: string) {
 }
 
 const TerminalContext = createContext<ReturnType<typeof createTerminal>>("xmd.repl-bench.terminal");
-const ProviderRequests = createContext<
-  ((includeSetup: boolean, method?: string) => ReturnType<typeof readProviderRequests>) | undefined
->("xmd.repl-bench.provider-requests", undefined);
-const PrepareProviderRequests = createContext<
-  ((home: string, resumed: boolean, controlled: boolean) => Operation<void>) | undefined
->("xmd.repl-bench.prepare-provider-requests", undefined);
-
-const RecordProviderRequests: FunctionComponent = function* (_, invocation) {
-  if (!invocation.hasContent()) {
-    throw new Error("Use a paired <ReplBench.SidekickProvider.Record>");
-  }
-  yield* PrepareProviderRequests.set(function* (home, resumed, controlled) {
-    if (!controlled) {
-      throw new Error(
-        "ReplBench.SidekickProvider.Record requires a Bench scenario or bench-session-peer.",
-      );
-    }
-    const path = join(home, requestFile);
-    if (resumed) {
-      if (!(yield* exists(path))) {
-        throw new Error(
-          "This resumed launch has no request history for the original conversation.",
-        );
-      }
-    } else {
-      yield* ensureDir(home);
-      yield* writeTextFile(path, "");
-    }
-    yield* ProviderRequests.set((includeSetup, method) =>
-      readProviderRequests(path, includeSetup, method),
-    );
-  });
-  return yield* content();
-};
+const SidekickAgentCallLog = createContext<
+  Yielded<ReturnType<typeof createSidekickAgentCallLog>> | undefined
+>("xmd.repl-bench.sidekick-agent-call-log", undefined);
 
 const LaunchRevision = createContext<string | null>("xmd.repl-bench.launch-revision");
 const EntryBench = createContext("xmd.repl-bench.entry", false);
@@ -140,6 +109,7 @@ const Sidekick = createContext<Yielded<ReturnType<typeof attachSidekick>> | unde
 interface Resume {
   location: string;
   home: string;
+  callLog?: Yielded<ReturnType<typeof createSidekickAgentCallLog>>;
 }
 const Resumes =
   createContext<WeakMap<object, Resume & { dimensions: Size }>>("xmd.repl-bench.resumes");
@@ -155,6 +125,7 @@ const wait = z.object({
 });
 const bench = size.partial().extend({
   expectExit: z.boolean().default(false),
+  recordAgentCalls: z.boolean().default(false),
   waitTimeout: z.string().optional(),
   scenario: z.string().min(1).optional(),
   "sidekick-agent": z.string().min(1).optional(),
@@ -182,6 +153,7 @@ const Terminal: FunctionComponent = function* (props, invocation) {
   const home = test === undefined ? yield* useTempDirectory("xmd-repl-terminal-") : undefined;
   yield* TerminalContext.set(createTerminal(initial, home));
   yield* Sidekick.set(undefined);
+  yield* SidekickAgentCallLog.set(undefined);
   yield* RegionContext.set(undefined);
   yield* WaitTimeout.set(undefined);
   return yield* content();
@@ -228,7 +200,7 @@ function* mountedRepl(
   waitTimeout: number | undefined,
 ) {
   if (
-    (yield* PrepareProviderRequests.get()) !== undefined ||
+    wanted.recordAgentCalls ||
     wanted.expectExit ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
@@ -262,6 +234,7 @@ function* mountedRepl(
     delete active.dispatch;
   });
   yield* Sidekick.set(undefined);
+  yield* SidekickAgentCallLog.set(undefined);
   yield* TerminalContext.set(terminal);
   yield* LaunchRevision.set(null);
   yield* RegionContext.set(undefined);
@@ -286,7 +259,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const build = yield* Build.get();
   if (
     test === undefined &&
-    ((yield* PrepareProviderRequests.get()) !== undefined ||
+    (wanted.recordAgentCalls ||
       wanted.entryBenchFixture ||
       wanted.entryPermissionFixture ||
       wanted.scenario !== undefined ||
@@ -381,6 +354,12 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const scenario = wanted.scenario === undefined ? undefined : resolve(directory, wanted.scenario);
   let attachment: string | undefined;
   const sessionPeer = sidekickAgent === "bench-session-peer";
+  if (wanted.recordAgentCalls && scenario === undefined && !sessionPeer) {
+    throw new Error("recordAgentCalls requires a Bench scenario or bench-session-peer.");
+  }
+  if (sessionPeer && !wanted.recordAgentCalls) {
+    throw new Error("Use bench-session-peer with recordAgentCalls={true}.");
+  }
   if (sidekickAgent !== undefined) {
     if (sessionPeer) {
       args.push("--plugin", fileURLToPath(new URL("./lib/scripted-sidekick.ts", import.meta.url)));
@@ -443,16 +422,15 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
       });
     }
   }
-  const prepareRequests = yield* PrepareProviderRequests.get();
-  if (prepareRequests) {
-    yield* prepareRequests(
-      launch.home,
-      resume !== undefined,
-      scenario !== undefined || sessionPeer,
-    );
-  } else if (sessionPeer) {
-    throw new Error("Use bench-session-peer inside <ReplBench.SidekickProvider.Record>.");
+  const callLog = wanted.recordAgentCalls
+    ? resume === undefined
+      ? yield* createSidekickAgentCallLog(launch.home)
+      : resume.callLog
+    : undefined;
+  if (wanted.recordAgentCalls && callLog === undefined) {
+    throw new Error("The original REPL launch did not record Sidekick agent calls.");
   }
+  yield* SidekickAgentCallLog.set(callLog);
   const { dispatch, close } = yield* connectDriver(launch);
   yield* dispatch({ action: "ready" });
   let sidekick: Yielded<ReturnType<typeof attachSidekick>> | undefined;
@@ -489,7 +467,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
       ? Object.freeze({ location: exit.location, home: launch.home })
       : null;
   if (reference !== null) {
-    resumes?.set(reference, { ...reference, dimensions: terminal.dimensions });
+    resumes?.set(reference, { ...reference, callLog, dimensions: terminal.dimensions });
   }
   return bind ? { ...exit, resume: reference } : rendered;
 };
@@ -539,6 +517,7 @@ const replLaunch = {
   ...registration("XMD.Repl", XmdRepl, {
     ...dimensions,
     expectExit: boolean,
+    recordAgentCalls: boolean,
     waitTimeout: string,
     scenario: string,
     "sidekick-agent": string,
@@ -779,7 +758,6 @@ export default Plugin({
     if (command === "test" || command === "repl") {
       yield* registerComponents([
         registration("Terminal", Terminal, dimensions, ["columns", "rows"]),
-        registration("ReplBench.SidekickProvider.Record", RecordProviderRequests),
         registration("XMD.Build", XmdBuild, { checkout: string, expectedRevision: string }, [
           "checkout",
         ]),
@@ -798,15 +776,15 @@ export default Plugin({
           ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
         ),
         registration(
-          "ReplBench.SidekickProvider.Requests",
+          "ReplBench.SidekickAgentCalls",
           function* (props) {
-            const requests = yield* ProviderRequests.get();
-            if (!requests) {
+            const callLog = yield* SidekickAgentCallLog.get();
+            if (!callLog) {
               throw new Error(
-                "Read Sidekick provider requests inside a ReplBench.SidekickProvider.Record launch.",
+                "Read Sidekick agent calls inside a REPL launch with recordAgentCalls={true}.",
               );
             }
-            return yield* requests(
+            return yield* callLog.read(
               props.includeSetup === true,
               z.string().optional().parse(props.method),
             );

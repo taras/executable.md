@@ -4,8 +4,7 @@ import { compileDataUri } from "@executablemd/core";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { useDenoComponentModuleLoader } from "@executablemd/core/host/deno";
 import { randomUUID } from "node:crypto";
-import { requestFile } from "./provider-requests.ts";
-import { join } from "node:path";
+import { sidekickAgentCallLogPath } from "./sidekick-agent-call-log.ts";
 
 await main(function* () {
   const [connect, home] = Deno.args;
@@ -18,15 +17,15 @@ await main(function* () {
   );
   yield* useHostFiles();
   yield* useDenoComponentModuleLoader();
-  const path = join(home, requestFile);
+  const path = sidekickAgentCallLogPath(home);
   function record(event: object) {
     return until(Deno.writeTextFile(path, JSON.stringify(event) + "\n", { append: true }));
   }
   yield* runTestAgentWorker({
     connect,
-    requestRecorder: {
-      session: (method, session) => record({ method, session }),
-      *prompt(session, prompt, turn) {
+    agentCallRecorder: {
+      recordSessionCall: (method, session) => record({ method, session }),
+      *recordPromptCall(session, prompt, turn) {
         const id = randomUUID();
         yield* record({ id, session, prompt, attachment: true });
         let result;

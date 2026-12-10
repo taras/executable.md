@@ -1,9 +1,11 @@
 import { writeTextFile } from "@effectionx/fs";
 import { run } from "effection";
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
-import { requestFile, readProviderRequests } from "../lib/provider-requests.ts";
+import {
+  createSidekickAgentCallLog,
+  sidekickAgentCallLogPath,
+} from "../lib/sidekick-agent-call-log.ts";
 
 Deno.test("a Bench snapshot preserves each receipt, its session and its exact text", () =>
   run(function* () {
@@ -19,12 +21,12 @@ Deno.test("a Bench snapshot preserves each receipt, its session and its exact te
       { id: "a", status: "completed", answer: " <Output>Done</Output>\n" },
       { id: "c", status: "failed" },
     ];
+    const log = yield* createSidekickAgentCallLog(home);
     yield* writeTextFile(
-      join(home, requestFile),
+      sidekickAgentCallLogPath(home),
       records.map((r) => JSON.stringify(r)).join("\n") + "\n",
     );
-    const path = join(home, requestFile);
-    const requests = yield* readProviderRequests(path, false);
+    const requests = yield* log.read(false);
     const rows = requests.filter((r) => r.method === "session/prompt");
     assert.deepEqual(
       rows.map((m) => [m.session, m.payload, m.status, m.answer]),
@@ -39,5 +41,5 @@ Deno.test("a Bench snapshot preserves each receipt, its session and its exact te
       rows.map((m) => m.prompt),
       [prompt, marker + "Subtotal", prompt, "Unexpected feedback"],
     );
-    assert.deepEqual(yield* readProviderRequests(path, false), requests);
+    assert.deepEqual(yield* log.read(false), requests);
   }));

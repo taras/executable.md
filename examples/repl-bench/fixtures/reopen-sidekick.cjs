@@ -14,7 +14,7 @@ const { join } = require("node:path");
 
 function record(event, next) {
   appendFile(
-    join(process.env.HOME, "bench-sidekick-provider-requests.jsonl"),
+    join(process.env.HOME, "bench-sidekick-agent-calls.jsonl"),
     JSON.stringify(event) + "\n",
     (error) => {
       if (error) {

@@ -511,8 +511,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
-| `ReplBench.SidekickProvider.Record` | Record provider requests for the enclosed controlled REPL launches. |
-| `ReplBench.SidekickProvider.Requests` | Returns Sidekick session requests in receipt order. Use `method` to filter and `includeSetup` to include the attachment prompt. |
+| `ReplBench.SidekickAgentCalls` | Reads Sidekick agent calls in receipt order. Use `method` to filter and `includeSetup` to include the attachment prompt. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
@@ -629,16 +628,15 @@ fixture provider for the entry to select as `wheel-permission-fixture`. The
 fixture answers no live agent requests and presents a synthetic permission
 request through the REPL's normal entry permission UI.
 
-### Check which requests reached the Sidekick provider
+### Read the calls that reached the Sidekick agent
 
-Wrap a Markdown `scenario` or `bench-session-peer` launch to record its requests.
+Set `recordAgentCalls={true}` on each launch that records agent calls. Use a
+Markdown `scenario` or `bench-session-peer`. Other providers are refused.
 
 ```xmd
-<ReplBench.SidekickProvider.Record>
-  <XMD.Repl sidekick-agent="bench-session-peer">
-    <ReplBench.SidekickProvider.Requests as="requests" />
-  </XMD.Repl>
-</ReplBench.SidekickProvider.Record>
+<ReplBench sidekick-agent="bench-session-peer" recordAgentCalls={true}>
+  <ReplBench.SidekickAgentCalls as="calls" />
+</ReplBench>
 ```
 
 Each row identifies the
@@ -657,8 +655,9 @@ changes to `completed`, `failed`, or `cancelled` when the provider settles it.
 whitespace, or `null`. Pass `includeSetup={true}` to include the attachment
 initialization prompt.
 
-A read returns while a request is held. A clean `resume` carries the history
-into the next launch. Select `bench-session-peer` on both launches to verify
+A read returns while a prompt is held. Reading twice without new agent
+activity returns the same rows. A clean `resume` with `recordAgentCalls={true}`
+continues the same call log. Select `bench-session-peer` on both launches to verify
 session reuse. Its `session/new` assigns a fresh ID and `session/load` restores
 the requested ID. The Retry journey checks the method sequence and the session
 ID. Checks for durable admission use the Sidekick journal.

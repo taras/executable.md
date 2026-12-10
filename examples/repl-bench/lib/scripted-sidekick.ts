@@ -9,8 +9,7 @@ import { createContext } from "effection";
 import type { Operation } from "effection";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
-import { exists } from "@effectionx/fs";
-import { requestFile } from "./provider-requests.ts";
+import { hasSidekickAgentCallLog } from "./sidekick-agent-call-log.ts";
 import { denoCommand, root } from "./run.ts";
 
 const AGENT = "scripted";
@@ -49,11 +48,11 @@ export default Plugin({
           if (!home) {
             throw new Error("Missing private Bench home");
           }
-          const worker = (yield* exists(join(home, requestFile)))
+          const worker = (yield* hasSidekickAgentCallLog(home))
             ? denoCommand(
                 [scenario.route, home],
                 root,
-                "examples/repl-bench/lib/provider-requests-worker-deno.ts",
+                "examples/repl-bench/lib/recording-sidekick-worker-deno.ts",
               )
             : denoCommand(["test-agent", "--connect", scenario.route]);
           yield* Worker.set({ name: AGENT, command: worker });

@@ -1,7 +1,23 @@
-import { readTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
+import { join } from "node:path";
 import { z } from "zod";
 
-export const requestFile = "bench-sidekick-provider-requests.jsonl";
+export function sidekickAgentCallLogPath(home: string) {
+  return join(home, "bench-sidekick-agent-calls.jsonl");
+}
+
+export function hasSidekickAgentCallLog(home: string) {
+  return exists(sidekickAgentCallLogPath(home));
+}
+
+export function* createSidekickAgentCallLog(home: string) {
+  const path = sidekickAgentCallLogPath(home);
+  yield* ensureDir(home);
+  yield* writeTextFile(path, "");
+  return {
+    read: (includeSetup: boolean, method?: string) => readAgentCalls(path, includeSetup, method),
+  };
+}
 
 const receipt = z.object({
   id: z.string(),
@@ -35,7 +51,7 @@ const marker = "The person says:\n\n";
 const setup =
   "Initialize this Sidekick for an ACP attachment. Reply briefly in an Output region that you are ready, without submitting an entry or changing the draft.";
 
-export function* readProviderRequests(path: string, includeSetup: boolean, method?: string) {
+function* readAgentCalls(path: string, includeSetup: boolean, method?: string) {
   const requests: (z.infer<typeof sessionRequest> | (Message & { method: "session/prompt" }))[] =
     [];
   const calls = new Map<string, Message & { method: "session/prompt" }>();

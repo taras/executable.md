@@ -21,10 +21,14 @@ const SESSION_MATERIALIZATION_META = "executablemd.session-materialization/v1";
 
 export type TurnResult = { cancelled: true } | { cancelled: false; text: string };
 
-/** A controlled worker can report a received turn and its outcome to its harness. */
-export interface ProviderRequestRecorder {
-  session(method: "session/new" | "session/load", session: string): Operation<void>;
-  prompt(session: string, prompt: string, turn: Operation<TurnResult>): Operation<TurnResult>;
+/** Records session calls and wraps prompt calls at the controlled ACP worker boundary. */
+export interface AgentCallRecorder {
+  recordSessionCall(method: "session/new" | "session/load", session: string): Operation<void>;
+  recordPromptCall(
+    session: string,
+    prompt: string,
+    turn: Operation<TurnResult>,
+  ): Operation<TurnResult>;
 }
 
 export interface WorkerAgent {
@@ -94,7 +98,7 @@ function extractText(prompt: ContentBlock[]): string {
 export function* serveAcp(
   worker: WorkerAgent,
   streams: AcpByteStreams,
-  requestRecorder?: ProviderRequestRecorder,
+  agentCallRecorder?: AgentCallRecorder,
 ): Operation<void> {
   const scope = yield* useScope();
 
@@ -120,7 +124,7 @@ export function* serveAcp(
       });
   }
 
-  const connection = yield* useAcpConnection(worker, handle, streams, requestRecorder);
+  const connection = yield* useAcpConnection(worker, handle, streams, agentCallRecorder);
   // Settles on EOF/error (which close the input stream, closing the
   // connection), explicit connection closure, and worker cancellation (this
   // scope halts, tearing the connection down).
@@ -131,7 +135,7 @@ function useAcpConnection(
   worker: WorkerAgent,
   handle: <T>(op: () => Operation<T>) => Promise<T>,
   streams: AcpByteStreams,
-  requestRecorder?: ProviderRequestRecorder,
+  agentCallRecorder?: AgentCallRecorder,
 ): Operation<acp.AgentConnection> {
   return resource(function* (provide) {
     const connection = acp
@@ -147,8 +151,8 @@ function useAcpConnection(
         handle(function* () {
           yield* worker.ready();
           const identity = worker.identity();
-          if (requestRecorder) {
-            yield* requestRecorder.session("session/new", identity.nativeSessionId);
+          if (agentCallRecorder) {
+            yield* agentCallRecorder.recordSessionCall("session/new", identity.nativeSessionId);
           }
           yield* worker.startSession(systemPromptOf(ctx.params._meta));
           const configOptions =
@@ -175,8 +179,8 @@ function useAcpConnection(
             );
           }
           yield* worker.ready();
-          if (requestRecorder) {
-            yield* requestRecorder.session("session/load", identity.nativeSessionId);
+          if (agentCallRecorder) {
+            yield* agentCallRecorder.recordSessionCall("session/load", identity.nativeSessionId);
           }
           yield* worker.startSession(systemPromptOf(ctx.params._meta));
           const configOptions =
@@ -216,7 +220,8 @@ function useAcpConnection(
           const prompt = extractText(ctx.params.prompt);
           const turn = worker.runTurn(prompt);
           const result = yield* (
-            requestRecorder?.prompt(worker.identity().nativeSessionId, prompt, turn) ?? turn
+            agentCallRecorder?.recordPromptCall(worker.identity().nativeSessionId, prompt, turn) ??
+              turn
           );
           if (result.cancelled) {
             return { stopReason: "cancelled" };
