@@ -197,8 +197,9 @@ binds its path. Use separate names for the checkpoints you compare.
 
 The typing CLI prints a `result.json` path for each of its four measurements.
 The comparison report also links each record in `sequence[].result`, relative
-to the report directory. This is where to find the records when invoking the
-comparison as a component. The mounted Sidekick scroll benchmark prints one path:
+to the physical report directory. If the directory is a symlink, open the
+link through that directory without removing any `..` segments first.
+This is where to find the records when invoking the comparison as a component. The mounted Sidekick scroll benchmark prints one path:
 
 ```text
 deno run --allow-all --cached-only --frozen --node-modules-dir=none \

@@ -1,4 +1,5 @@
-import { main } from "effection";
+import { main, until } from "effection";
+import { realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { recordBenchmark } from "./lib/benchmark-result.ts";
 import { checkoutState, root } from "./lib/run.ts";
@@ -6,10 +7,11 @@ import { FIXTURE, INPUT, SCROLL_SAMPLE_PREFIX, VIEWPORT } from "./lib/scroll-lat
 
 if (import.meta.main) {
   main(function* () {
-    const { revision, dirty } = yield* checkoutState(root);
+    const checkout = yield* until(realpath(root));
+    const { revision, dirty } = yield* checkoutState(checkout);
     yield* recordBenchmark(
       {
-        checkout: root,
+        checkout,
         revision,
         dirty,
         tooling: null,
@@ -23,7 +25,7 @@ if (import.meta.main) {
       function* (execute, resultPath) {
         console.log(`ReplBench result: ${resultPath}`);
         yield* execute(Deno.execPath(), {
-          cwd: root,
+          cwd: checkout,
           arguments: [
             "run",
             "--allow-all",

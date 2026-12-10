@@ -1,6 +1,6 @@
 import { copyFile, ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
-import { ensure, scoped, until, type Operation } from "effection";
+import { all, ensure, scoped, until, type Operation } from "effection";
 import { realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,13 +55,14 @@ function* measure(
   announce?: (resultPath: string) => void,
 ) {
   const measured = yield* checkoutState(checkout, revision);
-  const tooling = yield* checkoutState(root);
+  const toolingRoot = yield* until(realpath(root));
+  const tooling = yield* checkoutState(toolingRoot);
   return yield* recordBenchmark(
     {
       checkout,
       revision: measured.revision,
       dirty: measured.dirty,
-      tooling: { checkout: root, revision: tooling.revision, dirty: tooling.dirty },
+      tooling: { checkout: toolingRoot, revision: tooling.revision, dirty: tooling.dirty },
       fixture: { kind: "mounted-typing", workloads: WORKLOADS, edits: EDITS, warmup: WARMUP },
       viewport: VIEWPORT,
       inputCadence: { kind: "after-visible-edit" },
@@ -99,6 +100,12 @@ function* measure(
   );
 }
 
+interface RecordedTypingRun {
+  revision: string;
+  stdout: string;
+  resultPath: string;
+}
+
 export interface TypingSide {
   readonly checkout: string;
   /** When omitted, the worktree's HEAD at the start is pinned for all four runs. */
@@ -117,7 +124,7 @@ export function* measurePairedTyping(
   if (base.checkout === head.checkout) {
     throw new Error("Supply two separate prepared worktrees.");
   }
-  const runs: { revision: string; stdout: string; resultPath: string }[] = [];
+  const runs: RecordedTypingRun[] = [];
   const comparisonId = crypto.randomUUID();
   for (const [index, side] of [base, head, head, base].entries()) {
     runs.push(
@@ -132,15 +139,25 @@ export function* measurePairedTyping(
       ),
     );
   }
-  const compared = comparePairedTypingRuns([runs[0], runs[1], runs[2], runs[3]]);
+  return yield* writePairedTypingReport(report, [runs[0], runs[1], runs[2], runs[3]]);
+}
+
+export function* writePairedTypingReport(
+  report: string,
+  runs: readonly [RecordedTypingRun, RecordedTypingRun, RecordedTypingRun, RecordedTypingRun],
+) {
+  const compared = comparePairedTypingRuns(runs);
+  const directory = dirname(report);
+  yield* ensureDir(directory);
+  const physicalDirectory = yield* until(realpath(directory));
+  const physicalRecords = yield* all(runs.map(({ resultPath }) => until(realpath(resultPath))));
   const paired = {
     ...compared,
     sequence: compared.sequence.map((entry, index) => ({
       ...entry,
-      result: relative(dirname(report), runs[index].resultPath),
+      result: relative(physicalDirectory, physicalRecords[index]),
     })),
   };
-  yield* ensureDir(dirname(report));
   yield* writeTextFile(report, JSON.stringify(paired, null, 2) + "\n");
   return paired;
 }
