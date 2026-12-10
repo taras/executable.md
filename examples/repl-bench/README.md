@@ -644,6 +644,10 @@ Wrap a Markdown `scenario` or `bench-session-peer` launch to record its requests
 Each row identifies the
 ACP `method` and the provider `session`, in receipt order. The history covers
 `session/new`, `session/load`, and `session/prompt`.
+For a Markdown `scenario`, the worker records `session/load` after it recognizes
+the requested session ID and before it starts the session. A load row therefore
+shows which session was requested. An unknown ID is rejected before a row is
+written.
 
 Use `method="session/prompt"` to select just prompts. A prompt row contains the
 full `prompt`, the person’s `payload` (including recovery text, or `null` for
