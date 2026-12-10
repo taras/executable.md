@@ -33,7 +33,7 @@ import { useLineClient } from "../net.ts";
 import { installWhenPromptComponent } from "./when-prompt.ts";
 import { installWorkerProfile } from "./profile.ts";
 import { serveAcp, useProcessStdio } from "./acp-server.ts";
-import type { TurnResult } from "./acp-server.ts";
+import type { ProviderRequestRecorder, TurnResult } from "./acp-server.ts";
 
 interface ControllerClient {
   send(message: WorkerMessage): void;
@@ -69,7 +69,10 @@ interface ScenarioRuntime {
 // deno-lint-ignore require-yield
 function* readyInspection(): Operation<void> {}
 
-export function* runTestAgentWorker(options: { connect: string }): Operation<void> {
+export function* runTestAgentWorker(options: {
+  connect: string;
+  requestRecorder?: ProviderRequestRecorder;
+}): Operation<void> {
   const route = parseRoute(options.connect);
   if (!route.ok) {
     throw route.error;
@@ -435,5 +438,6 @@ export function* runTestAgentWorker(options: { connect: string }): Operation<voi
       },
     },
     yield* useProcessStdio(),
+    options.requestRecorder,
   );
 }

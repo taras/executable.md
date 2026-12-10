@@ -7,12 +7,36 @@ function send(message) {
 
 let sessionId;
 let loaded = false;
+let held;
+const sessionPeer = process.argv[2] === "session-peer";
+const { appendFile, readFile } = require("node:fs");
+const { join } = require("node:path");
+
+function record(event, next) {
+  appendFile(
+    join(process.env.HOME, "bench-sidekick-provider-requests.jsonl"),
+    JSON.stringify(event) + "\n",
+    (error) => {
+      if (error) {
+        throw error;
+      }
+      next();
+    },
+  );
+}
 const input = createInterface({ input: process.stdin });
 input.on("line", handle);
 input.once("close", () => input.off("line", handle));
 
 function handle(line) {
   const { id, method, params } = JSON.parse(line);
+  if (method === "session/cancel" && held && params.sessionId === sessionId) {
+    const call = held;
+    held = undefined;
+    record({ id: call.key, status: "cancelled" }, () => {
+      send({ id: call.id, result: { stopReason: "cancelled" } });
+    });
+  }
   if (id === undefined) {
     return;
   }
@@ -26,12 +50,20 @@ function handle(line) {
     case "session/new":
       sessionId = randomUUID();
       loaded = false;
-      reply({ sessionId });
+      if (sessionPeer) {
+        record({ method, session: sessionId }, () => reply({ sessionId }));
+      } else {
+        reply({ sessionId });
+      }
       break;
     case "session/load":
       sessionId = params.sessionId;
       loaded = true;
-      reply({ sessionId });
+      if (sessionPeer) {
+        record({ method, session: sessionId }, () => reply({ sessionId }));
+      } else {
+        reply({ sessionId });
+      }
       break;
     case "session/prompt": {
       if (sessionId === undefined || params.sessionId !== sessionId) {
@@ -40,6 +72,63 @@ function handle(line) {
       }
       const text = params.prompt.map((block) => block.text ?? "").join("");
       const message = text.split("The person says:\n\n").at(-1);
+      function answerWith(answer) {
+        send({
+          method: "session/update",
+          params: {
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: answer },
+            },
+          },
+        });
+        reply({ stopReason: "end_turn" });
+      }
+      if (sessionPeer) {
+        const key = randomUUID();
+        record({ id: key, session: sessionId, prompt: text }, () => {
+          if (message === "Hello World!") {
+            held = { id, key };
+            return;
+          }
+          function complete(answer) {
+            record({ id: key, status: "completed", answer }, () => answerWith(answer));
+          }
+          const question = message.split("\n\nCurrent TODO checklist (fresh recovery state):")[0];
+          if (question === "Review the invoice.") {
+            function checkInvoice() {
+              readFile("invoice-outcome.md", "utf8", (error, decision) => {
+                if (error?.code === "ENOENT") {
+                  setTimeout(checkInvoice, 50);
+                } else if (error) {
+                  throw error;
+                } else if (decision.trim() === "fail") {
+                  record({ id: key, status: "failed" }, () => {
+                    send({ id, error: { code: -32603, message: "Invoice provider failure." } });
+                  });
+                } else {
+                  complete("<Output>Invoice acknowledged.</Output>");
+                }
+              });
+            }
+            checkInvoice();
+            return;
+          }
+          if (question === "Check the subtotal." || question === "What is the shipping date?") {
+            complete(
+              question === "Check the subtotal."
+                ? "<Output>Subtotal acknowledged.</Output>"
+                : "<Output>Shipping acknowledged.</Output>",
+            );
+            return;
+          }
+          complete(
+            `<Output>${loaded ? "Received " + message : "Expected the saved session."}</Output>`,
+          );
+        });
+        break;
+      }
       if (message === "Hold this exchange.") {
         break;
       }
@@ -49,17 +138,7 @@ function handle(line) {
           : loaded && message === "  Local draft A &?=\n\nLocal draft B #%+  "
             ? "Draft received."
             : "Unexpected message.";
-      send({
-        method: "session/update",
-        params: {
-          sessionId: params.sessionId,
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: `<Output>${response}</Output>` },
-          },
-        },
-      });
-      reply({ stopReason: "end_turn" });
+      answerWith(`<Output>${response}</Output>`);
       break;
     }
     default:

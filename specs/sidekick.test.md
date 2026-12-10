@@ -1781,3 +1781,192 @@ before allowing their replies to stream.
     </Each>
   </XMD.Build>
 </Test>
+
+## Retry a failed request while other messages wait
+
+### Retry before resuming the queue
+
+<Test name="Retry sends the failed invoice before the held subtotal" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <Let as="invoice" value="Review the invoice." />
+    <Let as="subtotal" value="Check the subtotal." />
+    <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
+    <XMD.Build checkout={checkout}>
+      <ReplBench.SidekickProvider.Record>
+        <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent="bench-session-peer">
+          <Terminal.Type text={invoice} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] working" />
+          <Terminal.Type text={subtotal} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <Loop max={200}>
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+            <If condition={held.length > 0}><Break /></If>
+            <Sleep duration="50ms" />
+          </Loop>
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+          <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
+          <Let as="session" value={held[0].session} />
+          <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
+          <AssertEquals actual={again} expected={held} />
+          <File path="invoice-outcome.md">fail</File>
+          <Terminal.WaitForText text="Click X or press Esc" />
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" />
+          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <Terminal.Screenshot name="failure-notification-retry" />
+
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="failedTurns" />
+          <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
+          <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
+          <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
+
+          <File path="invoice-outcome.md">recover</File>
+          <Terminal.WaitForText text="Retry   Click X or press Esc" as="noticeRetry" />
+          <Terminal.Click at={{row: noticeRetry.row, column: noticeRetry.column + 2}} />
+          <Terminal.WaitForText text="[S] Invoice acknowledged." />
+
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" />
+          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <Terminal.Screenshot name="retried-held" />
+
+          <ReplBench.SidekickProvider.Requests as="requests" />
+          <AssertEquals actual={requests.map(r => r.method)} expected={["session/new", "session/prompt", "session/load", "session/prompt"]} />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="retriedTurns" />
+          <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery]} />
+          <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
+          <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
+          <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>"]} />
+
+          <Terminal.WaitForText text="[Resume queue]" as="resume" />
+          <Terminal.Click at={resume} />
+          <Terminal.WaitForText text="[S] Subtotal acknowledged." />
+
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.Screenshot name="resumed" />
+
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="resumedTurns" />
+          <AssertEquals actual={resumedTurns.map(turn => turn.payload)} expected={[invoice, invoice + recovery, subtotal]} />
+          <AssertEquals actual={resumedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
+          <AssertEquals actual={resumedTurns.every(turn => turn.session === session)} expected={true} />
+          <AssertEquals actual={resumedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Invoice acknowledged.</Output>", "<Output>Subtotal acknowledged.</Output>"]} />
+        </XMD.Repl>
+      </ReplBench.SidekickProvider.Record>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+### Withdraw the last queued message before retrying
+
+<Test name="Withdrawing the last queued message leaves the original invoice retryable after shipping" timeout="90s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <Let as="invoice" value="Review the invoice." />
+    <Let as="subtotal" value="Check the subtotal." />
+    <Let as="shipping" value="What is the shipping date?" />
+    <Let as="recovery" value={"\n\nCurrent TODO checklist (fresh recovery state):\n[]"} />
+    <XMD.Build checkout={checkout}>
+      <ReplBench.SidekickProvider.Record>
+        <XMD.Repl columns={160} rows={36} waitTimeout="12s" sidekick-agent="bench-session-peer">
+          <Terminal.Type text={invoice} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] working" />
+          <Terminal.Type text={subtotal} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <Loop max={200}>
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+            <If condition={held.length > 0}><Break /></If>
+            <Sleep duration="50ms" />
+          </Loop>
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+          <AssertEquals actual={held.map(m => [m.payload, m.status])} expected={[[invoice, "pending"]]} />
+          <Let as="session" value={held[0].session} />
+          <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="again" />
+          <AssertEquals actual={again} expected={held} />
+          <File path="invoice-outcome.md">fail</File>
+          <Terminal.WaitForText text="Click X or press Esc" />
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" />
+          <Terminal.WaitForText text="[Resume queue]" />
+          <Terminal.WaitForText text={"[U] " + subtotal} />
+          <Terminal.Screenshot name="failed" />
+
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="failedTurns" />
+          <AssertEquals actual={failedTurns.map(turn => turn.payload)} expected={[invoice]} />
+          <AssertEquals actual={failedTurns.map(turn => turn.status)} expected={["failed"]} />
+          <AssertEquals actual={failedTurns.map(m => m.session)} expected={[session]} />
+
+          <Terminal.WaitForText text={"[U] " + subtotal} as="waiting" />
+          <Terminal.WaitForText text="X" row={waiting.row} as="remove" />
+          <Terminal.Click at={remove} />
+          <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+          <Terminal.Key key="Escape" />
+          <Terminal.WaitForText text="dismissed" />
+          <Terminal.WaitForText text="Click X or press Esc" present={false} />
+
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+          <Terminal.Screenshot name="removed" />
+
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="removedTurns" />
+          <AssertEquals actual={removedTurns.map(turn => turn.payload)} expected={[invoice]} />
+          <AssertEquals actual={removedTurns.map(turn => turn.status)} expected={["failed"]} />
+          <AssertEquals actual={removedTurns.every(turn => turn.session === session)} expected={true} />
+
+          <File path="invoice-outcome.md">recover</File>
+          <Terminal.WaitForText text="Send sidekick a message" as="input" />
+          <Terminal.Click at={input} />
+          <Terminal.Type text={shipping} />
+          <Terminal.WaitForText text="∞" as="controls" />
+          <Terminal.WaitForText text="Send" row={controls.row} as="send" />
+          <Terminal.Click at={send} />
+          <Terminal.WaitForText text="[S] Shipping acknowledged." />
+
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+          <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
+          <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
+          <Terminal.WaitForText text=" Retry " row={failedReply.row + 2} as="retry" />
+          <Terminal.Screenshot name="failed-entry-after-shipping" />
+
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="shippedTurns" />
+          <AssertEquals actual={shippedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery]} />
+          <AssertEquals actual={shippedTurns.map(turn => turn.status)} expected={["failed", "completed"]} />
+          <AssertEquals actual={shippedTurns.every(turn => turn.session === session)} expected={true} />
+          <AssertEquals actual={shippedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>"]} />
+
+          <Terminal.Click at={{row: retry.row, column: retry.column + " Retry".length}} />
+          <Terminal.WaitForText text="[S] Invoice acknowledged." />
+
+          <Terminal.WaitForText text="[S] working" present={false} />
+          <Terminal.WaitForText text="Held · Sidekick reply failed" present={false} />
+          <Terminal.WaitForText text="[Resume queue]" present={false} />
+          <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
+          <Terminal.Screenshot name="retried-late" />
+
+          <ReplBench.SidekickProvider.Requests as="requests" />
+          <AssertEquals actual={requests.map(r => r.method)} expected={["session/new", "session/prompt", "session/load", "session/prompt", "session/load", "session/prompt"]} />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="retriedTurns" />
+          <AssertEquals actual={retriedTurns.map(turn => turn.payload)} expected={[invoice, shipping + recovery, invoice]} />
+          <AssertEquals actual={retriedTurns.map(turn => turn.status)} expected={["failed", "completed", "completed"]} />
+          <AssertEquals actual={retriedTurns.every(turn => turn.session === session)} expected={true} />
+          <AssertEquals actual={retriedTurns.slice(1).map(turn => turn.answer)} expected={["<Output>Shipping acknowledged.</Output>", "<Output>Invoice acknowledged.</Output>"]} />
+        </XMD.Repl>
+      </ReplBench.SidekickProvider.Record>
+    </XMD.Build>
+  </TempDir>
+</Test>

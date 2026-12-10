@@ -512,6 +512,8 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
 | `XMD.Repl.Entry` | Observe an acknowledged entry by its one-based `entry` number, its `status`, or both. Use `as` to bind the first matching reading, `{entry, status}`. |
+| `ReplBench.SidekickProvider.Record` | Record provider requests for the enclosed controlled REPL launches. |
+| `ReplBench.SidekickProvider.Requests` | Returns Sidekick session requests in receipt order. Use `method` to filter and `includeSetup` to include the attachment prompt. |
 | `XMD.Repl.EntryOutput` | Reads the final window of a submitted entry's output over ACP. `entry` is the one-based entry number and `as` binds the page, including its `status` and `text`. |
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
@@ -639,3 +641,37 @@ With `entryPermissionFixture={true}`, the child loads the permission-wheel
 fixture provider for the entry to select as `wheel-permission-fixture`. The
 fixture answers no live agent requests and presents a synthetic permission
 request through the REPL's normal entry permission UI.
+
+### Check which requests reached the Sidekick provider
+
+Wrap a Markdown `scenario` or `bench-session-peer` launch to record its requests.
+
+```xmd
+<ReplBench.SidekickProvider.Record>
+  <XMD.Repl sidekick-agent="bench-session-peer">
+    <ReplBench.SidekickProvider.Requests as="requests" />
+  </XMD.Repl>
+</ReplBench.SidekickProvider.Record>
+```
+
+Each row identifies the
+ACP `method` and the provider `session`, in receipt order. The history covers
+`session/new`, `session/load`, and `session/prompt`.
+For a Markdown `scenario`, the worker records `session/load` after it recognizes
+the requested session ID and before it starts the session. A load row therefore
+shows which session was requested. An unknown ID is rejected before a row is
+written.
+
+Use `method="session/prompt"` to select just prompts. A prompt row contains the
+full `prompt`, the person’s `payload` (including recovery text, or `null` for
+standalone feedback), and a `setup` flag. Its `status` starts as `pending` and
+changes to `completed`, `failed`, or `cancelled` when the provider settles it.
+`answer` contains the exact completed answer source, including trailing
+whitespace, or `null`. Pass `includeSetup={true}` to include the attachment
+initialization prompt.
+
+A read returns while a request is held. A clean `resume` carries the history
+into the next launch. Select `bench-session-peer` on both launches to verify
+session reuse. Its `session/new` assigns a fresh ID and `session/load` restores
+the requested ID. The Retry journey checks the method sequence and the session
+ID. Checks for durable admission use the Sidekick journal.

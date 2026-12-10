@@ -1,4 +1,4 @@
-import { ensureDir } from "@effectionx/fs";
+import { ensureDir, exists, writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
 import {
   capture,
@@ -37,6 +37,7 @@ import {
 import { wheelSteps } from "./lib/wheel-pattern.ts";
 import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./lib/run.ts";
 import { observeEntry, entryStatuses } from "./lib/entry.ts";
+import { requestFile, readProviderRequests } from "./lib/provider-requests.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
@@ -86,6 +87,41 @@ function createTerminal(initial: Size, entryHome?: string) {
 }
 
 const TerminalContext = createContext<ReturnType<typeof createTerminal>>("xmd.repl-bench.terminal");
+const ProviderRequests = createContext<
+  ((includeSetup: boolean, method?: string) => ReturnType<typeof readProviderRequests>) | undefined
+>("xmd.repl-bench.provider-requests", undefined);
+const PrepareProviderRequests = createContext<
+  ((home: string, resumed: boolean, controlled: boolean) => Operation<void>) | undefined
+>("xmd.repl-bench.prepare-provider-requests", undefined);
+
+const RecordProviderRequests: FunctionComponent = function* (_, invocation) {
+  if (!invocation.hasContent()) {
+    throw new Error("Use a paired <ReplBench.SidekickProvider.Record>");
+  }
+  yield* PrepareProviderRequests.set(function* (home, resumed, controlled) {
+    if (!controlled) {
+      throw new Error(
+        "ReplBench.SidekickProvider.Record requires a Bench scenario or bench-session-peer.",
+      );
+    }
+    const path = join(home, requestFile);
+    if (resumed) {
+      if (!(yield* exists(path))) {
+        throw new Error(
+          "This resumed launch has no request history for the original conversation.",
+        );
+      }
+    } else {
+      yield* ensureDir(home);
+      yield* writeTextFile(path, "");
+    }
+    yield* ProviderRequests.set((includeSetup, method) =>
+      readProviderRequests(path, includeSetup, method),
+    );
+  });
+  return yield* content();
+};
+
 const LaunchRevision = createContext<string | null>("xmd.repl-bench.launch-revision");
 const EntryBench = createContext("xmd.repl-bench.entry", false);
 const buildProps = z.object({
@@ -194,6 +230,7 @@ function* mountedRepl(
   waitTimeout: number | undefined,
 ) {
   if (
+    (yield* PrepareProviderRequests.get()) !== undefined ||
     wanted.expectExit ||
     wanted.scenario !== undefined ||
     wanted["sidekick-agent"] !== undefined ||
@@ -251,7 +288,8 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   const build = yield* Build.get();
   if (
     test === undefined &&
-    (wanted.entryBenchFixture ||
+    ((yield* PrepareProviderRequests.get()) !== undefined ||
+      wanted.entryBenchFixture ||
       wanted.entryPermissionFixture ||
       wanted.scenario !== undefined ||
       wanted.include.length > 0 ||
@@ -344,7 +382,11 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   }
   const scenario = wanted.scenario === undefined ? undefined : resolve(directory, wanted.scenario);
   let attachment: string | undefined;
+  const sessionPeer = sidekickAgent === "bench-session-peer";
   if (sidekickAgent !== undefined) {
+    if (sessionPeer) {
+      args.push("--plugin", fileURLToPath(new URL("./lib/scripted-sidekick.ts", import.meta.url)));
+    }
     args.push("--sidekick-agent", sidekickAgent);
   }
   if (scenario !== undefined || scripted) {
@@ -402,6 +444,16 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
         }
       });
     }
+  }
+  const prepareRequests = yield* PrepareProviderRequests.get();
+  if (prepareRequests) {
+    yield* prepareRequests(
+      launch.home,
+      resume !== undefined,
+      scenario !== undefined || sessionPeer,
+    );
+  } else if (sessionPeer) {
+    throw new Error("Use bench-session-peer inside <ReplBench.SidekickProvider.Record>.");
   }
   const { dispatch, close } = yield* connectDriver(launch);
   yield* dispatch({ action: "ready" });
@@ -759,6 +811,7 @@ export default Plugin({
     if (command === "test" || command === "repl") {
       yield* registerComponents([
         registration("Terminal", Terminal, dimensions, ["columns", "rows"]),
+        registration("ReplBench.SidekickProvider.Record", RecordProviderRequests),
         registration("XMD.Build", XmdBuild, { checkout: string, expectedRevision: string }, [
           "checkout",
         ]),
@@ -775,6 +828,25 @@ export default Plugin({
             report: string,
           },
           ["baseline", "candidate", "baselineRevision", "candidateRevision", "report"],
+        ),
+        registration(
+          "ReplBench.SidekickProvider.Requests",
+          function* (props) {
+            const requests = yield* ProviderRequests.get();
+            if (!requests) {
+              throw new Error(
+                "Read Sidekick provider requests inside a ReplBench.SidekickProvider.Record launch.",
+              );
+            }
+            return yield* requests(
+              props.includeSetup === true,
+              z.string().optional().parse(props.method),
+            );
+          },
+          {
+            includeSetup: boolean,
+            method: { type: "string", enum: ["session/new", "session/load", "session/prompt"] },
+          },
         ),
         ...launchActions,
         ...launchActions.map((entry) => ({

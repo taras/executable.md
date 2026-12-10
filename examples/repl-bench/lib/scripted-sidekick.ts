@@ -7,11 +7,16 @@ import { env, readTextFile } from "@executablemd/runtime";
 import { useTestAgentController } from "@executablemd/test-agent";
 import { createContext } from "effection";
 import type { Operation } from "effection";
+import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
-import { denoCommand } from "./run.ts";
+import { exists } from "@effectionx/fs";
+import { requestFile } from "./provider-requests.ts";
+import { denoCommand, root } from "./run.ts";
 
 const AGENT = "scripted";
-const Worker = createContext<string[]>("xmd.repl-bench.scripted-sidekick.worker");
+const Worker = createContext<{ name: string; command: string[] }>(
+  "xmd.repl-bench.scripted-sidekick.worker",
+);
 
 export default Plugin({
   name: AGENT,
@@ -24,7 +29,15 @@ export default Plugin({
         *initialize() {
           const path = yield* env("XMD_SIDEKICK_SCENARIO");
           if (path === undefined) {
-            throw new Error("The scripted Sidekick requires XMD_SIDEKICK_SCENARIO.");
+            yield* Worker.set({
+              name: "bench-session-peer",
+              command: [
+                "node",
+                fileURLToPath(new URL("../fixtures/reopen-sidekick.cjs", import.meta.url)),
+                "session-peer",
+              ],
+            });
+            return;
           }
           const source = yield* readTextFile(path);
           const controller = yield* useTestAgentController();
@@ -32,8 +45,18 @@ export default Plugin({
             document: { path: basename(path), source },
             rootDir: dirname(path),
           });
-          const worker = denoCommand(["test-agent", "--connect", scenario.route]);
-          yield* Worker.set(worker);
+          const home = yield* env("HOME");
+          if (!home) {
+            throw new Error("Missing private Bench home");
+          }
+          const worker = (yield* exists(join(home, requestFile)))
+            ? denoCommand(
+                [scenario.route, home],
+                root,
+                "examples/repl-bench/lib/provider-requests-worker-deno.ts",
+              )
+            : denoCommand(["test-agent", "--connect", scenario.route]);
+          yield* Worker.set({ name: AGENT, command: worker });
         },
         *sidekick() {
           const worker = yield* Worker.expect();
@@ -48,12 +71,14 @@ export default Plugin({
             newSessionOptions: { allowedTools: [] },
             agentRegistry: {
               resolve(name) {
-                if (name !== AGENT) {
-                  throw new Error(`The scripted Sidekick requires --sidekick-agent ${AGENT}.`);
+                if (name !== worker.name) {
+                  throw new Error(
+                    `The scripted Sidekick requires --sidekick-agent ${worker.name}.`,
+                  );
                 }
-                return worker;
+                return worker.command;
               },
-              list: () => [AGENT],
+              list: () => [worker.name],
             },
             sessionStore: createAcpxSessionStore(join(home, ".xmd-scripted-sidekick")),
             // ACPX's default allowlist omits DENO_DIR.
@@ -61,9 +86,9 @@ export default Plugin({
               return denoDir === undefined ? undefined : { DENO_DIR: denoDir };
             },
           });
-          yield* registerAgentProvider(AGENT, factory);
-          yield* installInvocationAgentProvider(AGENT, {
-            defaultAgent: AGENT,
+          yield* registerAgentProvider(worker.name, factory);
+          yield* installInvocationAgentProvider(worker.name, {
+            defaultAgent: worker.name,
             permissionMode: "deny-all",
           });
         },
