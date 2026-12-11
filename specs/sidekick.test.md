@@ -1966,153 +1966,115 @@ before allowing their replies to stream.
 ## Local queue on reopen
 
 <Cwd as="checkout" />
-<File path="examples/repl-bench/fixtures/reopen-sidekick.cjs" as="peer" />
-```js eval
-import { API } from "@executablemd/runtime";
-import { basename, isAbsolute, parse } from "node:path";
-
-const files = API.Files.operations;
-
-function unwrap(result) {
-  if (!result.ok) {
-    throw result.error;
-  }
-  return result.value;
-}
-
-function* reopenEvidence(frame) {
-  const { dir: capture, name } = parse(frame);
-  const { home } = JSON.parse(unwrap(yield* files.readTextFile({ cwd: capture, path: "run.json" })));
-  if (typeof home !== "string" || !isAbsolute(home)) {
-    throw new Error("Bench run.json must name an absolute child REPL home");
-  }
-  return { capture, name, home };
-}
-
-function* readAdmissions(frame) {
-  const { capture, name, home } = yield* reopenEvidence(frame);
-  const journals = unwrap(yield* files.globFiles({ cwd: home, include: ["**/sidekick.jsonl"], exclude: [] }));
-  if (journals.length !== 1) {
-    throw new Error("Expected one sidekick.jsonl in the child REPL home, found " + journals.length);
-  }
-  const journal = unwrap(yield* files.readTextFile({ cwd: home, path: journals[0] }));
-  const messages = journal.trimEnd().split("\n")
-    .map(line => JSON.parse(line))
-    .filter(row => row.kind === "message")
-    .map(row => row.text);
-  unwrap(yield* files.writeTextFile({
-    cwd: capture, path: name + ".admitted.json", content: JSON.stringify(messages),
-  }));
-  return messages;
-}
-```
-
 <Each in={["resume", "remove"]} let="choice">
   <Test name={"Reopen locally queued messages paused (" + choice + ")"} timeout="120s">
     <TempDir>
-      <Cwd as="scratch" />
-      <File path="peer.cjs">{peer}</File>
       <XMD.Build checkout={checkout}>
-        <XMD.Repl sidekick-agent="node ./peer.cjs queue-retention" columns={160} rows={36} expectExit={true} as="closed">
-          <Terminal.Type text="Hello World!" />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] working" />
-          ```sh exec
-          for i in $(seq 1 300); do test -s calls.jsonl && break; sleep 0.05; done
-          test -s calls.jsonl
-          ```
-          <Each in={["Receipt alpha.", "Tax beta."]} let="question">
-            <Terminal.Type text={question} />
+        <ReplBench.SidekickProvider.Record>
+          <XMD.Repl sidekick-agent="bench-session-peer" columns={160} rows={36} expectExit={true} as="closed">
+            <XMD.Repl.Sidekick.Messages as="empty" />
+            <AssertEquals actual={empty} expected={[]} />
+            <Terminal.Type text="Hello World!" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text={"[U] " + question} />
-          </Each>
-          <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
-          <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
-          <Terminal.Type text="Draft gamma." />
-          <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
-          <Terminal.WaitForText text="[S] working" />
-          <Terminal.WaitForText text="X" row={first.row} />
-          <Terminal.WaitForText text="X" row={first.row + 1} />
-          <Terminal.WaitForText text="Enqueue" row={first.row + 2} />
-          <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
-          <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
-          <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} as="prior" />
-          ```js eval
-          const preExit = yield* readAdmissions(prior);
-          ```
-          <Let as="preExitJson" value={JSON.stringify(preExit)} />
-          <File path="pre-exit.json">{preExitJson}</File>
-          <Terminal.WaitForText text="[exit]" as="exit" />
-          <Terminal.Click at={exit} />
-        </XMD.Repl>
-        <AssertEquals actual={closed.exitCode} expected={0} />
-        <XMD.Repl resume={closed.resume} sidekick-agent="node ./peer.cjs queue-retention" waitTimeout="5s" expectExit={true} as="reopened">
-          <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
-          <Terminal.WaitForText text="SIDEKICK" row={1} />
-          <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
-          <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
-          <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
-          <Terminal.WaitForText text="X" row={first.row} />
-          <Terminal.WaitForText text="X" row={first.row + 1} />
-          <Terminal.WaitForText text="[Resume queue]" row={first.row + 2} as="resume" />
-          <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
-          <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
-          <Terminal.Screenshot name={"queue-" + choice + "-reopened"} as="initial" />
-          ```js eval
-          const atRestore = yield* readAdmissions(initial);
-          ```
-          <File path="pre-exit.json" as="preExit" />
-          <AssertEquals actual={atRestore} expected={JSON.parse(preExit)} />
-          <AssertEquals actual={atRestore.filter(q => ["Receipt alpha.","Tax beta.","Draft gamma."].includes(q))} expected={[]} />
-          <File path="calls.jsonl" as="before" />
-          <Let as="initialCalls" value={before.trim().split("\n").map(row => JSON.parse(row))} />
-          <Let as="providerSession" value={initialCalls[0][2]} />
-          <AssertEquals actual={initialCalls} expected={[["received", "Hello World!", providerSession]]} />
-          <Terminal.WaitForText text="Draft gamma." as="input" />
-          <Terminal.Click at={input} />
-          <Terminal.Key key="End" />
-          <Terminal.Type text="!" />
-          <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
-          <If condition={choice === "resume"}>
-            <Terminal.Click at={resume} />
-            <Terminal.WaitForText text="Received Tax beta." />
-            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
-          </If>
-          <If condition={choice === "remove"}>
+            <Terminal.WaitForText text="[S] working" />
+            <Loop max={200}>
+              <ReplBench.SidekickProvider.Requests method="session/prompt" as="seen" />
+              <If condition={seen.length > 0}><Break /></If>
+              <Sleep duration="50ms" />
+            </Loop>
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+            <AssertEquals actual={held.map(m => [m.payload, m.status, m.answer])} expected={[["Hello World!", "pending", null]]} />
+            <Let as="session" value={held[0].session} />
+            <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+            <File path="first-session">{session}</File>
             <Each in={["Receipt alpha.", "Tax beta."]} let="question">
-              <Terminal.WaitForText text={"[U] " + question} as="item" />
-              <Terminal.WaitForText text="X" row={item.row} as="remove" />
-              <Terminal.Click at={remove} />
-              <Terminal.WaitForText text={"[U] " + question} present={false} />
+              <Terminal.Type text={question} />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text={"[U] " + question} />
             </Each>
+            <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
+            <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
+            <Terminal.Type text="Draft gamma." />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
+            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="X" row={first.row} />
+            <Terminal.WaitForText text="X" row={first.row + 1} />
+            <Terminal.WaitForText text="Enqueue" row={first.row + 2} />
+            <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
+            <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} />
+            <XMD.Repl.Sidekick.Messages as="preExit" />
+            <AssertEquals actual={preExit} expected={["Hello World!"]} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={closed.exitCode} expected={0} />
+          <Let as="questions" value={choice === "resume" ? ["Receipt alpha.", "Tax beta."] : ["Fresh delta."]} />
+          <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" waitTimeout="5s" expectExit={true} as="reopened">
+            <XMD.Repl.Sidekick.Messages as="atRestore" />
+            <AssertEquals actual={atRestore} expected={["Hello World!"]} />
+            <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
+            <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
+            <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
+            <Terminal.WaitForText text="X" row={first.row} />
+            <Terminal.WaitForText text="X" row={first.row + 1} />
+            <Terminal.WaitForText text="[Resume queue]" row={first.row + 2} as="resume" />
+            <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
+            <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />
+            <File path="first-session" as="providerSession" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="initialCalls" />
+            <AssertEquals actual={initialCalls.map(m => [m.session, m.payload, m.answer])} expected={[[providerSession, "Hello World!", null]]} />
+            <Terminal.WaitForText text="Draft gamma." as="input" />
+            <Terminal.Click at={input} />
+            <Terminal.Key key="End" />
+            <Terminal.Type text="!" />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
+            <If condition={choice === "resume"}>
+              <Terminal.Click at={resume} />
+              <Terminal.WaitForText text="Received Tax beta." />
+              <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
+            </If>
+            <If condition={choice === "remove"}>
+              <Each in={["Receipt alpha.", "Tax beta."]} let="question">
+                <Terminal.WaitForText text={"[U] " + question} as="item" />
+                <Terminal.WaitForText text="X" row={item.row} as="remove" />
+                <Terminal.Click at={remove} />
+                <Terminal.WaitForText text={"[U] " + question} present={false} />
+              </Each>
+              <Terminal.WaitForText text="[Resume queue]" present={false} />
+              <Terminal.WaitForText text="Draft gamma.!" as="draft" />
+              <Terminal.Click at={draft} />
+              <Terminal.Key key="Ctrl+C" />
+              <Terminal.Type text="Fresh delta." />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="Received Fresh delta." />
+            </If>
+            <Terminal.WaitForText text="[S] working" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-settled"} />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="settledCalls" />
+            <AssertEquals actual={settledCalls.slice(0, 1)} expected={initialCalls} />
+            <AssertEquals actual={settledCalls.slice(1).map(m => [m.session, m.payload, m.status, m.answer])} expected={questions.map(q => [providerSession, q, "completed", "<Output>Received " + q + "</Output>"])} />
+            <XMD.Repl.Sidekick.Messages as="settledMessages" />
+            <AssertEquals actual={settledMessages} expected={["Hello World!", ...questions]} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={reopened.exitCode} expected={0} />
+          <XMD.Repl resume={reopened.resume} sidekick-agent="bench-session-peer" waitTimeout="5s" expectExit={true} as="checked">
+            <XMD.Repl.Sidekick.Messages as="retained" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="afterThirdLaunch" />
+            <AssertEquals actual={afterThirdLaunch.map(m => m.payload)} expected={["Hello World!", ...questions]} />
+            <AssertEquals actual={retained} expected={["Hello World!", ...questions]} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
             <Terminal.WaitForText text="[Resume queue]" present={false} />
-            <Terminal.WaitForText text="Draft gamma.!" as="draft" />
-            <Terminal.Click at={draft} />
-            <Terminal.Key key="Ctrl+C" />
-            <Terminal.Type text="Fresh delta." />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Received Fresh delta." />
-          </If>
-          <Terminal.WaitForText text="[S] working" present={false} />
-          <Terminal.Screenshot name={"queue-" + choice + "-settled"} as="finalFrame" />
-          <File path="calls.jsonl" as="after" />
-          <Let as="questions" value={choice === "resume" ? ["Receipt alpha.","Tax beta."] : ["Fresh delta."]} />
-          <AssertEquals actual={after.trim().split("\n").map(line => JSON.parse(line))} expected={[...initialCalls, ...questions.flatMap(q => [["received", q, providerSession], ["answered", q, providerSession]])]} />
-          <File path="frame-path">{finalFrame}</File>
-          <Terminal.WaitForText text="[exit]" as="exit" />
-          <Terminal.Click at={exit} />
-        </XMD.Repl>
-        <AssertEquals actual={reopened.exitCode} expected={0} />
-        <File path="frame-path" as="settledFrame" />
-        ```js eval
-        yield* readAdmissions(settledFrame);
-        const { capture, name, home } = yield* reopenEvidence(settledFrame);
-        const remainingSnapshots = unwrap(yield* files.globFiles({ cwd: home, include: ["**/*.sidekick-queue"], exclude: [] })).map(path => basename(path));
-        unwrap(yield* files.writeTextFile({
-          cwd: capture, path: name + ".queue-files.json", content: JSON.stringify(remainingSnapshots),
-        }));
-        ```
-        <AssertEquals actual={remainingSnapshots} expected={[]} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={checked.exitCode} expected={0} />
+        </ReplBench.SidekickProvider.Record>
       </XMD.Build>
     </TempDir>
   </Test>
