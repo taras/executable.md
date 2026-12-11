@@ -372,9 +372,19 @@ export function drawerOpen(reading: ScreenReading): boolean {
   return reading.shows("[close]");
 }
 
+/** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
+export function* openHistoryRounds(page: ReplPage): Operation<void> {
+  const inline = page.screen().shows("[History] ▾");
+  yield* page.press("[History]");
+  if (inline) {
+    yield* page.until("inline History range controls", (screen) => screen.shows("Positions"));
+    yield* page.press("Positions");
+  }
+}
+
 /** Open the History drawer and wait for the positions it offers. */
 export function* openHistoryPositions(page: ReplPage): Operation<void> {
-  yield* page.press("[History]");
+  yield* openHistoryRounds(page);
   yield* page.until(
     "the History drawer owning its keys",
     (one) =>

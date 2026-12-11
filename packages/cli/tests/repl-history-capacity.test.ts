@@ -69,6 +69,7 @@ function* pressHistory(
   observed: Observed,
   state: ReplState,
   model: ReplModel,
+  size: ReplTerminalSize,
 ): Operation<ReplState> {
   const bounds = observed.boundsOf("footer:history");
   if (bounds === undefined) {
@@ -82,7 +83,21 @@ function* pressHistory(
   if (!dispatched.ok || dispatched.value.outcome !== "action") {
     throw new Error("the [History] control asked for nothing");
   }
-  const opened = reduceRepl(state, dispatched.value.action, model, LIVE).state;
+  const ranges = reduceRepl(state, dispatched.value.action, model, LIVE).state;
+  const frame = yield* presenter.commit(viewOf(ranges, model, size));
+  const positions = frame.boundsOf("rail:positions");
+  if (!positions) {
+    throw new Error("History did not expose its checkpoint control");
+  }
+  const selected = yield* presenter.tree.dispatch({
+    kind: "pointer",
+    target: frame.committed.rendered.map.at(positions.x, positions.y) ?? "",
+    frame: frame.committed.rendered.tree,
+  });
+  if (!selected.ok || selected.value.outcome !== "action") {
+    throw new Error("Positions was not actionable");
+  }
+  const opened = reduceRepl(ranges, selected.value.action, model, LIVE).state;
   return reduceRepl(opened, { kind: "history-positions" }, model, LIVE).state;
 }
 
@@ -164,7 +179,7 @@ describe("History over a long retained history", () => {
     const first = yield* presenter.commit(viewOf(closed, model, TALL));
     expect(first.keys.filter((key) => key === "footer:history")).toHaveLength(1);
     expect(first.boundsOf("footer:history")?.x).toBe(0);
-    const opened = yield* pressHistory(presenter, first, closed, model);
+    const opened = yield* pressHistory(presenter, first, closed, model, TALL);
     expect(opened.route.drawers.map((one) => one.kind)).toEqual(["history"]);
 
     const drawn = yield* presenter.commit(viewOf(opened, model, TALL));
@@ -222,7 +237,7 @@ describe("History over a long retained history", () => {
     const presenter = yield* usePresenter(NARROW);
     const closed = initialState("positions-keyboard");
     const first = yield* presenter.commit(viewOf(closed, model, NARROW));
-    const opened = yield* pressHistory(presenter, first, closed, model);
+    const opened = yield* pressHistory(presenter, first, closed, model, NARROW);
     const reading = yield* presenter.commit(viewOf(opened, model, NARROW));
     const order = model.checkpoints.toReversed().map(({ marker }) => "drawer:marker:" + marker);
     const bottom = markers(reading).length;
@@ -268,7 +283,7 @@ describe("History over a long retained history", () => {
     const presenter = yield* usePresenter(NARROW);
     let state = initialState("wheel-history");
     const first = yield* presenter.commit(viewOf(state, model, NARROW));
-    state = yield* pressHistory(presenter, first, state, model);
+    state = yield* pressHistory(presenter, first, state, model, NARROW);
     let shown = yield* presenter.commit(viewOf(state, model, NARROW));
     const start = markers(shown);
     for (const direction of ["down", "up"] as const) {
