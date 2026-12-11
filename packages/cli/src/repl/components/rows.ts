@@ -285,6 +285,13 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "open-drawer", drawer: { kind: "entry-value", view, name } }
       : undefined;
   }
+  if (select === "read-round") {
+    const tab = named["tab"];
+    const entry = named["entry"];
+    return (tab === "source" || tab === "output") && typeof entry === "string"
+      ? { kind: "read-round", tab, entry }
+      : undefined;
+  }
   if (select === "bindings-view") {
     const view = named["view"];
     return view === "input" || view === "output"

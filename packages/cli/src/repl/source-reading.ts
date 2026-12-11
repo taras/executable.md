@@ -116,6 +116,7 @@ export interface ReplReadingSection {
 
 /** One entry's whole reading: what it produced, then what produced it. */
 export interface ReplReading {
+  readonly tab?: "source" | "output" | undefined;
   readonly output: ReplReadingSection;
   readonly commands?: readonly ReplReadingSection[];
   readonly source: ReplReadingSection;
@@ -144,6 +145,9 @@ export const NO_READING: ReplReading = Object.freeze({
  * the words that say which is which.
  */
 export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
+  if (reading.tab === "source") {
+    return reading.source.lines;
+  }
   return Object.freeze([
     caption("output", reading.output),
     ...reading.output.lines,
@@ -151,8 +155,9 @@ export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
       caption(`command:${index}`, section),
       ...section.lines,
     ]),
-    caption("source", reading.source),
-    ...reading.source.lines,
+    ...(reading.tab === "output"
+      ? []
+      : [caption("source", reading.source), ...reading.source.lines]),
   ]);
 }
 
@@ -196,6 +201,7 @@ export type ReplSourceInspectionStore = ReturnType<typeof createSourceInspection
 
 /** What a reading is being built for. */
 export interface ReplReadingRequest {
+  readonly tab?: "source" | "output" | undefined;
   readonly commandOutput?: readonly ReplCommandChunk[];
   readonly entry: ReplEntry;
   /** This session's observations, or an empty reading for a retained prefix. */
@@ -218,9 +224,10 @@ export interface ReplReadingRequest {
  */
 export function entryReading(request: ReplReadingRequest): ReplReading {
   return Object.freeze({
-    output: outputSection(request),
+    ...(request.tab === undefined ? {} : { tab: request.tab }),
+    output: request.tab === "source" ? NO_READING.output : outputSection(request),
     commands: Object.freeze(
-      (request.commandOutput ?? []).map((chunk, index) =>
+      (request.tab === "source" ? [] : (request.commandOutput ?? [])).map((chunk, index) =>
         Object.freeze({
           caption: `Command ${chunk.channel}`,
           captionStyle: styleOf("pane-heading", { inspected: request.inspected }),
@@ -232,7 +239,20 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
         }),
       ),
     ),
-    source: sourceSection(request),
+    source:
+      request.tab === "source"
+        ? {
+            caption: "Source",
+            captionStyle: styleOf("pane-heading"),
+            lines: plain(
+              request.entry.source,
+              "src",
+              styleOf("source", { inspected: request.inspected }),
+            ),
+          }
+        : request.tab === "output"
+          ? NO_READING.source
+          : sourceSection(request),
   });
 }
 
