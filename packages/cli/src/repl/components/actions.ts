@@ -248,6 +248,11 @@ export type ReplAction =
       readonly noticeTurn?: number;
     }
   /** Give this form field the focus that text and Backspace act on. */
+  | {
+      readonly kind: "question-help";
+      readonly choice: "suggest" | "use" | "decide";
+      readonly field: string;
+    }
   | { readonly kind: "select-field"; readonly field: string }
   /** Put one offered enum value into one field. */
   | { readonly kind: "choose"; readonly field: string; readonly option: string }

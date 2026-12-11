@@ -375,6 +375,13 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "choose", field, option }
       : undefined;
   }
+  if (select === "question-help") {
+    const { field, choice } = named;
+    return typeof field === "string" &&
+      (choice === "suggest" || choice === "use" || choice === "decide")
+      ? { kind: "question-help", field, choice }
+      : undefined;
+  }
   if (select === "form-submit") {
     return { kind: "answer" };
   }

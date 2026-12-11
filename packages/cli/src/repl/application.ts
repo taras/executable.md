@@ -814,6 +814,11 @@ export interface ReplFormMessage {
  * Values are keyed by field so editing one cannot overwrite another.
  */
 export interface ReplFormState {
+  readonly help?: {
+    readonly field: string;
+    readonly pending: boolean;
+    readonly suggestion?: string;
+  };
   readonly carets?: Readonly<Record<string, ReplCaret>>;
   /** What has been typed into each field so far, by field name. */
   readonly values: Readonly<Record<string, string>>;
@@ -1307,7 +1312,17 @@ export type ReplIntent =
   | { readonly kind: "stop-entry"; readonly entry: string }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }
-  | { readonly kind: "answer"; readonly values: Readonly<Record<string, string>> }
+  | {
+      readonly kind: "question-help";
+      readonly question: ReplQuestion;
+      readonly field: string;
+      readonly decide: boolean;
+    }
+  | {
+      readonly kind: "answer";
+      readonly question: ReplQuestion;
+      readonly values: Readonly<Record<string, string>>;
+    }
   /**
    * Answer the Sidekick's own pending question, by the name this view gave it.
    *
@@ -3136,6 +3151,44 @@ export function reduceRepl(
         intent: { kind: "continue" },
       };
     }
+    case "question-help": {
+      const question = live.question;
+      if (
+        !answering ||
+        presented?.kind !== "entry-question" ||
+        presented.question !== question ||
+        question.form.fields.some((one) => one.secret) ||
+        !question.form.fields.some((one) => one.name === action.field)
+      ) {
+        return refuse(state, "This question is no longer available for help.");
+      }
+      const help = state.form.help;
+      if (
+        help?.pending ||
+        (action.choice !== "suggest" &&
+          (help?.field !== action.field || help.suggestion === undefined))
+      ) {
+        return settled(state);
+      }
+      if (action.choice === "use" && help?.suggestion !== undefined) {
+        const form = written(state.form, action.field, help.suggestion);
+        return {
+          state: { ...state, form },
+          intent: { kind: "answer", question, values: form.values },
+        };
+      }
+      const decide = action.choice === "decide";
+      return {
+        state: {
+          ...state,
+          form: {
+            ...state.form,
+            help: { ...(decide ? help : undefined), field: action.field, pending: true },
+          },
+        },
+        intent: { kind: "question-help", question, field: action.field, decide },
+      };
+    }
     case "answer": {
       if (state.route.at !== undefined) {
         return refuse(
@@ -3143,7 +3196,10 @@ export function reduceRepl(
           "a historical view cannot answer the question this process is asking.",
         );
       }
-      if (live.question === undefined) {
+      if (
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       // The whole object, however it was assembled. Whether it is an answer is
@@ -3151,11 +3207,15 @@ export function reduceRepl(
       // would be a second validator disagreeing with the first.
       return {
         state: Object.freeze({ ...state, refusal: undefined }),
-        intent: { kind: "answer", values: state.form.values },
+        intent: { kind: "answer", question: live.question, values: state.form.values },
       };
     }
     case "select-field": {
-      if (!answering || live.question === undefined) {
+      if (
+        !answering ||
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       if (!live.question.form.fields.some((one) => one.name === action.field)) {
@@ -3168,7 +3228,11 @@ export function reduceRepl(
       });
     }
     case "choose": {
-      if (!answering || live.question === undefined) {
+      if (
+        !answering ||
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       const field = live.question.form.fields.find((one) => one.name === action.field);
@@ -3187,7 +3251,7 @@ export function reduceRepl(
       const chosen = written(state.form, action.field, action.option);
       return {
         state: Object.freeze({ ...state, form: chosen, refusal: undefined }),
-        intent: { kind: "answer", values: chosen.values },
+        intent: { kind: "answer", question: live.question, values: chosen.values },
       };
     }
     case "open-sidekick-question": {
@@ -9653,7 +9717,15 @@ function drawerContent(
     if (question === undefined) {
       return undefined;
     }
-    const built = formContent(question, view.state.form, width, preview, view.focused, undefined);
+    const built = formContent(
+      question,
+      view.state.form,
+      width,
+      preview,
+      view.focused,
+      undefined,
+      view.live.sidekick !== undefined && !question.form.fields.some((one) => one.secret),
+    );
     title = built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
@@ -9708,6 +9780,7 @@ function formContent(
   focused: string | undefined,
   /** The Sidekick's question this form answers, or none for the entry's. */
   asking: string | undefined,
+  offersHelp = false,
 ): {
   readonly title: string;
   readonly titleStyle: ReplRowStyle;
@@ -9827,6 +9900,48 @@ function formContent(
       ),
       field: { name: one.name, value },
     });
+    if (offersHelp) {
+      const help = held.help?.field === one.name ? held.help : undefined;
+      if (help?.suggestion !== undefined) {
+        content.push({
+          described: drawerLine(
+            `drawer:suggestion:${one.name}`,
+            `[S] suggests: ${help.suggestion}`,
+            width,
+            styleOf("field-hint"),
+          ),
+        });
+      }
+      if (help?.pending) {
+        content.push({
+          described: drawerLine(
+            `drawer:help-pending:${one.name}`,
+            "Waiting for Sidekick…",
+            width,
+            styleOf("waiting"),
+          ),
+        });
+      } else {
+        const choices = help?.suggestion === undefined ? ["suggest"] : ["use", "decide"];
+        for (const choice of choices) {
+          const label =
+            choice === "suggest"
+              ? "Ask Sidekick"
+              : choice === "use"
+                ? "Use this answer"
+                : "Let Sidekick decide once";
+          content.push({
+            described: row(
+              `drawer:help:${one.name}:${choice}`,
+              label,
+              { select: "question-help", field: one.name, choice },
+              styleOf("action"),
+              { here: focused },
+            ),
+          });
+        }
+      }
+    }
   }
   // What the last submission was told, under the form it is about.
   for (const [offset, message] of held.messages.entries()) {
