@@ -2222,8 +2222,8 @@ reads the admitted document, including the original text of an Evaluate.
 Output reads the Round's recorded result. Each reading keeps its own scroll
 position during navigation.
 
-The canonical addresses use the Round's entry path with `view=source` or
-`view=output`. Reopening either address against the same session selects that
+The canonical addresses use the Round's entry path with `tab=source` or
+`tab=output`. Reopening either address against the same session selects that
 Round and tab. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 

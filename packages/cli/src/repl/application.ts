@@ -1903,6 +1903,7 @@ export function withoutAbsentEntry(state: ReplState, model: ReplModel): ReplStat
     route: Object.freeze({
       ...state.route,
       scopes: Object.freeze([]),
+      tab: undefined,
       drawers: Object.freeze(
         state.route.drawers.filter(
           (drawer) => drawer.kind === "history" || drawer.kind === "live-permission",
@@ -1966,10 +1967,7 @@ export function stateFor(location: string): Result<ReplState> {
     Object.freeze({
       route: decoded.value,
       draft: decoded.value.draft ?? "",
-      draftOpen:
-        decoded.value.draft !== undefined &&
-        decoded.value.view !== "source" &&
-        decoded.value.view !== "output",
+      draftOpen: decoded.value.draft !== undefined && decoded.value.tab === undefined,
       form: EMPTY_FORM,
       asking: undefined,
       configuring: NOT_CONFIGURING,
@@ -2584,7 +2582,8 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: [action.entry],
-          view: action.tab,
+          tab: action.tab,
+          view: undefined,
           drawers: [],
         },
         live,
@@ -2599,16 +2598,14 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           view:
+            action.revealEntries || state.inspection !== undefined ? undefined : state.route.view,
+          tab:
             action.scopes.length === 1 &&
             model.entries.some(
               (entry) => entry.key === action.scopes[0] && entry.terminal !== undefined,
             )
               ? "output"
-              : state.route.view === "sidekick" &&
-                  !action.revealEntries &&
-                  state.inspection === undefined
-                ? "sidekick"
-                : undefined,
+              : undefined,
           scopes: Object.freeze([...action.scopes]),
           // A drawer named a thing inside the scope that was open. Selecting a
           // different scope cannot keep it.
@@ -7216,7 +7213,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       state.route.scopes.length <= 1
     ) {
       for (const tab of ["source", "output"] as const) {
-        const active = (state.route.view === "source" ? "source" : "output") === tab;
+        const active = (state.route.tab ?? "output") === tab;
         items.push(
           row(
             `round-tab:${tab}`,
@@ -7834,14 +7831,9 @@ export function readingOf(
     formatted,
     sourceInspections,
     tab:
-      view.state.route.view === "source"
-        ? "source"
-        : view.state.route.view === "output" ||
-            (staged(view) !== undefined &&
-              entry.terminal !== undefined &&
-              view.state.route.scopes.length <= 1)
-          ? "output"
-          : undefined,
+      entry.terminal !== undefined && view.state.route.scopes.length <= 1
+        ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
+        : undefined,
   });
 }
 
@@ -11504,7 +11496,7 @@ export function entryReadingKeyOf(state: ReplState): string {
   // model, because a reducer answering a keystroke has no business reprojecting
   // a prefix to learn which window it is moving.
   const entry = state.route.scopes[0] ?? "execution";
-  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.view ?? "default"}`;
+  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.tab ?? "output"}`;
 }
 
 /**
