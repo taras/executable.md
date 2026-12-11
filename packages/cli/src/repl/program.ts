@@ -2484,7 +2484,14 @@ function* drive(
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              route: { ...state.route, at: undefined, scopes: [report.submission.entry] },
+              historyLevel: undefined,
+              route: {
+                ...state.route,
+                at: undefined,
+                tab: undefined,
+                step: undefined,
+                scopes: [report.submission.entry],
+              },
             };
           }
           continue;

@@ -500,6 +500,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "history-level", level, end, ...(typeof focus === "string" ? { focus } : {}) }
       : undefined;
   }
+  if (select === "history-page" && typeof named["first"] === "string") {
+    return { kind: "history-page", first: named["first"] };
+  }
   if (select === "history-step" && typeof named["marker"] === "string") {
     return { kind: "history-step", marker: named["marker"] };
   }

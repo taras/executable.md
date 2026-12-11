@@ -1242,6 +1242,14 @@ export interface ReplState {
    * {@link ReplRoute.session}, and closing the chooser leaves it alone.
    */
   readonly filtering: boolean;
+  /** The footer controls currently visible in this process. */
+  readonly historyLevel?: {
+    readonly level: "ranges" | "rounds" | "steps";
+    readonly end: number;
+    readonly first?: string;
+    readonly order?: number;
+  };
+  readonly pickingRounds?: boolean;
   /**
    * Whether the Entries catalog is open over this reading.
    *
@@ -1255,12 +1263,6 @@ export interface ReplState {
    * reading and changes no scope, no marker, no filter and neither draft; what
    * changes a destination is activating a row in it.
    */
-  readonly historyLevel?: {
-    readonly level: "ranges" | "rounds" | "steps";
-    readonly end: number;
-    readonly order?: number;
-  };
-  readonly pickingRounds?: boolean;
   readonly catalog: boolean;
   /**
    * Whether the Bindings pane reads the selected entry's Input or its Output.
@@ -2635,6 +2637,7 @@ export function reduceRepl(
             ...chosen,
             state: Object.freeze({
               ...chosen.state,
+              historyLevel: undefined,
               catalog: false,
               pickingRounds: false,
               inspection: undefined,
@@ -2646,32 +2649,37 @@ export function reduceRepl(
     case "history-level":
       return settled({
         ...state,
-        historyLevel: { level: action.level, end: action.end },
+        historyLevel: {
+          level: action.level,
+          end: action.end,
+          ...(action.focus ? { first: action.focus } : {}),
+        },
         restore: { kind: "reveal", key: action.focus ?? "footer:history" },
       });
+    case "history-page":
+      return state.historyLevel === undefined
+        ? settled(state)
+        : settled({
+            ...state,
+            historyLevel: { ...state.historyLevel, first: action.first },
+            restore: { kind: "reveal", key: action.first },
+          });
     case "history-step":
       return navigate(state, model, { ...state.route, tab: undefined, step: action.marker }, live);
     case "history-round": {
-      const entry = model.entries.find((one) => one.key === action.entry);
+      const chosen = reduceRepl(
+        state,
+        { kind: "select-scope", scopes: [action.entry], revealEntries: true },
+        model,
+        live,
+      );
+      if (chosen.state.refusal !== undefined) {
+        return chosen;
+      }
+      const entry = model.entries[action.order - 1];
       const first = entry && roundSteps(entry)[0];
       return settled({
-        ...state,
-        catalog: false,
-        pickingRounds: false,
-        draftOpen: false,
-        inspection: undefined,
-        refusal: undefined,
-        route: {
-          ...state.route,
-          surface: "entries",
-          view: undefined,
-          step: undefined,
-          tab: "output",
-          scopes: [action.entry],
-          drawers: [],
-          at: undefined,
-          inspect: false,
-        },
+        ...chosen.state,
         historyLevel: { level: "steps", end: action.end, order: action.order },
         restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "rail:return" },
       });
@@ -2798,7 +2806,7 @@ export function reduceRepl(
     }
     case "close-drawer": {
       if (state.route.drawers.length === 0 && state.catalog) {
-        return settled({ ...state, catalog: false });
+        return settled({ ...state, catalog: false, pickingRounds: false });
       }
       if (state.route.drawers.length === 0) {
         // Escape over Configure closes Configure, by the one transition its own
@@ -10055,6 +10063,7 @@ function catalogContent(
               {
                 select: "scope",
                 scopes: [entry.key],
+                revealEntries: true,
                 reveal: {
                   Home: keyAt(entries.length - 1),
                   End: keyAt(0),
@@ -13309,7 +13318,8 @@ export function admissionFor(input: {
     );
     const rows =
       slot.window === DRAWER_WINDOW
-        ? view.state.pickingRounds || view.selection.drawers.at(-1)?.kind === "history"
+        ? (presentedCatalog(view) && view.state.pickingRounds) ||
+          view.selection.drawers.at(-1)?.kind === "history"
           ? undefined
           : drawerContent(view, widths.drawer, preview, notices, details)?.content
         : slot.window === QUEUE_WINDOW
@@ -13555,14 +13565,9 @@ function offsetFor(
   if (claimed === undefined || !(claimed.startsWith("entry:") || claimed.startsWith("scope:"))) {
     return held;
   }
-  const at =
-    presentedCatalog(view) && view.state.pickingRounds
-      ? view.model.entries.length -
-        1 -
-        view.model.entries.findIndex((entry) => `entry:${entry.key}` === claimed)
-      : entryContent(view.model, undefined, undefined, undefined).findIndex(
-          (item) => item.key === claimed,
-        );
+  const at = entryContent(view.model, undefined, undefined, undefined).findIndex(
+    (item) => item.key === claimed,
+  );
   if (at < 0) {
     return held;
   }
@@ -15375,15 +15380,6 @@ function identityRuns(view: ReplView, width: number): readonly ReplTokenRun[] {
   return tokenRuns(runs);
 }
 
-/**
- * The compact History map: one mark per entry, in admission order, then the head.
- *
- * Built from the whole-file navigation, so it shows positions after the
- * selection too — but only that they exist. An entry inside the selected prefix
- * carries the outcome that prefix holds; a later one carries its number alone.
- * Every exact position, an entry's and every minor one, is reached through the
- * History drawer, which is what the action beside this map opens.
- */
 interface HistoryItem {
   key: string;
   label: string;
@@ -15394,7 +15390,11 @@ interface HistoryItem {
 function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   const entries = view.model.entries;
   const latest = entries.at(-1)?.order ?? 0;
-  const level = view.state.historyLevel;
+  const requested = view.state.historyLevel;
+  const level =
+    requested?.level === "steps" && workspaceEntry(view)?.order !== requested.order
+      ? undefined
+      : requested;
   const end = level?.end ?? latest;
   const first = Math.max(1, end - 9);
   const items: HistoryItem[] = [];
@@ -15408,7 +15408,7 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   }
   if (level?.level === "ranges") {
     add("positions", "Positions", { select: "history" });
-    for (let last = end; last > 0; last -= 10) {
+    for (let last = end; last > 0 && items.length < view.size.columns; last -= 10) {
       add("range:" + last, Math.max(1, last - 9) + "–" + last, {
         select: "history-level",
         level: "rounds",
@@ -15460,6 +15460,55 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       add("head", "── " + HEAD_LABELS[view.navigation.head]);
     }
   }
+  if (!level) {
+    let cells = items.reduce((sum, item) => sum + item.label.length + 2, 0);
+    while (
+      cells > width &&
+      items[1]?.key.startsWith("rail:round:") &&
+      items[2]?.key.startsWith("rail:round:")
+    ) {
+      const [older] = items.splice(1, 1);
+      cells -= older.label.length + 2;
+    }
+  }
+  if (
+    (level?.level === "rounds" || level?.level === "steps") &&
+    items.reduce((cells, item) => cells + item.label.length + 2, 0) > width
+  ) {
+    const fixed = level.level === "steps" ? items.slice(0, 1) : [];
+    const choices = items.slice(fixed.length);
+    const room = width - fixed.reduce((cells, item) => cells + item.label.length + 2, 0) - 6;
+    const pages: HistoryItem[][] = [];
+    let page: HistoryItem[] = [];
+    let occupied = 0;
+    for (const item of choices) {
+      const cells = item.label.length + 2;
+      if (page.length && occupied + cells > room) {
+        pages.push(page);
+        page = [];
+        occupied = 0;
+      }
+      page.push(item);
+      occupied += cells;
+    }
+    pages.push(page);
+    const at = Math.max(
+      0,
+      pages.findIndex((group) => group.some((item) => item.key === level.first)),
+    );
+    const turn = (group: HistoryItem[], label: string): HistoryItem => ({
+      key: "rail:page:" + label,
+      label,
+      style: styleOf("action"),
+      action: { select: "history-page", first: group[0].key },
+    });
+    return [
+      ...fixed,
+      ...(at > 0 ? [turn(pages[at - 1], "‹")] : []),
+      ...pages[at],
+      ...(at + 1 < pages.length ? [turn(pages[at + 1], "›")] : []),
+    ];
+  }
   const visible: HistoryItem[] = [];
   let used = 0;
   for (const [index, item] of items.entries()) {
@@ -15493,6 +15542,15 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   return visible;
 }
 
+/**
+ * The compact History map: one mark per entry, in admission order, then the head.
+ *
+ * Built from the whole-file navigation, so it shows positions after the
+ * selection too — but only that they exist. An entry inside the selected prefix
+ * carries the outcome that prefix holds; a later one carries its number alone.
+ * Every exact position, an entry's and every minor one, is reached through the
+ * History drawer, which is what the action beside this map opens.
+ */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (
     staged(view) !== undefined &&

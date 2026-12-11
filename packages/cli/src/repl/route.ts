@@ -452,13 +452,13 @@ function spellLocation(route: ReplRoute): string {
   if (route.session !== undefined) {
     query.push(`session=${encodeValue(route.session)}`);
   }
+  if (route.step !== undefined) {
+    query.push(`step=${encodeValue(route.step)}`);
+  }
   // And after that one, for the same reason: a location written before either of
   // these existed has to come back out spelled exactly as it went in, which it
   // does only while every member that was canonical before them keeps its place.
   // Neither value needs encoding — each is one word of this grammar's own.
-  if (route.step !== undefined) {
-    query.push(`step=${encodeValue(route.step)}`);
-  }
   if (route.tab !== undefined) {
     query.push(`tab=${route.tab}`);
   }
@@ -952,14 +952,14 @@ function readQuery(text: string):
       session = value;
       continue;
     }
-    // Both of these name one of a closed set, so a value nothing defines is
-    // refused here rather than carried as a string the layout would later have
-    // to interpret. A second spelling of either is refused for the same reason
-    // every other member's is: two answers to one question is not a location.
     if (name === "step" && value !== undefined && value.length > 0 && step === undefined) {
       step = value;
       continue;
     }
+    // Both of these name one of a closed set, so a value nothing defines is
+    // refused here rather than carried as a string the layout would later have
+    // to interpret. A second spelling of either is refused for the same reason
+    // every other member's is: two answers to one question is not a location.
     if (name === "tab" && (value === "source" || value === "output") && tab === undefined) {
       tab = value;
       continue;

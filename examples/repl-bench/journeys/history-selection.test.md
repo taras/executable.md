@@ -20,15 +20,33 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text={"Ready for Entry "+(n+1)} />
           </Each>
-          <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
-          <Terminal.Click at={sourceTab} />
-          <Terminal.WaitForText text="Review case" />
           <Each in={[{cols:160, rows:36},{cols:120,rows:30},{cols:72,rows:20}]} let="size">
             <Terminal.Resize columns={size.cols} rows={size.rows} />
             <Repl.Focus.History />
-            <Terminal.WaitForText text="> [History] ▾" row={size.rows-1} />
             <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="146–155" row={size.rows-1} as="latestRange" />
+            <Terminal.Click at={latestRange} />
+            <Terminal.WaitForText text="> 155" row={size.rows-1} as="latestChip" />
+            <Terminal.Click at={latestChip} />
+            <Terminal.WaitForText text="155/155" />
+            <Terminal.WaitForText text="Source" as="sourceTab" />
+            <Terminal.Click at={sourceTab} />
+            <Terminal.WaitForText text="Review case" />
+            <Terminal.Scroll at={{row:sourceTab.row+6,column:sourceTab.column+4}} delta={-6} />
+            <Let as="sixthLine" value={size.cols === 120 ? "│  6 " : "case 6"} />
+            <Terminal.WaitForText text={sixthLine} as="six" />
+            <Terminal.Scroll at={six} delta={1} />
+            <Terminal.WaitForText text={sixthLine} row={six.row} present={false} />
+            <Repl.Focus.History />
+            <Terminal.WaitForText text="> [History] ▾" row={size.rows-1} as="launcher" />
+            <Terminal.WaitForText text={sixthLine} as="anchor" />
+            <If condition={size.cols === 160}>
+              <Terminal.Click at={launcher} />
+              <Else><Terminal.Key key="Enter" /></Else>
+            </If>
             <Terminal.WaitForText text="136–145" row={size.rows-1} as="range" />
+            <Terminal.WaitForText text={sixthLine} row={anchor.row} />
+            <Terminal.Screenshot name={"ranges-"+size.cols} />
             <Terminal.Click at={range} />
             <Terminal.WaitForText text="> 145" row={size.rows-1} as="chip" />
             <Terminal.Screenshot name={"range-"+size.cols} />
@@ -36,12 +54,17 @@
             <Terminal.WaitForText text="> 144" row={size.rows-1} />
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="> 145" row={size.rows-1} />
-            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text={sixthLine} row={anchor.row} />
+            <If condition={size.cols === 120}>
+              <Terminal.Click at={chip} />
+              <Else><Terminal.Key key="Enter" /></Else>
+            </If>
             <Terminal.WaitForText text="Round 145 · ✓ completed" />
             <Terminal.WaitForText text="Enclosing" />
             <Terminal.WaitForText text="145/155" />
             <Terminal.WaitForText text="File" row={size.rows-1} as="file" />
             <Terminal.WaitForText text="> source" row={size.rows-1} />
+            <Terminal.Screenshot name={"output-"+size.cols} />
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="> File" row={size.rows-1} />
             <Terminal.Key key="Enter" />
@@ -156,13 +179,23 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="closed">
           <Each in={Array.from({length:357}, (_,i) => i+1)} let="n">
-            <Let as="doc" value={n === 6 ? '```sh exec\nsleep 120\n```' : '<Output>' + (n === 355 ? 'The invoice totals match the saved checkout.' : n === 356 ? 'Three handoffs are staged for publication.' : 'Retained '+n)+'</Output>'} />
+            <Let as="doc" value={n === 357 ? '```sh exec\nwhile [ ! -f release-last ]; do sleep 0.05; done\n```\n<Output>Retained 357</Output>' : n === 6 ? '```sh exec\nsleep 120\n```' : '<Output>' + (n === 355 ? 'The invoice totals match the saved checkout.' : n === 356 ? 'Three handoffs are staged for publication.' : 'Retained '+n)+'</Output>'} />
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text={doc} />
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text="> Send" />
             <Terminal.Key key="Enter" />
+            <If condition={n === 357}>
+              <Terminal.WaitForText text="357 ⠋" row={35} />
+              <Terminal.Resize columns={72} rows={20} />
+              <Terminal.WaitForText text="357 ⠋" row={19} />
+              <Terminal.WaitForText text="HEAD · LIVE" row={19} />
+              <Terminal.Screenshot name="running-newest-narrow" />
+              <File path="release-last">release</File>
+              <Terminal.WaitForText text="357 ✓" row={19} />
+              <Terminal.Resize columns={160} rows={36} />
+            </If>
             <If condition={n === 6}>
               <Terminal.WaitForText text="6 ⠋" row={35} />
               <Terminal.WaitForText text="Stop" as="stop" />
@@ -171,6 +204,9 @@
             </If>
             <Terminal.WaitForText text={"Ready for Entry "+(n+1)} />
           </Each>
+          <Terminal.WaitForText text="357 ✓" row={35} as="tip" />
+          <Terminal.Click at={tip} />
+          <Terminal.WaitForText text="ROUND 357" row={35} />
           <Terminal.WaitForText text="Rounds" row={1} as="rounds" />
           <Terminal.Click at={rounds} />
           <Terminal.WaitForText text="> 357  ✓" />
@@ -184,6 +220,7 @@
           <Terminal.WaitForText text="> 356  ✓" />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Three handoffs" />
+          <Terminal.WaitForText text="ROUND 357" row={35} present={false} />
           <Terminal.Click at={rounds} />
           <Terminal.WaitForText text="> 356  ✓" />
           <Terminal.Key key="ArrowDown" />
@@ -196,7 +233,7 @@
             <Terminal.Key key="ArrowDown" />
             <Terminal.WaitForText text="> 355  ✓" />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="Close" as="close" />
+            <Terminal.WaitForText text=">Close" as="close" />
             <Terminal.Screenshot name={"close-"+mode} />
             <If condition={mode === "pointer"}>
               <Terminal.Click at={close} />

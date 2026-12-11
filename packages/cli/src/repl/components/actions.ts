@@ -140,20 +140,13 @@ export type ReplAction =
    * retains is the root's to write, through the journal that root owns.
    */
   | { readonly kind: "stop-entry"; readonly entry: string }
-  /**
-   * Open the Entries catalog over this reading.
-   *
-   * Presentation and a selection of the Entries reading, and nothing else: no
-   * scope, marker, conversation filter or draft moves, and nothing is
-   * submitted, appended or asked of a provider. What changes a destination is
-   * activating a row inside it.
-   */
   | {
       readonly kind: "history-level";
       readonly level: "ranges" | "rounds";
       readonly end: number;
       readonly focus?: string;
     }
+  | { readonly kind: "history-page"; readonly first: string }
   | { readonly kind: "history-step"; readonly marker: string }
   | {
       readonly kind: "history-round";
@@ -162,6 +155,14 @@ export type ReplAction =
       readonly end: number;
     }
   | { readonly kind: "open-round-picker" }
+  /**
+   * Open the Entries catalog over this reading.
+   *
+   * Presentation and a selection of the Entries reading, and nothing else: no
+   * scope, marker, conversation filter or draft moves, and nothing is
+   * submitted, appended or asked of a provider. What changes a destination is
+   * activating a row inside it.
+   */
   | { readonly kind: "open-catalog" }
   /** Put the Entries catalog away, leaving the reading exactly as it stands. */
   | { readonly kind: "close-catalog" }
