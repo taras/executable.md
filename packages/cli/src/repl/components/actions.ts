@@ -161,6 +161,7 @@ export type ReplAction =
    */
   | { readonly kind: "select-pane"; readonly pane: ReplPane }
   /** Read the selected entry's Input or its Output in the Bindings pane. */
+  | { readonly kind: "read-round"; readonly tab: "source" | "output"; readonly entry: string }
   | { readonly kind: "select-bindings-view"; readonly view: ReplBindingsView }
   /** Select a structural scope by its key path, outermost first. */
   | {

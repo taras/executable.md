@@ -2214,16 +2214,22 @@ written and something was recorded — never that anything is running now.
 
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
-The transcript pane holds one entry's reading: what it produced, and then the
-source that produced it. A narrow frame has no transcript pane; its one routed
-Entries outlet holds the catalog and the reading of the entry the catalog has
-selected — the same two things the sidebar and the transcript are at a wider
-size, stacked because there is one column for them. The catalog takes its own
-height while it fits and its share when it does not, and the reading takes what
-is left. The two share one vertical window, so going from an
-answer to the reason for it is one movement rather than two panes to reconcile.
-A reading belongs to an entry; with nothing selected it is the last entry the
-prefix admitted, which is what a one-entry execution has always shown.
+Selecting a completed Round opens its retained Output in Selected Work. The
+switch immediately below the heading spans the interior width. Source occupies
+the left half and Output the right half. The selected tab is visibly marked.
+Pointer activation or Enter on a focused tab switches the content pane. Source
+reads the admitted document, including the original text of an Evaluate.
+Output reads the Round's recorded result. Each reading keeps its own scroll
+position during navigation.
+
+The canonical addresses use the Round's entry path with `view=source` or
+`view=output`. Reopening either address against the same session selects that
+Round and tab. The next-entry draft stays available when the reader returns to
+the editor. Opening a completed Round performs no evaluation.
+
+An unfinished entry or a nested execution scope keeps its annotated reading
+with Output followed by Source. With no explicit entry, the reading follows
+the last entry the prefix admitted.
 
 Output says which of four things is true, and never two of them. Text still
 arriving is `Output · live`. The retained final result replaces it once and the
