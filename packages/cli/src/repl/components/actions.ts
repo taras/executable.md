@@ -140,6 +140,21 @@ export type ReplAction =
    * retains is the root's to write, through the journal that root owns.
    */
   | { readonly kind: "stop-entry"; readonly entry: string }
+  | {
+      readonly kind: "history-level";
+      readonly level: "ranges" | "rounds";
+      readonly end: number;
+      readonly focus?: string;
+    }
+  | { readonly kind: "history-page"; readonly first: string }
+  | { readonly kind: "history-step"; readonly marker: string }
+  | {
+      readonly kind: "history-round";
+      readonly entry: string;
+      readonly order: number;
+      readonly end: number;
+    }
+  | { readonly kind: "open-round-picker" }
   /**
    * Open the Entries catalog over this reading.
    *

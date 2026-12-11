@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -153,6 +154,10 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
+    for (const label of ["› Entry 1", "Source", "Output"]) {
+      yield* key(page, "Alt+ArrowDown");
+      yield* page.until("Selected Work control " + label, (one) => one.shows("> " + label));
+    }
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
     expect(page.screen().shows("Work row 69")).toBe(true);
@@ -208,7 +213,7 @@ describe("wheel real consumers", () => {
     yield* key(page, "Backtab");
     yield* page.type("X");
     yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until(
       "nested History",
       (one) => one.shows("History") && !one.shows("Agent  scribXe"),
@@ -324,7 +329,7 @@ describe("wheel real consumers", () => {
     yield* page.until("binding source ready", (one) => one.shows('row 59"]}'));
     yield* page.press("Send", { onRow: "✎ draft" });
     yield* page.until("binding retained", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("Entries");
+    yield* page.press("› Entry 1");
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("entry selected", (one) => !one.shows("[close]"));
@@ -370,7 +375,7 @@ describe("wheel real consumers", () => {
     yield* page.until("string source ready", (one) => one.shows("VALUE-END"));
     yield* page.press("Send", { onRow: "✎ draft" });
     yield* page.until("string retained", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("Entries");
+    yield* page.press("› Entry 1");
     yield* page.until("string catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("string entry selected", (one) => !one.shows("[close]"));

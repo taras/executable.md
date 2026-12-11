@@ -156,7 +156,7 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="link" />
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
-        <Terminal.WaitForText text="* Entries" row={1} />
+        <Terminal.WaitForText text="Rounds" row={1} />
         <Terminal.WaitForText text="› Entry 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-pointer" />
@@ -167,7 +167,7 @@
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.WaitForText text="> [R] Round 1 · ● running" />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="* Entries" row={1} />
+        <Terminal.WaitForText text="Rounds" row={1} />
         <Terminal.WaitForText text="› Entry 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-keyboard" />
@@ -1290,7 +1290,7 @@ before allowing their replies to stream.
         <File path="shell-enter">release</File>
         <Terminal.WaitForText text="Round › Shell · 0s" />
         <Terminal.Resize columns={160} rows={160} />
-        <Terminal.WaitForText text="Entries" row={1} as="catalog" />
+        <Terminal.WaitForText text="› Entry 1" row={1} as="catalog" />
         <Terminal.Click at={catalog} />
         <Terminal.WaitForText text="entry-1" />
         <File path="clock-5">advance</File>
@@ -2129,8 +2129,8 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
-        <Terminal.WaitForText text="* Entries" row={1} />
-        <Terminal.WaitForText text="Source" as="sourceTab" />
+        <Terminal.WaitForText text="Sessions" row={1} />
+        <Terminal.WaitForText text="Source" row={3} as="sourceTab" />
         <Terminal.Click at={sourceTab} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
         <Terminal.Screenshot name="round-source-narrow" />

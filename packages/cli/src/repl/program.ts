@@ -2484,7 +2484,14 @@ function* drive(
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              route: { ...state.route, at: undefined, scopes: [report.submission.entry] },
+              historyLevel: undefined,
+              route: {
+                ...state.route,
+                at: undefined,
+                tab: undefined,
+                step: undefined,
+                scopes: [report.submission.entry],
+              },
             };
           }
           continue;
@@ -6131,6 +6138,7 @@ export function* prepareFrame(
   const help =
     !workspace ||
     !modalOpen(view) ||
+    (view.state.catalog && view.state.pickingRounds) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1

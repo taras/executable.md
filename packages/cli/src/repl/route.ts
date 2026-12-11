@@ -51,7 +51,7 @@
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
 
-import { entryInputBindings, entryOutput } from "./model.ts";
+import { entryInputBindings, entryOutput, roundSteps } from "./model.ts";
 import type {
   ReplAgentSession,
   ReplBinding,
@@ -135,6 +135,7 @@ export interface ReplRoute {
    */
   readonly view: ReplReading | undefined;
   readonly tab?: ReplRoundTab | undefined;
+  readonly step?: string | undefined;
   /**
    * Which right-hand pane this location retains, or none.
    *
@@ -341,6 +342,7 @@ export function decodeLocation(location: string): Result<ReplRoute> {
     draft: query.draft,
     session: query.session,
     view: query.view,
+    ...(query.step === undefined ? {} : { step: query.step }),
     ...(query.tab === undefined ? {} : { tab: query.tab }),
     right: query.right,
     sidekick: query.sidekick,
@@ -449,6 +451,9 @@ function spellLocation(route: ReplRoute): string {
   // character where they say the same thing.
   if (route.session !== undefined) {
     query.push(`session=${encodeValue(route.session)}`);
+  }
+  if (route.step !== undefined) {
+    query.push(`step=${encodeValue(route.step)}`);
   }
   // And after that one, for the same reason: a location written before either of
   // these existed has to come back out spelled exactly as it went in, which it
@@ -562,6 +567,17 @@ export function resolveLocation(
     ancestry.push(child);
   }
 
+  if (route.step !== undefined) {
+    const round = model.entries.find((one) => one.key === entry?.key);
+    if (
+      round === undefined ||
+      route.tab !== undefined ||
+      route.scopes.length !== 1 ||
+      !roundSteps(round).some((step) => step.marker === route.step)
+    ) {
+      return Err(new ReplRouteError("This Round has no recorded step at that location."));
+    }
+  }
   const opened = openDrawers(model, route, scope, live);
   if (!opened.ok) {
     return opened;
@@ -893,6 +909,7 @@ function readQuery(text: string):
       session: string | undefined;
       view: ReplReading | undefined;
       tab: ReplRoundTab | undefined;
+      step: string | undefined;
       right: ReplPane | undefined;
       sidekick: string | undefined;
     }
@@ -903,10 +920,11 @@ function readQuery(text: string):
   let session: string | undefined;
   let view: ReplReading | undefined;
   let tab: ReplRoundTab | undefined;
+  let step: string | undefined;
   let right: ReplPane | undefined;
   let sidekick: string | undefined;
   if (text.length === 0) {
-    return { at, inspect, draft, session, view, tab, right, sidekick };
+    return { at, inspect, draft, session, view, tab, step, right, sidekick };
   }
   for (const member of text.split("&")) {
     if (member.length === 0) {
@@ -932,6 +950,10 @@ function readQuery(text: string):
     }
     if (name === "session" && value !== undefined && value.length > 0 && session === undefined) {
       session = value;
+      continue;
+    }
+    if (name === "step" && value !== undefined && value.length > 0 && step === undefined) {
+      step = value;
       continue;
     }
     // Both of these name one of a closed set, so a value nothing defines is
@@ -961,7 +983,7 @@ function readQuery(text: string):
     }
     return undefined;
   }
-  return { at, inspect, draft, session, view, tab, right, sidekick };
+  return { at, inspect, draft, session, view, tab, step, right, sidekick };
 }
 
 /**

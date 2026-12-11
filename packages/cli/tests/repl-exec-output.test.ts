@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -586,7 +587,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     );
     yield* pasteDraft(page, "entry draft remains");
     yield* page.until("the entry draft", (one) => one.shows("entry draft remains"));
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("the history round", (one) => one.shows("in 1 "));
     yield* page.press("in", { onRow: "in 1 " });
     yield* page.until("the frozen earlier entry", (one) => one.shows("[live]"));

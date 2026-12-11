@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -28,7 +29,7 @@ describe("History round controls", () => {
       }
       for (const method of ["pointer", "keyboard"]) {
         for (const destination of ["Input", "Output"]) {
-          yield* page.press("[History]");
+          yield* openHistoryRounds(page);
           yield* page.until("round controls", (one) => one.shows("in 3 ") && one.shows("out"));
           const input = page.screen().locate("in", { onRow: "in 3 " });
           const output = page.screen().locate("out", { onRow: "in 3 " });
@@ -99,7 +100,7 @@ describe("History round controls", () => {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     yield* generateTypingHistory(page, 1, 1);
     for (const destination of ["Input", "Output"]) {
-      yield* page.press("[History]");
+      yield* openHistoryRounds(page);
       yield* page.until("single Input focused", (one) =>
         one.rows.some((row) => hasRound(row, 1) && row.includes("> in")),
       );
@@ -125,7 +126,7 @@ describe("History round controls", () => {
   it("switches Positions and Rounds through the fixed Actions keyboard group", function* () {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     yield* generateTypingHistory(page, 2, 1);
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("Actions round drawer", (one) => one.shows("in 2 "));
     for (const target of ["Positions", "Rounds"]) {
       yield* page.key("Tab");
@@ -146,7 +147,7 @@ describe("History round controls", () => {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     yield* generateTypingHistory(page, 20, 1);
     yield* page.resize({ columns: 72, rows: 20 });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("Alt traversal drawer", (one) => one.shows("[Positions]"));
     yield* page.key("Home");
     const stops = Array.from({ length: 20 }, (_, at) => 20 - at).flatMap((round) =>
@@ -170,7 +171,7 @@ describe("History round controls", () => {
     yield* page.key("Escape");
     yield* page.until("Alt traversal closes", (one) => one.shows("> [History]"));
     for (const destination of ["Input", "Output"]) {
-      yield* page.press("[History]");
+      yield* openHistoryRounds(page);
       yield* page.until("round drawer ready", (one) => one.shows("[Positions]"));
       yield* page.key("Home");
       yield* page.until("newest round focused", (one) =>
@@ -209,7 +210,7 @@ describe("History round controls", () => {
         const retained = yield* generateTypingHistory(page, 2, 1);
         const markers = retained.model.checkpoints.map((one) => one.marker);
         const expected = destination === "Input" ? markers.at(-2) : markers.at(-1);
-        yield* page.press("[History]");
+        yield* openHistoryRounds(page);
         yield* page.until("identity round row", (one) => one.shows("in 2 "));
         if (destination === "Input") {
           yield* page.press("in", { onRow: "in 2 " });
@@ -245,7 +246,7 @@ describe("History round controls", () => {
     yield* page.press("Send", { onRow: "✎ draft" });
     yield* page.until("failed round", (one) => one.shows("FAILED"));
     yield* page.resize({ columns: 72, rows: 20 });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("failure glyph", (one) =>
       one.rows.some((row) => hasRound(row, 1) && row.includes("×")),
     );
@@ -269,7 +270,7 @@ describe("History round controls", () => {
     yield* page.until("pending source", (one) => one.shows("</Elicit>"));
     yield* page.press("Send", { onRow: "✎ draft" });
     yield* page.until("round waits", (one) => one.shows("[answer]"));
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("pending round row", (one) => one.shows("in 3 "));
     expect(page.screen().rows[page.screen().locate(" 3 ", { onRow: "in 3 " }).row]).toContain("●");
     const active = page.screen().locate("●", { onRow: "in 3 " });
