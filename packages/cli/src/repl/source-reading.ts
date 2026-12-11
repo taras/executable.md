@@ -359,6 +359,18 @@ function written(
 }
 
 /** Text as lines nothing has been observed in. */
+export function stepReading(label: string, text: string): ReplReading {
+  return {
+    tab: "output",
+    output: {
+      caption: label,
+      captionStyle: styleOf("pane-heading"),
+      lines: plain(text, "step", styleOf("source")),
+    },
+    source: NO_READING.source,
+  };
+}
+
 function plain(text: string, prefix: string, style: ReplRowStyle): readonly ReplReadingLine[] {
   return Object.freeze(
     inertCommandText(text)

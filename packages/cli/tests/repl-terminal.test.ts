@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 /**
  * The terminal platform (#848 F1, H1, H2).
  *
@@ -642,14 +643,16 @@ describe("REPL terminal: responsive semantic frames", () => {
       expect(sorted[at].bounds.x).toBeGreaterThanOrEqual(left.x + left.width);
     }
 
-    // The band is not a control: it is read, and the positions it labels are
-    // selected in the History drawer. So no column of its map answers a pointer.
+    // Each live chip owns its cells. Unused map space has no pointer target.
     const band = frame.regionOf("box:history:map");
     if (band === undefined) {
       throw new Error("the History row draws no map");
     }
     for (let x = band.x; x < band.x + band.width; x += 1) {
-      expect([x, map.at(x, band.y)]).toEqual([x, undefined]);
+      const chip = placed.find(
+        (target) => target.bounds.x <= x && x < target.bounds.x + target.bounds.width,
+      );
+      expect([x, map.at(x, band.y)]).toEqual([x, chip?.node]);
     }
   });
 
@@ -2645,7 +2648,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
   beforeEach(journalBeforeEach(OWNER));
   it("TL6: a drawer is visible with its way out while the footer remains readable", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     const opened = yield* page.until("the History drawer", (one) => one.shows("[close]"));
     expect(opened.shows("History")).toBe(true);
     expect(opened.shows("[History]")).toBe(true);
@@ -2654,7 +2657,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
 
     const narrow = yield* page.resize(NARROW);
@@ -2716,7 +2719,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
     yield* draftText(page, "kept in the Draft");
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
     yield* page.type("stray");
     yield* page.press("[close]");
