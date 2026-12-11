@@ -2079,3 +2079,40 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## A submitted Round waits for input in its originating exchange
+
+<Test name="A newer message waits behind the submitting Sidekick exchange" timeout="60s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <ReplBench.SidekickProvider.Record>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={160} rows={36} scenario={checkout + "/examples/repl-bench/fixtures/round-question-submit.md"}>
+          <Terminal.Type text="Run the fixture entry." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Round 1 · ● running" />
+          <Terminal.WaitForText text="[answer]" />
+          <Terminal.WaitForText text="Round 1 · ● running" as="round" />
+          <Terminal.WaitForText text="Which empty-cart message should I use?" row={round.row + 2} />
+          <Terminal.Type text="A newer unrelated instruction." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[U] A newer unrelated instruction." />
+          <ReplBench.SidekickProvider.Requests method="session/prompt" as="requests" />
+          <AssertEquals actual={requests.map(r => r.payload)} expected={["Run the fixture entry."]} />
+          <Terminal.Screenshot name="submit-held-with-queued-message" />
+          <Terminal.WaitForText text="Round 1 · ● running" as="origin" />
+          <Terminal.WaitForText text="Which empty-cart message should I use?" row={origin.row + 2} as="question" />
+          <Terminal.Click at={question} />
+          <Terminal.WaitForText text="[submit]" />
+          <Terminal.Type text="Your basket is ready to fill." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Round 1 resumed." />
+          <Terminal.WaitForText text="You chose: Your basket is ready to fill." />
+          <Terminal.Screenshot name="chat-direct-receipt" />
+          <XMD.Repl.EntryOutput entry={1} as="received" />
+          <AssertEquals actual={JSON.parse(received.text)} expected={{headline:"Your basket is ready to fill."}} />
+        </XMD.Repl>
+      </XMD.Build>
+    </ReplBench.SidekickProvider.Record>
+  </TempDir>
+</Test>

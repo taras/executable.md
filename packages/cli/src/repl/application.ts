@@ -5012,6 +5012,11 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
+    staging?.live.questionRound?.entry,
+    staging?.live.questionRound?.request,
+    staging?.live.question?.message,
+    staging?.questionReceipt?.entry,
+    staging?.questionReceipt?.text,
   ];
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
@@ -6506,6 +6511,15 @@ export function executionRefusal(view: ReplView): string | undefined {
 }
 
 export function drawerGuidance(view: ReplView): string {
+  if (
+    view.live.questionRound?.entry === view.state.humanRound &&
+    view.state.humanRound !== undefined &&
+    view.selection.drawers.at(-1)?.kind === "live-elicit"
+  ) {
+    return ["Enter answers or activates", "Esc closes", "PgUp/PgDn scrolls"].join(
+      GUIDANCE_SEPARATOR,
+    );
+  }
   return [
     primaryAction(view, profileFor(view.size) === "narrow"),
     "Esc closes",
@@ -9861,12 +9875,16 @@ function drawerContent(
       preview,
       view.focused,
       undefined,
-      view.live.sidekick !== undefined && !question.form.fields.some((one) => one.secret),
+      view.live.sidekick !== undefined &&
+        view.live.questionRound?.entry === view.state.humanRound &&
+        view.state.humanRound !== undefined &&
+        !question.form.fields.some((one) => one.secret),
     );
     const owner = view.live.questionRound;
-    title = owner
-      ? `Round ${owner.order} › Elicit${question.form.title ? ` · ${question.form.title}` : ""}`
-      : built.title;
+    title =
+      owner && view.state.humanRound === owner.entry
+        ? `${built.title} · Round ${owner.order} › Elicit`
+        : built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
     content.push(...built.content);
@@ -10040,7 +10058,9 @@ function formContent(
       ),
       field: { name: one.name, value },
     });
-    if (offersHelp) {
+  }
+  if (offersHelp) {
+    for (const one of form.fields) {
       const help = held.help?.field === one.name ? held.help : undefined;
       if (help?.pending) {
         content.push({
@@ -10063,7 +10083,7 @@ function formContent(
           content.push({
             described: row(
               `drawer:help:${one.name}:${choice}`,
-              label,
+              form.fields.length > 1 ? `${label} · ${one.title ?? one.name}` : label,
               { select: "question-help", field: one.name, choice },
               styleOf("action"),
               { here: focused },
@@ -13819,6 +13839,7 @@ export function nextChatActivitySecond(
 
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
+  readonly questionReceipt?: ReplState["questionReceipt"];
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -13879,6 +13900,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     })),
     model: view.model,
     live: view.live,
+    questionReceipt: view.state.route.at === undefined ? view.state.questionReceipt : undefined,
     work: workspace.work,
     follow: workspace.follow,
     feedback: workspace.feedback ?? [],
@@ -13966,6 +13988,37 @@ function workComposed(
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
+    const owner = staging.live.questionRound;
+    const question = staging.live.question;
+    if (
+      running &&
+      owner?.entry === entry.key &&
+      question &&
+      !question.form.fields.some((field) => field.secret)
+    ) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:question:${owner.request}`,
+        text: CONTROL_ROOM + MARKER_ROOM + inertCommandText(question.message),
+        style: styleOf("question-title"),
+        action: {
+          select: "return-to-question",
+          entry: owner.entry,
+          request: owner.request,
+        },
+      });
+    }
+    if (staging.questionReceipt?.entry === entry.key) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:answer`,
+        text: staging.questionReceipt.text
+          .split("\n")
+          .map((line) => CONTROL_ROOM + MARKER_ROOM + inertCommandText(line))
+          .join("\n"),
+        style: styleOf("output"),
+      });
+    }
     if (delivered) {
       const packet = delivery.packet;
       found.push({

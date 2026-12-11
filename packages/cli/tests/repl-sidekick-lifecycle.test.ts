@@ -2486,7 +2486,7 @@ describe("Round question help", () => {
   ].join("\n\n");
 
   function* manualQuestion(): Operation<ReplPage> {
-    const page = yield* useReplPage();
+    const page = yield* useReplPage({ size: { columns: 320, rows: 60 } });
     yield* pasteDraft(page, source);
     yield* page.key("Tab");
     yield* page.until("Round Send focused", (one) => one.shows("> Send"));
@@ -2498,11 +2498,15 @@ describe("Round question help", () => {
     return page;
   }
 
-  function* received(page: ReplPage, value: string): Operation<void> {
+  function* received(page: ReplPage, value: string, chooser = "You"): Operation<void> {
     yield* page.until(
       "the next question announces itself",
       (one) => !formOpen(one) && one.shows("[answer]"),
     );
+    const receipt = page.screen();
+    expect(receipt.shows(`${chooser} chose: ${value}`)).toBe(true);
+    const submitted = receipt.locate("Submitted");
+    expect(receipt.rows[submitted.row + 1]).toContain(`headline: ${value}`);
     yield* page.press("[answer]");
     yield* page.until(
       "the second question received the first answer",
@@ -2525,10 +2529,16 @@ describe("Round question help", () => {
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
-  function* suggested(page: ReplPage): Operation<void> {
+  function* suggested(page: ReplPage, keyboard = false): Operation<void> {
     page.repl.fake.script({ reply: "<Output>\nYour cart is empty.\n</Output>" });
     yield* page.type("Your basket");
-    yield* page.press("Ask Sidekick");
+    if (keyboard) {
+      yield* page.key("Alt+ArrowDown");
+      yield* page.until("Ask Sidekick has keyboard focus", (one) => one.shows("> Ask Sidekick"));
+      yield* page.key("Enter");
+    } else {
+      yield* page.press("Ask Sidekick");
+    }
     yield* page.until(
       "the suggestion beside the unfinished draft",
       (one) => one.shows("[S] suggests: Your cart is empty.") && one.shows("Your basket"),
@@ -2541,7 +2551,7 @@ describe("Round question help", () => {
 
   it("using the suggestion submits exactly the displayed headline without another turn", function* () {
     const page = yield* manualQuestion();
-    yield* suggested(page);
+    yield* suggested(page, true);
     yield* page.press("Use this answer");
     yield* page.press("Use this answer");
     yield* received(page, "Your cart is empty.");
@@ -2555,7 +2565,7 @@ describe("Round question help", () => {
       reply: "<Output>Your cart is empty. Add an item to get started.</Output>",
     });
     yield* page.press("Let Sidekick decide once");
-    yield* received(page, "Your cart is empty. Add an item to get started.");
+    yield* received(page, "Your cart is empty. Add an item to get started.", "Sidekick");
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.repl.fake.prompts[1]).toContain("Choose the answer for this field once.");
     expect(page.repl.fake.prompts[1]).toContain(question);
@@ -2571,6 +2581,21 @@ describe("Round question help", () => {
     yield* page.key("Enter");
     yield* received(page, "Your basket is ready to fill.");
     expect(page.repl.fake.prompts).toHaveLength(1);
+  });
+
+  it("a missing required headline keeps the original request open", function* () {
+    const page = yield* manualQuestion();
+    yield* page.press("[submit]");
+    yield* page.until(
+      "the schema refusing the missing headline",
+      (one) => one.shows("must have required property 'headline'") && formOpen(one),
+    );
+    expect(page.screen().shows(question)).toBe(true);
+    expect(page.repl.fake.prompts).toHaveLength(0);
+    yield* page.press("  = ");
+    yield* page.type("Your basket is ready to fill.");
+    yield* page.key("Enter");
+    yield* received(page, "Your basket is ready to fill.");
   });
 
   it("an empty provider result leaves the original question answerable", function* () {
