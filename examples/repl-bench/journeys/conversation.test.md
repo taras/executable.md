@@ -61,7 +61,9 @@
 
       <Terminal.Resize columns={120} rows={30} />
       <Terminal.WaitForText text="Discard" row={29} />
-      <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
+      <Terminal.Region name="transcript">
+        <Terminal.WaitForText text="[S] Checkout review" as="mediumReply" />
+      </Terminal.Region>
       <Terminal.Click at={mediumReply} />
       <Terminal.WaitForText text="Turn 2 · prompted by [X]" as="mediumTurn" />
       <Terminal.WaitForText text="REPL.Environment result" row={mediumTurn.row + 1} />
