@@ -21,7 +21,7 @@ import type { Terminal } from "./mounted-repl.ts";
 import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
 
 /** The suffix in the Round editor heading. */
-export const DRAFT = "· draft";
+export const DRAFT = "New round draft";
 
 /** The Sidekick tab, which its own Send is drawn below and right of. */
 export const SIDEKICK = "SIDEKICK";
@@ -169,11 +169,11 @@ export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Oper
     yield* page.key("4");
     const ready = yield* page.until(
       "the Draft shortcut",
-      (one) => one.shows("> Round") || one.shows("> + New Round"),
+      (one) => one.shows("> New round draft") || one.shows("> + New Round"),
     );
     if (ready.shows("> + New Round")) {
       yield* page.key("Enter");
-      yield* page.until("Round editor focus", (one) => one.shows("> Round"));
+      yield* page.until("Round editor focus", (one) => one.shows("> New round draft"));
     }
     return;
   }
@@ -429,7 +429,7 @@ export function* drawnScreen(terminal: Terminal): Operation<Operation<void>> {
 
 /** The round bar stays visible while Send temporarily hides the heading. */
 export function draftOpen(reading: ScreenReading): boolean {
-  return reading.rows.some((row) => row.includes("✎ draft") && row.includes("+ New Round"));
+  return reading.rows.some((row) => row.includes("Discard") && row.includes("Submit"));
 }
 
 /** Whether the open editor's interior holds this text. */
@@ -437,7 +437,7 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
   if (!draftOpen(reading)) {
     throw new Error("the Round editor is closed");
   }
-  const bar = reading.locate("✎ draft", { onRow: "+ New Round" }).row;
+  const bar = reading.locate("Submit", { onRow: "Discard" }).row;
   const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");

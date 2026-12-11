@@ -270,7 +270,8 @@ describe("987 — mounted original recovery", () => {
       '<Elicit as="answer" schema={{type:"object",properties:{answer:{type:"string"}},required:["answer"],additionalProperties:false}}>Independent entry question.</Elicit>',
     );
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the independent question", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
@@ -359,7 +360,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     const reading = page.screen();
     expect(composerHolds(reading, "a Sidekick question")).toBe(true);
     expect(draftShows(reading, "a Sidekick question")).toBe(false);
-    expect(reading.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(reading.found("Submit", { onRow: "Discard" })).toBe(1);
   });
 
   it("routes Entries when Message is unfocused and restores Sidekick when widened", function* () {
@@ -373,13 +374,13 @@ describe("Sidekick presentation: visible work owns its controls", () => {
     expect(draftOpen(narrow)).toBe(false);
     yield* intoDraft(page);
     const editing = page.screen();
-    expect(editing.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(editing.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(trayFound(editing, SEND)).toBe(0);
     const wide = yield* page.resize(WIDE);
     expect(wide.shows(SIDEKICK)).toBe(true);
     expect(composerShown(wide)).toBe(true);
     expect(trayFound(wide, SEND)).toBe(1);
-    expect(wide.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
   });
 
   it("shows Stop while a Sidekick turn is held and restores Send after Stop", function* () {
@@ -453,7 +454,7 @@ describe("Tier CF — complete messages and following the newest reply", () => {
     expect(at(after, "two-A")).toBeLessThan(at(after, "two-B"));
     expect(composerShown(page.screen())).toBe(true);
     yield* intoDraft(page);
-    expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(page.screen().found("Submit", { onRow: "Discard" })).toBe(1);
     yield* awaitedFact("two saved replies", function* () {
       return (
         (yield* settledReading(page.repl)).chat.filter((one) => one.kind === "response").length ===
@@ -900,7 +901,8 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
       try {
         yield* pasteDraft(page, TWO_STEP_ENTRY);
         yield* page.key("Tab");
-        yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+        yield* page.key("Tab");
+        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
         yield* page.key("Enter");
         yield* running.started();
         yield* page.until("the admitted source leaving the draft", (one) => !draftOpen(one));
@@ -1027,7 +1029,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     yield* page.until("the Sidekick working", (one) => one.shows("[S] working"));
     expect(trayFound(page.screen(), STOP)).toBe(1);
     expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
-    expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(page.screen().found("Submit", { onRow: "Discard" })).toBe(1);
     yield* compose(page, "then this");
     page.repl.fake.releaseTurn();
     yield* page.until("the reply arriving", (one) => one.shows("Done."));
@@ -1058,7 +1060,8 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     const page = yield* useReplPage();
     yield* pasteDraft(page, TWO_STEP_ENTRY);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry output without input", (one) => one.shows("step-two"));
@@ -1123,7 +1126,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* selectPane(page, "bindings");
     expect(composerShown(page.screen())).toBe(false);
     expect(trayFound(page.screen(), SEND)).toBe(0);
-    expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(page.screen().found("Submit", { onRow: "Discard" })).toBe(1);
     expect(page.screen().found("my entry", DRAFT_VALUE)).toBe(1);
     yield* intoComposer(page);
     expect(composerHolds(page.screen(), "my question")).toBe(true);
@@ -1153,7 +1156,8 @@ describe("Sidekick texts and reading across every profile", () => {
     const page = yield* useReplPage();
     yield* pasteDraft(page, TWO_STEP_ENTRY);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* chooseEntry(page, "entry-1");
@@ -1353,7 +1357,8 @@ describe("Sidekick question announcement and modal ownership", () => {
     try {
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       yield* chooseEntry(page, "entry-1");
@@ -1398,7 +1403,8 @@ describe("Sidekick question announcement and modal ownership", () => {
     const page = yield* useReplPage();
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry announcing without input", (one) => one.shows("[answer]"));
@@ -1823,7 +1829,8 @@ describe("Transcript ownership and immutable older chat readings", () => {
     page.repl.fake.script({ deltas: ["<Output>Side ans", "wer.</Output>\n"], holdAfter: 1 });
     yield* pasteDraft(page, '<Session name="planner"><Prompt text="ask-entry" /></Session>\n');
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.repl.fake.holdingTurns(1);
     yield* sendMessage(page, "ask side");
@@ -2478,7 +2485,8 @@ describe("Older chats retain their identity across failure and cold opening", ()
         '<Session name="planner"><Prompt text="unfinished-entry" /></Session>\n',
       );
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* first.fake.holdingTurns(1);
       execution = yield* mountedExecution(page.repl);
@@ -2520,7 +2528,8 @@ describe("Older chats retain their identity across failure and cold opening", ()
       yield* exchange(page, "only ask", "Only answer.");
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       execution = yield* mountedExecution(page.repl);
@@ -2662,7 +2671,8 @@ describe("Sidekick original provider membership and cancelled append", () => {
     page.repl.fake.script({ reply: "<Output>Shared answer.</Output>\n", turnId: "sk-turn-1" });
     yield* pasteDraft(page, promptEntry("entry-ask"));
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry turn recorded", (one) =>
       settledTranscriptHas(one, "[A] entry-ask"),
@@ -2732,7 +2742,8 @@ describe("Sidekick original provider membership and cancelled append", () => {
       const page = yield* useReplPage({ host });
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       const first = yield* settledReading(page.repl);
@@ -2742,7 +2753,8 @@ describe("Sidekick original provider membership and cancelled append", () => {
       page.repl.fake.script({ reply: "<Output>Chat answer.</Output>\n" });
       yield* pasteDraft(page, promptEntry("later-entry"));
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* page.until("the second entry recorded", (one) =>
         settledTranscriptHas(one, "[A] later-entry"),
@@ -2961,7 +2973,8 @@ const HI_FAILING = '```js eval\nthrow new Error("the third entry failed");\n```'
 function* entryRun(page: ReplPage, source: string, ordinal: number): Operation<void> {
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
-  yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, ordinal, "ok");
 }
@@ -3120,7 +3133,7 @@ describe("Sidekick original acknowledged history submission identity", () => {
     yield* intoDraft(page);
     yield* page.type(HI_THIRD);
     yield* page.until("the frozen Draft holding its source", (one) => draftShows(one, HI_THIRD));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the frozen Run refusal", (one) => one.shows("live head"));
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(draftShows(page.screen(), HI_THIRD)).toBe(true);
@@ -3128,7 +3141,8 @@ describe("Sidekick original acknowledged history submission identity", () => {
     yield* page.until("the live head restored", (one) => !one.shows("[live]"));
     yield* intoDraft(page);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 3, "ok");
     expect(draftOpen(page.screen())).toBe(false);
@@ -3657,7 +3671,8 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     page.repl.fake.script({ reply: "ENTRY-REPLY" });
     yield* pasteDraft(page, promptEntry("control-ask"));
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry's recorded provider turn", (one) =>

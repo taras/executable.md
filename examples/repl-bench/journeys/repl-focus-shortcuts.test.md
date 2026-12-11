@@ -16,18 +16,20 @@
 
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="> Round 1 · draft" />
+      <Terminal.WaitForText text="> New round draft" />
       <Terminal.Type text="entry-draft" />
       <Terminal.WaitForText text="│ entry-draft" />
       <Terminal.Key key="Home" />
 
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Send" bold={true} />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text=">Submit" bold={true} />
       <Terminal.Region name="sidekick-composer" focused={false}>
         <Terminal.WaitForText text="startup-message42-suffix" />
       </Terminal.Region>
       <Terminal.Key key="Shift+Tab" />
-      <Terminal.WaitForText text="> Round 1 · draft" />
+      <Terminal.Key key="Shift+Tab" />
+      <Terminal.WaitForText text="> New round draft" />
       <Terminal.WaitForText text="> BINDINGS" present={false} />
       <Terminal.Type text="pre-" />
       <Terminal.WaitForText text="│ pre-entry-draft" />
@@ -55,7 +57,7 @@
       </Terminal.Region>
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="> Round 1 · draft" />
+      <Terminal.WaitForText text="> New round draft" />
       <Terminal.Type text="narrow-draft" />
       <Terminal.WaitForText text="│ narrow-draft" />
       <Try>
@@ -91,7 +93,7 @@
         <Terminal.WaitForText text="narrow-message-kept" />
       </Terminal.Region>
       <Repl.Focus.Draft />
-      <Terminal.WaitForText text="> Round 1 · draft" />
+      <Terminal.WaitForText text="> New round draft" />
       <Terminal.Type text="^" />
       <Terminal.WaitForText text="│ ^narrow-draft-kept" />
     </ReplBench>

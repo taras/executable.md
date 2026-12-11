@@ -1543,7 +1543,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(sidekickIdle(page.screen())).toBe(false);
     expect(trayFound(page.screen(), STOP)).toBe(1);
     expect(trayFound(page.screen(), ENQUEUE)).toBe(1);
-    expect(page.screen().found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(page.screen().found("Submit", { onRow: "Discard" })).toBe(1);
 
     // The rest of the text arrives, and the entry the reply submits is held
     // open: generation is over and the response is running its controls.
@@ -2199,7 +2199,8 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
           .at(-1) ?? "";
       yield* page.until("the reserved source restored", (one) => draftShows(one, reserved));
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* page.until("the manual entry running", (one) => one.shows("The manual entry ran."));
       yield* entrySettles(page, 3, "ok");
@@ -2410,7 +2411,8 @@ describe("Tier TE — a published binding becomes real greetings, and then a rea
     // draft shows its own source, so the entry's outcome is what says it ran.
     yield* pasteDraft(page, seed(names));
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* page.until("the seed entry publishing its names", (one) =>
@@ -3762,7 +3764,7 @@ describe("975 — the shipped session component journey", () => {
       const sibling = yield* spawn(() => cwd());
       expect(yield* sibling).toBe(project);
       yield* draftText(page, '<File path="manual.md">project manual</File>');
-      yield* page.press("Send", { onRow: "✎ draft" });
+      yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("the manual successor", (one) =>
         one.rows.some((line) => {
           // The same fact the catalog used to spell as `entry-4 [ok]`: the fourth
@@ -4395,8 +4397,8 @@ describe("Follow: submitted rounds in the running command", () => {
       "the actual interrupted prefix beside its source",
       (one) => one.occurrences("INTERRUPTED-PREFIX") >= 2,
     );
-    yield* page.until("Entry Stop", (one) => one.found("Stop", { onRow: "+ New Round" }) === 1);
-    yield* page.press("Stop", { onRow: "+ New Round" });
+    yield* page.until("Entry Stop", (one) => one.found("Stop", { onRow: "● running" }) === 1);
+    yield* page.press("Stop", { onRow: "● running" });
     yield* savedReplies(page.repl, 5);
     yield* page.until("the joined Send", sidekickIdle);
     const prompts = page.repl.fake.prompts;
@@ -4490,7 +4492,7 @@ describe("Follow: submitted rounds in the running command", () => {
     yield* page.until("ordinary read joined", sidekickIdle);
     expect(page.repl.fake.prompts).toHaveLength(3);
     yield* draftText(page, "<Output>MANUAL-ONLY</Output>");
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* awaitedFact("manual entry settles", function* () {
       return (yield* settledReading(page.repl)).model.entries[1]?.terminal?.status === "ok";
     });
@@ -4937,7 +4939,8 @@ describe("993 mounted nested Output journeys", () => {
       const source = `<Let as="ready" value={${ready}} />\n<If condition={ready}>\n<File path="complete">done</File>\n<Output>Review complete.</Output>\n<Else>\n<File path="pending">waiting</File>\n<Output>Review pending.</Output>\n</Else>\n</If>`;
       yield* pasteDraft(page, source);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       const expected = ready ? "Review complete." : "Review pending.";
@@ -6337,7 +6340,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* intoDraft(page);
       yield* page.type(source);
       yield* page.until("the draft", (one) => one.shows("| Fenced | example |"));
-      yield* page.press("Send", { onRow: "✎ draft" });
+      yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("live Round Output", (one) => one.shows("Output · live"));
       yield* columns(page);
 

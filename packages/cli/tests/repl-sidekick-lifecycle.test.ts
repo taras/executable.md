@@ -1079,7 +1079,8 @@ describe("Tier PV — generation that ended without a reply", () => {
     try {
       yield* pasteDraft(page, OWN_ENTRY);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* closing.started();
 
@@ -1283,7 +1284,8 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
     // An ordinary entry of this person's, admitted and still open.
     yield* pasteDraft(page, SUSPENDS);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry being admitted", (one) => one.shows("Entry 1"));
     if (draft !== undefined) {
@@ -1788,7 +1790,8 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // The entry's question first, so both are pending at once.
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -1842,7 +1845,8 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     // not reach it.
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -1955,7 +1959,8 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     // The entry's question, pending and unanswered throughout.
     yield* pasteDraft(page, ENTRY_WAITS);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -2260,7 +2265,7 @@ describe("Follow: mounted Stop owns continuation", () => {
   beforeEach(journalBeforeEach(OWNER));
   /** The Round bar's own Stop, counted only while that one bar is drawn. */
   const roundStops = (one: ScreenReading): number =>
-    one.occurrences("+ New Round") === 1 ? one.found("Stop", { onRow: "+ New Round" }) : -1;
+    one.occurrences("+ New Round") === 1 ? one.found("Stop", { onRow: "● running" }) : -1;
 
   it("Follow: Sidekick Stop preserves the setting and a late entry result cannot restart the Send", function* () {
     const entered = withResolvers<void>();

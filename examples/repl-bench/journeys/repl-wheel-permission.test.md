@@ -5,7 +5,8 @@
     <ReplBench.Type text={'<AgentProvider name="wheel-permission-fixture" defaultAgent="fixture"><Session name="permission"><Prompt text="many choices" /></Session></AgentProvider>'} />
     <ReplBench.WaitForText text="</AgentProvider>" />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="> Send" />
+    <ReplBench.Key key="Tab" />
+    <ReplBench.WaitForText text=">Submit" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="asks:" as="permission" />
     <ReplBench.Click at={permission} />

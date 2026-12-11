@@ -1745,15 +1745,17 @@ describe("1075 invocation to REPL entry", () => {
         recording.terminal.feed("\x074\r");
         yield* awaited(
           "Round editor ready",
-          () => recording.terminal.screen?.rows().some((row) => row.includes("> Round")) === true,
+          () =>
+            recording.terminal.screen?.rows().some((row) => row.includes("> New round draft")) ===
+            true,
         );
         recording.terminal.feed(
           `<Dir path=${JSON.stringify(external)}><File path="input.txt" /></Dir>`,
         );
-        recording.terminal.feed("\t");
+        recording.terminal.feed("\t\t");
         yield* awaited(
-          "Round Send focused",
-          () => recording.terminal.screen?.rows().some((row) => row.includes("> Send")) === true,
+          "Round Submit focused",
+          () => recording.terminal.screen?.rows().some((row) => row.includes(">Submit")) === true,
         );
         recording.terminal.feed("\r");
         yield* awaitedFact("submitted entry settlement", function* () {

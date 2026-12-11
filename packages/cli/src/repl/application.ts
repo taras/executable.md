@@ -1146,6 +1146,7 @@ export interface ReplState {
   readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
+  readonly confirmingDiscard?: boolean;
   readonly humanRound?: string;
   readonly messageCaret?: ReplCaret;
   readonly route: ReplRoute;
@@ -1791,6 +1792,7 @@ export function admitted(state: ReplState, held?: Reservation): ReplState {
     ...state,
     draft,
     draftOpen: draft.length === 0 ? false : state.draftOpen,
+    confirmingDiscard: draft.length > 0 && state.confirmingDiscard,
     route: Object.freeze({ ...state.route, draft: draft.length === 0 ? undefined : draft }),
     refusal: undefined,
   });
@@ -2417,8 +2419,16 @@ export function reduceRepl(
       };
     }
     case "close-round-draft":
+      if (state.draft.length > 0 && !state.confirmingDiscard) {
+        return settled({
+          ...state,
+          confirmingDiscard: true,
+          restore: { kind: "reveal", key: "drawer:draft:keep" },
+        });
+      }
       return settled({
         ...drafting(state, "").state,
+        confirmingDiscard: false,
         draftOpen: false,
         draftCaret: undefined,
         restore: { kind: "reveal", key: "draft:new" },
@@ -2716,6 +2726,13 @@ export function reduceRepl(
         : settled(state);
     }
     case "close-drawer": {
+      if (state.confirmingDiscard && state.route.drawers.length === 0) {
+        return settled({
+          ...state,
+          confirmingDiscard: false,
+          restore: { kind: "reveal", key: "footer:input" },
+        });
+      }
       if (state.route.drawers.length === 0 && state.catalog) {
         return settled({ ...state, catalog: false });
       }
@@ -5539,6 +5556,7 @@ function messaging(state: ReplState, message: string): ReplTransition {
 export function filled(state: ReplState, source: string): ReplState {
   return Object.freeze({
     ...drafting(state, source, "sidekick").state,
+    confirmingDiscard: false,
     draftCaret: undefined,
     draftOpen: source.length > 0,
   });
@@ -7262,7 +7280,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // target behind nothing. The measuring pass offers every candidate, because
   // what each one costs is the question that pass is asking.
   const offering = (key: string): boolean =>
-    context.measuring || context.admission.actions.has(key);
+    historyFooterVisible(view) && (context.measuring || context.admission.actions.has(key));
   // Not below the minimum size: that frame places no cell at all, so a control
   // described there is a focus stop that draws nothing and a target behind
   // nothing. The screen says Escape leaves instead, which is the one way out a
@@ -7410,11 +7428,13 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (workspace !== undefined) {
     // With the selected work, which is the surface it is part of. A narrow
     // frame showing the Transcript or the Sidekick has no region to draw it in.
-    items.push(
-      row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
-        here: view.focused,
-      }),
-    );
+    if (historyFooterVisible(view)) {
+      items.push(
+        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
+          here: view.focused,
+        }),
+      );
+    }
     if (showEntry) {
       items.push(...workspaceDraft(view, context));
     }
@@ -8762,6 +8782,7 @@ function showingSidekick(view: ReplView): boolean {
 function presentedInspection(view: ReplView): ReplInspection | undefined {
   return staged(view) === undefined ||
     view.selection.drawers.length > 0 ||
+    view.state.confirmingDiscard === true ||
     presentedCatalog(view) ||
     presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined
@@ -8794,6 +8815,7 @@ function inspectionRect(size: ReplTerminalSize): ReplBounds {
 export function modalOpen(view: ReplView): boolean {
   return (
     view.selection.drawers.length > 0 ||
+    view.state.confirmingDiscard === true ||
     presentedCatalog(view) ||
     presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined ||
@@ -8807,7 +8829,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
-    view.selection.drawers.length > 0 || presentedCatalog(view)
+    view.selection.drawers.length > 0 || view.state.confirmingDiscard || presentedCatalog(view)
       ? (context.drawer ?? drawerRect(view.size, workspace))
       : configuring && workspace && sidekick !== undefined
         ? (context.configureDrawer ?? {
@@ -8929,8 +8951,9 @@ function drawerFor(
   // Reparented, but still admitted: the action row is where their cells land, so
   // a control that row cannot hold whole is not described here either.
   const offered = (key: string): boolean =>
-    context.measuring ||
-    context.admission.actions.has(overHeld ? key.replace("footer:", "footer:top:") : key);
+    historyFooterVisible(view) &&
+    (context.measuring ||
+      context.admission.actions.has(overHeld ? key.replace("footer:", "footer:top:") : key));
   // Stop, where the Sidekick's own pane would have offered it. Its own row of
   // this form rather than the pane's row mounted inside it: a reparented node
   // keeps its focus stop and loses its cell, and a control somebody cannot see
@@ -9014,7 +9037,7 @@ function drawerFor(
       ),
     );
   }
-  if (!configuring) {
+  if (!configuring && !view.state.confirmingDiscard) {
     rows.push(
       row(
         "drawer:close",
@@ -9409,6 +9432,34 @@ function drawerContent(
   historyWindow?: Pick<ReplWindow, "from" | "count">,
 ): DrawerContent | undefined {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
+  if (open === undefined && view.state.confirmingDiscard) {
+    return {
+      title: "Discard this draft?",
+      titleStyle: styleOf("drawer-title"),
+      dismissing: undefined,
+      entering: false,
+      content: [
+        {
+          described: row(
+            "drawer:draft:keep",
+            "Keep editing",
+            { select: "close" },
+            styleOf("action"),
+            { here: view.focused, claim: focusClaim(view) },
+          ),
+        },
+        {
+          described: row(
+            "drawer:draft:discard",
+            "Discard",
+            { select: "close-round-draft" },
+            styleOf("action"),
+            { here: view.focused },
+          ),
+        },
+      ],
+    };
+  }
   if (open === undefined && presentedCatalog(view)) {
     return catalogContent(view, width);
   }
@@ -12235,10 +12286,14 @@ export function presentationFor(
   // Placed only where the tree will hold them: a measuring pass mounts nothing.
   const placedDescriptions = context.measuring
     ? composed
-    : placeScreen(composed, { narrow: profileFor(view.size) === "narrow" }, (one) => {
-        const read = readDescription(one);
-        return read.component === READING || isControl(read.component, read.input);
-      });
+    : placeScreen(
+        composed,
+        { narrow: profileFor(view.size) === "narrow", history: historyFooterVisible(view) },
+        (one) => {
+          const read = readDescription(one);
+          return read.component === READING || isControl(read.component, read.input);
+        },
+      );
   const requested = view.state.restore?.kind === "reveal" ? view.state.restore.key : undefined;
   const containsRequest = (items: readonly ReplDescription<ReplAction>[]): boolean =>
     items.some((one) => {
@@ -14142,8 +14197,13 @@ function workspaceHeadings(
     items.push(line("work:crumbs", "› No entry yet", styleOf("metadata")));
     return items;
   }
+  const state = workState(entry, view.model, view.live);
+  const running =
+    entry.key === view.state.humanRound &&
+    state.style.role === "lifecycle-active" &&
+    view.selection.ancestry.length <= 1;
   const names = [
-    `Entry ${entry.order}`,
+    running ? `Round ${entry.order} · running` : `Entry ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   const separator = " › ";
@@ -14181,7 +14241,6 @@ function workspaceHeadings(
   }
   const innermost = spelled(names.length - 1);
   items.push(line("work:crumbs", innermost.text, styleOf("metadata"), innermost.runs));
-  const state = workState(entry, view.model, view.live);
   items.push(line("work:state", state.word, state.style));
   return items;
 }
@@ -14834,21 +14893,15 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
         here: view.focused,
         block: true,
       }),
-      line(
-        "draft:status",
-        profileFor(view.size) === "wide" && !running ? "✎ draft · user · not sent" : "✎ draft",
-        styleOf("waiting"),
-      ),
-      row(
-        "draft:send",
-        "Send",
-        view.state.draft.length === 0 ? {} : { select: "submit-draft" },
-        styleOf(view.state.draft.length === 0 ? "metadata" : "action"),
-        { here: view.focused },
-      ),
-      row("draft:close", "X", { select: "close-round-draft" }, styleOf("action"), {
+      row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action"), {
         here: view.focused,
       }),
+      view.state.draft.length === 0
+        ? line("draft:send", " Submit ", styleOf("metadata"))
+        : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
+            here: view.focused,
+            button: true,
+          }),
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
@@ -15835,7 +15888,7 @@ function workspacePresentation(input: {
     }
     const room = context.widths?.surfaceBody;
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
-    const showHeading = !outlet || (focusClaim(view) ?? view.focused) !== "draft:send";
+
     if (!editing) {
       contents.push({ region, id: body, kind: "body" });
     }
@@ -15865,34 +15918,23 @@ function workspacePresentation(input: {
     return [
       ...(editing
         ? [
-            ...(showHeading
-              ? [
-                  box({
-                    id: "box:round-editor:heading",
-                    region,
-                    props: headerRowProps(
-                      room,
-                      focused ? REPL_PALETTE.focusSurface : REPL_PALETTE.paneHeaderSurface,
-                    ),
-                    text: fieldLabel(` Round ${nextRound(view)} · draft`, focused),
-                    style: styleOf("waiting"),
-                    runs: tokenRuns([
-                      { text: focused ? "> " : "  ", token: focused ? "focus-marker" : "waiting" },
-                      {
-                        text: `Round ${nextRound(view)} · draft`,
-                        token: focused ? "markdown-strong" : "waiting",
-                      },
-                    ]),
-                  }),
-                  box({
-                    id: "box:round-editor:help",
-                    region,
-                    props: partsRowProps(1, 0, room),
-                    text: " Enter adds a line · Tab to Send",
-                    style: styleOf("metadata"),
-                  }),
-                ]
-              : []),
+            box({
+              id: "box:round-editor:heading",
+              region,
+              props: headerRowProps(
+                room,
+                focused ? REPL_PALETTE.focusSurface : REPL_PALETTE.paneHeaderSurface,
+              ),
+              text: fieldLabel(" New round draft", focused),
+              style: styleOf("waiting"),
+              runs: tokenRuns([
+                { text: focused ? "> " : "  ", token: focused ? "focus-marker" : "waiting" },
+                {
+                  text: "New round draft",
+                  token: focused ? "markdown-strong" : "waiting",
+                },
+              ]),
+            }),
             box({
               id: "box:round-editor:inset",
               region,
@@ -15938,11 +15980,15 @@ function workspacePresentation(input: {
       box({
         id: "box:round-bar",
         region,
-        props: partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
-        children: parts(
-          ["draft:status", "draft:running", "draft:new", "draft:send", "draft:close", "draft:stop"],
-          region,
-        ),
+        props: partsRowProps(1, editing ? 1 : WORKSPACE_DRAFT_GAP, room),
+        children: editing
+          ? [
+              ...parts(["draft:stop"], region),
+              spacer("box:round-bar:space", region),
+              ...parts(["draft:close"], region),
+              ...byKey("draft:send").map((one) => part(one, region)),
+            ]
+          : parts(["draft:running", ...(accepted ? [] : ["draft:new"]), "draft:stop"], region),
       }),
     ];
   };
@@ -16423,7 +16469,11 @@ function workspacePresentation(input: {
     );
   }
 
-  const offered = [...of("action"), ...of("status")];
+  const offered = [
+    ...of("action"),
+    ...of("status"),
+    ...(accepted && !modalOpen(view) ? byKey("draft:new") : []),
+  ];
   const placed = offered.filter(
     (candidate) => context.measuring || context.admission.actions.has(candidate.key),
   );
@@ -16444,7 +16494,10 @@ function workspacePresentation(input: {
       owner: `viewport:${HEADER_REFUSAL_WINDOW}`,
     });
   }
-  regions.push({ region: "footer", id: "box:footer" });
+  const showFooter = historyFooterVisible(view);
+  if (showFooter) {
+    regions.push({ region: "footer", id: "box:footer" });
+  }
   return {
     descriptions,
     ...(inlineFields === undefined ? {} : { inlineFields }),
@@ -16495,101 +16548,105 @@ function workspacePresentation(input: {
             ],
           }),
           box({ id: "box:body", props: bodyProps(false), children: columns }),
-          box({
-            id: "box:footer",
-            region: "footer",
-            props: stackProps(1),
-            children: [
-              box({
-                id: "box:history",
-                region: "footer",
-                props: bandRowProps(REPL_PALETTE.historySurface),
-                children: [
-                  ...placed
-                    .filter((candidate) => candidate.key === "footer:history")
-                    .map((candidate) =>
-                      box({
-                        id: `box:action:${candidate.key}`,
-                        key: candidate.key,
-                        region: "footer",
-                        props: CONTROL_PROPS,
-                        text: candidate.text,
-                        control: candidate.control,
-                        style: candidate.style,
-                        runs: candidate.runs,
-                      }),
-                    ),
-                  box({
-                    id: HISTORY_MAP,
-                    region: "footer",
-                    // Stated on every profile, at a width this frame already
-                    // measured: see wideHistoryWidths and historySplitOf.
-                    props: accepted
-                      ? context.wideHistoryMap === undefined
-                        ? fittedPartProps()
-                        : statedPartProps(context.wideHistoryMap)
-                      : context.historySplit === undefined
-                        ? fittedPartProps()
-                        : statedPartProps(context.historySplit.map),
-                    text: runText(map),
-                    runs: map,
-                    style: styleOf("history", { inspected }),
-                  }),
-                  // The gap between the map and the controls, stated rather
-                  // than grown beside them: see wideHistoryWidths.
-                  ...(accepted
-                    ? [
-                        context.historyGap === undefined
-                          ? spacer(HISTORY_SPACE, "footer")
-                          : box({
-                              id: HISTORY_SPACE,
+          ...(showFooter
+            ? [
+                box({
+                  id: "box:footer",
+                  region: "footer",
+                  props: stackProps(1),
+                  children: [
+                    box({
+                      id: "box:history",
+                      region: "footer",
+                      props: bandRowProps(REPL_PALETTE.historySurface),
+                      children: [
+                        ...placed
+                          .filter((candidate) => candidate.key === "footer:history")
+                          .map((candidate) =>
+                            box({
+                              id: `box:action:${candidate.key}`,
+                              key: candidate.key,
                               region: "footer",
-                              props: statedPartProps(context.historyGap),
+                              props: CONTROL_PROPS,
+                              text: candidate.text,
+                              control: candidate.control,
+                              style: candidate.style,
+                              runs: candidate.runs,
                             }),
-                      ]
-                    : []),
-                  box({
-                    id: ACTION_ROW,
-                    region: "footer",
-                    // Stated at what the offered controls actually need, so the
-                    // engine is dividing a row that is big enough rather than
-                    // compressing fitted children into one that is not. The
-                    // leading spacer inside it absorbs whatever is genuinely
-                    // spare, and every control stays fitted to its own label.
-                    props: accepted
-                      ? actionRowProps()
-                      : context.historySplit === undefined
-                        ? inlineActionRowProps()
-                        : statedActionRowProps(
-                            Math.max(
-                              0,
-                              context.historySplit.actions -
-                                (placed.find((one) => one.key === "footer:history")?.text.length ??
-                                  0),
-                            ),
                           ),
-                    children: [
-                      spacer(`${HISTORY_SPACE}:actions`, "footer"),
-                      ...placed
-                        .filter((candidate) => candidate.key !== "footer:history")
-                        .map((candidate) =>
-                          box({
-                            id: `box:action:${candidate.key}`,
-                            key: candidate.key,
-                            region: "footer",
-                            props: CONTROL_PROPS,
-                            text: candidate.text,
-                            control: candidate.control,
-                            style: candidate.style,
-                            runs: candidate.runs,
-                          }),
-                        ),
-                    ],
-                  }),
-                ],
-              }),
-            ],
-          }),
+                        box({
+                          id: HISTORY_MAP,
+                          region: "footer",
+                          // Stated on every profile, at a width this frame already
+                          // measured: see wideHistoryWidths and historySplitOf.
+                          props: accepted
+                            ? context.wideHistoryMap === undefined
+                              ? fittedPartProps()
+                              : statedPartProps(context.wideHistoryMap)
+                            : context.historySplit === undefined
+                              ? fittedPartProps()
+                              : statedPartProps(context.historySplit.map),
+                          text: runText(map),
+                          runs: map,
+                          style: styleOf("history", { inspected }),
+                        }),
+                        // The gap between the map and the controls, stated rather
+                        // than grown beside them: see wideHistoryWidths.
+                        ...(accepted
+                          ? [
+                              context.historyGap === undefined
+                                ? spacer(HISTORY_SPACE, "footer")
+                                : box({
+                                    id: HISTORY_SPACE,
+                                    region: "footer",
+                                    props: statedPartProps(context.historyGap),
+                                  }),
+                            ]
+                          : []),
+                        box({
+                          id: ACTION_ROW,
+                          region: "footer",
+                          // Stated at what the offered controls actually need, so the
+                          // engine is dividing a row that is big enough rather than
+                          // compressing fitted children into one that is not. The
+                          // leading spacer inside it absorbs whatever is genuinely
+                          // spare, and every control stays fitted to its own label.
+                          props: accepted
+                            ? actionRowProps()
+                            : context.historySplit === undefined
+                              ? inlineActionRowProps()
+                              : statedActionRowProps(
+                                  Math.max(
+                                    0,
+                                    context.historySplit.actions -
+                                      (placed.find((one) => one.key === "footer:history")?.text
+                                        .length ?? 0),
+                                  ),
+                                ),
+                          children: [
+                            spacer(`${HISTORY_SPACE}:actions`, "footer"),
+                            ...placed
+                              .filter((candidate) => candidate.key !== "footer:history")
+                              .map((candidate) =>
+                                box({
+                                  id: `box:action:${candidate.key}`,
+                                  key: candidate.key,
+                                  region: "footer",
+                                  props: CONTROL_PROPS,
+                                  text: candidate.text,
+                                  control: candidate.control,
+                                  style: candidate.style,
+                                  runs: candidate.runs,
+                                }),
+                              ),
+                          ],
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ]
+            : []),
         ],
       }),
       viewports: Object.freeze(viewports),
@@ -16626,6 +16683,10 @@ export function queueLinesOf(
     key: `queue:${message.key}`,
     text: `${MARKER_ROOM}${message.text}`,
   }));
+}
+
+function historyFooterVisible(view: ReplView): boolean {
+  return profileFor(view.size) === "wide" || !roundEditorVisible(view);
 }
 
 export function roundEditorVisible(view: ReplView): boolean {

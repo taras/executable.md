@@ -271,11 +271,11 @@ describe("#1037 cold restore progress", () => {
     terminal.feed("\x074");
     yield* shown(terminal, "> + New Round");
     terminal.feed("\r");
-    yield* shown(terminal, "> Round 156");
+    yield* shown(terminal, "> New round draft");
     terminal.feed("reopened-draft");
     const live = yield* shown(terminal, "reopened-draft");
     const draft = live.map((row) => row.slice(36, 90));
-    const heading = draft.findIndex((row) => row.includes("· draft"));
+    const heading = draft.findIndex((row) => row.includes("New round draft"));
     expect(heading).toBeGreaterThanOrEqual(0);
     expect(draft.slice(heading + 1).some((row) => row.includes("reopened-draft"))).toBe(true);
     expect(live.some((row) => row.slice(90).includes("reopened-draft"))).toBe(false);

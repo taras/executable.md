@@ -1,24 +1,24 @@
 <Test name="bound, captured, and silent commands route output to the right terminal reading">
   <ReplBench columns={160} rows={52}>
     <Let as="source" select="code">
-````xmd
-```sh exec as="result"
-printf 'bound-%s\n' stdout
-printf 'bound-%s\n' stderr >&2
-exit 7
-```
-{result.stdout}
-<Let as="captured">
-```sh exec
-printf 'capture-%s\n' stdout
-printf 'capture-%s\n' stderr >&2
-```
-</Let>
-```sh silent exec
-printf 'hidden-%s\n' stdout
-printf 'hidden-%s\n' stderr >&2
-```
-````
+      ````xmd
+      ```sh exec as="result"
+      printf 'bound-%s\n' stdout
+      printf 'bound-%s\n' stderr >&2
+      exit 7
+      ```
+      {result.stdout}
+      <Let as="captured">
+      ```sh exec
+      printf 'capture-%s\n' stdout
+      printf 'capture-%s\n' stderr >&2
+      ```
+      </Let>
+      ```sh silent exec
+      printf 'hidden-%s\n' stdout
+      printf 'hidden-%s\n' stderr >&2
+      ```
+      ````
     </Let>
 
     <Repl.Focus.Draft />
@@ -26,7 +26,8 @@ printf 'hidden-%s\n' stderr >&2
     <ReplBench.Type text={source} />
     <ReplBench.WaitForText text="printf 'hidden-%s" />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="> Send" />
+    <ReplBench.Key key="Tab" />
+    <ReplBench.WaitForText text=">Submit" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="✓ COMPLETED" />

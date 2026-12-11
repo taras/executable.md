@@ -46,7 +46,7 @@ function* submit(pty: Pty, source: string): Operation<void> {
   yield* pty.type(source);
   const tail = source.split("\n").at(-1) ?? source;
   yield* showing(pty, tail.slice(-16), ACT_MS);
-  yield* pty.type("\t\r");
+  yield* pty.type("\t\t\r");
 }
 
 function* historyPath(home: string): Operation<string> {
@@ -127,11 +127,11 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
   const deadline = Date.now() + ACT_MS;
   while (true) {
     const screen = yield* pty.shows();
-    const bar = screen.findIndex((row) => row.includes("✎ draft") && row.includes("+ New Round"));
+    const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
       screen[bar + 1]?.includes("[History]") === true &&
-      screen.some((row) => row.includes("> Round")) &&
+      screen.some((row) => row.includes("> New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       screen[0]?.includes("Ready for Entry") === true &&
       !screen.some((row) => row.includes(`<${name} />`))

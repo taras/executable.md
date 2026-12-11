@@ -439,12 +439,12 @@ export function* focusPtyDraft(pty: Pty, within: number): Operation<void> {
   const deadline = Date.now() + within;
   while (Date.now() <= deadline) {
     const screen = yield* pty.shows();
-    if (screen.some((row) => row.includes("> Round"))) {
+    if (screen.some((row) => row.includes("> New round draft"))) {
       return;
     }
     if (screen.some((row) => row.includes("> + New Round"))) {
       yield* pty.type("\r");
-      yield* showing(pty, "> Round", within);
+      yield* showing(pty, "> New round draft", within);
       return;
     }
     yield* sleep(150);

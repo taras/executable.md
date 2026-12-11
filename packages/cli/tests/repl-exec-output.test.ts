@@ -69,7 +69,7 @@ describe("E3 retained command output", () => {
 
 function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
   yield* pasteDraft(page, source);
-  yield* page.press("Send", { onRow: "✎ draft" });
+  yield* page.press("Submit", { onRow: "Discard" });
   yield* page.until(`entry ${order} admitted`, (one) =>
     ["●", "⠋", "✓", "×"].some((status) => one.shows(`${order} ${status}`)),
   );
@@ -196,7 +196,7 @@ describe("reopening a REPL with silent work", () => {
       const entry = yield* host.repository.open(before.execution);
       expect(yield* entry.stream.readAll()).toEqual(before.events);
       if (scenario.stop) {
-        yield* page.press("Stop", { onRow: "+ New Round" });
+        yield* page.press("Stop", { onRow: "● running" });
         yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Entry 3"));
         expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
           "cancelled",
@@ -249,7 +249,7 @@ describe("REPL foreground command presentation E1", () => {
     );
     yield* awaitedFact("the child holding after both writes", () => exists(ready));
     expect(yield* exists(release)).toBe(false);
-    yield* page.until("the admitted editor closes", (one) => !one.shows("✎ draft"));
+    yield* page.until("the admitted editor closes", (one) => !one.shows("New round draft"));
     yield* pasteDraft(page, "unsent entry draft");
     yield* page.until("the unsent draft", (one) => one.shows("unsent entry draft"));
     yield* page.type("\x073");
@@ -364,7 +364,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       page,
       '```sh exec\ncontrolled-output\n```\n\n```sh exec as="captured"\ncontrolled-bound\n```\n{captured.stdout}',
     );
-    yield* page.until("the admitted draft clearing", (one) => !one.shows("✎ draft"));
+    yield* page.until("the admitted draft clearing", (one) => !one.shows("New round draft"));
     yield* pasteDraft(page, "draft stays");
     yield* page.until("the preserved draft", (one) => one.shows("draft stays"));
     yield* intoComposer(page);
@@ -593,7 +593,10 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.press("[close]");
     yield* page.until("the checkpoint drawer closing", (one) => !one.shows("[close]"));
     yield* page.type("\x073");
-    yield* page.until("the frozen reading", (one) => one.shows("Entry 1") && !one.shows("✎ draft"));
+    yield* page.until(
+      "the frozen reading",
+      (one) => one.shows("Entry 1") && !one.shows("New round draft"),
+    );
     page.repl.fake.script({ reply: "<Output>background-answer</Output>" });
     yield* intoComposer(page);
     yield* page.type("background-request");
@@ -618,7 +621,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);
     yield* page.type("\x073");
-    yield* page.until("the retained reading resumes", (one) => !one.shows("✎ draft"));
+    yield* page.until("the retained reading resumes", (one) => !one.shows("New round draft"));
     expect(frozen.shows("cleanup-after-history")).toBe(false);
     expect(frozen.shows("Command stderr")).toBe(false);
     yield* page.press("[live]");

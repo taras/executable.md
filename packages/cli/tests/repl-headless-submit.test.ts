@@ -92,7 +92,7 @@ function* openHumanDraft(fixture: Fixture, terminal: Terminal): Operation<void> 
   expect(row).toBeGreaterThanOrEqual(0);
   expect(column).toBeGreaterThanOrEqual(0);
   yield* fixture.input.input(terminal, `\x1b[<0;${column + 2};${row + 1}M`);
-  expect(terminal.screen?.rows().some((row) => /> Round \d+ · draft/.test(row))).toBe(true);
+  expect(terminal.screen?.rows().some((row) => /> New round draft/.test(row))).toBe(true);
 }
 function child(fixture: Fixture) {
   const root = fixture.children[0];
@@ -945,7 +945,8 @@ describe("direct headless submission", () => {
         armed = true;
         yield* fixture.input.input(terminal.terminal, "Person draft source.");
         yield* fixture.input.input(terminal.terminal, "\t");
-        expect(terminal.terminal.screen?.rows().join("\n")).toContain("> Send");
+        yield* fixture.input.input(terminal.terminal, "\t");
+        expect(terminal.terminal.screen?.rows().join("\n")).toContain(">Submit");
         yield* fixture.input.input(terminal.terminal, "\r");
       } else {
         fixture.host.fake.script({

@@ -120,7 +120,7 @@ describe("wheel remaining migration journeys", () => {
     yield* intoDraft(page);
     yield* page.type('<Session name="permission"><Prompt text="many choices" /></Session>');
     yield* page.until("source", (one) => one.shows("</Session>"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("permission pending", (one) => one.shows("asks:"));
     yield* page.press("asks:");
     yield* page.until("first option", (one) => one.shows("> [Choice 00]"));
@@ -156,7 +156,7 @@ describe("wheel remaining migration journeys", () => {
           ).join(""),
       );
       yield* page.until("source ready", (one) => one.shows(`steps={${at}}`));
-      yield* page.press("Send", { onRow: "✎ draft" });
+      yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("settled entry", (one) => one.shows(`Ready for Entry ${at + 1}`));
     }
     yield* intoDraft(page);
@@ -164,7 +164,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("draft", (one) => one.shows("draft-held"));
     yield* page.key("Ctrl+G");
     yield* page.type("3");
-    yield* page.until("selected work", (one) => !one.shows("✎ draft"));
+    yield* page.until("selected work", (one) => !one.shows("New round draft"));
     yield* page.press("Entries");
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* key(page, "Tab");
@@ -251,7 +251,7 @@ describe("wheel remaining migration journeys", () => {
       `<Elicit as="response" schema={${JSON.stringify(schema)}}>Recorded question</Elicit>`,
     );
     yield* page.until("source", (one) => one.shows("</Elicit>"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("answer available", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
     yield* page.until("form", (one) => one.shows("[submit]"));
@@ -306,7 +306,7 @@ describe("wheel remaining migration journeys", () => {
       ).join("\n"),
     );
     yield* page.until("source", (one) => one.shows("Resize work 89"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("settled", (one) => one.shows("Ready for Entry 2"));
     yield* intoDraft(page);
     yield* page.type("draft-retained");
@@ -349,7 +349,7 @@ describe("wheel remaining migration journeys", () => {
         yield* intoDraft(page);
         expect(page.screen().shows("draft-retained")).toBe(true);
         yield* page.type("\x073");
-        yield* page.until("selected work", (one) => !one.shows("✎ draft"));
+        yield* page.until("selected work", (one) => !one.shows("New round draft"));
       }
     }
     expect(page.screen().shows("Resize work 08")).toBe(true);
@@ -357,7 +357,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("!");
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
     yield* page.type("\x073");
-    yield* page.until("selected work", (one) => !one.shows("✎ draft"));
+    yield* page.until("selected work", (one) => !one.shows("New round draft"));
     yield* page.press("Entries");
     yield* page.until("catalog remount", (one) => one.shows("[close]"));
     yield* wheel(page, "down", cell);
