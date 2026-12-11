@@ -12,7 +12,7 @@
  * ```text
  * xmd://repl/<execution>/<surface>[/<entry>][/<scope>]*[/+<drawer>]*
  *   [?at=<marker>][&inspect][&draft=<text>][&session=<session-key>]
- *   [&view=sidekick][&right=bindings|sidekick]
+ *   [&tab=source|output][&view=sidekick][&right=bindings|sidekick]
  * ```
  *
  * The codec is pure and has no model. `decodeLocation` decides only what the
@@ -81,7 +81,8 @@ export type ReplSurface = "entries" | "sessions";
  * Sidekick has not stopped having an entries or sessions surface selected, and
  * the saved one is what they come back to.
  */
-export type ReplReading = "sidekick" | "source" | "output";
+export type ReplReading = "sidekick";
+export type ReplRoundTab = "source" | "output";
 
 /** Which right-hand pane a location retains. */
 export type ReplPane = "bindings" | "sidekick";
@@ -133,6 +134,7 @@ export interface ReplRoute {
    * Sidekick as a surface would have had to forget it.
    */
   readonly view: ReplReading | undefined;
+  readonly tab?: ReplRoundTab | undefined;
   /**
    * Which right-hand pane this location retains, or none.
    *
@@ -339,6 +341,7 @@ export function decodeLocation(location: string): Result<ReplRoute> {
     draft: query.draft,
     session: query.session,
     view: query.view,
+    ...(query.tab === undefined ? {} : { tab: query.tab }),
     right: query.right,
     sidekick: query.sidekick,
   });
@@ -451,6 +454,9 @@ function spellLocation(route: ReplRoute): string {
   // these existed has to come back out spelled exactly as it went in, which it
   // does only while every member that was canonical before them keeps its place.
   // Neither value needs encoding — each is one word of this grammar's own.
+  if (route.tab !== undefined) {
+    query.push(`tab=${route.tab}`);
+  }
   if (route.view !== undefined) {
     query.push(`view=${route.view}`);
   }
@@ -886,6 +892,7 @@ function readQuery(text: string):
       draft: string | undefined;
       session: string | undefined;
       view: ReplReading | undefined;
+      tab: ReplRoundTab | undefined;
       right: ReplPane | undefined;
       sidekick: string | undefined;
     }
@@ -895,10 +902,11 @@ function readQuery(text: string):
   let draft: string | undefined;
   let session: string | undefined;
   let view: ReplReading | undefined;
+  let tab: ReplRoundTab | undefined;
   let right: ReplPane | undefined;
   let sidekick: string | undefined;
   if (text.length === 0) {
-    return { at, inspect, draft, session, view, right, sidekick };
+    return { at, inspect, draft, session, view, tab, right, sidekick };
   }
   for (const member of text.split("&")) {
     if (member.length === 0) {
@@ -930,11 +938,11 @@ function readQuery(text: string):
     // refused here rather than carried as a string the layout would later have
     // to interpret. A second spelling of either is refused for the same reason
     // every other member's is: two answers to one question is not a location.
-    if (
-      name === "view" &&
-      (value === "sidekick" || value === "source" || value === "output") &&
-      view === undefined
-    ) {
+    if (name === "tab" && (value === "source" || value === "output") && tab === undefined) {
+      tab = value;
+      continue;
+    }
+    if (name === "view" && value === "sidekick" && view === undefined) {
       view = value;
       continue;
     }
@@ -953,7 +961,7 @@ function readQuery(text: string):
     }
     return undefined;
   }
-  return { at, inspect, draft, session, view, right, sidekick };
+  return { at, inspect, draft, session, view, tab, right, sidekick };
 }
 
 /**

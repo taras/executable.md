@@ -2047,11 +2047,14 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.WaitForText text="Source" as="tab" />
         <Terminal.Click at={tab} />
+        <Terminal.WaitForText text="BINDINGS" as="bindings" />
+        <Terminal.Click at={bindings} />
+        <Terminal.WaitForText text="entry-1 Input" />
         <Terminal.Screenshot name="round-source" />
         <Terminal.WaitForText text="<Output>" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
-      <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=unsent-witness&view=source" />
+      <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=unsent-witness&tab=source" />
       <XMD.Repl resume={source.resume} expectExit={true} as="output">
         <Terminal.WaitForText text="<Output>" />
         <Terminal.WaitForText text="Source" as="sourceTab" />
@@ -2066,7 +2069,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Screenshot name="round-output" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
-      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=unsent-witness&view=output" />
+      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=unsent-witness&tab=output" />
       <XMD.Repl resume={output.resume}>
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
@@ -2081,6 +2084,9 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.Screenshot name="round-output-narrow" />
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="unsent-witness" />
       </XMD.Repl>
     </Terminal>
   </XMD.Build>
