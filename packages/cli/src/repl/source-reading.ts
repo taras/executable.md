@@ -358,7 +358,7 @@ function written(
   );
 }
 
-/** Text as lines nothing has been observed in. */
+/** Show the retained occurrence identified by a step location. */
 export function stepReading(label: string, text: string): ReplReading {
   return {
     tab: "output",
@@ -371,6 +371,7 @@ export function stepReading(label: string, text: string): ReplReading {
   };
 }
 
+/** Text as lines nothing has been observed in. */
 function plain(text: string, prefix: string, style: ReplRowStyle): readonly ReplReadingLine[] {
   return Object.freeze(
     inertCommandText(text)
