@@ -272,7 +272,7 @@ function screenPlacement(
   if (key === "entries:heading") {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
-  if (key.startsWith("work:crumb:")) {
+  if (key === "work:crumbs" || key.startsWith("work:crumb:")) {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
   if (key.startsWith("round-tab:")) {
@@ -343,6 +343,9 @@ function screenPlacement(
     key === "sidekick:resume"
   ) {
     return { region: MESSAGE_REGION };
+  }
+  if (key.startsWith("rail:")) {
+    return { region: HISTORY_REGION };
   }
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };

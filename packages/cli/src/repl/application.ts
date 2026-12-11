@@ -149,7 +149,8 @@ import { HEAD_LABELS, NO_NAVIGATION, numbered, pointLabel } from "./navigation.t
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
-import { entryReading, NO_READING } from "./source-reading.ts";
+import { roundSteps } from "./model.ts";
+import { entryReading, NO_READING, stepReading } from "./source-reading.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText } from "./command-output.ts";
@@ -1254,6 +1255,12 @@ export interface ReplState {
    * reading and changes no scope, no marker, no filter and neither draft; what
    * changes a destination is activating a row in it.
    */
+  readonly historyLevel?: {
+    readonly level: "ranges" | "rounds" | "steps";
+    readonly end: number;
+    readonly order?: number;
+  };
+  readonly pickingRounds?: boolean;
   readonly catalog: boolean;
   /**
    * Whether the Bindings pane reads the selected entry's Input or its Output.
@@ -1902,6 +1909,7 @@ export function withoutAbsentEntry(state: ReplState, model: ReplModel): ReplStat
     ...state,
     route: Object.freeze({
       ...state.route,
+      step: undefined,
       scopes: Object.freeze([]),
       tab: undefined,
       drawers: Object.freeze(
@@ -1967,7 +1975,10 @@ export function stateFor(location: string): Result<ReplState> {
     Object.freeze({
       route: decoded.value,
       draft: decoded.value.draft ?? "",
-      draftOpen: decoded.value.draft !== undefined && decoded.value.tab === undefined,
+      draftOpen:
+        decoded.value.draft !== undefined &&
+        decoded.value.tab === undefined &&
+        decoded.value.step === undefined,
       form: EMPTY_FORM,
       asking: undefined,
       configuring: NOT_CONFIGURING,
@@ -2583,6 +2594,7 @@ export function reduceRepl(
           surface: "entries",
           scopes: [action.entry],
           tab: action.tab,
+          step: undefined,
           view: undefined,
           drawers: [],
         },
@@ -2607,6 +2619,7 @@ export function reduceRepl(
               ? "output"
               : undefined,
           scopes: Object.freeze([...action.scopes]),
+          step: undefined,
           // A drawer named a thing inside the scope that was open. Selecting a
           // different scope cannot keep it.
           drawers: Object.freeze([]),
@@ -2623,11 +2636,54 @@ export function reduceRepl(
             state: Object.freeze({
               ...chosen.state,
               catalog: false,
+              pickingRounds: false,
               inspection: undefined,
               draftOpen: false,
             }),
           }
         : chosen;
+    }
+    case "history-level":
+      return settled({
+        ...state,
+        historyLevel: { level: action.level, end: action.end },
+        restore: { kind: "reveal", key: action.focus ?? "footer:history" },
+      });
+    case "history-step":
+      return navigate(state, model, { ...state.route, tab: undefined, step: action.marker }, live);
+    case "history-round": {
+      const entry = model.entries.find((one) => one.key === action.entry);
+      const first = entry && roundSteps(entry)[0];
+      return settled({
+        ...state,
+        catalog: false,
+        pickingRounds: false,
+        draftOpen: false,
+        inspection: undefined,
+        refusal: undefined,
+        route: {
+          ...state.route,
+          surface: "entries",
+          view: undefined,
+          step: undefined,
+          tab: "output",
+          scopes: [action.entry],
+          drawers: [],
+          at: undefined,
+          inspect: false,
+        },
+        historyLevel: { level: "steps", end: action.end, order: action.order },
+        restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "rail:return" },
+      });
+    }
+    case "open-round-picker": {
+      const entry = state.route.scopes[0] ?? model.entries.at(-1)?.key;
+      return settled({
+        ...state,
+        catalog: true,
+        pickingRounds: true,
+        restore: { kind: "reveal", key: entry === undefined ? "drawer:close" : `entry:${entry}` },
+      });
     }
     case "open-catalog": {
       // The Entries reading, selected explicitly, and then the overlay over it.
@@ -2643,14 +2699,17 @@ export function reduceRepl(
         live,
       );
       return opened.state.refusal === undefined
-        ? { ...opened, state: Object.freeze({ ...opened.state, catalog: true }) }
+        ? {
+            ...opened,
+            state: Object.freeze({ ...opened.state, catalog: true, pickingRounds: false }),
+          }
         : opened;
     }
     case "close-catalog": {
       // Put away, and nothing else put away with it. The scope being read, the
       // marker, the filter and both drafts are exactly as they were: dismissing
       // a catalog is not choosing anything in it.
-      return settled(Object.freeze({ ...state, catalog: false }));
+      return settled(Object.freeze({ ...state, catalog: false, pickingRounds: false }));
     }
     case "open-drawer": {
       if (action.drawer.kind === "live-elicit") {
@@ -2682,9 +2741,9 @@ export function reduceRepl(
           state.catalog);
       return navigate(
         heldHistory
-          ? { ...state, heldHistory: true, historyPositions: false }
+          ? { ...state, heldHistory: true, historyPositions: false, historyLevel: undefined }
           : action.drawer.kind === "history"
-            ? { ...state, historyPositions: false }
+            ? { ...state, historyPositions: false, historyLevel: undefined }
             : state,
         model,
         {
@@ -3116,7 +3175,7 @@ export function reduceRepl(
       // the only place the answer exists.
       return settled({
         ...state,
-        route: Object.freeze({ ...state.route, at: action.marker, inspect: true }),
+        route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
         refusal: undefined,
       });
     }
@@ -6965,8 +7024,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // to its own Entries surface, where the column is already drawn.
   const toEntries = row(
     "entries:heading",
-    `${selected(routed === "entries" && !(narrow && showSidekick))}Entries`,
-    workspace === undefined ? { select: "surface", surface: "entries" } : { select: "catalog" },
+    workspace === undefined
+      ? `${selected(routed === "entries" && !(narrow && showSidekick))}Entries`
+      : "Rounds",
+    workspace === undefined
+      ? { select: "surface", surface: "entries" }
+      : { select: "round-picker" },
     styleOf("pane-heading", { selected: routed === "entries" && !(narrow && showSidekick) }),
     { here: view.focused },
   );
@@ -7213,7 +7276,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       state.route.scopes.length <= 1
     ) {
       for (const tab of ["source", "output"] as const) {
-        const active = (state.route.tab ?? "output") === tab;
+        const active = state.route.step === undefined && (state.route.tab ?? "output") === tab;
         items.push(
           row(
             `round-tab:${tab}`,
@@ -7277,8 +7340,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   items.push(...sidekickNoticeRows(view, context.noticeReason));
   const history = row(
     "footer:history",
-    "[History]",
-    { select: "history" },
+    workspace !== undefined &&
+      state.route.at === undefined &&
+      model.entries.length > 0 &&
+      !modalOpen(view) &&
+      state.historyLevel?.level !== "rounds"
+      ? "[History] ▾"
+      : "[History]",
+    workspace !== undefined &&
+      state.route.at === undefined &&
+      model.entries.length > 0 &&
+      !modalOpen(view)
+      ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
+      : { select: "history" },
     styleOf("action", { inspected }),
     {
       here: view.focused,
@@ -7314,6 +7388,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (!modal) {
     if (offering("footer:history")) {
       items.push(history);
+      if (
+        workspace !== undefined &&
+        view.state.route.at === undefined &&
+        model.entries.length > 0
+      ) {
+        const width = context.wideHistoryMap ?? context.historySplit?.map;
+        for (const item of historyItems(view, width)) {
+          items.push(
+            item.action
+              ? row(item.key, item.label, item.action, item.style, { here: view.focused, claim })
+              : line(item.key, "  " + item.label, item.style),
+          );
+        }
+      }
     }
     if (drawable && offering("footer:exit")) {
       items.push(exit);
@@ -7822,6 +7910,13 @@ export function readingOf(
   if (entry === undefined) {
     return NO_READING;
   }
+  if (view.state.route.step !== undefined) {
+    const steps = roundSteps(entry);
+    const at = steps.findIndex((step) => step.marker === view.state.route.step);
+    if (at >= 0) {
+      return stepReading(`Step ${at + 1} · ${steps[at].label}`, steps[at].text);
+    }
+  }
   return entryReading({
     entry,
     lifecycle: view.live.lifecycle,
@@ -7973,7 +8068,8 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       const turns = chronology(view.model, view.live);
       const human =
         view.state.route.at === undefined && view.state.route.session === undefined
-          ? view.model.entries.find((one) => one.key === view.state.humanRound)?.order
+          ? (workspaceEntry(view)?.order ??
+            view.model.entries.find((one) => one.key === view.state.humanRound)?.order)
           : undefined;
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
@@ -9060,7 +9156,7 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        "[close]",
+        catalog && view.state.pickingRounds ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : catalog
@@ -9070,8 +9166,8 @@ function drawerFor(
             : asking === undefined
               ? { select: "close" }
               : { select: "sidekick-question-close" },
-        styleOf("action"),
-        { here: view.focused },
+        styleOf(catalog && view.state.pickingRounds ? "button-title" : "action"),
+        { here: view.focused, ...(catalog && view.state.pickingRounds ? { button: true } : {}) },
       ),
     );
   }
@@ -9452,7 +9548,7 @@ function drawerContent(
 ): DrawerContent | undefined {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
   if (open === undefined && presentedCatalog(view)) {
-    return catalogContent(view, width);
+    return catalogContent(view, width, historyWindow);
   }
   if (open === undefined) {
     // No route drawer, so this is one of the Sidekick's own two drawers if
@@ -9922,7 +10018,57 @@ function configurationSummary(settings: SessionConfiguration | undefined): strin
  * An execution with no entry says so once, inertly. A placeholder is not a
  * control: there is nothing to go to.
  */
-function catalogContent(view: ReplView, width: number): DrawerContent {
+function catalogContent(
+  view: ReplView,
+  width: number,
+  window?: Pick<ReplWindow, "from" | "count">,
+): DrawerContent {
+  if (view.state.pickingRounds) {
+    const entries = view.model.entries;
+    const end = entries.length - (window?.from ?? 0);
+    const from = Math.max(0, end - (window?.count ?? entries.length));
+    const keyAt = (index: number) => "entry:" + entries[index].key;
+    return {
+      ...(window ? { historyWindowed: true } : {}),
+      title: drawerTitle("Rounds: choose a round", undefined, width),
+      titleStyle: styleOf("drawer-title"),
+      dismissing: undefined,
+      entering: false,
+      content: entries
+        .slice(from, end)
+        .reverse()
+        .map((entry, offset) => {
+          const index = end - 1 - offset;
+          const key = `entry:${entry.key}`;
+          const state = workState(entry, view.model, view.live);
+          const number = String(entry.order).padStart(
+            String(view.model.entries.at(-1)?.order ?? 0).length,
+          );
+          const runs: ReplTokenRun[] = [
+            { text: number, token: "output" },
+            { text: "  " + state.word[0], token: state.style.role },
+          ];
+          return {
+            described: row(
+              key,
+              runText(runs),
+              {
+                select: "scope",
+                scopes: [entry.key],
+                reveal: {
+                  Home: keyAt(entries.length - 1),
+                  End: keyAt(0),
+                  ArrowUp: keyAt(Math.min(entries.length - 1, index + 1)),
+                  ArrowDown: keyAt(Math.max(0, index - 1)),
+                },
+              },
+              styleOf(state.style.role, { selected: view.focused === key }),
+              { here: view.focused, claim: focusClaim(view), runs },
+            ),
+          };
+        }),
+    };
+  }
   const rows = entryContent(
     view.model,
     view.focused,
@@ -11496,7 +11642,7 @@ export function entryReadingKeyOf(state: ReplState): string {
   // model, because a reducer answering a keystroke has no business reprojecting
   // a prefix to learn which window it is moving.
   const entry = state.route.scopes[0] ?? "execution";
-  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.tab ?? "output"}`;
+  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.step ?? state.route.tab ?? "output"}`;
 }
 
 /**
@@ -11611,6 +11757,7 @@ type ReplSlot =
   | "sessions"
   | "entries-fixed"
   | "entries"
+  | "history-items"
   | "round-tabs"
   | "reading-fixed"
   | "reading"
@@ -11691,6 +11838,9 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("entries:") || key.startsWith("entry:") || key.startsWith("scope:")) {
     return "entries";
+  }
+  if (key.startsWith("rail:")) {
+    return "history-items";
   }
   if (key.startsWith("round-tab:")) {
     return "round-tabs";
@@ -11962,7 +12112,9 @@ function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
         key: candidate.key,
         region: "drawer",
         props:
-          candidate.key === "drawer:configure:apply" || candidate.key === "drawer:configure:close"
+          candidate.button === true ||
+          candidate.key === "drawer:configure:apply" ||
+          candidate.key === "drawer:configure:close"
             ? BUTTON_PROPS
             : CONTROL_PROPS,
         text: candidate.text,
@@ -13157,7 +13309,7 @@ export function admissionFor(input: {
     );
     const rows =
       slot.window === DRAWER_WINDOW
-        ? view.selection.drawers.at(-1)?.kind === "history"
+        ? view.state.pickingRounds || view.selection.drawers.at(-1)?.kind === "history"
           ? undefined
           : drawerContent(view, widths.drawer, preview, notices, details)?.content
         : slot.window === QUEUE_WINDOW
@@ -13287,6 +13439,15 @@ function offsetFor(
   sessions: ReplSessionSequence,
 ): number {
   const held = offsetOf(view, window);
+  if (window === DRAWER_WINDOW && presentedCatalog(view) && view.state.pickingRounds) {
+    const key = focusClaim(view);
+    const index = key && view.model.entries.findIndex((entry) => "entry:" + entry.key === key);
+    if (typeof index === "number" && index >= 0 && capacity > 0) {
+      const at = total - 1 - index;
+      return Math.min(Math.max(held, at - capacity + 1), at);
+    }
+    return held;
+  }
   if (window === QUEUE_WINDOW && capacity > 0 && view.state.restore?.kind === "reveal") {
     const requested = view.state.restore.key;
     const at = queueSequence(staged(view) ?? workspaceOf(), queue).findIndex(
@@ -13394,9 +13555,14 @@ function offsetFor(
   if (claimed === undefined || !(claimed.startsWith("entry:") || claimed.startsWith("scope:"))) {
     return held;
   }
-  const at = entryContent(view.model, undefined, undefined, undefined).findIndex(
-    (item) => item.key === claimed,
-  );
+  const at =
+    presentedCatalog(view) && view.state.pickingRounds
+      ? view.model.entries.length -
+        1 -
+        view.model.entries.findIndex((entry) => `entry:${entry.key}` === claimed)
+      : entryContent(view.model, undefined, undefined, undefined).findIndex(
+          (item) => item.key === claimed,
+        );
   if (at < 0) {
     return held;
   }
@@ -13488,6 +13654,9 @@ function totalOf(
   // admits and what it draws cannot disagree about how tall a notice is.
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     return historyRounds(view)?.length ?? Math.max(1, view.navigation.checkpoints.length);
+  }
+  if (window === DRAWER_WINDOW && presentedCatalog(view) && view.state.pickingRounds) {
+    return view.model.entries.length;
   }
   return drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ?? 0;
 }
@@ -14173,11 +14342,11 @@ function workspaceHeadings(
     items.push(
       row(
         "entries:heading",
-        "Entries",
+        "Rounds",
         // The catalog, over this reading. The staged composition keeps no
         // permanent column for it, so routing to a surface would be routing to
         // a screen with nothing new on it.
-        { select: "catalog" },
+        { select: "round-picker" },
         styleOf("navigate"),
         { here: view.focused },
       ),
@@ -14185,11 +14354,19 @@ function workspaceHeadings(
   }
   const entry = workspaceEntry(view);
   if (entry === undefined) {
-    items.push(line("work:crumbs", "› No entry yet", styleOf("metadata")));
+    items.push(
+      row("work:crumbs", "› No entry yet", { select: "catalog" }, styleOf("metadata"), {
+        here: view.focused,
+      }),
+    );
     return items;
   }
   const names = [
-    `Entry ${entry.order}`,
+    (view.state.route.tab === undefined && view.state.route.step === undefined) ||
+    view.state.route.at !== undefined ||
+    view.selection.ancestry.length > 1
+      ? `Entry ${entry.order}`
+      : `Round ${entry.order} · ${workState(entry, view.model, view.live).word.toLowerCase()}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   const separator = " › ";
@@ -14226,9 +14403,20 @@ function workspaceHeadings(
     );
   }
   const innermost = spelled(names.length - 1);
-  items.push(line("work:crumbs", innermost.text, styleOf("metadata"), innermost.runs));
+  items.push(
+    row("work:crumbs", innermost.text, { select: "catalog" }, styleOf("metadata"), {
+      here: view.focused,
+      runs: innermost.runs,
+    }),
+  );
   const state = workState(entry, view.model, view.live);
-  items.push(line("work:state", state.word, state.style));
+  const position =
+    (view.state.route.tab === undefined && view.state.route.step === undefined) ||
+    view.state.route.at !== undefined ||
+    view.selection.ancestry.length > 1
+      ? state.word
+      : `${entry.order}/${view.model.entries.length}`;
+  items.push(line("work:state", position, state.style));
   return items;
 }
 
@@ -15196,7 +15384,130 @@ function identityRuns(view: ReplView, width: number): readonly ReplTokenRun[] {
  * Every exact position, an entry's and every minor one, is reached through the
  * History drawer, which is what the action beside this map opens.
  */
+interface HistoryItem {
+  key: string;
+  label: string;
+  style: ReplRowStyle;
+  action?: Record<string, ReplViewData>;
+}
+
+function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
+  const entries = view.model.entries;
+  const latest = entries.at(-1)?.order ?? 0;
+  const level = view.state.historyLevel;
+  const end = level?.end ?? latest;
+  const first = Math.max(1, end - 9);
+  const items: HistoryItem[] = [];
+  function add(
+    key: string,
+    label: string,
+    action?: Record<string, ReplViewData>,
+    style = styleOf("history"),
+  ) {
+    items.push({ key: "rail:" + key, label, style, ...(action ? { action } : {}) });
+  }
+  if (level?.level === "ranges") {
+    add("positions", "Positions", { select: "history" });
+    for (let last = end; last > 0; last -= 10) {
+      add("range:" + last, Math.max(1, last - 9) + "–" + last, {
+        select: "history-level",
+        level: "rounds",
+        end: last,
+        focus: "rail:round:" + last,
+      });
+    }
+  } else if (level?.level === "steps") {
+    const order = level.order;
+    add("return", "ROUND " + order, {
+      select: "history-level",
+      level: "rounds",
+      end,
+      focus: "rail:round:" + order,
+    });
+    const round = entries.find((one) => one.order === order);
+    const steps = round ? roundSteps(round) : [];
+    if (steps.length === 0) {
+      add("empty", "No recorded steps");
+    }
+    for (const step of steps) {
+      add("step:" + step.marker, step.label, { select: "history-step", marker: step.marker });
+    }
+  } else {
+    const group =
+      level === undefined && first > 1
+        ? [entries[0], ...entries.slice(first, end)]
+        : entries.slice(first - 1, end);
+    const compact =
+      level?.level === "rounds" &&
+      group.reduce((sum, entry) => sum + String(entry.order).length + 4, 0) > width;
+    for (const entry of group) {
+      const state = workState(entry, view.model, view.live);
+      const glyph =
+        state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
+          ? "⠋"
+          : state.word.slice(0, 1);
+      add(
+        "round:" + entry.order,
+        compact ? String(entry.order) : entry.order + " " + glyph,
+        { select: "history-round", entry: entry.key, order: entry.order, end },
+        state.style,
+      );
+    }
+    if (roundEditorVisible(view)) {
+      add("draft", nextRound(view) + " ✎");
+    }
+    if (level === undefined) {
+      add("head", "── " + HEAD_LABELS[view.navigation.head]);
+    }
+  }
+  const visible: HistoryItem[] = [];
+  let used = 0;
+  for (const [index, item] of items.entries()) {
+    const size = item.label.length + 2;
+    if (
+      level?.level === "ranges" &&
+      index > 1 &&
+      index < items.length - 1 &&
+      used + size + 4 > width
+    ) {
+      const last = end - (index - 1) * 10;
+      visible.push({
+        key: "rail:older",
+        label: "‹",
+        style: styleOf("action"),
+        action: {
+          select: "history-level",
+          level: "ranges",
+          end: last,
+          focus: "rail:range:" + last,
+        },
+      });
+      break;
+    }
+    if (used + size > width) {
+      break;
+    }
+    visible.push(item);
+    used += size;
+  }
+  return visible;
+}
+
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
+  if (
+    staged(view) !== undefined &&
+    !modalOpen(view) &&
+    view.state.route.at === undefined &&
+    view.model.entries.length > 0
+  ) {
+    return (width) =>
+      tokenRuns(
+        historyItems(view, width).map((item) => ({
+          text: "  " + item.label,
+          token: item.style.role,
+        })),
+      );
+  }
   const title: ReplTokenRun = { text: "", token: "history-title" };
   const marks: ReplTokenRun[][] = [];
   const editing = roundEditorVisible(view);
@@ -16594,8 +16905,20 @@ function workspacePresentation(input: {
                       : context.historySplit === undefined
                         ? fittedPartProps()
                         : statedPartProps(context.historySplit.map),
-                    text: runText(map),
-                    runs: map,
+                    ...(of("history-items").length === 0 || context.measuring
+                      ? { text: runText(map), runs: map }
+                      : {
+                          children: [
+                            box({
+                              id: "box:history:items",
+                              region: "footer",
+                              props: partsRowProps(1, 0),
+                              children: of("history-items").map((item) =>
+                                rowBox(item, "footer", item.text.length),
+                              ),
+                            }),
+                          ],
+                        }),
                     style: styleOf("history", { inspected }),
                   }),
                   // The gap between the map and the controls, stated rather

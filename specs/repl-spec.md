@@ -630,6 +630,32 @@ the body keep their count throughout.
 When the root settles, its recorded output is what the transcript shows, and the
 screen stops asking for frames.
 
+## Choosing a Round from History
+
+The live History footer shows admitted Rounds. Click a Round or focus it and
+press Enter to open its saved Output. Selected Work names the Round and its
+status, the Transcript divider identifies the same Round, and the position
+shows its number out of the current total. A newer Round can finish while an
+older one is selected. The older reading keeps its address, scroll and focus.
+
+Activate History to replace its marks with ranges of ten, counting back from
+the newest Round. A range opens its numbered chips on that same row. Moving
+between ranges and chips changes only which control has focus. Positions opens
+the retained checkpoint controls.
+
+Opening a chip replaces the chips with a return control and that Round’s
+recorded steps. A recorded File read shows its path and line count between
+the source and return steps. Activating a step opens its own reading at the
+Round address with the occurrence marker in `step`. The return control restores
+focus to the chip and leaves the step open. A Round without steps opens its
+Output and shows “No recorded steps” beside its return control.
+
+The Rounds picker opens over the current reading with the selected Round
+visible and focused. Each row contains its right-aligned number and outcome
+glyph. Down moves toward older Rounds, Home reaches the newest and End the
+oldest. Enter or a click opens the chosen Round. Escape and the filled Close
+button dismiss the picker while preserving the reading.
+
 ## Entries: a catalog you come back to
 
 The Entries surface lists every entry this execution has admitted, numbered in
@@ -1799,12 +1825,12 @@ brings them all back. The choices are put away again by choosing one or by
 activating the selector a second time, and putting them away chooses nothing.
 
 The **selected work** in the centre names the entry and the scopes you are
-reading as breadcrumbs, with the way to the Entries catalog in front of them, and
+reading as breadcrumbs, with the Rounds picker in front of them, and
 shows that entry's exact source, its execution state and its results. Every name
 in that trail except the last one is a way back out to it: the reading is already
 at the last, and choosing an outer name leaves the reading there with the scopes
 beneath it no longer selected — the same thing choosing that scope's row in the
-catalog does. **+ New Round** replaces that reading with an inset, outlined Executable
+catalog does. The innermost breadcrumb opens the Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor and a round bar at the bottom. The gold `Round n · draft`
 heading names the next round after the most recently admitted round, even when
 an earlier one was selected. At 72×20, New Round opens the Entries view first

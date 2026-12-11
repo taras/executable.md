@@ -6131,6 +6131,7 @@ export function* prepareFrame(
   const help =
     !workspace ||
     !modalOpen(view) ||
+    (view.state.catalog && view.state.pickingRounds) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1

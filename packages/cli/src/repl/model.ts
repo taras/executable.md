@@ -43,6 +43,7 @@ import { validateBindingName } from "@executablemd/core";
 import { readElicitationSchema } from "@executablemd/core/host";
 import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
 import type { PromptRecord } from "@executablemd/agent/host";
+import { parseReplLocalRecord, REPL_REPOSITORY_LOCAL } from "./repositories/records.ts";
 import { projectUsage, type ReplUsage } from "./usage.ts";
 import type { Close, DurableEvent, Json, Yield } from "@executablemd/durable-streams";
 
@@ -235,6 +236,7 @@ export interface ReplAgentSession {
  * execution — and the protocol outcome for every other effect.
  */
 export interface ReplRecord {
+  readonly fileRead?: { readonly path: string; readonly lines: number };
   readonly marker: string;
   /** The saved effect's type, or `close` for a coroutine's close. */
   readonly type: string;
@@ -1361,11 +1363,64 @@ function entryRecords(
         position: read === MALFORMED || read === undefined ? undefined : freeze({ ...read }),
         prompt: turn === undefined ? undefined : turn.sequence + 1,
         agent: turn?.agent,
+        ...fileReadOf(event),
         exec: exec.value,
       }),
     );
   }
   return Ok(Object.freeze(records));
+}
+
+function fileReadOf(event: Yield): Pick<ReplRecord, "fileRead"> {
+  if (event.description.type !== REPL_REPOSITORY_LOCAL || event.result.status !== "ok") {
+    return {};
+  }
+  const local = parseReplLocalRecord(event.result.value);
+  return local?.operation === "file-read" &&
+    local.outcome.ok &&
+    typeof local.outcome.value === "string"
+    ? {
+        fileRead: freeze({
+          path: local.request.path,
+          lines:
+            local.outcome.value === ""
+              ? 0
+              : local.outcome.value.replace(/\n$/, "").split("\n").length,
+        }),
+      }
+    : {};
+}
+
+export function roundSteps(entry: ReplEntry) {
+  const reads = entry.records.flatMap((record) =>
+    record.fileRead
+      ? [
+          {
+            marker: record.marker,
+            label: "File",
+            text: `read ${record.fileRead.path} · ${record.fileRead.lines} lines`,
+          },
+        ]
+      : [],
+  );
+  if (reads.length === 0) {
+    return [];
+  }
+  return [
+    { marker: entry.scope.marker, label: "source", text: entry.source },
+    ...reads,
+    ...(entry.terminal
+      ? [
+          {
+            marker:
+              entry.checkpoints.findLast((point) => point.kind === "terminal")?.marker ??
+              entry.scope.marker,
+            label: "return",
+            text: entry.terminal.output,
+          },
+        ]
+      : []),
+  ];
 }
 
 function readExec(event: Yield): Result<ReplRecord["exec"]> {

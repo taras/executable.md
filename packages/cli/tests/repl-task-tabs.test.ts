@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { sleep } from "effection";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
@@ -202,7 +203,7 @@ for (const size of [
       ).toBe(true);
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       capture(page, "queue-background-task-change");
-      yield* page.press("[History]");
+      yield* openHistoryRounds(page);
       yield* page.until("History over held queue", (one) => one.shows("[close]"));
       yield* page.key("Escape");
       yield* page.until(

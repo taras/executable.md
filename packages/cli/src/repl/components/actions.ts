@@ -148,6 +148,20 @@ export type ReplAction =
    * submitted, appended or asked of a provider. What changes a destination is
    * activating a row inside it.
    */
+  | {
+      readonly kind: "history-level";
+      readonly level: "ranges" | "rounds";
+      readonly end: number;
+      readonly focus?: string;
+    }
+  | { readonly kind: "history-step"; readonly marker: string }
+  | {
+      readonly kind: "history-round";
+      readonly entry: string;
+      readonly order: number;
+      readonly end: number;
+    }
+  | { readonly kind: "open-round-picker" }
   | { readonly kind: "open-catalog" }
   /** Put the Entries catalog away, leaving the reading exactly as it stands. */
   | { readonly kind: "close-catalog" }

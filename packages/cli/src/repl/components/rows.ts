@@ -494,6 +494,24 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "submit-draft") {
     return { kind: "submit" };
   }
+  if (select === "history-level") {
+    const { level, end, focus } = named;
+    return (level === "ranges" || level === "rounds") && typeof end === "number"
+      ? { kind: "history-level", level, end, ...(typeof focus === "string" ? { focus } : {}) }
+      : undefined;
+  }
+  if (select === "history-step" && typeof named["marker"] === "string") {
+    return { kind: "history-step", marker: named["marker"] };
+  }
+  if (select === "history-round") {
+    const { entry, order, end } = named;
+    return typeof entry === "string" && typeof order === "number" && typeof end === "number"
+      ? { kind: "history-round", entry, order, end }
+      : undefined;
+  }
+  if (select === "round-picker") {
+    return { kind: "open-round-picker" };
+  }
   if (select === "catalog") {
     return { kind: "open-catalog" };
   }
