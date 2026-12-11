@@ -642,23 +642,25 @@
         <Terminal.WaitForText text="Queue gate held" />
         <Terminal.Type text="Check the tax first." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="firstNotice" />
-        <Terminal.WaitForText text="[U] Check the tax first." row={firstNotice.row + 1} />
+        <Terminal.WaitForText text="[U] Check the tax first." as="firstWaiting" />
+        <Terminal.WaitForText text="X" row={firstWaiting.row} />
 
         <All>
           <Spawn><XMD.Repl.SidekickPrompt text="Send results later." /></Spawn>
           <Spawn>
-            <Terminal.WaitForText text="[C] Send results later." />
-            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="twoWaiting" />
+            <Terminal.WaitForText text="[C] Send results later." as="twoWaiting" />
+            <Terminal.WaitForText text="X" row={twoWaiting.row} />
+            <Terminal.WaitForText text="[U] Check the tax first." row={twoWaiting.row - 1} />
+            <Terminal.WaitForText text="X" row={twoWaiting.row - 1} />
             <Terminal.Screenshot name="queue-06-waiting" />
             <File path="queue-release">release</File>
+            <Terminal.WaitForText text="X" row={twoWaiting.row - 1} present={false} />
 
-            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" row={twoWaiting.row + 1} />
             <Each in={[[160, 36], [120, 30], [72, 20]]} let="size">
               <Terminal.Resize columns={size[0]} rows={size[1]} />
               <Repl.Focus.Message />
-              <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="remaining" />
-              <Terminal.WaitForText text="[C] Send results later." row={remaining.row + 1} />
+              <Terminal.WaitForText text="[C] Send results later." as="remaining" />
+              <Terminal.WaitForText text="X" row={remaining.row} />
               <Terminal.WaitForText text="[U] Check the tax first." count={1} />
               <Terminal.WaitForText text="[R] Round 1" as="round" />
               <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick" row={round.row + 1} as="receipt" />
@@ -673,7 +675,6 @@
             <File path="queue-answer.md">release</File>
             <Terminal.WaitForText text="[S] Tax check first." />
             <Terminal.WaitForText text="Client request received." />
-            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
             <Terminal.Screenshot name="queue-06-answered" />
           </Spawn>
         </All>
@@ -689,7 +690,6 @@
         <Terminal.WaitForText text="[U] Check the tax first." as="savedMessage" />
         <Terminal.WaitForText text="[S] Tax check first." count={1} />
         <Terminal.WaitForText text="[C] Send results later." count={1} />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
         <Terminal.Scroll at={savedMessage} delta={-2} />
         <Terminal.WaitForText text="[R] Round 1" />
         <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" count={1} />
@@ -744,7 +744,7 @@
         <Terminal.Key key="Enter" />
         <Terminal.Click at={emptyEnqueue} />
         <Terminal.Focus target="sidekick-composer" />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
+        <Terminal.WaitForText text="X" row={controls.row - 1} present={false} />
 
         <Terminal.Type text="Check the receipt." />
         <Terminal.Key key="Enter" />
@@ -763,12 +763,10 @@
         <Terminal.Click at={enqueue} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-two-waiting" />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." as="notice" />
         <Terminal.WaitForText text="[U] Check the receipt." as="receipt" />
         <Terminal.WaitForText text="[U] Check the receipt." count={1} />
         <Terminal.WaitForText text="[U] Check the tax." count={1} />
-        <AssertEquals actual={receipt.row} expected={notice.row + 1} />
-        <AssertEquals actual={tax.row} expected={notice.row + 2} />
+        <AssertEquals actual={tax.row} expected={receipt.row + 1} />
         <AssertEquals actual={tax.row + 1} expected={controls.row} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
@@ -779,12 +777,10 @@
         <Terminal.WaitForText text="[U] Check the receipt." present={false} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-after-remove-first" />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." as="notice" />
-        <AssertEquals actual={tax.row} expected={notice.row + 1} />
+        <AssertEquals actual={tax.row + 1} expected={controls.row} />
 
         <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
         <Terminal.Click at={removeTax} />
-        <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
         <Terminal.Screenshot name="queue-after-remove-last" />
         <Terminal.WaitForText text="[U] Check the tax." present={false} />
         <Terminal.WaitForText text="[U] Hello World!" count={2} />
@@ -819,45 +815,45 @@
             </Terminal.Region>
           </Each>
 
-          <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="notice" />
-          <Terminal.WaitForText text="Queue witness 1" row={notice.row + 1} as="first" />
+          <Terminal.WaitForText text="↓ more" as="cue" />
+          <Terminal.WaitForText text="Queue witness 1" row={cue.row + 1} as="first" />
           <Terminal.WaitForText text="Send sidekick a message" as="composer" />
           <Terminal.WaitForText text="Round 1 · ● running" as="conversation" />
-          <AssertEquals actual={conversation.row < notice.row} expected={true} />
+          <AssertEquals actual={conversation.row < cue.row} expected={true} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number <= size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number} />
             </If>
             <If condition={number > size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
           </Each>
           <Terminal.Screenshot name="queue-top" />
-          <Terminal.WaitForText text="↓ more" row={notice.row} />
-          <Terminal.WaitForText text="↑" row={notice.row} present={false} />
+          <Terminal.WaitForText text="↓ more" row={cue.row} />
+          <Terminal.WaitForText text="↑" row={cue.row} present={false} />
           <Terminal.Scroll at={first} delta={1} />
           <Terminal.WaitForText text="Queue witness 1" present={false} />
           <Terminal.Screenshot name="queue-first-wheel" />
-          <Terminal.WaitForText text="↑↓ more" row={notice.row} />
+          <Terminal.WaitForText text="↑↓ more" row={cue.row} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number >= size[3] && number < size[3] + size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number - size[3] + 1} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number - size[3] + 1} />
             </If>
             <If condition={number < size[3] || number >= size[3] + size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
           </Each>
           <Terminal.Scroll at={first} delta={1} />
-          <Terminal.WaitForText text="Queue witness 7" row={notice.row + size[2]} />
+          <Terminal.WaitForText text="Queue witness 7" row={cue.row + size[2]} />
           <Terminal.Screenshot name="queue-end" />
-          <Terminal.WaitForText text="↑ more" row={notice.row} />
+          <Terminal.WaitForText text="↑ more" row={cue.row} />
 
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number <= 7 - size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
             <If condition={number > 7 - size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={notice.row + number - 7 + size[2]} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number - 7 + size[2]} />
             </If>
           </Each>
           <Terminal.WaitForText text="Send sidekick a message" row={composer.row} />
@@ -886,8 +882,8 @@
             <Terminal.Type text={mode.message} />
             <Terminal.WaitForText text="Enqueue" as="enqueue" />
             <Terminal.Click at={enqueue} />
-            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" as="notice" />
-            <Terminal.WaitForText text={mode.message} row={notice.row + 1} />
+            <Terminal.WaitForText text={"[U] " + mode.message} as="waiting" />
+            <Terminal.WaitForText text="X" row={waiting.row} />
           </If>
 
           <Terminal.WaitForText text="∞" as="toggle" />
@@ -901,7 +897,6 @@
           <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" />
           <Terminal.WaitForText text="[X]" present={false} />
           <If condition={mode.waiting}>
-            <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
             <Terminal.WaitForText text={"[U] " + mode.message} />
           </If>
           <Terminal.Screenshot name={mode.name + "-completed"} />
@@ -921,7 +916,6 @@
           </If>
           <File path="acknowledge-request">release</File>
           <Terminal.WaitForText text="[S] Ordinary request received." />
-          <Terminal.WaitForText text="Waiting messages are kept only in this REPL" present={false} />
           <Terminal.WaitForText text="[X]" present={false} />
           <Terminal.Screenshot name={mode.name + "-acknowledged"} />
           <Repl.Focus.Message />
@@ -1062,7 +1056,6 @@ before allowing their replies to stream.
             <If condition={mode !== "resume"}>
               <Terminal.WaitForText text="X" row={remaining.row} as="removeLast" />
               <Terminal.Click at={removeLast} />
-              <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
             </If>
           </If>
 
@@ -1089,7 +1082,6 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[S] Next message acknowledged." count={2} />
           <Terminal.WaitForText text="Send" row={controls.row} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
-          <Terminal.WaitForText text="Waiting messages are kept only in this REPL." present={false} />
           <File path="provider-records.json" as="after" />
           <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
           <If condition={mode === "resume"}>
@@ -1970,3 +1962,120 @@ before allowing their replies to stream.
     </XMD.Build>
   </TempDir>
 </Test>
+
+## Local queue on reopen
+
+<Cwd as="checkout" />
+<Each in={["resume", "remove"]} let="choice">
+  <Test name={"Reopen locally queued messages paused (" + choice + ")"} timeout="120s">
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <ReplBench.SidekickProvider.Record>
+          <XMD.Repl sidekick-agent="bench-session-peer" columns={160} rows={36} expectExit={true} as="closed">
+            <XMD.Repl.Sidekick.Messages as="empty" />
+            <AssertEquals actual={empty} expected={[]} />
+            <Terminal.Type text="Hello World!" />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="[S] working" />
+            <Loop max={200}>
+              <ReplBench.SidekickProvider.Requests method="session/prompt" as="seen" />
+              <If condition={seen.length > 0}><Break /></If>
+              <Sleep duration="50ms" />
+            </Loop>
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="held" />
+            <AssertEquals actual={held.map(m => [m.payload, m.status, m.answer])} expected={[["Hello World!", "pending", null]]} />
+            <Let as="session" value={held[0].session} />
+            <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
+            <File path="first-session">{session}</File>
+            <Each in={["Receipt alpha.", "Tax beta."]} let="question">
+              <Terminal.Type text={question} />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text={"[U] " + question} />
+            </Each>
+            <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
+            <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
+            <Terminal.Type text="Draft gamma." />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
+            <Terminal.WaitForText text="[S] working" />
+            <Terminal.WaitForText text="X" row={first.row} />
+            <Terminal.WaitForText text="X" row={first.row + 1} />
+            <Terminal.WaitForText text="Enqueue" row={first.row + 2} />
+            <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
+            <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} />
+            <XMD.Repl.Sidekick.Messages as="preExit" />
+            <AssertEquals actual={preExit} expected={["Hello World!"]} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={closed.exitCode} expected={0} />
+          <Let as="questions" value={choice === "resume" ? ["Receipt alpha.", "Tax beta."] : ["Fresh delta."]} />
+          <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" waitTimeout="5s" expectExit={true} as="reopened">
+            <XMD.Repl.Sidekick.Messages as="atRestore" />
+            <AssertEquals actual={atRestore} expected={["Hello World!"]} />
+            <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
+            <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
+            <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
+            <Terminal.WaitForText text="X" row={first.row} />
+            <Terminal.WaitForText text="X" row={first.row + 1} />
+            <Terminal.WaitForText text="[Resume queue]" row={first.row + 2} as="resume" />
+            <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
+            <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />
+            <File path="first-session" as="providerSession" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="initialCalls" />
+            <AssertEquals actual={initialCalls.map(m => [m.session, m.payload, m.answer])} expected={[[providerSession, "Hello World!", null]]} />
+            <Terminal.WaitForText text="Draft gamma." as="input" />
+            <Terminal.Click at={input} />
+            <Terminal.Key key="End" />
+            <Terminal.Type text="!" />
+            <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
+            <If condition={choice === "resume"}>
+              <Terminal.Click at={resume} />
+              <Terminal.WaitForText text="Received Tax beta." />
+              <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma.!" /></Terminal.Region>
+            </If>
+            <If condition={choice === "remove"}>
+              <Each in={["Receipt alpha.", "Tax beta."]} let="question">
+                <Terminal.WaitForText text={"[U] " + question} as="item" />
+                <Terminal.WaitForText text="X" row={item.row} as="remove" />
+                <Terminal.Click at={remove} />
+                <Terminal.WaitForText text={"[U] " + question} present={false} />
+              </Each>
+              <Terminal.WaitForText text="[Resume queue]" present={false} />
+              <Terminal.WaitForText text="Draft gamma.!" as="draft" />
+              <Terminal.Click at={draft} />
+              <Terminal.Key key="Ctrl+C" />
+              <Terminal.Type text="Fresh delta." />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="Received Fresh delta." />
+            </If>
+            <Terminal.WaitForText text="[S] working" present={false} />
+            <Terminal.Screenshot name={"queue-" + choice + "-settled"} />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="settledCalls" />
+            <AssertEquals actual={settledCalls.slice(0, 1)} expected={initialCalls} />
+            <AssertEquals actual={settledCalls.slice(1).map(m => [m.session, m.payload, m.status, m.answer])} expected={questions.map(q => [providerSession, q, "completed", "<Output>Received " + q + "</Output>"])} />
+            <XMD.Repl.Sidekick.Messages as="settledMessages" />
+            <AssertEquals actual={settledMessages} expected={["Hello World!", ...questions]} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={reopened.exitCode} expected={0} />
+          <XMD.Repl resume={reopened.resume} sidekick-agent="bench-session-peer" waitTimeout="5s" expectExit={true} as="checked">
+            <XMD.Repl.Sidekick.Messages as="retained" />
+            <ReplBench.SidekickProvider.Requests method="session/prompt" as="afterThirdLaunch" />
+            <AssertEquals actual={afterThirdLaunch.map(m => m.payload)} expected={["Hello World!", ...questions]} />
+            <AssertEquals actual={retained} expected={["Hello World!", ...questions]} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.WaitForText text="[Resume queue]" present={false} />
+            <Terminal.WaitForText text="[exit]" as="exit" />
+            <Terminal.Click at={exit} />
+          </XMD.Repl>
+          <AssertEquals actual={checked.exitCode} expected={0} />
+        </ReplBench.SidekickProvider.Record>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

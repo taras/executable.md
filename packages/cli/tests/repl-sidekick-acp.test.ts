@@ -3900,7 +3900,8 @@ describe("Follow: joined mixed-origin queue handoff", () => {
     yield* page.until(
       "two delivered waiting messages",
       (one) =>
-        one.shows("Waiting messages are kept only in this REPL.") &&
+        one.shows("UI queued text") &&
+        one.shows("ACP queued text") &&
         one.rows.filter((row) => /\sX\s*$/.test(row)).length === 2,
     );
     yield* intoComposer(page);

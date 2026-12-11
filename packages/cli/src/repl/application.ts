@@ -36,6 +36,7 @@ import { VIEWPORT } from "./components/viewport.ts";
 import { boundaries, caretFor, eraseAt, insertAt } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
+import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
 import { messageOrigin } from "./sidekick/origin.ts";
 import type { MessageOrigin } from "./sidekick/history.ts";
 import { Ok, type Result } from "effection";
@@ -1536,7 +1537,7 @@ export interface ReplWorkspace {
   readonly follow?: boolean;
   readonly queued: readonly ReplQueuedMessage[];
   /** The live queue hold, without an execution handle. */
-  readonly queueHeld?: { readonly kind: "stopped" | "failure"; readonly reason: string };
+  readonly queueHeld?: NonNullable<SidekickQueueSnapshot["held"]>;
   readonly work: readonly ReplAssociatedWork[];
   readonly feedback?: readonly ReplRecordedFeedback[];
   /**
@@ -14669,21 +14670,11 @@ function workspaceControls(
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
   for (const [at, one] of (context.queueStatus ?? []).entries()) {
-    items.push(
-      line(
-        `queue-status:${at}`,
-        one.text,
-        styleOf(one.line === "queue-hold" ? "waiting" : "metadata"),
-      ),
-    );
-    if (
-      one.line === "queue-loss" &&
-      queueWindow !== undefined &&
-      (queueWindow.less || queueWindow.more)
-    ) {
-      const more = `${queueWindow.less ? "↑" : ""}${queueWindow.more ? "↓" : ""} more`;
-      items.push(line("queue-overflow", more, styleOf("metadata")));
-    }
+    items.push(line(`queue-status:${at}`, one.text, styleOf("waiting")));
+  }
+  if (queueWindow !== undefined && (queueWindow.less || queueWindow.more)) {
+    const more = `${queueWindow.less ? "↑" : ""}${queueWindow.more ? "↓" : ""} more`;
+    items.push(line("queue-overflow", more, styleOf("metadata")));
   }
   if (view.tabBody !== undefined) {
     items.push(...sidekickTabDescriptions(view.tabBody, view, context, claim));
@@ -15299,14 +15290,13 @@ function trayAllocation(
   const held = queueSequence(workspace, context.queue).length;
   const outletRows = profileFor(view.size) === "narrow" ? 2 : 0;
   const column = workspaceBodyRows(view.size) - wrapped("conversation") - 2 - extras - outletRows;
-  const queue = Math.max(
-    0,
-    Math.min(workspaceQueueRows(view.size), column - wrapped("tray") - composer),
-  );
-  if (held <= queue) {
+  const available = column - wrapped("tray") - composer;
+  const limit = workspaceQueueRows(view.size);
+  if (held <= Math.min(limit, available)) {
     return undefined;
   }
-  return { tray: wrapped("tray") + queue + composer, queue };
+  const queue = Math.max(0, Math.min(limit, available - 1));
+  return { tray: wrapped("tray") + queue + composer + 1, queue };
 }
 
 /** One drawn row of the tray, and the message whose text it carries. */
@@ -16088,21 +16078,11 @@ function workspacePresentation(input: {
             }),
           ];
     const trayHeader = headerRows("tray", region, REPL_PALETTE.conversationSurface);
-    const statusRows = startingWith("queue-status:");
-    const overflow = byKey("queue-overflow")[0];
-    const queueStatus = statusRows.map((one, index) =>
-      overflow === undefined || index !== statusRows.length - 1
-        ? rowBox(one, region, room)
-        : box({
-            id: "box:queue:status",
-            region,
-            props: partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
-            children: [
-              part(one, region),
-              spacer("box:queue:status:gap", region),
-              part(overflow, region),
-            ],
-          }),
+    // The cue follows admission. The allocated viewport must still be present
+    // in the earlier measurement, when neither a cue nor its rows are drawn.
+    const showQueue = allocation !== undefined || queueRows.length > 0;
+    const queueStatus = [...startingWith("queue-status:"), ...byKey("queue-overflow")].map((one) =>
+      rowBox(one, region, room),
     );
     // Recovery adds reading controls while the chat body grows. Keep its tray
     // on whole rows using the same admitted parts this manifest places.
@@ -16110,7 +16090,7 @@ function workspacePresentation(input: {
       allocation?.tray ??
       (recovery.length > 0
         ? trayHeader.length +
-          statusRows.length +
+          queueStatus.length +
           queueRows.length +
           (composer.length === 0 ? 0 : composerHeight + COMPOSER_EDGES)
         : "fit");
@@ -16218,7 +16198,7 @@ function workspacePresentation(input: {
               // Waiting messages keep the shaded tray surface; the controls
               // and the input sit on the pane's own.
               children: [
-                ...(queueStatus.length === 0 && queueRows.length === 0
+                ...(!showQueue && queueStatus.length === 0
                   ? []
                   : [
                       box({
@@ -16230,8 +16210,7 @@ function workspacePresentation(input: {
                           // A tray whose rows fit places them where the accepted screen
                           // has them. One that does not is a window of the rows it was
                           // allocated, whose room the engine measures like any other.
-                          ...((held?.queued.length ?? 0) > 0 &&
-                          (allocation !== undefined || queueRows.length > 0)
+                          ...((held?.queued.length ?? 0) > 0 && showQueue
                             ? [
                                 box({
                                   id: queueViewport,
@@ -16663,16 +16642,6 @@ export type { ReplDrawerRef };
 export function queueStatusLinesOf(
   view: ReplView,
 ): readonly { readonly key: string; readonly text: string }[] {
-  const workspace = staged(view);
-  if (workspace === undefined) {
-    return [];
-  }
-  return [
-    ...(workspace.queueHeld === undefined
-      ? []
-      : [{ key: "queue-hold", text: workspace.queueHeld.reason }]),
-    ...(workspace.queued.length === 0
-      ? []
-      : [{ key: "queue-loss", text: "Waiting messages are kept only in this REPL." }]),
-  ];
+  const reason = staged(view)?.queueHeld?.reason;
+  return reason === undefined ? [] : [{ key: "queue-hold", text: reason }];
 }
