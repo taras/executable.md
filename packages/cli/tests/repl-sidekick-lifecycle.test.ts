@@ -2508,6 +2508,11 @@ describe("Round question help", () => {
       "the second question received the first answer",
       (one) => formOpen(one) && one.shows(next) && one.shows(value),
     );
+    const { model } = yield* settledReading(page.repl);
+    expect(model.entries.map((entry) => entry.key)).toEqual(["entry-1"]);
+    const scope = model.entries[0]!.scope;
+    const answers = [...scope.elicitations, ...scope.scopes.flatMap((child) => child.elicitations)];
+    expect(answers.map((answer) => answer.answer)).toEqual([{ headline: value }]);
     expect(page.screen().shows("Use this answer")).toBe(false);
     expect(page.screen().shows("Let Sidekick decide once")).toBe(false);
   }
@@ -2521,7 +2526,7 @@ describe("Round question help", () => {
   });
 
   function* suggested(page: ReplPage): Operation<void> {
-    page.repl.fake.script({ reply: "<Output>Your cart is empty.</Output>" });
+    page.repl.fake.script({ reply: "<Output>\nYour cart is empty.\n</Output>" });
     yield* page.type("Your basket");
     yield* page.press("Ask Sidekick");
     yield* page.until(
@@ -2538,6 +2543,7 @@ describe("Round question help", () => {
     const page = yield* manualQuestion();
     yield* suggested(page);
     yield* page.press("Use this answer");
+    yield* page.press("Use this answer");
     yield* received(page, "Your cart is empty.");
     expect(page.repl.fake.prompts).toHaveLength(1);
   });
@@ -2549,10 +2555,43 @@ describe("Round question help", () => {
       reply: "<Output>Your cart is empty. Add an item to get started.</Output>",
     });
     yield* page.press("Let Sidekick decide once");
-    yield* received(page, "Add an item to get started.");
+    yield* received(page, "Your cart is empty. Add an item to get started.");
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.repl.fake.prompts[1]).toContain("Choose the answer for this field once.");
     expect(page.repl.fake.prompts[1]).toContain(question);
     expect(page.repl.fake.prompts[1]).toContain("Field: headline");
+  });
+
+  it("the person can finish their own wording while a suggestion is displayed", function* () {
+    const page = yield* manualQuestion();
+    yield* suggested(page);
+    yield* page.press("= Your basket");
+    yield* page.key("End");
+    yield* page.type(" is ready to fill.");
+    yield* page.key("Enter");
+    yield* received(page, "Your basket is ready to fill.");
+    expect(page.repl.fake.prompts).toHaveLength(1);
+  });
+
+  it("an empty provider result leaves the original question answerable", function* () {
+    const page = yield* manualQuestion();
+    page.repl.fake.script({ reply: "<Output></Output>" });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("a failed help request", (one) => one.shows("Sidekick returned no wording."));
+    expect(page.repl.fake.prompts).toHaveLength(1);
+    expect(page.screen().shows("Use this answer")).toBe(false);
+  });
+
+  it("answering directly during a held help turn withdraws that turn", function* () {
+    const page = yield* manualQuestion();
+    page.repl.fake.script({ held: true, reply: "<Output>Stale suggestion.</Output>" });
+    yield* page.type("Your basket is ready to fill.");
+    yield* page.press("Ask Sidekick");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* page.press("[submit]");
+    yield* received(page, "Your basket is ready to fill.");
+    yield* page.until("help stopped", (one) => sidekickIdle(one));
+    expect(page.repl.fake.prompts).toHaveLength(1);
+    expect(page.screen().shows("Stale suggestion.")).toBe(false);
   });
 });

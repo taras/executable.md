@@ -1963,8 +1963,8 @@ function* drive(
             const outcome = request.question.submit(values);
             state =
               outcome.kind === "answered"
-                ? answered(state, model, outcome.answer)
-                : { ...state, form: { ...state.form, values, messages: reported(outcome) } };
+                ? answered(state, model, outcome.answer, request.question, request.field)
+                : { ...state, form: { ...state.form, messages: reported(outcome) } };
           } else {
             state = {
               ...state,
@@ -3288,12 +3288,26 @@ function* drive(
                 finish(Err(new Error("Sidekick is busy. Try again when the exchange finishes.")));
                 return;
               }
+              const changes = yield* current.elicitation.changes;
               const admitted = yield* dispatch.send(prompt);
               if (!admitted.ok) {
                 finish(admitted);
                 return;
               }
-              const reply = yield* admitted.value.completion;
+              const exchange = admitted.value;
+              const reply = yield* race([
+                exchange.completion,
+                (function* () {
+                  while (current.overlay.question === request.question) {
+                    yield* changes.next();
+                  }
+                  yield* exchange.cancel();
+                  return undefined;
+                })(),
+              ]);
+              if (reply === undefined) {
+                return;
+              }
               if (!reply.ok) {
                 finish(reply);
               } else if (
@@ -3303,7 +3317,7 @@ function* drive(
               ) {
                 finish(Err(new Error(reply.value.failure ?? "Sidekick returned no wording.")));
               } else {
-                finish(Ok(reply.value.output));
+                finish(Ok(reply.value.output.trim()));
               }
             });
           },
@@ -3395,7 +3409,12 @@ function* drive(
         // The question took it, so the drawer that was asking is over. The model
         // here is the history without this answer in it yet, which is what makes
         // the record it adds recognisable.
-        state = answered(state, reading.model, performed.answered);
+        state = answered(
+          state,
+          reading.model,
+          performed.answered,
+          transition.intent.kind === "answer" ? transition.intent.question : undefined,
+        );
       }
       if (performed.settled !== undefined) {
         // The authority answered it, so the request is gone and the drawer over it
@@ -4233,7 +4252,13 @@ function liveOf(
   /** What this execution's Sidekick says, where the screen has one. */
   sidekick?: ReplSidekickReading,
 ): ReplLive {
+  const asking = session.overlay.question && session.model.entries.at(-1);
   return {
+    questionRound: asking && {
+      entry: asking.key,
+      order: asking.order,
+      request: session.elicitation.asked,
+    },
     output: session.overlay.output,
     commandOutput: session.commandOutput,
     question: session.overlay.question,

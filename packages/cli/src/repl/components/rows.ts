@@ -375,6 +375,12 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "choose", field, option }
       : undefined;
   }
+  if (select === "return-to-question") {
+    const { entry, request } = named;
+    return typeof entry === "string" && typeof request === "number"
+      ? { kind: "return-to-question", entry, request }
+      : undefined;
+  }
   if (select === "question-help") {
     const { field, choice } = named;
     return typeof field === "string" &&

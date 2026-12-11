@@ -116,6 +116,8 @@ export interface ReplReadingSection {
 
 /** One entry's whole reading: what it produced, then what produced it. */
 export interface ReplReading {
+  readonly questionReceipt?: string;
+  readonly pendingQuestion?: string;
   readonly output: ReplReadingSection;
   readonly commands?: readonly ReplReadingSection[];
   readonly source: ReplReadingSection;
@@ -145,6 +147,15 @@ export const NO_READING: ReplReading = Object.freeze({
  */
 export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
   return Object.freeze([
+    ...(reading.pendingQuestion === undefined
+      ? []
+      : [
+          ...plain(reading.pendingQuestion, "question:prompt", styleOf("question-title")),
+          ...plain("Answer", "question:open", styleOf("action")),
+        ]),
+    ...(reading.questionReceipt === undefined
+      ? []
+      : plain(reading.questionReceipt, "question:receipt", styleOf("output"))),
     caption("output", reading.output),
     ...reading.output.lines,
     ...(reading.commands ?? []).flatMap((section, index) => [

@@ -235,6 +235,11 @@ export type { ReplAction };
 
 /** What this process holds that the Journal does not. */
 export interface ReplLive {
+  readonly questionRound?: {
+    readonly entry: string;
+    readonly order: number;
+    readonly request: number;
+  };
   readonly componentActivity?: ReplActivity;
   readonly commandOutput?: readonly ReplCommandOutput[];
   /** Output no recorded outcome has replaced yet. */
@@ -1152,6 +1157,7 @@ export interface ReplState {
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
   readonly humanRound?: string;
+  readonly questionReceipt?: { readonly entry: string; readonly text: string };
   readonly messageCaret?: ReplCaret;
   readonly route: ReplRoute;
   /**
@@ -1824,9 +1830,48 @@ export function admitted(state: ReplState, held?: Reservation): ReplState {
  * leaving the typed text in `answer` would offer it again as though it were
  * still waiting to be sent.
  */
-export function answered(state: ReplState, model: ReplModel, answer: Json): ReplState {
+export function answered(
+  state: ReplState,
+  model: ReplModel,
+  answer: Json,
+  question?: ReplQuestion,
+  decidedField?: string,
+): ReplState {
+  const entry = model.entries.at(-1);
+  let questionReceipt: ReplState["questionReceipt"];
+  if (
+    entry &&
+    question &&
+    answer &&
+    typeof answer === "object" &&
+    !Array.isArray(answer) &&
+    !question.form.fields.some((field) => field.secret)
+  ) {
+    const choices: string[] = [];
+    const values: string[] = [];
+    for (const field of question.form.fields) {
+      const value = answer[field.name];
+      if (typeof value === "string") {
+        choices.push(`${field.name === decidedField ? "Sidekick" : "You"} chose: ${value}`);
+        values.push(`  ${field.name}: ${value}`);
+      }
+    }
+    questionReceipt = {
+      entry: entry.key,
+      text: [
+        question.message,
+        ...choices,
+        "",
+        "Submitted",
+        ...values,
+        "",
+        `Round ${entry.order} resumed.`,
+      ].join("\n"),
+    };
+  }
   return Object.freeze({
     ...state,
+    questionReceipt,
     form: EMPTY_FORM,
     // The answer is what there is to look at now, so focus goes to the
     // invocation that has it rather than wherever the drawer was opened from.
@@ -2043,6 +2088,7 @@ export function viewFor(
       : {
           output: "",
           question: undefined,
+          questionRound: live.questionRound,
           expansion: live.expansion,
           pausable: false,
           // A frozen prefix is a reading of the file, not of this process: it
@@ -3151,6 +3197,31 @@ export function reduceRepl(
         intent: { kind: "continue" },
       };
     }
+    case "return-to-question": {
+      const owner = live.questionRound;
+      if (
+        !live.question ||
+        !owner ||
+        owner.request !== action.request ||
+        owner.entry !== action.entry
+      ) {
+        return refuse(state, "That question is no longer waiting.");
+      }
+      return settled({
+        ...state,
+        catalog: false,
+        heldHistory: undefined,
+        route: {
+          ...state.route,
+          at: undefined,
+          inspect: false,
+          surface: "entries",
+          view: undefined,
+          scopes: [owner.entry],
+          drawers: [{ kind: "live-elicit" }],
+        },
+      });
+    }
     case "question-help": {
       const question = live.question;
       if (
@@ -3171,10 +3242,13 @@ export function reduceRepl(
         return settled(state);
       }
       if (action.choice === "use" && help?.suggestion !== undefined) {
-        const form = written(state.form, action.field, help.suggestion);
         return {
-          state: { ...state, form },
-          intent: { kind: "answer", question, values: form.values },
+          state,
+          intent: {
+            kind: "answer",
+            question,
+            values: { ...state.form.values, [action.field]: help.suggestion },
+          },
         };
       }
       const decide = action.choice === "decide";
@@ -4150,7 +4224,7 @@ export function withoutLiveDrawers(state: ReplState): ReplState {
  */
 export function elicitWithdrawn(state: ReplState): ReplState {
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
-  if (remaining.length === state.route.drawers.length) {
+  if (remaining.length === state.route.drawers.length && state.form === EMPTY_FORM) {
     return state;
   }
   return Object.freeze({
@@ -7249,7 +7323,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (inspectable && model.entries.length > 0) {
     if (prepared !== undefined) {
       items.push(
-        ...anchored(readingRows(prepared, context), "reading:anchor", "selected", view.focused),
+        ...anchored(
+          readingRows(prepared, context, view),
+          "reading:anchor",
+          "selected",
+          view.focused,
+        ),
       );
     }
   }
@@ -7811,9 +7890,18 @@ function shown(
  * against the pane's right inner edge — so what a description says and what the
  * frame measured are one list rather than two that have to agree.
  */
+function followingQuestion(view: ReplView, entry: ReplEntry): ReplQuestion | undefined {
+  return view.live.questionRound?.entry === entry.key &&
+    view.state.humanRound === entry.key &&
+    view.state.route.scopes.length <= 1
+    ? view.live.question
+    : undefined;
+}
+
 function readingRows(
   prepared: ReplPreparedReading,
   context: ReplPresentationContext,
+  view: ReplView,
 ): readonly Described[] {
   const window = context.admission.windows.get(READING_WINDOW);
   if (context.measuring || window === undefined) {
@@ -7821,6 +7909,16 @@ function readingRows(
   }
   return prepared.rows.slice(window.from, window.from + window.count).map((one) => {
     const runs = readingRuns(prepared, one);
+    const owner = view.live.questionRound;
+    if (one.key === "question:open:0" && owner) {
+      return row(
+        "reading:question:open",
+        "Answer",
+        { select: "return-to-question", entry: owner.entry, request: owner.request },
+        styleOf("action"),
+        { here: view.focused },
+      );
+    }
     return line(`reading:${one.key}`, runText(runs), one.style, runs);
   });
 }
@@ -7848,7 +7946,7 @@ export function readingOf(
   if (entry === undefined) {
     return NO_READING;
   }
-  return entryReading({
+  const reading = entryReading({
     entry,
     lifecycle: view.live.lifecycle,
     live: livesHere(view.model, view.selection) ? view.live.output : "",
@@ -7857,6 +7955,16 @@ export function readingOf(
     formatted,
     sourceInspections,
   });
+  const receipt = view.state.questionReceipt;
+  if (view.state.route.at !== undefined) {
+    return reading;
+  }
+  const pendingQuestion = followingQuestion(view, entry)?.message;
+  return {
+    ...reading,
+    pendingQuestion,
+    questionReceipt: receipt?.entry === entry.key ? receipt.text : undefined,
+  };
 }
 
 /**
@@ -8700,7 +8808,13 @@ export function previewedMessage(view: ReplView): string | undefined {
     return view.live.agent.requests.find((request) => request.key === view.state.permission)?.title;
   }
   if (open !== undefined) {
-    return open.kind === "live-elicit" ? view.live.question?.message : undefined;
+    if (open.kind !== "live-elicit" || !view.live.question) {
+      return undefined;
+    }
+    const suggestion = view.state.form.help?.suggestion;
+    return suggestion === undefined
+      ? view.live.question.message
+      : `${view.live.question.message}\n[S] suggests: ${suggestion}`;
   }
   return presentedAsking(view)?.question.message;
 }
@@ -8870,6 +8984,17 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const workspace = staged(view) !== undefined;
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
+  if (
+    workspace &&
+    view.selection.drawers.at(-1)?.kind === "live-elicit" &&
+    view.live.questionRound?.entry === view.state.humanRound &&
+    view.state.humanRound !== undefined &&
+    profileFor(view.size) !== "narrow"
+  ) {
+    const work = inspectionRect(view.size);
+    const top = Math.max(work.y, 1 + (context.headerRefusal?.length ?? 0));
+    return { ...work, y: top, height: Math.max(0, work.y + work.height - top) };
+  }
   const rect =
     view.selection.drawers.length > 0 || presentedCatalog(view)
       ? (context.drawer ?? drawerRect(view.size, workspace))
@@ -9060,6 +9185,18 @@ function drawerFor(
     rows.push(exit);
   }
   if (view.selection.drawers.at(-1)?.kind === "history") {
+    const owner = view.live.questionRound;
+    if (owner) {
+      rows.push(
+        row(
+          "drawer:history:answer",
+          `Answer Round ${owner.order}`,
+          { select: "return-to-question", entry: owner.entry, request: owner.request },
+          styleOf("waiting"),
+          { here: view.focused },
+        ),
+      );
+    }
     const marker = (
       view.state.historyPositions
         ? [...view.navigation.checkpoints].reverse().find((one) => one.kind === "entry")
@@ -9726,7 +9863,10 @@ function drawerContent(
       undefined,
       view.live.sidekick !== undefined && !question.form.fields.some((one) => one.secret),
     );
-    title = built.title;
+    const owner = view.live.questionRound;
+    title = owner
+      ? `Round ${owner.order} › Elicit${question.form.title ? ` · ${question.form.title}` : ""}`
+      : built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
     content.push(...built.content);
@@ -9902,16 +10042,6 @@ function formContent(
     });
     if (offersHelp) {
       const help = held.help?.field === one.name ? held.help : undefined;
-      if (help?.suggestion !== undefined) {
-        content.push({
-          described: drawerLine(
-            `drawer:suggestion:${one.name}`,
-            `[S] suggests: ${help.suggestion}`,
-            width,
-            styleOf("field-hint"),
-          ),
-        });
-      }
       if (help?.pending) {
         content.push({
           described: drawerLine(
@@ -11718,6 +11848,7 @@ function slotOf(key: string): ReplSlot | undefined {
     return "drawer-title";
   }
   if (
+    key === "drawer:history:answer" ||
     key === "drawer:history:positions" ||
     key === "drawer:close" ||
     key === "drawer:configure:apply" ||
@@ -14258,7 +14389,7 @@ function workspaceHeadings(
     return items;
   }
   const names = [
-    `Entry ${entry.order}`,
+    followingQuestion(view, entry) ? `Round ${entry.order} › Elicit` : `Entry ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   const separator = " › ";

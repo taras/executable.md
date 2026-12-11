@@ -181,6 +181,7 @@ export type ReplAction =
   /** Freeze the view at one history position. */
   | { readonly kind: "history-positions"; readonly marker?: string }
   | { readonly kind: "select-marker"; readonly marker: string }
+  | { readonly kind: "return-to-question"; readonly entry: string; readonly request: number }
   /** Return to the Journal head. */
   | { readonly kind: "go-live" }
   | { readonly kind: "pause" }
@@ -247,12 +248,12 @@ export type ReplAction =
       readonly message: number;
       readonly noticeTurn?: number;
     }
-  /** Give this form field the focus that text and Backspace act on. */
   | {
       readonly kind: "question-help";
       readonly choice: "suggest" | "use" | "decide";
       readonly field: string;
     }
+  /** Give this form field the focus that text and Backspace act on. */
   | { readonly kind: "select-field"; readonly field: string }
   /** Put one offered enum value into one field. */
   | { readonly kind: "choose"; readonly field: string; readonly option: string }
