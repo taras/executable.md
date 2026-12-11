@@ -481,7 +481,11 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "session-filter") {
     return { kind: "toggle-session-filter" };
   }
-  if (select === "open-round-draft" || select === "close-round-draft") {
+  if (
+    select === "open-round-draft" ||
+    select === "close-round-draft" ||
+    select === "confirm-discard"
+  ) {
     return { kind: select };
   }
   if (select === "submit-draft") {

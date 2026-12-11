@@ -4248,8 +4248,15 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // `1. [ok] entry-1` is a row of the Entries catalog, and the catalog is
         // a drawer over the reading at this size — opening one here would put a
         // modal over the draft the rows below go on to read.
+        if (size.columns === NARROW.columns) {
+          yield* page.press("Sessions", TABS);
+          yield* page.until("the receipt History rail", (one) => railMark(one, 1) === RAIL.ok);
+        }
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
-        yield* intoDraft(page);
+        if (size.columns === NARROW.columns) {
+          yield* page.type("\x074");
+          yield* page.until("the preserved editor", (one) => one.shows("> New round draft"));
+        }
         yield* page.press("Submit", { onRow: "Discard" });
         // The History rail's own mark for the second entry, which every size
         // draws: the catalog that spells `2.` is a drawer now, and one opened

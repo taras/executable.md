@@ -60,7 +60,7 @@
       <Terminal.WaitForText text="visible-draft-witness" />
 
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="[History]" row={29} />
+      <Terminal.WaitForText text="Discard" row={29} />
       <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
       <Terminal.Click at={mediumReply} />
       <Terminal.WaitForText text="Turn 2 · prompted by [X]" as="mediumTurn" />

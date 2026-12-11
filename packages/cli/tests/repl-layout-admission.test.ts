@@ -1123,7 +1123,8 @@ describe("REPL layout: what the application admits at each size", () => {
             expect(actions.x).toBe(map.x + map.width);
           }
           if (size === WIDE && count === 40) {
-            expect(exit.x + exit.width).toBe(row.x + row.width);
+            const opener = shown.boundsOf("draft:new")!;
+            expect(opener.x + opener.width).toBe(row.x + row.width);
           }
           expect(shown.cells.get("footer:exit")).toContain("[exit]");
         });

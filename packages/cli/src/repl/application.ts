@@ -2419,20 +2419,17 @@ export function reduceRepl(
       };
     }
     case "close-round-draft":
-      if (state.draft.length > 0 && !state.confirmingDiscard) {
+      if (state.draft.length > 0) {
         return settled({
           ...state,
           confirmingDiscard: true,
           restore: { kind: "reveal", key: "drawer:draft:keep" },
         });
       }
-      return settled({
-        ...drafting(state, "").state,
-        confirmingDiscard: false,
-        draftOpen: false,
-        draftCaret: undefined,
-        restore: { kind: "reveal", key: "draft:new" },
-      });
+      // An empty draft needs no confirmation.
+      return discardRoundDraft(state);
+    case "confirm-discard":
+      return state.confirmingDiscard ? discardRoundDraft(state) : settled(state);
     case "submit": {
       // The one gate, over the part of its facts this reduction can see.
       // Inspection freezes durable state, not the draft, and submitting from a
@@ -4199,6 +4196,16 @@ function settled(state: ReplState): ReplTransition {
 
 function refuse(state: ReplState, reason: string): ReplTransition {
   return settled({ ...state, refusal: reason, refusalPosition: undefined });
+}
+
+function discardRoundDraft(state: ReplState): ReplTransition {
+  return settled({
+    ...drafting(state, "").state,
+    confirmingDiscard: false,
+    draftOpen: false,
+    draftCaret: undefined,
+    restore: { kind: "reveal", key: "draft:new" },
+  });
 }
 
 /**
@@ -7280,7 +7287,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // target behind nothing. The measuring pass offers every candidate, because
   // what each one costs is the question that pass is asking.
   const offering = (key: string): boolean =>
-    historyFooterVisible(view) && (context.measuring || context.admission.actions.has(key));
+    historyFooterVisible(view)
+      ? context.measuring || context.admission.actions.has(key)
+      : key !== "footer:history";
   // Not below the minimum size: that frame places no cell at all, so a control
   // described there is a focus stop that draws nothing and a target behind
   // nothing. The screen says Escape leaves instead, which is the one way out a
@@ -8951,9 +8960,10 @@ function drawerFor(
   // Reparented, but still admitted: the action row is where their cells land, so
   // a control that row cannot hold whole is not described here either.
   const offered = (key: string): boolean =>
-    historyFooterVisible(view) &&
-    (context.measuring ||
-      context.admission.actions.has(overHeld ? key.replace("footer:", "footer:top:") : key));
+    !historyFooterVisible(view)
+      ? key === "footer:exit"
+      : context.measuring ||
+        context.admission.actions.has(overHeld ? key.replace("footer:", "footer:top:") : key);
   // Stop, where the Sidekick's own pane would have offered it. Its own row of
   // this form rather than the pane's row mounted inside it: a reparented node
   // keeps its focus stop and loses its cell, and a control somebody cannot see
@@ -9037,7 +9047,7 @@ function drawerFor(
       ),
     );
   }
-  if (!configuring && !view.state.confirmingDiscard) {
+  if (!configuring && !(view.state.confirmingDiscard && view.selection.drawers.length === 0)) {
     rows.push(
       row(
         "drawer:close",
@@ -9452,7 +9462,7 @@ function drawerContent(
           described: row(
             "drawer:draft:discard",
             "Discard",
-            { select: "close-round-draft" },
+            { select: "confirm-discard" },
             styleOf("action"),
             { here: view.focused },
           ),
@@ -14200,6 +14210,8 @@ function workspaceHeadings(
   const state = workState(entry, view.model, view.live);
   const running =
     entry.key === view.state.humanRound &&
+    view.live.output.length === 0 &&
+    view.live.question === undefined &&
     state.style.role === "lifecycle-active" &&
     view.selection.ancestry.length <= 1;
   const names = [
@@ -15670,6 +15682,13 @@ function workspacePresentation(input: {
     return field;
   };
   /** One part of a row, exactly as wide as what it says. */
+  const offered = [
+    ...of("action"),
+    ...of("status"),
+    ...(accepted && !modalOpen(view) ? byKey("draft:new") : []),
+  ];
+  const showFooter = historyFooterVisible(view);
+  const draftActions = !showFooter && outlet && !modalOpen(view) ? offered : [];
   const part = (
     candidate: ReplCandidate,
     region: ReplRegion | undefined,
@@ -15684,6 +15703,7 @@ function workspacePresentation(input: {
         candidate.button === true
           ? BUTTON_PROPS
           : candidate.key === "identity:usage" ||
+              candidate.key.startsWith("footer:") ||
               (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
             ? statedPartProps(candidate.text.length)
             : fittedPartProps(surface),
@@ -15983,6 +16003,9 @@ function workspacePresentation(input: {
         props: partsRowProps(1, editing ? 1 : WORKSPACE_DRAFT_GAP, room),
         children: editing
           ? [
+              ...draftActions.map((one) =>
+                box({ ...part(one, region), id: `box:action:${one.key}` }),
+              ),
               ...parts(["draft:stop"], region),
               spacer("box:round-bar:space", region),
               ...parts(["draft:close"], region),
@@ -16469,11 +16492,6 @@ function workspacePresentation(input: {
     );
   }
 
-  const offered = [
-    ...of("action"),
-    ...of("status"),
-    ...(accepted && !modalOpen(view) ? byKey("draft:new") : []),
-  ];
   const placed = offered.filter(
     (candidate) => context.measuring || context.admission.actions.has(candidate.key),
   );
@@ -16482,7 +16500,10 @@ function workspacePresentation(input: {
   );
   const inspected = view.state.route.at !== undefined;
   const usageToggle = byKey("identity:usage");
-  const identity = identityRuns(view, size.columns - (usageToggle[0]?.text.length ?? 0));
+  const headerActions = showFooter || draftActions.length > 0 ? [] : offered;
+  const headerRoom = size.columns - headerActions.reduce((used, one) => used + one.text.length, 0);
+  const identityWidth = Math.max(0, headerRoom - (usageToggle[0]?.text.length ?? 0));
+  const identity = slicedRuns(identityRuns(view, identityWidth), 0, identityWidth);
   const refusalRows = context.headerRefusal ?? [];
   const refusalWindow = context.headerRefusalWindow;
   const refusalId = "box:identity:refusal";
@@ -16494,7 +16515,6 @@ function workspacePresentation(input: {
       owner: `viewport:${HEADER_REFUSAL_WINDOW}`,
     });
   }
-  const showFooter = historyFooterVisible(view);
   if (showFooter) {
     regions.push({ region: "footer", id: "box:footer" });
   }
@@ -16525,6 +16545,12 @@ function workspacePresentation(input: {
                   }),
                   box({ id: "box:identity:space", props: SPACER_PROPS }),
                   ...usageToggle.map((one) => part(one, undefined)),
+                  ...headerActions.map((one) =>
+                    box({
+                      ...part(one, "footer"),
+                      id: `box:action:${one.key}`,
+                    }),
+                  ),
                 ],
               }),
               ...(refusalRows.length === 0
@@ -16655,7 +16681,11 @@ function workspacePresentation(input: {
         // group as wide as itself, that edge is the band's rather than the
         // group's — a group bounded by its own width would admit every control
         // it was offered, however little room the row had.
-        id: "box:history",
+        id: showFooter
+          ? "box:history"
+          : draftActions.length > 0
+            ? "box:round-bar"
+            : "box:identity:line",
         controls: Object.freeze(
           offered.map((candidate) => ({
             key: candidate.key,

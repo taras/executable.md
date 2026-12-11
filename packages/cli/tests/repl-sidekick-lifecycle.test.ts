@@ -68,6 +68,7 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import {
+  ROUND_RUNNING,
   answerField,
   chooseOffered,
   closeConfigure,
@@ -1290,7 +1291,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
     yield* page.until("the entry being admitted", (one) => one.shows("Entry 1"));
     if (draft !== undefined) {
       // Admitted rather than offered: an edit before admission would withdraw it.
-      yield* page.until("the entry running", (one) => one.shows("Entries › Entry 1"));
+      yield* page.until("the entry running", (one) => one.shows("Round 1 · running"));
       yield* draftText(page, draft);
     }
 
@@ -2265,7 +2266,7 @@ describe("Follow: mounted Stop owns continuation", () => {
   beforeEach(journalBeforeEach(OWNER));
   /** The Round bar's own Stop, counted only while that one bar is drawn. */
   const roundStops = (one: ScreenReading): number =>
-    one.occurrences("+ New Round") === 1 ? one.found("Stop", { onRow: "● running" }) : -1;
+    one.occurrences("+ New Round") === 1 ? one.found("Stop", ROUND_RUNNING) : -1;
 
   it("Follow: Sidekick Stop preserves the setting and a late entry result cannot restart the Send", function* () {
     const entered = withResolvers<void>();

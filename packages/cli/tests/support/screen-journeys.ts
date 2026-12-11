@@ -55,7 +55,19 @@ export function composerAt(reading: ScreenReading): ScreenCell {
 }
 
 /** The Sidekick's own Send and Stop, by the one bounded layout statement available. */
-export const SIDEKICK_PANE: ScreenScope = { after: SIDEKICK, rightOf: SIDEKICK };
+export const SIDEKICK_PANE: ScreenScope = {
+  after: SIDEKICK,
+  rightOf: SIDEKICK,
+  within: {
+    name: "the Sidekick pane above History",
+    of: (reading) => ({
+      top: 0,
+      left: 0,
+      right: reading.size.columns,
+      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("[History]") ? 1 : 0),
+    }),
+  },
+};
 
 /**
  * The cells inside the Sidekick composer's edge, where its value is drawn.
@@ -94,6 +106,19 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
         left: reading.composer.left - 1,
         right: reading.size.columns,
       },
+  },
+};
+
+/** The selected work's Stop shares its action row with the running indicator. */
+export const ROUND_RUNNING: ScreenScope = {
+  within: {
+    name: "the running Round action row",
+    of: (reading) => {
+      const top = reading.rows.findLastIndex(
+        (row) => row.includes("● running") && row.includes("Stop"),
+      );
+      return { top: Math.max(0, top), bottom: top + 1, left: 0, right: reading.size.columns };
+    },
   },
 };
 

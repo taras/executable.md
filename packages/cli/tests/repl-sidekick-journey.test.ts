@@ -101,6 +101,7 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
+  ROUND_RUNNING,
   closeDrawer,
   composerAt,
   composerShown,
@@ -4397,8 +4398,8 @@ describe("Follow: submitted rounds in the running command", () => {
       "the actual interrupted prefix beside its source",
       (one) => one.occurrences("INTERRUPTED-PREFIX") >= 2,
     );
-    yield* page.until("Entry Stop", (one) => one.found("Stop", { onRow: "● running" }) === 1);
-    yield* page.press("Stop", { onRow: "● running" });
+    yield* page.until("Entry Stop", (one) => one.found("Stop", ROUND_RUNNING) === 1);
+    yield* page.press("Stop", ROUND_RUNNING);
     yield* savedReplies(page.repl, 5);
     yield* page.until("the joined Send", sidekickIdle);
     const prompts = page.repl.fake.prompts;

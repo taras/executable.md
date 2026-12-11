@@ -62,12 +62,12 @@
     </Each>
     <ReplBench.WaitForText text="[Choice 39]" at={last} />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="Output" as="output" />
+    <ReplBench.WaitForText text="Ready for Entry 2" />
+    <ReplBench.WaitForText text="│  Output" as="output" />
     <ReplBench.WaitForText text="Permission" row={output.row+1} />
     <ReplBench.WaitForText text="prompt" row={output.row+2} />
     <ReplBench.WaitForText text="completed." row={output.row+3} />
     <ReplBench.WaitForText text="✓ COMPLETED" />
-    <ReplBench.WaitForText text="Ready for Entry 2" />
     <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 39." present={false} />
   </ReplBench>
 </Test>

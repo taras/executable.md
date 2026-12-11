@@ -35,6 +35,7 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 
 import { useReplPage } from "./support/repl-page.ts";
 import {
+  ROUND_RUNNING,
   composerHolds,
   composerShown,
   COMPOSER_VALUE,
@@ -988,7 +989,7 @@ describe("REPL original interaction costs and visible exit routes", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 1, "ok");
     yield* tearingDown.operation;
-    expect(page.screen().found("Stop", { onRow: "● running" })).toBe(1);
+    expect(page.screen().found("Stop", ROUND_RUNNING)).toBe(1);
     expect(page.screen().shows("New round draft")).toBe(false);
     // A retained outcome precedes teardown; Stop still occupies its traversal slot.
     release.resolve();
@@ -1161,9 +1162,13 @@ describe("REPL original pause-before-admission boundaries", () => {
       expect(page.screen().rows).toHaveLength(size.rows);
       expect(page.screen().shows("[continue]")).toBe(false);
       expect(yield* journalRecords(page)).toEqual([]);
-      yield* focusRegion(page, "8");
-      yield* intoDraft(page, ["ArrowRight", "ArrowRight"]);
-      yield* page.key("Enter");
+      if (size.columns === WIDE.columns) {
+        yield* focusRegion(page, "8");
+        yield* intoDraft(page, ["ArrowRight", "ArrowRight"]);
+        yield* page.key("Enter");
+      } else {
+        yield* page.press("[pause]");
+      }
       yield* pausedAt(page, "pausing");
       expect(gate.holding).toBe(true);
       expect(yield* journalRecords(page)).toEqual([]);
@@ -1659,7 +1664,7 @@ describe("REPL original live output and entry lifecycle", () => {
     yield* ensure(() => release.resolve());
     yield* runSource(page, STOPPED_ENTRY);
     yield* page.until("the stopped entry's question", (one) => one.shows("[answer]"));
-    yield* page.press("Stop", { onRow: "● running" });
+    yield* page.press("Stop", ROUND_RUNNING);
     yield* awaited("the entry's own held teardown", () => entering);
     yield* runSource(page, FIRST_COLD);
     yield* tab(page);
@@ -1729,7 +1734,7 @@ describe("REPL original first-use paths and question ownership", () => {
         const page = yield* useReplPage({ size });
         yield* intoDraft(page);
         expect(page.screen().rows[0]).toContain("Ready for Entry 1");
-        expect(page.screen().rows.at(-1)).toContain("[History]");
+        expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "[History]");
         yield* runSource(page, SHORT_QUESTION);
         yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
         if (size.columns === 72) {
@@ -1762,6 +1767,9 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* catalog(page);
         yield* closeDrawer(page);
         yield* draftText(page, "entry two");
+        if (size.columns === 72) {
+          yield* sessions(page);
+        }
         yield* openHistoryPositions(page);
         for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
           yield* page.key("ArrowDown");
@@ -2403,12 +2411,11 @@ describe("REPL original visible guidance and controlled typing", () => {
     for (const size of [WIDE, NARROW]) {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
-        yield* intoDraft(page);
         expect(page.screen().rows[0]).toContain("Ready for Entry 1");
         expect(page.screen().rows.at(-1)).toContain("[History]");
         expect(page.screen().shows("Esc closes")).toBe(false);
         yield* focusRegion(page, "8");
-        yield* intoDraft(page, ["ArrowRight"]);
+        yield* page.key("ArrowRight");
         yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
         expect(page.screen().shows("Ready for Entry 1")).toBe(true);
         expect(directions(page.screen())).toBe("");

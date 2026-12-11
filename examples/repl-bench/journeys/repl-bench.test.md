@@ -60,8 +60,8 @@
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={'<Cwd as="directory" />\n<Let as="basename" value={directory.split("/").at(-1)} />\n\nDir {basename}\n\n<File path="repl-fixture.txt" />'} />
       <ReplBench.WaitForText text="repl-fixture.txt" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="scoped-repl-fixture" />
       <ReplBench.WaitForText text={directory.split("/").at(-1)} />
     </ReplBench>
@@ -76,8 +76,8 @@
     <ReplBench.WaitForText text="HEAD · EMPTY" />
     <ReplBench.Type text={'```js eval\nconst count = 6 * 7;\n```\n\nDraft result {count}'} />
     <ReplBench.WaitForText text="Draft result {count}" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="Submit" as="submit" />
+    <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
     <ReplBench.WaitForText text="✓ COMPLETED" />
     <ReplBench.WaitForText text="Draft result 42" />
@@ -133,9 +133,8 @@
     <ReplBench.Key key="Enter" />
     <ReplBench.Type text="Retained reading" />
     <ReplBench.WaitForText text="Retained reading" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="Submit" as="submit" />
+    <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 ✓" />
     <Repl.Focus.History />
     <ReplBench.WaitForText text="> [History]" />
@@ -226,10 +225,8 @@
     <ReplBench.WaitForText text="> New round draft" />
     <ReplBench.Type text="Caret: " />
     <ReplBench.WaitForText text="│ Caret: Draft kept through resize" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">Submit" />
-    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="Submit" as="submit" />
+    <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
     <ReplBench.WaitForText text="✓ COMPLETED" />
     <ReplBench.WaitForText text="New round draft" present={false} />

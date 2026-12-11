@@ -18,6 +18,7 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { awaitedFact, mountedReading } from "./support/mounted-repl.ts";
 import {
+  ROUND_RUNNING,
   intoComposer,
   intoDraft,
   pasteDraft,
@@ -196,7 +197,7 @@ describe("reopening a REPL with silent work", () => {
       const entry = yield* host.repository.open(before.execution);
       expect(yield* entry.stream.readAll()).toEqual(before.events);
       if (scenario.stop) {
-        yield* page.press("Stop", { onRow: "● running" });
+        yield* page.press("Stop", ROUND_RUNNING);
         yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Entry 3"));
         expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
           "cancelled",

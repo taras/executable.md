@@ -348,7 +348,7 @@ function screenPlacement(
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };
   }
-  if (key === "identity:usage" && !facts.history) {
+  if (!facts.history && (key === "identity:usage" || key.startsWith("footer:"))) {
     return { region: { key: "usage", rank: HISTORY_REGION.rank, axis: "horizontal" } };
   }
   if (key === "identity:usage" || key.startsWith("footer:")) {

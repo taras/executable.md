@@ -1009,8 +1009,8 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="+ New Round" as="round" />
             <Terminal.Click at={round} />
             <Terminal.Type text={"```sh exec\nprintf '%s\\n' 'Independent Round running.'\nwhile [ ! -f round-release ]; do sleep 0.05; done\nprintf '%s\\n' 'Round finished.'\n```"} />
-            <Terminal.WaitForText text="✎ draft" as="draft" />
-            <Terminal.WaitForText text="Send" row={draft.row} as="runRound" />
+            <Terminal.WaitForText text="Discard" as="draft" />
+            <Terminal.WaitForText text="Submit" row={draft.row} as="runRound" />
             <Terminal.Click at={runRound} />
             <Terminal.WaitForText text="Independent Round running." />
           </If>

@@ -3980,6 +3980,8 @@ describe("Retained Sidekick token usage", () => {
     const page = yield* useReplPage({ size: NARROW });
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
+    yield* page.type("\x072");
+    yield* page.until("Transcript visible", (one) => one.shows("[History]"));
     yield* page.type("\x078");
     yield* page.until("History focused", (one) => one.shows("> [History]"));
     yield* page.key("ArrowRight");

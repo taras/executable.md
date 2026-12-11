@@ -24,10 +24,8 @@
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={"<Greeting />\n<ExternalOnly />"} />
       <ReplBench.WaitForText text="<ExternalOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
@@ -38,10 +36,8 @@
       <ReplBench.WaitForText text="> New round draft" />
       <ReplBench.Type text="<WorkspaceOnly />" />
       <ReplBench.WaitForText text="<WorkspaceOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Cannot resolve component: WorkspaceOnly" />
       <ReplBench.WaitForText text="Local default rendered." present={false} />
       <Repl.Focus.Draft />
@@ -50,10 +46,8 @@
 
       <ReplBench.Type text="<RootOnly />" />
       <ReplBench.WaitForText text="<RootOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Cannot resolve component: RootOnly" />
       <ReplBench.WaitForText text="Root default rendered." present={false} />
       <Repl.Focus.Draft />
@@ -92,10 +86,8 @@
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text="<Greeting />" />
       <ReplBench.WaitForText text="<Greeting />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="Second greeting rendered." />
       <ReplBench.WaitForText text="First greeting rendered." present={false} />
@@ -106,10 +98,8 @@
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={"<WorkspaceOnly />\n<RootOnly />"} />
       <ReplBench.WaitForText text="<RootOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="Local default rendered." />
       <ReplBench.WaitForText text="Root default rendered." />
@@ -166,10 +156,8 @@
         <ReplBench.Key key="Enter" />
         <ReplBench.Type text={"<Dir path="+JSON.stringify(fixtureTarget)+">\n"+fixtureBody+"\n</Dir>\n\n<Dir path="+path+">\n"+body+"\n</Dir>"} />
         <ReplBench.WaitForText text="</Dir>" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.WaitForText text=">Submit" />
-        <ReplBench.Key key="Enter" />
+        <ReplBench.WaitForText text="Submit" as="submit" />
+        <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="waiting for an answer" />
         <ReplBench.WaitForText text="[exit]" as="exit" />
         <ReplBench.Click at={exit} />
@@ -225,10 +213,8 @@
         <ReplBench.Key key="Enter" />
         <ReplBench.Type text={"<Dir path="+path+">\n"+freshBody+"\n</Dir>"} />
         <ReplBench.WaitForText text="</Dir>" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.WaitForText text=">Submit" />
-        <ReplBench.Key key="Enter" />
+        <ReplBench.WaitForText text="Submit" as="submit" />
+        <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="Ready for Entry 3" />
         <ReplBench.WaitForText text="Entries" row={1} as="catalog" />
         <ReplBench.Click at={catalog} />

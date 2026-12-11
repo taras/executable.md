@@ -73,6 +73,7 @@
       <Terminal.WaitForText text="│ narrow-draft-kept" />
       <Terminal.Key key="Home" />
 
+      <Repl.Focus.Transcript />
       <Repl.Focus.History />
       <Terminal.WaitForText text="> [History]" bold={true} />
       <Terminal.Key key="Enter" />

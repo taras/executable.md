@@ -1745,7 +1745,7 @@ conversation filter and the Round draft.
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), selected work or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of selected work, followed immediately by compact History on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The **Transcript** on the left is the agent work this execution has, read as
@@ -1823,6 +1823,10 @@ preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
+The compact editor keeps Exit (or Detach) and the current session actions
+reachable, including Pause during preparation, Continue while paused, and
+Answer for a waiting question. At 120×30 these controls sit in the identity
+header. At 72×20 they sit to the left of the draft actions while editing.
 The running bar offers **Stop** for that Round. Output appears on the same
 Round as it arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
@@ -2002,7 +2006,7 @@ active modal surface, dismissal returns focus to a usable control in that
 surface. No trailing History link is
 shown.
 
-The contextual controls sit at the right of the History row, side by side, each
+When History is visible, its contextual controls sit at the right of the row, side by side, each
 as wide as its own label so a pointer on one reaches that one. Order is priority:
 a control that will not fit whole is not drawn at all rather than drawn half off
 the row. It is not there in any sense — not a cell, not something a pointer can
