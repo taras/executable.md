@@ -81,7 +81,7 @@ export type ReplSurface = "entries" | "sessions";
  * Sidekick has not stopped having an entries or sessions surface selected, and
  * the saved one is what they come back to.
  */
-export type ReplReading = "sidekick";
+export type ReplReading = "sidekick" | "source" | "output";
 
 /** Which right-hand pane a location retains. */
 export type ReplPane = "bindings" | "sidekick";
@@ -930,7 +930,11 @@ function readQuery(text: string):
     // refused here rather than carried as a string the layout would later have
     // to interpret. A second spelling of either is refused for the same reason
     // every other member's is: two answers to one question is not a location.
-    if (name === "view" && value === "sidekick" && view === undefined) {
+    if (
+      name === "view" &&
+      (value === "sidekick" || value === "source" || value === "output") &&
+      view === undefined
+    ) {
       view = value;
       continue;
     }
