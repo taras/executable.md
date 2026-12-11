@@ -2129,8 +2129,8 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
-        <Terminal.WaitForText text="Rounds" row={1} />
-        <Terminal.WaitForText text="Source" as="sourceTab" />
+        <Terminal.WaitForText text="Sessions" row={1} />
+        <Terminal.WaitForText text="Source" row={3} as="sourceTab" />
         <Terminal.Click at={sourceTab} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
         <Terminal.Screenshot name="round-source-narrow" />
