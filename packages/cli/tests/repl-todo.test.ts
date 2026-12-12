@@ -2,7 +2,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 
 import { expect } from "@executablemd/test-support/expect";
-import { call, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
+import { call, ensure, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -668,6 +668,31 @@ describe("TODO change notifications", () => {
     });
   }
 
+  it("keeps the handed-off watch subscribed for subsequent edits", function* () {
+    const root = yield* fixture();
+    yield* installTestTodoWatch();
+    const staged = `${root}/staged`;
+    const workspace = `${root}/workspace`;
+    yield* until(mkdir(staged));
+    yield* writeTextFile(`${staged}/todo.md`, "- [ ] first\n");
+
+    const notifications = yield* useTodoWatch(workspace);
+    function* nextChange(): Operation<IteratorResult<void, void>> {
+      return yield* race([
+        notifications.next(),
+        call(function* () {
+          yield* sleep(2000);
+          throw new Error("TODO watcher did not announce the edit");
+        }),
+      ]);
+    }
+    yield* until(rename(staged, workspace));
+    expect(yield* nextChange()).toMatchObject({ done: false });
+
+    yield* writeTextFile(`${workspace}/todo.md`, "- [ ] other\n");
+    expect(yield* nextChange()).toMatchObject({ done: false });
+  });
+
   it("queues a change delivered before the watcher reports ready", function* () {
     const root = yield* fixture();
     const registered = withResolvers<{
@@ -676,10 +701,10 @@ describe("TODO change notifications", () => {
     }>();
     let closes = 0;
     yield* TodoDirectoryWatch.set(function* (watch) {
-      registered.resolve(watch);
-      return function* () {
+      yield* ensure(() => {
         closes++;
-      };
+      });
+      registered.resolve(watch);
     });
     yield* scoped(function* () {
       const received = withResolvers<IteratorResult<void, void>>();
