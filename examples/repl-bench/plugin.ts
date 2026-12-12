@@ -39,6 +39,7 @@ import { assertPinnedWorktree, prepareRun, root, type PreparedBuild } from "./li
 import { observeEntry, entryStatuses } from "./lib/entry.ts";
 import { requestFile, readProviderRequests } from "./lib/provider-requests.ts";
 import { attachSidekick } from "./lib/sidekick.ts";
+import { readSidekickMessages } from "./lib/sidekick-messages.ts";
 import { pairedTypingTables } from "./lib/typing-latency-report.ts";
 import { measurePairedTyping } from "./lib/typing-latency-run.ts";
 import { connectDriver } from "./lib/driver-client.ts";
@@ -139,6 +140,11 @@ const Sidekick = createContext<Yielded<ReturnType<typeof attachSidekick>> | unde
   "xmd.repl-bench.sidekick",
   undefined,
 );
+const LaunchMessages = createContext<(() => Operation<string[]>) | undefined>(
+  "xmd.repl-bench.launch-messages",
+  undefined,
+);
+
 interface Resume {
   location: string;
   home: string;
@@ -216,12 +222,15 @@ const TypingLatency: FunctionComponent = function* (props) {
   }
   const wanted = typingProps.parse(props);
   const directory = yield* cwd();
+  const reportPath = resolve(directory, wanted.report);
   const report = yield* measurePairedTyping(
     { checkout: resolve(directory, wanted.baseline), revision: wanted.baselineRevision },
     { checkout: resolve(directory, wanted.candidate), revision: wanted.candidateRevision },
-    resolve(directory, wanted.report),
+    reportPath,
   );
-  return (yield* hasBinding()) ? report : pairedTypingTables(report).join("\n");
+  return (yield* hasBinding())
+    ? report
+    : [...pairedTypingTables(report), `Run records are linked from ${reportPath}`].join("\n");
 };
 
 function* mountedRepl(
@@ -265,6 +274,7 @@ function* mountedRepl(
   });
   yield* Sidekick.set(undefined);
   yield* TerminalContext.set(terminal);
+  yield* LaunchMessages.set(undefined);
   yield* LaunchRevision.set(null);
   yield* RegionContext.set(undefined);
   yield* WaitTimeout.set(waitTimeout);
@@ -468,6 +478,7 @@ const XmdRepl: FunctionComponent = function* (props, invocation) {
   });
   yield* Sidekick.set(sidekick);
   yield* TerminalContext.set(terminal);
+  yield* LaunchMessages.set(() => readSidekickMessages(launch.home, resume?.location));
   yield* LaunchRevision.set(revision);
   yield* RegionContext.set(undefined);
   yield* WaitTimeout.set(waitTimeout);
@@ -580,6 +591,13 @@ const launchActions = [
     { text: string },
     ["text"],
   ),
+  registration("XMD.Repl.Sidekick.Messages", function* () {
+    const read = yield* LaunchMessages.get();
+    if (read === undefined) {
+      throw new Error("<XMD.Repl.Sidekick.Messages> needs an active child <XMD.Repl> launch.");
+    }
+    return yield* read();
+  }),
   registration(
     "XMD.Repl.Sidekick.AwaitMessageHandled",
     function* (props) {

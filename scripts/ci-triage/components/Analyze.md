@@ -347,7 +347,8 @@ Each unresolved observation keeps its own attempt, job and evidence. A missing
 current listing does not hide the earlier failures already in the report.
 
 ```js persist ephemeral eval
-yield* LiveEvidence.set({ candidates, scenarioSource, report });
+const judgments = [];
+yield* LiveEvidence.set({ candidates, scenarioSource, report, judgments });
 ```
 
 <ReviewPrompt source={props.source} repo={props.repo} model={props.model} effort={props.effort} />
@@ -356,6 +357,20 @@ yield* LiveEvidence.set({ candidates, scenarioSource, report });
 import { until } from "effection";
 
 try {
+  const receipt = Deno.env.get("CI_TRIAGE_RECEIPT");
+  if (receipt) {
+    const attempt = props.source.first;
+    const reviewed = judgments.filter((row) => row.attempt === attempt);
+    const pending = candidates.filter((row) => row.attempt === attempt).length - reviewed.length;
+    if (reviewed.length || (pending && attempt === props.source.attempt)) {
+      yield* until(Deno.writeTextFile(receipt, JSON.stringify({
+        source: props.source,
+        judgments: reviewed.slice(0, 4),
+        omitted: Math.max(0, reviewed.length - 4),
+        pending,
+      })));
+    }
+  }
   const bytes = new TextEncoder().encode(report.join("\n") + "\n");
   let offset = 0;
   while (offset < bytes.length) {

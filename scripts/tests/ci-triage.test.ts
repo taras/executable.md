@@ -27,6 +27,7 @@ function runTriage(
     env: {
       PATH: [fixture, env.PATH].join(delimiter),
       GH_TOKEN: token,
+      CI_TRIAGE_RECEIPT: join(fixture, journal + ".receipt"),
       TRIAGE_TEST_FIXTURE: fixture,
       TRIAGE_TEST_FAIL: fail ? "yes" : "no",
       TRIAGE_TEST_MODE: control?.mode ?? "",
@@ -449,6 +450,10 @@ describe("production CI triage", () => {
       mode: "missing",
       credential: false,
     }).expect();
+    expect(JSON.parse(yield* readTextFile(join(cwd, "missing.jsonl.receipt")))).toMatchObject({
+      judgments: [],
+      pending: 1,
+    });
     expect(missing.stdout).toContain("missing credential (OPENAI_API_KEY)");
     expect(yield* exists(join(cwd, "provider-called-missing"))).toBe(false);
 
@@ -469,6 +474,13 @@ describe("production CI triage", () => {
       expect(result.stdout).toContain("Test candidate");
       expect(yield* exists(join(cwd, "provider-called-" + mode))).toBe(true);
       if (mode === "accepted") {
+        expect(JSON.parse(yield* readTextFile(join(cwd, mode + ".jsonl.receipt")))).toMatchObject({
+          source: { run: 42, attempt: 1, incident: 7 },
+          judgments: [
+            { model: "gpt-6-luna-2026-12-01", job: 101, line: 1964, diagnosis: "observed" },
+          ],
+          pending: 0,
+        });
         expect(result.stdout).toContain("Codex judgment (gpt-6-luna-2026-12-01, low)");
         expect(result.stdout).toContain(
           "Timed out waiting for the literal text “Enter closes” in the history region. The cause is undetermined.",

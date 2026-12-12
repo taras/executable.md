@@ -1,4 +1,11 @@
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
+import { run, until } from "effection";
 import assert from "node:assert/strict";
+import { symlink } from "node:fs/promises";
+import { join, sep } from "node:path";
+import { z } from "zod";
+import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
+import { writePairedTypingReport } from "../lib/typing-latency-run.ts";
 import {
   comparePairedTypingRuns,
   compareTypingRuns,
@@ -130,3 +137,37 @@ Deno.test("paired typing report refuses a side whose revision changes between or
     /keep its revision/,
   );
 });
+
+Deno.test("stored typing result links resolve through a symlinked report directory", () =>
+  run(function* () {
+    const scratch = yield* useTempDirectory("xmd-typing-report-link-");
+    const physical = join(scratch, "deep", "nested", "reports");
+    const alias = join(scratch, "reports");
+    const records = join(scratch, "runs");
+    const decoys = join(scratch, "deep", "nested", "runs");
+    yield* ensureDir(physical);
+    yield* ensureDir(records);
+    yield* ensureDir(decoys);
+    yield* until(symlink(physical, alias, "junction"));
+    const identity = z.object({ id: z.string() });
+    const runs = [];
+    for (const [index, revision] of [BASE, HEAD, HEAD, BASE].entries()) {
+      const name = `run-${index + 1}.json`;
+      const resultPath = join(records, name);
+      yield* writeTextFile(resultPath, JSON.stringify({ id: name }));
+      yield* writeTextFile(join(decoys, name), JSON.stringify({ id: "wrong-record" }));
+      runs.push({ ...output(revision), resultPath });
+    }
+    const report = join(alias, "typing.json");
+    yield* writePairedTypingReport(report, [runs[0], runs[1], runs[2], runs[3]]);
+    const schema = z.object({
+      sequence: z.array(z.object({ run: z.number(), result: z.string() })),
+    });
+    const stored = schema.parse(JSON.parse(yield* readTextFile(report)));
+    assert.equal(stored.sequence.length, 4);
+    for (const entry of stored.sequence) {
+      // Let the filesystem traverse the symlink before interpreting the parent segments.
+      const linked = yield* readTextFile(`${alias}${sep}${entry.result}`);
+      assert.equal(identity.parse(JSON.parse(linked)).id, `run-${entry.run}.json`);
+    }
+  }));

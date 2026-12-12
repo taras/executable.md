@@ -28,7 +28,7 @@ import { timebox } from "@effectionx/timebox";
 import { scanSecrets } from "@executablemd/core";
 
 const LiveEvidence = createContext("main-health.triage.evidence");
-const { candidates, scenarioSource, report } = yield* LiveEvidence.expect();
+const { candidates, scenarioSource, report, judgments } = yield* LiveEvidence.expect();
 const { source, repo, model, effort } = props;
 
 const assertionSchema = {
@@ -517,6 +517,19 @@ function* review(candidate, index, key) {
     if (!result || Object.keys(result).length !== 3) {
       return invalid;
     }
+    function record(diagnosis, symptom, line, hypothesis = null) {
+      // Store only the validated, bounded fields the issue publisher can render.
+      judgments[index] = {
+        attempt: candidate.attempt,
+        job: candidate.job,
+        model: judgment.model,
+        effort,
+        diagnosis,
+        symptom: symptom === null ? null : excerpt(symptom, 240),
+        line,
+        hypothesis,
+      };
+    }
     if (exact) {
       if (
         !["text-wait-timeout", "insufficient-evidence"].includes(result.diagnosis) ||
@@ -529,6 +542,13 @@ function* review(candidate, index, key) {
           literal(selected.region)
         } region. The cause is undetermined.`
         : "The supplied evidence did not support a diagnosis.";
+      record(
+        result.diagnosis === "text-wait-timeout" ? "observed" : "insufficient",
+        result.diagnosis === "text-wait-timeout"
+          ? `Timed out waiting for “${selected.target}” in the ${selected.region} region`
+          : null,
+        result.log,
+      );
       const scenario =
         `https://github.com/${repo}/blob/${source.sha}/${candidate.path}#L${result.source}`;
       return `${heading} ${diagnosis} [Job ${candidate.job}, log line ${result.log}](${job}) · [Scenario source line ${result.source}](${scenario}).`;
@@ -538,6 +558,7 @@ function* review(candidate, index, key) {
       result.diagnosis === "insufficient-evidence" && result.hypothesis === null &&
       (result.reference === null || reference)
     ) {
+      record("insufficient", null, null);
       return `${heading} Insufficient evidence to diagnose. ${
         reference?.citation ?? `[Job ${candidate.job}](${job})`
       }.`;
@@ -550,6 +571,12 @@ function* review(candidate, index, key) {
     ) {
       return invalid;
     }
+    record(
+      "observed",
+      reference.text,
+      candidate.benchLog ? null : Number(reference.id.slice("diagnostic-".length)),
+      result.hypothesis,
+    );
     const hypothesis = result.hypothesis === null
       ? "The cause is undetermined."
       : `Unconfirmed hypothesis: ${result.hypothesis}.`;

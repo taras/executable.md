@@ -193,6 +193,37 @@ dirty status, working directory, and dimensions. Failed launches keep their
 available evidence. `Terminal.Screenshot` saves the visible viewport and
 binds its path. Use separate names for the checkpoints you compare.
 
+## Read a benchmark result
+
+The typing CLI prints a `result.json` path for each of its four measurements.
+The comparison report also links each record in `sequence[].result`, relative
+to the physical report directory. If the directory is a symlink, open the
+link through that directory without removing any `..` segments first.
+This is where to find the records when invoking the comparison as a component. The mounted Sidekick scroll benchmark prints one path:
+
+```text
+deno run --allow-all --cached-only --frozen --node-modules-dir=none \
+  examples/repl-bench/scroll-latency.ts
+```
+
+Each path is under `.bench/<run-id>/` in the tooling checkout. The record exists
+before the measurement process starts. Once the process finishes, it records
+the outcome, available exit status, and links to captured samples and logs.
+Resolve artifact links relative to `result.json`. Copy the whole run directory
+to move the evidence. Typing records identify the measured checkout and the
+`tooling` checkout that supplied the copied harness. Each records its revision
+and dirty state before the harness is copied. A null field means there is no observed or applicable value.
+If the runner cannot finalize the record, `completion` stays null. A failed run
+keeps its first error and any available child output.
+
+Result and sample files are written outside the timed samples. Typing measures
+character dispatch to the completed emulator write. After a 50 ms idle, the
+scroll runner sends three wheel notches together in one terminal feed. It
+measures from dispatch until the mounted screen shows the expected nine-row
+movement. The scroll fixture is idle and has no release cadence. Its result
+checks both directions, the return to the starting row, and the final Sidekick
+pane against the starting pane. This is a local measurement, not a CI budget.
+
 ## Compare mounted typing latency
 
 Prepare a clean baseline and candidate worktree with `deno task setup`. Run
@@ -511,6 +542,7 @@ retained session again to verify that the current viewport supplies the size.
 | `XMD.Repl.Revision` | `as` binds the observed commit, or null when the launch uses the current XMD host’s command. |
 | `XMD.Repl.SidekickPrompt` | Sends `text` over ACP and waits until the exchange joins, including any automatic entry feedback. On completion, `as` binds the exchange with `ending.joined`, `ending.outcome` and `output`. A failed or cancelled exchange fails this step. |
 | `XMD.Repl.Sidekick.AwaitMessageHandled` | Waits until the Sidekick has handled the referenced `message`, through any automatic entry feedback. Take the reference from `XMD.Repl.SidekickStatus`. `as` binds the same result as `XMD.Repl.SidekickPrompt`. A failed or cancelled exchange fails this step. Only the enclosing Test bounds the wait. |
+| `XMD.Repl.Sidekick.Messages` | `as` binds the current child launch's durably submitted Sidekick message texts in admission order, including duplicates. Drafts and waiting queue items are excluded. Reads once, without attaching to a provider or waiting for an answer. Works on fresh and resumed process launches. |
 | `XMD.Repl.SidekickStatus` | Binds the attachment status with `as`, including its submitted `messages` and `canonical` conversation counts. An optional `timeout` bounds the status request. |
 | `XMD.Repl.Entry` | Observe an acknowledged entry by its one-based `entry` number, its `status`, or both. Use `as` to bind the first matching reading, `{entry, status}`. |
 | `ReplBench.SidekickProvider.Record` | Record provider requests for the enclosed controlled REPL launches. |

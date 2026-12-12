@@ -1840,10 +1840,10 @@ shared checklist in the reading area, with Message and its actions below.
 Bindings is available at the two three-column sizes.
 
 Follow starts pressed and keeps its live setting across rounds, navigation and
-resizing. A held queue shows its reason in gold and offers **Resume queue** beside
-the other fixed actions. Stop shows `Held · Sidekick stopped`. A reply failure
-shows `Held · Sidekick reply failed`. When the actions cannot fit one row, each
-control stays whole.
+resizing. A held queue offers **Resume queue** beside the other fixed actions.
+Stop shows `Held · Sidekick stopped` in gold. A reply failure shows
+`Held · Sidekick reply failed` in gold. When the actions cannot fit one row,
+each control stays whole.
 
 A new Sidekick reply failure in the active conversation opens a notification
 without moving focus. Uncertain automatic feedback uses its existing inline
@@ -1858,18 +1858,18 @@ diagnostic after dismissal, and the Sidekick header shows the failed status
 until the next turn. Dismissal and retry presentation belong to the current
 process, and reopening a saved failure shows its record without a notification.
 
-While messages wait, a list above the composer shows the notice
-`Waiting messages are kept only in this REPL.` and the messages in admission
-order. Each message shows its origin, text and `X`, accessible as *Remove
-message*. X withdraws its exact still-pending message. The list and notice
-collapse when the final message leaves. The queue has no tab or count.
+While messages wait, a list above the composer shows them in admission order.
+Each message shows its origin, text and `X`, accessible as *Remove message*.
+X withdraws its exact still-pending message. The list collapses when the final
+message leaves. The queue has no tab or count.
 
 At 160, 120 and 72 columns the queue shows up to five, four and three fitted
 rows respectively, as constrained by the available height. Overflow scrolls
-within the list. The notice shows `↓ more` at the top, `↑↓ more` when
-rows are hidden on both sides, and `↑ more` at the end. When the queue holds
-two or three more rows than fit, a wheel tick moves at most one row fewer
-than that overflow, so the first tick from either end can show both cues.
+within the list. A cue above the list shows `↓ more` at the top, `↑↓ more` when
+rows are hidden on both sides, and `↑ more` at the end. There is no cue row
+when all messages fit. When the queue holds two or three more rows than fit,
+a wheel tick moves at most one row fewer than that overflow, so the first
+tick from either end can show both cues.
 
 Message is the fixed entry of its keyboard region. Follow, the composer action,
 Stop, Resume and the vertical group of pending X controls belong to that same
@@ -3969,8 +3969,17 @@ Attachment cancellation ends only its exact exchange and supplies no Stop
 binding. If acceptance remains unknown, the independent eligibility recheck
 holds the waiting head as described above. Ordinary failure holds without
 automatic retry. Fatal failures retain their authority. Pending work must be
-removed before ordinary agent replacement. Waiting work ends with this live
-owner and has no cold recovery or automatic replay.
+removed before ordinary agent replacement.
+
+Clean Exit saves only waiting messages submitted through the local composer.
+Reopening the same execution restores them in order, held until Resume queue.
+The interface does not announce that waiting messages are saved or restored.
+The snapshot is separate from the unsent composer draft and from the admission
+history. Reopening neither admits these messages nor restarts interrupted work.
+Resuming uses the ordinary dispatch checks and admits a message only when it
+starts. Removing a message or starting it takes it out of the queue that a
+later Exit can save. Requests from attachments and automatic work end with
+their live owner. An unexpected process loss saves no queue.
 
 A reply may ask a question, and it is answered in the Sidekick's own pane. When
 one is waiting, the pane says so and offers one control that opens its form; the

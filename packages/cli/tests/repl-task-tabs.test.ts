@@ -71,7 +71,7 @@ for (const size of [
       expect(page.screen().rows[first.row]).not.toContain("↑");
       expect(page.screen().rows[first.row]).not.toContain("↓");
       expect(page.screen().locate("TODO 2").row).toBe(page.screen().locate("SIDEKICK").row);
-      expect(page.screen().shows("Waiting messages are kept only in this REPL.")).toBe(false);
+      expect(page.screen().rows.some((row) => /\sX\s*$/.test(row))).toBe(false);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).attrs).toContain(9);
       expect(page.repl.terminal.screen?.styleAt(first.column, first.row).background).toBe(
         checklistSurface,
@@ -241,7 +241,7 @@ for (const size of [
         "remaining work completes",
         (one) =>
           one.shows("remaining answer") &&
-          !one.shows("Waiting messages are kept only in this REPL."),
+          !one.rows.some((row) => row.includes("waiting-two") && /\sX\s*$/.test(row)),
       );
       expect(page.repl.fake.prompts).toHaveLength(2);
       expect(page.repl.fake.prompts[1]).toContain("waiting-two");

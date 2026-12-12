@@ -14,6 +14,13 @@ import { worktree } from "./protocol.ts";
 export const root = dirname(fileURLToPath(new URL("deno.json", worktree)));
 const evidence = join(root, ".bench");
 
+export function* createRunDirectory() {
+  const id = randomUUID();
+  const directory = join(evidence, id);
+  yield* ensureDir(directory);
+  return { id, directory };
+}
+
 const cachedDenoFlags = ["--cached-only", "--frozen", "--node-modules-dir=none"];
 const cliEntry = "packages/cli/src/deno.ts";
 
@@ -62,7 +69,7 @@ export interface PreparedBuild {
   readonly expectedRevision?: string;
 }
 
-function* checkoutState(checkout: string, expectedRevision?: string) {
+export function* checkoutState(checkout: string, expectedRevision?: string) {
   const actual = yield* readWorktree(checkout);
   if ((yield* until(realpath(actual.topLevel))) !== checkout) {
     throw new Error(`XMD.Build needs the root of a worktree: ${checkout}`);
@@ -114,9 +121,7 @@ export function* prepareRun(
     checkout === undefined
       ? undefined
       : yield* checkoutState(checkout, options.build?.expectedRevision);
-  const id = randomUUID();
-  const directory = join(evidence, id);
-  yield* ensureDir(directory);
+  const { id, directory } = yield* createRunDirectory();
   let command = options.command ?? denoCommand(["repl", ...args], checkout);
   const [executable, verb, permissions] = command;
   const isDenoSource = executable !== undefined && verb === "run" && permissions === "--allow-all";

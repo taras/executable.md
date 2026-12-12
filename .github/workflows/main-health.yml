@@ -69,6 +69,9 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      receipt: ${{ steps.receipt.outputs.judgments }}
+      artifact: ${{ steps.diagnostics.outputs.artifact-id }}
     env:
       SOURCE: ${{ needs.report.outputs.source }}
     steps:
@@ -108,6 +111,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CI_TRIAGE_RECEIPT: ${{ runner.temp }}/ci-triage-receipt.json
           TRIAGE_CODEX_BIN: ${{ runner.temp }}/ci-triage-codex/node_modules/.bin/codex
           TRIAGE_MODEL: ${{ vars.CI_TRIAGE_CODEX_MODEL || 'gpt-6-luna' }}
           TRIAGE_EFFORT: ${{ vars.CI_TRIAGE_CODEX_EFFORT || 'low' }}
@@ -158,10 +162,47 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Pass the bounded judgment receipt to the publisher
+        id: receipt
+        run: |
+          if [[ -s "$RUNNER_TEMP/ci-triage-receipt.json" ]]; then
+            receipt=$(jq -c . "$RUNNER_TEMP/ci-triage-receipt.json")
+            printf 'judgments=%s\n' "$receipt" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish triage diagnostics
+        id: diagnostics
         if: always() && steps.source.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: ci-triage-${{ steps.source.outputs.key }}-health-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci-triage/
           retention-days: 7
+
+  publish-triage:
+    needs: [report, triage]
+    if: needs.triage.outputs.receipt != '' && needs.triage.outputs.artifact != ''
+    concurrency:
+      group: main-health-triage-${{ fromJSON(needs.report.outputs.source || '{}').incident }}-${{ fromJSON(needs.report.outputs.source || '{}').run }}-${{ fromJSON(needs.report.outputs.source || '{}').first }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Publish the validated judgment to its incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.report.outputs.source }}
+          RECEIPT: ${{ needs.triage.outputs.receipt }}
+          ARTIFACT: ${{ needs.triage.outputs.artifact }}
+        run: deno run --frozen --allow-env --allow-run=gh scripts/publish-main-health-triage.ts

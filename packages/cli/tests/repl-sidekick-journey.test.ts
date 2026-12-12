@@ -5539,7 +5539,7 @@ describe("1183 — a follow-up sent during live automatic feedback", () => {
       (one) =>
         one.shows(FOLLOW_UP) &&
         one.found(FOLLOW_UP, COMPOSER_VALUE) === 0 &&
-        one.shows("Waiting messages are kept only in this REPL."),
+        one.rows.some((row) => row.includes(FOLLOW_UP) && /\sX\s*$/.test(row)),
     );
     yield* intoComposer(page);
     yield* typed(page, "newer unsent text");

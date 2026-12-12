@@ -578,6 +578,15 @@ Known cases require no model call. CI defaults to `gpt-6-luna` at `low`, with
 `CI_TRIAGE_CODEX_MODEL` and `CI_TRIAGE_CODEX_EFFORT` repository variables for
 operators. Set the `OPENAI_API_KEY` repository secret to enable trusted runs.
 
+The read-only triage job passes a bounded judgment receipt to a separate
+publisher. The publisher matches the receipt to reconciliation and requires
+the labeled incident to carry a bot-authored marker for the original failing
+attempt. It renders text as data and links the original CI and the diagnostic
+artifact. One serialized comment per incident, run and failing attempt can be
+upgraded from unavailable to a validated judgment. A same-run recovery can
+deliver an earlier judgment without adding a comment for the green attempt.
+Only reconciliation opens or closes incidents.
+
 
 **Required status checks: one, not eight.** GitHub's rule matches check-run
 names, and every job is its own check run; there is no built-in check meaning
