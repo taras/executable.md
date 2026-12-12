@@ -1,0 +1,31 @@
+# Cart review
+- Order 01: check the shipping address.
+- Order 02: check the parcel count.
+- Order 03: check the tax amount.
+- Order 04: check the delivery date.
+- Order 05: check the subtotal.
+- Order 06: check the shipping address.
+- Order 07: check the parcel count.
+- Order 08: check the tax amount.
+- Order 09: check the delivery date.
+- Order 10: check the subtotal.
+- Order 11: check the shipping address.
+- Order 12: check the parcel count.
+- Order 13: check the tax amount.
+- Order 14: check the delivery date.
+- Order 15: check the subtotal.
+- Order 16: check the shipping address.
+- Order 17: check the parcel count.
+- Order 18: check the tax amount.
+- Order 19: check the delivery date.
+- Order 20: check the subtotal.
+- Order 21: check the shipping address.
+- Order 22: check the parcel count.
+- Order 23: check the tax amount.
+- Order 24: check the delivery date.
+- Order 25: check the subtotal.
+- Order 26: check the shipping address.
+- Order 27: check the parcel count.
+- Order 28: check the tax amount.
+- Order 29: check the delivery date.
+- Order 30: check the subtotal.

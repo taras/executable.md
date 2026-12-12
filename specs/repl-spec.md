@@ -633,7 +633,7 @@ screen stops asking for frames.
 ## Choosing a Round from History
 
 The live History footer shows admitted Rounds. Click a Round or focus it and
-press Enter to open its saved Output. Selected Work names the Round and its
+press Enter to open its saved Output. The reading pane names the Round and its
 status, the Transcript divider identifies the same Round, and the position
 shows its number out of the current total. A newer Round can finish while an
 older one is selected. The older reading keeps its address, scroll and focus.
