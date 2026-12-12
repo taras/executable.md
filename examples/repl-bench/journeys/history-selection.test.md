@@ -11,7 +11,7 @@
 
       ```sh exec
       cd "{checkout}/examples/repl-bench/fixtures"
-      deno run --allow-all --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 155
+      deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 155
       ```
 
       <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
@@ -122,7 +122,7 @@
         <Let as="location" value={seed.location} />
 
         ```sh exec
-        deno run --allow-all --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 8
+        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 8
         ```
 
         <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
@@ -260,7 +260,7 @@
         <Let as="location" value={seed.location} />
 
         ```sh exec
-        deno run --allow-all --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 356
+        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" 356
         ```
 
         <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
@@ -317,7 +317,7 @@
         <Let as="count" value={size.count} />
 
         ```sh exec
-        deno run --allow-all --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" {count}
+        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" {count}
         ```
 
         <XMD.Repl resume={seed.resume}>

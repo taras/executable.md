@@ -653,7 +653,7 @@ Output and shows “No recorded steps” beside its return control.
 The Rounds picker opens over the current reading with the selected Round
 visible and focused. Each row contains its right-aligned number and outcome
 glyph. Down moves toward older Rounds, Home reaches the newest and End the
-oldest. Enter or a click opens the chosen Round. Escape and the filled Close
+oldest. Enter or a click opens the chosen Round and returns focus to Rounds. Escape and the filled Close
 button dismiss the picker while preserving the reading.
 
 ## Entries: a catalog you come back to
@@ -1836,7 +1836,7 @@ shows that entry's exact source, its execution state and its results. Every name
 in that trail except the last one is a way back out to it: the reading is already
 at the last, and choosing an outer name leaves the reading there with the scopes
 beneath it no longer selected — the same thing choosing that scope's row in the
-catalog does. The innermost breadcrumb opens the Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
+catalog does. The innermost breadcrumb opens the Entries catalog and regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick

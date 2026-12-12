@@ -219,6 +219,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
+    yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
     const readingContains = (one: ScreenReading, row: number) =>
       one.rows.some(
@@ -297,11 +298,8 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
         one.shows(`Ready for Entry ${order + 1}`),
       );
     }
-    // Surface bar, then Entries. Arrows do not open the catalog.
-    yield* page.type("\x079");
-    yield* key(page, "ArrowRight");
-    expect(page.screen().shows("[close]")).toBe(false);
-    yield* page.key("Enter");
+    // The current breadcrumb opens the nested catalog. Rounds opens the picker.
+    yield* page.press("Entry 6", { onRow: "COMPLETED" });
     yield* page.until("catalog open", (one) => one.shows("[close]"));
     expect(page.screen().shows("1. [")).toBe(true);
     expect(page.screen().shows("6. [")).toBe(false);
@@ -322,7 +320,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     yield* page.until("entry 6 selected", (one) => one.shows("Plan 6") && !one.shows("[close]"));
     expect(page.screen().shows("Ready for Entry 7")).toBe(true);
 
-    // Closing selection restores Entries. Reopen, then use all three regions.
+    // Closing selection restores the breadcrumb. Reopen, then use all three regions.
     yield* page.key("Enter");
     yield* page.until("catalog reopened", (one) => one.shows("[close]"));
     yield* key(page, "Tab");
@@ -338,8 +336,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     yield* key(page, "Backtab");
     yield* page.key("Enter");
     yield* page.until("catalog closed by Actions", (one) => !one.shows("[close]"));
-    yield* key(page, "Tab");
-    yield* key(page, "Backtab");
+    yield* page.type("\x079");
     yield* page.key("Enter");
     yield* page.until("fixed Sessions entry routes without reopening catalog", (one) =>
       one.shows("All sessions"),
@@ -551,8 +548,11 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* commit();
     }
     yield* commit();
-    yield* send("Focus9");
-    yield* send("ArrowRight");
+    yield* send("Focus3");
+    for (let move = 0; move < 4 && focused(presenter) !== "work:crumbs"; move++) {
+      yield* send("Alt+ArrowUp");
+    }
+    expect(focused(presenter)).toBe("work:crumbs");
     yield* send("Enter");
     expect(focused(presenter)).toBe("entry:entry-1");
     for (let row = 2; row <= 12; row += 1) {
@@ -573,7 +573,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     yield* send("Backtab");
     yield* send("Backtab");
     yield* send("Enter");
-    expect(focused(presenter)).toBe("entries:heading");
+    expect(focused(presenter)).toBe("work:crumbs");
   });
 });
 
