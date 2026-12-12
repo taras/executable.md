@@ -1081,7 +1081,7 @@ saved.
 Selecting a conversation filters both owners' rows — both sections on the
 Sessions surface, the one list in the Transcript — and changes nothing else: the
 route gains a session and keeps its surface, its scopes and its history
-position, and the selected work, the Draft, the composer and focus stay where
+position, and the selected Round, the Draft, the composer and focus stay where
 they were. Clearing it back to All restores both whole. The Sidekick's facts are
 applicable beside any entry position, because freezing a prefix freezes *entry*
 facts and a chat has no position in that history — so a Sidekick conversation
@@ -1228,13 +1228,13 @@ One private grant ledger belongs to each inherited Prompt scope.
 ## Move between regions and edit within them
 
 From the Round editor, Tab focuses Discard, then Submit when enabled. Continue
-with Tab to reach the tabs, right reading, Message, History, Transcript, selected work
+with Tab to reach the tabs, right reading, Message, History, Transcript, Round reading
 and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
 and answers nothing.
 
 ```text
-Transcript -> Selected work -> Draft -> Round actions -> Tabs/Configure
+Transcript -> Round reading -> Draft -> Round actions -> Tabs/Configure
     ^                                      |
     |                                      v
  History <- Message <- TODO <- Right reading <-----+
@@ -1250,7 +1250,7 @@ the region at the same fixed control as Tab and dismisses the hints.
 | --- | --- |
 | 1 | Sidekick Message |
 | 2 | Transcript |
-| 3 | Selected work |
+| 3 | Round reading |
 | 4 | Round editor, or **+ New Round** when the editor is closed |
 | 5 | Tabs/Configure |
 | 6 | Right reading |
@@ -1316,7 +1316,7 @@ CR, LF and CRLF line separators become LF in the value; framing markers never
 enter it. Paste does not activate a field's submission or other keyboard actions.
 The screen disables paste mode with its terminal reset on every exit.
 
-Selected work, Sidekick chat, empty Bindings and drawer readings have one stable
+Round reading, Sidekick chat, empty Bindings and drawer readings have one stable
 focusable anchor on their first visible row. The anchor adds no row or pointer
 target. Up/Down scrolls one fitted row, PageUp/PageDown moves one page less a row,
 and Home/End reaches the reading's boundaries. Enter does nothing. Reading
@@ -1749,7 +1749,7 @@ conversation filter and the Round draft.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row; Transcript (36 columns), selected work or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of selected work, followed immediately by compact History on the last row |
+| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
 | `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
@@ -1791,7 +1791,7 @@ recorded outcome and output before the expander. An addressed reply shows the
 exchange's linked entries and Output above **Saved turns**. A selected turn
 shows the entry it admitted, its own Output, and its retained origin. Its row
 is marked **this turn**. Turn labels wrap at narrower widths and include
-their usage when enabled. Escape and the close control dismiss inspection. The selected work and Draft focus shortcuts close a centre
+their usage when enabled. Escape and the close control dismiss inspection. The Round and Draft focus shortcuts close a centre
 inspection and reveal their requested controls. These readings can be opened
 again after reopening the execution.
 
@@ -1803,7 +1803,7 @@ leaves only that conversation's rows, whichever owner did them. **All sessions**
 brings them all back. The choices are put away again by choosing one or by
 activating the selector a second time, and putting them away chooses nothing.
 
-The **selected work** in the centre names the entry and the scopes you are
+The **Round reading** in the centre names the entry and the scopes you are
 reading as breadcrumbs, with the way to the Entries catalog in front of them, and
 shows that entry's exact source, its execution state and its results. Every name
 in that trail except the last one is a way back out to it: the reading is already
@@ -2228,7 +2228,7 @@ written and something was recorded — never that anything is running now.
 
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
-Selecting a completed Round opens its retained Output in Selected Work. The
+Selecting a completed Round opens its retained Output. The
 switch immediately below the heading spans the interior width. Source occupies
 the left half and Output the right half. The selected tab is visibly marked.
 Pointer activation or Enter on a focused tab switches the content pane. Source
@@ -2236,8 +2236,8 @@ reads the admitted document, including the original text of an Evaluate.
 Output reads the Round's recorded result. Each reading keeps its own scroll
 position during navigation.
 
-The canonical addresses use the Round's entry path with `tab=source` or
-`tab=output`. Reopening either address against the same session selects that
+The canonical addresses use the Round's entry path with `view=source` or
+`view=output`. Reopening either address against the same session selects that
 Round and tab. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 
@@ -2310,8 +2310,7 @@ round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 14% green tint. A settled Round with a result sent alongside a waiting message
 keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›`.
 Clicking the heading or pressing Enter while it has focus opens that round
-directly in Selected work, including on the narrow surface and after reopening.
-Read the complete round Output in Selected work.
+to show its complete Output, including on the narrow surface and after reopening.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
@@ -3226,7 +3225,7 @@ nothing else: exactly the entries admitted by then, each with the outcome it had
 reached by then. It fills nothing from the live head: no live output, no waiting
 question, no pause capability, and it cannot open the question this process is
 asking. What it does not freeze is the draft, which is the next entry's and
-belongs to no position — it stays editable beneath the selected work, and
+belongs to no position — it stays editable beneath the selected Round, and
 `[live]` brings it back to the head with the current catalog. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and

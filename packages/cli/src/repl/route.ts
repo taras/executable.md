@@ -12,7 +12,7 @@
  * ```text
  * xmd://repl/<execution>/<surface>[/<entry>][/<scope>]*[/+<drawer>]*
  *   [?at=<marker>][&inspect][&draft=<text>][&session=<session-key>]
- *   [&tab=source|output][&view=sidekick][&right=bindings|sidekick]
+ *   [&view=source|output|sidekick][&right=bindings|sidekick]
  * ```
  *
  * The codec is pure and has no model. `decodeLocation` decides only what the
@@ -455,7 +455,8 @@ function spellLocation(route: ReplRoute): string {
   // does only while every member that was canonical before them keeps its place.
   // Neither value needs encoding — each is one word of this grammar's own.
   if (route.tab !== undefined) {
-    query.push(`tab=${route.tab}`);
+    // A foreground Sidekick retains the Round view underneath it.
+    query.push(`${route.view === "sidekick" ? "tab" : "view"}=${route.tab}`);
   }
   if (route.view !== undefined) {
     query.push(`view=${route.view}`);
@@ -908,6 +909,7 @@ function readQuery(text: string):
   if (text.length === 0) {
     return { at, inspect, draft, session, view, tab, right, sidekick };
   }
+  let hasView = false;
   for (const member of text.split("&")) {
     if (member.length === 0) {
       return undefined;
@@ -938,7 +940,17 @@ function readQuery(text: string):
     // refused here rather than carried as a string the layout would later have
     // to interpret. A second spelling of either is refused for the same reason
     // every other member's is: two answers to one question is not a location.
-    if (name === "tab" && (value === "source" || value === "output") && tab === undefined) {
+    if (name === "view") {
+      if (hasView) {
+        return undefined;
+      }
+      hasView = true;
+    }
+    if (
+      (name === "view" || name === "tab") &&
+      (value === "source" || value === "output") &&
+      tab === undefined
+    ) {
       tab = value;
       continue;
     }

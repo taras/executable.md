@@ -218,6 +218,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.type("\x073");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
+    yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
     const readingContains = (one: ScreenReading, row: number) =>
       one.rows.some(

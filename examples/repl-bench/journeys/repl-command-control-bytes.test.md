@@ -1,4 +1,4 @@
-<Test name="Selected work displays captured control bytes as text once" timeout="60s">
+<Test name="Round reading displays captured control bytes as text once" timeout="60s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-command-output.md" columns={160} rows={44} waitTimeout="30s">
     <ReplBench.Focus target="sidekick-composer" />
     <ReplBench.Type text="Run the probe." />

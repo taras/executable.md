@@ -742,6 +742,9 @@ describe("REPL route: the Sidekick's two choices", () => {
     // Beside everything that was canonical before them, in the fixed order the
     // codec appends them in.
     const carrying = [
+      `xmd://repl/${EXECUTION}/entries/entry-1?view=source&right=bindings`,
+      `xmd://repl/${EXECUTION}/entries/entry-1?view=output&right=sidekick`,
+      `xmd://repl/${EXECUTION}/entries/entry-1?tab=source&view=sidekick&right=sidekick`,
       `xmd://repl/${EXECUTION}/entries?view=sidekick&right=sidekick`,
       `xmd://repl/${EXECUTION}/entries?right=bindings`,
       `xmd://repl/${EXECUTION}/sessions?view=sidekick`,
@@ -753,6 +756,9 @@ describe("REPL route: the Sidekick's two choices", () => {
       expect(encodeLocation(decoded(location))).toBe(location);
       expect(decoded(encodeLocation(decoded(location)))).toEqual(decoded(location));
     }
+
+    const entry = `xmd://repl/${EXECUTION}/entries/entry-1`;
+    expect(encodeLocation(decoded(entry + "?tab=source"))).toBe(entry + "?view=source");
 
     // And a location written before either member existed still comes back
     // exactly as it went in, naming neither.
