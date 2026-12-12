@@ -448,9 +448,9 @@
   <Then description="Keep editing has initial focus and explicit Discard is available.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="Discard this draft?" />
-    <AssertStringIncludes actual={screen} expected="> Keep editing" />
-    <AssertStringIncludes actual={screen} expected="Discard" />
+    <Let as="rows" value={screen.split("\n").map(row => row.trim())} />
+    <Let as="question" value={rows.indexOf("Discard this draft?")} />
+    <AssertEquals actual={rows.slice(question, question + 3)} expected={["Discard this draft?", "> Keep editing", "Discard"]} />
   </Then>
 </Scenario>
 

@@ -6132,6 +6132,7 @@ export function* prepareFrame(
   const help =
     !workspace ||
     !modalOpen(view) ||
+    (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1

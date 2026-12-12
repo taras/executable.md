@@ -1406,7 +1406,7 @@ guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
 directions appropriate to the focused control. Fit this guidance to the measured
 drawer width in as many rows as it takes. Its rows reduce the scrolling Content
-window, and the fixed controls stay reachable.
+window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size) omits these guidance rows.
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
@@ -1813,7 +1813,8 @@ Immediately below the editor, the secondary **Discard** and filled primary
 **Submit** actions align right with one cell between them. Empty Submit is
 disabled and skipped by Tab. Discarding an empty editor restores the prior
 selected work immediately. With any text, **Discard this draft?** opens with
-**Keep editing** focused. Keep editing or Escape restores editor focus, text
+**Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
+immediately below the question. Keep editing or Escape restores editor focus, text
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty.
 
