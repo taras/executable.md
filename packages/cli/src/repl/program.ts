@@ -1885,6 +1885,12 @@ function* drive(
           readonly recovery: boolean;
           settle(): void;
         }
+      | {
+          readonly kind: "question-help";
+          readonly request: Extract<ReplIntent, { kind: "question-help" }>;
+          readonly token: NonNullable<ReplState["form"]["help"]>;
+          readonly result: Result<string>;
+        }
       | { readonly kind: "refused"; readonly refusal: string }
       | {
           readonly kind: "inspected";
@@ -1943,6 +1949,33 @@ function* drive(
         }
       }
       for (const report of sidekickReports.splice(0)) {
+        if (report.kind === "question-help") {
+          const { request, token, result } = report;
+          if (current.overlay.question !== request.question || state.form.help !== token) {
+            continue;
+          }
+          state = { ...state, form: { ...state.form, help: { ...token, pending: false } } };
+          if (!result.ok) {
+            state = { ...state, refusal: result.error.message };
+          } else if (request.decide) {
+            const values = { ...state.form.values, [request.field]: result.value };
+            const model = current.model;
+            const outcome = request.question.submit(values);
+            state =
+              outcome.kind === "answered"
+                ? answered(state, model, outcome.answer, request.question, request.field)
+                : { ...state, form: { ...state.form, messages: reported(outcome) } };
+          } else {
+            state = {
+              ...state,
+              form: {
+                ...state.form,
+                help: { field: request.field, pending: false, suggestion: result.value },
+              },
+            };
+          }
+          continue;
+        }
         if (report.kind === "acknowledged") {
           if (report.held.from === "composer") {
             yield* discardSavedMessage();
@@ -3224,6 +3257,70 @@ function* drive(
               }
             });
           },
+          *questionHelp(request) {
+            const token = state.form.help;
+            if (!token || current.overlay.question !== request.question) {
+              return;
+            }
+            const field = request.question.form.fields.find((one) => one.name === request.field);
+            const prompt = [
+              request.decide
+                ? "Choose the answer for this field once."
+                : "Suggest an answer for this field.",
+              "Return only the wording in Output.",
+              request.question.message,
+              `Field: ${request.field}`,
+              field?.description,
+              field?.choices?.join(" | "),
+            ]
+              .filter((part) => part !== undefined)
+              .join("\n");
+            yield* spawn(function* () {
+              const finish = (result: Result<string>): void => {
+                sidekickReports.push({ kind: "question-help", request, token, result });
+                wakes.send({ kind: "session" });
+              };
+              if (
+                dispatch.current !== undefined ||
+                dispatch.queue.pending.length > 0 ||
+                dispatch.queue.held !== undefined
+              ) {
+                finish(Err(new Error("Sidekick is busy. Try again when the exchange finishes.")));
+                return;
+              }
+              const changes = yield* current.elicitation.changes;
+              const admitted = yield* dispatch.send(prompt);
+              if (!admitted.ok) {
+                finish(admitted);
+                return;
+              }
+              const exchange = admitted.value;
+              const reply = yield* race([
+                exchange.completion,
+                (function* () {
+                  while (current.overlay.question === request.question) {
+                    yield* changes.next();
+                  }
+                  yield* exchange.cancel();
+                  return undefined;
+                })(),
+              ]);
+              if (reply === undefined) {
+                return;
+              }
+              if (!reply.ok) {
+                finish(reply);
+              } else if (
+                !reply.value.hasOutput ||
+                reply.value.output.trim() === "" ||
+                reply.value.failure !== undefined
+              ) {
+                finish(Err(new Error(reply.value.failure ?? "Sidekick returned no wording.")));
+              } else {
+                finish(Ok(reply.value.output.trim()));
+              }
+            });
+          },
           toggleFollow() {
             follow = !follow;
           },
@@ -3312,7 +3409,12 @@ function* drive(
         // The question took it, so the drawer that was asking is over. The model
         // here is the history without this answer in it yet, which is what makes
         // the record it adds recognisable.
-        state = answered(state, reading.model, performed.answered);
+        state = answered(
+          state,
+          reading.model,
+          performed.answered,
+          transition.intent.kind === "answer" ? transition.intent.question : undefined,
+        );
       }
       if (performed.settled !== undefined) {
         // The authority answered it, so the request is gone and the drawer over it
@@ -4150,7 +4252,13 @@ function liveOf(
   /** What this execution's Sidekick says, where the screen has one. */
   sidekick?: ReplSidekickReading,
 ): ReplLive {
+  const asking = session.overlay.question && session.model.entries.at(-1);
   return {
+    questionRound: asking && {
+      entry: asking.key,
+      order: asking.order,
+      request: session.elicitation.asked,
+    },
     output: session.overlay.output,
     commandOutput: session.commandOutput,
     question: session.overlay.question,
@@ -5111,6 +5219,7 @@ function* perform(
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
+    questionHelp(request: Extract<ReplIntent, { kind: "question-help" }>): Operation<void>;
     toggleFollow(): void;
     readonly dispatch: SidekickDispatch;
     /** Say why the Sidekick refused, on the next pass of the loop. */
@@ -5296,6 +5405,9 @@ function* perform(
       // event in this burst is dispatched against that.
       return { remounted: true };
     }
+    case "question-help":
+      yield* chat.questionHelp(intent);
+      return { remounted: true };
     case "answer": {
       // An object the schema rejects is not an answer: the question stays open,
       // nothing is appended, and the drawer stays up holding what was filled in
@@ -5304,7 +5416,10 @@ function* perform(
       //
       // The schema decides, through the same compiled validator the request
       // carries. Nothing here reads the form or judges a value.
-      const outcome = session.overlay.question?.submit(intent.values);
+      const outcome =
+        session.overlay.question === intent.question
+          ? intent.question.submit(intent.values)
+          : undefined;
       wakes.send({ kind: "session" });
       if (outcome === undefined) {
         return {};

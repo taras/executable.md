@@ -2468,3 +2468,155 @@ describe("Contributed control acknowledgement and teardown", () => {
     }
   });
 });
+
+describe("Round question help", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  const question = "Which empty-cart message should I use?";
+  const next = "What should the checkout confirmation say?";
+  const schema = JSON.stringify({
+    type: "object",
+    properties: { headline: { type: "string", minLength: 1 } },
+    required: ["headline"],
+    additionalProperties: false,
+  });
+  const source = [
+    `<Elicit schema={${schema}} as="first">${question}</Elicit>`,
+    `<Elicit schema={${schema}} as="second">${next} Previous answer: <Json value={first} /></Elicit>`,
+    "<Output>Checkout confirmed.</Output>",
+  ].join("\n\n");
+
+  function* manualQuestion(): Operation<ReplPage> {
+    const page = yield* useReplPage({ size: { columns: 320, rows: 60 } });
+    yield* pasteDraft(page, source);
+    yield* page.key("Tab");
+    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Enter");
+    yield* page.until("the pending Round question", (one) => one.shows("[answer]"));
+    yield* page.press("[answer]");
+    yield* page.until("the headline form", (one) => formOpen(one) && one.shows(question));
+    expect(page.repl.fake.prompts).toHaveLength(0);
+    return page;
+  }
+
+  function* received(page: ReplPage, value: string, chooser = "You"): Operation<void> {
+    yield* page.until(
+      "the next question announces itself",
+      (one) => !formOpen(one) && one.shows("[answer]"),
+    );
+    const receipt = page.screen();
+    expect(receipt.shows(`${chooser} chose: ${value}`)).toBe(true);
+    const submitted = receipt.locate("Submitted");
+    expect(receipt.rows[submitted.row + 1]).toContain(`headline: ${value}`);
+    yield* page.press("[answer]");
+    yield* page.until(
+      "the second question received the first answer",
+      (one) => formOpen(one) && one.shows(next) && one.shows(value),
+    );
+    const { model } = yield* settledReading(page.repl);
+    expect(model.entries.map((entry) => entry.key)).toEqual(["entry-1"]);
+    const scope = model.entries[0]!.scope;
+    const answers = [...scope.elicitations, ...scope.scopes.flatMap((child) => child.elicitations)];
+    expect(answers.map((answer) => answer.answer)).toEqual([{ headline: value }]);
+    expect(page.screen().shows("Use this answer")).toBe(false);
+    expect(page.screen().shows("Let Sidekick decide once")).toBe(false);
+  }
+
+  it("typing a headline resumes the Round with no Sidekick turn", function* () {
+    const page = yield* manualQuestion();
+    yield* page.type("Your basket is ready to fill.");
+    yield* page.key("Enter");
+    yield* received(page, "Your basket is ready to fill.");
+    expect(page.repl.fake.prompts).toHaveLength(0);
+  });
+
+  function* suggested(page: ReplPage, keyboard = false): Operation<void> {
+    page.repl.fake.script({ reply: "<Output>\nYour cart is empty.\n</Output>" });
+    yield* page.type("Your basket");
+    if (keyboard) {
+      yield* page.key("Alt+ArrowDown");
+      yield* page.until("Ask Sidekick has keyboard focus", (one) => one.shows("> Ask Sidekick"));
+      yield* page.key("Enter");
+    } else {
+      yield* page.press("Ask Sidekick");
+    }
+    yield* page.until(
+      "the suggestion beside the unfinished draft",
+      (one) => one.shows("[S] suggests: Your cart is empty.") && one.shows("Your basket"),
+    );
+    expect(page.repl.fake.prompts).toHaveLength(1);
+    expect(page.repl.fake.prompts[0]).toContain("Suggest an answer for this field.");
+    expect(page.repl.fake.prompts[0]).toContain(question);
+    expect(page.repl.fake.prompts[0]).toContain("Field: headline");
+  }
+
+  it("using the suggestion submits exactly the displayed headline without another turn", function* () {
+    const page = yield* manualQuestion();
+    yield* suggested(page, true);
+    yield* page.press("Use this answer");
+    yield* page.press("Use this answer");
+    yield* received(page, "Your cart is empty.");
+    expect(page.repl.fake.prompts).toHaveLength(1);
+  });
+
+  it("delegating once asks for the decision and keeps the next question pending", function* () {
+    const page = yield* manualQuestion();
+    yield* suggested(page);
+    page.repl.fake.script({
+      reply: "<Output>Your cart is empty. Add an item to get started.</Output>",
+    });
+    yield* page.press("Let Sidekick decide once");
+    yield* received(page, "Your cart is empty. Add an item to get started.", "Sidekick");
+    expect(page.repl.fake.prompts).toHaveLength(2);
+    expect(page.repl.fake.prompts[1]).toContain("Choose the answer for this field once.");
+    expect(page.repl.fake.prompts[1]).toContain(question);
+    expect(page.repl.fake.prompts[1]).toContain("Field: headline");
+  });
+
+  it("the person can finish their own wording while a suggestion is displayed", function* () {
+    const page = yield* manualQuestion();
+    yield* suggested(page);
+    yield* page.press("= Your basket");
+    yield* page.key("End");
+    yield* page.type(" is ready to fill.");
+    yield* page.key("Enter");
+    yield* received(page, "Your basket is ready to fill.");
+    expect(page.repl.fake.prompts).toHaveLength(1);
+  });
+
+  it("a missing required headline keeps the original request open", function* () {
+    const page = yield* manualQuestion();
+    yield* page.press("[submit]");
+    yield* page.until(
+      "the schema refusing the missing headline",
+      (one) => one.shows("must have required property 'headline'") && formOpen(one),
+    );
+    expect(page.screen().shows(question)).toBe(true);
+    expect(page.repl.fake.prompts).toHaveLength(0);
+    yield* page.press("  = ");
+    yield* page.type("Your basket is ready to fill.");
+    yield* page.key("Enter");
+    yield* received(page, "Your basket is ready to fill.");
+  });
+
+  it("an empty provider result leaves the original question answerable", function* () {
+    const page = yield* manualQuestion();
+    page.repl.fake.script({ reply: "<Output></Output>" });
+    yield* page.press("Ask Sidekick");
+    yield* page.until("a failed help request", (one) => one.shows("Sidekick returned no wording."));
+    expect(page.repl.fake.prompts).toHaveLength(1);
+    expect(page.screen().shows("Use this answer")).toBe(false);
+  });
+
+  it("answering directly during a held help turn withdraws that turn", function* () {
+    const page = yield* manualQuestion();
+    page.repl.fake.script({ held: true, reply: "<Output>Stale suggestion.</Output>" });
+    yield* page.type("Your basket is ready to fill.");
+    yield* page.press("Ask Sidekick");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* page.press("[submit]");
+    yield* received(page, "Your basket is ready to fill.");
+    yield* page.until("help stopped", (one) => sidekickIdle(one));
+    expect(page.repl.fake.prompts).toHaveLength(1);
+    expect(page.screen().shows("Stale suggestion.")).toBe(false);
+  });
+});

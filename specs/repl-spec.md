@@ -553,6 +553,27 @@ be shown. A question that disappears some other way — teardown, or a settlemen
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
 
+While following a person-submitted Round, Selected work shows its waiting
+question at **Round N › Elicit**. Activate **Answer** to edit the response.
+History’s **Answer Round N** returns to that same request and its unfinished
+draft after inspecting an earlier Round.
+
+In a public question from a person-submitted Round, **Ask Sidekick** requests wording for the selected
+field. The field remains editable. **Use this answer** offers the displayed
+wording as the person's choice. **Let Sidekick decide once** asks for a fresh
+choice for that field. The REPL trims surrounding whitespace from the rendered
+Sidekick Output before presenting or using it. Each action targets the same
+pending question. A failed help turn or an invalid response leaves the typed
+draft available. Answering directly makes no help request. A new question
+starts with an empty form and needs its own choice.
+
+Selected work shows the latest public answer for the current Round with its
+question, chooser, submitted field names and values, and resumed Round number.
+This receipt belongs to the open REPL. Forms with password fields retain their
+protected presentation.
+
+For a Sidekick-submitted Round, chat shows the public question beneath the running Round. Activating it opens the requesting Round’s form.
+
 A question belongs to the entry that is asking it, which is read on the Entries
 surface. Activating the announcement therefore goes to that surface, selects the
 entry still running, and leaves the draft and the Sessions filter where they

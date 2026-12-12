@@ -211,7 +211,11 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:close") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS], entry: 1 };
   }
-  if (key === "drawer:history:positions" || key === "drawer:configure:refresh") {
+  if (
+    key === "drawer:history:answer" ||
+    key === "drawer:history:positions" ||
+    key === "drawer:configure:refresh"
+  ) {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key === "drawer:sidekick:stop") {

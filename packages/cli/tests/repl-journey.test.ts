@@ -828,7 +828,7 @@ describe("REPL original retained readings and navigation", () => {
       "the ancestor selecting its prefix",
       (one) => !trail(one).includes("Checklist"),
     );
-    expect(trail(page.screen())).toContain("Entry 1");
+    expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
     yield* catalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
@@ -1807,7 +1807,7 @@ describe("REPL original first-use paths and question ownership", () => {
       (one) => one.shows("[close]") && one.shows("decision: go") && one.shows("Enter answers"),
     );
     yield* closeDrawer(page);
-    expect(trail(page.screen())).toContain("Entry 1");
+    expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
     yield* catalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
@@ -2795,7 +2795,7 @@ describe("REPL original question arrival on another reading", () => {
         }
         yield* page.press("[answer]");
         yield* page.until("the question's own entry drawer", (one) => one.shows("[submit]"));
-        expect(trail(page.screen())).toContain("Entry 1");
+        expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
         yield* closeDrawer(page);
         expect(page.screen().shows("[answer]")).toBe(true);
         yield* page.key("Enter");
