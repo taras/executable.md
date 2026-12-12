@@ -16,6 +16,14 @@ const exchange = z.object({
   output: z.string(),
 });
 
+function completed(value: unknown) {
+  const joined = exchange.parse(value);
+  if (joined.ending.outcome !== "completed") {
+    throw new Error(joined.ending.error ?? joined.ending.outcome);
+  }
+  return joined;
+}
+
 function* step<T>(label: string, directory: string, operation: Operation<T>): Operation<T> {
   try {
     return yield* operation;
@@ -51,7 +59,7 @@ export function* attachSidekick(path: string, directory: string) {
         `prompt ${JSON.stringify(text)}`,
         directory,
         (function* () {
-          const completed = exchange.parse(
+          return completed(
             yield* requestAttachment(
               path,
               { method: "prompt", attachment, text },
@@ -59,10 +67,22 @@ export function* attachSidekick(path: string, directory: string) {
               descriptor,
             ),
           );
-          if (completed.ending.outcome !== "completed") {
-            throw new Error(completed.ending.error ?? completed.ending.outcome);
-          }
-          return completed;
+        })(),
+      );
+    },
+    exchange(reference: MessageReference) {
+      return step(
+        `join message ${reference.id}`,
+        directory,
+        (function* () {
+          return completed(
+            yield* requestAttachment(
+              path,
+              { method: "message", reference, follow: true },
+              undefined,
+              descriptor,
+            ),
+          );
         })(),
       );
     },
