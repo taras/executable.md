@@ -1,4 +1,6 @@
 import { basename, join } from "node:path";
+import { realpath } from "node:fs/promises";
+import process from "node:process";
 import { isMainThread, parentPort, Worker } from "node:worker_threads";
 import { ensure, run, until } from "effection";
 import type { Operation } from "effection";
@@ -9,8 +11,28 @@ import { TodoDirectoryWatch } from "./repl/todo/watch.ts";
 const Failure = z.object({ error: z.string() });
 const Request = z.object({ base: z.string(), target: z.string() });
 
+interface DirectoryEvent {
+  kind: string;
+  paths: string[];
+  flag?: "rescan";
+}
+
+interface WatchedDirectory extends AsyncIterable<DirectoryEvent> {
+  close(): void;
+}
+
+interface DenoWatchHost {
+  watchFs(path: string, options: { recursive: boolean }): WatchedDirectory;
+}
+
+function hasWatchFs(host: unknown): host is DenoWatchHost {
+  return (
+    typeof host === "object" && host !== null && typeof Reflect.get(host, "watchFs") === "function"
+  );
+}
+
 export function* installDenoTodoWatch(): Operation<void> {
-  if (Deno.build.os !== "darwin") {
+  if (process.platform !== "darwin") {
     return;
   }
 
@@ -66,13 +88,17 @@ if (!isMainThread && parentPort !== null) {
     try {
       const [request] = yield* once<MessageEvent[]>(port, "message");
       const { base, target } = Request.parse(request.data);
-      const directory = yield* until(Deno.realPath(base));
+      const host: unknown = Reflect.get(globalThis, "Deno");
+      if (!hasWatchFs(host)) {
+        throw new Error("The Deno directory watcher is unavailable");
+      }
+      const directory = yield* until(realpath(base));
       const path = join(directory, basename(target));
-      let watcher: Deno.FsWatcher | undefined;
+      let watcher: WatchedDirectory | undefined;
       yield* ensure(() => {
         watcher?.close();
       });
-      watcher = Deno.watchFs(directory, { recursive: false });
+      watcher = host.watchFs(directory, { recursive: false });
       port.postMessage("ready");
       const events = watcher[Symbol.asyncIterator]();
       while (true) {
