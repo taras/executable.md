@@ -1,5 +1,6 @@
 import type { Plugin } from "@executablemd/core/api";
 import { useNodeReplProjectAccess } from "../../src/node-repl-project-access.ts";
+import { installTestTodoWatch } from "./todo-watch.ts";
 import { installTodoSource } from "../../src/node-todo-source.ts";
 /**
  * The real REPL command, run on a terminal this test owns.
@@ -852,6 +853,7 @@ export function* useMountedHost(
   const appends = yield* useOutstandingAppends();
   yield* useNodeReplProjectAccess();
   yield* installTodoSource();
+  yield* installTestTodoWatch();
   yield* installReplHost({
     dataRoot: () => dataRoot,
     environment: () => [

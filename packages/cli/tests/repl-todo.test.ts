@@ -7,7 +7,8 @@ import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import process from "node:process";
-import { TodoWatchError, useTodoWatch } from "../src/repl/todo/watch.ts";
+import { installTestTodoWatch } from "./support/todo-watch.ts";
+import { TodoDirectoryWatch, TodoWatchError, useTodoWatch } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
@@ -631,6 +632,7 @@ describe("TODO change notifications", () => {
   ] as const) {
     it(`follows a nested missing workspace created ${name} without creating it`, function* () {
       const root = yield* fixture();
+      yield* installTestTodoWatch();
       const workspace = `${root}/missing/ws`;
       const todo = yield* useTodo(workspace);
       expect(yield* exists(`${root}/missing`)).toBe(false);
@@ -646,6 +648,7 @@ describe("TODO change notifications", () => {
   ] as const) {
     it(`ends its notifications when the watch of ${name} closes`, function* () {
       const root = yield* fixture();
+      yield* installTestTodoWatch();
       const watched = withResolvers<Subscription<void, void>>();
       const owner = yield* spawn(function* () {
         watched.resolve(yield* useTodoWatch(workspace(root)));
@@ -665,8 +668,39 @@ describe("TODO change notifications", () => {
     });
   }
 
+  it("queues a change delivered before the watcher reports ready", function* () {
+    const root = yield* fixture();
+    const registered = withResolvers<{
+      ready(): void;
+      changed(): void;
+    }>();
+    let closes = 0;
+    yield* TodoDirectoryWatch.set(function* (watch) {
+      registered.resolve(watch);
+      return function* () {
+        closes++;
+      };
+    });
+    yield* scoped(function* () {
+      const received = withResolvers<IteratorResult<void, void>>();
+      yield* spawn(function* () {
+        const notifications = yield* useTodoWatch(root);
+        received.resolve(yield* notifications.next());
+      });
+      const watch = yield* registered.operation;
+      watch.changed();
+      watch.ready();
+      expect(yield* received.operation).toEqual({
+        done: false,
+        value: undefined,
+      });
+    });
+    expect(closes).toBe(1);
+  });
+
   it("follows an external edit by default and not when startup-only", function* () {
     const root = yield* fixture();
+    yield* installTestTodoWatch();
     yield* until(mkdir(`${root}/default`));
     yield* until(mkdir(`${root}/startup`));
     yield* writeTextFile(`${root}/default/todo.md`, "- [ ] initial\n");
