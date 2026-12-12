@@ -2649,6 +2649,12 @@ export function reduceRepl(
             ...chosen,
             state: Object.freeze({
               ...chosen.state,
+              restore: state.catalog
+                ? {
+                    kind: "reveal" as const,
+                    key: state.pickingRounds ? "entries:heading" : "work:crumbs",
+                  }
+                : chosen.state.restore,
               historyLevel: undefined,
               catalog: false,
               pickingRounds: false,
