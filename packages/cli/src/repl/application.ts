@@ -2409,7 +2409,7 @@ export function reduceRepl(
       const routed = navigate(
         hidingAsking(state),
         model,
-        { ...state.route, surface: "entries", drawers: [], view: undefined },
+        { ...state.route, surface: "entries", drawers: [], view: undefined, tab: undefined },
         live,
       );
       return {
@@ -3010,7 +3010,7 @@ export function reduceRepl(
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
-      const key = entryReadingKeyOf(state);
+      const key = entryReadingKeyOf(state, model);
       return settled({
         ...state,
         viewports: Object.freeze({
@@ -11559,12 +11559,8 @@ export interface ReplPresentation {
  * Process-local, like every other window: nothing durable holds one, so a
  * location opened in another process starts each reading at its first row.
  */
-export function entryReadingKeyOf(state: ReplState): string {
-  // `scopes[0]` is the selected entry's key, which is the route's own answer to
-  // which entry this is — read from the route rather than resolved against a
-  // model, because a reducer answering a keystroke has no business reprojecting
-  // a prefix to learn which window it is moving.
-  const entry = state.route.scopes[0] ?? "execution";
+function entryReadingKeyOf(state: ReplState, model: ReplModel): string {
+  const entry = state.route.scopes[0] ?? model.entries.at(-1)?.key ?? "execution";
   return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.tab ?? "output"}`;
 }
 
@@ -13503,7 +13499,7 @@ function offsetOf(view: ReplView, window: string): number {
     return view.state.viewports.sidekick[chatRead(view)] ?? 0;
   }
   if (window === READING_WINDOW) {
-    return view.state.viewports.readings[entryReadingKeyOf(view.state)] ?? 0;
+    return view.state.viewports.readings[entryReadingKeyOf(view.state, view.model)] ?? 0;
   }
   if (window === BINDINGS_WINDOW) {
     return view.state.viewports.readings[bindingsReadingKeyOf(view.state)] ?? 0;

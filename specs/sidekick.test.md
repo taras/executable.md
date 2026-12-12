@@ -2070,8 +2070,9 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Screenshot name="round-output" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
-      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output" />
-      <XMD.Repl resume={output.resume}>
+      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings" />
+      <XMD.Repl resume={output.resume} expectExit={true} as="editor">
+        <Terminal.WaitForText text="entry-1 Input" />
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
@@ -2088,6 +2089,11 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Check the parcel count." />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <XMD.Repl resume={editor.resume}>
+        <Terminal.WaitForText text="Check the parcel count." />
+        <Terminal.WaitForText text="> New round draft" />
       </XMD.Repl>
     </Terminal>
   </XMD.Build>

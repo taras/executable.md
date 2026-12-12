@@ -230,6 +230,11 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "PageDown");
     yield* key(page, "ArrowUp");
     yield* key(page, "Enter");
+    yield* key(page, "End");
+    yield* page.until("the final Output row", (one) => readingContains(one, 49));
+    yield* page.press("Source", { onRow: "Output" });
+    yield* page.press("Output", { onRow: "Source" });
+    yield* page.until("the same final Output row", (one) => readingContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
     expect(page.screen().shows("Ready for Entry 2")).toBe(true);
