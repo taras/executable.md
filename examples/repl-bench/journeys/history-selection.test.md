@@ -89,6 +89,18 @@
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <AssertStringIncludes actual={closed.location} expected="/entries/entry-145?step=" />
+      <XMD.Repl resume={closed.resume} expectExit={true} as="editor">
+        <Terminal.WaitForText text="Step 2 · File" />
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.Type text="Check the cart total." />
+        <Terminal.WaitForText text="Check the cart total." />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <XMD.Repl resume={editor.resume}>
+        <Terminal.WaitForText text="✎ draft" />
+        <Terminal.WaitForText text="Check the cart total." />
+      </XMD.Repl>
       <XMD.Repl resume={closed.resume} expectExit={true} as="latest">
         <Terminal.WaitForText text="Step 2 · File" />
         <Terminal.WaitForText text="31 lines" />
