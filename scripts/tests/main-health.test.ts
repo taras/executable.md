@@ -532,6 +532,19 @@ describe("the Main Health workflow", () => {
    * out of it silently — a workflow that resolves outside the lock could run
    * a dependency version nothing here pins.
    */
+  it("serializes a separate trusted publisher without granting the analyzer issue writes", function* () {
+    const text = yield* readTextFile(workflow);
+    const triage = text.split("\n  triage:")[1].split("\n  publish-triage:")[0];
+    const publisher = text.split("\n  publish-triage:")[1];
+    expect(triage).not.toContain("issues: write");
+    expect(publisher).toContain("needs: [report, triage]");
+    expect(publisher).toContain("issues: write");
+    expect(publisher).toContain("github.workflow_sha");
+    expect(publisher).toContain(".first }}");
+    expect(publisher).not.toContain("OPENAI_API_KEY");
+    expect(publisher).not.toContain("download-artifact");
+  });
+
   it("runs under the frozen lock rather than opting out of it", function* () {
     const source = yield* readTextFile(workflow);
 
