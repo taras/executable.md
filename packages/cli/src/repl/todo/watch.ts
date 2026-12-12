@@ -1,8 +1,17 @@
-import { createSignal, ensure, race, resource, spawn, until, withResolvers } from "effection";
+import {
+  createContext,
+  createSignal,
+  ensure,
+  race,
+  resource,
+  spawn,
+  until,
+  withResolvers,
+} from "effection";
 import type { Operation, Subscription } from "effection";
 import { access } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { watch } from "chokidar";
+import { FSWatcher } from "chokidar";
 
 /**
  * How long after a notification a second read still catches an edit Chokidar
@@ -13,6 +22,55 @@ export const TODO_WATCH_SETTLE_MS = 150;
 
 export class TodoWatchError extends Error {
   override name = "TodoWatchError";
+}
+
+interface DirectoryWatch {
+  base: string;
+  target: string;
+  ready(): void;
+  changed(): void;
+  failed(error: unknown): void;
+}
+
+type OpenDirectoryWatch = (watch: DirectoryWatch) => Operation<() => Operation<void>>;
+
+export const TodoDirectoryWatch = createContext<OpenDirectoryWatch>(
+  "executablemd:repl:TodoDirectoryWatch",
+  openChokidarWatch,
+);
+
+function* openChokidarWatch(watch: DirectoryWatch): Operation<() => Operation<void>> {
+  const watcher = new FSWatcher({
+    depth: 0,
+    ignored: (path) => path !== watch.base && path !== watch.target,
+    ignoreInitial: true,
+    persistent: true,
+    usePolling: false,
+    atomic: true,
+  });
+  const close = () => until(watcher.close());
+  function changed(_event: string, path: string): void {
+    if (path === watch.target) {
+      watch.changed();
+    }
+  }
+  yield* ensure(() => {
+    watcher.off("error", watch.failed);
+    watcher.off("ready", watch.ready);
+    watcher.off("all", changed);
+  });
+  // Chokidar's environment override takes precedence over the option.
+  if (watcher.options.usePolling) {
+    throw new TodoWatchError(
+      "CHOKIDAR_USEPOLLING enables polling, which the TODO watch does not use. " +
+        "Unset it or set it to false and start the REPL again.",
+    );
+  }
+  watcher.on("error", watch.failed);
+  watcher.on("ready", watch.ready);
+  watcher.on("all", changed);
+  watcher.add(watch.base);
+  return close;
 }
 
 /**
@@ -29,6 +87,7 @@ export class TodoWatchError extends Error {
  */
 export function* useTodoWatch(workspace: string): Operation<Subscription<void, void>> {
   return yield* resource<Subscription<void, void>>(function* (provide) {
+    const open = yield* TodoDirectoryWatch.expect();
     const changes = createSignal<void, void>();
     const subscription = yield* changes;
     const arrivals = createSignal<void, void>();
@@ -61,48 +120,32 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, v
           throw new TodoWatchError(`no ancestor of ${directory} exists to watch.`);
         }
       }
-      const awaited = next ?? target;
-      const watcher = watch(base, {
-        depth: 0,
-        ignored: (path) => path !== base && path !== awaited,
-        ignoreInitial: true,
-        persistent: true,
-        usePolling: false,
-        atomic: true,
-      });
-      const close = () => until(watcher.close());
-      // Closed by the scope that armed it unless it is handed back, because a
-      // failure or a halt before then leaves it with no other owner.
+      const ready = withResolvers<void>();
+      let close: (() => Operation<void>) | undefined;
+      // Until the ready watch is handed back, this scope owns its cleanup.
       let armed = false;
       yield* ensure(function* () {
-        if (!armed) {
+        if (!armed && close !== undefined) {
           yield* close();
         }
       });
-      // Chokidar lets CHOKIDAR_USEPOLLING override the option above for every
-      // watcher in the process; polling is what this watch exists to replace.
-      if (watcher.options.usePolling) {
-        throw new TodoWatchError(
-          "CHOKIDAR_USEPOLLING enables polling, which the TODO watch does not use. " +
-            "Unset it or set it to false and start the REPL again.",
-        );
-      }
-      const ready = withResolvers<void>();
-      watcher.on("error", (error) => {
-        failed.reject(
-          new TodoWatchError("todo.md can no longer be watched for changes.", { cause: error }),
-        );
-      });
-      watcher.on("ready", () => ready.resolve());
-      watcher.on("all", (_event, path) => {
-        if (path !== awaited) {
-          return;
-        }
-        if (next === undefined) {
-          changes.send();
-        } else {
-          arrivals.send();
-        }
+      const final = next === undefined;
+      close = yield* open({
+        base,
+        target: next ?? target,
+        ready: () => ready.resolve(),
+        changed() {
+          if (final) {
+            changes.send();
+          } else {
+            arrivals.send();
+          }
+        },
+        failed(error) {
+          failed.reject(
+            new TodoWatchError("todo.md can no longer be watched for changes.", { cause: error }),
+          );
+        },
       });
       yield* race([ready.operation, failed.operation]);
       // Initial entries are not reported, so a component created between the
@@ -111,7 +154,7 @@ export function* useTodoWatch(workspace: string): Operation<Subscription<void, v
         arrivals.send();
       }
       armed = true;
-      return { final: next === undefined, close };
+      return { final, close };
     }
 
     current = yield* arm();
