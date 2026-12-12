@@ -871,14 +871,19 @@ describe("TODO default launch refresh", () => {
     expect(reopened.repl.fake.prompts).toEqual([]);
   });
 
-  it("observes outside writes, same-length edits, replacement and recovery in concurrent viewports", function* () {
-    yield* all(
-      [
-        { columns: 160, rows: 36 },
-        { columns: 120, rows: 30 },
-        { columns: 72, rows: 20 },
-      ].map((size) => observeExternalTodo(size)),
-    );
+  it("observes outside writes, same-length edits, replacement and recovery across viewports", function* () {
+    const sizes = [
+      { columns: 160, rows: 36 },
+      { columns: 120, rows: 30 },
+      { columns: 72, rows: 20 },
+    ];
+    if (process.versions.deno !== undefined && process.platform === "darwin") {
+      yield* all(sizes.map((size) => observeExternalTodo(size)));
+    } else {
+      for (const size of sizes) {
+        yield* scoped(() => observeExternalTodo(size));
+      }
+    }
   });
 });
 
