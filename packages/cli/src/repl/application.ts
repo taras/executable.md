@@ -1903,6 +1903,7 @@ export function withoutAbsentEntry(state: ReplState, model: ReplModel): ReplStat
     route: Object.freeze({
       ...state.route,
       scopes: Object.freeze([]),
+      tab: undefined,
       drawers: Object.freeze(
         state.route.drawers.filter(
           (drawer) => drawer.kind === "history" || drawer.kind === "live-permission",
@@ -1966,7 +1967,7 @@ export function stateFor(location: string): Result<ReplState> {
     Object.freeze({
       route: decoded.value,
       draft: decoded.value.draft ?? "",
-      draftOpen: decoded.value.draft !== undefined,
+      draftOpen: decoded.value.draft !== undefined && decoded.value.tab === undefined,
       form: EMPTY_FORM,
       asking: undefined,
       configuring: NOT_CONFIGURING,
@@ -2573,6 +2574,20 @@ export function reduceRepl(
       }
       return settled({ ...moved.state, sidekickTab: undefined, restore: { kind: "message" } });
     }
+    case "read-round":
+      return navigate(
+        { ...state, restore: { kind: "reveal", key: `round-tab:${action.tab}` } },
+        model,
+        {
+          ...state.route,
+          surface: "entries",
+          scopes: [action.entry],
+          tab: action.tab,
+          view: undefined,
+          drawers: [],
+        },
+        live,
+      );
     case "select-bindings-view":
       return settled(Object.freeze({ ...state, bindingsView: action.view }));
     case "select-scope": {
@@ -2584,6 +2599,13 @@ export function reduceRepl(
           surface: "entries",
           view:
             action.revealEntries || state.inspection !== undefined ? undefined : state.route.view,
+          tab:
+            action.scopes.length === 1 &&
+            model.entries.some(
+              (entry) => entry.key === action.scopes[0] && entry.terminal !== undefined,
+            )
+              ? "output"
+              : undefined,
           scopes: Object.freeze([...action.scopes]),
           // A drawer named a thing inside the scope that was open. Selecting a
           // different scope cannot keep it.
@@ -7183,6 +7205,26 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // Only where there is a reading to move. An execution that has admitted
   // nothing has no output or source to admit.
   if (inspectable && model.entries.length > 0) {
+    const entry = workspaceEntry(view);
+    if (
+      workspace !== undefined &&
+      entry?.terminal !== undefined &&
+      !state.draftOpen &&
+      state.route.scopes.length <= 1
+    ) {
+      for (const tab of ["source", "output"] as const) {
+        const active = (state.route.tab ?? "output") === tab;
+        items.push(
+          row(
+            `round-tab:${tab}`,
+            tab === "source" ? "Source" : "Output",
+            { select: "read-round", entry: entry.key, tab },
+            styleOf(active ? "pane-heading" : "metadata", { selected: active }),
+            { here: view.focused },
+          ),
+        );
+      }
+    }
     if (prepared !== undefined) {
       items.push(
         ...anchored(readingRows(prepared, context), "reading:anchor", "selected", view.focused),
@@ -7776,11 +7818,7 @@ export function readingOf(
   formatted?: ReplMarkdownStore,
   sourceInspections?: ReplSourceInspectionStore,
 ): ReplReading {
-  const key = view.selection.entry?.key;
-  const entry =
-    key === undefined
-      ? view.model.entries[view.model.entries.length - 1]
-      : view.model.entries.find((one) => one.key === key);
+  const entry = workspaceEntry(view);
   if (entry === undefined) {
     return NO_READING;
   }
@@ -7792,6 +7830,10 @@ export function readingOf(
     inspected: view.state.route.at !== undefined,
     formatted,
     sourceInspections,
+    tab:
+      entry.terminal !== undefined && view.state.route.scopes.length <= 1
+        ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
+        : undefined,
   });
 }
 
@@ -11454,7 +11496,7 @@ export function entryReadingKeyOf(state: ReplState): string {
   // model, because a reducer answering a keystroke has no business reprojecting
   // a prefix to learn which window it is moving.
   const entry = state.route.scopes[0] ?? "execution";
-  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}`;
+  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.tab ?? "output"}`;
 }
 
 /**
@@ -11569,6 +11611,7 @@ type ReplSlot =
   | "sessions"
   | "entries-fixed"
   | "entries"
+  | "round-tabs"
   | "reading-fixed"
   | "reading"
   | "transcript"
@@ -11648,6 +11691,9 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("entries:") || key.startsWith("entry:") || key.startsWith("scope:")) {
     return "entries";
+  }
+  if (key.startsWith("round-tab:")) {
+    return "round-tabs";
   }
   if (key.startsWith("reading:")) {
     return "reading";
@@ -15841,6 +15887,23 @@ function workspacePresentation(input: {
     }
     const reading = [
       ...headerRows("work", region, header),
+      ...(inside === undefined || of("round-tabs").length === 0
+        ? []
+        : [
+            box({
+              id: "box:round-tabs",
+              region,
+              props: partsRowProps(1, 0, inside),
+              children: of("round-tabs").map((candidate, index) =>
+                rowBox(
+                  candidate,
+                  region,
+                  index === 0 ? Math.floor(inside / 2) : Math.ceil(inside / 2),
+                  candidate.style.selected ? REPL_PALETTE.paneHeaderSurface : undefined,
+                ),
+              ),
+            }),
+          ]),
       box({
         id: `${body}:gutter`,
         region,

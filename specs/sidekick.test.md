@@ -2079,3 +2079,70 @@ before allowing their replies to stream.
     </TempDir>
   </Test>
 </Each>
+
+## A completed Round’s Source and Output
+
+<Test name="A completed Round reopens its saved Source and Output" timeout="90s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <Terminal columns={160} rows={36}>
+      <XMD.Repl waitTimeout="20s" scenario={checkout + "/examples/repl-bench/fixtures/dispatch-round.md"} expectExit={true} as="source">
+        <Repl.Focus.Message />
+        <Terminal.Type text="Dispatch the parcels." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Dispatch complete." />
+        <Terminal.WaitForText text="1 ✓" />
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.Type text="unsent-witness" />
+        <Terminal.WaitForText text="unsent-witness" />
+        <Terminal.WaitForText text="1 · ✓ COMPLETED" as="round" />
+        <Terminal.Click at={round} />
+        <Terminal.WaitForText text="Dispatch receipt:" />
+        <Terminal.WaitForText text="<Output>" present={false} />
+        <Terminal.WaitForText text="Source" as="tab" />
+        <Terminal.Click at={tab} />
+        <Terminal.WaitForText text="BINDINGS" as="bindings" />
+        <Terminal.Click at={bindings} />
+        <Terminal.WaitForText text="entry-1 Input" />
+        <Terminal.Screenshot name="round-source" />
+        <Terminal.WaitForText text="<Output>" />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=unsent-witness&tab=source" />
+      <XMD.Repl resume={source.resume} expectExit={true} as="output">
+        <Terminal.WaitForText text="<Output>" />
+        <Terminal.WaitForText text="Source" as="sourceTab" />
+        <Terminal.WaitForText text="Output" row={sourceTab.row} as="tab" />
+        <Terminal.Click at={sourceTab} />
+        <Terminal.WaitForText text="> Source" row={sourceTab.row} />
+        <Terminal.Key key="ArrowRight" />
+        <Terminal.WaitForText text="> Output" row={sourceTab.row} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="<Output>" present={false} />
+        <Terminal.WaitForText text="Dispatch receipt:" />
+        <Terminal.Screenshot name="round-output" />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=unsent-witness&tab=output" />
+      <XMD.Repl resume={output.resume}>
+        <Terminal.WaitForText text="Dispatch receipt:" />
+        <Terminal.WaitForText text="<Output>" present={false} />
+        <Terminal.Resize columns={72} rows={20} />
+        <Terminal.WaitForText text="* Entries" row={1} />
+        <Terminal.WaitForText text="Source" as="sourceTab" />
+        <Terminal.Click at={sourceTab} />
+        <Terminal.WaitForText text="<Output>Dispatch receipt:" />
+        <Terminal.Screenshot name="round-source-narrow" />
+        <Terminal.WaitForText text="Output" row={sourceTab.row} as="outputTab" />
+        <Terminal.Click at={outputTab} />
+        <Terminal.WaitForText text="<Output>" present={false} />
+        <Terminal.WaitForText text="Dispatch receipt:" />
+        <Terminal.Screenshot name="round-output-narrow" />
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="unsent-witness" />
+      </XMD.Repl>
+    </Terminal>
+  </XMD.Build>
+</Test>

@@ -275,6 +275,9 @@ function screenPlacement(
   if (key.startsWith("work:crumb:")) {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
+  if (key.startsWith("round-tab:")) {
+    return { region: selected, groups: [horizontal("round-reading")] };
+  }
   if (key === "reading:anchor") {
     return { region: selected, entry: 1 };
   }
