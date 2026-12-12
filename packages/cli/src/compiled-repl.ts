@@ -10,6 +10,7 @@ import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
  * that was selected.
  */
 
+import { installDenoTodoWatch } from "./deno-todo-watch.ts";
 import { installTodoSource } from "./node-todo-source.ts";
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
@@ -54,6 +55,7 @@ export function* useCompiledRepl(command: readonly string[], interactive = true)
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
   yield* installTodoSource();
+  yield* installDenoTodoWatch();
   const reopen = { command: interactive && (yield* canUseBareXmd()) ? ["xmd"] : command };
   yield* installReplHost({
     reopen,
