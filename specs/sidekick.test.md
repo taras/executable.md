@@ -113,7 +113,7 @@
 
 ## Running Round activity
 
-<Test name="One Sidekick Round shows its agent's live activity and opens in Selected work" timeout="90s">
+<Test name="One Sidekick Round shows its agent's live activity and opens its saved Output" timeout="90s">
   <Cwd as="checkout" />
   <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
   <TempDir>
@@ -2039,8 +2039,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="1 ✓" />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text="unsent-witness" />
-        <Terminal.WaitForText text="unsent-witness" />
+        <Terminal.Type text="Check the parcel count." />
+        <Terminal.WaitForText text="Check the parcel count." />
         <Terminal.WaitForText text="1 · ✓ COMPLETED" as="round" />
         <Terminal.Click at={round} />
         <Terminal.WaitForText text="Dispatch receipt:" />
@@ -2054,8 +2054,9 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="<Output>" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
-      <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=unsent-witness&tab=source" />
+      <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings" />
       <XMD.Repl resume={source.resume} expectExit={true} as="output">
+        <Terminal.WaitForText text="entry-1 Input" />
         <Terminal.WaitForText text="<Output>" />
         <Terminal.WaitForText text="Source" as="sourceTab" />
         <Terminal.WaitForText text="Output" row={sourceTab.row} as="tab" />
@@ -2069,7 +2070,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Screenshot name="round-output" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
-      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=unsent-witness&tab=output" />
+      <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output" />
       <XMD.Repl resume={output.resume}>
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
@@ -2086,7 +2087,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Screenshot name="round-output-narrow" />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="unsent-witness" />
+        <Terminal.WaitForText text="Check the parcel count." />
       </XMD.Repl>
     </Terminal>
   </XMD.Build>

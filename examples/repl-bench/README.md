@@ -584,7 +584,7 @@ digit fails the step and reports the offered shortcuts. See the
 | --- | --- |
 | Sidekick Message | `<Repl.Focus.Message />` |
 | Transcript | `<Repl.Focus.Transcript />` |
-| Selected work | `<Repl.Focus.SelectedWork />` |
+| Round reading | `<Repl.Focus.SelectedWork />` |
 | Draft | `<Repl.Focus.Draft />` |
 | Tabs/Configure | `<Repl.Focus.Tabs />` |
 | Right reading | `<Repl.Focus.RightReading />` |
