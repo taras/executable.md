@@ -29,28 +29,34 @@ export function* installDenoTodoWatch(): Operation<void> {
       }
     }
 
+    let closing = false;
     function stopped(code: number): void {
-      watch.failed(new Error(`TODO directory watcher exited (${code})`));
+      if (!closing) {
+        watch.failed(new Error(`TODO directory watcher exited (${code})`));
+      }
     }
-    function removeListeners(): void {
-      worker?.off("message", message);
-      worker?.off("error", watch.failed);
-      worker?.off("exit", stopped);
-    }
-    yield* ensure(removeListeners);
+    const failed = watch.failed;
+    yield* ensure(function* () {
+      if (worker !== undefined) {
+        closing = true;
+        try {
+          yield* until(worker.terminate());
+        } finally {
+          worker.off("message", message);
+          worker.off("error", failed);
+          worker.off("exit", stopped);
+        }
+      }
+    });
     // Deno shares an FSEvents stream inside an isolate. Adding or removing a
     // watch can lose pending events for other subscriptions on that stream.
     worker = new Worker(new URL(import.meta.url));
     worker.on("message", message);
-    worker.on("error", watch.failed);
+    worker.on("error", failed);
     worker.on("exit", stopped);
+    // Worker threads communicate with their own isolate, without an origin.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
     worker.postMessage({ base: watch.base, target: watch.target });
-    const owned = worker;
-    return function* () {
-      owned.off("exit", stopped);
-      yield* until(owned.terminate());
-      removeListeners();
-    };
   });
 }
 
@@ -58,8 +64,8 @@ if (!isMainThread && parentPort !== null) {
   const port = parentPort;
   run(function* () {
     try {
-      const [event] = yield* once<MessageEvent[]>(port, "message");
-      const { base, target } = Request.parse(event.data);
+      const [request] = yield* once<MessageEvent[]>(port, "message");
+      const { base, target } = Request.parse(request.data);
       const directory = yield* until(Deno.realPath(base));
       const path = join(directory, basename(target));
       let watcher: Deno.FsWatcher | undefined;
