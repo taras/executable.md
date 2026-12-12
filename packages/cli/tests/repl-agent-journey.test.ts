@@ -1595,11 +1595,12 @@ function* beginJourney(options: {
 function* submitted(page: ReplPage, text: string, order: number): Operation<void> {
   yield* pasteDraft(page, text);
   yield* page.key("Tab");
-  yield* page.until("Send focused", (frame) => frame.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Send focused", (frame) => frame.shows(">Submit"));
   yield* page.key("Enter");
   yield* page.until(
     `the draft becoming entry ${order}`,
-    (frame) => railMark(frame, order) !== undefined && !frame.shows("✎ draft"),
+    (frame) => railMark(frame, order) !== undefined && !frame.shows("New round draft"),
   );
 }
 

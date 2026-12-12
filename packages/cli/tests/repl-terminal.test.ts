@@ -209,7 +209,8 @@ function* useApplication(model: ReplModel, size: ReplTerminalSize = WIDE): Opera
 function* submit(page: ReplPage, order: number, source: string): Operation<void> {
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
-  yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, order, "ok");
 }
@@ -338,9 +339,8 @@ describe("REPL terminal: responsive semantic frames", () => {
 
     // Each pane holds its own controls and no other pane's.
     expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:selector"))).toBe(true);
-    for (const key of ["entries:heading", "draft:new"]) {
-      expect([key, within(bounds("box:transcript"), frame.boundsOf(key))]).toEqual([key, true]);
-    }
+    expect(within(bounds("box:transcript"), frame.boundsOf("entries:heading"))).toBe(true);
+    expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
     }
@@ -2094,7 +2094,7 @@ describe("REPL bracketed paste", () => {
     );
     expect(page.repl.fake.prompts).toHaveLength(0);
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(0);
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 1, "ok");
     const history = yield* settledReading(page.repl);
     expect(history.model.entries).toHaveLength(1);
@@ -2319,9 +2319,9 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     yield* intoDraft(page);
 
     yield* page.key("Tab");
-    yield* page.until("focus moving forward", (one) => !one.shows("> Round"));
+    yield* page.until("focus moving forward", (one) => !one.shows("> New round draft"));
     yield* page.key("Backtab");
-    yield* page.until("focus coming back", (one) => one.shows("> Round"));
+    yield* page.until("focus coming back", (one) => one.shows("> New round draft"));
   });
 
   it("I1: going back inside a drawer stays inside it", function* () {
@@ -2385,12 +2385,12 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
       (one) => draftShows(one, "éx") && !draftShows(one, "y"),
     );
 
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 1, "ok");
     const settled = yield* page.until("the draft being spent", (one) => !draftOpen(one));
     expect(settled.shows("éx")).toBe(true);
     yield* page.key("Tab");
-    yield* page.until("focus moving off the draft", (one) => !one.shows("> Round"));
+    yield* page.until("focus moving off the draft", (one) => !one.shows("> New round draft"));
   });
 
   it("I1: text a row does not claim passes it on the way up", function* () {
@@ -3077,7 +3077,8 @@ function historyMarkers(reading: ScreenReading): string[] {
 function* submitPast(page: ReplPage, order: number): Operation<void> {
   yield* pasteDraft(page, `Entry ${order} text.`);
   yield* page.key("Tab");
-  yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
   yield* page.until(`ready for entry ${order + 1}`, (one) =>
     one.shows(`Ready for Entry ${order + 1}`),

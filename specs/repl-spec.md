@@ -513,8 +513,8 @@ empty, an Entries list with nothing in it yet, and a location of the form
 `xmd://repl/<execution>/entries` — the execution already exists, as an empty history
 file, before you have typed anything.
 
-Activate **+ New Round**, type or paste one XMD entry, then press Tab and Enter
-to activate **Send**. What was in the draft is now the
+Activate **+ New Round**, type or paste one XMD entry, then press Tab twice and Enter
+to activate **Submit**. What was in the draft is now the
 entry, and an admitted entry is immutable. The run begins, and the screen fills
 in as it goes — the scopes the entry admitted, the bindings its `eval` blocks
 published, the source a generated fragment produced before that fragment was
@@ -1227,7 +1227,7 @@ One private grant ledger belongs to each inherited Prompt scope.
 
 ## Move between regions and edit within them
 
-From the Round editor, one Tab enters Send without activating it. Continue
+From the Round editor, Tab focuses Discard, then Submit when enabled. Continue
 with Tab to reach the tabs, right reading, Message, History, Transcript, selected work
 and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
@@ -1300,7 +1300,7 @@ visual column; Home/End reaches that row's boundaries. Plain arrows stay in the
 field. Alt+Up/Down reaches its local actions, and Tab leaves its region. Each
 value keeps its own caret through focus departure, modal coverage and resize;
 an explicitly replaced value or a new question starts at its end. Enter in the
-Round editor inserts a newline. Enter on Send submits; other fields keep their
+Round editor inserts a newline. Enter on Submit admits the draft; other fields keep their
 submission or Apply meaning. Control-J, a shifted Enter and
 Terminal.app's Shift+Return insert a newline; releasing a key inserts nothing.
 Control-C in a focused Message that holds text clears it, as described under
@@ -1435,11 +1435,10 @@ works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
 
 Outside drawers, the identity header explains readiness and the next available
-action. When visible, the Round editor heading gives editing guidance, including
-Enter for a newline and Tab for Send. Other focus destinations remain available
+action. The Round editor heading reads **New round draft**. Other focus destinations remain available
 through the existing Tab traversal and Ctrl+G hints.
 
-The Round editor holds this execution's next document. Its Send runs that
+The Round editor holds this execution's next document. Its Submit runs that
 document. Enter in `Message Sidekick` asks the Sidekick. Typing and Backspace reach whichever holds focus and leave the other
 exactly as it was. Both texts survive switching tabs, navigating History and
 resizing. The location carries the Round draft. The execution keeps the
@@ -1746,7 +1745,7 @@ conversation filter and the Round draft.
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), selected work or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of selected work, followed immediately by compact History on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The **Transcript** on the left is the agent work this execution has, read as
@@ -1805,24 +1804,32 @@ in that trail except the last one is a way back out to it: the reading is alread
 at the last, and choosing an outer name leaves the reading there with the scopes
 beneath it no longer selected — the same thing choosing that scope's row in the
 catalog does. **+ New Round** replaces that reading with an inset, outlined Executable
-Markdown editor and a round bar at the bottom. The gold `Round n · draft`
-heading names the next round after the most recently admitted round, even when
-an earlier one was selected. At 72×20, New Round opens the Entries view first
-and shows the gold heading above the focused editor. At that size, focus on
-Send removes the heading and its key guidance from the frame and gives their
-rows to the editor. Returning focus to the editor restores them. The editor
-fills the available space above the round bar. When the draft is empty its first
-interior row shows the muted `Executable Markdown` placeholder. The Sidekick
+Markdown editor headed **New round draft**. Opening it focuses the field. At
+72×20 it opens the Entries view. An empty editor shows the muted
+`Executable Markdown` placeholder. Enter inserts a line. The Sidekick
 conversation and unsent Message remain available.
 
-The bar shows `✎ draft`, **Send** and **X**. Send is dim and admits nothing
-while the draft is empty. X discards the draft and returns focus to
-**+ New Round**. A refused submission leaves the text in the editor. Admission
-through Send or the Sidekick consumes the submitted draft, closes its editor
-and reveals the admitted entry's work. After Send admits a round, the bar shows
-`● running · user` and offers **Stop** for that exact round while it runs.
-History highlights the draft with `✎` while the editor is open and shows
-the running round with a spinner glyph after admission. Unfiltered Transcript
+Immediately below the editor, the secondary **Discard** and filled primary
+**Submit** actions align right with one cell between them. Empty Submit is
+disabled and skipped by Tab. Discarding an empty editor restores the prior
+selected work immediately. With any text, **Discard this draft?** opens with
+**Keep editing** focused. Keep editing or Escape restores editor focus, text
+and caret. Explicit **Discard** clears the draft and restores the prior
+reading. The next draft opens empty.
+
+At 160×36, History marks the open draft with a pencil and places the single
+**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Resizing
+preserves text, focus and caret.
+
+Idle Submit admits the document once, closes the editor, and shows the
+admitted work with the heading **Round n · running** before its first Output.
+The compact editor keeps Exit (or Detach) and the current session actions
+reachable, including Pause during preparation, Continue while paused, and
+Answer for a waiting question. At 120×30 these controls sit in the identity
+header. At 72×20 they sit to the left of the draft actions while editing.
+The running bar offers **Stop** for that Round. Output appears on the same
+Round as it arrives. A refused submission retains the draft. Sidekick
+admission also consumes the submitted draft. Unfiltered Transcript
 shows the round's `── Round n ──` separator alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
@@ -1939,7 +1946,7 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-History is one compact row at every size: one leading `[History]` button,
+When visible, History occupies one compact row with one leading `[History]` button,
 one mark for each entry in
 admission order, the head's own state, and the controls that are available now.
 It is a map of the whole recorded order, which is the one thing on this screen
@@ -1999,7 +2006,7 @@ active modal surface, dismissal returns focus to a usable control in that
 surface. No trailing History link is
 shown.
 
-The contextual controls sit at the right of the History row, side by side, each
+When History is visible, its contextual controls sit at the right of the row, side by side, each
 as wide as its own label so a pointer on one reaches that one. Order is priority:
 a control that will not fit whole is not drawn at all rather than drawn half off
 the row. It is not there in any sense — not a cell, not something a pointer can

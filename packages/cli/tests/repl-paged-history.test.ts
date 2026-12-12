@@ -285,12 +285,13 @@ describe("Paged REPL history", () => {
       '<Elicit schema={{type:"object",properties:{answer:{type:"string",enum:["continue"]}},required:["answer"],additionalProperties:false}} as="answer">Hold for navigation.</Elicit>',
     );
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* waiting.operation;
     yield* page.until(
       "the running third entry with its submitted Draft cleared",
-      (screen) => screen.shows("Entry 3 running") && !screen.shows("✎ draft"),
+      (screen) => screen.shows("Entry 3 running") && !screen.shows("New round draft"),
     );
     yield* page.press("Entries", { onRow: "Entries" });
     yield* page.until("the Entries catalog", (screen) => screen.shows("[close]"));

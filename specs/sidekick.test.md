@@ -264,7 +264,7 @@
           </Terminal.Region>
           <Terminal.WaitForText text="+ New Round" as="round" />
           <Terminal.Click at={round} />
-          <Terminal.WaitForText text="> Round 1 · draft" />
+          <Terminal.WaitForText text="> New round draft" />
           <Terminal.Type text={"Round draft &?="} />
           <Terminal.WaitForText text={"Round draft &?="} />
           <Terminal.Screenshot name={"exit-draft-saved-" + checkpoint} />
@@ -389,10 +389,11 @@
           <If condition={reason === "selected-entry"}>
             <Terminal.WaitForText text="+ New Round" as="round" />
             <Terminal.Click at={round} />
-            <Terminal.WaitForText text="> Round 1 · draft" />
+            <Terminal.WaitForText text="> New round draft" />
             <Terminal.Type text="Selected round." />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Send" />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text=">Submit" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="1 ✓" />
             <Repl.Focus.Message />
@@ -902,7 +903,7 @@
           <Terminal.Screenshot name={mode.name + "-completed"} />
           <Terminal.WaitForText text="+ New Round" as="newRound" />
           <Terminal.Click at={newRound} />
-          <Terminal.WaitForText text="Round 2 · draft" />
+          <Terminal.WaitForText text="New round draft" />
           <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="round" />
           <Terminal.Click at={round} />
           <Terminal.WaitForText text="Command stdout" as="stdout" />
@@ -1008,8 +1009,8 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="+ New Round" as="round" />
             <Terminal.Click at={round} />
             <Terminal.Type text={"```sh exec\nprintf '%s\\n' 'Independent Round running.'\nwhile [ ! -f round-release ]; do sleep 0.05; done\nprintf '%s\\n' 'Round finished.'\n```"} />
-            <Terminal.WaitForText text="✎ draft" as="draft" />
-            <Terminal.WaitForText text="Send" row={draft.row} as="runRound" />
+            <Terminal.WaitForText text="Discard" as="draft" />
+            <Terminal.WaitForText text="Submit" row={draft.row} as="runRound" />
             <Terminal.Click at={runRound} />
             <Terminal.WaitForText text="Independent Round running." />
           </If>

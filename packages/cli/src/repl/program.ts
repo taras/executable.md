@@ -2480,6 +2480,7 @@ function* drive(
             state = {
               ...state,
               humanRound: report.submission.entry,
+              confirmingDiscard: false,
               draftOpen: false,
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }

@@ -47,6 +47,7 @@ export type ReplAction =
   | { readonly kind: "noop" }
   | { readonly kind: "open-round-draft" }
   | { readonly kind: "close-round-draft" }
+  | { readonly kind: "confirm-discard" }
   | { readonly kind: "retry-restore" }
   | { readonly kind: "show-restore-error" }
   | {

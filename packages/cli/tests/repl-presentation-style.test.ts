@@ -126,6 +126,7 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
+  ROUND_RUNNING,
   BINDINGS,
   composerAt,
   composerShown,
@@ -728,9 +729,9 @@ function* exchange(page: ReplPage, order: number, one: Exchange): Operation<void
       `Entry ${order} waiting for an answer with its Draft Stop`,
       (reading) =>
         reading.shows(`Entry ${order} waiting for an answer`) &&
-        reading.found("Stop", { onRow: "+ New Round" }) === 1,
+        reading.found("Stop", ROUND_RUNNING) === 1,
     );
-    yield* page.press("Stop", { onRow: "+ New Round" });
+    yield* page.press("Stop", ROUND_RUNNING);
   }
   yield* entrySettles(page, order, one.outcome);
   yield* page.until(`the Sidekick saying ${one.said}`, (reading) =>
@@ -754,10 +755,7 @@ function* reachWorkspace(size: ReplTerminalSize): Operation<ReplPage> {
   page.repl.fake.script({ reply: submitting(`${RUNNING_SOURCE}\n${AGENT_TAIL}`) });
   page.repl.fake.script(HELD_AGENT);
   yield* sendMessage(page, "second request");
-  yield* page.until(
-    "Entry 2 running",
-    (reading) => reading.found("Stop", { onRow: "+ New Round" }) === 1,
-  );
+  yield* page.until("Entry 2 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
   yield* page.repl.fake.holdingTurns(1);
   return page;
 }
@@ -777,12 +775,10 @@ function* reachOutcomes(size: ReplTerminalSize): Operation<ReplPage> {
   page.repl.fake.script(HELD_AGENT);
   yield* pasteDraft(page, `${RUNNING_SOURCE}\n${AGENT_TAIL}`);
   yield* page.key("Tab");
-  yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
-  yield* page.until(
-    "Entry 4 running",
-    (reading) => reading.found("Stop", { onRow: "+ New Round" }) === 1,
-  );
+  yield* page.until("Entry 4 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
   yield* page.repl.fake.holdingTurns(1);
   page.repl.fake.script({ reply: `${ROUNDING_QUESTION}\n` });
   yield* sendMessage(page, "fifth request");
@@ -980,7 +976,14 @@ function columnsOf(observed: Observed): Record<string, ReplBounds> {
 function expectRoundBar(observed: Observed, column: ReplBounds): void {
   const bar = regionOf(observed, "box:round-bar");
   expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y);
-  expect(within(placed(observed, "draft:new"), bar)).toBe(true);
+  expect(
+    within(
+      placed(observed, "draft:new"),
+      regionOf(observed, "box:history").width === WIDE.columns
+        ? regionOf(observed, "box:history")
+        : bar,
+    ),
+  ).toBe(true);
   expect(within(bar, column)).toBe(true);
 }
 
@@ -5651,11 +5654,16 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(focusKeyOf(presenter)).toBe("footer:input");
     expect(input).toEqual(draftBox);
     const draftHeading = regionOf(editing, "box:round-editor:heading");
-    expect(textOf(grid, draftHeading)).toContain("> Round");
-    expect(inkOfSpan(grid, draftHeading, "Round").attrs).toContain(BOLD);
+    expect(textOf(grid, draftHeading)).toContain("> New round draft");
+    expect(inkOfSpan(grid, draftHeading, "round").attrs).toContain(BOLD);
     expect(grid.styleAt(draftHeading.x + draftHeading.width - 1, draftHeading.y).background).toBe(
       REPL_PALETTE.focusSurface,
     );
+    const submit = placed(editing, "draft:send");
+    const discard = placed(editing, "draft:close");
+    expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
+    expect(grid.styleAt(discard.x, discard.y).background).not.toBe(REPL_PALETTE.buttonSurface);
+    expect(submit.x - (discard.x + discard.width)).toBe(1);
     const message = placed(editing, "sidekick:message");
     expect(grid.styleAt(message.x, message.y).attrs.includes(BOLD)).toBe(false);
     const value = cellOf(editing, grid, "box:round-editor:body", "<PriceSummary");
@@ -6115,7 +6123,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
       },
     };
     const draft = { ...view, state: { ...view.state, draftOpen: true } };
-    const medium = { ...draft, size: MEDIUM };
+    const medium = { ...view, size: MEDIUM };
     const selected = {
       ...view,
       state: {
@@ -6342,8 +6350,8 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     yield* page.until("the Entries catalog", drawerOpen);
     yield* closeDrawer(page);
     const entries = page.screen();
-    expect(entries.shows("· draft")).toBe(true);
-    expect(entries.found("Stop", { onRow: "+ New Round" })).toBe(1);
+    expect(entries.shows("New round draft")).toBe(true);
+    expect(entries.found("Stop", { onRow: "Discard" })).toBe(1);
     for (const control of ["Sessions", "Entries"]) {
       expect({ control, shown: entries.shows(control) }).toEqual({ control, shown: true });
     }
@@ -6540,17 +6548,17 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows(SIDEKICK)).toBe(true);
     expect(wide.shows("[History]")).toBe(true);
     expect(trayFound(wide, SEND)).toBe(1);
-    expect(wide.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
-    expect(medium.shows("[History]")).toBe(true);
-    expect(medium.shows("> Round 1 · draft")).toBe(true);
+    expect(medium.shows("[History]")).toBe(false);
+    expect(medium.shows("> New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
-    expect(narrow.shows("[History]")).toBe(true);
-    expect(narrow.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(narrow.shows("[History]")).toBe(false);
+    expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
 
@@ -6588,7 +6596,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     yield* intoComposer(page);
     const reading = page.screen();
     expect(trayFound(reading, SEND)).toBe(1);
-    expect(reading.found("Send", { onRow: "✎ draft" })).toBe(1);
+    expect(reading.found("Submit", { onRow: "Discard" })).toBe(1);
   });
 
   it("keeps terminal surfaces on the accepted palette", function* () {

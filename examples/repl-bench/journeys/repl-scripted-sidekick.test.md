@@ -33,7 +33,8 @@
       <ReplBench.Type text={source} />
       <ReplBench.WaitForText text={index===11 ? "Bg row 69" : "value={"+index+"}"} />
       <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
+      <ReplBench.Key key="Tab" />
+      <ReplBench.WaitForText text=">Submit" />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text={"Ready for Entry "+(index+2)} />
     </Each>

@@ -2314,7 +2314,8 @@ describe("Tier TE — the two configured agents each do their own work", () => {
     repl.fake.script({ reply: `${ANSWERED}\n` });
     yield* pasteDraft(page, ASKING);
     yield* page.key("Tab");
-    yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's own Agent answering", (one) => one.shows(ANSWERED));
 

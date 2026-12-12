@@ -670,7 +670,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       // without yielding would lose the tail of it — and losing the tail of what
       // somebody typed is the kind of defect a single keypress never shows.
       yield* pty.type("\x074\r");
-      yield* showing(pty, "> Round", LEAVE_MS);
+      yield* showing(pty, "> New round draft", LEAVE_MS);
       yield* pty.type(BURST);
       yield* showing(pty, BURST, LEAVE_MS);
 

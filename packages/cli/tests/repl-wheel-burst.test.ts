@@ -233,7 +233,7 @@ describe("wheel bursts in one input chunk", () => {
           draftHolds(one, "/>"),
         );
         const before = tailLines(drafted);
-        yield* page.press("Send", { onRow: "✎ draft" });
+        yield* page.press("Submit", { onRow: "Discard" });
         const refused = yield* page.until("the staged refusal", (one) => one.shows(refusal));
         const start = tailLines(refused);
         expect(start.length + 2).toBeLessThan(before.length);
