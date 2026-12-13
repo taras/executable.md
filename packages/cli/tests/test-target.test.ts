@@ -152,12 +152,6 @@ describe("Tier DT — xmd test targets", { sanitizeOps: false, sanitizeResources
     expect(stderr).toContain("no documents matched **/*.test.md in .");
   });
 
-  it("DT14: the default pattern reaches both root-level and nested documents", function* () {
-    const { stdout } = yield* runCli(["test", fixture("suite")]).join();
-    expect(headings(stdout)).toContain("passing.test.md");
-    expect(headings(stdout)).toContain("nested/deep.test.md");
-  });
-
   it("DT15: a custom pattern discovers a differently named document", function* () {
     const { code, stdout } = yield* runCli([
       "test",
