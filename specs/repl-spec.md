@@ -1816,7 +1816,7 @@ selected work immediately. With any text, **Discard this draft?** opens with
 **Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
 immediately below the question. Keep editing or Escape restores editor focus, text
 and caret. Explicit **Discard** clears the draft and restores the prior
-reading. The next draft opens empty.
+reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
 At 160×36, History marks the open draft with a pencil and places the single
 **+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Resizing

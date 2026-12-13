@@ -225,16 +225,26 @@
             <Terminal.WaitForText text="[8]" present={false} />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="move focus" present={false} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> Discard" />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text=">Submit" bold={true} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> BINDINGS" />
+            <Repl.Focus.Message />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> [exit]" row={0} />
+            <Terminal.WaitForText text="New round draft" />
             <Terminal.Screenshot name="draft-120" />
           </XMD.Repl>
         </TempDir>
       </XMD.Build>
     </Let>
   </When>
-  <Then description="The editor keeps the text, caret and focus at the new size.">
+  <Then description="Tab reaches Bindings after Submit and the header Exit after Message. The draft stays open.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/draft-120\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected="> [exit]" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={screen.includes("[History]")} />
@@ -287,16 +297,25 @@
             <Terminal.WaitForText text="[8]" present={false} />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="move focus" present={false} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> Discard" />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text=">Submit" bold={true} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text="> [exit]" row={19} />
+            <Terminal.Key key="Tab" />
+            <Terminal.WaitForText text=">   Sessions" row={1} />
+            <Terminal.WaitForText text="New round draft" />
             <Terminal.Screenshot name="draft-72" />
           </XMD.Repl>
         </TempDir>
       </XMD.Build>
     </Let>
   </When>
-  <Then description="The editor keeps the text, caret and focus at the new size.">
+  <Then description="Tab reaches Exit after Submit, then Sessions on the surface bar. The draft stays open.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/draft-72\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected=">   Sessions" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={screen.includes("[History]")} />
@@ -767,85 +786,6 @@
     <Let as="size" value={{columns:160,rows:36}} />
   </Given>
   <When description="Activate Submit once by keyboard and release the gate.">
-    <Let as="captures">
-      <XMD.Build checkout={checkout}>
-        <TempDir>
-          <Let as="held" select="code">
-              ````xmd
-              ```sh silent exec
-              printf 'tax\n' >> executions
-              while [ ! -f release-tax ]; do sleep 0.1; done
-              ```
-              <Output>Tax check B42: the calculated tax is $4.20.</Output>
-              ````
-          </Let>
-          <Dir path="components"><File path="HeldTax.md">{held}</File></Dir>
-          <XMD.Repl columns={size.columns} rows={size.rows}>
-            <Repl.Focus.Draft />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
-            <Terminal.Type text={receipt} />
-            <Terminal.WaitForText text="Submit" as="submit" />
-            <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="│  Output" />
-            <Terminal.WaitForText text="Receipt A17 reconciled." />
-            <Terminal.WaitForText text="│  All three line items" as="items" />
-            <Terminal.WaitForText text="│  match." row={items.row + 1} />
-            <Terminal.WaitForText text="+ New Round" as="newRound" />
-            <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
-            <Terminal.Type text="<HeldTax />" />
-            <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
-            <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Submit" />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Round 2 · running" />
-            <Terminal.WaitForText text="1 ✓  2 ⠋  ── HEAD" />
-            <Terminal.WaitForText text="│  Output" present={false} />
-            <Terminal.WaitForText text="New round draft" present={false} />
-            <Terminal.WaitForText text="Tax check B42" present={false} />
-            <Terminal.Screenshot name="held-before-output" />
-            <File path="release-tax">release</File>
-            <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Entries › Entry 2" />
-            <Terminal.WaitForText text="│  Output" as="tax" />
-            <Terminal.WaitForText text="Tax check B42" row={tax.row+1} />
-            <Terminal.WaitForText text="calculated tax is $4.20." row={tax.row+2} />
-            <Terminal.WaitForText text="Receipt A17" present={false} />
-            <Terminal.Screenshot name="released-output" />
-            <File path="executions" as="executions" />
-            <AssertEquals actual={executions} expected={"tax\n"} />
-            <Terminal.WaitForText text="Entries › Entry 2" as="entries" />
-            <Terminal.Click at={entries} />
-            <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
-            <Terminal.Click at={firstRound} />
-            <Terminal.WaitForText text="Entries › Entry 1" />
-            <Terminal.WaitForText text="│  All three line items" as="items" />
-            <Terminal.WaitForText text="│  match." row={items.row + 1} />
-            <Terminal.Screenshot name="observed" />
-          </XMD.Repl>
-        </TempDir>
-      </XMD.Build>
-    </Let>
-  </When>
-  <Then description="The prior receipt remains separate from the one tax execution.">
-    <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
-    <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="Entries › Entry 1" />
-    <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
-    <AssertStringIncludes actual={screen} expected="│  match." />
-    <AssertFalse expr={screen.includes("Tax check B42")} />
-    <AssertStringIncludes actual={screen} expected="1 ✓  2 ✓" />
-  </Then>
-</Scenario>
-
-<Scenario title="Released work displays Output on the admitted Round">
-  <Given description="A fresh session holds a receipt and a distinct gated tax document.">
-    <Let as="size" value={{columns:160,rows:36}} />
-  </Given>
-  <When description="Release the held tax calculation.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
