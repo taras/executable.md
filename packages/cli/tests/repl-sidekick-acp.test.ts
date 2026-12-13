@@ -15,6 +15,7 @@ import { exec, ProcessApi, Stdio } from "@effectionx/process";
 import { selectJson } from "@executablemd/core/host";
 import { openReplSession } from "../src/repl/session.ts";
 import { Component, Execution } from "@executablemd/core";
+import type { Json } from "@executablemd/core";
 import { Agent } from "@executablemd/agent/api";
 import { API } from "@executablemd/runtime";
 import { createHash } from "node:crypto";
@@ -1534,6 +1535,197 @@ describe("minimal live Sidekick ACP attachment", () => {
     expect(one.held.fake.prompts).toHaveLength(calls);
     expect(launches).toBe(1);
     expect(yield* records(one.held.execution)).toEqual(beforeChat);
+  });
+
+  it("1676: Journal associates each saved Prompt with its own retained usage across agents, endings and reopening", function* () {
+    const held = yield* useHarness(undefined, {
+      promptUsageHost: { host: "deno-source", xmd: { version: "0.0.0-1676" } },
+      acp: {
+        adapterBuild: (agent) => ({ version: agent === "codex" ? "1.8.0" : "0.70.0" }),
+        advertiseNativeLaunch: [],
+        advertiseClientNativeAttachment: [],
+        // deno-lint-ignore require-yield
+        *agentProcessEnv() {
+          return {
+            CLAUDE_CODE_EXECUTABLE: fileURLToPath(
+              new URL("../../acp/tests/fixtures/fake-claude-cli.cjs", import.meta.url),
+            ),
+          };
+        },
+      },
+    });
+    const reads = () => rootReads(held.session, held.profile);
+    const query =
+      '[.records[] | select(.prompt != null) | {"prompt": .prompt, "agent": .agent, "status": .status, "usage": .usage}]';
+    const row = z
+      .object({ prompt: z.number(), agent: z.string(), status: z.string(), usage: z.json() })
+      .strict();
+    function* submitted(source: string, succeeds: boolean): Operation<void> {
+      const entry = yield* held.session.submit(source);
+      if (!entry.ok) {
+        throw entry.error;
+      }
+      expect((yield* entry.value.join()).ok).toBe(succeeds);
+    }
+    function* journal(entry: number, yq: string): Operation<Json> {
+      const page = yield* reads().inspectJournal({ entry, yq });
+      if (!page.ok) {
+        throw page.error;
+      }
+      return page.value.value;
+    }
+
+    // Both turns are held in flight together, so the two Prompts genuinely run
+    // in parallel; each scripted reading is told apart by its counters.
+    const scripted = [
+      {
+        reply: "first answer",
+        usage: {
+          promptMessageId: "message-first-1676",
+          acpxRecordId: "record-first-1676",
+          sessionId: "session-first-1676",
+          response: { inputTokens: 1200, outputTokens: 180 },
+        },
+      },
+      { reply: "second answer", usage: { response: { inputTokens: 0 } } },
+    ] as const;
+    for (const turn of scripted) {
+      held.fake.script({ ...turn, held: true });
+    }
+    const parallel = yield* held.session.submit(
+      '<All><Spawn><Prompt text="measure for claude" agent="claude" /></Spawn>' +
+        '<Spawn><Prompt text="measure for codex" agent="codex" /></Spawn></All>',
+    );
+    if (!parallel.ok) {
+      throw parallel.error;
+    }
+    yield* held.fake.holdingTurns(2);
+    held.fake.releaseTurn();
+    held.fake.releaseTurn();
+    expect((yield* parallel.value.join()).ok).toBe(true);
+    const arrived = held.fake.prompts.slice(-2);
+    const expectedTokens = (agent: string) =>
+      scripted[arrived.findIndex((text) => text.includes(`measure for ${agent}`))].usage.response;
+    const semantics = {
+      claude: { scope: "main-loop", counter: "turn-total" },
+      codex: { scope: "last-request", counter: "snapshot" },
+    } as const;
+
+    const rows = z.array(row).parse(yield* journal(1, query));
+    expect(new Set(rows.map((one) => one.agent))).toEqual(new Set(["claude", "codex"]));
+    expect(new Set(rows.map((one) => one.prompt)).size).toBe(2);
+    for (const one of rows) {
+      const agent = one.agent === "claude" ? "claude" : "codex";
+      expect(one.status).toBe("completed");
+      expect(one.usage).toEqual({
+        readings: [
+          {
+            source: "response",
+            kind: "tokens",
+            ...semantics[agent],
+            tokens: expectedTokens(agent),
+          },
+        ],
+        coverage: expect.objectContaining({ finalReport: "received", outerPrompt: "partial" }),
+      });
+      const turn = held.session.model.entries[0].turns.find(
+        (saved) => saved.sequence === one.prompt - 1,
+      );
+      expect(turn?.input).toBe(`measure for ${agent}`);
+      expect(turn?.text).toBe(
+        scripted[arrived.findIndex((text) => text.includes(`measure for ${agent}`))].reply,
+      );
+    }
+    const claude = rows.find((one) => one.agent === "claude")?.usage;
+    const codex = rows.find((one) => one.agent === "codex")?.usage;
+    expect(JSON.stringify(claude)).toContain('"claude-imputed-zero"');
+    expect(JSON.stringify(codex)).toContain('"codex-last-request-only"');
+    // A missing count stays absent beside a reported zero.
+    const zeroed = rows.find((one) => expectedTokens(one.agent) === scripted[1].usage.response);
+    expect(
+      yield* journal(
+        1,
+        `.records[] | select(.prompt == ${zeroed?.prompt}) | .usage.readings[0].tokens`,
+      ),
+    ).toEqual({ inputTokens: 0 });
+    const whole = JSON.stringify(yield* journal(1, "."));
+    for (const identity of ["message-first-1676", "record-first-1676", "session-first-1676"]) {
+      expect(whole).not.toContain(identity);
+    }
+    expect(whole).not.toContain("0.0.0-1676");
+    expect(yield* journal(1, "[.records[] | select(.prompt == null) | .usage] | unique")).toEqual([
+      null,
+    ]);
+
+    held.fake.script({
+      failure: "controlled usage failure",
+      usage: { response: { inputTokens: 50, outputTokens: 5 } },
+    });
+    yield* submitted('<Prompt text="fail after spending" agent="codex" />', false);
+    held.fake.script({ cancelled: true, usage: { response: { inputTokens: 70 } } });
+    yield* submitted('<Prompt text="cancel after spending" agent="claude" />', false);
+    const failed = z.array(row).parse(yield* journal(2, query));
+    expect(failed).toEqual([
+      {
+        prompt: 1,
+        agent: "codex",
+        status: "failed",
+        usage: {
+          readings: [
+            {
+              source: "response",
+              scope: "last-request",
+              kind: "tokens",
+              counter: "snapshot",
+              tokens: { inputTokens: 50, outputTokens: 5 },
+            },
+          ],
+          coverage: expect.objectContaining({ finalReport: "received" }),
+        },
+      },
+    ]);
+    const cancelled = z.array(row).parse(yield* journal(3, query));
+    expect(cancelled).toEqual([
+      {
+        prompt: 1,
+        agent: "claude",
+        status: "cancelled",
+        usage: {
+          readings: [
+            {
+              source: "response",
+              scope: "main-loop",
+              kind: "tokens",
+              counter: "turn-total",
+              tokens: { inputTokens: 70 },
+            },
+          ],
+          coverage: expect.objectContaining({ finalReport: "received" }),
+        },
+      },
+    ]);
+
+    // Reading again, and reading after reopening, answers from retained
+    // records alone: no provider turn starts and nothing is written.
+    const live = [yield* journal(1, query), yield* journal(2, query), yield* journal(3, query)];
+    const bytes = yield* readTextFile(held.execution.stream.path);
+    const calls = held.fake.prompts.length;
+    expect([yield* journal(1, query), yield* journal(2, query), yield* journal(3, query)]).toEqual(
+      live,
+    );
+    const reopened = yield* held.repository.open(held.execution.id);
+    const cold = yield* openReplSession({ execution: reopened });
+    if (!cold.ok) {
+      throw cold.error;
+    }
+    const coldReads = rootReads(cold.value, held.profile);
+    for (const [index, expected] of live.entries()) {
+      expect(yield* coldReads.inspectJournal({ entry: index + 1, yq: query })).toEqual(
+        Ok({ value: expected, next: null, prev: null, last: null }),
+      );
+    }
+    expect(held.fake.prompts).toHaveLength(calls);
+    expect(yield* readTextFile(held.execution.stream.path)).toBe(bytes);
   });
 
   it("A1/A3: the actual embedded provider keeps serial attachment identity and completing RPC metadata", function* () {

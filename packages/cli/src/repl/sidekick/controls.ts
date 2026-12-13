@@ -802,10 +802,12 @@ function entryInspections(requests: SidekickRequests, journal: ControlJournal): 
         additionalProperties: false,
       },
       description:
-        "Inspect saved commands and Prompt failures in one entry. " +
+        "Inspect saved commands, Prompt failures and Prompt usage in one entry. " +
         "`<REPL.Entry.Journal entry={22} yq={'[.records[] | select(.prompt != null and .status == \"failed\")]'} />` " +
         "finds failed Prompts across the complete entry before paging. Select a returned " +
         "Prompt number with .records[] | select(.prompt == 9) | .promptError to read its saved error. " +
+        'Compare agents with [.records[] | select(.prompt != null) | {"prompt": .prompt, "agent": .agent, "usage": .usage}]; ' +
+        "usage null is unknown, not zero. " +
         "Read .exec.exitCode, .exec.stdout and .exec.stderr on a command record; " +
         "reuse next, prev or last as yq with the same positive entry. " +
         "Use maxBytes={8388608} for an 8 MiB compact UTF-8 JSON response budget; navigation carries it, and a later explicit budget overrides it.",
