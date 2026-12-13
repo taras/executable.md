@@ -3109,6 +3109,27 @@ function respond(request) {
     ).toEqual([null]);
   });
 
+  it("1676: a saved Prompt from before usage was retained reads unknown usage", function* () {
+    const events = yield* savedEvents();
+    expect(JSON.stringify(events)).not.toContain('"usage"');
+    const reads = readsOver(projectedOf(events));
+    const rows = answered(
+      yield* reads.inspectJournal({
+        entry: 1,
+        yq: '[.records[] | select(.prompt != null) | {"prompt": .prompt, "usage": .usage}]',
+      }),
+    ).value;
+    expect(rows).toEqual(Array.from({ length: 9 }, (_, at) => ({ prompt: at + 1, usage: null })));
+    expect(
+      answered(
+        yield* reads.inspectJournal({
+          entry: 1,
+          yq: "[.records[] | select(.prompt == null) | .usage] | unique",
+        }),
+      ).value,
+    ).toEqual([null]);
+  });
+
   it("E2: a relative read pins its continuation to the entry it resolved", function* () {
     const events = yield* savedEvents();
     // A real session over the saved history, so the later admission below is

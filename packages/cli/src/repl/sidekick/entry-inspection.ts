@@ -49,6 +49,7 @@ import { queryJournal } from "./journal-query.ts";
 
 import type { ReplAgentTurn, ReplEntry, ReplPosition, ReplRecord } from "../model.ts";
 import type { ReplEntryExecution } from "../session.ts";
+import type { ReplUsage } from "../usage.ts";
 
 /** Why one inspection could not be performed. */
 export class EntryInspectionError extends Error {
@@ -150,6 +151,7 @@ type PageRecord = {
   readonly prompt: number | null;
   readonly agent: string | null;
   readonly promptError: NonNullable<ReplAgentTurn["error"]> | null;
+  readonly usage: ReturnType<typeof pageUsage>;
   readonly exec: {
     readonly exitCode: number;
     readonly stdout?: string;
@@ -634,6 +636,29 @@ function pageRecord(record: ReplRecord, turn: ReplAgentTurn | undefined): PageRe
     agent: record.agent ?? null,
     exec: record.exec ?? null,
     promptError: turn !== undefined && turn.status !== "completed" ? (turn.error ?? null) : null,
+    usage: pageUsage(turn?.usage),
+  });
+}
+
+/**
+ * One saved Prompt's retained usage readings and coverage, or `null` where none
+ * was retained. A record's request, message and session identities and its
+ * build provenance stay out of a page.
+ */
+function pageUsage(usage: ReplUsage | undefined) {
+  if (usage === undefined) {
+    return null;
+  }
+  return Object.freeze({
+    readings: usage.readings.map((reading) =>
+      reading.kind === "tokens"
+        ? { ...reading, tokens: reading.tokens === null ? null : { ...reading.tokens } }
+        : { ...reading },
+    ),
+    coverage: Object.freeze({
+      ...usage.coverage,
+      limitations: [...usage.coverage.limitations],
+    }),
   });
 }
 

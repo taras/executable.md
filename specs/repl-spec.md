@@ -4369,12 +4369,30 @@ diagnostic object with an 8 MiB response budget:
 ```
 
 Each record carries `marker`, `type`, nullable
-`name`, `position`, `prompt` and `agent`, its `status`, `exec` and required nullable `promptError`. A supported
+`name`, `position`, `prompt` and `agent`, its `status`, `exec`, and required nullable `promptError`
+and `usage`. A supported
 settled exec has `{exitCode,stdout?,stderr?}`; other records have `exec: null`.
 Missing channels are absent members, retained empty channels are empty strings,
 and timeout, cancellation or missing results invent no exit or complete output.
 Protocol `ok`, a nonzero command exit and the enclosing failed entry remain
-separate facts. Journal exposes no arbitrary result payload or provider data.
+separate facts. Journal exposes no arbitrary result payload or provider data
+beyond a Prompt's retained usage.
+
+`usage` is the saved Prompt's provider-reported usage, `{readings,coverage}`,
+exactly as its record retains them under the
+[Prompt usage contract](acp-client-spec.md#prompt-usage): each reading keeps its
+source, scope, counter and counters, and coverage keeps its limitations. An
+omitted counter is unknown and stays distinct from a reported zero. A failed or
+cancelled Prompt shows whatever its acknowledged record retained. A non-Prompt
+record, and a Prompt whose record retained no usage, has `usage: null`, which is
+unknown rather than zero. The record's request, message and session identities
+and its build provenance are not exposed. Compare agents in one entry, including
+Prompts that ran in parallel, by their own rows:
+
+```xmd
+<REPL.Entry.Journal entry={62}
+yq={'[.records[] | select(.prompt != null) | {"prompt": .prompt, "agent": .agent, "usage": .usage}]'} />
+```
 
 `execution` is exactly this host's observation of the selected entry:
 

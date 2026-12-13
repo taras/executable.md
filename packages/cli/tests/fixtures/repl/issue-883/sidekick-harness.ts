@@ -1,4 +1,4 @@
-import type { PromptUsageHost } from "@executablemd/acp";
+import type { AcpxProviderDependencies, PromptUsageHost } from "@executablemd/acp";
 import { useNodeReplProjectAccess } from "../../../../src/node-repl-project-access.ts";
 import { testForSidekick } from "../../../../src/repl/sidekick/admission.ts";
 import { pairedLocation } from "../../../../src/repl/sidekick/history.ts";
@@ -132,6 +132,14 @@ export function* useHarness(
     readonly fill?: (source: string) => Operation<Result<void>>;
     /** The host's own build facts, for a case about the Prompt usage it retains. */
     readonly promptUsageHost?: PromptUsageHost;
+    /** The adapter builds and child environment a case about adapter usage semantics names. */
+    readonly acp?: Pick<
+      AcpxProviderDependencies,
+      | "adapterBuild"
+      | "agentProcessEnv"
+      | "advertiseNativeLaunch"
+      | "advertiseClientNativeAttachment"
+    >;
   } = {},
 ): Operation<Harness> {
   // An entry's eval block compiles through a module this host has to supply, so
@@ -180,6 +188,7 @@ export function* useHarness(
         sessionStore: makeStore(),
         agentRegistry: makeRegistry({ [AGENT]: `${AGENT}-cmd` }),
         ...(extra.promptUsageHost === undefined ? {} : { promptUsageHost: extra.promptUsageHost }),
+        ...extra.acp,
       },
       // The scripted agent, named to the profile rather than left to the
       // environment: the Sidekick assembly is built with it, and a conversation
