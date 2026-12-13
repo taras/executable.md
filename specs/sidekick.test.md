@@ -1122,91 +1122,15 @@ before allowing their replies to stream.
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
-        <Terminal.WaitForText text="Agent › Session · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
-        <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent › Session · 1s" />
-        <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" />
-        <Terminal.Screenshot name="activity-prompt-entry" />
-        <File path="generic">release</File>
-        <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" />
-        <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
-        <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" />
-        <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
-        <Terminal.Screenshot name="activity-before-prompt-exit" />
-        <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent › Session · 5s" />
-        <Terminal.Screenshot name="activity-after-prompt-exit" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
 
-<Test name="Detailed activity measures the deepest active component" timeout="90s">
-  <Cwd as="checkout" />
-  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
-  <TempDir>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
-        <Repl.Focus.Message />
-        <Terminal.Type text="Inspect active work: plain." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: plain." />
-        <XMD.Repl.SidekickStatus as="chat" />
-        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
-        <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.WaitForText text="Agent › Session · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
-        <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent › Session · 1s" />
-        <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" />
-        <Terminal.Screenshot name="activity-prompt-entry" />
-        <File path="generic">release</File>
-        <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" />
-        <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
-        <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" />
-        <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
-        <Terminal.Screenshot name="activity-before-prompt-exit" />
-        <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent › Session · 5s" />
-        <Terminal.Screenshot name="activity-after-prompt-exit" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
+        The activity line follows the active component under the running Round. The Session appears at its entry time.
 
-<Test name="Detailed activity returns to the still-active parent" timeout="90s">
-  <Cwd as="checkout" />
-  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
-  <TempDir>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
-        <Repl.Focus.Message />
-        <Terminal.Type text="Inspect active work: plain." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: plain." />
-        <XMD.Repl.SidekickStatus as="chat" />
-        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
-        <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
         <Terminal.WaitForText text="Agent › Session · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
         <Terminal.WaitForText text="Agent › Session · 1s" />
+
+        When the Prompt enters, the path extends to it and its timer starts at zero. The deepest active component supplies the elapsed time as the clock advances.
+
         <File path="prompt-enter">release</File>
         <Terminal.WaitForText text="Agent › Session › Prompt · 0s" />
         <Terminal.Screenshot name="activity-prompt-entry" />
@@ -1218,6 +1142,9 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Agent › Session › Prompt · 4s" />
         <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
+
+        When the Prompt exits, the activity line returns to the still-active Session and includes the time spent in the Prompt.
+
         <File path="prompt-exit">release</File>
         <Terminal.WaitForText text="Agent › Session · 5s" />
         <Terminal.Screenshot name="activity-after-prompt-exit" />
@@ -1344,114 +1271,18 @@ before allowing their replies to stream.
         <File path="prompt-enter">release</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 0s" />
         <Terminal.Screenshot name="activity-prompt-entry" />
-        <File path="generic">release</File>
-        <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 1s" />
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
-        <File path="provider-shell">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 0s" />
-        <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
-        <Terminal.Screenshot name="activity-provider-shell" />
-        <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
-        <File path="provider-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 4s" />
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
-        <Terminal.Screenshot name="activity-before-prompt-exit" />
-        <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 5s" />
-        <Terminal.Screenshot name="activity-after-prompt-exit" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
 
-<Test name="Detailed shell activity exposes only its label and timer" timeout="90s">
-  <Cwd as="checkout" />
-  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
-  <TempDir>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
-        <Repl.Focus.Message />
-        <Terminal.Type text="Inspect active work: named." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: named." />
-        <XMD.Repl.SidekickStatus as="chat" />
-        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
-        <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
-        <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 1s" />
-        <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 0s" />
-        <Terminal.Screenshot name="activity-prompt-entry" />
-        <File path="generic">release</File>
-        <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 1s" />
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
-        <File path="provider-shell">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 0s" />
-        <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
-        <Terminal.Screenshot name="activity-provider-shell" />
-        <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
-        <File path="provider-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 4s" />
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
-        <Terminal.Screenshot name="activity-before-prompt-exit" />
-        <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 5s" />
-        <Terminal.Screenshot name="activity-after-prompt-exit" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
+        Generic provider activity leaves the Prompt active. Only an explicit provider shell start adds Shell under that Prompt.
 
-<Test name="Detailed activity resumes the shell parent’s clock" timeout="90s">
-  <Cwd as="checkout" />
-  <Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
-  <TempDir>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
-        <Repl.Focus.Message />
-        <Terminal.Type text="Inspect active work: named." />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: named." />
-        <XMD.Repl.SidekickStatus as="chat" />
-        <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
-        <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
-        <Terminal.Region name="sidekick-composer">
-          <Terminal.WaitForText text="Send sidekick a message" />
-        </Terminal.Region>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
-        <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) · 1s" />
-        <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 0s" />
-        <Terminal.Screenshot name="activity-prompt-entry" />
         <File path="generic">release</File>
         <File path="clock-2">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 1s" />
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
         <File path="provider-shell">release</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 0s" />
+
+        The Shell row shows its label and elapsed time at the end of the activity path. Command, arguments and output stay out of that row.
+
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell · 3s" endOfLine={true} as="line" />
         <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
@@ -1460,6 +1291,9 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
+
+        When the Shell exits, the Prompt clock resumes from its original entry time. When the Prompt exits, the Session clock does the same.
+
         <File path="provider-exit">release</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt · 4s" />
         <Terminal.WaitForText text="Agent (codex) › Session (review) › Prompt › Shell" present={false} />
