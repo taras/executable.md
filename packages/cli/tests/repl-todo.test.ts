@@ -6,13 +6,11 @@ import { call, ensure, race, scoped, sleep, spawn, suspend, until, withResolvers
 import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import process from "node:process";
-import { installTestTodoWatch } from "./support/todo-watch.ts";
 import { TodoDirectoryWatch, TodoWatchError, useTodoWatch } from "../src/repl/todo/watch.ts";
 import { API, useHostFiles } from "@executablemd/runtime";
 import { Permissions } from "@executablemd/runtime/api";
 import { installTodoSource } from "../src/node-todo-source.ts";
-import { captureTodoSource } from "../src/repl/todo/source.ts";
+import { captureTodoSource, TodoSource } from "../src/repl/todo/source.ts";
 import { SidekickOrigin } from "../src/repl/sidekick/dispatch.ts";
 import { TODO_WAKE } from "../src/repl/todo/wake.ts";
 import { useTodo } from "../src/repl/todo/service.ts";
@@ -632,7 +630,6 @@ describe("TODO change notifications", () => {
   ] as const) {
     it(`follows a nested missing workspace created ${name} without creating it`, function* () {
       const root = yield* fixture();
-      yield* installTestTodoWatch();
       const workspace = `${root}/missing/ws`;
       const todo = yield* useTodo(workspace);
       expect(yield* exists(`${root}/missing`)).toBe(false);
@@ -648,7 +645,6 @@ describe("TODO change notifications", () => {
   ] as const) {
     it(`ends its notifications when the watch of ${name} closes`, function* () {
       const root = yield* fixture();
-      yield* installTestTodoWatch();
       const watched = withResolvers<Subscription<void, void>>();
       const owner = yield* spawn(function* () {
         watched.resolve(yield* useTodoWatch(workspace(root)));
@@ -670,7 +666,6 @@ describe("TODO change notifications", () => {
 
   it("keeps the handed-off watch subscribed for subsequent edits", function* () {
     const root = yield* fixture();
-    yield* installTestTodoWatch();
     const staged = `${root}/staged`;
     const workspace = `${root}/workspace`;
     yield* until(mkdir(staged));
@@ -704,7 +699,11 @@ describe("TODO change notifications", () => {
       yield* ensure(() => {
         closes++;
       });
-      registered.resolve(watch);
+      if (watch.name === "todo.md") {
+        registered.resolve(watch);
+      } else {
+        watch.ready();
+      }
     });
     yield* scoped(function* () {
       const received = withResolvers<IteratorResult<void, void>>();
@@ -720,12 +719,11 @@ describe("TODO change notifications", () => {
         value: undefined,
       });
     });
-    expect(closes).toBe(1);
+    expect(closes).toBe(2);
   });
 
   it("follows an external edit by default and not when startup-only", function* () {
     const root = yield* fixture();
-    yield* installTestTodoWatch();
     yield* until(mkdir(`${root}/default`));
     yield* until(mkdir(`${root}/startup`));
     yield* writeTextFile(`${root}/default/todo.md`, "- [ ] initial\n");
@@ -757,26 +755,110 @@ describe("TODO change notifications", () => {
     expect((yield* todo.read()).source).toBe("- [ ] mine\n");
   });
 
-  it("refuses the polling Chokidar's environment override would select", function* () {
+  it("reattaches when the workspace is renamed away and recreated", function* () {
     const root = yield* fixture();
-    const before = process.env.CHOKIDAR_USEPOLLING;
-    process.env.CHOKIDAR_USEPOLLING = "1";
-    try {
-      const error = yield* failure(() => useTodo(root));
-      expect(error).toBeInstanceOf(TodoWatchError);
-    } finally {
-      if (before === undefined) {
-        delete process.env.CHOKIDAR_USEPOLLING;
-      } else {
-        process.env.CHOKIDAR_USEPOLLING = before;
+    const workspace = `${root}/workspace`;
+    const path = `${workspace}/todo.md`;
+    yield* until(mkdir(workspace));
+    yield* writeTextFile(path, "- [ ] first\n");
+    const todo = yield* useTodo(workspace);
+
+    yield* until(rename(workspace, `${root}/previous`));
+    expect(yield* settles(todo, "")).toBe("");
+    yield* until(mkdir(workspace));
+    yield* writeTextFile(path, "- [ ] other\n");
+    expect(yield* settles(todo, "- [ ] other\n")).toBe("- [ ] other\n");
+    const staged = `${root}/staged`;
+    yield* until(mkdir(staged));
+    yield* writeTextFile(`${staged}/todo.md`, "- [ ] third\n");
+    yield* until(rename(workspace, `${root}/previous-again`));
+    yield* until(rename(staged, workspace));
+    expect(yield* settles(todo, "- [ ] third\n")).toBe("- [ ] third\n");
+    yield* writeTextFile(path, "- [ ] final\n");
+    expect(yield* settles(todo, "- [ ] final\n")).toBe("- [ ] final\n");
+  });
+
+  it("notifies a surviving subscription after a sibling closes", function* () {
+    const root = yield* fixture();
+    const sibling = `${root}/sibling`;
+    yield* until(mkdir(sibling));
+    yield* TodoDirectoryWatch.set(function* ({ ready }) {
+      ready();
+    });
+    const notifications = yield* useTodoWatch(root);
+    yield* scoped(function* () {
+      yield* useTodoWatch(sibling);
+      yield* notifications.next();
+      yield* writeTextFile(`${root}/todo.md`, "- [ ] outside\n");
+    });
+    const result = yield* race([
+      notifications.next(),
+      call(function* () {
+        yield* sleep(2000);
+        throw new Error("The surviving watcher received no registration notification");
+      }),
+    ]);
+    expect(result.done).toBe(false);
+  });
+
+  for (const writeFirst of [true, false]) {
+    it(`adopts a real sibling write ${writeFirst ? "before" : "after"} a watcher closes`, function* () {
+      const root = yield* fixture();
+      const workspace = `${root}/workspace`;
+      const sibling = `${root}/sibling`;
+      yield* until(mkdir(workspace));
+      yield* until(mkdir(sibling));
+      const todo = yield* useTodo(workspace);
+      const path = `${workspace}/todo.md`;
+      yield* scoped(function* () {
+        yield* useTodoWatch(sibling);
+        if (writeFirst) {
+          yield* writeTextFile(path, "- [ ] outside\n");
+        }
+      });
+      if (!writeFirst) {
+        yield* writeTextFile(path, "- [ ] outside\n");
       }
-    }
+      expect(yield* settles(todo, "- [ ] outside\n")).toBe("- [ ] outside\n");
+    });
+  }
+
+  it("reports a watcher error and closes its owner", function* () {
+    const root = yield* fixture();
+    const registered = withResolvers<(error: unknown) => void>();
+    let closed = false;
+    yield* TodoDirectoryWatch.set(function* ({ ready, failed }) {
+      yield* ensure(() => {
+        closed = true;
+      });
+      registered.resolve(failed);
+      ready();
+    });
+    yield* scoped(function* () {
+      const notifications = yield* useTodoWatch(root);
+      const report = yield* registered.operation;
+      const cause = new Error("watch degraded");
+      report(cause);
+      const error = yield* failure(() => notifications.next());
+      expect(error).toBeInstanceOf(TodoWatchError);
+      expect(error.cause).toBe(cause);
+    });
+    expect(closed).toBe(true);
   });
 
   it("stays idle with no change and releases the watch with its session", function* () {
     const root = yield* fixture();
     yield* writeTextFile(`${root}/todo.md`, "- [ ] idle\n");
+    const source = yield* captureTodoSource();
+    let reads = 0;
+    let settledReads = 0;
     let sent = 0;
+    yield* TodoSource.set({
+      *read(workspace) {
+        reads++;
+        return yield* source.read(workspace);
+      },
+    });
     yield* scoped(function* () {
       const todo = yield* useTodo(root);
       const changes = yield* todo.changes;
@@ -787,10 +869,14 @@ describe("TODO change notifications", () => {
         }
       });
       yield* sleep(500);
+      settledReads = reads;
+      yield* sleep(500);
     });
+    expect(reads).toBe(settledReads);
     expect(sent).toBe(0);
     yield* writeTextFile(`${root}/todo.md`, "- [ ] after close\n");
     yield* sleep(200);
+    expect(reads).toBe(settledReads);
     expect(sent).toBe(0);
   });
 });

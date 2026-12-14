@@ -10,7 +10,6 @@ import { useNodeReplAssetImport } from "./node-repl-asset-import.ts";
  * that was selected.
  */
 
-import { installDenoTodoWatch } from "./deno-todo-watch.ts";
 import { installTodoSource } from "./node-todo-source.ts";
 import { randomBytes } from "node:crypto";
 import { appendFile, open } from "node:fs/promises";
@@ -27,7 +26,6 @@ export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<
   yield* useNodeReplAssetImport();
   yield* useNodeReplProjectAccess();
   yield* installTodoSource();
-  yield* installDenoTodoWatch();
   const checkout = entrypoint === undefined ? undefined : yield* readSourceCheckout(entrypoint);
   const launch =
     launcher === undefined || entrypoint === undefined
