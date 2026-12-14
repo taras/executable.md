@@ -185,15 +185,16 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="closed">
-          <Each in={["The invoice totals match the saved checkout.","Three handoffs are staged for publication.","All parcels are ready."]} let="message">
-            <Let as="doc" value={"<Output>"+message+"</Output>"} />
+          <Each in={[{id:1, message:"The invoice totals match the saved checkout."}, {id:2, message:"Three handoffs are staged for publication."}, {id:3, message:"All parcels are ready."}]} let="round">
+            <Let as="doc" value={"<Output>"+round.message+"</Output>"} />
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text={doc} />
             <Terminal.WaitForText text="Discard" as="bar" />
             <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={message.split(" ").slice(0,2).join(" ")} />
+            <Terminal.WaitForText text={round.id+" ✓"} row={35} />
+            <Terminal.WaitForText text={round.message.split(" ").slice(0,2).join(" ")} />
           </Each>
           <Each in={[{id:1, output:"The invoice totals"}, {id:2, output:"Three handoffs"}, {id:3, output:"All parcels"}]} let="round">
             <Terminal.WaitForText text={round.id+" ✓"} row={35} as="chip" />
