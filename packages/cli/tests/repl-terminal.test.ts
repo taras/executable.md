@@ -2516,7 +2516,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     // Focus is walked to the control the way a person walks it: with Tab.
     for (let press = 0; press < 40; press += 1) {
       const held = tree.focused();
-      if (held !== undefined && tree.keyOf(held) === "entries:heading") {
+      if (held !== undefined && tree.keyOf(held) === "work:crumbs") {
         break;
       }
       acted(yield* tree.dispatch({ kind: "key", key: "Tab" }));
@@ -2525,10 +2525,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     expect(byKey.outcome).toBe("action");
 
     const control = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "entries:heading",
+      (target) => tree.keyOf(target.node) === "work:crumbs",
     );
     if (control === undefined) {
-      throw new Error("the Entries heading is drawn and targetable");
+      throw new Error("the Entries breadcrumb is drawn and targetable");
     }
     const pointer = resolvePointer(rendered, {
       column: control.bounds.x,

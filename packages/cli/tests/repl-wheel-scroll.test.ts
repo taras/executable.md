@@ -157,7 +157,8 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
-    for (const label of ["› Entry 1", "Source", "Output"]) {
+    expect(page.screen().shows("> › Entry 1")).toBe(true);
+    for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
       yield* page.until("Selected Work control " + label, (one) => one.shows("> " + label));
     }

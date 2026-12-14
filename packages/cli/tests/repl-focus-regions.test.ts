@@ -456,7 +456,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "sidekick:message",
         "footer:history",
         "transcript:selector",
-        "entries:heading",
+        "work:crumbs",
         "draft:new",
       ];
       const walked: (string | undefined)[] = [];
@@ -471,7 +471,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         back.push(focused(presenter));
       }
       expect(back).toEqual([
-        "entries:heading",
+        "work:crumbs",
         "transcript:selector",
         "footer:history",
         "sidekick:message",
