@@ -2734,7 +2734,7 @@ function* drive(
             digit,
             tabHint ??
               (region === SELECTED_REGION.key && roundEditorVisible(view)
-                ? "shows the selected Round"
+                ? undefined
                 : revealWork
                   ? "closes inspection"
                   : route !== current
