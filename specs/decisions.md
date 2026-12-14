@@ -581,9 +581,11 @@ need not deliver its own `workflow_run` event, so the `retry` job then waits
 for attempt 2 of the same run to complete. It reads that attempt by number —
 right after the request the run can still describe the completed first
 attempt — and requires the same run and commit. A read that fails, including
-an attempt that does not exist yet, is waited through. The wait polls every
-30 seconds, expires after 50 minutes inside the job's 60-minute timeout, and
-runs outside the `main-health` lane, which stays free for other reports.
+an attempt that does not exist yet, is waited through. Hosted runners have
+queued a rerun for most of an hour and taken more than 200 minutes to complete
+one, so the wait polls every 2 minutes, expires after 320 minutes inside the
+job's 350-minute timeout — under the 360 minutes GitHub allows a hosted job —
+and runs outside the `main-health` lane, which stays free for other reports.
 However the `retry` job ends — a completed rerun, a refused request, a wait
 that timed out, or cancellation — an `after-retry` job in the report job's
 `main-health` lane reconciles `main` again with recovery disabled. Queued in
@@ -592,7 +594,13 @@ whatever is authoritative now rather than only the classified attempt. A red
 attempt — the classified one, a failed rerun, or a newer run, even one that
 lost a download — opens or comments on an ordinary incident and hands it to
 triage. A green attempt closes an open incident as usual, and a pending one
-writes nothing. When the rerun does deliver a completion event, its report
+writes nothing — except the rerun itself. When the `retry` job did not see
+that rerun complete, and the same run at the same commit is still
+authoritative with that rerun pending, nothing promises another event, so the
+first attempt's known failure opens or comments on an incident with triage,
+attributed to that first attempt and saying the retry's outcome is unknown.
+Another run or a newer head is reconciled as usual and never reported as the
+old failure. When the rerun does deliver a completion event, its report
 job reconciles in the same lane, and the incident's marker keeps the second
 reconciliation from opening or commenting again. `selectAuthoritative()` and
 the `main-green` gate are unchanged. A recovered rerun opens no incident,

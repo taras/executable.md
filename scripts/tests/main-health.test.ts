@@ -32,6 +32,8 @@ import {
   renderBody,
   renderComment,
   renderMarker,
+  renderTitle,
+  renderUnknownRetry,
   selectAuthoritative,
   selectMarker,
   TRUSTED_AUTHOR,
@@ -1090,6 +1092,220 @@ describe("a lost npm download", () => {
     }
   });
 
+  const RETRIED = { run: 900, attempt: 1, sha: HEAD };
+
+  /** The reconciliation after a retry job that did not see its rerun complete. */
+  function unseen(input: World, ops: IssueOperations): Operation<unknown> {
+    return Reads.with(world({ broken: "jobs", ...input }), () =>
+      Issues.with(ops, () => mainHealth("disabled", RETRIED)),
+    );
+  }
+
+  const pendingRerun = run({
+    attempt: 2,
+    status: "queued",
+    conclusion: undefined,
+    actor: "pusher",
+  });
+
+  it("reports the first attempt's failure while its unobserved rerun is pending", function* () {
+    const opened: { title: string; body: string; label: string }[] = [];
+    const { ops, log } = recorder();
+    const capture: IssueOperations = {
+      ...ops,
+      *open(input) {
+        opened.push(input);
+        return yield* ops.open(input);
+      },
+    };
+
+    const result = yield* unseen({ runs: [pendingRerun] }, capture);
+
+    expect(result).toEqual({
+      decision: { report: "open", assignment: "pusher" },
+      triage: { run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 },
+    });
+    expect(log).toEqual({ calls: ["ensureLabel", "open", "assign:pusher"], warnings: [] });
+    const first = run({ actor: "pusher" });
+    expect(opened).toEqual([
+      {
+        title: renderTitle(first),
+        body: renderBody(first, renderUnknownRetry(first)),
+        label: "ci-main-red",
+      },
+    ]);
+    expect(parseMarker(opened[0].body)).toEqual({ runId: 900, runNumber: 40, attempt: 1 });
+    expect(opened[0].body).toContain("the retry's outcome is unknown");
+  });
+
+  it("writes nothing again for a first attempt already reported that way", function* () {
+    const { ops, log } = recorder();
+    const first = run({ actor: "pusher" });
+
+    const result = yield* unseen(
+      {
+        runs: [pendingRerun],
+        handle: handleOf(
+          { author: TRUSTED_AUTHOR, text: renderBody(first, renderUnknownRetry(first)) },
+          ["pusher"],
+        ),
+      },
+      ops,
+    );
+
+    expect(result).toEqual({
+      decision: { report: "none", assignment: undefined },
+      triage: { run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 },
+    });
+    expect(log).toEqual({ calls: [], warnings: [] });
+  });
+
+  it("comments on an older open incident with the unknown retry", function* () {
+    const comments: string[] = [];
+    const { ops, log } = recorder();
+    const older = run({ id: 899, runNumber: 39, headSha: OTHER });
+
+    yield* unseen(
+      { runs: [pendingRerun], handle: handleOf(marked(older), ["pusher"]) },
+      {
+        ...ops,
+        *comment(issue, body) {
+          comments.push(body);
+          yield* ops.comment(issue, body);
+        },
+      },
+    );
+
+    expect(log.calls).toEqual(["comment"]);
+    expect(comments).toEqual([
+      renderComment(run({ actor: "pusher" }), renderUnknownRetry(run({ actor: "pusher" }))),
+    ]);
+  });
+
+  it("reconciles a completed rerun as usual, even one the retry job never saw", function* () {
+    const completed: Record<string, { conclusion: string; result: object; calls: string[] }> = {
+      red: {
+        conclusion: "failure",
+        result: {
+          decision: { report: "open", assignment: "pusher" },
+          triage: { run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 },
+        },
+        calls: ["ensureLabel", "open", "assign:pusher"],
+      },
+      green: {
+        conclusion: "success",
+        result: { decision: { report: "none", assignment: undefined } },
+        calls: [],
+      },
+    };
+
+    for (const [name, { conclusion, result, calls }] of Object.entries(completed)) {
+      const { ops, log } = recorder();
+
+      const reconciled = yield* unseen(
+        { runs: [run({ attempt: 2, conclusion, actor: "pusher" })] },
+        ops,
+      );
+
+      expect({ name, reconciled, calls: log.calls }).toEqual({ name, reconciled: result, calls });
+    }
+  });
+
+  it("never reports the old failure once another run is authoritative", function* () {
+    const stale: Record<string, { head: string; runs: Run[]; calls: string[] }> = {
+      "a newer head pending": {
+        head: OTHER,
+        runs: [
+          pendingRerun,
+          run({ id: 901, runNumber: 41, headSha: OTHER, status: "queued", conclusion: undefined }),
+        ],
+        calls: [],
+      },
+      "a newer head red": {
+        head: OTHER,
+        runs: [pendingRerun, run({ id: 901, runNumber: 41, headSha: OTHER, actor: "other" })],
+        calls: ["ensureLabel", "open", "assign:other"],
+      },
+      "a newer run of the same commit pending": {
+        head: HEAD,
+        runs: [
+          pendingRerun,
+          run({ id: 901, runNumber: 41, status: "in_progress", conclusion: undefined }),
+        ],
+        calls: [],
+      },
+      "a later manual attempt pending": {
+        head: HEAD,
+        runs: [run({ attempt: 3, status: "in_progress", conclusion: undefined })],
+        calls: [],
+      },
+    };
+
+    for (const [name, { head, runs, calls }] of Object.entries(stale)) {
+      const opened: string[] = [];
+      const { ops, log } = recorder();
+
+      yield* unseen(
+        { head, runs },
+        {
+          ...ops,
+          *open(input) {
+            opened.push(input.body);
+            return yield* ops.open(input);
+          },
+        },
+      );
+
+      expect({
+        name,
+        calls: log.calls,
+        unknown: opened.some((b) => b.includes("unknown")),
+      }).toEqual({ name, calls, unknown: false });
+    }
+  });
+
+  /**
+   * After the unknown-outcome incident, a rerun completion that a later
+   * reconciliation does see lands on the same incident and keeps the first
+   * attempt as the one the incident began with.
+   */
+  it("lets a later completion of the rerun close or extend that same incident", function* () {
+    const first = run({ actor: "pusher" });
+    const handle = handleOf(
+      { author: TRUSTED_AUTHOR, text: renderBody(first, renderUnknownRetry(first)) },
+      ["pusher"],
+    );
+    const later: Record<string, { conclusion: string; result: object; calls: string[] }> = {
+      green: {
+        conclusion: "success",
+        result: {
+          decision: { report: "comment-then-close", assignment: undefined },
+          triage: { run: 900, attempt: 2, sha: HEAD, incident: 7, first: 1 },
+        },
+        calls: ["comment", "close"],
+      },
+      red: {
+        conclusion: "failure",
+        result: {
+          decision: { report: "comment", assignment: undefined },
+          triage: { run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 },
+        },
+        calls: ["comment"],
+      },
+    };
+
+    for (const [name, { conclusion, result, calls }] of Object.entries(later)) {
+      const { ops, log } = recorder();
+
+      const reconciled = yield* drive(
+        { runs: [run({ attempt: 2, conclusion, actor: "pusher" })], handle },
+        ops,
+      );
+
+      expect({ name, reconciled, calls: log.calls }).toEqual({ name, reconciled: result, calls });
+    }
+  });
+
   it("reports a timed out attempt without reading its jobs", function* () {
     const { ops, log } = recorder();
 
@@ -1365,6 +1581,69 @@ describe("waiting for the rerun", () => {
     }
   });
 
+  /**
+   * The production interval and budget, with a pause that only advances a
+   * virtual clock — so hours of queueing run in milliseconds.
+   */
+  function* virtually(answers: (Record<string, unknown> | Error)[]): Operation<{
+    reads: number;
+    minutes: number;
+    rerun?: { attempt: number; conclusion?: string };
+    raised?: string;
+  }> {
+    const { gh, reads } = rerunGh(answers);
+    let elapsed = 0;
+    // deno-lint-ignore require-yield
+    function* pause(milliseconds: number): Operation<void> {
+      elapsed += milliseconds;
+    }
+    try {
+      const rerun = yield* Gh.with(gh, () =>
+        awaitRerun("taras/executable.md", SOURCE, { note: () => {}, pause }),
+      );
+      return {
+        reads: reads(),
+        minutes: elapsed / 60_000,
+        rerun: { attempt: rerun.attempt, conclusion: rerun.conclusion },
+      };
+    } catch (error) {
+      return {
+        reads: reads(),
+        minutes: elapsed / 60_000,
+        raised: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  it("outwaits an hour queued and hours running, and returns the red rerun", function* () {
+    const queued = Array.from({ length: 30 }, () =>
+      attempt2({ status: "queued", conclusion: null }),
+    );
+    const running = Array.from({ length: 80 }, () =>
+      attempt2({ status: "in_progress", conclusion: null }),
+    );
+
+    const waited = yield* virtually([...queued, ...running, attempt2({ conclusion: "failure" })]);
+
+    expect(waited).toEqual({
+      reads: 111,
+      minutes: 220,
+      rerun: { attempt: 2, conclusion: "failure" },
+    });
+  });
+
+  it("expires after its whole budget with one read every interval", function* () {
+    const waited = yield* virtually([attempt2({ status: "queued", conclusion: null })]);
+
+    expect(waited).toEqual({
+      reads: RERUN_WAIT_MILLISECONDS / RERUN_POLL_MILLISECONDS + 1,
+      minutes: 320,
+      raised:
+        `no completed rerun within ${RERUN_WAIT_MILLISECONDS}ms — still waiting for run 900 ` +
+        "attempt 2: queued (https://github.com/taras/executable.md/actions/runs/900)",
+    });
+  });
+
   it("stops at once on an attempt of another run or commit", function* () {
     const cases: Record<string, Record<string, unknown>> = {
       "another commit": attempt2({ head_sha: OTHER }),
@@ -1415,8 +1694,16 @@ describe("waiting for the rerun", () => {
     const retry = text.split("\n  retry:")[1].split("\n  after-retry:")[0];
 
     expect(retry).toContain(`timeout-minutes: ${RETRY_JOB_TIMEOUT_MINUTES}`);
-    expect(RERUN_WAIT_MILLISECONDS).toBeLessThan(RETRY_JOB_TIMEOUT_MINUTES * 60 * 1000);
-    expect(RERUN_WAIT_MILLISECONDS).toBeGreaterThan(RERUN_POLL_MILLISECONDS);
+    // GitHub-hosted runners stop a job at 360 minutes whatever it asks for.
+    expect(RETRY_JOB_TIMEOUT_MINUTES).toBeLessThanOrEqual(360);
+    // Room for one ten-second read per poll on top of the pauses.
+    const reads = RERUN_WAIT_MILLISECONDS / RERUN_POLL_MILLISECONDS + 1;
+    expect(RERUN_WAIT_MILLISECONDS + reads * 10_000).toBeLessThan(
+      RETRY_JOB_TIMEOUT_MINUTES * 60 * 1000,
+    );
+    // Long enough for the observed queues: an hour queued, over 200 minutes total.
+    expect(RERUN_WAIT_MILLISECONDS).toBeGreaterThanOrEqual(240 * 60 * 1000);
+    expect(RERUN_POLL_MILLISECONDS).toBeGreaterThanOrEqual(60 * 1000);
   });
 });
 
@@ -1699,6 +1986,83 @@ describe("the Main Health workflow retry path", () => {
   });
 
   /**
+   * The retry job's wait expired with attempt 2 still queued, and nothing else
+   * will report it: the first attempt is reported once, however often the
+   * reconciliation repeats, and only while that rerun is still authoritative.
+   */
+  it("reports the known failure once when the retry job's wait expired", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    const queued = {
+      ...routes(2, "failure"),
+      "repos/taras/executable.md/actions/runs?branch=main&event=push": {
+        workflow_runs: [runRecord({ run_attempt: 2, status: "queued", conclusion: null })],
+      },
+    };
+    yield* fakeGh(directory, queued);
+    const expired = { RECOVERY: "disabled", UNOBSERVED_RETRY: SOURCE };
+
+    const first = yield* entry(directory, "scripts/main-health.ts", expired);
+
+    expect(first.output).toEqual(
+      `triage=${JSON.stringify({ run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 })}\n`,
+    );
+    expect(writes(first.commands)).toEqual([
+      ["label", "create"],
+      ["issue", "create"],
+      ["issue", "edit"],
+    ]);
+    const create = first.commands.find((args) => args[0] === "issue" && args[1] === "create");
+    expect(create?.join(" ")).toContain("the retry's outcome is unknown");
+
+    const opened = issueRecord({ body: renderBody(run(), renderUnknownRetry(run())) });
+    yield* fakeGh(directory, {
+      ...queued,
+      "repos/taras/executable.md/issues?labels=ci-main-red&state=open": { pages: [[opened]] },
+      "repos/taras/executable.md/issues/7/comments": { pages: [[]] },
+    });
+    const again = yield* entry(directory, "scripts/main-health.ts", expired);
+
+    expect(writes(again.commands)).toEqual([]);
+
+    yield* fakeGh(directory, {
+      ...queued,
+      "repos/taras/executable.md/commits/main": { sha: OTHER },
+      "repos/taras/executable.md/actions/runs?branch=main&event=push": {
+        workflow_runs: [
+          runRecord({ run_attempt: 2, status: "queued", conclusion: null }),
+          runRecord({
+            id: 901,
+            run_number: 41,
+            head_sha: OTHER,
+            status: "queued",
+            conclusion: null,
+          }),
+        ],
+      },
+    });
+    const stale = yield* entry(directory, "scripts/main-health.ts", expired);
+
+    expect({ output: stale.output, writes: writes(stale.commands) }).toEqual({
+      output: "",
+      writes: [],
+    });
+  });
+
+  it("refuses an unobserved retry outside the reconciliation after the retry", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, routes(1, "failure"));
+
+    const refused = yield* entry(
+      directory,
+      "scripts/main-health.ts",
+      { UNOBSERVED_RETRY: SOURCE },
+      1,
+    );
+
+    expect(refused.commands).toEqual([]);
+  });
+
+  /**
    * A retry job that fails at checkout never reaches its script, so the
    * fallback keys on the job's result rather than on anything the script says.
    */
@@ -1716,6 +2080,9 @@ describe("the Main Health workflow retry path", () => {
     expect(after).not.toContain("actions: write");
     expect(after).toContain("ref: main");
     expect(after).toContain("RECOVERY: disabled");
+    expect(after).toContain(
+      "UNOBSERVED_RETRY: ${{ needs.retry.result != 'success' && needs.report.outputs.retry || '' }}",
+    );
     expect(after).toContain("source: ${{ steps.reconcile.outputs.triage }}");
     expect(triage).toContain("needs: [report, after-retry]");
     expect(triage).toContain("needs['after-retry'].outputs.source != ''");

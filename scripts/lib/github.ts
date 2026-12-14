@@ -6,10 +6,8 @@
  * it would put a wrong report on a real issue — so it raises, during the read
  * phase, before any mutation.
  */
-import { createContext, Err, Ok } from "effection";
-import type { Context, Operation, Result } from "effection";
-import { when } from "@effectionx/converge";
-import type { ConvergeOptions } from "@effectionx/converge";
+import { createContext, sleep } from "effection";
+import type { Context, Operation } from "effection";
 import { Stdio } from "@effectionx/process";
 
 import { CI_WORKFLOW, REPORT_LABEL } from "./main-health.ts";
@@ -317,20 +315,22 @@ export function* retryFailedJobs(
   return "rerun";
 }
 
-/** The `timeout-minutes` on the retry job, held here so the two cannot drift. */
-export const RETRY_JOB_TIMEOUT_MINUTES = 60;
+/**
+ * The `timeout-minutes` on the retry job, held here so the two cannot drift.
+ * GitHub-hosted runners stop any job at 360 minutes.
+ */
+export const RETRY_JOB_TIMEOUT_MINUTES = 350;
 
 /**
- * A failed-jobs rerun repeats the failed shards and `green`, which takes less
- * than a whole CI run. The wait expires before the job does, so the job says
- * what it last saw, and the reconciliation after it still runs.
+ * Hosted runners have queued a rerun's jobs for most of an hour, and a rerun
+ * has taken more than 200 minutes to complete, so the wait spends nearly the
+ * whole hosted job limit. It expires before the job does, so the job says
+ * what it last saw; the reconciliation after it runs either way.
  */
-export const RERUN_WAIT_MILLISECONDS = 50 * 60 * 1000;
+export const RERUN_WAIT_MILLISECONDS = 320 * 60 * 1000;
 
-export const RERUN_POLL_MILLISECONDS = 30 * 1000;
-
-/** Thrown to keep `when()` converging; never escapes this module. */
-class RerunPending extends Error {}
+/** One read every two minutes keeps the longest wait to about 160 reads. */
+export const RERUN_POLL_MILLISECONDS = 2 * 60 * 1000;
 
 /**
  * Wait for the rerun of the classified attempt to complete, and return it.
@@ -340,76 +340,69 @@ class RerunPending extends Error {}
  * attempt by number rather than the run's latest attempt: right after the
  * request, the run can still describe the completed first attempt, and that
  * conclusion is not the rerun's. A read that fails — including the attempt
- * not existing yet — is waited through, and the last one is what a timeout
- * reports. An attempt that belongs to another run or commit ends the wait.
+ * not existing yet — is waited through, and the last one is what an expired
+ * wait reports. An attempt that belongs to another run or commit ends the
+ * wait. The budget counts the pauses between reads, so the time spent
+ * reading is what the job's own timeout leaves room for.
  */
 export function* awaitRerun(
   repo: string,
   source: string,
-  options: ConvergeOptions & { note?: (message: string) => void } = {},
+  options: {
+    interval?: number;
+    timeout?: number;
+    note?: (message: string) => void;
+    pause?: (milliseconds: number) => Operation<void>;
+  } = {},
 ): Operation<Run> {
-  const { note = console.log, ...converging } = options;
+  const {
+    interval = RERUN_POLL_MILLISECONDS,
+    timeout = RERUN_WAIT_MILLISECONDS,
+    note = console.log,
+    pause = sleep,
+  } = options;
   const gh = yield* Gh.expect();
   const retry = toRetry(source);
   const attempt = retry.attempt + 1;
   let said: string | undefined;
 
-  function* poll(): Operation<Result<Run>> {
-    let run: Run;
+  for (let waited = 0; ; waited += interval) {
     let line: string;
     try {
-      run = toRun(
+      const run = toRun(
         JSON.parse(
           yield* gh.run(["api", `repos/${repo}/actions/runs/${retry.run}/attempts/${attempt}`]),
         ),
       );
-      line = `waiting for run ${retry.run} attempt ${attempt}: ${run.status} (${run.url})`;
-    } catch (error) {
-      line = `waiting for run ${retry.run} attempt ${attempt}: ${describe(error)}`;
-      if (line !== said) {
-        note(line);
-        said = line;
-      }
-      throw new RerunPending(line);
-    }
-
-    if (run.id !== retry.run || run.attempt !== attempt || run.headSha !== retry.sha) {
-      return Err(
-        new Error(
+      if (run.id !== retry.run || run.attempt !== attempt || run.headSha !== retry.sha) {
+        throw new MisdirectedRerun(
           `run ${retry.run} attempt ${attempt} answered as run ${run.id} attempt ` +
             `${run.attempt} at ${run.headSha}, not the rerun of ${retry.sha}`,
-        ),
-      );
-    }
-    if (run.status === "completed") {
-      return Ok(run);
+        );
+      }
+      if (run.status === "completed") {
+        return run;
+      }
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${run.status} (${run.url})`;
+    } catch (error) {
+      if (error instanceof MisdirectedRerun) {
+        throw error;
+      }
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${describe(error)}`;
     }
     if (line !== said) {
       note(line);
       said = line;
     }
-    throw new RerunPending(line);
-  }
-
-  const timeout = converging.timeout ?? RERUN_WAIT_MILLISECONDS;
-  let converged: Result<Run>;
-  try {
-    converged = (yield* when(poll, {
-      interval: RERUN_POLL_MILLISECONDS,
-      ...converging,
-      timeout,
-    })).value;
-  } catch (error) {
-    if (error instanceof RerunPending) {
-      throw new Error(`no completed rerun within ${timeout}ms — still ${error.message}`);
+    if (waited >= timeout) {
+      throw new Error(`no completed rerun within ${timeout}ms — still ${line}`);
     }
-    throw error;
+    yield* pause(interval);
   }
-  if (!converged.ok) {
-    throw converged.error;
-  }
-  return converged.value;
 }
+
+/** An answer about another run or commit, which ends the wait at once. */
+class MisdirectedRerun extends Error {}
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

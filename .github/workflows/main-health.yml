@@ -75,7 +75,9 @@ jobs:
     concurrency:
       group: main-health-retry-${{ fromJSON(needs.report.outputs.retry || '{}').run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Rerun jobs can queue for most of an hour and take hours to complete, so
+    # the wait spends nearly all of a hosted job's 360 minutes.
+    timeout-minutes: 350
     permissions:
       actions: write
       contents: read
@@ -103,7 +105,10 @@ jobs:
   # whatever is authoritative now: queued in this lane, it can displace a newer
   # pending report job whose red would otherwise be lost. A completion event
   # the rerun does deliver reconciles in the same lane, and the incident's
-  # marker keeps the second one from writing again.
+  # marker keeps the second one from writing again. When the retry job did not
+  # see the rerun complete and that rerun is still authoritative and pending,
+  # no event is promised to report it, so the first attempt's known failure is
+  # reported with the retry's outcome unknown.
   after-retry:
     needs: [report, retry]
     if: always() && needs.report.outputs.retry != ''
@@ -131,6 +136,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RECOVERY: disabled
+          UNOBSERVED_RETRY: ${{ needs.retry.result != 'success' && needs.report.outputs.retry || '' }}
         run: |
           deno run --frozen --allow-env --allow-run=gh \
             --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts

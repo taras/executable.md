@@ -12,7 +12,7 @@ import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 
 import { Issues, mainHealth, Reads } from "./lib/main-health.ts";
-import { Gh, githubIssues, githubReads, quietPayloads } from "./lib/github.ts";
+import { Gh, githubIssues, githubReads, quietPayloads, toRetry } from "./lib/github.ts";
 
 main(function* () {
   const repo = Deno.env.get("GITHUB_REPOSITORY");
@@ -26,6 +26,14 @@ main(function* () {
     throw new Error(`RECOVERY must be "enabled" or "disabled", not ${JSON.stringify(recovery)}`);
   }
 
+  // Set by the same reconciliation when the retry job did not see its rerun
+  // complete.
+  const pending = Deno.env.get("UNOBSERVED_RETRY") ?? "";
+  if (pending !== "" && recovery !== "disabled") {
+    throw new Error("UNOBSERVED_RETRY is reconciled only with RECOVERY=disabled");
+  }
+  const unobserved = pending === "" ? undefined : toRetry(pending);
+
   yield* quietPayloads();
 
   const gh = {
@@ -36,7 +44,7 @@ main(function* () {
 
   const { decision, retry, triage } = yield* Gh.with(gh, () =>
     Reads.with(githubReads(repo), () =>
-      Issues.with(githubIssues(repo), () => mainHealth(recovery)),
+      Issues.with(githubIssues(repo), () => mainHealth(recovery, unobserved)),
     ),
   );
 

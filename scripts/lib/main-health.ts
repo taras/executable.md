@@ -252,17 +252,32 @@ export function renderTitle(run: Run): string {
 }
 
 /**
+ * Said of a first attempt whose rerun Main Health requested and stopped
+ * watching before it completed. The failure is known; the rerun's is not.
+ */
+export function renderUnknownRetry(run: Run): string {
+  return [
+    `Attempt ${run.attempt} lost an npm download, and Main Health reran its failed`,
+    `jobs as attempt ${run.attempt + 1}. That rerun had not completed when Main Health`,
+    "stopped waiting for it, so **the retry's outcome is unknown**. Check the run:",
+    "a rerun that succeeded leaves `main` green, and this issue then closes on",
+    "the next reconciliation that sees it.",
+  ].join("\n");
+}
+
+/**
  * The notice leads, because the reader of this issue is the one person who can
  * break the mechanism: closing it by hand while `main` is still red means the
  * next failure opens a second issue instead of commenting on this one.
  */
-export function renderBody(run: Run): string {
+export function renderBody(run: Run, note?: string): string {
   return [
     "> **Do not close this issue by hand.** It closes itself when CI next",
     "> succeeds on `main`. Closing it early only means the next failure opens",
     "> a second one.",
     "",
     `CI concluded \`${run.conclusion}\` on \`main\`.`,
+    ...(note === undefined ? [] : ["", note]),
     "",
     `- Commit: \`${run.headSha.slice(0, 7)}\` (pushed by @${run.actor})`,
     `- Run: ${run.url}`,
@@ -271,9 +286,10 @@ export function renderBody(run: Run): string {
   ].join("\n");
 }
 
-export function renderComment(run: Run): string {
+export function renderComment(run: Run, note?: string): string {
   return [
     `CI concluded \`${run.conclusion}\` on \`main\` again.`,
+    ...(note === undefined ? [] : ["", note]),
     "",
     `- Commit: \`${run.headSha.slice(0, 7)}\` (pushed by @${run.actor})`,
     `- Run: ${run.url}`,
@@ -310,6 +326,7 @@ export function* reconcile(
   decision: Decision,
   authoritative: Run,
   report: OpenReport | undefined,
+  note?: string,
 ): Operation<number | undefined> {
   const issues = yield* Issues.expect();
   let issue = report?.number;
@@ -320,11 +337,11 @@ export function* reconcile(
     yield* issues.ensureLabel(REPORT_LABEL);
     issue = yield* issues.open({
       title: renderTitle(authoritative),
-      body: renderBody(authoritative),
+      body: renderBody(authoritative, note),
       label: REPORT_LABEL,
     });
   } else if (issue !== undefined && decision.report === "comment") {
-    yield* issues.comment(issue, renderComment(authoritative));
+    yield* issues.comment(issue, renderComment(authoritative, note));
   } else if (issue !== undefined && decision.report === "comment-then-close") {
     yield* issues.comment(issue, renderRecovery(authoritative));
     yield* issues.close(issue);
@@ -423,8 +440,21 @@ function* lostDownloadOnly(run: Run): Operation<boolean> {
  * report job's lane, so it may have displaced a newer report job; skipping a
  * newer attempt here could lose that attempt's red, and a newer lost download
  * is reported rather than retried for the same reason.
+ *
+ * `unobserved` is the retried attempt when the retry job did not see its rerun
+ * complete — the wait expired, a read went wrong, or the job never finished.
+ * If that rerun is still what is authoritative and still pending, no later
+ * event is promised to report it, so the first attempt's known failure is
+ * reported now, said to have a retry whose outcome is unknown. Its marker
+ * names the first attempt, so a second reconciliation of it writes nothing,
+ * and the rerun's own completion, if a reconciliation sees it, comments or
+ * closes as for any newer attempt. Anything else authoritative — a completed
+ * rerun, another run, a newer head — is reconciled as usual.
  */
-export function* mainHealth(recovery: "enabled" | "disabled" = "enabled"): Operation<{
+export function* mainHealth(
+  recovery: "enabled" | "disabled" = "enabled",
+  unobserved?: Retry,
+): Operation<{
   decision: Decision;
   retry?: Retry;
   triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
@@ -444,7 +474,27 @@ export function* mainHealth(recovery: "enabled" | "disabled" = "enabled"): Opera
     };
   }
 
-  const authoritative = selectAuthoritative(head, runs);
+  let authoritative = selectAuthoritative(head, runs);
+  let note: string | undefined;
+  if (
+    unobserved !== undefined &&
+    authoritative !== undefined &&
+    authoritative.id === unobserved.run &&
+    authoritative.headSha === unobserved.sha &&
+    authoritative.attempt === unobserved.attempt + 1 &&
+    authoritative.status !== "completed"
+  ) {
+    // The retry job reruns only a completed first attempt that failed, and the
+    // rest of a run's identity is the same in every attempt.
+    authoritative = {
+      ...authoritative,
+      attempt: unobserved.attempt,
+      status: "completed",
+      conclusion: "failure",
+    };
+    note = renderUnknownRetry(authoritative);
+  }
+
   const recoverable =
     recovery === "enabled" &&
     authoritative !== undefined &&
@@ -466,7 +516,7 @@ export function* mainHealth(recovery: "enabled" | "disabled" = "enabled"): Opera
     };
   }
 
-  const incident = yield* reconcile(decision, authoritative, report);
+  const incident = yield* reconcile(decision, authoritative, report, note);
   if (incident === undefined || authoritative.status !== "completed") {
     return { decision };
   }
