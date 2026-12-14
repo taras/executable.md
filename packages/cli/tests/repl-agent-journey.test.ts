@@ -255,13 +255,11 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(page.screen().occurrences(CREATED)).toBe(0);
 
       yield* chooseOption(page, "decision", "Approve");
-      yield* page.until(
-        "the report following the write",
-        (frame) => frame.occurrences(CREATED) > 1,
-      );
+      const output = yield* entrySettles(page, 1, "ok");
+      expect(output.occurrences(CREATED)).toBe(1);
+      expect(output.occurrences(STOPPED)).toBe(0);
       expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
       expect(yield* untilResolved(readFile(join(workspace, "README.md"), "utf8"))).toBe(WRITTEN);
-      expect(page.screen().occurrences(STOPPED)).toBe(1);
 
       yield* awaitedFact("the entry never settled", function* () {
         return (yield* journal(hostRoot)).some((event) => event.type === "close");
@@ -326,8 +324,9 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
 
       yield* chooseOption(page, "decision", "Decline");
-      yield* page.until("the decline reported", (frame) => frame.occurrences(STOPPED) > 1);
-      expect(page.screen().occurrences(CREATED)).toBe(1);
+      const output = yield* entrySettles(page, 1, "ok");
+      expect(output.occurrences(STOPPED)).toBe(1);
+      expect(output.occurrences(CREATED)).toBe(0);
       yield* awaitedFact("the entry never settled", function* () {
         return (yield* journal(hostRoot)).some((event) => event.type === "close");
       });
@@ -1461,12 +1460,12 @@ function* takeTheJourney(
   yield* openQuestion(page);
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
   yield* chooseOption(page, "decision", "Approve");
-  yield* page.until("the report following the write", (frame) => frame.occurrences(CREATED) > 1);
+  const output = yield* entrySettles(page, 1, "ok");
+  expect(output.occurrences(CREATED)).toBe(1);
   yield* awaitedFact("the entry never settled", function* () {
     return (yield* journal(hostRoot)).some((event) => event.type === "close");
   });
   expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
-  yield* entrySettles(page, 1, "ok");
 }
 
 function* answeredUnder(page: ReplPage, scope: string, text: string): Operation<number> {

@@ -157,6 +157,8 @@ describe("wheel real consumers", () => {
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
     yield* key(page, "Alt+ArrowDown");
+    yield* key(page, "Alt+ArrowDown");
+    yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
     expect(page.screen().shows("Work row 69")).toBe(true);
     yield* key(page, "Home");
