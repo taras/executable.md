@@ -576,7 +576,13 @@ or model call. A separate `retry` job, holding only `actions: write` and
 `gh run rerun --failed`. The run must be this repository's `CI` workflow at
 `.github/workflows/ci.yml`, pushed to `main` at the classified commit, and
 still its failed first attempt. A later attempt means the rerun already
-happened, so the job does nothing. It does not re-read `main`'s head, and
+happened, so the job does nothing. When the `retry` job does not succeed —
+refused, failed before its script, or cancelled — a `fallback` job in the
+report job's `main-health` lane reconciles again with recovery disabled. If
+the classified attempt is still authoritative, it opens or comments on an
+ordinary incident and hands it to triage. If anything newer is authoritative,
+including the rerun itself, the fallback writes nothing, because that run
+wakes its own reconciliation. It does not re-read `main`'s head, and
 `selectAuthoritative()` and the `main-green` gate are unchanged. The next
 attempt is reconciled like any other: success closes nothing because nothing
 was opened, and a failure opens an ordinary incident with triage. A recovered

@@ -176,7 +176,7 @@ function world(input: World): GitHubReads {
 }
 
 function drive(input: World, ops: IssueOperations): Operation<unknown> {
-  return Reads.with(world(input), () => Issues.with(ops, mainHealth));
+  return Reads.with(world(input), () => Issues.with(ops, () => mainHealth()));
 }
 
 function handleOf(body: Authored, assignees: string[] = ["taras"]): ReportHandle {
@@ -554,7 +554,8 @@ describe("the Main Health workflow", () => {
     const triage = text.split("\n  triage:")[1].split("\n  publish-triage:")[0];
     const publisher = text.split("\n  publish-triage:")[1];
     expect(triage).not.toContain("issues: write");
-    expect(publisher).toContain("needs: [report, triage]");
+    expect(publisher).toContain("needs: triage");
+    expect(publisher).toContain("SOURCE: ${{ needs.triage.outputs.source }}");
     expect(publisher).toContain("issues: write");
     expect(publisher).toContain("github.workflow_sha");
     expect(publisher).toContain(".first }}");
@@ -652,7 +653,7 @@ function issueRecord(overrides: Record<string, unknown> = {}): Record<string, un
 
 function driveAdapter(routes: Record<string, unknown>, ops: IssueOperations): Operation<unknown> {
   return Gh.with(cannedGh(routes), () =>
-    Reads.with(githubReads("taras/executable.md"), () => Issues.with(ops, mainHealth)),
+    Reads.with(githubReads("taras/executable.md"), () => Issues.with(ops, () => mainHealth())),
   );
 }
 
@@ -996,6 +997,45 @@ describe("a lost npm download", () => {
     }
   });
 
+  it("reports the attempt a retry could not rerun, without classifying it again", function* () {
+    const { ops, log } = recorder();
+    const unrecovered = { run: 900, attempt: 1, sha: HEAD };
+
+    const result = yield* Reads.with(
+      world({ runs: [run({ actor: "pusher" })], broken: "jobs", ...lostDownload() }),
+      () => Issues.with(ops, () => mainHealth(unrecovered)),
+    );
+
+    expect(result).toEqual(OPENED);
+    expect(log).toEqual({ calls: ["ensureLabel", "open", "assign:pusher"], warnings: [] });
+  });
+
+  it("leaves a rerun that raced the fallback to its own reconciliation", function* () {
+    const unrecovered = { run: 900, attempt: 1, sha: HEAD };
+    const raced: Record<string, Run[]> = {
+      "a rerun in progress": [run({ attempt: 2, status: "in_progress", conclusion: undefined })],
+      "a rerun that succeeded": [run({ attempt: 2, conclusion: "success" })],
+      "a rerun that failed": [run({ attempt: 2 })],
+      "a newer head": [run({ id: 901, runNumber: 41, headSha: OTHER })],
+    };
+
+    for (const [name, runs] of Object.entries(raced)) {
+      const { ops, log } = recorder();
+      const head = runs[0].headSha;
+
+      const result = yield* Reads.with(
+        world({ head, runs, handle: handleOf(marked(run())), ...lostDownload() }),
+        () => Issues.with(ops, () => mainHealth(unrecovered)),
+      );
+
+      expect({ name, result, log }).toEqual({
+        name,
+        result: { decision: { report: "none", assignment: undefined } },
+        log: { calls: [], warnings: [] },
+      });
+    }
+  });
+
   it("reports a timed out attempt without reading its jobs", function* () {
     const { ops, log } = recorder();
 
@@ -1046,7 +1086,8 @@ describe("a lost npm download", () => {
           return yield* routes.run(args);
         },
       },
-      () => Reads.with(githubReads("taras/executable.md"), () => Issues.with(ops, mainHealth)),
+      () =>
+        Reads.with(githubReads("taras/executable.md"), () => Issues.with(ops, () => mainHealth())),
     );
 
     expect(result).toEqual({
@@ -1314,12 +1355,73 @@ describe("the Main Health workflow retry path", () => {
     ]);
   });
 
+  it("opens an incident with triage when the retry was rejected", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, routes(1, "failure"));
+
+    const fallback = yield* entry(directory, "scripts/main-health.ts", { UNRECOVERED: SOURCE });
+
+    expect(fallback.output).toEqual(
+      `triage=${JSON.stringify({ run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 })}\n`,
+    );
+    expect(
+      fallback.commands.filter((args) => args[0] !== "api").map((args) => args.slice(0, 2)),
+    ).toEqual([
+      ["label", "create"],
+      ["issue", "create"],
+      ["issue", "edit"],
+    ]);
+  });
+
+  it("writes nothing when the rerun happened after all", function* () {
+    for (const conclusion of ["success", "failure"]) {
+      const directory = yield* useTempDirectory("main-health-retry-");
+      yield* fakeGh(directory, routes(2, conclusion));
+
+      const fallback = yield* entry(directory, "scripts/main-health.ts", { UNRECOVERED: SOURCE });
+
+      expect({
+        conclusion,
+        output: fallback.output,
+        writes: fallback.commands.filter((args) => args[0] !== "api"),
+      }).toEqual({ conclusion, output: "", writes: [] });
+    }
+  });
+
+  /**
+   * A retry job that fails at checkout never reaches its script, so the
+   * fallback keys on the job's result rather than on anything the script says.
+   */
+  it("falls back in the issue lane whenever the retry job did not succeed", function* () {
+    const text = yield* readTextFile(
+      new URL("../../.github/workflows/main-health.yml", import.meta.url),
+    );
+    const fallback = text.split("\n  fallback:")[1].split("\n  triage:")[0];
+    const triage = text.split("\n  triage:")[1].split("\n  publish-triage:")[0];
+
+    expect(fallback).toContain("needs: [report, retry]");
+    expect(fallback).toContain(
+      "if: always() && needs.report.outputs.retry != '' && needs.retry.result != 'success'",
+    );
+    expect(fallback).toContain("group: main-health\n");
+    expect(fallback).toContain("issues: write");
+    expect(fallback).not.toContain("actions: write");
+    expect(fallback).toContain("ref: main");
+    expect(fallback).toContain("UNRECOVERED: ${{ needs.report.outputs.retry }}");
+    expect(fallback).toContain("source: ${{ steps.reconcile.outputs.triage }}");
+    expect(triage).toContain("needs: [report, fallback]");
+    expect(triage).toContain("needs.fallback.outputs.source != ''");
+    expect(triage).toContain(
+      "SOURCE: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}",
+    );
+  });
+
   it("grants the rerun to a separate job that holds nothing else", function* () {
     const text = yield* readTextFile(
       new URL("../../.github/workflows/main-health.yml", import.meta.url),
     );
     const reporter = text.split("\n  report:")[1].split("\n  retry:")[0];
-    const retry = text.split("\n  retry:")[1].split("\n  triage:")[0];
+    const retry = text.split("\n  retry:")[1].split("\n  fallback:")[0];
     const permissions = /permissions:\n((?: {6}.+\n)+)/.exec(retry)?.[1];
 
     expect(reporter).not.toContain("actions: write");

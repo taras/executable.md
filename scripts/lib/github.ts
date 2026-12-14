@@ -245,7 +245,8 @@ export function githubReads(repo: string): GitHubReads {
 
 const CI_PATH = ".github/workflows/ci.yml";
 
-function toRetry(source: string): Retry {
+/** Parse the `retry` output the report job hands to the retry and fallback jobs. */
+export function toRetry(source: string): Retry {
   const retry = fields(JSON.parse(source), "the retry source");
   return {
     run: count(retry, "run", "the retry source"),

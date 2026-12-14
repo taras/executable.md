@@ -94,19 +94,58 @@ jobs:
           RETRY: ${{ needs.report.outputs.retry }}
         run: deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts
 
+  # A retry that did not succeed — refused, failed before its script, or
+  # cancelled — would otherwise leave the red attempt reported nowhere. This
+  # reconciles it again in the report job's lane with recovery disabled, so it
+  # opens an ordinary incident with triage. It acts only while that attempt is
+  # still authoritative: a later attempt wakes its own reconciliation.
+  fallback:
+    needs: [report, retry]
+    if: always() && needs.report.outputs.retry != '' && needs.retry.result != 'success'
+    concurrency:
+      group: main-health
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    outputs:
+      source: ${{ steps.reconcile.outputs.triage }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: main
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Reconcile the attempt the retry did not rerun
+        id: reconcile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          UNRECOVERED: ${{ needs.report.outputs.retry }}
+        run: |
+          deno run --frozen --allow-env --allow-run=gh \
+            --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
+
+  # At most one of `report` and `fallback` hands over a source.
   triage:
-    needs: report
-    if: needs.report.outputs.source != ''
+    needs: [report, fallback]
+    if: >-
+      !cancelled() && (needs.report.outputs.source != '' || needs.fallback.outputs.source != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read
       contents: read
     outputs:
+      source: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}
       receipt: ${{ steps.receipt.outputs.judgments }}
       artifact: ${{ steps.diagnostics.outputs.artifact-id }}
     env:
-      SOURCE: ${{ needs.report.outputs.source }}
+      SOURCE: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}
     steps:
       - name: Record the selected CI attempt
         id: source
@@ -213,10 +252,14 @@ jobs:
           retention-days: 7
 
   publish-triage:
-    needs: [report, triage]
-    if: needs.triage.outputs.receipt != '' && needs.triage.outputs.artifact != ''
+    needs: triage
+    # A status function, because `fallback` is usually skipped and a skipped
+    # ancestor would otherwise skip this job too.
+    if: >-
+      !cancelled() && needs.triage.result == 'success' &&
+      needs.triage.outputs.receipt != '' && needs.triage.outputs.artifact != ''
     concurrency:
-      group: main-health-triage-${{ fromJSON(needs.report.outputs.source || '{}').incident }}-${{ fromJSON(needs.report.outputs.source || '{}').run }}-${{ fromJSON(needs.report.outputs.source || '{}').first }}
+      group: main-health-triage-${{ fromJSON(needs.triage.outputs.source || '{}').incident }}-${{ fromJSON(needs.triage.outputs.source || '{}').run }}-${{ fromJSON(needs.triage.outputs.source || '{}').first }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -235,7 +278,7 @@ jobs:
       - name: Publish the validated judgment to its incident
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE: ${{ needs.report.outputs.source }}
+          SOURCE: ${{ needs.triage.outputs.source }}
           RECEIPT: ${{ needs.triage.outputs.receipt }}
           ARTIFACT: ${{ needs.triage.outputs.artifact }}
         run: deno run --frozen --allow-env --allow-run=gh scripts/publish-main-health-triage.ts
