@@ -31,6 +31,11 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.WaitForText text="[1]" present={false} />
       <Terminal.WaitForText text="unsent-entry" />
 
+      <Terminal.Key key="Ctrl+G" />
+      <Terminal.WaitForText text="[3] Round · shows the selected Round" />
+      <Terminal.Key key="3" />
+      <Terminal.WaitForText text="> Entries" />
+
       <Repl.Focus.Message />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.WaitForText text="[1]" bold={true} />
