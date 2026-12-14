@@ -2372,6 +2372,12 @@ keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
+While a native permission request from a Sidekick Round is pending, the
+submitting exchange names it under the Round with what the agent wants to do and
+an `[Answer permission]` control that opens the live request. Once this process
+settles it, that exchange says which choice was made and that the person decided
+it. Neither line is retained.
+
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
 skips continuation because Follow is off, the conversation keeps the plain
