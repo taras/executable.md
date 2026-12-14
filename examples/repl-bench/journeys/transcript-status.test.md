@@ -7,9 +7,8 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={"<Output>Checkout output witness</Output>"} />
-      <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Send" />
-      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Submit" as="submit" />
+      <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Checkout output witness" />
       <Terminal.WaitForText text="1 ✓" />
       <Terminal.Region name="transcript">
@@ -20,18 +19,16 @@
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={'<Fail message="Checkout fixture failed" />'} />
-      <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Send" />
-      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Submit" as="submit" />
+      <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Checkout fixture failed" />
       <Terminal.WaitForText text="2 ×" />
 
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text={"\x60\x60\x60sh exec\nprintf '%s\\n' 'Held checkout'\n\x60\x60\x60\n<Sleep duration=\"25s\" />"} />
-      <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Send" />
-      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Submit" as="submit" />
+      <Terminal.Click at={submit} />
       <Terminal.WaitForText text="Held checkout" />
       <Terminal.WaitForText text="3 ⠋" />
       <Terminal.WaitForText text="[History]" row={35} />

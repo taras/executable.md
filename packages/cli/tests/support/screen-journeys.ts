@@ -21,7 +21,7 @@ import type { Terminal } from "./mounted-repl.ts";
 import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
 
 /** The suffix in the Round editor heading. */
-export const DRAFT = "· draft";
+export const DRAFT = "New round draft";
 
 /** The Sidekick tab, which its own Send is drawn below and right of. */
 export const SIDEKICK = "SIDEKICK";
@@ -55,7 +55,19 @@ export function composerAt(reading: ScreenReading): ScreenCell {
 }
 
 /** The Sidekick's own Send and Stop, by the one bounded layout statement available. */
-export const SIDEKICK_PANE: ScreenScope = { after: SIDEKICK, rightOf: SIDEKICK };
+export const SIDEKICK_PANE: ScreenScope = {
+  after: SIDEKICK,
+  rightOf: SIDEKICK,
+  within: {
+    name: "the Sidekick pane above History",
+    of: (reading) => ({
+      top: 0,
+      left: 0,
+      right: reading.size.columns,
+      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("[History]") ? 1 : 0),
+    }),
+  },
+};
 
 /**
  * The cells inside the Sidekick composer's edge, where its value is drawn.
@@ -94,6 +106,19 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
         left: reading.composer.left - 1,
         right: reading.size.columns,
       },
+  },
+};
+
+/** The selected work's Stop shares its action row with the running indicator. */
+export const ROUND_RUNNING: ScreenScope = {
+  within: {
+    name: "the running Round action row",
+    of: (reading) => {
+      const top = reading.rows.findLastIndex(
+        (row) => row.includes("● running") && row.includes("Stop"),
+      );
+      return { top: Math.max(0, top), bottom: top + 1, left: 0, right: reading.size.columns };
+    },
   },
 };
 
@@ -169,11 +194,11 @@ export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Oper
     yield* page.key("4");
     const ready = yield* page.until(
       "the Draft shortcut",
-      (one) => one.shows("> Round") || one.shows("> + New Round"),
+      (one) => one.shows("> New round draft") || one.shows("> + New Round"),
     );
     if (ready.shows("> + New Round")) {
       yield* page.key("Enter");
-      yield* page.until("Round editor focus", (one) => one.shows("> Round"));
+      yield* page.until("Round editor focus", (one) => one.shows("> New round draft"));
     }
     return;
   }
@@ -429,7 +454,7 @@ export function* drawnScreen(terminal: Terminal): Operation<Operation<void>> {
 
 /** The round bar stays visible while Send temporarily hides the heading. */
 export function draftOpen(reading: ScreenReading): boolean {
-  return reading.rows.some((row) => row.includes("✎ draft") && row.includes("+ New Round"));
+  return reading.rows.some((row) => row.includes("Discard") && row.includes("Submit"));
 }
 
 /** Whether the open editor's interior holds this text. */
@@ -437,7 +462,7 @@ export function draftShows(reading: ScreenReading, text: string): boolean {
   if (!draftOpen(reading)) {
     throw new Error("the Round editor is closed");
   }
-  const bar = reading.locate("✎ draft", { onRow: "+ New Round" }).row;
+  const bar = reading.locate("Submit", { onRow: "Discard" }).row;
   const bottomEdge = /└─+┘/.exec(reading.rows[bar - 1]);
   if (bottomEdge === null) {
     throw new Error("the open Round editor has no bottom border");

@@ -202,6 +202,14 @@ for (const size of [
       ).toBe(true);
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       capture(page, "queue-background-task-change");
+      if (size.columns === 120) {
+        expect(draftShows(page.screen(), "kept entry")).toBe(true);
+        expect(page.screen().shows("[History]")).toBe(false);
+        yield* page.press("Submit", { onRow: "Discard" });
+        yield* page.until("History returns below the submitted Round", (one) =>
+          one.shows("[History]"),
+        );
+      }
       yield* page.press("[History]");
       yield* page.until("History over held queue", (one) => one.shows("[close]"));
       yield* page.key("Escape");

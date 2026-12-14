@@ -449,7 +449,7 @@ describe("headless renderer lifetime", () => {
           terminal.terminal,
           pointerPress(yield* locate(terminal.terminal, "+ New Round")),
         );
-        yield* visible(terminal.terminal, "· draft");
+        yield* visible(terminal.terminal, "New round draft");
         yield* held.input.input(terminal.terminal, "retained renderer draft");
       }
       yield* visible(terminal.terminal, "retained renderer draft");
@@ -654,7 +654,7 @@ describe("headless live UI", () => {
       second.terminal,
       pointerPress(yield* locate(second.terminal, "+ New Round")),
     );
-    yield* visible(second.terminal, "· draft");
+    yield* visible(second.terminal, "New round draft");
     yield* held.input.input(second.terminal, "usable");
     yield* visible(second.terminal, "usable");
     second.terminal.end();
@@ -1051,7 +1051,7 @@ describe("headless live UI", () => {
     });
     yield* visible(parent.terminal, "[detach]");
     parent.terminal.feed("\x074\r");
-    yield* visible(parent.terminal, "· draft");
+    yield* visible(parent.terminal, "New round draft");
     parent.terminal.feed("parent draft remains");
     yield* visible(parent.terminal, "parent draft remains");
     const baseline = parent.terminal.drawn;
@@ -1104,7 +1104,7 @@ describe("headless live UI", () => {
       observed.feed(bytes);
       if (index >= baseline) {
         expect(observed.rows().join("\n")).toContain("parent draft remains");
-        expect(observed.rows().join("\n")).toContain("> Round");
+        expect(observed.rows().join("\n")).toContain("> New round draft");
       }
     }
     parent.terminal.feed(" editable");
@@ -1139,7 +1139,7 @@ describe("headless live UI", () => {
       first.terminal,
       pointerPress(yield* locate(first.terminal, "+ New Round")),
     );
-    yield* visible(first.terminal, "· draft");
+    yield* visible(first.terminal, "New round draft");
     yield* held.input.input(first.terminal, "draft retained");
     yield* visible(first.terminal, "draft retained");
     const second = recordingTerminal();
@@ -1211,7 +1211,7 @@ describe("numbered attached frames", () => {
         terminal.terminal,
         pointerPress(yield* locate(terminal.terminal, "+ New Round")),
       );
-      yield* visible(terminal.terminal, "> Round");
+      yield* visible(terminal.terminal, "> New round draft");
       terminal.terminal.end();
       yield* ui;
     });
@@ -1219,7 +1219,7 @@ describe("numbered attached frames", () => {
       const { wire, descriptor } = yield* (yield* SidekickTransport.expect()).connect(held.path);
       yield* wire.send({ id: 0, request: { method: "hello", descriptor } });
       expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
-      yield* wire.send({ id: 1, request: { method: "ui", size: { columns: 120, rows: 30 } } });
+      yield* wire.send({ id: 1, request: { method: "ui", size: { columns: 160, rows: 36 } } });
       expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
       let frame = presentation.parse(yield* wire.receive());
       const projected = yield* useTerminalScreen(frame.size);
@@ -1263,7 +1263,7 @@ describe("numbered attached frames", () => {
       const { wire, descriptor } = yield* (yield* SidekickTransport.expect()).connect(held.path);
       yield* wire.send({ id: 0, request: { method: "hello", descriptor } });
       expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
-      yield* wire.send({ id: 1, request: { method: "ui", size: { columns: 120, rows: 30 } } });
+      yield* wire.send({ id: 1, request: { method: "ui", size: { columns: 160, rows: 36 } } });
       expect(Reply.parse(yield* wire.receive()).kind).toBe("value");
       const old = presentation.parse(yield* wire.receive());
       expect(old.sequence).toBe(1);

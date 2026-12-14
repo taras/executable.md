@@ -30,8 +30,8 @@ const NARROW = { columns: 72, rows: 20 };
 const BELOW = { columns: 60, rows: 15 };
 
 /** The Draft's own heading, which its Send shares a row with. */
-const DRAFT = "· draft";
-const ROUND_BAR = { onRow: "✎ draft" };
+const DRAFT = "New round draft";
+const ROUND_BAR = { onRow: "Discard" };
 
 /** The Sidekick tab, which its own Send is drawn below and right of. */
 const SIDEKICK = "SIDEKICK";
@@ -79,7 +79,7 @@ function* typed(page: ReplPage, text: string): Operation<void> {
 
 describe("REPL page — Send and its visible scope", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("keeps one outlined editor and its caret while narrow Send hides the heading", function* () {
+  it("keeps one outlined editor and its caret while focus moves to the draft actions", function* () {
     const page = yield* useReplPage({ size: NARROW });
     yield* intoDraft(page);
     const opened = page.screen();
@@ -89,22 +89,25 @@ describe("REPL page — Send and its visible scope", () => {
     yield* page.until("the tail within the editor", (one) => draftShows(one, "𐐀tail"));
     yield* page.key("ArrowLeft");
     yield* page.key("Tab");
-    const send = yield* page.until("narrow Send focused", (one) => one.shows("> Send"));
-    expect(send.shows("· draft")).toBe(false);
+    yield* page.key("Tab");
+    const send = yield* page.until("narrow Send focused", (one) => one.shows(">Submit"));
+    expect(send.shows("New round draft")).toBe(true);
     expect(send.shows("Enter adds a line")).toBe(false);
     if (!draftShows(send, "𐐀tail")) {
       throw new Error(page.describe());
     }
     yield* page.key("Backtab");
-    yield* page.until("heading and guidance restored", (one) => one.shows("> Round 1 · draft"));
+    yield* page.key("Backtab");
+    yield* page.until("editor refocused", (one) => one.shows("> New round draft"));
     yield* page.key("Tab");
-    yield* page.until("Send focused again", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Send focused again", (one) => one.shows(">Submit"));
     const wide = yield* page.resize(WIDE);
-    expect(wide.shows("Round 1 · draft")).toBe(true);
+    expect(wide.shows("New round draft")).toBe(true);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("· draft")).toBe(false);
+    expect(narrow.shows("New round draft")).toBe(true);
     yield* page.press("𐐀tail");
-    yield* page.until("pointer refocused the editor", (one) => one.shows("> Round 1 · draft"));
+    yield* page.until("pointer refocused the editor", (one) => one.shows("> New round draft"));
     yield* page.type("X");
     yield* page.until("the same caret was used", (one) => draftShows(one, "𐐀taiXl"));
   });
@@ -114,15 +117,13 @@ describe("REPL page — Send and its visible scope", () => {
     yield* typed(page, "unsent Message");
     yield* page.press("+ New Round");
     const opened = yield* page.until("focused Round editor", (one) =>
-      one.shows("> Round 1 · draft"),
+      one.shows("> New round draft"),
     );
-    expect(opened.found("Send", ROUND_BAR)).toBe(1);
+    expect(opened.found("Submit", ROUND_BAR)).toBe(1);
     expect(opened.found("Send", SIDEKICK_SEND)).toBe(1);
 
     yield* tab(page);
-    yield* page.until("focused Send", (one) => one.shows("> Send"));
-    yield* page.key("Enter");
-    yield* page.until("empty Send leaving the editor open", (one) => one.shows("Round 1 · draft"));
+    yield* page.until("Discard focused", (one) => one.shows("> Discard"));
     yield* page.key("Backtab");
     yield* typed(page, "first line");
     yield* page.key("Enter");
@@ -132,6 +133,7 @@ describe("REPL page — Send and its visible scope", () => {
     expect(draft.shows("1 ✓")).toBe(false);
 
     yield* tab(page);
+    yield* tab(page);
     yield* page.key("Enter");
     yield* page.until("the entry settling", (one) => one.shows("1 ✓"));
     expect(page.screen().shows("unsent Message")).toBe(true);
@@ -140,12 +142,12 @@ describe("REPL page — Send and its visible scope", () => {
   it("survives content that echoes a control's label, and refuses one never drawn", function* () {
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
-    yield* typed(page, "Send appears in this draft");
-    const ambiguous = yield* refusal(page.press("Send"));
-    expect(ambiguous).toContain("is shown 5 times in the whole screen");
+    yield* typed(page, "Submit appears in this draft");
+    const ambiguous = yield* refusal(page.press("Submit"));
+    expect(ambiguous).toContain("is shown 2 times in the whole screen");
 
-    expect(page.screen().found("Send", ROUND_BAR)).toBe(1);
-    yield* page.press("Send", ROUND_BAR);
+    expect(page.screen().found("Submit", ROUND_BAR)).toBe(1);
+    yield* page.press("Submit", ROUND_BAR);
     yield* page.until("the echoed draft being submitted", (one) => one.shows("1 ✓"));
 
     const absent = yield* refusal(page.press("[submit]"));
@@ -164,15 +166,15 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     // Narrow routes one surface: no tab row, no composer, one Send.
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("keep this draft")).toBe(true);
-    expect(narrow.found("Send", ROUND_BAR)).toBe(1);
-    expect(narrow.locate("[History]").row).toBe(narrow.locate("Send", ROUND_BAR).row + 1);
+    expect(narrow.found("Submit", ROUND_BAR)).toBe(1);
+    expect(narrow.found("[History]")).toBe(0);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
     // The scope that named the Sidekick's Send is refused here, saying which
     // visible text it could not find rather than pressing the Draft's instead.
     const gone = yield* refusal(page.press("Send", SIDEKICK_SEND));
     expect(gone).toContain(`exactly one row showing ${JSON.stringify(LOOP)}`);
-    expect(narrow.found("Send", ROUND_BAR)).toBe(1);
+    expect(narrow.found("Submit", ROUND_BAR)).toBe(1);
 
     // Below the minimum the screen is its own refusal and offers nothing.
     const refused = yield* page.resize(BELOW);
@@ -236,9 +238,9 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
 
     // The Draft's own Send, on a row the glyphs are not on, is unmoved and
     // still submits what was typed.
-    const draftSend = reading.locate("Send", ROUND_BAR);
-    expect(cellOf(page, "Send").filter((one) => one.row === draftSend.row)).toEqual([draftSend]);
-    yield* page.press("Send", ROUND_BAR);
+    const draftSend = reading.locate("Submit", ROUND_BAR);
+    expect(cellOf(page, "Submit").filter((one) => one.row === draftSend.row)).toEqual([draftSend]);
+    yield* page.press("Submit", ROUND_BAR);
     yield* page.until("the wide entry settling", (one) => one.shows("1 \u2713"));
   });
 
@@ -252,7 +254,7 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
     // and still excludes the Draft's.
     const reading = page.screen();
     expect(reading.found("Send", SIDEKICK_SEND)).toBe(1);
-    expect(reading.found("Send", ROUND_BAR)).toBe(1);
+    expect(reading.found("Submit", ROUND_BAR)).toBe(1);
 
     // And the glyphs themselves are read where they are drawn: the first is on
     // the Draft's value row, two cells wide, with nothing of it left behind.
@@ -263,7 +265,7 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
   });
 });
 
-const DRAFT_FOCUS = "> Round";
+const DRAFT_FOCUS = "> New round draft";
 
 /** What a question form asks for, so its second field is a real text field. */
 const REVIEW = {
@@ -321,6 +323,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     expect(drafted.found("the first entry", { after: DRAFT })).toBe(1);
     expect(drafted.found("the first entry", SIDEKICK_SEND)).toBe(0);
 
+    yield* tab(page);
     yield* tab(page);
     yield* page.key("Enter");
     yield* page.until("entry 1 settling", (one) => one.shows("1 ✓"));

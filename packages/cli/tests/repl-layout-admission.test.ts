@@ -196,7 +196,8 @@ function* ring(presenter: Presenter, key: "Tab" | "Backtab"): Operation<readonly
 function* submit(page: ReplPage, order: number, source: string): Operation<void> {
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
-  yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+  yield* page.key("Tab");
+  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, order, "ok");
 }
@@ -1122,7 +1123,8 @@ describe("REPL layout: what the application admits at each size", () => {
             expect(actions.x).toBe(map.x + map.width);
           }
           if (size === WIDE && count === 40) {
-            expect(exit.x + exit.width).toBe(row.x + row.width);
+            const opener = shown.boundsOf("draft:new")!;
+            expect(opener.x + opener.width).toBe(row.x + row.width);
           }
           expect(shown.cells.get("footer:exit")).toContain("[exit]");
         });
@@ -1708,7 +1710,8 @@ describe("Owned footer, History and single-field inventory", () => {
     const scroll = "Wheel here to read the refusal";
     yield* pasteDraft(page, source);
     yield* page.key("Tab");
-    yield* page.until("Send focused", (one) => one.shows("> Send"));
+    yield* page.key("Tab");
+    yield* page.until("Send focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
@@ -1717,15 +1720,15 @@ describe("Owned footer, History and single-field inventory", () => {
     expect(refusal.rows[0]).toContain("[ ] Show token usage");
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
-    expect(refusal.rows.at(-2)).toContain("> Send");
-    expect(refusal.rows.at(-1)).toContain("[History]");
+    expect(refusal.rows.at(-1)).toContain(">Submit");
+    expect(refusal.shows("[History]")).toBe(false);
 
     yield* page.wheel("down", refusal.locate("Cannot resolve component:"));
     const tail = yield* page.until("the tail of the diagnostic", (one) => one.shows(recovery));
     const from = Number(/· (\d+)–/.exec(tail.rows[5])?.[1]);
     expect(tail.rows[6 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
-    expect(tail.rows.at(-2)).toContain("> Send");
-    expect(tail.rows.at(-1)).toContain("[History]");
+    expect(tail.rows.at(-1)).toContain(">Submit");
+    expect(tail.shows("[History]")).toBe(false);
     yield* page.wheel("up", tail.locate(scroll));
     yield* page.until("the start of the refusal again", (one) =>
       one.shows("Cannot resolve component:"),
@@ -1733,8 +1736,8 @@ describe("Owned footer, History and single-field inventory", () => {
 
     const resized = yield* page.resize(MEDIUM);
     expect(resized.shows(recovery)).toBe(true);
-    expect(resized.rows.at(-2)).toContain("> Send");
-    expect(resized.rows.at(-1)).toContain("[History]");
+    expect(resized.rows.at(-1)).toContain(">Submit");
+    expect(resized.shows("[History]")).toBe(false);
     yield* page.press("Show token usage");
     yield* page.until("the usage toggle responding", (one) => one.shows("[x] Show token usage"));
 
@@ -1927,7 +1930,8 @@ describe("accepted rendered scrolling guidance", () => {
       );
       yield* page.until("source", (one) => one.shows("</Elicit>"));
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");

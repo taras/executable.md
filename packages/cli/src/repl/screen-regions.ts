@@ -27,6 +27,7 @@ import type { ReplFocusGroup, ReplFocusRegion, ReplPlacement } from "./focus-nav
 
 /** The facts a placement depends on besides the key. */
 interface ReplRegionFacts {
+  readonly history: boolean;
   /** Whether the frame routes one narrow outlet. */
   readonly narrow: boolean;
 }
@@ -284,7 +285,10 @@ function screenPlacement(
   if (key === "draft:new") {
     return { region: outlet(DRAFT_REGION, facts), entry: 1 };
   }
-  if (key === "draft:send" || key === "draft:stop" || key === "draft:close") {
+  if (key === "draft:close") {
+    return { region: { key: "draft-discard", rank: 3.25, axis: "horizontal" }, entry: 0 };
+  }
+  if (key === "draft:send" || key === "draft:stop") {
     return { region: ROUND_ACTIONS_REGION, ...(key === "draft:send" ? { entry: 0 } : {}) };
   }
   if (key.startsWith("tab:")) {
@@ -343,6 +347,9 @@ function screenPlacement(
   }
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };
+  }
+  if (!facts.history && (key === "identity:usage" || key.startsWith("footer:"))) {
+    return { region: { key: "usage", rank: HISTORY_REGION.rank, axis: "horizontal" } };
   }
   if (key === "identity:usage" || key.startsWith("footer:")) {
     return { region: HISTORY_REGION, entry: 1 };

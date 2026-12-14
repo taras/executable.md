@@ -69,7 +69,8 @@ describe("REPL focus regions: the normal screen", () => {
       const page = yield* useReplPage({ size });
       yield* draftFocus(page);
       yield* typed(page, "draft-kept");
-      // Draft -> Send -> Tabs -> Right reading -> TODO -> Message.
+      // Draft -> Discard -> Submit -> Tabs -> Right reading -> TODO -> Message.
+      yield* key(page, "Tab");
       yield* key(page, "Tab");
       yield* key(page, "Tab");
       yield* key(page, "Tab");
@@ -210,7 +211,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* draftFocus(page);
     yield* page.type(Array.from({ length: 50 }, (_, at) => `Reading row ${at}`).join("\n"));
     yield* page.until("the complete source", (one) => one.shows("Reading row 49"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the entry settled", (one) => one.shows("Ready for Entry 2"));
     yield* draftFocus(page);
     yield* typed(page, "kept-draft");
@@ -241,7 +242,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
       '<Elicit as="response" schema={{type:"object",properties:{response:{type:"string"}},required:["response"],additionalProperties:false}}>Waiting for your answer.</Elicit>',
     );
     yield* page.until("the source ready", (one) => one.shows("Waiting for your answer."));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the entry waiting", (one) => one.shows("[answer]"));
     yield* draftFocus(page);
     yield* typed(page, "next-draft");
@@ -272,7 +273,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     expect(page.screen().shows("[answer]")).toBe(true);
     yield* draftFocus(page);
     expect(page.screen().shows("next-draft")).toBe(true);
-    expect(page.screen().found("Stop", { onRow: "✎ draft" })).toBe(1);
+    expect(page.screen().found("Stop", { onRow: "Discard" })).toBe(1);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });
@@ -284,7 +285,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     for (let order = 1; order <= 6; order += 1) {
       yield* draftFocus(page);
       yield* typed(page, `<Checklist title="Plan ${order}" steps={1} />`);
-      yield* page.press("Send", { onRow: "✎ draft" });
+      yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until(`entry ${order} settled`, (one) => one.shows(`${order} ✓`));
       yield* page.until(`ready for entry ${order + 1}`, (one) =>
         one.shows(`Ready for Entry ${order + 1}`),

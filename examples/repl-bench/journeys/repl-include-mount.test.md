@@ -4,11 +4,11 @@
     <Dir path="first">
       <File path="Greeting.md">First greeting rendered.</File>
       <Let as="external" select="code">
-```xmd
-<File path="witness.txt">first-write</File>
+        ```xmd
+        <File path="witness.txt">first-write</File>
 
-External-only rendered.
-```
+        External-only rendered.
+        ```
       </Let>
       <File path="ExternalOnly.md">{external}</File>
     </Dir>
@@ -24,9 +24,8 @@ External-only rendered.
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={"<Greeting />\n<ExternalOnly />"} />
       <ReplBench.WaitForText text="<ExternalOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
@@ -34,12 +33,11 @@ External-only rendered.
 
       <Repl.Focus.Draft />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="> Round 2 · draft" />
+      <ReplBench.WaitForText text="> New round draft" />
       <ReplBench.Type text="<WorkspaceOnly />" />
       <ReplBench.WaitForText text="<WorkspaceOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Cannot resolve component: WorkspaceOnly" />
       <ReplBench.WaitForText text="Local default rendered." present={false} />
       <Repl.Focus.Draft />
@@ -48,9 +46,8 @@ External-only rendered.
 
       <ReplBench.Type text="<RootOnly />" />
       <ReplBench.WaitForText text="<RootOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Cannot resolve component: RootOnly" />
       <ReplBench.WaitForText text="Root default rendered." present={false} />
       <Repl.Focus.Draft />
@@ -89,9 +86,8 @@ External-only rendered.
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text="<Greeting />" />
       <ReplBench.WaitForText text="<Greeting />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="Second greeting rendered." />
       <ReplBench.WaitForText text="First greeting rendered." present={false} />
@@ -102,9 +98,8 @@ External-only rendered.
       <ReplBench.Key key="Enter" />
       <ReplBench.Type text={"<WorkspaceOnly />\n<RootOnly />"} />
       <ReplBench.WaitForText text="<RootOnly />" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> Send" />
-      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="Local default rendered." />
       <ReplBench.WaitForText text="Root default rendered." />
@@ -138,32 +133,31 @@ External-only rendered.
       <Let as="currentMounts" value={mode==="omitted"?[]:[selected+":"+target,fixtureMount]} />
       <Let as="path" value={JSON.stringify(target)} />
       <Let as="fixtureBody" select="code">
-```xmd
-<File path="read.md" as="fixture" />
-<File path="used.md">{fixture}</File>
-```
+        ```xmd
+        <File path="read.md" as="fixture" />
+        <File path="used.md">{fixture}</File>
+        ```
       </Let>
       <Let as="body" select="code">
-````xmd
-<File path="read.md" as="saved" />
+        ````xmd
+        <File path="read.md" as="saved" />
 
-```sh exec
-pwd -P | tr -d '\n' > process-cwd.txt
-```
+        ```sh exec
+        pwd -P | tr -d '\n' > process-cwd.txt
+        ```
 
-<Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["continue"]}},required:["decision"],additionalProperties:false}} as="answer">Saved {saved}. Continue?</Elicit>
-<File path="next.md" as="current" />
-<File path="result.md">{saved}|{current}</File>
-````
+        <Elicit schema={{type:"object",properties:{decision:{type:"string",enum:["continue"]}},required:["decision"],additionalProperties:false}} as="answer">Saved {saved}. Continue?</Elicit>
+        <File path="next.md" as="current" />
+        <File path="result.md">{saved}|{current}</File>
+        ````
       </Let>
       <ReplBench mount={initialMounts} allowAbsolute={true} expectExit={true} as="held">
         <Repl.Focus.Draft />
         <ReplBench.Key key="Enter" />
         <ReplBench.Type text={"<Dir path="+JSON.stringify(fixtureTarget)+">\n"+fixtureBody+"\n</Dir>\n\n<Dir path="+path+">\n"+body+"\n</Dir>"} />
         <ReplBench.WaitForText text="</Dir>" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.WaitForText text="> Send" />
-        <ReplBench.Key key="Enter" />
+        <ReplBench.WaitForText text="Submit" as="submit" />
+        <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="waiting for an answer" />
         <ReplBench.WaitForText text="[exit]" as="exit" />
         <ReplBench.Click at={exit} />
@@ -208,20 +202,19 @@ pwd -P | tr -d '\n' > process-cwd.txt
       <ReplBench resume={finished.resume} mount={currentMounts} allowAbsolute={true}>
         <ReplBench.WaitForText text="Ready for Entry 2" />
         <Let as="freshBody" select="code">
-```xmd
-<File path="read.md" as="fresh" />
-<File path="fresh.md">{fresh}</File>
+          ```xmd
+          <File path="read.md" as="fresh" />
+          <File path="fresh.md">{fresh}</File>
 
-fresh is {fresh}
-```
+          fresh is {fresh}
+          ```
         </Let>
         <Repl.Focus.Draft />
         <ReplBench.Key key="Enter" />
         <ReplBench.Type text={"<Dir path="+path+">\n"+freshBody+"\n</Dir>"} />
         <ReplBench.WaitForText text="</Dir>" />
-        <ReplBench.Key key="Tab" />
-        <ReplBench.WaitForText text="> Send" />
-        <ReplBench.Key key="Enter" />
+        <ReplBench.WaitForText text="Submit" as="submit" />
+        <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="Ready for Entry 3" />
         <ReplBench.WaitForText text="Entries" row={1} as="catalog" />
         <ReplBench.Click at={catalog} />

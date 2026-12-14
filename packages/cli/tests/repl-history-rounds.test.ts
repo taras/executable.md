@@ -242,7 +242,7 @@ describe("History round controls", () => {
     yield* intoDraft(page);
     yield* page.type('```js eval\nthrow new Error("glyph failure");\n```');
     yield* page.until("failure source", (one) => one.shows("glyph failure"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("failed round", (one) => one.shows("FAILED"));
     yield* page.resize({ columns: 72, rows: 20 });
     yield* page.press("[History]");
@@ -267,7 +267,7 @@ describe("History round controls", () => {
       '```js eval\nconst retained = 1;\n```\n<Elicit as="answer" schema={{ type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false }}>Pending round</Elicit>',
     );
     yield* page.until("pending source", (one) => one.shows("</Elicit>"));
-    yield* page.press("Send", { onRow: "✎ draft" });
+    yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("round waits", (one) => one.shows("[answer]"));
     yield* page.press("[History]");
     yield* page.until("pending round row", (one) => one.shows("in 3 "));

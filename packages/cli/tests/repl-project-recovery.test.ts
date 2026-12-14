@@ -91,7 +91,8 @@ function* saved(sidekick = false) {
     } else {
       yield* pasteDraft(page, source);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
     }
     yield* waiting.operation;
@@ -431,11 +432,11 @@ describe("1113: project placement before live recovery", () => {
       screen.terminal.feed("\x074");
       yield* awaited("New Round focused", () => shows("> + New Round"));
       screen.terminal.feed("\r");
-      yield* awaited("Round editor focused", () => shows("> Round 2"));
+      yield* awaited("Round editor focused", () => shows("> New round draft"));
       screen.terminal.feed('<Where /><File path="new-work">denied</File>');
       yield* awaited("the successor source in the editor", () => shows("denied</File>"));
-      screen.terminal.feed("\t");
-      yield* awaited("Round Send focused", () => shows("> Send"));
+      screen.terminal.feed("\t\t");
+      yield* awaited("Round Submit focused", () => shows(">Submit"));
       screen.terminal.feed("\r");
       yield* awaitedFact("new entry in A", function* () {
         const reopened = yield* held.host.repository.open(held.id);

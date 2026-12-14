@@ -7,7 +7,8 @@
       <Terminal.Type text="retained-marker-1272" />
       <Terminal.WaitForText text="retained-marker-1272" />
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Send" />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text=">Submit" />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Ready for Entry 2" />
       <Terminal.Focus target="sidekick-composer" />

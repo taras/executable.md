@@ -2213,7 +2213,8 @@ describe("U2 — the program performs a permission, end to end", () => {
       // One entry, submitted the way a person submits one.
       yield* pasteDraft(page, THREE_SPAWNS);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
 
       yield* page.until("the request being announced", requestShown);
@@ -2270,7 +2271,8 @@ describe("U2 — the program performs a permission, end to end", () => {
       const { page } = yield* useAgentPage(stub);
       yield* pasteDraft(page, THREE_SPAWNS);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* page.until("the request being announced", requestShown);
 
@@ -2334,7 +2336,8 @@ describe("U4 — the loop wakes for Agent work", () => {
       const { terminal } = page.repl;
       yield* pasteDraft(page, THREE_SPAWNS);
       yield* page.key("Tab");
-      yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
 
       // A stable screen: all three observed, none of them started.
@@ -4169,7 +4172,8 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // One entry, which is what will ask for the permission.
         yield* pasteDraft(page, THREE_SPAWNS);
         yield* page.key("Tab");
-        yield* page.until("Round Send focused", (one) => one.shows("> Send"));
+        yield* page.key("Tab");
+        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
         yield* page.key("Enter");
 
         // That a request is waiting is read from the one row that says what the
@@ -4244,9 +4248,16 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // `1. [ok] entry-1` is a row of the Entries catalog, and the catalog is
         // a drawer over the reading at this size — opening one here would put a
         // modal over the draft the rows below go on to read.
+        if (size.columns === NARROW.columns) {
+          yield* page.press("Sessions", TABS);
+          yield* page.until("the receipt History rail", (one) => railMark(one, 1) === RAIL.ok);
+        }
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
-        yield* intoDraft(page);
-        yield* page.press("Send", { onRow: "✎ draft" });
+        if (size.columns === NARROW.columns) {
+          yield* page.type("\x074");
+          yield* page.until("the preserved editor", (one) => one.shows("> New round draft"));
+        }
+        yield* page.press("Submit", { onRow: "Discard" });
         // The History rail's own mark for the second entry, which every size
         // draws: the catalog that spells `2.` is a drawer now, and one opened
         // here would be a drawer over the draft this row goes on to read.

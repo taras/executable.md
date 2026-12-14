@@ -51,17 +51,19 @@
       <Terminal.WaitForText text="REPL.Environment result" row={currentTurn.row + 1} />
       <Terminal.WaitForText text="linked entry Round 1" />
       <Terminal.Screenshot name="saved-turn-2" />
-      <Terminal.WaitForText text="· draft" present={false} />
+      <Terminal.WaitForText text="New round draft" present={false} />
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="saved turn 2 of 3" present={false} />
-      <Terminal.WaitForText text="· draft" />
+      <Terminal.WaitForText text="New round draft" />
       <Terminal.Type text="visible-draft-witness" />
       <Terminal.WaitForText text="visible-draft-witness" />
 
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="[History]" row={29} />
-      <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
+      <Terminal.WaitForText text="Discard" row={29} />
+      <Terminal.Region name="transcript">
+        <Terminal.WaitForText text="[S] Checkout review" as="mediumReply" />
+      </Terminal.Region>
       <Terminal.Click at={mediumReply} />
       <Terminal.WaitForText text="Turn 2 · prompted by [X]" as="mediumTurn" />
       <Terminal.WaitForText text="REPL.Environment result" row={mediumTurn.row + 1} />
