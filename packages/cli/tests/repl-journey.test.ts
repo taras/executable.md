@@ -119,7 +119,7 @@ function* selectedWork(page: ReplPage): Operation<void> {
 }
 
 function* catalog(page: ReplPage): Operation<void> {
-  if (page.screen().shows("New round draft")) {
+  if (!trail(page.screen()) && !page.screen().shows("› No entry yet")) {
     yield* selectedWork(page);
     yield* page.until("Selected Work breadcrumb", (one) =>
       one.rows.some(

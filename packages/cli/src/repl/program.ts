@@ -4086,7 +4086,9 @@ function* drive(
 function exitLocation(state: ReplState): string {
   const { route } = withoutLiveDrawers(state);
   return encodeLocation(
-    state.draftOpen && state.draft.length > 0 ? { ...route, tab: undefined } : route,
+    state.draftOpen && state.draft.length > 0
+      ? { ...route, tab: undefined, step: undefined }
+      : route,
   );
 }
 

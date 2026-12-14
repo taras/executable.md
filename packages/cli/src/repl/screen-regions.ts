@@ -274,7 +274,7 @@ function screenPlacement(
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
   if (key === "work:crumbs") {
-    return { region: selected, groups: [CRUMBS] };
+    return { region: selected, groups: [CRUMBS], ...(facts.narrow ? {} : { entry: -1 }) };
   }
   if (key.startsWith("work:crumb:")) {
     return { region: selected, groups: [CRUMBS], entry: 0 };

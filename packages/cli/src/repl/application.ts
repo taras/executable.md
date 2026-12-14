@@ -2422,14 +2422,7 @@ export function reduceRepl(
       const routed = navigate(
         hidingAsking(state),
         model,
-        {
-          ...state.route,
-          surface: "entries",
-          drawers: [],
-          view: undefined,
-          tab: undefined,
-          step: undefined,
-        },
+        { ...state.route, surface: "entries", drawers: [], view: undefined },
         live,
       );
       return {
@@ -7118,7 +7111,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(
       ...workspaceHeadings(view, context.selector, {
         transcript: !narrow || routed === "sessions",
-        work: showEntry,
+        work: showEntry && !(narrow && roundEditorVisible(view)),
         entries: !narrow && !workCovered,
       }),
     );
@@ -15650,8 +15643,7 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
     if (
       level?.level === "ranges" &&
       index > 1 &&
-      index < items.length - 1 &&
-      used + size + 4 > width
+      used + size + (index < items.length - 1 ? 4 : 0) > width
     ) {
       const last = end - (index - 1) * 10;
       visible.push({

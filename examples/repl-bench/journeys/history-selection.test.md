@@ -98,7 +98,7 @@
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <XMD.Repl resume={editor.resume}>
-        <Terminal.WaitForText text="✎ draft" />
+        <Terminal.WaitForText text="> New round draft" />
         <Terminal.WaitForText text="Check the cart total." />
       </XMD.Repl>
       <XMD.Repl resume={closed.resume} expectExit={true} as="latest">
@@ -141,9 +141,9 @@
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={'```sh exec\necho Holding; while [ ! -f round-release ]; do sleep 0.05; done; echo "It now starts at 0. cart.md: +1 −1."\n```'} />
-          <Terminal.Key key="Tab" />
-          <Terminal.WaitForText text="> Send" />
-          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Discard" as="bar" />
+          <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
+          <Terminal.Click at={submit} />
           <Terminal.WaitForText text="Entry 9 running" row={0} />
           <Terminal.WaitForText text="9 ⠋" row={35} />
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
@@ -190,9 +190,9 @@
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text={doc} />
-            <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Send" />
-            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Discard" as="bar" />
+            <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
+            <Terminal.Click at={submit} />
             <Terminal.WaitForText text={message.split(" ").slice(0,2).join(" ")} />
           </Each>
           <Each in={[{id:1, output:"The invoice totals"}, {id:2, output:"Three handoffs"}, {id:3, output:"All parcels"}]} let="round">
@@ -280,9 +280,9 @@
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={doc} />
-          <Terminal.Key key="Tab" />
-          <Terminal.WaitForText text="> Send" />
-          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="Discard" as="bar" />
+          <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
+          <Terminal.Click at={submit} />
           <Terminal.WaitForText text="357 ⠋" row={35} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="357 ⠋" row={19} />

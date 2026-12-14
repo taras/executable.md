@@ -34,7 +34,7 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.Key key="Ctrl+G" />
       <Terminal.WaitForText text="[3] Round" endOfLine={true} />
       <Terminal.Key key="3" />
-      <Terminal.WaitForText text="> Entries" />
+      <Terminal.WaitForText text="> › No entry yet" />
 
       <Repl.Focus.Message />
       <Terminal.Key key="Ctrl+G" />
