@@ -13,7 +13,7 @@ import {
 } from "effection";
 import { basename, dirname, resolve } from "node:path";
 import {
-  openTodoDirectory,
+  useTodoDirectory,
   todoDirectoryIdentity,
   type TodoDirectoryEvents,
 } from "../../node-todo-watch.ts";
@@ -26,7 +26,7 @@ export class TodoWatchError extends Error {
 
 export const TodoDirectoryWatch = createContext<(events: TodoDirectoryEvents) => Operation<void>>(
   "executablemd:repl:TodoDirectoryWatch",
-  openTodoDirectory,
+  useTodoDirectory,
 );
 
 interface WatchLocation {
@@ -62,7 +62,7 @@ const registrations = createSignal<symbol, never>();
 /** The subscription is installed before the first source read. */
 export function useTodoWatch(workspace: string): Operation<Subscription<void, void>> {
   return resource(function* (provide) {
-    const open = yield* TodoDirectoryWatch.expect();
+    const watchDirectory = yield* TodoDirectoryWatch.expect();
     const changes = createSignal<void, void>();
     const subscription = yield* changes;
     const failed = withResolvers<never>();
@@ -108,34 +108,31 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
               registrations.send(session);
             }
           });
-          function* watchDirectory(
-            base: string,
-            name: string,
-            changed: () => void,
-          ): Operation<void> {
-            const watching = withResolvers<void>();
-            yield* open({
-              base,
-              name,
-              ready() {
-                registered = true;
-                watching.resolve();
-              },
-              changed,
-              failed(cause) {
-                problem ??= new TodoWatchError("todo.md cannot be watched for changes.", { cause });
-                watching.resolve();
-                recheck();
-              },
-            });
-            yield* watching.operation;
+          function reportFailure(cause: unknown): void {
+            problem ??= new TodoWatchError("todo.md cannot be watched for changes.", { cause });
+            recheck();
           }
 
-          yield* watchDirectory(location.base, location.name, wake);
-          const parent = dirname(location.base);
-          // A watch can stick to a moved inode without reporting its own rename.
-          if (problem === undefined && parent !== location.base) {
-            yield* watchDirectory(parent, basename(location.base), recheck);
+          try {
+            yield* watchDirectory({
+              base: location.base,
+              name: location.name,
+              changed: wake,
+              failed: reportFailure,
+            });
+            registered = true;
+            const parent = dirname(location.base);
+            // A watch can stick to a moved inode without reporting its own rename.
+            if (problem === undefined && parent !== location.base) {
+              yield* watchDirectory({
+                base: parent,
+                name: basename(location.base),
+                changed: recheck,
+                failed: reportFailure,
+              });
+            }
+          } catch (cause) {
+            reportFailure(cause);
           }
           if (registered) {
             registrations.send(session);

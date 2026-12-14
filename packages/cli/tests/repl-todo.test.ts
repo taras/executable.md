@@ -2,7 +2,18 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 
 import { expect } from "@executablemd/test-support/expect";
-import { call, ensure, race, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
+import {
+  call,
+  ensure,
+  race,
+  resource,
+  scoped,
+  sleep,
+  spawn,
+  suspend,
+  until,
+  withResolvers,
+} from "effection";
 import type { Operation, Stream, Subscription } from "effection";
 import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -690,30 +701,30 @@ describe("TODO change notifications", () => {
 
   it("queues a change delivered before the watcher reports ready", function* () {
     const root = yield* fixture();
-    const registered = withResolvers<{
-      ready(): void;
-      changed(): void;
-    }>();
+    const registered = withResolvers<() => void>();
+    const ready = withResolvers<void>();
     let closes = 0;
-    yield* TodoDirectoryWatch.set(function* (watch) {
-      yield* ensure(() => {
-        closes++;
-      });
-      if (watch.name === "todo.md") {
-        registered.resolve(watch);
-      } else {
-        watch.ready();
-      }
-    });
+    yield* TodoDirectoryWatch.set((watch) =>
+      resource(function* (provide) {
+        yield* ensure(() => {
+          closes++;
+        });
+        if (watch.name === "todo.md") {
+          registered.resolve(watch.changed);
+          yield* ready.operation;
+        }
+        yield* provide(undefined);
+      }),
+    );
     yield* scoped(function* () {
       const received = withResolvers<IteratorResult<void, void>>();
       yield* spawn(function* () {
         const notifications = yield* useTodoWatch(root);
         received.resolve(yield* notifications.next());
       });
-      const watch = yield* registered.operation;
-      watch.changed();
-      watch.ready();
+      const changed = yield* registered.operation;
+      changed();
+      ready.resolve();
       expect(yield* received.operation).toEqual({
         done: false,
         value: undefined,
@@ -782,9 +793,7 @@ describe("TODO change notifications", () => {
     const root = yield* fixture();
     const sibling = `${root}/sibling`;
     yield* until(mkdir(sibling));
-    yield* TodoDirectoryWatch.set(function* ({ ready }) {
-      ready();
-    });
+    yield* TodoDirectoryWatch.set(() => resource((provide) => provide(undefined)));
     const notifications = yield* useTodoWatch(root);
     yield* scoped(function* () {
       yield* useTodoWatch(sibling);
@@ -823,17 +832,40 @@ describe("TODO change notifications", () => {
     });
   }
 
+  it("releases the first watch when acquisition of its parent fails", function* () {
+    const root = yield* fixture();
+    const cause = new Error("parent watch refused");
+    let released = false;
+    yield* TodoDirectoryWatch.set(({ name }) =>
+      resource(function* (provide) {
+        if (name !== "todo.md") {
+          throw cause;
+        }
+        yield* ensure(() => {
+          released = true;
+        });
+        yield* provide(undefined);
+      }),
+    );
+    const error = yield* failure(() => useTodoWatch(root));
+    expect(error).toBeInstanceOf(TodoWatchError);
+    expect(error.cause).toBe(cause);
+    expect(released).toBe(true);
+  });
+
   it("reports a watcher error and closes its owner", function* () {
     const root = yield* fixture();
     const registered = withResolvers<(error: unknown) => void>();
     let closed = false;
-    yield* TodoDirectoryWatch.set(function* ({ ready, failed }) {
-      yield* ensure(() => {
-        closed = true;
-      });
-      registered.resolve(failed);
-      ready();
-    });
+    yield* TodoDirectoryWatch.set(({ failed }) =>
+      resource(function* (provide) {
+        yield* ensure(() => {
+          closed = true;
+        });
+        registered.resolve(failed);
+        yield* provide(undefined);
+      }),
+    );
     yield* scoped(function* () {
       const notifications = yield* useTodoWatch(root);
       const report = yield* registered.operation;
