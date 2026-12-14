@@ -52,11 +52,7 @@ describe("History round controls", () => {
           expect(page.repl.terminal.screen?.styleAt(output.column, output.row).background).toBe(
             REPL_PALETTE.draftSurface,
           );
-          const heading = page
-            .screen()
-            .rows.findIndex(
-              (row) => row.trimEnd().endsWith("History") && !row.includes("[History]"),
-            );
+          const heading = page.screen().rows.findIndex((row) => row.trimEnd().endsWith("History"));
           expect(input.row).toBe(heading + 1);
           expect(page.screen().shows("Enter or click activates")).toBe(false);
           expect(page.screen().shows("Round 3:")).toBe(false);
@@ -88,7 +84,7 @@ describe("History round controls", () => {
               one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
           );
           yield* page.key("Escape");
-          yield* page.until("launcher restored", (one) => one.shows("> [History]"));
+          yield* page.until("launcher restored", (one) => one.shows(">History"));
           yield* page.press("[live]");
           yield* page.until("live restored", (one) => !one.shows("[live]"));
           yield* sleep(30);
@@ -118,7 +114,7 @@ describe("History round controls", () => {
           one.shows("[live]") && one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
       );
       yield* page.key("Escape");
-      yield* page.until("single edge launcher", (one) => one.shows("> [History]"));
+      yield* page.until("single edge launcher", (one) => one.shows(">History"));
       yield* page.press("[live]");
       yield* page.until("single edge live", (one) => !one.shows("[live]"));
     }
@@ -169,7 +165,7 @@ describe("History round controls", () => {
     }
     expect(page.screen().shows("[live]")).toBe(false);
     yield* page.key("Escape");
-    yield* page.until("Alt traversal closes", (one) => one.shows("> [History]"));
+    yield* page.until("Alt traversal closes", (one) => one.shows(">History"));
     for (const destination of ["Input", "Output"]) {
       yield* openHistoryRounds(page);
       yield* page.until("round drawer ready", (one) => one.shows("[Positions]"));
@@ -198,7 +194,7 @@ describe("History round controls", () => {
           one.shows("[live]") && one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
       );
       yield* page.key("Escape");
-      yield* page.until("oldest drawer dismissed", (one) => one.shows("> [History]"));
+      yield* page.until("oldest drawer dismissed", (one) => one.shows(">History"));
       yield* page.press("[live]");
       yield* page.until("oldest selection returned live", (one) => !one.shows("[live]"));
     }
@@ -306,7 +302,7 @@ describe("History round controls", () => {
       (one) => one.shows("[live]") && one.shows("UNFINISHED"),
     );
     yield* page.key("Escape");
-    yield* page.until("pending input drawer closed", (one) => one.shows("> [History]"));
+    yield* page.until("pending input drawer closed", (one) => one.shows(">History"));
     yield* page.press("[live]");
     yield* page.until("pending answer preserved", (one) => one.shows("[answer]"));
   });

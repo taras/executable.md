@@ -24,15 +24,15 @@
           <Terminal.Key key="Home" />
           <Terminal.Type text="red " />
           <Terminal.WaitForText text="│ red blue" />
-          <Terminal.WaitForText text="[History]" present={false} />
+          <Terminal.WaitForText text="History" present={false} />
           <Terminal.Screenshot name="draft-before" />
           <Terminal.Key key="Ctrl+G" />
           <Terminal.WaitForText text="[3] Round" />
           <Terminal.Key key="3" />
-          <Terminal.WaitForText text="[History]" row={size.rows-1} />
+          <Terminal.WaitForText text="History" row={size.rows-1} />
           <Terminal.WaitForText text="> ›" />
           <Repl.Focus.History />
-          <Terminal.WaitForText text="> [History]" row={size.rows-1} />
+          <Terminal.WaitForText text=">History" row={size.rows-1} />
           <Terminal.Key key="ArrowRight" />
           <Terminal.WaitForText text="> 1" row={size.rows-1} />
           <Terminal.Screenshot name="inline-choice" />

@@ -57,7 +57,7 @@
     <ReplBench.WaitForText text="Bg row 0" at={background} />
     <ReplBench.WaitForText text="held-value" />
     <ReplBench.Key key="Shift+Tab" />
-    <ReplBench.WaitForText text="[History]" as="history" />
+    <ReplBench.WaitForText text="History" as="history" />
     <ReplBench.Click at={history} />
     <ReplBench.WaitForText text="[Positions]" as="positions" />
     <ReplBench.Click at={positions} />

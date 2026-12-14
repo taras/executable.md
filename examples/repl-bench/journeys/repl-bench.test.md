@@ -96,7 +96,7 @@
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Key key="Home" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text="> [History]" />
+    <ReplBench.WaitForText text=">History" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[close]" />
     <ReplBench.Type text="stray input" />
@@ -137,7 +137,7 @@
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 ✓" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text="> [History]" />
+    <ReplBench.WaitForText text=">History" />
     <ReplBench.Key key="ArrowRight" />
     <ReplBench.WaitForText text="> [exit]" />
     <ReplBench.Key key="Enter" />

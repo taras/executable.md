@@ -130,7 +130,7 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      screen[bar + 1]?.includes("[History]") === true &&
+      screen[bar + 1]?.includes("History") === true &&
       screen.some((row) => row.includes("> New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       screen[0]?.includes("Ready for Entry") === true &&

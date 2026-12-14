@@ -74,7 +74,7 @@ function* nextTurn(page: ReplPage, turn: number): Operation<void> {
 // Message -> History -> Transcript; its fixed entry is the selector.
 function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
-  yield* page.until("History focused", (one) => one.shows("> [History]"));
+  yield* page.until("History focused", (one) => one.shows(">History"));
   yield* page.key("Tab");
   yield* page.until("Transcript selector focused", (one) => one.shows("> All sessions"));
   yield* page.key("Alt+ArrowDown");

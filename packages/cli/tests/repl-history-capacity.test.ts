@@ -26,6 +26,7 @@ import {
 import type { ReplState, ReplView } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplModel } from "../src/repl/model.ts";
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { resolveWheel } from "../src/repl/renderer.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
@@ -63,7 +64,7 @@ function viewOf(
   return withWorkspace(view.value, workspaceOf(model));
 }
 
-/** Press the frame's own `[History]` control and reduce what it asked for. */
+/** Press the frame's own `History` control and reduce what it asked for. */
 function* pressHistory(
   presenter: Presenter,
   observed: Observed,
@@ -73,15 +74,19 @@ function* pressHistory(
 ): Operation<ReplState> {
   const bounds = observed.boundsOf("footer:history");
   if (bounds === undefined) {
-    throw new Error("this frame drew no [History] control");
+    throw new Error("this frame drew no History control");
   }
+  expect(presenter.grid.textIn(bounds).join(" ").trim()).toBe("History");
+  expect(presenter.grid.styleAt(bounds.x + bounds.width - 1, bounds.y).background).toBe(
+    REPL_PALETTE.buttonSurface,
+  );
   const dispatched = yield* presenter.tree.dispatch({
     kind: "pointer",
     target: observed.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
     frame: observed.committed.rendered.tree,
   });
   if (!dispatched.ok || dispatched.value.outcome !== "action") {
-    throw new Error("the [History] control asked for nothing");
+    throw new Error("the History control asked for nothing");
   }
   const ranges = reduceRepl(state, dispatched.value.action, model, LIVE).state;
   const frame = yield* presenter.commit(viewOf(ranges, model, size));

@@ -928,7 +928,7 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
   expect({
     where,
     identity: shown("box:identity").includes("XMD REPL"),
-    history: shown("box:history").includes("[History]"),
+    history: shown("box:history").includes("History"),
     status: /Entry \d+ running/.test(shown("box:identity")),
     controls: [
       within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
@@ -6514,18 +6514,18 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("TRANSCRIPT")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    expect(wide.shows("[History]")).toBe(true);
+    expect(wide.shows("History")).toBe(true);
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
-    expect(medium.shows("[History]")).toBe(false);
+    expect(medium.shows("History")).toBe(false);
     expect(medium.shows("> New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
-    expect(narrow.shows("[History]")).toBe(false);
+    expect(narrow.shows("History")).toBe(false);
     expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);

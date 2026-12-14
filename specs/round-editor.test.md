@@ -247,7 +247,7 @@
     <AssertStringIncludes actual={screen} expected="> [exit]" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("[History]")} />
+    <AssertFalse expr={screen.includes("History")} />
   </Then>
 </Scenario>
 
@@ -318,7 +318,7 @@
     <AssertStringIncludes actual={screen} expected=">   Sessions" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("[History]")} />
+    <AssertFalse expr={screen.includes("History")} />
   </Then>
 </Scenario>
 
@@ -375,7 +375,7 @@
     <AssertStringIncludes actual={screen} expected="> New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertStringIncludes actual={screen} expected="[History]" />
+    <AssertStringIncludes actual={screen} expected="History" />
   </Then>
 </Scenario>
 
