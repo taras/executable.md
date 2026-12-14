@@ -49,6 +49,7 @@ import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
+  openEntryCatalog,
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
@@ -898,7 +899,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       const transcript = page
         .screen()
-        .rows.map((row) => row.slice(page.screen().locate("Entries ›").column))
+        .rows.map((row) => row.slice(page.screen().locate("› Entry 2").column))
         .join("\n");
       expect(transcript).toContain("TWO-DONE");
       expect(transcript).not.toContain("ONE-DONE");
@@ -1230,7 +1231,7 @@ describe("J2 — a filter and a draft across a resize (#875 R1)", () => {
       expect(narrow.rows.length).toBe(20);
       expect(page.screen().found(TYPED, DRAFT_VALUE)).toBe(1);
       expect(narrow.rows.filter((line) => line.trimEnd().length > 72)).toEqual([]);
-      expect(narrow.shows("Entries")).toBe(true);
+      expect(narrow.shows("Rounds")).toBe(true);
 
       const back = yield* page.resize(WIDE);
       expect(back.rows.length).toBe(140);
@@ -1898,7 +1899,7 @@ function* openCatalog(page: ReplPage): Operation<void> {
   if (page.screen().shows("[close]")) {
     yield* closeDrawer(page);
   }
-  yield* page.press("Entries", { onRow: "Entries" });
+  yield* openEntryCatalog(page);
   yield* page.until("the Entries catalog", drawerOpen);
 }
 

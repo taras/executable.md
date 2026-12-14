@@ -656,7 +656,7 @@ describe("REPL layout: what a shrinking reading leaves behind", () => {
     for (const key of drawn) {
       expect((observed.cells.get(key) ?? "").trim()).not.toBe("");
     }
-    expect(observed.cells.get("entries:heading")?.trim()).toBe("Entries");
+    expect(observed.cells.get("work:crumbs")?.trim()).toContain("› Entry");
     expect(observed.cells.get("footer:history")?.trim()).toBe("History");
     expect(readingRows(presenter, observed).some((line) => line.includes("Short."))).toBe(true);
   });
@@ -1115,12 +1115,13 @@ describe("REPL layout: what the application admits at each size", () => {
             throw new Error("History row missing");
           }
           if (count === 40) {
-            expect([size.columns, map.width + launcher.width + actions.width]).toEqual([
+            const gap = shown.regionOf("box:history:space")?.width ?? 0;
+            expect([size.columns, map.width + launcher.width + gap + actions.width]).toEqual([
               size.columns,
               row.width,
             ]);
             expect(map.x).toBe(launcher.x + launcher.width);
-            expect(actions.x).toBe(map.x + map.width);
+            expect(actions.x).toBe(map.x + map.width + gap);
           }
           if (size === WIDE && count === 40) {
             const opener = shown.boundsOf("draft:new")!;
@@ -1243,10 +1244,10 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     const presenter = yield* usePresenter(WIDE);
     yield* presenter.commit(
       viewOf(model, WIDE, {
-        state: { ...selected, restore: { kind: "reveal", key: "entries:heading" } },
+        state: { ...selected, restore: { kind: "reveal", key: "work:crumbs" } },
       }),
     );
-    yield* presenter.tree.dispatch({ kind: "key", key: "ArrowRight" });
+    yield* presenter.tree.dispatch({ kind: "key", key: "ArrowLeft" });
     expect(focusedKey(presenter)).toBe("work:crumb:0");
     const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
     if (!entered.ok) {

@@ -684,9 +684,9 @@ describe("1048 — generated retained output", () => {
         }
         yield* page.press(link);
         const selected = yield* page.until(`Round ${entry} selected`, (one) =>
-          one.shows(`› Entry ${entry}`),
+          one.shows(`› Round ${entry}`),
         );
-        const trail = selected.locate(`› Entry ${entry}`);
+        const trail = selected.locate(`› Round ${entry}`);
         for (let step = 0; step < 100 && !page.screen().shows("│  Output"); step++) {
           const before = page.screen().index;
           yield* page.wheel("up", { column: trail.column + 4, row: trail.row + 3 });

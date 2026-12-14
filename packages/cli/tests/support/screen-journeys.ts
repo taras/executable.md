@@ -372,6 +372,27 @@ export function drawerOpen(reading: ScreenReading): boolean {
   return reading.shows("[close]");
 }
 
+export function* openEntryCatalog(page: ReplPage): Operation<void> {
+  const breadcrumb = (one: ScreenReading) =>
+    one.rows.find((line) => /› (Entry \d+|Round \d+|No entry yet)/.test(line));
+  if (!breadcrumb(page.screen())) {
+    yield* page.type("\x073");
+    yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
+  }
+  const heading = breadcrumb(page.screen())!;
+  const offset = heading.lastIndexOf("›");
+  yield* page.press("›", {
+    onRow: heading,
+    within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
+  });
+  yield* page.until(
+    "the Entries catalog owning its controls",
+    (one) =>
+      one.shows("[close]") &&
+      one.shows(one.size.columns <= 72 ? "Enter activates" : "Enter or click activates"),
+  );
+}
+
 /** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
 export function* openHistoryRounds(page: ReplPage): Operation<void> {
   yield* page.press("History", { onRow: "[exit]" });

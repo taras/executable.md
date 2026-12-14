@@ -35,6 +35,7 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 
 import { useReplPage } from "./support/repl-page.ts";
 import {
+  openEntryCatalog,
   ROUND_RUNNING,
   composerHolds,
   composerShown,
@@ -118,32 +119,8 @@ function* selectedWork(page: ReplPage): Operation<void> {
   yield* page.until("the selected work reading", (one) => !one.shows("New round draft"));
 }
 
-function* catalog(page: ReplPage): Operation<void> {
-  if (!trail(page.screen()) && !page.screen().shows("› No entry yet")) {
-    yield* selectedWork(page);
-    yield* page.until("Selected Work breadcrumb", (one) =>
-      one.rows.some(
-        (row) => row.includes("› Entry") || row.includes("› Round") || row.includes("› No entry"),
-      ),
-    );
-  }
-  const heading =
-    page.screen().rows.find((line) => line.includes("›") && !line.includes("linked entry")) ?? "";
-  const offset = heading.lastIndexOf("›");
-  yield* page.press("›", {
-    onRow: heading,
-    within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
-  });
-  yield* page.until(
-    "the Entries catalog owning its controls",
-    (one) =>
-      one.shows("[close]") &&
-      one.shows(one.size.columns <= 72 ? "Enter activates" : "Enter or click activates"),
-  );
-}
-
 function* selectCatalog(page: ReplPage, label: string): Operation<void> {
-  yield* catalog(page);
+  yield* openEntryCatalog(page);
   yield* page.press(label);
   yield* page.until(
     "the catalog closing and restoring its input destination",
@@ -212,7 +189,7 @@ describe("REPL retained readings across every terminal size", () => {
       yield* typed(page, "and what changed");
       yield* draftText(page, "keep this draft");
       yield* selectedWork(page);
-      yield* catalog(page);
+      yield* openEntryCatalog(page);
       yield* closeDrawer(page);
       const kept = function* (): Operation<void> {
         expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
@@ -221,7 +198,7 @@ describe("REPL retained readings across every terminal size", () => {
         yield* intoDraft(page);
         expect(page.screen().found("keep this draft", DRAFT_VALUE)).toBe(1);
         yield* selectedWork(page);
-        yield* catalog(page);
+        yield* openEntryCatalog(page);
         const shown = page.screen();
         expect(shown.shows("1. [ok] entry-1")).toBe(true);
         expect(shown.shows("2. [unfinished] entry-2")).toBe(true);
@@ -293,7 +270,7 @@ describe("REPL retained readings across every terminal size", () => {
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(trail(page.screen())).toContain("Checklist");
       expect(page.screen().shows("[live]")).toBe(true);
-      yield* catalog(page);
+      yield* openEntryCatalog(page);
       expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
       expect(page.screen().shows("2. [unfinished] entry-2")).toBe(true);
       expect(page.screen().shows("component Checklist")).toBe(true);
@@ -745,7 +722,7 @@ function* readTo(page: ReplPage, text: string): Operation<void> {
   if (page.screen().shows(text)) {
     return;
   }
-  yield* catalog(page);
+  yield* openEntryCatalog(page);
   yield* closeDrawer(page);
   yield* page.resize(NARROW);
   for (let press = 0; press < 100 && !page.screen().shows(text); press += 1) {
@@ -822,7 +799,7 @@ describe("REPL original retained readings and navigation", () => {
       expect(page.screen().shows('"title": "Ship the REPL"')).toBe(true);
       yield* page.key("Escape");
       yield* page.until("the binding drawer closing", (one) => !one.shows("[close]"));
-      yield* catalog(page);
+      yield* openEntryCatalog(page);
       expect(page.screen().shows(location.entry)).toBe(true);
       expect(page.screen().shows(location.nested)).toBe(true);
       yield* closeDrawer(page);
@@ -851,7 +828,7 @@ describe("REPL original retained readings and navigation", () => {
       (one) => !trail(one).includes("Checklist"),
     );
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
     expect(route(yield* leaveWithLocation(page)).scopes).toEqual(["entry-1"]);
@@ -1617,7 +1594,7 @@ describe("REPL original live output and entry lifecycle", () => {
     yield* page.press("Entry 1 admitted");
     yield* page.until("the prefix before entry two", (one) => one.shows("[live]"));
     yield* closeDrawer(page);
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("entry-1")).toBe(true);
     expect(page.screen().shows("entry-2")).toBe(false);
     expect(page.screen().shows("[unfinished] entry-1")).toBe(true);
@@ -1656,7 +1633,7 @@ describe("REPL original live output and entry lifecycle", () => {
     const settled = yield* retainedModel(page);
     expect(settled.entries.map((one) => one.key)).toEqual(["entry-1", "entry-2", "entry-3"]);
     expect(settled.entries.map((one) => one.terminal?.status)).toEqual(["ok", "err", "ok"]);
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     for (const [index, status] of ["ok", "err", "ok"].entries()) {
       expect(page.screen().shows(`${index + 1}. [${status}] entry-${index + 1}`)).toBe(true);
     }
@@ -1781,11 +1758,11 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* page.press("[submit]");
         yield* entrySettles(page, 1, "ok");
         expect(page.screen().shows("[close]")).toBe(false);
-        yield* catalog(page);
+        yield* openEntryCatalog(page);
         expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
         yield* closeDrawer(page);
         yield* sessions(page);
-        yield* catalog(page);
+        yield* openEntryCatalog(page);
         yield* closeDrawer(page);
         yield* draftText(page, "entry two");
         if (size.columns === 72) {
@@ -1836,7 +1813,7 @@ describe("REPL original first-use paths and question ownership", () => {
     );
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
     yield* page.press("[answer]");
@@ -2239,7 +2216,7 @@ describe("REPL original complete History and cold catalog", () => {
     for (const label of ["[pause]", "[continue]", "HEAD · LIVE", "HEAD · SETTLING"]) {
       expect(page.screen().shows(label)).toBe(false);
     }
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("entry-1")).toBe(true);
     expect(page.screen().shows("entry-2")).toBe(false);
     yield* closeDrawer(page);
@@ -2277,7 +2254,7 @@ describe("REPL original complete History and cold catalog", () => {
     yield* noNewExecution();
     const work = yield* performedWork();
     const page = yield* useReplPage({ host, location: hot.location });
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
     expect(page.screen().shows("2. [ok] entry-2")).toBe(true);
     yield* closeDrawer(page);
@@ -2752,7 +2729,7 @@ describe("REPL original retained schema and generated evidence", () => {
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
     expect(page.screen().shows("[live]")).toBe(true);
-    yield* catalog(page);
+    yield* openEntryCatalog(page);
     expect(page.screen().shows("component Checklist")).toBe(true);
     expect(page.screen().shows("generated generated")).toBe(true);
     yield* closeDrawer(page);
@@ -2856,7 +2833,7 @@ describe("REPL original surface and entry selection marks", () => {
           expect(page.screen().shows("TRANSCRIPT")).toBe(true);
         }
         expect(page.screen().rows).not.toEqual(before);
-        yield* catalog(page);
+        yield* openEntryCatalog(page);
         if (size.columns === 72) {
           expect(page.screen().shows("Rounds")).toBe(true);
         }
@@ -2864,7 +2841,7 @@ describe("REPL original surface and entry selection marks", () => {
         let first: readonly string[] = [];
         for (const entry of ["entry-1", "entry-2"]) {
           yield* selectCatalog(page, entry);
-          yield* catalog(page);
+          yield* openEntryCatalog(page);
           for (const label of ["entry-1", "entry-2"]) {
             const row = page.screen().rows.find((one) => one.includes(label)) ?? "";
             expect([size.columns, entry, label, row.includes("*")]).toEqual([
@@ -2883,7 +2860,7 @@ describe("REPL original surface and entry selection marks", () => {
         }
         yield* focusExit(page);
         yield* page.until("the way out keeping the entry selected", (one) => one.shows("> [exit]"));
-        yield* catalog(page);
+        yield* openEntryCatalog(page);
         const selected = page.screen().rows.find((one) => one.includes("entry-2")) ?? "";
         expect(selected).toContain("*");
         yield* closeDrawer(page);

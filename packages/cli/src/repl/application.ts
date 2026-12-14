@@ -7054,9 +7054,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   );
   const toEntries = row(
     "entries:heading",
-    workspace === undefined
-      ? `${selected(routed === "entries" && !(narrow && showSidekick))}Entries`
-      : "Rounds",
+    `${selected(routed === "entries" && !(narrow && showSidekick))}${workspace === undefined ? "Entries" : "Rounds"}`,
     { select: "surface", surface: "entries" },
     styleOf("pane-heading", { selected: routed === "entries" && !(narrow && showSidekick) }),
     { here: view.focused },

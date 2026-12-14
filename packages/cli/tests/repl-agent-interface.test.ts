@@ -3420,7 +3420,7 @@ const ALLOW_ONCE = "[Allow once]";
  * — "open Sessions" is what it says while a request waits behind one — so a tab
  * is pressed on the row that holds both of them.
  */
-const TABS: ScreenScope = { onRow: "Entries" };
+const TABS: ScreenScope = { onRow: "Rounds" };
 
 /** Whether the screen draws the request fact. */
 function requestShown(reading: ScreenReading): boolean {
@@ -4217,14 +4217,8 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // not the outlet the draft is drawn on — so the way back is taken
         // first, through the control that is on the screen at every size.
         if (!page.screen().shows(DRAFT)) {
-          yield* page.press("Entries", TABS);
-          yield* page.until("Entries being read", (one) => one.shows(DRAFT) || drawerOpen(one));
-          // That control both routes the outlet and opens the catalog over it.
-          // Put the catalog away again, as the row itself says to: a modal left
-          // up is a modal the rows below would be reading through.
-          if (drawerOpen(page.screen())) {
-            yield* closeDrawer(page);
-          }
+          yield* page.press("Rounds", TABS);
+          yield* page.until("the retained Round draft", (one) => one.shows(DRAFT));
         }
         expect(draftShows(page.screen(), TYPED)).toBe(true);
 

@@ -92,7 +92,7 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
       yield* visible(terminal.terminal, "Sessions", frames);
-      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Entries"))) {
+      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Rounds"))) {
         yield* click(terminal.terminal, "Sidekick");
       }
       yield* visible(terminal.terminal, "[Start new chat]", frames);
@@ -898,7 +898,7 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    yield* click("Entries");
+    yield* click("› Entry 1");
     yield* visible(terminal.terminal, ">   1. [ok]");
     yield* click("1. [ok]");
     yield* visible(terminal.terminal, "Entry 1");
