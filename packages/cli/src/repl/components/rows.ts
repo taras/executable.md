@@ -516,9 +516,6 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "history-round", entry, order, end }
       : undefined;
   }
-  if (select === "round-picker") {
-    return { kind: "open-round-picker" };
-  }
   if (select === "catalog") {
     return { kind: "open-catalog" };
   }

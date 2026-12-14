@@ -340,7 +340,7 @@ describe("REPL terminal: responsive semantic frames", () => {
 
     // Each pane holds its own controls and no other pane's.
     expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:selector"))).toBe(true);
-    expect(within(bounds("box:transcript"), frame.boundsOf("entries:heading"))).toBe(true);
+    expect(within(bounds("box:transcript"), frame.boundsOf("work:crumbs"))).toBe(true);
     expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
@@ -2581,10 +2581,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const rendered = frame.committed.rendered;
 
     const control = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "entries:heading",
+      (target) => tree.keyOf(target.node) === "work:crumbs",
     );
     if (control === undefined) {
-      throw new Error("the Entries heading is drawn and targetable");
+      throw new Error("the current breadcrumb is drawn and targetable");
     }
     const pointer = resolvePointer(rendered, {
       column: control.bounds.x,

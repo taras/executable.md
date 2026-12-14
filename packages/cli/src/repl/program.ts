@@ -2602,9 +2602,11 @@ function* drive(
         (selected && roundEditorVisible(view)) ||
         ((selected || region === DRAFT_REGION.key) && inlineInspectionOpen(view));
       let sidekickTab = from.sidekickTab;
-      let tabHint: Extract<ReplFocusHint, object> | undefined;
+      let hint: Extract<ReplFocusHint, object> | undefined;
 
-      if (region === SIDEKICK_TAB_REGION.key) {
+      if (selected && roundEditorVisible(view)) {
+        hint = { label: "Round", anchor: "work:crumbs" };
+      } else if (region === SIDEKICK_TAB_REGION.key) {
         const destination =
           route === from.route ? view : yield* inputView({ ...from, route }, view.size);
         if (destination.refusal !== undefined || modalOpen(destination)) {
@@ -2615,7 +2617,7 @@ function* drive(
         if (tab === undefined) {
           return undefined;
         }
-        tabHint = {
+        hint = {
           label: tab.label,
           anchor: tabHeader(tab.id),
           ...(route === from.route ? {} : { route: focusRouteHint(route, narrow) }),
@@ -2633,10 +2635,10 @@ function* drive(
           sidekickTab,
           inspection: revealWork ? undefined : from.inspection,
           draftOpen: selected ? false : from.draftOpen,
-          restore: undefined,
+          restore: selected && hint ? { kind: "reveal" as const, key: hint.anchor } : undefined,
         },
         revealWork,
-        tabHint,
+        hint,
       };
     }
 
@@ -2658,11 +2660,11 @@ function* drive(
       if (destination === undefined) {
         return false;
       }
-      const { candidate, changed, tabHint } = destination;
+      const { candidate, changed, hint } = destination;
       if (
         starting ||
         changed ||
-        tabHint !== undefined ||
+        hint !== undefined ||
         rendered?.size.columns !== at.columns ||
         rendered.size.rows !== at.rows
       ) {
@@ -2679,7 +2681,7 @@ function* drive(
         if (
           size.columns !== at.columns ||
           size.rows !== at.rows ||
-          !hasRegion(descriptions, region, tabHint?.anchor)
+          !hasRegion(descriptions, region, hint?.anchor)
         ) {
           return false;
         }
@@ -2689,6 +2691,10 @@ function* drive(
         }
         view.adoptTabBody?.();
         state = candidate;
+        if (candidate.restore) {
+          focused = keyOfFocus(tree);
+          return focused === candidate.restore.key;
+        }
       }
       const dispatched = yield* tree.dispatch({ kind: "key", key: `Focus${Number(digit)}` });
       if (!dispatched.ok || dispatched.value.outcome !== "focus") {
@@ -2709,8 +2715,8 @@ function* drive(
         if (destination === undefined) {
           continue;
         }
-        const { candidate, changed, revealWork, tabHint } = destination;
-        if (!changed && tabHint === undefined) {
+        const { candidate, changed, revealWork, hint } = destination;
+        if (!changed && hint === undefined) {
           hints.set(digit, undefined);
           continue;
         }
@@ -2736,17 +2742,15 @@ function* drive(
           }
           routes.set(key, descriptions);
         }
-        if (hasRegion(descriptions, region, tabHint?.anchor)) {
+        if (hasRegion(descriptions, region, hint?.anchor)) {
           hints.set(
             digit,
-            tabHint ??
-              (region === SELECTED_REGION.key && roundEditorVisible(view)
-                ? undefined
-                : revealWork
-                  ? "closes inspection"
-                  : route !== current
-                    ? focusRouteHint(route, narrow)
-                    : "switches to the Sidekick tab"),
+            hint ??
+              (revealWork
+                ? "closes inspection"
+                : route !== current
+                  ? focusRouteHint(route, narrow)
+                  : "switches to the Sidekick tab"),
           );
         }
       }
@@ -6156,7 +6160,6 @@ export function* prepareFrame(
     !workspace ||
     !modalOpen(view) ||
     (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
-    (view.state.catalog && view.state.pickingRounds) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1

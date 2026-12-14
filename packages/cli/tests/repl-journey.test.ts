@@ -469,7 +469,7 @@ describe("REPL original admission and terminal exit claims", () => {
       expect(files).toHaveLength(1);
       expect(files[0]).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
       expect(yield* journalRecords(page)).toEqual([]);
-      for (const label of ["TRANSCRIPT", "(none retained)", "Rounds", "No entry yet"]) {
+      for (const label of ["TRANSCRIPT", "(none retained)", "No entry yet"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       expect(composerShown(page.screen())).toBe(true);
@@ -2574,7 +2574,7 @@ describe("REPL original held reading and canonical startup", () => {
         const page = yield* useReplPage({ size, includes: [REFERENCE_DIRECTORY] });
         const execution = yield* mountedExecution(page.repl);
         expect(yield* journalRecords(page)).toEqual([]);
-        expect(page.screen().shows("Rounds")).toBe(true);
+        expect(page.screen().shows("Rounds")).toBe(size.columns === 72);
         expect(page.screen().shows("xmd://")).toBe(false);
         const view = size.columns === 72 ? "?view=sidekick" : "";
         expect(yield* leaveWithLocation(page)).toBe(`xmd://repl/${execution}/entries${view}`);

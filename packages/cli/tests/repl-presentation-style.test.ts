@@ -793,9 +793,12 @@ function* typedInto(page: ReplPage): Operation<void> {
   yield* pasteDraft(page, CHECKPOINT_DRAFT);
 }
 
-/** Open the Entries catalog through the control the sidebar draws for it. */
+/** Open the Entries catalog from the current breadcrumb. */
 function* openCatalog(page: ReplPage): Operation<void> {
-  yield* page.press("Entries", { onRow: "Entries" });
+  yield* page.key("Ctrl+G");
+  yield* page.type("3");
+  yield* page.until("the current breadcrumb focused", (one) => one.shows("> ›"));
+  yield* page.key("Enter");
   yield* page.until("the catalog opening", drawerOpen);
 }
 
@@ -5549,38 +5552,16 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
 
-    // C1: a real nested scope is selected, and the breadcrumb beside Entries
-    // says the ancestry it resolved to. The scope is read from the history the
-    // run wrote, so a run that stopped admitting it fails here.
+    // The outer breadcrumb returns to the entry. The current one opens its catalog.
     expect(nested.kind).toBe("component");
-    const heading = placed(observed, "entries:heading");
-    const innermost = cellOf(observed, grid, "box:transcript:header", nested.name);
-    // Every name but the innermost is a control that goes to it, in front of the
-    // reading it leads to and on the row of the Entries control.
+    const current = placed(observed, "work:crumbs");
+    expect(textOf(grid, current)).toContain(nested.name);
     const ancestors = observed.keys.filter((key) => key.startsWith("work:crumb:"));
     expect(ancestors).toHaveLength(1);
-    for (const key of ancestors) {
-      const at = placed(observed, key);
-      expect(textOf(grid, at)).toContain(`Entry ${entry.order}`);
-      expect([key, at.y]).toEqual([key, heading.y]);
-      expect([key, at.x > heading.x && at.x < innermost.x]).toEqual([key, true]);
-    }
-    // The innermost is the reading itself, and it is not a way to anywhere.
-    expect(
-      observed.targets
-        .filter(
-          (one) =>
-            one.bounds.y === innermost.y &&
-            one.bounds.x <= innermost.x &&
-            innermost.x < one.bounds.x + one.bounds.width,
-        )
-        .flatMap((one) => {
-          const key = presenter.tree.keyOf(one.node);
-          return key === undefined ? [] : [key];
-        }),
-    ).toEqual([]);
-    expect(innermost.y).toBe(heading.y);
-    expect(heading.x).toBeLessThan(innermost.x);
+    const outer = placed(observed, ancestors[0]);
+    expect(textOf(grid, outer)).toContain(`Entry ${entry.order}`);
+    expect(outer.y).toBe(current.y);
+    expect(outer.x).toBeLessThan(current.x);
 
     // The old composition's surfaces are not on this screen at all.
     for (const key of observed.keys) {
@@ -5713,15 +5694,6 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       };
     };
     const began = yield* standing();
-    const openSelectedCatalog = function* () {
-      if (page.screen().shows(DRAFT)) {
-        yield* page.key("Ctrl+G");
-        yield* page.type("3");
-        yield* page.until("selected work restored", (one) => !one.shows(DRAFT));
-      }
-      yield* openCatalog(page);
-    };
-
     for (const size of [WIDE, MEDIUM, SMALL]) {
       const where = `${size.columns}x${size.rows}`;
       if (size !== WIDE) {
@@ -5738,7 +5710,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, page.screen().shows("entry-1")]).toEqual([where, false]);
 
       // The control a person presses asks for the catalog.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
 
       // Every entry this history holds, in admission order, with its own nested
       // scope, and each of them drawn in the catalog's own rows rather than
@@ -5770,10 +5742,10 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, yield* holding()]).toEqual([where, kept]);
 
       // An older entry, by its own name, from the same open catalog.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
       yield* page.press("entry-1");
       yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
-      expect([where, trailOf(page.screen()).includes("Entry 1")]).toEqual([where, true]);
+      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
       // conversation filter and the history position stand.
@@ -5781,13 +5753,13 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
 
       // And closing chooses nothing. The scope being read is the one that was
       // being read before the catalog opened.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
       yield* closeDrawer(page);
-      expect([where, trailOf(page.screen()).includes("Entry 1")]).toEqual([where, true]);
+      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, yield* holding()]).toEqual([where, kept]);
 
       if (size !== SMALL) {
-        yield* openSelectedCatalog();
+        yield* openCatalog(page);
       }
     }
     // Opening is navigation and nothing else: no provider work, no append, no
@@ -6098,12 +6070,12 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
           runs(1)
             .map((one) => one.text)
             .join(""),
-        ).toContain("…");
+        ).toBe("");
         expect(
           runs(1000)
             .map((one) => one.text)
             .join(""),
-        ).not.toContain("…");
+        ).toContain("✎");
       }
     }
   });
@@ -6343,16 +6315,14 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     yield* page.resize(SMALL);
     yield* page.until(
       "the narrow surface bar",
-      (one) => one.shows("Sessions") && one.shows("Entries") && one.shows("Sidekick"),
+      (one) => one.shows("Sessions") && one.shows("Rounds") && one.shows("Sidekick"),
     );
     yield* intoDraft(page);
-    yield* page.press("Entries", { onRow: "Sessions" });
-    yield* page.until("the Entries catalog", drawerOpen);
-    yield* closeDrawer(page);
+    yield* page.press("Rounds", { onRow: "Sessions" });
     const entries = page.screen();
     expect(entries.shows("New round draft")).toBe(true);
     expect(entries.found("Stop", { onRow: "Discard" })).toBe(1);
-    for (const control of ["Sessions", "Entries"]) {
+    for (const control of ["Sessions", "Rounds"]) {
       expect({ control, shown: entries.shows(control) }).toEqual({ control, shown: true });
     }
     // The Sidekick's own rows are on no other surface's screen.
@@ -6360,7 +6330,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expect(entries.shows(SIDEKICK)).toBe(false);
 
     // The Sessions surface: the Transcript's own reading, and no Draft.
-    yield* page.press("Sessions", { onRow: "Entries" });
+    yield* page.press("Sessions", { onRow: "Rounds" });
     const sessions = yield* page.until("the Sessions surface", (reading) =>
       reading.shows("TRANSCRIPT"),
     );
@@ -6419,13 +6389,11 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       // are read in.
       const inks = new Map<string, CellStyle>();
       if (size === SMALL) {
-        yield* page.press("Entries", { onRow: "Sessions" });
-        yield* page.until("the Entries catalog", drawerOpen);
-        yield* closeDrawer(page);
+        yield* page.press("Rounds", { onRow: "Sessions" });
       }
       outcomesNow(page, inks);
       if (size === SMALL) {
-        yield* page.press("Sessions", { onRow: "Entries" });
+        yield* page.press("Sessions", { onRow: "Rounds" });
         yield* page.until("the Sessions surface", (reading) => reading.shows("TRANSCRIPT"));
         yield* page.press("Sessions", { onRow: "Sessions" });
         yield* page.until("the Sessions list", (reading) => reading.shows("TRANSCRIPT"));

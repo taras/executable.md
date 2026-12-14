@@ -650,11 +650,7 @@ Round address with the occurrence marker in `step`. The return control restores
 focus to the chip and leaves the step open. A Round without steps opens its
 Output and shows “No recorded steps” beside its return control.
 
-The Rounds picker opens over the current reading with the selected Round
-visible and focused. Each row contains its right-aligned number and outcome
-glyph. Down moves toward older Rounds, Home reaches the newest and End the
-oldest. Enter or a click opens the chosen Round and returns focus to Rounds. Escape and the filled Close
-button dismiss the picker while preserving the reading.
+Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
 ## Entries: a catalog you come back to
 
@@ -1831,7 +1827,7 @@ brings them all back. The choices are put away again by choosing one or by
 activating the selector a second time, and putting them away chooses nothing.
 
 The **Round reading** in the centre names the entry and the scopes you are
-reading as breadcrumbs, with the Rounds picker in front of them, and
+reading as breadcrumbs and
 shows that entry's exact source, its execution state and its results. Every name
 in that trail except the last one is a way back out to it: the reading is already
 at the last, and choosing an outer name leaves the reading there with the scopes
@@ -1852,7 +1848,7 @@ and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
 At 160×36, History marks the open draft with a pencil and places the single
-**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Resizing
+**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
@@ -1932,7 +1928,7 @@ not support shows the refusal above and recovers when the window grows.
 
 At narrow, the outlets the route did not select remain in the model and
 are not on the screen: it is in no cell, in no target map, and no pointer reaches
-it. What stays is the way between them: Sessions, Entries and Sidekick are on the narrow surface bar, because a screen you cannot leave is not one this route may put
+it. What stays is the way between them: Sessions, Rounds and Sidekick are on the narrow workspace surface bar, because a screen you cannot leave is not one this route may put
 you on.
 
 The narrow Tab cycle is Surface bar -> routed content -> composer when present

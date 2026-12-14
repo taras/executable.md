@@ -155,7 +155,6 @@ export type ReplAction =
       readonly order: number;
       readonly end: number;
     }
-  | { readonly kind: "open-round-picker" }
   /**
    * Open the Entries catalog over this reading.
    *

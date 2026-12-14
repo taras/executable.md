@@ -298,7 +298,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
         one.shows(`Ready for Entry ${order + 1}`),
       );
     }
-    // The current breadcrumb opens the nested catalog. Rounds opens the picker.
+    // The current breadcrumb opens the nested catalog.
     yield* page.press("Entry 6", { onRow: "COMPLETED" });
     yield* page.until("catalog open", (one) => one.shows("[close]"));
     expect(page.screen().shows("1. [")).toBe(true);
