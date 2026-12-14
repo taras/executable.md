@@ -5995,7 +5995,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       );
       expect(page.screen().shows("Entrymark heading")).toBe(false);
       yield* page.press("Entry 1 · ✓ COMPLETED ›");
-      yield* page.until("the narrow Entries surface", (one) => one.shows("* Rounds"));
+      yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,
@@ -6352,6 +6352,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
 
       yield* page.resize(NARROW_SIZE);
       yield* page.press("Rounds", { onRow: "Sessions" });
+      yield* page.until("the selected Round reading", (one) => one.shows("› Entry 1"));
       const stacked = (one: ScreenReading) =>
         one.rows.some(
           (row, at) =>
@@ -6359,7 +6360,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Round 1"));
+        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
         yield* page.wheel("up", { column: 4, row: trail + 4 });
         yield* page.until("the scrolled Round reading", (one) => one.index > index);
       }
