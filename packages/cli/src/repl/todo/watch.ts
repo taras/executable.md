@@ -56,7 +56,8 @@ function sameLocation(left: WatchLocation, right: WatchLocation): boolean {
   return left.base === right.base && left.identity === right.identity;
 }
 
-const live = new Set<() => void>();
+// The native backend can drop a queued event when another session changes its registrations.
+const registrations = createSignal<symbol, never>();
 
 /** The subscription is installed before the first source read. */
 export function useTodoWatch(workspace: string): Operation<Subscription<void, void>> {
@@ -76,24 +77,24 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
       recheck();
     };
 
-    function registrationChanged(): void {
-      // Re-registering may discard a queued native event for another live watch.
-      for (const notify of [...live]) {
-        if (notify !== wake) {
-          notify();
-        }
-      }
-    }
-
+    const session = Symbol();
+    const peers = yield* registrations;
     yield* ensure(() => {
       changes.close();
     });
+    yield* spawn(function* () {
+      while (true) {
+        const event = yield* peers.next();
+        if (event.done) {
+          return;
+        }
+        if (event.value !== session) {
+          wake();
+        }
+      }
+    });
 
     yield* spawn(function* () {
-      yield* ensure(() => {
-        live.delete(wake);
-      });
-      live.add(wake);
       let location = yield* locate(directory);
       let previous: Task<void> | undefined;
       while (true) {
@@ -104,7 +105,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
           // Runs after the adapter closes and joins its native watcher.
           yield* ensure(() => {
             if (registered) {
-              registrationChanged();
+              registrations.send(session);
             }
           });
           function* watchDirectory(
@@ -137,7 +138,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
             yield* watchDirectory(parent, basename(location.base), recheck);
           }
           if (registered) {
-            registrationChanged();
+            registrations.send(session);
           }
           opened.resolve();
           yield* suspend();
@@ -145,6 +146,7 @@ export function useTodoWatch(workspace: string): Operation<Subscription<void, vo
         yield* opened.operation;
         if (previous !== undefined) {
           yield* previous.halt();
+          previous = undefined;
         }
         const next = yield* locate(directory);
         if (sameLocation(location, next) && problem === undefined) {
