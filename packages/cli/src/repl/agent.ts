@@ -144,6 +144,14 @@ export interface ReplLivePermission {
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
+  /**
+   * When the asking Prompt's own timeout ends its turn, on {@link ReplClock}.
+   *
+   * Only where the Prompt carried an effective timeout. An unbounded Prompt has
+   * none, and nothing here estimates one. Arrival and presentation leave it
+   * unchanged, because it belongs to the turn rather than to the request.
+   */
+  readonly deadline: number | undefined;
 }
 
 /**
@@ -284,6 +292,8 @@ interface LiveTurn {
   readonly entry: string;
   readonly coroutine: string;
   readonly prompt: string;
+  /** The end of the Prompt's effective timeout, or none for an unbounded one. */
+  deadline: number | undefined;
   state: ReplLiveTurnState;
   text: string;
   inputResults: Extract<
@@ -315,6 +325,7 @@ interface LiveRequest {
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
+  readonly deadline: number | undefined;
   /** The one wait this answers, and the request only it may see. */
   settle(outcome: PermissionOutcome): void;
   readonly request: PermissionRequest;
@@ -359,6 +370,7 @@ function frozenRequest(request: LiveRequest): ReplLivePermission {
     title: request.title,
     kind: request.kind,
     choices: request.choices,
+    deadline: request.deadline,
   });
 }
 
@@ -614,6 +626,7 @@ export function useReplAgent(
         entry: attachment.entry,
         coroutine,
         prompt,
+        deadline: undefined,
         state: "queued",
         text: "",
         inputResults: [],
@@ -776,6 +789,7 @@ export function useReplAgent(
           title: request.toolCall.title,
           kind: request.toolCall.kind,
           choices: offeredChoices(request),
+          deadline: held.deadline,
           request,
           settle(outcome: PermissionOutcome): void {
             if (settled) {
@@ -949,6 +963,12 @@ export function useReplAgent(
               const scope = yield* useScope();
               const turn = attachment.begun.get(scope);
               attachment.begun.delete(scope);
+              // The effective timeout core resolved, inherited or explicit, is
+              // what bounds this turn; the clock starts where the turn is asked.
+              const timeout = options?.timeout;
+              if (turn !== undefined && timeout !== undefined) {
+                turn.deadline = (yield* ReplClock.operations.now()) + timeout / 1000;
+              }
               const stream = yield* next(text, options);
               return turn === undefined ? stream : watch(turn, stream);
             },

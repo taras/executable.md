@@ -1226,10 +1226,22 @@ a denial. Correlated response outcomes are transient live-turn notices outside
 reply text and retained Prompt records; accepted means original-owner acceptance,
 not journal publication or completed work.
 
-A turn waiting for permission says so on its own row, and that is all arriving
-does: nothing moves, nothing takes focus, and nothing else stops. Activate it and
-a drawer shows what is being asked — its kind, the call, whose turn is waiting,
-and every choice the provider offered in the provider's order. A choice that
+A turn waiting for permission says so on its own row. A live request that needs
+a person's decision opens the Sessions drawer by itself when no other modal holds
+focus at the live head. The drawer shows what is being asked — its kind, the call,
+whose turn is waiting, and every choice the provider offered in the provider's
+order. Opening it answers nothing. While another modal holds focus, that modal
+keeps focus and its unfinished input, and it offers a `Permission requested`
+action. Activating the action opens the live request without answering it;
+settling or withdrawing that request returns to the interrupted modal with its
+input intact. A request that arrived under a modal opens by itself once the
+screen is free again. A frozen position presents no live request.
+
+When the asking Prompt carries an effective timeout, the drawer shows the time
+left before it. Presenting the request leaves that deadline unchanged, and an
+unbounded Prompt shows no countdown. A request that expires or is withdrawn
+retires its drawer and its `Permission requested` action. A late activation or
+choice addressed to it settles nothing, including any later request. A choice that
 lasts says it lasts *for this Agent session*, because nothing here can make a
 rule that outlives the conversation asking. The drawer is windowed like the list
 behind it, so however many options a provider offers, each one can be reached and
@@ -1420,7 +1432,8 @@ editable value. Escape closes the top drawer, including the catalog.
 
 History over a held form or Configure contains input in its own modal and closes
 to the exact surviving opener. Form values and carets remain held underneath.
-Permission close settles its denial before restoring its waiting turn; entry
+Permission close settles its denial before restoring its waiting turn, or the
+modal it interrupted; entry
 question close discards its values, Sidekick question close keeps them, and
 Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
@@ -2134,11 +2147,12 @@ whatever the thing that failed said, and what failed may be a compiler; the
 unbounded text stays in the file, which is where something unbounded belongs. An
 entry that did not fail is given no failure text.
 
-**A waiting permission is announced, not taken.** Permission belongs to Sessions.
-A request arriving while another surface is being read says that it is waiting and
-where it is answered; it moves no route, opens no drawer, takes no focus, and
-changes neither the selected entry, the conversation filter, the draft nor the
-history position. The control that answers it is the one Sessions already had.
+**A waiting permission is presented, not decided.** Permission belongs to
+Sessions. A live request that needs a person opens the Sessions permission drawer
+on a free screen and changes neither the draft nor the history position. Under
+another modal it is offered as `Permission requested`, and that modal keeps focus
+and its input. Neither presentation answers the request. The control that answers
+it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
 that submitting is unavailable there, and offers the way back to the head as a

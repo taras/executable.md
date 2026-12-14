@@ -1156,6 +1156,17 @@ export interface ReplState {
   readonly lastSidekickTab?: string;
   readonly tabOffsets?: ReadonlyMap<string, number>;
   readonly heldHistory?: true;
+  /**
+   * The route a permission drawer interrupted, held while that request is answered.
+   *
+   * Set only when the request opened over another modal. The interrupted
+   * modal's typed values stay in their own state members; this is how the
+   * screen returns to it once the request is settled or withdrawn.
+   */
+  readonly permissionReturn?: {
+    readonly route: ReplRoute;
+    readonly heldHistory: true | undefined;
+  };
   readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
@@ -1858,6 +1869,9 @@ export function answered(state: ReplState, model: ReplModel, answer: Json): Repl
  * waiting rather than to wherever the drawer was opened from.
  */
 export function permissionSettled(state: ReplState, turn: string): ReplState {
+  if (state.permissionReturn !== undefined) {
+    return permissionReturned(state);
+  }
   return Object.freeze({
     ...state,
     permission: undefined,
@@ -1883,6 +1897,9 @@ export function permissionSettled(state: ReplState, turn: string): ReplState {
  * reports a choice or a denial, because none was made.
  */
 export function permissionWithdrawn(state: ReplState): ReplState {
+  if (state.permissionReturn !== undefined) {
+    return permissionReturned(state);
+  }
   return Object.freeze({
     ...state,
     permission: undefined,
@@ -1894,6 +1911,52 @@ export function permissionWithdrawn(state: ReplState): ReplState {
     }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
   });
+}
+
+/**
+ * The modal a permission drawer interrupted, given back once that request is over.
+ *
+ * Its route and held History come back exactly as they were. Its typed values
+ * never left their own state members, so returning restores the input that was
+ * interrupted rather than a fresh form.
+ */
+function permissionReturned(state: ReplState): ReplState {
+  const held = state.permissionReturn;
+  if (held === undefined) {
+    return state;
+  }
+  const { permissionReturn: _, ...rest } = state;
+  return Object.freeze({
+    ...rest,
+    permission: undefined,
+    route: held.route,
+    heldHistory: held.heldHistory,
+    restore: undefined,
+    viewports: Object.freeze({ ...state.viewports, permission: 0 }),
+    refusal: undefined,
+  });
+}
+
+/**
+ * Whether nothing modal stands where an arriving permission would be presented.
+ *
+ * Read from state rather than from a frame, and conservatively: a held form,
+ * Configure, the catalog, a discard confirmation, an inspection or any route
+ * drawer counts as occupied, so an arriving request never covers input somebody
+ * is in the middle of. A frozen position is never free, because the live head's
+ * requests do not reach it.
+ */
+export function permissionPresentable(state: ReplState): boolean {
+  return (
+    state.route.at === undefined &&
+    state.permission === undefined &&
+    state.route.drawers.length === 0 &&
+    state.confirmingDiscard !== true &&
+    !state.catalog &&
+    state.asking?.open !== true &&
+    !state.configuring.open &&
+    state.inspection === undefined
+  );
 }
 
 /**
@@ -3151,8 +3214,23 @@ export function reduceRepl(
       // to be the one already holding it. A refusal keeps neither.
       const first = live.agent.requests.find((request) => request.key === action.request)
         ?.choices[0];
+      // Another modal keeps its input underneath: its route is held aside and
+      // given back when this request is over. The Sessions surface holds only
+      // this drawer, so the interrupted stack cannot stay mounted beside it.
+      const interrupting =
+        state.permissionReturn === undefined &&
+        state.route.drawers.some((drawer) => drawer.kind !== "live-permission");
       const holding = Object.freeze({
         ...state,
+        ...(interrupting
+          ? {
+              permissionReturn: Object.freeze({
+                route: state.route,
+                heldHistory: state.heldHistory,
+              }),
+              heldHistory: undefined,
+            }
+          : {}),
         permission: action.request,
         restore:
           first === undefined
@@ -3176,7 +3254,14 @@ export function reduceRepl(
           // where the screen put it. Selecting a request is a statement about
           // going to the request, so the location says so.
           surface: "sessions",
-          drawers: Object.freeze([...state.route.drawers, opening]),
+          drawers: Object.freeze(
+            interrupting || state.permissionReturn !== undefined
+              ? [opening]
+              : [
+                  ...state.route.drawers.filter((drawer) => drawer.kind !== "live-permission"),
+                  opening,
+                ],
+          ),
         },
         live,
       );
@@ -4235,6 +4320,24 @@ export function withoutLiveDrawers(state: ReplState): ReplState {
  * filling it in never offered it.
  */
 export function elicitWithdrawn(state: ReplState): ReplState {
+  const held = state.permissionReturn;
+  if (held !== undefined && held.route.drawers.some((drawer) => drawer.kind === "live-elicit")) {
+    // The question ended while a permission drawer covered it, so the route
+    // that drawer returns to no longer holds the question either.
+    return Object.freeze({
+      ...state,
+      form: EMPTY_FORM,
+      permissionReturn: Object.freeze({
+        ...held,
+        route: Object.freeze({
+          ...held.route,
+          drawers: Object.freeze(
+            held.route.drawers.filter((drawer) => drawer.kind !== "live-elicit"),
+          ),
+        }),
+      }),
+    });
+  }
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
   if (remaining.length === state.route.drawers.length) {
     return state;
@@ -9279,6 +9382,20 @@ function drawerFor(
       }),
     );
   }
+  const requested = permissionRequested(view);
+  if (requested !== undefined) {
+    // Opening the live request answers nothing, and the modal it covers keeps
+    // its input until the request is over.
+    rows.push(
+      row(
+        "drawer:permission:requested",
+        "[Permission requested]",
+        { select: "permission", request: requested.key },
+        styleOf("waiting"),
+        { here: view.focused },
+      ),
+    );
+  }
   if (!inline && offered("footer:history")) {
     rows.push(history);
   }
@@ -9831,6 +9948,7 @@ function drawerContent(
       width,
       view.focused,
       preview,
+      view.frameAt,
     )) {
       content.push({ described: placed });
     }
@@ -10847,6 +10965,7 @@ function permissionContent(
   width: number,
   focused: string | undefined,
   preview?: readonly ReplFittedLine[],
+  now?: number,
 ): readonly Described[] {
   const content: Described[] = [];
   // Only the provider's explanation, never rawInput or the request object.
@@ -10885,6 +11004,18 @@ function permissionContent(
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
     content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
   }
+  // Only a deadline the asking Prompt actually carries. Presenting the request
+  // changes nothing about it, and an unbounded Prompt shows no countdown.
+  if (request.deadline !== undefined) {
+    content.push(
+      drawerLine(
+        "drawer:permission:deadline",
+        `  ${permissionRemaining(request.deadline, now)}`,
+        width,
+        styleOf("waiting"),
+      ),
+    );
+  }
   // Every choice the provider offered, in its order, each one its own control.
   for (const choice of request.choices) {
     content.push(
@@ -10908,6 +11039,50 @@ function permissionContent(
     ),
   );
   return content;
+}
+
+/** The time left before the asking Prompt's own timeout, in whole seconds. */
+function permissionRemaining(deadline: number, now: number | undefined): string {
+  if (now === undefined) {
+    return "Prompt timeout pending";
+  }
+  const left = Math.max(0, Math.ceil(deadline - now));
+  return left === 0 ? "Prompt timeout reached" : `Prompt times out in ${left}s`;
+}
+
+/**
+ * The next second a presented permission countdown changes at, or none.
+ *
+ * Only while its drawer is open over a request with a known deadline.
+ */
+export function nextPermissionSecond(view: ReplView): number | undefined {
+  if (view.frameAt === undefined || view.selection.drawers.at(-1)?.kind !== "live-permission") {
+    return undefined;
+  }
+  const deadline = view.live.agent.requests.find(
+    (request) => request.key === view.state.permission,
+  )?.deadline;
+  if (deadline === undefined || deadline <= view.frameAt) {
+    return undefined;
+  }
+  const left = deadline - view.frameAt;
+  return view.frameAt + (left - Math.floor(left) || 1);
+}
+
+/**
+ * The pending request the `Permission requested` action opens, or none.
+ *
+ * Offered while another modal holds focus at the live head. The permission
+ * drawer itself and a frozen position offer none.
+ */
+function permissionRequested(view: ReplView): ReplLivePermission | undefined {
+  if (
+    view.state.route.at !== undefined ||
+    view.selection.drawers.at(-1)?.kind === "live-permission"
+  ) {
+    return undefined;
+  }
+  return view.live.agent.requests[0];
 }
 
 /**
@@ -11925,7 +12100,8 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "drawer:configure:close" ||
     key === "drawer:configure:refresh" ||
     key === "drawer:sidekick:stop" ||
-    key === "drawer:form:submit"
+    key === "drawer:form:submit" ||
+    key === "drawer:permission:requested"
   ) {
     return "drawer-actions";
   }

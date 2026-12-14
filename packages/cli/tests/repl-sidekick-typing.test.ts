@@ -907,6 +907,7 @@ describe("1048 — reuse Transcript facts", () => {
               title: "May I read?",
               kind: "read",
               choices: [],
+              deadline: undefined,
             },
           ],
         },
