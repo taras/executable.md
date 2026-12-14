@@ -31,28 +31,16 @@ function headings(stdout: string): string[] {
 }
 
 describe("Tier DT — xmd test targets", { sanitizeOps: false, sanitizeResources: false }, () => {
-  it("DT1: a directory runs every test document beneath it", function* () {
+  it("DT1/2/3/7: default discovery runs only test documents recursively, in order and in isolation", function* () {
     const { code, stdout } = yield* runCli(["test", fixture("suite")]).join();
+    // notes.md fails if it runs. b-reads fails if it sees the binding from a-binds.
     expect(code).toBe(0);
-    expect(headings(stdout)).toContain("passing.test.md");
-    expect(headings(stdout)).toContain("nested/deep.test.md");
-  });
-
-  it("DT2: documents are identified and ordered by relative path", function* () {
-    const { stdout } = yield* runCli(["test", fixture("suite")]).join();
     expect(headings(stdout)).toEqual([
       "a-binds.test.md",
       "b-reads.test.md",
       "nested/deep.test.md",
       "passing.test.md",
     ]);
-  });
-
-  it("DT3: ordinary markdown does not run under the default pattern", function* () {
-    const { code, stdout } = yield* runCli(["test", fixture("suite")]).join();
-    expect(code).toBe(0);
-    expect(headings(stdout)).not.toContain("notes.md");
-    expect(stdout).not.toContain("notes.md should not have executed");
   });
 
   it("DT4: a directory with no matching document fails and names the pattern", function* () {
@@ -75,14 +63,6 @@ describe("Tier DT — xmd test targets", { sanitizeOps: false, sanitizeResources
     expect(stderr).toContain("b-empty.test.md: tests failed: no tests were discovered");
     expect(headings(stdout)).toEqual(["a-passes.test.md", "b-empty.test.md", "c-passes.test.md"]);
     expect(stderr).toContain("1 of 3 documents failed");
-  });
-
-  // The reading document asserts the reference stayed unresolved, so a leak
-  // fails it; the rendered `{leaked}` is the same fact in the report.
-  it("DT7: a binding does not leak into the next document", function* () {
-    const { code, stdout } = yield* runCli(["test", fixture("suite")]).join();
-    expect(code).toBe(0);
-    expect(stdout).toContain("{leaked}");
   });
 
   it("DT8: a single document reports exactly as it always has", function* () {

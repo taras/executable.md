@@ -2939,11 +2939,9 @@ describe("Tier HI — a reopening reconciles against the acknowledged history", 
  * — the record shape that writer wrote — each on its own `generated_root:N`
  * sequence.
  *
- * Three things have to hold for such a chat to stay usable, and they are the
- * three rows below: opening it changes nothing and asks nobody anything; what
- * it already said is still readable; and a new message continues the same
- * native conversation and writes this build's marker rather than resuming a
- * grant whose rules this build does not have.
+ * A cold read preserves the chat without changing its bytes or reaching the
+ * provider. A new message continues the original native conversation and
+ * records this build's marker.
  */
 describe("Tier IN5 — a chat saved by the build before this one", () => {
   /** Where the checked-in fixture lives. */
@@ -3060,7 +3058,7 @@ describe("Tier IN5 — a chat saved by the build before this one", () => {
     return found;
   }
 
-  it("IN5: opening it cold changes no byte, sends no prompt and replays no suffix", function* () {
+  it("IN5: a cold read preserves the chat without writes, prompts or suffix replay", function* () {
     const root = yield* createRepositoryRoot();
     yield* ensure(() => root.discard());
     const before = yield* seedOldChat(root, "chat");
@@ -3082,14 +3080,6 @@ describe("Tier IN5 — a chat saved by the build before this one", () => {
       { response: "response:2", order: 0, component: "REPL.EntryInput", status: "ok" },
     ]);
     expect(reopened.unfinished).toEqual([["Elicit", "unfinished"]]);
-  });
-
-  it("IN5: what it already said is still what it says", function* () {
-    const root = yield* createRepositoryRoot();
-    yield* ensure(() => root.discard());
-    yield* seedOldChat(root, "chat");
-
-    const reopened = yield* runPhase("chat-read", root, "chat");
 
     // The completed turn reads as a reply; the interrupted one reads as a turn
     // saved with no evaluated reply, which is what it is. Neither is invented
