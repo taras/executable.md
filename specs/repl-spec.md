@@ -643,12 +643,14 @@ the newest Round. A range opens its numbered chips on that same row. Moving
 between ranges and chips changes only which control has focus. Positions opens
 the retained checkpoint controls.
 
-Opening a chip replaces the chips with a return control and that Round’s
-recorded steps. A recorded File read shows its path and line count between
-the source and return steps. Activating a step opens its own reading at the
-Round address with the occurrence marker in `step`. The return control restores
-focus to the chip and leaves the step open. A Round without steps opens its
-Output and shows “No recorded steps” beside its return control.
+The leading filled button reads `History`. Opening a chip relabels that same
+button with the selected number (for example, `Round 145`) and replaces the
+chips beside it with the Round’s recorded steps. A recorded File read shows its
+path and line count between the source and return steps. Activating a step
+opens its own reading at the Round address with the occurrence marker in
+`step`. Clicking the Round button or pressing Enter on it restores the
+numbered chips with focus on that Round and leaves the step open. A Round
+without steps opens its Output and shows “No recorded steps” beside the button.
 
 Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
@@ -1976,7 +1978,7 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-When visible, History occupies one compact row with one leading `[History]` button,
+When visible, History occupies one compact row with one leading `History` button,
 one mark for each entry in
 admission order, the head's own state, and the controls that are available now.
 It is a map of the whole recorded order, which is the one thing on this screen

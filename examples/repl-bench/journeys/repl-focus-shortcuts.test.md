@@ -75,7 +75,7 @@
 
       <Repl.Focus.Transcript />
       <Repl.Focus.History />
-      <Terminal.WaitForText text="> [History]" bold={true} />
+      <Terminal.WaitForText text=">History" bold={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[close]" />
       <Terminal.Key key="Ctrl+G" />
@@ -117,7 +117,7 @@
       <Repl.Focus.Todo />
       <Terminal.WaitForText text="> TODO" />
       <Repl.Focus.History />
-      <Terminal.WaitForText text="> [History]" />
+      <Terminal.WaitForText text=">History" />
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />

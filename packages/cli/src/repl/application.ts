@@ -2697,7 +2697,7 @@ export function reduceRepl(
       return settled({
         ...chosen.state,
         historyLevel: { level: "steps", end: action.end, order: action.order },
-        restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "rail:return" },
+        restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "footer:history" },
       });
     }
     case "open-catalog": {
@@ -6382,9 +6382,6 @@ function primaryAction(view: ReplView, narrow: boolean): string {
     return "Enter does nothing";
   }
   if (focused === "footer:history" || focused === "footer:top:history") {
-    // Shortened where the row is 72 columns and not otherwise. The control under
-    // the cursor is labelled `[History]`, so the narrow form is not vague — it is
-    // the one word the label already supplies, given back to the keys.
     return narrow ? "Enter opens" : "Enter opens History";
   }
   if (focused === "footer:exit" || focused === "footer:top:exit") {
@@ -7030,7 +7027,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
    * What that pane would have drawn is not described where it would be drawn:
    * an opaque modal is in front of it, and a control behind one is a Tab stop
    * and a pointer target with nothing visible on it. The ones a person still
-   * needs are reparented into the form, exactly as `[History]` and `[exit]`
+   * needs are reparented into the form, exactly as `History` and `[exit]`
    * already are — described once, in the active focus root.
    */
   const covered = presentedAsking(view) !== undefined;
@@ -7356,40 +7353,37 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     );
   }
 
-  // The way into history. The band above shows where the positions are; choosing
-  // an exact one is a drawer, because a position is something you select and the
-  // band is something you read.
-  // The one way into history, and one node. While a drawer is mounted it is
-  // reparented into the modal branch below rather than drawn again beside it:
-  // two nodes with one key would be two controls claiming one name, and leaving
-  // it out here would put it outside the active focus root where nothing could
-  // reach it.
   if (view.live.sidekick?.busy !== true && sidekickNoticeFailure(view) !== undefined) {
     items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
+  const inlineHistory =
+    workspace !== undefined &&
+    state.route.at === undefined &&
+    model.entries.length > 0 &&
+    !modalOpen(view);
+  const level = inlineHistory ? visibleHistoryLevel(view) : undefined;
   const history = row(
     "footer:history",
-    workspace !== undefined &&
-      state.route.at === undefined &&
-      model.entries.length > 0 &&
-      !modalOpen(view) &&
-      state.historyLevel?.level !== "rounds"
-      ? "[History] ▾"
-      : "[History]",
-    workspace !== undefined &&
-      state.route.at === undefined &&
-      model.entries.length > 0 &&
-      !modalOpen(view)
-      ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
-      : { select: "history" },
-    styleOf("action", { inspected }),
+    level?.level === "steps" ? `Round ${level.order}` : "History",
+    level?.level === "steps"
+      ? {
+          select: "history-level",
+          level: "rounds",
+          end: level.end,
+          focus: "rail:round:" + level.order,
+        }
+      : inlineHistory
+        ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
+        : { select: "history" },
+    styleOf("button-title", { inspected }),
     {
       here: view.focused,
+      button: true,
       ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
     },
   );
-  // The way out, on every screen and in every state. Like `[History]` it is one
+  // The way out, on every screen and in every state. Like `History` it is one
   // node: while a drawer is mounted it is reparented into the modal branch, so it
   // stays reachable without reaching past the focus trap, and layout still draws
   // it in the footer where it always is.
@@ -15416,14 +15410,17 @@ interface HistoryItem {
   action?: Record<string, ReplViewData>;
 }
 
+function visibleHistoryLevel(view: ReplView) {
+  const level = view.state.historyLevel;
+  return level?.level === "steps" && workspaceEntry(view)?.order !== level.order
+    ? undefined
+    : level;
+}
+
 function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   const entries = view.model.entries;
   const latest = entries.at(-1)?.order ?? 0;
-  const requested = view.state.historyLevel;
-  const level =
-    requested?.level === "steps" && workspaceEntry(view)?.order !== requested.order
-      ? undefined
-      : requested;
+  const level = visibleHistoryLevel(view);
   const end = level?.end ?? latest;
   const first = Math.max(1, end - 9);
   const items: HistoryItem[] = [];
@@ -15447,12 +15444,6 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
     }
   } else if (level?.level === "steps") {
     const order = level.order;
-    add("return", "ROUND " + order, {
-      select: "history-level",
-      level: "rounds",
-      end,
-      focus: "rail:round:" + order,
-    });
     const round = entries.find((one) => one.order === order);
     const steps = round ? roundSteps(round) : [];
     if (steps.length === 0) {
@@ -15478,7 +15469,12 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       add(
         "round:" + entry.order,
         compact ? String(entry.order) : entry.order + " " + glyph,
-        { select: "history-round", entry: entry.key, order: entry.order, end },
+        {
+          select: "history-round",
+          entry: entry.key,
+          order: entry.order,
+          end: entry.order < first ? ((end - 1) % 10) + 1 : end,
+        },
         state.style,
       );
     }
@@ -15504,13 +15500,11 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
     (level?.level === "rounds" || level?.level === "steps") &&
     items.reduce((cells, item) => cells + item.label.length + 2, 0) > width
   ) {
-    const fixed = level.level === "steps" ? items.slice(0, 1) : [];
-    const choices = items.slice(fixed.length);
-    const room = width - fixed.reduce((cells, item) => cells + item.label.length + 2, 0) - 6;
+    const room = width - 6;
     const pages: HistoryItem[][] = [];
     let page: HistoryItem[] = [];
     let occupied = 0;
-    for (const item of choices) {
+    for (const item of items) {
       const cells = item.label.length + 2;
       if (page.length && occupied + cells > room) {
         pages.push(page);
@@ -15532,7 +15526,6 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       action: { select: "history-page", first: group[0].key },
     });
     return [
-      ...fixed,
       ...(at > 0 ? [turn(pages[at - 1], "‹")] : []),
       ...pages[at],
       ...(at + 1 < pages.length ? [turn(pages[at + 1], "›")] : []),
@@ -16968,7 +16961,7 @@ function workspacePresentation(input: {
                               id: `box:action:${candidate.key}`,
                               key: candidate.key,
                               region: "footer",
-                              props: CONTROL_PROPS,
+                              props: BUTTON_PROPS,
                               text: candidate.text,
                               control: candidate.control,
                               style: candidate.style,
@@ -17033,7 +17026,8 @@ function workspacePresentation(input: {
                                     0,
                                     context.historySplit.actions -
                                       (placed.find((one) => one.key === "footer:history")?.text
-                                        .length ?? 0),
+                                        .length ?? 0) -
+                                      1,
                                   ),
                                 ),
                           children: [

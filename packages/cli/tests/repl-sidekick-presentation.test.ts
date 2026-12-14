@@ -412,7 +412,7 @@ function chatLines(reading: ScreenReading, anchor: string): string[] {
   const column = anchors[0].indexOf(anchor);
   const end = composerShown(reading)
     ? composerAt(reading).row - 2
-    : reading.locate("[History]").row;
+    : reading.locate("History", { onRow: "[exit]" }).row;
 
   const start = reading.locate(SIDEKICK).row;
   return pane.slice(start + 1, end).map((row) => {
@@ -2851,7 +2851,7 @@ describe("Sidekick original multiline composer ownership", () => {
     expect(pasted.join(" ")).toContain("い");
     expect(chatHas(page.screen(), "SAID-10")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    for (const label of ["[History]", "[exit]"]) {
+    for (const label of ["History", "[exit]"]) {
       expect(page.screen().shows(label)).toBe(true);
     }
     expect(trayFound(page.screen(), SEND)).toBe(1);
@@ -3985,9 +3985,9 @@ describe("Retained Sidekick token usage", () => {
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
     yield* page.type("\x072");
-    yield* page.until("Transcript visible", (one) => one.shows("[History]"));
+    yield* page.until("Transcript visible", (one) => one.shows("History"));
     yield* page.type("\x078");
-    yield* page.until("History focused", (one) => one.shows("> [History]"));
+    yield* page.until("History focused", (one) => one.shows(">History"));
     yield* page.key("ArrowRight");
     yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
     yield* page.key("ArrowRight");

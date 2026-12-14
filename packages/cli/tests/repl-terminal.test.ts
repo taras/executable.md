@@ -589,8 +589,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       // surface, for the full width of the footer: the controls it carries sit
       // inside it.
       const rows = app.presenter.grid.rows();
-      expect(rows[history.y]).toContain("[History]");
-      expect(rows[0]).not.toContain("[History]");
+      expect(rows[history.y]).toContain("History");
+      expect(rows[0]).not.toContain("History");
       for (const key of ["footer:history", "footer:exit"]) {
         expect([key, within(history, frame.boundsOf(key))]).toEqual([key, true]);
       }
@@ -2651,7 +2651,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     yield* openHistoryRounds(page);
     const opened = yield* page.until("the History drawer", (one) => one.shows("[close]"));
     expect(opened.shows("History")).toBe(true);
-    expect(opened.shows("[History]")).toBe(true);
+    expect(opened.rows.at(-1)).toContain("History");
     expect(opened.shows("[exit]")).toBe(true);
   });
 
@@ -2662,7 +2662,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("[close]")).toBe(true);
-    expect(narrow.shows("[History]")).toBe(true);
+    expect(narrow.rows.at(-1)).toContain("History");
     expect(narrow.shows("[exit]")).toBe(true);
 
     const wide = yield* page.resize(WIDE);
@@ -3100,12 +3100,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     const total = 24;
     for (let order = 1; order <= total; order += 1) {
       yield* submitPast(page, order);
-      const row = page.screen().rows.find((one) => one.includes("[History]")) ?? "";
-      expect([order, row.includes("[History]"), row.includes("[exit]")]).toEqual([
-        order,
-        true,
-        true,
-      ]);
+      const row = page.screen().rows.at(-1) ?? "";
+      expect([order, row.includes("History"), row.includes("[exit]")]).toEqual([order, true, true]);
     }
     // The earliest entry's own result is still the rail's reading, not only
     // the latest one.
@@ -3142,8 +3138,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     for (let order = 1; order <= 30; order += 1) {
       yield* submitPast(page, order);
     }
-    const row = page.screen().rows.find((one) => one.includes("[History]")) ?? "";
-    expect(row.includes("[History]")).toBe(true);
+    const row = page.screen().rows.at(-1) ?? "";
+    expect(row.includes("History")).toBe(true);
     expect(row.includes("[exit]")).toBe(true);
   });
 });

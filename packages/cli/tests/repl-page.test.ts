@@ -167,7 +167,7 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("keep this draft")).toBe(true);
     expect(narrow.found("Submit", ROUND_BAR)).toBe(1);
-    expect(narrow.found("[History]")).toBe(0);
+    expect(narrow.found("History")).toBe(0);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);
     // The scope that named the Sidekick's Send is refused here, saying which

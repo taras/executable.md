@@ -64,7 +64,7 @@ export const SIDEKICK_PANE: ScreenScope = {
       top: 0,
       left: 0,
       right: reading.size.columns,
-      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("[History]") ? 1 : 0),
+      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("History") ? 1 : 0),
     }),
   },
 };
@@ -358,7 +358,7 @@ export function entrySettles(
  * an outcome.
  */
 export function railMark(reading: ScreenReading, order: number): string | undefined {
-  const band = reading.rows.find((row) => row.includes("[History]")) ?? "";
+  const band = reading.rows.at(-1) ?? "";
   const rail = band.split("\u2500\u2500")[0] ?? "";
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
@@ -374,11 +374,10 @@ export function drawerOpen(reading: ScreenReading): boolean {
 
 /** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
 export function* openHistoryRounds(page: ReplPage): Operation<void> {
-  const inline = page.screen().shows("[History] ▾");
-  yield* page.press("[History]");
-  if (inline) {
-    yield* page.until("inline History range controls", (screen) => screen.shows("Positions"));
-    yield* page.press("Positions");
+  yield* page.press("History", { onRow: "[exit]" });
+  const opened = yield* page.until("History opens", (one) => one.shows("Positions"));
+  if (!opened.shows("[Positions]")) {
+    yield* page.press("Positions", { onRow: "[exit]" });
   }
 }
 
@@ -387,13 +386,7 @@ export function* openHistoryPositions(page: ReplPage): Operation<void> {
   yield* openHistoryRounds(page);
   yield* page.until(
     "the History drawer owning its keys",
-    (one) =>
-      drawerOpen(one) &&
-      one.rows.some(
-        (row) =>
-          row.includes("History") && !row.includes("[History]") && !row.includes("opens History"),
-      ) &&
-      !one.shows("Enter opens"),
+    (one) => drawerOpen(one) && one.shows("[Positions]") && !one.shows("Enter opens"),
   );
   yield* page.press("[Positions]");
   yield* page.until("all retained positions", (one) => one.shows("[Rounds]"));

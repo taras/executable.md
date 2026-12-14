@@ -15,6 +15,14 @@
       ```
 
       <XMD.Repl resume={seed.resume} expectExit={true} as="closed">
+        <Repl.Focus.History />
+        <Terminal.Key key="ArrowRight" />
+        <Terminal.WaitForText text="> 1 ✓" row={35} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Round 1" row={35} />
+        <Repl.Focus.History />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="> 1 ✓" row={35} />
         <Each in={[{cols:160, rows:36},{cols:120,rows:30},{cols:72,rows:20}]} let="size">
           <Terminal.Resize columns={size.cols} rows={size.rows} />
           <Repl.Focus.History />
@@ -33,12 +41,15 @@
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text={sixthLine} row={six.row} present={false} />
           <Repl.Focus.History />
-          <Terminal.WaitForText text="> [History] ▾" row={size.rows-1} as="launcher" />
+          <Terminal.WaitForText text=">Round 155" row={size.rows-1} as="launcher" />
           <Terminal.WaitForText text={sixthLine} as="anchor" />
           <If condition={size.cols === 160}>
             <Terminal.Click at={launcher} />
             <Else><Terminal.Key key="Enter" /></Else>
           </If>
+          <Terminal.WaitForText text="> 155" row={size.rows-1} />
+          <Repl.Focus.History />
+          <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="136–145" row={size.rows-1} as="range" />
           <Terminal.WaitForText text={sixthLine} row={anchor.row} />
           <Terminal.Screenshot name={"ranges-"+size.cols} />
@@ -67,18 +78,28 @@
           <Terminal.WaitForText text="Step 2 ·" />
           <Terminal.WaitForText text="cart.md" />
           <Terminal.Screenshot name={"file-"+size.cols} />
-          <Terminal.WaitForText text="ROUND 145" row={size.rows-1} as="back" />
+          <Terminal.WaitForText text="Round 145" row={size.rows-1} as="back" />
           <Terminal.Click at={back} />
           <Terminal.WaitForText text="> 145" row={size.rows-1} />
           <Terminal.WaitForText text="Step 2 ·" />
+          <Terminal.Key key="ArrowLeft" />
+          <Terminal.WaitForText text="> 144" row={size.rows-1} />
+          <Terminal.WaitForText text="145/155" />
+          <Terminal.WaitForText text="cart.md" />
+          <Terminal.Screenshot name={"browse-from-145-"+size.cols} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="144/155" />
+          <Terminal.WaitForText text="Round 144" row={size.rows-1} as="back144" />
+          <Terminal.Click at={back144} />
           <Terminal.WaitForText text="143" row={size.rows-1} as="empty" />
           <Terminal.Click at={empty} />
           <Terminal.WaitForText text="No recorded steps" row={size.rows-1} />
           <Terminal.WaitForText text="M cart.md" />
           <Terminal.Screenshot name={"empty-"+size.cols} />
+          <Repl.Focus.History />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> 143" row={size.rows-1} />
         </Each>
-        <Terminal.WaitForText text="ROUND 143" row={19} as="back" />
-        <Terminal.Click at={back} />
         <Terminal.WaitForText text="> 143" row={19} />
         <Terminal.WaitForText text="145" row={19} as="cart" />
         <Terminal.Click at={cart} />
@@ -155,7 +176,7 @@
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text="Review case 1:" present={false} />
           <Terminal.WaitForText text="Review case 6" as="anchor" />
-          <Terminal.WaitForText text="ROUND 7" row={35} as="back" />
+          <Terminal.WaitForText text="Round 7" row={35} as="back" />
           <Terminal.Click at={back} />
           <Terminal.WaitForText text="> 7" row={35} />
           <Terminal.WaitForText text="9 ⠋" row={35} />
@@ -200,7 +221,7 @@
             <Terminal.WaitForText text={round.id+" ✓"} row={35} as="chip" />
             <Terminal.Click at={chip} />
             <Terminal.WaitForText text={round.output} />
-            <Terminal.WaitForText text={"ROUND "+round.id} row={35} as="back" />
+            <Terminal.WaitForText text={"Round "+round.id} row={35} as="back" />
             <Terminal.Click at={back} />
             <Terminal.WaitForText text={"> "+round.id} row={35} />
           </Each>
@@ -209,7 +230,7 @@
             <Terminal.WaitForText text={"> "+round.id} row={35} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text={round.output} />
-            <Terminal.WaitForText text={"ROUND "+round.id} row={35} as="back" />
+            <Terminal.WaitForText text={"Round "+round.id} row={35} as="back" />
             <Terminal.Click at={back} />
           </Each>
           <Terminal.Key key="Ctrl+C" />
@@ -255,7 +276,7 @@
           <Terminal.Resize columns={160} rows={36} />
           <Terminal.WaitForText text="357 ✓" row={35} as="tip" />
           <Terminal.Click at={tip} />
-          <Terminal.WaitForText text="ROUND 357" row={35} />
+          <Terminal.WaitForText text="Round 357" row={35} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>

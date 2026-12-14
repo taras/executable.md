@@ -906,7 +906,7 @@ describe("REPL original retained readings and navigation", () => {
     const { page, path, before } = yield* missingEntryRefusal();
     expect(page.screen().shows("admitted")).toBe(true);
     expect(page.screen().shows("[exit]")).toBe(true);
-    expect(page.screen().shows("[History]")).toBe(false);
+    expect(page.screen().found("History", { onRow: "[exit]" })).toBe(0);
     expect(page.screen().shows("New round draft")).toBe(false);
     expect((yield* leaveRefusal(page)).ok).toBe(false);
     expect(yield* readTextFile(path)).toBe(before);
@@ -1755,7 +1755,7 @@ describe("REPL original first-use paths and question ownership", () => {
         const page = yield* useReplPage({ size });
         yield* intoDraft(page);
         expect(page.screen().rows[0]).toContain("Ready for Entry 1");
-        expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "[History]");
+        expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "History");
         yield* runSource(page, SHORT_QUESTION);
         yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
         if (size.columns === 72) {
@@ -1825,7 +1825,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* sessions(page);
     const answer = page.screen().locate("[answer]");
     const row = page.screen().rows[answer.row] ?? "";
-    for (const label of ["[History]", "[exit]", "[pause]", "[answer]"]) {
+    for (const label of ["History", "[exit]", "[pause]", "[answer]"]) {
       expect(row).toContain(label);
     }
     expect(answer.column + "[answer]".length).toBeLessThanOrEqual(NARROW.columns);
@@ -2143,12 +2143,7 @@ function* allPositions(
   };
 }
 function historyBand(one: ScreenReading): string {
-  return (
-    one.rows
-      .find((row) => row.includes("[History]"))
-      ?.replace(/>/g, " ")
-      .trimEnd() ?? ""
-  );
+  return one.rows.at(-1)?.replace(/>/g, " ").trimEnd() ?? "";
 }
 function* fourEntries(page: ReplPage): Operation<void> {
   for (const [index, source] of [
@@ -2433,7 +2428,7 @@ describe("REPL original visible guidance and controlled typing", () => {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
         expect(page.screen().rows[0]).toContain("Ready for Entry 1");
-        expect(page.screen().rows.at(-1)).toContain("[History]");
+        expect(page.screen().rows.at(-1)).toContain("History");
         expect(page.screen().shows("Esc closes")).toBe(false);
         yield* focusRegion(page, "8");
         yield* page.key("ArrowRight");
@@ -2441,7 +2436,7 @@ describe("REPL original visible guidance and controlled typing", () => {
         expect(page.screen().shows("Ready for Entry 1")).toBe(true);
         expect(directions(page.screen())).toBe("");
         yield* page.key("ArrowLeft");
-        yield* page.until("History focused", (one) => one.shows("> [History]"));
+        yield* page.until("History focused", (one) => one.shows(">History"));
         yield* page.key("Enter");
         yield* page.until("History's close action", (one) => one.shows("[close]"));
       });
@@ -2505,7 +2500,9 @@ describe("REPL original visible guidance and controlled typing", () => {
     expect(refused.locate("has not finished").row).toBeLessThan(
       refused.locate("New round draft").row,
     );
-    expect(refused.locate("[History]").row).toBe(refused.locate("Discard").row + 1);
+    expect(refused.locate("History", { onRow: "[exit]" }).row).toBe(
+      refused.locate("Discard").row + 1,
+    );
     expect(page.screen().found(text, DRAFT_VALUE)).toBe(1);
     expect((yield* retainedModel(page)).entries).toHaveLength(1);
     const fed = page.repl.terminal.fed;

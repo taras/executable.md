@@ -77,7 +77,7 @@
       <Terminal.WaitForText text="Entries › Entry 1" />
 
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="[History]" row={19} />
+      <Terminal.WaitForText text="History" row={19} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="↳ [X] Round 1 result sent" as="narrowFeedback" />
       <Terminal.Click at={narrowFeedback} />
