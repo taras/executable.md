@@ -561,7 +561,28 @@ before collecting GitHub evidence. The journal contains progress and source
 identity. Logs, archive payloads and the rendered findings stay in live
 evaluation and the findings go to a separate report on the Main Health run. The report job can reconcile newer CI results
 while triage reads evidence. Maintainers decide whether to retry or file a
-flake issue.
+flake issue, with one deterministic exception.
+
+**A lost npm download is retried once, not reported.** When the authoritative
+run is attempt 1 and concluded `failure`, the report job reads that attempt's
+jobs. Each one must belong to that run, attempt and commit, and must have
+succeeded or been skipped, be the `green` aggregate, or have failed only at
+`Install dependencies`. Each install failure's log must hold Deno's
+`Failed caching npm package` error with `error reading a body from connection`
+in that same error's cause chain. At least one such job is required. Then the
+attempt opens and comments on no incident, assigns nobody and starts no triage
+or model call. A separate `retry` job, holding only `actions: write` and
+`contents: read`, re-reads the run and reruns its failed jobs with
+`gh run rerun --failed`. The run must be this repository's `CI` workflow at
+`.github/workflows/ci.yml`, pushed to `main` at the classified commit, and
+still its failed first attempt. A later attempt means the rerun already
+happened, so the job does nothing. It does not re-read `main`'s head, and
+`selectAuthoritative()` and the `main-green` gate are unchanged. The next
+attempt is reconciled like any other: success closes nothing because nothing
+was opened, and a failure opens an ordinary incident with triage. A recovered
+retry files no flake issue. Another failed step, a cancelled job, a log
+without that cause, a later attempt, or a classification read that fails is
+reported as before.
 
 Codex reviews each unresolved observation with its original attempt and bounded
 evidence. A missing or ambiguous assertion match is part of that evidence.

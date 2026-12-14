@@ -30,6 +30,12 @@ export const HUMAN_FALLBACK = "taras";
 
 const RED = ["failure", "timed_out", "startup_failure"];
 
+/** The CI step whose lost npm download is retried instead of reported. */
+export const INSTALL_STEP = "Install dependencies";
+
+/** CI's aggregate check, which fails whenever any job it needs failed. */
+export const AGGREGATE_JOB = "green";
+
 export interface Run {
   id: number;
   runNumber: number;
@@ -42,6 +48,24 @@ export interface Run {
   workflow: string;
   url: string;
   actor: string;
+}
+
+/** One job of one CI attempt, as the attempt's job listing records it. */
+export interface Job {
+  id: number;
+  name: string;
+  runId: number;
+  attempt: number;
+  headSha: string;
+  conclusion: string | undefined;
+  failedSteps: string[];
+}
+
+/** The CI attempt whose failed jobs the retry job reruns. */
+export interface Retry {
+  run: number;
+  attempt: number;
+  sha: string;
 }
 
 /** Text with the login that wrote it, which is what makes a marker trustworthy. */
@@ -82,6 +106,8 @@ export interface GitHubReads {
   runs(head: string): Operation<Run[]>;
   findReport(): Operation<ReportHandle | undefined>;
   comments(issue: number): Operation<Authored[]>;
+  jobs(run: Run): Operation<Job[]>;
+  log(job: number): Operation<string>;
 }
 
 export interface IssueOperations {
@@ -179,6 +205,7 @@ export function selectMarker(candidates: Authored[]): Marker | undefined {
 export function decide(input: {
   authoritative: Run | undefined;
   report: OpenReport | undefined;
+  recoverable?: boolean;
 }): Decision {
   const { authoritative, report } = input;
 
@@ -196,6 +223,11 @@ export function decide(input: {
   // `cancelled` says someone stopped the run or a newer push superseded it,
   // which is not a statement that `main` is broken.
   if (authoritative.conclusion === undefined || !RED.includes(authoritative.conclusion)) {
+    return { report: "none", assignment: undefined };
+  }
+
+  // The retry job reruns this attempt; its next attempt is what gets reported.
+  if (input.recoverable === true) {
     return { report: "none", assignment: undefined };
   }
 
@@ -304,6 +336,82 @@ export function* reconcile(
   return issue;
 }
 
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+const NPM_CACHE_ERROR = /^error: Failed caching npm package '[^']+'$/;
+const BODY_READ_CAUSE = /^(?:\d+: )?error reading a body from connection$/;
+
+/**
+ * Whether a job log holds Deno's npm cache failure whose own cause chain is a
+ * connection that dropped mid-body. The cause has to belong to that error: the
+ * same text elsewhere in the log says nothing about why the install failed.
+ */
+export function lostNpmDownload(log: string): boolean {
+  const lines = log.split(/\r?\n/).map((line) => line.replace(TIMESTAMP, "").replace(ANSI, ""));
+  for (const [index, line] of lines.entries()) {
+    if (!NPM_CACHE_ERROR.test(line)) {
+      continue;
+    }
+    let caused = false;
+    for (const next of lines.slice(index + 1)) {
+      if (next === "Caused by:") {
+        caused = true;
+      } else if (next.trim() === "") {
+        continue;
+      } else if (!/^\s/.test(next)) {
+        break;
+      } else if (caused && BODY_READ_CAUSE.test(next.trim())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the authoritative attempt is a first attempt that failed only
+ * because Deno lost an npm download while installing dependencies — the one
+ * failure a rerun of the same run is trusted to settle without a person.
+ *
+ * Anything this cannot prove is reported as usual: another failed step, a
+ * cancelled job, a job from another attempt, a log without the cause, and a
+ * read that fails. That direction is noisy rather than silent.
+ */
+function* lostDownloadOnly(run: Run): Operation<boolean> {
+  if (run.status !== "completed" || run.conclusion !== "failure" || run.attempt !== 1) {
+    return false;
+  }
+  const reads = yield* Reads.expect();
+  try {
+    const jobs = yield* reads.jobs(run);
+    let installs = 0;
+    for (const job of jobs) {
+      if (job.runId !== run.id || job.attempt !== run.attempt || job.headSha !== run.headSha) {
+        return false;
+      }
+      if (job.conclusion === "success" || job.conclusion === "skipped") {
+        continue;
+      }
+      if (job.conclusion === "failure" && job.name === AGGREGATE_JOB) {
+        continue;
+      }
+      const install =
+        job.conclusion === "failure" &&
+        job.failedSteps.length === 1 &&
+        job.failedSteps[0] === INSTALL_STEP;
+      if (!install || !lostNpmDownload(yield* reads.log(job.id))) {
+        return false;
+      }
+      installs += 1;
+    }
+    return installs > 0;
+  } catch (error) {
+    const issues = yield* Issues.expect();
+    issues.warn(`could not classify CI run ${run.id} attempt ${run.attempt}: ${describe(error)}`);
+    return false;
+  }
+}
+
 /**
  * Every read completes before any mutation. A failed query is never read as an
  * absence: an outage that resolved to "no authoritative run" would be
@@ -311,6 +419,7 @@ export function* reconcile(
  */
 export function* mainHealth(): Operation<{
   decision: Decision;
+  retry?: Retry;
   triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
 }> {
   const reads = yield* Reads.expect();
@@ -329,10 +438,22 @@ export function* mainHealth(): Operation<{
   }
 
   const authoritative = selectAuthoritative(head, runs);
-  const decision = decide({ authoritative, report });
+  const recoverable = authoritative !== undefined && (yield* lostDownloadOnly(authoritative));
+  const decision = decide({ authoritative, report, recoverable });
 
   if (authoritative === undefined) {
     return { decision };
+  }
+
+  if (recoverable) {
+    return {
+      decision,
+      retry: {
+        run: authoritative.id,
+        attempt: authoritative.attempt,
+        sha: authoritative.headSha,
+      },
+    };
   }
 
   const incident = yield* reconcile(decision, authoritative, report);
