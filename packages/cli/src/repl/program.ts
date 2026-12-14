@@ -4192,9 +4192,8 @@ function setupOf(
  *
  * Ask the owner on each frame, because a snapshot carried beside the loop
  * could be a frame behind the chat it draws. Reuse saved rows only for the
- * identical reading, and only while there is neither a preview nor a live
- * turn. Saved rows cover every conversation so a route can select an earlier
- * chat.
+ * identical reading, and compose the rows of a preview or a live turn afresh.
+ * Saved rows cover every conversation so a route can select an earlier chat.
  *
  * Nothing here is a capability. No handle, no response, no operation and no
  * writer: a row carries what it says and the root is the only thing that can
@@ -4309,58 +4308,152 @@ function sidekickReadingOf(
   });
 }
 
-function projectSidekickRows(
-  known: SidekickReading,
-  preview: SidekickPreview | undefined,
-  live: SidekickLiveTurn | undefined,
-) {
-  const immutableChat: true | undefined =
-    preview === undefined && live === undefined ? true : undefined;
-  return {
-    immutableChat,
-    chat: sidekickChatRows(known, preview, live),
-    // What the replies of this history actually did to this execution's
-    // entries, as the coordinates their records hold. Detached from the chat
-    // beside it: a row is what a conversation said, and these are what one of
-    // them admitted.
-    submits: Object.freeze(
-      known.submits.map((one) =>
-        Object.freeze({
-          conversation: one.conversation,
-          response: one.response,
-          ordinal: one.ordinal,
-          entry: one.entry,
-          source: one.source,
-          settled: one.settled,
-          admitted: one.admitted,
-        }),
-      ),
-    ),
-    turns: sidekickTurnRows(known, live),
-    usageTotal: usageSummary(known.turns, "Sidekick total"),
-  };
+/** The rows one Sidekick reading composes, with whatever is in flight beside it. */
+interface SidekickRows {
+  readonly immutableChat: true | undefined;
+  readonly chat: readonly ReplSidekickChatRow[];
+  readonly submits: ReplSidekickReading["submits"];
+  readonly turns: readonly ReplSidekickTurnRow[];
+  readonly usageTotal: ReturnType<typeof usageSummary>;
+}
+
+/** What one retained reading composes into, whatever is in flight beside it. */
+interface RetainedSidekickRows {
+  readonly known: SidekickReading;
+  readonly submits: ReplSidekickReading["submits"];
+  readonly usageTotal: ReturnType<typeof usageSummary>;
+  chat?: { readonly addressed: SidekickAddress | undefined; readonly rows: SavedChatRows };
+  turns?: { readonly addressed: SidekickAddress | undefined; readonly rows: SavedTurnRows };
 }
 
 /**
  * The rows depend on the owner's retained reading, preview and live turn.
  * The owner's refresh replaces the reading with a new frozen projection when
  * it rereads the records. It never edits that reading in place, so its
- * identity is enough to reuse the rows while both live readings are absent.
+ * identity, together with the response a saved attempt is already shown
+ * under, is enough to reuse the saved rows. The rows of what is in flight are
+ * composed afresh on every call, because live facts move without the
+ * retained reading changing.
+ *
+ * Exported so what it retains can be checked against a fresh projection of
+ * the same facts without a terminal under it.
  */
-function createSidekickRowProjection(): typeof projectSidekickRows {
-  let retained:
-    | { known: SidekickReading; rows: ReturnType<typeof projectSidekickRows> }
-    | undefined;
+export function createSidekickRowProjection(): (
+  known: SidekickReading,
+  preview: SidekickPreview | undefined,
+  live: SidekickLiveTurn | undefined,
+) => SidekickRows {
+  let retained: RetainedSidekickRows | undefined;
   return (known, preview, live) => {
-    if (preview !== undefined || live !== undefined) {
-      // Live facts can move without the retained snapshot changing.
-      return projectSidekickRows(known, preview, live);
-    }
     if (retained?.known !== known) {
-      retained = { known, rows: projectSidekickRows(known, undefined, undefined) };
+      retained = {
+        known,
+        submits: submitRows(known),
+        usageTotal: usageSummary(known.turns, "Sidekick total"),
+      };
     }
-    return retained.rows;
+    const chatAt = previewAddress(known, preview);
+    if (retained.chat === undefined || !sameAddress(retained.chat.addressed, chatAt)) {
+      retained.chat = { addressed: chatAt, rows: savedChatRows(known, chatAt) };
+    }
+    const turnAt = liveAddress(live);
+    if (retained.turns === undefined || !sameAddress(retained.turns.addressed, turnAt)) {
+      retained.turns = { addressed: turnAt, rows: savedTurnRows(known, turnAt) };
+    }
+    return {
+      immutableChat: preview === undefined && live === undefined ? true : undefined,
+      chat: withSpeakingRows(known, retained.chat.rows, preview, live),
+      submits: retained.submits,
+      turns: withLiveTurnRow(retained.turns.rows, live),
+      usageTotal: retained.usageTotal,
+    };
   };
+}
+
+/**
+ * What the replies of this history actually did to this execution's entries,
+ * as the coordinates their records hold. Detached from the chat beside it: a
+ * row is what a conversation said, and these are what one of them admitted.
+ */
+function submitRows(known: SidekickReading): ReplSidekickReading["submits"] {
+  return Object.freeze(
+    known.submits.map((one) =>
+      Object.freeze({
+        conversation: one.conversation,
+        response: one.response,
+        ordinal: one.ordinal,
+        entry: one.entry,
+        source: one.source,
+        settled: one.settled,
+        admitted: one.admitted,
+      }),
+    ),
+  );
+}
+
+/**
+ * The response this process registered for one saved turn of one chat.
+ *
+ * Display bookkeeping, and the only live fact the saved rows depend on: it
+ * decides which item a saved attempt is shown in.
+ */
+interface SidekickAddress {
+  readonly conversation: string;
+  readonly turn: number;
+  readonly response: string;
+}
+
+function sameAddress(
+  left: SidekickAddress | undefined,
+  right: SidekickAddress | undefined,
+): boolean {
+  if (left === undefined || right === undefined) {
+    return left === right;
+  }
+  return (
+    left.conversation === right.conversation &&
+    left.turn === right.turn &&
+    left.response === right.response
+  );
+}
+
+/**
+ * The item this process already has on the screen for a saved attempt.
+ *
+ * Display bookkeeping and nothing else: a failed turn produces no response
+ * record, so the only thing that can keep the row somebody is already
+ * watching is this process's own memory of which response it registered for
+ * the request that became that turn. Acknowledgement says what the item is
+ * showing; it does not rename it. A reader without a live item of its own —
+ * a cold reopen, another command — has none of this and addresses the same
+ * attempt by the turn it was, which is truthful and distinct either way.
+ *
+ * It names one conversation as well as one turn. Every chat is composed here,
+ * each numbering its turns from one, so a name matched on the number alone
+ * would reach the same ordinal in an older chat — and an older chat whose
+ * message and turn counts diverged may already hold a saved reply under
+ * exactly that response.
+ */
+function previewAddress(
+  known: SidekickReading,
+  previewing: SidekickPreview | undefined,
+): SidekickAddress | undefined {
+  return previewing !== undefined &&
+    previewing.conversation === known.active &&
+    previewing.turn !== null
+    ? {
+        conversation: previewing.conversation,
+        turn: previewing.turn,
+        response: previewing.response,
+      }
+    : undefined;
+}
+
+/** The saved turn the turn in flight already names, and the response it runs under. */
+function liveAddress(live: SidekickLiveTurn | undefined): SidekickAddress | undefined {
+  return live !== undefined && live.turn !== null
+    ? { conversation: live.conversation, turn: live.turn, response: live.response }
+    : undefined;
 }
 
 /**
@@ -4419,10 +4512,16 @@ export function sidekickTurnRows(
   known: SidekickReading,
   live: SidekickLiveTurn | undefined,
 ): readonly ReplSidekickTurnRow[] {
-  const addressed =
-    live !== undefined && live.turn !== null
-      ? { conversation: live.conversation, turn: live.turn, response: live.response }
-      : undefined;
+  return withLiveTurnRow(savedTurnRows(known, liveAddress(live)), live);
+}
+
+/** The frozen rows of every saved turn, for one reading and one live address. */
+type SavedTurnRows = readonly ReplSidekickTurnRow[];
+
+function savedTurnRows(
+  known: SidekickReading,
+  addressed: SidekickAddress | undefined,
+): SavedTurnRows {
   const answers = new Map(
     known.answers.map((one) => [`${one.conversation}:${one.turn}`, one.message]),
   );
@@ -4436,7 +4535,7 @@ export function sidekickTurnRows(
       names.push(operation.component);
     }
   }
-  const rows: ReplSidekickTurnRow[] = known.turns.map((turn) => {
+  const rows = known.turns.map((turn): ReplSidekickTurnRow => {
     const own =
       turn.reply?.response ??
       (addressed !== undefined &&
@@ -4472,37 +4571,47 @@ export function sidekickTurnRows(
       failure: turn.reply?.failure ?? turn.incomplete?.failure,
     });
   });
-  if (live === undefined) {
-    return Object.freeze(rows);
-  }
-  // The turn in flight, where the acknowledged history does not already hold
-  // the row it belongs to. One row either way: the live row carries the key
-  // its acknowledged counterpart will, so the two are never both drawn.
-  const key = `sidekick:${live.conversation}:${live.response}`;
-  if (!rows.some((row) => row.key === key)) {
-    rows.push(
-      Object.freeze({
-        key,
-        conversation: live.conversation,
-        agent: live.agent,
-        turn: live.turn,
-        title: titleOf(live.asked, live.title),
-        origin: live.origin,
-        state:
-          live.phase === "pending"
-            ? "asking"
-            : live.phase === "generating"
-              ? "generating"
-              : "evaluating the reply",
-        running: true,
-        failed: false,
-        sessionKey: live.sessionKey,
-        text: live.output,
-        failure: undefined,
-      }),
-    );
-  }
   return Object.freeze(rows);
+}
+
+/**
+ * The turn in flight, where the acknowledged history does not already hold
+ * the row it belongs to. One row either way: the live row carries the key its
+ * acknowledged counterpart will, so the two are never both drawn.
+ */
+function withLiveTurnRow(
+  saved: SavedTurnRows,
+  live: SidekickLiveTurn | undefined,
+): readonly ReplSidekickTurnRow[] {
+  if (live === undefined) {
+    return saved;
+  }
+  const key = `sidekick:${live.conversation}:${live.response}`;
+  if (saved.some((row) => row.key === key)) {
+    return saved;
+  }
+  return Object.freeze([
+    ...saved,
+    Object.freeze({
+      key,
+      conversation: live.conversation,
+      agent: live.agent,
+      turn: live.turn,
+      title: titleOf(live.asked, live.title),
+      origin: live.origin,
+      state:
+        live.phase === "pending"
+          ? "asking"
+          : live.phase === "generating"
+            ? "generating"
+            : "evaluating the reply",
+      running: true,
+      failed: false,
+      sessionKey: live.sessionKey,
+      text: live.output,
+      failure: undefined,
+    }),
+  ]);
 }
 
 /** What one Sidekick turn is called, from what it was actually asked for. */
@@ -4553,32 +4662,21 @@ export function sidekickChatRows(
   previewing: SidekickPreview | undefined,
   live?: SidekickLiveTurn,
 ): readonly ReplSidekickChatRow[] {
-  const active = known.active;
-  /**
-   * The item this process already has on the screen for a saved attempt.
-   *
-   * Display bookkeeping and nothing else: a failed turn produces no response
-   * record, so the only thing that can keep the row somebody is already
-   * watching is this process's own memory of which response it registered for
-   * the request that became that turn. Acknowledgement says what the item is
-   * showing; it does not rename it. A reader without a live item of its own —
-   * a cold reopen, another command — has none of this and addresses the same
-   * attempt by the turn it was, which is truthful and distinct either way.
-   *
-   * It names one conversation as well as one turn. Every chat is composed here,
-   * each numbering its turns from one, so a name matched on the number alone
-   * would reach the same ordinal in an older chat — and an older chat whose
-   * message and turn counts diverged may already hold a saved reply under
-   * exactly that response.
-   */
-  const addressed =
-    previewing !== undefined && previewing.conversation === active && previewing.turn !== null
-      ? {
-          conversation: previewing.conversation,
-          turn: previewing.turn,
-          response: previewing.response,
-        }
-      : undefined;
+  return withSpeakingRows(
+    known,
+    savedChatRows(known, previewAddress(known, previewing)),
+    previewing,
+    live,
+  );
+}
+
+/** The frozen rows of every saved chat item, for one reading and one preview address. */
+type SavedChatRows = readonly ReplSidekickChatRow[];
+
+function savedChatRows(
+  known: SidekickReading,
+  addressed: SidekickAddress | undefined,
+): SavedChatRows {
   const saved = new Map(
     known.turns.map((turn) => [JSON.stringify([turn.conversation, turn.turn]), turn]),
   );
@@ -4672,6 +4770,17 @@ export function sidekickChatRows(
         ...(item.kind === "reply" ? requestOf(known, item.conversation, item.turn) : {}),
       });
     });
+  return Object.freeze(chat);
+}
+
+/** The saved rows, and what the response in flight is saying beside them. */
+function withSpeakingRows(
+  known: SidekickReading,
+  saved: SavedChatRows,
+  previewing: SidekickPreview | undefined,
+  live: SidekickLiveTurn | undefined,
+): readonly ReplSidekickChatRow[] {
+  const chat = [...saved];
   if (
     previewing === undefined &&
     live?.phase === "evaluating" &&
@@ -4697,7 +4806,7 @@ export function sidekickChatRows(
   // not already hold the item it belongs to. One item either way: a live row
   // carries the key its acknowledged counterpart will, so the two are never
   // both mounted.
-  if (previewing !== undefined && previewing.conversation === active) {
+  if (previewing !== undefined && previewing.conversation === known.active) {
     // Its own identity, settled before the request was handed over and never
     // changed by what became of it: the saved account above takes this row's
     // place by being *in* it, which is why this one is simply not drawn again.
@@ -4718,7 +4827,7 @@ export function sidekickChatRows(
       );
     }
   }
-  return Object.freeze(chat);
+  return chat.length === saved.length ? saved : Object.freeze(chat);
 }
 
 /**
