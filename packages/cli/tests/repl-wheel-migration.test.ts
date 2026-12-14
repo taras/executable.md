@@ -6,6 +6,7 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
+  openEntryCatalog,
   intoDraft,
   sendMessage,
   openConfigure,
@@ -165,7 +166,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* key(page, "Tab");
     const cell = page.screen().locate("1. [", { onRow: catalogRow(page, 1) });
@@ -202,7 +203,7 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().shows("8. [")).toBe(true);
     yield* key(page, "Enter");
     yield* page.until("selected", (one) => !one.shows("[close]"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("reopened", (one) => one.shows("[close]"));
     yield* key(page, "ArrowRight");
     expect(page.screen().shows("component Checklist")).toBe(true);
@@ -259,7 +260,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
     yield* page.press("[submit]");
     yield* page.until("settled", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("catalog closed", (one) => !one.shows("[close]"));
@@ -358,7 +359,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
     yield* page.type("\x073");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog remount", (one) => one.shows("[close]"));
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");
