@@ -2835,7 +2835,7 @@ describe("REPL original surface and entry selection marks", () => {
         expect(page.screen().rows).not.toEqual(before);
         yield* openEntryCatalog(page);
         if (size.columns === 72) {
-          expect(page.screen().shows("Rounds")).toBe(true);
+          expect(page.screen().shows("* Rounds")).toBe(true);
         }
         yield* closeDrawer(page);
         let first: readonly string[] = [];

@@ -260,7 +260,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.type("\x071");
     yield* page.until("narrow Sidekick", (one) => composerShown(one));
     expect(page.screen().shows("* Sidekick")).toBe(true);
-    expect(page.screen().shows("* Entries")).toBe(false);
+    expect(page.screen().shows("* Rounds")).toBe(false);
     expect(page.screen().shows("* Sessions")).toBe(false);
     yield* page.type("-narrow");
     yield* page.until("the narrow Message", (one) => one.shows("next-message-narrow"));
