@@ -228,7 +228,7 @@ describe("REPL includes through the production source terminal", () => {
       yield* click(pty, "1. [ok]");
       yield* showing(pty, "First greeting rendered.", ACT_MS);
       yield* showing(pty, "External-only rendered.", ACT_MS);
-      yield* showing(pty, "Source", ACT_MS);
+      yield* click(pty, "Source");
       yield* showingAcross(pty, '<Greeting fromFirst="ok" />', ACT_MS);
       yield* showingAcross(pty, "<ExternalOnly />", ACT_MS);
       yield* leave(pty);

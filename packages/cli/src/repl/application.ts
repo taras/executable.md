@@ -2409,7 +2409,7 @@ export function reduceRepl(
       const routed = navigate(
         hidingAsking(state),
         model,
-        { ...state.route, surface: "entries", drawers: [], view: undefined, tab: undefined },
+        { ...state.route, surface: "entries", drawers: [], view: undefined },
         live,
       );
       return {

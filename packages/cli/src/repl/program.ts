@@ -4077,7 +4077,10 @@ function* drive(
  * the conversation filter and the draft.
  */
 function exitLocation(state: ReplState): string {
-  return encodeLocation(withoutLiveDrawers(state).route);
+  const { route } = withoutLiveDrawers(state);
+  return encodeLocation(
+    state.draftOpen && state.draft.length > 0 ? { ...route, tab: undefined } : route,
+  );
 }
 
 /**

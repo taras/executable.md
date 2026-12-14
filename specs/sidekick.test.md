@@ -2037,6 +2037,16 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Dispatch complete." />
         <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 · ✓ COMPLETED" as="settled" />
+        <Terminal.Click at={settled} />
+        <Terminal.WaitForText text="Source" as="sourceTab" />
+        <Terminal.Click at={sourceTab} />
+        <Terminal.WaitForText text="<Output>" />
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Discard" as="discard" />
+        <Terminal.Click at={discard} />
+        <Terminal.WaitForText text="<Output>" />
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text="Check the parcel count." />

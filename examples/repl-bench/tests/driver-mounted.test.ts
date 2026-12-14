@@ -54,7 +54,7 @@ describe("mounted driver", () => {
   // frame, and the pause after the burst returns on the first of them.
   it("feeds a wheel burst as one input chunk and draws it as one frame", function* () {
     const page = yield* useReplPage({ size: { columns: 200, rows: 52 } });
-    yield* generateTypingHistory(page, 2, 32, true);
+    yield* generateTypingHistory(page, 2, 80, true);
     const answer = mountedAnswers(page);
     yield* burst(page, answer, 1);
 
