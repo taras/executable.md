@@ -41,6 +41,7 @@ jobs:
       issues: write
     outputs:
       source: ${{ steps.reconcile.outputs.triage }}
+      retry: ${{ steps.reconcile.outputs.retry }}
     steps:
       # `main`, never the ref that woke this job: it holds `issues: write`, so
       # everything it executes has to be trusted code.
@@ -60,6 +61,38 @@ jobs:
         run: |
           deno run --frozen --allow-env --allow-run=gh \
             --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
+
+  # A first attempt that failed only because Deno lost an npm download is rerun
+  # instead of reported, and its next attempt is reconciled like any other. Only
+  # this job may rerun a workflow, and that is all it may do.
+  retry:
+    needs: report
+    if: needs.report.outputs.retry != ''
+    # Wake-ups that classify the same attempt queue here, and the later one
+    # finds the run already rerun.
+    concurrency:
+      group: main-health-retry-${{ fromJSON(needs.report.outputs.retry || '{}').run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Rerun the failed jobs of the classified CI attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RETRY: ${{ needs.report.outputs.retry }}
+        run: deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts
 
   triage:
     needs: report

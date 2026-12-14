@@ -28,14 +28,25 @@ main(function* () {
     },
   };
 
-  const { decision, triage } = yield* Gh.with(gh, () =>
+  const { decision, retry, triage } = yield* Gh.with(gh, () =>
     Reads.with(githubReads(repo), () => Issues.with(githubIssues(repo), mainHealth)),
   );
 
   const output = Deno.env.get("GITHUB_OUTPUT");
-  if (triage !== undefined && output !== undefined) {
-    const previous = yield* readTextFile(output);
-    yield* writeTextFile(output, `${previous}triage=${JSON.stringify(triage)}\n`);
+  if (output !== undefined) {
+    let lines = "";
+    if (triage !== undefined) {
+      lines += `triage=${JSON.stringify(triage)}\n`;
+    }
+    if (retry !== undefined) {
+      lines += `retry=${JSON.stringify(retry)}\n`;
+    }
+    if (lines !== "") {
+      yield* writeTextFile(output, `${yield* readTextFile(output)}${lines}`);
+    }
   }
-  console.log(`report: ${decision.report}, assignment: ${decision.assignment ?? "none"}`);
+  const retried = retry === undefined ? "none" : `run ${retry.run} attempt ${retry.attempt}`;
+  console.log(
+    `report: ${decision.report}, assignment: ${decision.assignment ?? "none"}, retry: ${retried}`,
+  );
 });

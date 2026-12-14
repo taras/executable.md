@@ -2,16 +2,21 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import { readTextFile } from "@effectionx/fs";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { delimiter, join } from "node:path";
+import { env } from "node:process";
+import { fileURLToPath } from "node:url";
 
 import { exec, Stdio } from "@effectionx/process";
 
-import { Gh, githubReads, quietPayloads } from "../lib/github.ts";
+import { Gh, githubReads, quietPayloads, retryFailedJobs } from "../lib/github.ts";
 import type { GhCommand } from "../lib/github.ts";
 import {
   CI_WORKFLOW,
   decide,
   Issues,
+  lostNpmDownload,
   mainHealth,
   parseMarker,
   Reads,
@@ -26,6 +31,7 @@ import type {
   Authored,
   GitHubReads,
   IssueOperations,
+  Job,
   ReportHandle,
   Run,
 } from "../lib/main-health.ts";
@@ -124,7 +130,9 @@ interface World {
   runs?: Run[];
   handle?: ReportHandle;
   comments?: Authored[];
-  broken?: "head" | "runs" | "findReport" | "comments";
+  jobs?: Job[];
+  logs?: Record<number, string>;
+  broken?: "head" | "runs" | "findReport" | "comments" | "jobs";
 }
 
 function world(input: World): GitHubReads {
@@ -154,6 +162,15 @@ function world(input: World): GitHubReads {
     *comments(): Operation<Authored[]> {
       refuse("comments");
       return input.comments ?? [];
+    },
+    // deno-lint-ignore require-yield
+    *jobs(): Operation<Job[]> {
+      refuse("jobs");
+      return input.jobs ?? [];
+    },
+    // deno-lint-ignore require-yield
+    *log(id: number): Operation<string> {
+      return input.logs?.[id] ?? "";
     },
   };
 }
@@ -599,7 +616,7 @@ function cannedGh(routes: Record<string, unknown[] | unknown>): GhCommand {
           const page = Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? "1");
           return JSON.stringify(answer[page - 1] ?? []);
         }
-        return JSON.stringify(answer);
+        return typeof answer === "string" ? answer : JSON.stringify(answer);
       }
       throw new Error(`no canned answer for ${path}`);
     },
@@ -774,5 +791,545 @@ describe("payload logging", () => {
 
     expect(captured).toContain(payload);
     expect(forwarded.join("")).toEqual("");
+  });
+});
+
+/**
+ * The tail of the `Install dependencies` step in job 151678274218, attempt 1
+ * of CI run 49296812982 (incident #1681), as `gh api` returns the job log:
+ * timestamped, with the colors Deno printed.
+ */
+const LOST_DOWNLOAD_LOG = [
+  "2026-12-14T13:39:50.7595852Z ##[group]Run deno task deps",
+  "2026-12-14T13:39:50.7596148Z \x1b[36;1mdeno task deps\x1b[0m",
+  "2026-12-14T13:39:51.9201654Z \x1b[0m\x1b[32mInitialize\x1b[0m zod@4.6.7",
+  "2026-12-14T13:39:52.0760620Z \x1b[0m\x1b[32mInitialize\x1b[0m @resvg/resvg-js-linux-x64-musl@2.6.2",
+  "2026-12-14T13:39:52.1900402Z \x1b[0m\x1b[1m\x1b[31merror\x1b[0m: Failed caching npm package '@oxlint/binding-linux-x64-musl@1.74.0'",
+  "2026-12-14T13:39:52.1901384Z ",
+  "2026-12-14T13:39:52.1901512Z Caused by:",
+  "2026-12-14T13:39:52.1901790Z     error reading a body from connection",
+  "2026-12-14T13:39:52.2026921Z ##[error]Process completed with exit code 1.",
+  "2026-12-14T13:39:52.2101742Z ##[group]Run actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+  "",
+].join("\n");
+
+const OTHER_INSTALL_LOG = [
+  "2026-12-14T13:39:52.1900402Z \x1b[0m\x1b[1m\x1b[31merror\x1b[0m: Failed caching npm package 'zod@4.6.7'",
+  "2026-12-14T13:39:52.1901384Z ",
+  "2026-12-14T13:39:52.1901512Z Caused by:",
+  "2026-12-14T13:39:52.1901790Z     integrity check failed",
+  "2026-12-14T13:39:52.2026921Z ##[error]Process completed with exit code 1.",
+].join("\n");
+
+const CI_STEPS = ["Set up job", "Install dependencies", "Test", "Complete job"];
+
+function stepConclusion(step: string, conclusion: string, failedStep?: string): string {
+  if (failedStep === undefined) {
+    return conclusion === "skipped" ? "skipped" : "success";
+  }
+  if (step === failedStep) {
+    return "failure";
+  }
+  return CI_STEPS.indexOf(step) < CI_STEPS.indexOf(failedStep) ? "success" : "skipped";
+}
+
+/** A job record in the shape of `actions/runs/{id}/attempts/{n}/jobs`. */
+function jobRecord(
+  id: number,
+  name: string,
+  conclusion: string,
+  failedStep?: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id,
+    run_id: 900,
+    run_attempt: 1,
+    head_sha: HEAD,
+    name,
+    status: "completed",
+    conclusion,
+    steps: CI_STEPS.map((step, index) => ({
+      name: step,
+      status: "completed",
+      conclusion: stepConclusion(step, conclusion, failedStep),
+      number: index + 1,
+    })),
+    ...overrides,
+  };
+}
+
+function job(overrides: Partial<Job> = {}): Job {
+  return {
+    id: 21,
+    name: "test-deno (21/22)",
+    runId: 900,
+    attempt: 1,
+    headSha: HEAD,
+    conclusion: "failure",
+    failedSteps: ["Install dependencies"],
+    ...overrides,
+  };
+}
+
+const AGGREGATE = job({
+  id: 99,
+  name: "green",
+  failedSteps: ["Every CI job produced the result this event requires"],
+});
+
+const LINT = job({ id: 1, name: "lint", conclusion: "success", failedSteps: [] });
+
+function lostDownload(): Pick<World, "jobs" | "logs"> {
+  return { jobs: [LINT, job(), AGGREGATE], logs: { 21: LOST_DOWNLOAD_LOG } };
+}
+
+const OPENED = {
+  decision: { report: "open", assignment: "pusher" },
+  triage: { run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 },
+};
+
+describe("a lost npm download", () => {
+  it("is recognized in the real log of incident #1681", function* () {
+    expect(lostNpmDownload(LOST_DOWNLOAD_LOG)).toEqual(true);
+  });
+
+  it("needs the dropped body inside the cache error's own cause chain", function* () {
+    const unrelated = [
+      "2026-12-14T13:39:51.0000000Z warning: retrying after error reading a body from connection",
+      "2026-12-14T13:39:52.1900402Z error: Failed caching npm package 'zod@4.6.7'",
+      "2026-12-14T13:39:52.2026921Z ##[error]Process completed with exit code 1.",
+      "2026-12-14T13:39:53.0000000Z Caused by:",
+      "2026-12-14T13:39:53.0000001Z     error reading a body from connection",
+    ].join("\n");
+
+    expect(lostNpmDownload(unrelated)).toEqual(false);
+    expect(lostNpmDownload(OTHER_INSTALL_LOG)).toEqual(false);
+    expect(lostNpmDownload("")).toEqual(false);
+  });
+
+  it("asks for no report and no assignment, even with an incident already open", function* () {
+    expect(decide({ authoritative: run(), report: undefined, recoverable: true })).toEqual({
+      report: "none",
+      assignment: undefined,
+    });
+    expect(
+      decide({ authoritative: run({ actor: "pusher" }), report: report(), recoverable: true }),
+    ).toEqual({ report: "none", assignment: undefined });
+  });
+
+  it("hands the first attempt to the retry job instead of opening an incident", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* drive({ runs: [run()], ...lostDownload() }, ops);
+
+    expect(result).toEqual({
+      decision: { report: "none", assignment: undefined },
+      retry: { run: 900, attempt: 1, sha: HEAD },
+    });
+    expect(log).toEqual({ calls: [], warnings: [] });
+  });
+
+  it("reports a failed rerun as an ordinary red main", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* drive(
+      {
+        runs: [run({ attempt: 2, actor: "pusher" })],
+        jobs: [LINT, job(), AGGREGATE].map((entry) => ({ ...entry, attempt: 2 })),
+        logs: { 21: LOST_DOWNLOAD_LOG },
+      },
+      ops,
+    );
+
+    expect(result).toEqual({
+      decision: { report: "open", assignment: "pusher" },
+      triage: { run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 },
+    });
+    expect(log.calls).toEqual(["ensureLabel", "open", "assign:pusher"]);
+  });
+
+  it("reports a recovered rerun nowhere", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* drive(
+      { runs: [run({ attempt: 2, conclusion: "success" })], ...lostDownload() },
+      ops,
+    );
+
+    expect(result).toEqual({ decision: { report: "none", assignment: undefined } });
+    expect(log.calls).toEqual([]);
+  });
+
+  it("reports mixed, unknown and unprovable failures as usual", function* () {
+    const logs = { 21: LOST_DOWNLOAD_LOG };
+    const cases: Record<string, World> = {
+      "another failed job": {
+        jobs: [LINT, job(), AGGREGATE, job({ id: 5, name: "lint", failedSteps: ["Lint"] })],
+        logs,
+      },
+      "another failed step in the same job": {
+        jobs: [job({ failedSteps: ["Install dependencies", "Test"] }), AGGREGATE],
+        logs,
+      },
+      "a test failure": { jobs: [job({ failedSteps: ["Test"] }), AGGREGATE], logs },
+      "a cancelled job": {
+        jobs: [job(), AGGREGATE, job({ id: 6, conclusion: "cancelled", failedSteps: [] })],
+        logs,
+      },
+      "another install error": { jobs: [job(), AGGREGATE], logs: { 21: OTHER_INSTALL_LOG } },
+      "only the aggregate": { jobs: [AGGREGATE] },
+      "a job from another attempt": { jobs: [job({ attempt: 2 }), AGGREGATE], logs },
+      "a job from another commit": { jobs: [job({ headSha: OTHER }), AGGREGATE], logs },
+    };
+
+    for (const [name, input] of Object.entries(cases)) {
+      const { ops, log } = recorder();
+
+      const result = yield* drive({ runs: [run({ actor: "pusher" })], ...input }, ops);
+
+      expect({ name, result, calls: log.calls }).toEqual({
+        name,
+        result: OPENED,
+        calls: ["ensureLabel", "open", "assign:pusher"],
+      });
+    }
+  });
+
+  it("reports a timed out attempt without reading its jobs", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* drive(
+      { runs: [run({ actor: "pusher", conclusion: "timed_out" })], broken: "jobs" },
+      ops,
+    );
+
+    expect(result).toEqual(OPENED);
+    expect(log.warnings).toEqual([]);
+  });
+
+  it("reports, with a warning, when the attempt's jobs cannot be read", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* drive(
+      { runs: [run({ actor: "pusher" })], broken: "jobs", ...lostDownload() },
+      ops,
+    );
+
+    expect(result).toEqual(OPENED);
+    expect(log.calls).toEqual(["ensureLabel", "open", "assign:pusher"]);
+    expect(log.warnings).toEqual(["could not classify CI run 900 attempt 1: jobs read failed"]);
+  });
+
+  it("reads the attempt's jobs and logs through the gh adapter", function* () {
+    const { ops, log } = recorder();
+    const asked: string[][] = [];
+    const routes = cannedGh({
+      "commits/main": { sha: HEAD },
+      "actions/runs?": { workflow_runs: [runRecord()] },
+      "issues?labels": [[]],
+      "actions/runs/900/attempts/1/jobs": {
+        total_count: 3,
+        jobs: [
+          jobRecord(1, "lint", "success"),
+          jobRecord(21, "test-deno (21/22)", "failure", "Install dependencies"),
+          jobRecord(99, "green", "failure", "Test"),
+        ],
+      },
+      "actions/jobs/21/logs": LOST_DOWNLOAD_LOG,
+    });
+
+    const result = yield* Gh.with(
+      {
+        *run(args) {
+          asked.push(args);
+          return yield* routes.run(args);
+        },
+      },
+      () => Reads.with(githubReads("taras/executable.md"), () => Issues.with(ops, mainHealth)),
+    );
+
+    expect(result).toEqual({
+      decision: { report: "none", assignment: undefined },
+      retry: { run: 900, attempt: 1, sha: HEAD },
+    });
+    expect(asked).toContainEqual([
+      "api",
+      "repos/taras/executable.md/actions/jobs/21/logs",
+      "--allow-escape-sequences",
+    ]);
+    expect(log).toEqual({ calls: [], warnings: [] });
+  });
+});
+
+/** A `gh` that answers the retried run and records every command it is given. */
+function retryGh(record: Record<string, unknown>): { gh: GhCommand; commands: string[][] } {
+  const commands: string[][] = [];
+  return {
+    commands,
+    gh: {
+      // deno-lint-ignore require-yield
+      *run(args: string[]): Operation<string> {
+        commands.push(args);
+        if (args[0] === "api" && args[1] === "repos/taras/executable.md/actions/runs/900") {
+          return JSON.stringify(record);
+        }
+        if (args[0] === "run" && args[1] === "rerun") {
+          return "";
+        }
+        throw new Error(`unexpected gh ${args.join(" ")}`);
+      },
+    },
+  };
+}
+
+function retriedRun(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return runRecord({
+    path: ".github/workflows/ci.yml",
+    repository: { full_name: "taras/executable.md" },
+    head_repository: { full_name: "taras/executable.md" },
+    ...overrides,
+  });
+}
+
+const SOURCE = JSON.stringify({ run: 900, attempt: 1, sha: HEAD });
+
+function reruns(commands: string[][]): string[][] {
+  return commands.filter((args) => args[0] === "run");
+}
+
+describe("the retry", () => {
+  it("reruns the failed jobs of the exact classified CI push", function* () {
+    const { gh, commands } = retryGh(retriedRun());
+
+    const outcome = yield* Gh.with(gh, () => retryFailedJobs("taras/executable.md", SOURCE));
+
+    expect(outcome).toEqual("rerun");
+    expect(commands).toEqual([
+      ["api", "repos/taras/executable.md/actions/runs/900"],
+      ["run", "rerun", "900", "--failed", "--repo", "taras/executable.md"],
+    ]);
+  });
+
+  it("does nothing when the run was already rerun", function* () {
+    const { gh, commands } = retryGh(retriedRun({ run_attempt: 2, status: "in_progress" }));
+
+    const outcome = yield* Gh.with(gh, () => retryFailedJobs("taras/executable.md", SOURCE));
+
+    expect(outcome).toEqual("already-rerun");
+    expect(reruns(commands)).toEqual([]);
+  });
+
+  it("refuses any run that is not the classified CI push", function* () {
+    const second = JSON.stringify({ run: 900, attempt: 2, sha: HEAD });
+    const refused: Record<string, [Record<string, unknown>, string]> = {
+      "another workflow name": [{ name: "Deploy" }, SOURCE],
+      "another workflow file": [{ path: ".github/workflows/deploy.yml" }, SOURCE],
+      "another repository": [{ head_repository: { full_name: "fork/executable.md" } }, SOURCE],
+      "a pull request run": [{ event: "pull_request" }, SOURCE],
+      "another branch": [{ head_branch: "feat/x" }, SOURCE],
+      "another commit": [{ head_sha: OTHER }, SOURCE],
+      "a successful attempt": [{ conclusion: "success" }, SOURCE],
+      "an attempt still running": [{ status: "in_progress", conclusion: null }, SOURCE],
+      "a second attempt as the source": [{ run_attempt: 2 }, second],
+    };
+
+    for (const [name, [overrides, source]] of Object.entries(refused)) {
+      const { gh, commands } = retryGh(retriedRun(overrides));
+      let raised: unknown;
+
+      try {
+        yield* Gh.with(gh, () => retryFailedJobs("taras/executable.md", source));
+      } catch (error) {
+        raised = error;
+      }
+
+      expect({ name, raised: raised instanceof Error, reruns: reruns(commands) }).toEqual({
+        name,
+        raised: true,
+        reruns: [],
+      });
+    }
+  });
+});
+
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const directory = path.dirname(process.argv[1]);
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(directory, "commands.log"), JSON.stringify(args) + "\\n");
+if (args[0] === "api") {
+  const url = new URL(args[1], "https://api.invalid/");
+  const page = Number(url.searchParams.get("page") ?? "1");
+  url.searchParams.delete("page");
+  url.searchParams.delete("per_page");
+  const key = url.pathname.slice(1) + url.search;
+  const routes = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"));
+  let answer = routes[key];
+  if (answer === undefined) {
+    process.stderr.write("no route for " + key);
+    process.exit(1);
+  }
+  if (answer !== null && typeof answer === "object" && Array.isArray(answer.pages)) {
+    answer = answer.pages[page - 1] ?? [];
+  }
+  process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer));
+} else if (args[0] === "issue" && args[1] === "create") {
+  process.stdout.write("https://github.com/taras/executable.md/issues/7\\n");
+}
+`;
+
+describe("the Main Health workflow retry path", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+
+  /**
+   * A `gh` on PATH that answers from `routes.json` and appends each command to
+   * `commands.log`, so the production entry points run unmodified.
+   */
+  function* fakeGh(directory: string, answers: Record<string, unknown>): Operation<void> {
+    yield* writeTextFile(join(directory, "routes.json"), JSON.stringify(answers));
+    yield* writeTextFile(join(directory, "gh"), FAKE_GH);
+    yield* exec("chmod", { arguments: ["+x", join(directory, "gh")] }).expect();
+  }
+
+  function* entry(
+    directory: string,
+    script: string,
+    extra: Record<string, string> = {},
+  ): Operation<{ output: string; commands: string[][] }> {
+    const output = join(directory, "github-output");
+    yield* writeTextFile(output, "");
+    yield* writeTextFile(join(directory, "commands.log"), "");
+    const result = yield* exec("deno", {
+      cwd: root,
+      env: {
+        ...env,
+        PATH: [directory, env.PATH].join(delimiter),
+        GH_TOKEN: "unused",
+        GITHUB_REPOSITORY: "taras/executable.md",
+        GITHUB_OUTPUT: output,
+        ...extra,
+      },
+      arguments: [
+        "run",
+        "--frozen",
+        "--allow-env",
+        "--allow-run=gh",
+        `--allow-read=${output}`,
+        `--allow-write=${output}`,
+        script,
+      ],
+    }).join();
+    const commands: string[][] = [];
+    for (const line of (yield* readTextFile(join(directory, "commands.log"))).split("\n")) {
+      if (line !== "") {
+        commands.push(JSON.parse(line));
+      }
+    }
+    expect({ script, code: result.code, stderr: result.code === 0 ? "" : result.stderr }).toEqual({
+      script,
+      code: 0,
+      stderr: "",
+    });
+    return { output: yield* readTextFile(output), commands };
+  }
+
+  function routes(attempt: number, conclusion: string): Record<string, unknown> {
+    const ours = { run_attempt: attempt };
+    return {
+      "repos/taras/executable.md/commits/main": { sha: HEAD },
+      "repos/taras/executable.md/actions/runs?branch=main&event=push": {
+        workflow_runs: [runRecord({ run_attempt: attempt, conclusion })],
+      },
+      "repos/taras/executable.md/issues?labels=ci-main-red&state=open": { pages: [[]] },
+      [`repos/taras/executable.md/actions/runs/900/attempts/${attempt}/jobs`]: {
+        pages: [
+          {
+            total_count: 3,
+            jobs: [
+              jobRecord(1, "lint", "success", undefined, ours),
+              jobRecord(21, "test-deno (21/22)", "failure", "Install dependencies", ours),
+              jobRecord(99, "green", "failure", "Test", ours),
+            ],
+          },
+        ],
+      },
+      "repos/taras/executable.md/actions/jobs/21/logs": LOST_DOWNLOAD_LOG,
+      "repos/taras/executable.md/actions/runs/900": retriedRun({
+        run_attempt: attempt,
+        conclusion,
+      }),
+    };
+  }
+
+  it("skips the incident and reruns the failed jobs once", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, routes(1, "failure"));
+
+    const reconciled = yield* entry(directory, "scripts/main-health.ts");
+
+    expect(reconciled.output).toEqual(`retry=${SOURCE}\n`);
+    expect(reconciled.commands.filter((args) => args[0] !== "api")).toEqual([]);
+    expect(reconciled.commands).toContainEqual([
+      "api",
+      "repos/taras/executable.md/actions/jobs/21/logs",
+      "--allow-escape-sequences",
+    ]);
+
+    const retry = yield* entry(directory, "scripts/retry-main-health.ts", {
+      RETRY: reconciled.output.slice("retry=".length).trim(),
+    });
+
+    expect(retry.commands).toEqual([
+      ["api", "repos/taras/executable.md/actions/runs/900"],
+      ["run", "rerun", "900", "--failed", "--repo", "taras/executable.md"],
+    ]);
+  });
+
+  it("leaves a run another wake-up already reran", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, routes(2, "failure"));
+
+    const retry = yield* entry(directory, "scripts/retry-main-health.ts", { RETRY: SOURCE });
+
+    expect(reruns(retry.commands)).toEqual([]);
+  });
+
+  it("opens an ordinary incident and triage when the rerun fails the same way", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, routes(2, "failure"));
+
+    const reconciled = yield* entry(directory, "scripts/main-health.ts");
+
+    expect(reconciled.output).toEqual(
+      `triage=${JSON.stringify({ run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 })}\n`,
+    );
+    expect(
+      reconciled.commands.filter((args) => args[0] !== "api").map((args) => args.slice(0, 2)),
+    ).toEqual([
+      ["label", "create"],
+      ["issue", "create"],
+      ["issue", "edit"],
+    ]);
+  });
+
+  it("grants the rerun to a separate job that holds nothing else", function* () {
+    const text = yield* readTextFile(
+      new URL("../../.github/workflows/main-health.yml", import.meta.url),
+    );
+    const reporter = text.split("\n  report:")[1].split("\n  retry:")[0];
+    const retry = text.split("\n  retry:")[1].split("\n  triage:")[0];
+    const permissions = /permissions:\n((?: {6}.+\n)+)/.exec(retry)?.[1];
+
+    expect(reporter).not.toContain("actions: write");
+    expect(reporter).toContain("retry: ${{ steps.reconcile.outputs.retry }}");
+    expect(permissions).toEqual("      actions: write\n      contents: read\n");
+    expect(retry).toContain("ref: main");
+    expect(retry).toContain("persist-credentials: false");
+    expect(retry).toContain(
+      "deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts",
+    );
+    expect(retry).not.toContain("cancel-in-progress");
   });
 });
