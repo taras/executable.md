@@ -576,21 +576,29 @@ or model call. A separate `retry` job, holding only `actions: write` and
 `gh run rerun --failed`. The run must be this repository's `CI` workflow at
 `.github/workflows/ci.yml`, pushed to `main` at the classified commit, and
 still its failed first attempt. A later attempt means the rerun already
-happened, so the job does nothing. When the `retry` job does not succeed —
-refused, failed before its script, or cancelled — a `fallback` job in the
-report job's `main-health` lane reconciles `main` again with recovery
-disabled. Queued in that lane, the fallback can displace a newer pending report
-job, so it reconciles whatever is authoritative now rather than only the
-classified attempt. A red attempt — the classified one, a failed rerun, or a
-newer run, even one that lost a download — opens or comments on an ordinary
-incident and hands it to triage. A green attempt closes an open incident as
-usual, and a pending one writes nothing. `selectAuthoritative()` and the
-`main-green` gate are unchanged. The next
-attempt is reconciled like any other: success closes nothing because nothing
-was opened, and a failure opens an ordinary incident with triage. A recovered
-retry files no flake issue. Another failed step, a cancelled job, a log
-without that cause, a later attempt, or a classification read that fails is
-reported as before.
+happened, so the job requests nothing. A rerun requested with `GITHUB_TOKEN`
+need not deliver its own `workflow_run` event, so the `retry` job then waits
+for attempt 2 of the same run to complete. It reads that attempt by number —
+right after the request the run can still describe the completed first
+attempt — and requires the same run and commit. A read that fails, including
+an attempt that does not exist yet, is waited through. The wait polls every
+30 seconds, expires after 50 minutes inside the job's 60-minute timeout, and
+runs outside the `main-health` lane, which stays free for other reports.
+However the `retry` job ends — a completed rerun, a refused request, a wait
+that timed out, or cancellation — an `after-retry` job in the report job's
+`main-health` lane reconciles `main` again with recovery disabled. Queued in
+that lane, it can displace a newer pending report job, so it reconciles
+whatever is authoritative now rather than only the classified attempt. A red
+attempt — the classified one, a failed rerun, or a newer run, even one that
+lost a download — opens or comments on an ordinary incident and hands it to
+triage. A green attempt closes an open incident as usual, and a pending one
+writes nothing. When the rerun does deliver a completion event, its report
+job reconciles in the same lane, and the incident's marker keeps the second
+reconciliation from opening or commenting again. `selectAuthoritative()` and
+the `main-green` gate are unchanged. A recovered rerun opens no incident,
+starts no triage and files no flake issue. Another failed step, a cancelled
+job, a log without that cause, a later attempt, or a classification read that
+fails is reported as before.
 
 Codex reviews each unresolved observation with its original attempt and bounded
 evidence. A missing or ambiguous assertion match is part of that evidence.

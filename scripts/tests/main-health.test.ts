@@ -1,6 +1,6 @@
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped } from "effection";
+import { scoped, sleep, spawn } from "effection";
 import type { Operation } from "effection";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -10,7 +10,16 @@ import { fileURLToPath } from "node:url";
 
 import { exec, Stdio } from "@effectionx/process";
 
-import { Gh, githubReads, quietPayloads, retryFailedJobs } from "../lib/github.ts";
+import {
+  awaitRerun,
+  Gh,
+  githubReads,
+  quietPayloads,
+  RERUN_POLL_MILLISECONDS,
+  RERUN_WAIT_MILLISECONDS,
+  RETRY_JOB_TIMEOUT_MINUTES,
+  retryFailedJobs,
+} from "../lib/github.ts";
 import type { GhCommand } from "../lib/github.ts";
 import {
   CI_WORKFLOW,
@@ -1184,6 +1193,11 @@ function reruns(commands: string[][]): string[][] {
   return commands.filter((args) => args[0] === "run");
 }
 
+/** Every `gh` command that is not a read, by its first two words. */
+function writes(commands: string[][]): string[][] {
+  return commands.filter((args) => args[0] !== "api").map((args) => args.slice(0, 2));
+}
+
 describe("the retry", () => {
   it("reruns the failed jobs of the exact classified CI push", function* () {
     const { gh, commands } = retryGh(retriedRun());
@@ -1239,19 +1253,186 @@ describe("the retry", () => {
   });
 });
 
+const ATTEMPT_2 = "repos/taras/executable.md/actions/runs/900/attempts/2";
+
+/**
+ * A `gh` whose answers for the second attempt are played in order, one per
+ * read, the last repeating. An `Error` answer is a failed `gh api` call. The
+ * run itself keeps describing its completed first attempt throughout, which
+ * is what GitHub can return right after a rerun is requested.
+ */
+function rerunGh(answers: (Record<string, unknown> | Error)[]): {
+  gh: GhCommand;
+  reads: () => number;
+} {
+  let reads = 0;
+  return {
+    reads: () => reads,
+    gh: {
+      // deno-lint-ignore require-yield
+      *run(args: string[]): Operation<string> {
+        if (args[0] === "api" && args[1] === "repos/taras/executable.md/actions/runs/900") {
+          return JSON.stringify(retriedRun());
+        }
+        if (args[0] === "api" && args[1] === ATTEMPT_2) {
+          const answer = answers[Math.min(reads, answers.length - 1)];
+          reads += 1;
+          if (answer instanceof Error) {
+            throw answer;
+          }
+          return JSON.stringify(answer);
+        }
+        throw new Error(`unexpected gh ${args.join(" ")}`);
+      },
+    },
+  };
+}
+
+function attempt2(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return retriedRun({ run_attempt: 2, ...overrides });
+}
+
+const FAST = { interval: 1, timeout: 2000 };
+
+describe("waiting for the rerun", () => {
+  it("returns the completed second attempt, never the completed first", function* () {
+    const notes: string[] = [];
+    const { gh, reads } = rerunGh([
+      new Error("HTTP 404: Not Found"),
+      attempt2({ status: "queued", conclusion: null }),
+      attempt2({ status: "in_progress", conclusion: null }),
+      attempt2({ status: "in_progress", conclusion: null }),
+      attempt2({ conclusion: "success" }),
+    ]);
+
+    const rerun = yield* Gh.with(gh, () =>
+      awaitRerun("taras/executable.md", SOURCE, { ...FAST, note: (line) => notes.push(line) }),
+    );
+
+    expect({ attempt: rerun.attempt, conclusion: rerun.conclusion, reads: reads() }).toEqual({
+      attempt: 2,
+      conclusion: "success",
+      reads: 5,
+    });
+    const url = "https://github.com/taras/executable.md/actions/runs/900";
+    expect(notes).toEqual([
+      "waiting for run 900 attempt 2: HTTP 404: Not Found",
+      `waiting for run 900 attempt 2: queued (${url})`,
+      `waiting for run 900 attempt 2: in_progress (${url})`,
+    ]);
+  });
+
+  it("waits through failed reads and returns a failed rerun as an answer", function* () {
+    const { gh } = rerunGh([
+      new Error("HTTP 502: Bad Gateway"),
+      new Error("HTTP 502: Bad Gateway"),
+      attempt2({ conclusion: "failure" }),
+    ]);
+
+    const rerun = yield* Gh.with(gh, () =>
+      awaitRerun("taras/executable.md", SOURCE, { ...FAST, note: () => {} }),
+    );
+
+    expect(rerun.conclusion).toEqual("failure");
+  });
+
+  it("gives up within its bound and says what it last saw", function* () {
+    const cases: Record<string, (Record<string, unknown> | Error)[]> = {
+      "a rerun that never completes": [attempt2({ status: "in_progress", conclusion: null })],
+      "an API that keeps failing": [new Error("HTTP 503: Service Unavailable")],
+    };
+
+    for (const [name, answers] of Object.entries(cases)) {
+      const { gh } = rerunGh(answers);
+      let raised = "";
+
+      try {
+        yield* Gh.with(gh, () =>
+          awaitRerun("taras/executable.md", SOURCE, { interval: 1, timeout: 30, note: () => {} }),
+        );
+      } catch (error) {
+        raised = error instanceof Error ? error.message : String(error);
+      }
+
+      const last =
+        name === "an API that keeps failing"
+          ? "HTTP 503: Service Unavailable"
+          : "in_progress (https://github.com/taras/executable.md/actions/runs/900)";
+      expect({ name, raised }).toEqual({
+        name,
+        raised: `no completed rerun within 30ms — still waiting for run 900 attempt 2: ${last}`,
+      });
+    }
+  });
+
+  it("stops at once on an attempt of another run or commit", function* () {
+    const cases: Record<string, Record<string, unknown>> = {
+      "another commit": attempt2({ head_sha: OTHER }),
+      "another run": attempt2({ id: 901 }),
+      "another attempt": attempt2({ run_attempt: 1 }),
+    };
+
+    for (const [name, answer] of Object.entries(cases)) {
+      const { gh, reads } = rerunGh([answer, attempt2({ conclusion: "success" })]);
+      let raised = false;
+
+      try {
+        yield* Gh.with(gh, () => awaitRerun("taras/executable.md", SOURCE, FAST));
+      } catch {
+        raised = true;
+      }
+
+      expect({ name, raised, reads: reads() }).toEqual({ name, raised: true, reads: 1 });
+    }
+  });
+
+  it("is halted with the scope that waits on it", function* () {
+    const { gh, reads } = rerunGh([attempt2({ status: "in_progress", conclusion: null })]);
+
+    yield* scoped(function* () {
+      yield* spawn(() =>
+        Gh.with(gh, () =>
+          awaitRerun("taras/executable.md", SOURCE, {
+            interval: 1,
+            timeout: 60_000,
+            note: () => {},
+          }),
+        ),
+      );
+      yield* sleep(20);
+    });
+    const halted = reads();
+    yield* sleep(20);
+
+    expect(halted).toBeGreaterThan(0);
+    expect(reads()).toEqual(halted);
+  });
+
+  it("is bounded inside the retry job's timeout", function* () {
+    const text = yield* readTextFile(
+      new URL("../../.github/workflows/main-health.yml", import.meta.url),
+    );
+    const retry = text.split("\n  retry:")[1].split("\n  after-retry:")[0];
+
+    expect(retry).toContain(`timeout-minutes: ${RETRY_JOB_TIMEOUT_MINUTES}`);
+    expect(RERUN_WAIT_MILLISECONDS).toBeLessThan(RETRY_JOB_TIMEOUT_MINUTES * 60 * 1000);
+    expect(RERUN_WAIT_MILLISECONDS).toBeGreaterThan(RERUN_POLL_MILLISECONDS);
+  });
+});
+
 const FAKE_GH = `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
 const directory = path.dirname(process.argv[1]);
 const args = process.argv.slice(2);
 fs.appendFileSync(path.join(directory, "commands.log"), JSON.stringify(args) + "\\n");
+const routes = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"));
 if (args[0] === "api") {
   const url = new URL(args[1], "https://api.invalid/");
   const page = Number(url.searchParams.get("page") ?? "1");
   url.searchParams.delete("page");
   url.searchParams.delete("per_page");
   const key = url.pathname.slice(1) + url.search;
-  const routes = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"));
   let answer = routes[key];
   if (answer === undefined) {
     process.stderr.write("no route for " + key);
@@ -1261,6 +1442,9 @@ if (args[0] === "api") {
     answer = answer.pages[page - 1] ?? [];
   }
   process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer));
+} else if (args[0] === "run" && args[1] === "rerun" && routes.rerun === "rejected") {
+  process.stderr.write("HTTP 403: Resource not accessible by integration");
+  process.exit(1);
 } else if (args[0] === "issue" && args[1] === "create") {
   process.stdout.write("https://github.com/taras/executable.md/issues/7\\n");
 }
@@ -1283,7 +1467,8 @@ describe("the Main Health workflow retry path", () => {
     directory: string,
     script: string,
     extra: Record<string, string> = {},
-  ): Operation<{ output: string; commands: string[][] }> {
+    code = 0,
+  ): Operation<{ output: string; stdout: string; commands: string[][] }> {
     const output = join(directory, "github-output");
     yield* writeTextFile(output, "");
     yield* writeTextFile(join(directory, "commands.log"), "");
@@ -1313,15 +1498,24 @@ describe("the Main Health workflow retry path", () => {
         commands.push(JSON.parse(line));
       }
     }
-    expect({ script, code: result.code, stderr: result.code === 0 ? "" : result.stderr }).toEqual({
+    expect({
       script,
-      code: 0,
-      stderr: "",
-    });
-    return { output: yield* readTextFile(output), commands };
+      code: result.code,
+      stderr: result.code === code ? "" : result.stderr,
+    }).toEqual({ script, code, stderr: "" });
+    return { output: yield* readTextFile(output), stdout: result.stdout, commands };
   }
 
-  function routes(attempt: number, conclusion: string): Record<string, unknown> {
+  /**
+   * `main` and run 900 at `attempt`, and the second attempt's own record
+   * concluded `rerun`. Before a rerun the run record still describes the
+   * completed first attempt, which the retry entry must not mistake for it.
+   */
+  function routes(
+    attempt: number,
+    conclusion: string,
+    rerun = conclusion,
+  ): Record<string, unknown> {
     const ours = { run_attempt: attempt };
     return {
       "repos/taras/executable.md/commits/main": { sha: HEAD },
@@ -1346,12 +1540,13 @@ describe("the Main Health workflow retry path", () => {
         run_attempt: attempt,
         conclusion,
       }),
+      [ATTEMPT_2]: attempt2({ conclusion: rerun }),
     };
   }
 
-  it("skips the incident and reruns the failed jobs once", function* () {
+  it("skips the incident, reruns the failed jobs once and waits for attempt 2", function* () {
     const directory = yield* useTempDirectory("main-health-retry-");
-    yield* fakeGh(directory, routes(1, "failure"));
+    yield* fakeGh(directory, routes(1, "failure", "success"));
 
     const reconciled = yield* entry(directory, "scripts/main-health.ts");
 
@@ -1370,16 +1565,72 @@ describe("the Main Health workflow retry path", () => {
     expect(retry.commands).toEqual([
       ["api", "repos/taras/executable.md/actions/runs/900"],
       ["run", "rerun", "900", "--failed", "--repo", "taras/executable.md"],
+      ["api", ATTEMPT_2],
     ]);
+    expect(retry.stdout).toContain("run 900 attempt 2 concluded success");
   });
 
-  it("leaves a run another wake-up already reran", function* () {
+  it("leaves a run another wake-up already reran, and waits for the same attempt", function* () {
     const directory = yield* useTempDirectory("main-health-retry-");
     yield* fakeGh(directory, routes(2, "failure"));
 
     const retry = yield* entry(directory, "scripts/retry-main-health.ts", { RETRY: SOURCE });
 
-    expect(reruns(retry.commands)).toEqual([]);
+    expect(retry.commands).toEqual([
+      ["api", "repos/taras/executable.md/actions/runs/900"],
+      ["api", ATTEMPT_2],
+    ]);
+  });
+
+  it("fails the retry job, without waiting, when the rerun request is rejected", function* () {
+    const directory = yield* useTempDirectory("main-health-retry-");
+    yield* fakeGh(directory, { ...routes(1, "failure"), rerun: "rejected" });
+
+    const retry = yield* entry(directory, "scripts/retry-main-health.ts", { RETRY: SOURCE }, 1);
+
+    expect(retry.commands).toEqual([
+      ["api", "repos/taras/executable.md/actions/runs/900"],
+      ["run", "rerun", "900", "--failed", "--repo", "taras/executable.md"],
+    ]);
+  });
+
+  /**
+   * The rerun's own completion event, when GitHub delivers one, wakes the
+   * report job in the same lane as the reconciliation after the retry. Either
+   * order opens one incident and writes nothing the second time.
+   */
+  it("opens one incident when the rerun's completion event also reconciles", function* () {
+    for (const order of [
+      ["enabled", "disabled"],
+      ["disabled", "enabled"],
+    ]) {
+      const directory = yield* useTempDirectory("main-health-retry-");
+      const answers = routes(2, "failure");
+      yield* fakeGh(directory, answers);
+
+      const first = yield* entry(directory, "scripts/main-health.ts", { RECOVERY: order[0] });
+      const opened = issueRecord({ body: renderBody(run({ attempt: 2, actor: "pusher" })) });
+      yield* fakeGh(directory, {
+        ...answers,
+        "repos/taras/executable.md/issues?labels=ci-main-red&state=open": { pages: [[opened]] },
+        "repos/taras/executable.md/issues/7/comments": { pages: [[]] },
+      });
+      const second = yield* entry(directory, "scripts/main-health.ts", { RECOVERY: order[1] });
+
+      expect({
+        order,
+        first: writes(first.commands),
+        second: writes(second.commands),
+      }).toEqual({
+        order,
+        first: [
+          ["label", "create"],
+          ["issue", "create"],
+          ["issue", "edit"],
+        ],
+        second: [],
+      });
+    }
   });
 
   it("opens an ordinary incident and triage when the rerun fails the same way", function* () {
@@ -1451,27 +1702,25 @@ describe("the Main Health workflow retry path", () => {
    * A retry job that fails at checkout never reaches its script, so the
    * fallback keys on the job's result rather than on anything the script says.
    */
-  it("falls back in the issue lane whenever the retry job did not succeed", function* () {
+  it("reconciles in the issue lane however the retry job ended", function* () {
     const text = yield* readTextFile(
       new URL("../../.github/workflows/main-health.yml", import.meta.url),
     );
-    const fallback = text.split("\n  fallback:")[1].split("\n  triage:")[0];
+    const after = text.split("\n  after-retry:")[1].split("\n  triage:")[0];
     const triage = text.split("\n  triage:")[1].split("\n  publish-triage:")[0];
 
-    expect(fallback).toContain("needs: [report, retry]");
-    expect(fallback).toContain(
-      "if: always() && needs.report.outputs.retry != '' && needs.retry.result != 'success'",
-    );
-    expect(fallback).toContain("group: main-health\n");
-    expect(fallback).toContain("issues: write");
-    expect(fallback).not.toContain("actions: write");
-    expect(fallback).toContain("ref: main");
-    expect(fallback).toContain("RECOVERY: disabled");
-    expect(fallback).toContain("source: ${{ steps.reconcile.outputs.triage }}");
-    expect(triage).toContain("needs: [report, fallback]");
-    expect(triage).toContain("needs.fallback.outputs.source != ''");
+    expect(after).toContain("needs: [report, retry]");
+    expect(after).toContain("if: always() && needs.report.outputs.retry != ''\n");
+    expect(after).toContain("group: main-health\n");
+    expect(after).toContain("issues: write");
+    expect(after).not.toContain("actions: write");
+    expect(after).toContain("ref: main");
+    expect(after).toContain("RECOVERY: disabled");
+    expect(after).toContain("source: ${{ steps.reconcile.outputs.triage }}");
+    expect(triage).toContain("needs: [report, after-retry]");
+    expect(triage).toContain("needs['after-retry'].outputs.source != ''");
     expect(triage).toContain(
-      "SOURCE: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}",
+      "SOURCE: ${{ needs.report.outputs.source || needs['after-retry'].outputs.source }}",
     );
   });
 
@@ -1480,7 +1729,7 @@ describe("the Main Health workflow retry path", () => {
       new URL("../../.github/workflows/main-health.yml", import.meta.url),
     );
     const reporter = text.split("\n  report:")[1].split("\n  retry:")[0];
-    const retry = text.split("\n  retry:")[1].split("\n  fallback:")[0];
+    const retry = text.split("\n  retry:")[1].split("\n  after-retry:")[0];
     const permissions = /permissions:\n((?: {6}.+\n)+)/.exec(retry)?.[1];
 
     expect(reporter).not.toContain("actions: write");
@@ -1492,5 +1741,6 @@ describe("the Main Health workflow retry path", () => {
       "deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts",
     );
     expect(retry).not.toContain("cancel-in-progress");
+    expect(retry).not.toContain("group: main-health\n");
   });
 });

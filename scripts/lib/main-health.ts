@@ -416,14 +416,13 @@ function* lostDownloadOnly(run: Run): Operation<boolean> {
  * Every read completes before any mutation. A failed query is never read as an
  * absence: an outage that resolved to "no authoritative run" would be
  * indistinguishable from a green `main`, and that error's direction is silence.
- */
-/**
- * With `recovery: "disabled"`, the retry job could not rerun an attempt, and
- * whatever is authoritative now is reconciled without being classified. This
- * fallback shares the report job's lane, so it may have displaced a newer
- * report job; skipping a newer attempt here could lose that attempt's red,
- * and a newer lost download is reported rather than retried for the same
- * reason.
+ *
+ * With `recovery: "disabled"`, the retry job has ended — its rerun completed,
+ * or it could not request or wait for one — and whatever is authoritative now
+ * is reconciled without being classified. That reconciliation shares the
+ * report job's lane, so it may have displaced a newer report job; skipping a
+ * newer attempt here could lose that attempt's red, and a newer lost download
+ * is reported rather than retried for the same reason.
  */
 export function* mainHealth(recovery: "enabled" | "disabled" = "enabled"): Operation<{
   decision: Decision;

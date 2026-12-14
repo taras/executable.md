@@ -20,7 +20,7 @@ main(function* () {
     throw new Error("GITHUB_REPOSITORY is not set");
   }
 
-  // Set only by the fallback that runs when the retry job could not rerun.
+  // Set only by the reconciliation that runs after the retry job ends.
   const recovery = Deno.env.get("RECOVERY") ?? "enabled";
   if (recovery !== "enabled" && recovery !== "disabled") {
     throw new Error(`RECOVERY must be "enabled" or "disabled", not ${JSON.stringify(recovery)}`);

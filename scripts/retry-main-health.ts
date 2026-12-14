@@ -1,13 +1,15 @@
 /**
  * Rerun the failed jobs of the CI attempt Main Health classified as a lost npm
- * download. The classification lives in `lib/main-health.ts` and the identity
- * check in `lib/github.ts`; this holds the process that runs `gh`.
+ * download, and wait for that rerun to complete. The classification lives in
+ * `lib/main-health.ts` and the identity check and wait in `lib/github.ts`;
+ * this holds the process that runs `gh`. The rerun's conclusion is reported by
+ * the reconciliation that runs after this job, whatever it concluded.
  */
 import { main } from "effection";
 import type { Operation } from "effection";
 import { exec } from "@effectionx/process";
 
-import { Gh, quietPayloads, retryFailedJobs } from "./lib/github.ts";
+import { awaitRerun, Gh, quietPayloads, retryFailedJobs } from "./lib/github.ts";
 
 main(function* () {
   const repo = Deno.env.get("GITHUB_REPOSITORY");
@@ -24,6 +26,10 @@ main(function* () {
     },
   };
 
-  const outcome = yield* Gh.with(gh, () => retryFailedJobs(repo, source));
-  console.log(`retry: ${outcome}`);
+  yield* Gh.with(gh, function* () {
+    const outcome = yield* retryFailedJobs(repo, source);
+    console.log(`retry: ${outcome}`);
+    const rerun = yield* awaitRerun(repo, source);
+    console.log(`run ${rerun.id} attempt ${rerun.attempt} concluded ${rerun.conclusion ?? "none"}`);
+  });
 });
