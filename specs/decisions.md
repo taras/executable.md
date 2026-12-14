@@ -578,12 +578,14 @@ or model call. A separate `retry` job, holding only `actions: write` and
 still its failed first attempt. A later attempt means the rerun already
 happened, so the job does nothing. When the `retry` job does not succeed —
 refused, failed before its script, or cancelled — a `fallback` job in the
-report job's `main-health` lane reconciles again with recovery disabled. If
-the classified attempt is still authoritative, it opens or comments on an
-ordinary incident and hands it to triage. If anything newer is authoritative,
-including the rerun itself, the fallback writes nothing, because that run
-wakes its own reconciliation. It does not re-read `main`'s head, and
-`selectAuthoritative()` and the `main-green` gate are unchanged. The next
+report job's `main-health` lane reconciles `main` again with recovery
+disabled. Queued in that lane, the fallback can displace a newer pending report
+job, so it reconciles whatever is authoritative now rather than only the
+classified attempt. A red attempt — the classified one, a failed rerun, or a
+newer run, even one that lost a download — opens or comments on an ordinary
+incident and hands it to triage. A green attempt closes an open incident as
+usual, and a pending one writes nothing. `selectAuthoritative()` and the
+`main-green` gate are unchanged. The next
 attempt is reconciled like any other: success closes nothing because nothing
 was opened, and a failure opens an ordinary incident with triage. A recovered
 retry files no flake issue. Another failed step, a cancelled job, a log

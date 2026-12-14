@@ -418,12 +418,14 @@ function* lostDownloadOnly(run: Run): Operation<boolean> {
  * indistinguishable from a green `main`, and that error's direction is silence.
  */
 /**
- * With `unrecovered`, the retry job could not rerun that attempt, so it is
- * reconciled with recovery disabled — but only while it is still the
- * authoritative attempt. Anything newer, including the rerun itself, wakes its
- * own reconciliation, and acting on it here as well would duplicate it.
+ * With `recovery: "disabled"`, the retry job could not rerun an attempt, and
+ * whatever is authoritative now is reconciled without being classified. This
+ * fallback shares the report job's lane, so it may have displaced a newer
+ * report job; skipping a newer attempt here could lose that attempt's red,
+ * and a newer lost download is reported rather than retried for the same
+ * reason.
  */
-export function* mainHealth(unrecovered?: Retry): Operation<{
+export function* mainHealth(recovery: "enabled" | "disabled" = "enabled"): Operation<{
   decision: Decision;
   retry?: Retry;
   triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
@@ -444,14 +446,8 @@ export function* mainHealth(unrecovered?: Retry): Operation<{
   }
 
   const authoritative = selectAuthoritative(head, runs);
-  if (
-    unrecovered !== undefined &&
-    (authoritative?.id !== unrecovered.run || authoritative.attempt !== unrecovered.attempt)
-  ) {
-    return { decision: { report: "none", assignment: undefined } };
-  }
   const recoverable =
-    unrecovered === undefined &&
+    recovery === "enabled" &&
     authoritative !== undefined &&
     (yield* lostDownloadOnly(authoritative));
   const decision = decide({ authoritative, report, recoverable });

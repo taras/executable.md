@@ -997,35 +997,80 @@ describe("a lost npm download", () => {
     }
   });
 
+  function fallback(input: World, ops: IssueOperations): Operation<unknown> {
+    return Reads.with(world({ broken: "jobs", ...input }), () =>
+      Issues.with(ops, () => mainHealth("disabled")),
+    );
+  }
+
   it("reports the attempt a retry could not rerun, without classifying it again", function* () {
     const { ops, log } = recorder();
-    const unrecovered = { run: 900, attempt: 1, sha: HEAD };
 
-    const result = yield* Reads.with(
-      world({ runs: [run({ actor: "pusher" })], broken: "jobs", ...lostDownload() }),
-      () => Issues.with(ops, () => mainHealth(unrecovered)),
-    );
+    const result = yield* fallback({ runs: [run({ actor: "pusher" })] }, ops);
 
     expect(result).toEqual(OPENED);
     expect(log).toEqual({ calls: ["ensureLabel", "open", "assign:pusher"], warnings: [] });
   });
 
-  it("leaves a rerun that raced the fallback to its own reconciliation", function* () {
-    const unrecovered = { run: 900, attempt: 1, sha: HEAD };
-    const raced: Record<string, Run[]> = {
-      "a rerun in progress": [run({ attempt: 2, status: "in_progress", conclusion: undefined })],
-      "a rerun that succeeded": [run({ attempt: 2, conclusion: "success" })],
-      "a rerun that failed": [run({ attempt: 2 })],
-      "a newer head": [run({ id: 901, runNumber: 41, headSha: OTHER })],
+  /**
+   * The fallback can displace a newer report job in its lane, so it must not
+   * leave a newer red to that job, and must not retry it either.
+   */
+  it("reports a newer red that raced the fallback, even a lost download", function* () {
+    const raced: Record<string, { runs: Run[]; triage: object }> = {
+      "a failed rerun": {
+        runs: [run({ attempt: 2, actor: "pusher" })],
+        triage: { run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 },
+      },
+      "a newer head that lost a download": {
+        runs: [run({ id: 901, runNumber: 41, headSha: OTHER, actor: "pusher" })],
+        triage: { run: 901, attempt: 1, sha: OTHER, incident: 7, first: 1 },
+      },
     };
 
-    for (const [name, runs] of Object.entries(raced)) {
+    for (const [name, { runs, triage }] of Object.entries(raced)) {
       const { ops, log } = recorder();
-      const head = runs[0].headSha;
 
-      const result = yield* Reads.with(
-        world({ head, runs, handle: handleOf(marked(run())), ...lostDownload() }),
-        () => Issues.with(ops, () => mainHealth(unrecovered)),
+      const result = yield* fallback({ head: runs[0].headSha, runs, ...lostDownload() }, ops);
+
+      expect({ name, result, log }).toEqual({
+        name,
+        result: { decision: { report: "open", assignment: "pusher" }, triage },
+        log: { calls: ["ensureLabel", "open", "assign:pusher"], warnings: [] },
+      });
+    }
+  });
+
+  it("closes an open incident when a newer attempt is green", function* () {
+    const { ops, log } = recorder();
+
+    const result = yield* fallback(
+      {
+        head: OTHER,
+        runs: [run({ id: 901, runNumber: 41, headSha: OTHER, conclusion: "success" })],
+        handle: handleOf(marked(run())),
+      },
+      ops,
+    );
+
+    expect(result).toEqual({ decision: { report: "comment-then-close", assignment: undefined } });
+    expect(log).toEqual({ calls: ["comment", "close"], warnings: [] });
+  });
+
+  it("writes nothing while a newer attempt is pending", function* () {
+    const pending: Record<string, Run[]> = {
+      "a rerun in progress": [run({ attempt: 2, status: "in_progress", conclusion: undefined })],
+      "a newer head queued": [
+        run({ id: 901, runNumber: 41, headSha: OTHER, status: "queued", conclusion: undefined }),
+      ],
+    };
+
+    for (const [name, runs] of Object.entries(pending)) {
+      const { ops, log } = recorder();
+
+      const result = yield* fallback(
+        { head: runs[0].headSha, runs, handle: handleOf(marked(run())) },
+        ops,
       );
 
       expect({ name, result, log }).toEqual({
@@ -1359,7 +1404,7 @@ describe("the Main Health workflow retry path", () => {
     const directory = yield* useTempDirectory("main-health-retry-");
     yield* fakeGh(directory, routes(1, "failure"));
 
-    const fallback = yield* entry(directory, "scripts/main-health.ts", { UNRECOVERED: SOURCE });
+    const fallback = yield* entry(directory, "scripts/main-health.ts", { RECOVERY: "disabled" });
 
     expect(fallback.output).toEqual(
       `triage=${JSON.stringify({ run: 900, attempt: 1, sha: HEAD, incident: 7, first: 1 })}\n`,
@@ -1373,18 +1418,32 @@ describe("the Main Health workflow retry path", () => {
     ]);
   });
 
-  it("writes nothing when the rerun happened after all", function* () {
-    for (const conclusion of ["success", "failure"]) {
+  it("reconciles a rerun that happened after all like any other attempt", function* () {
+    const outcomes = {
+      success: { output: "", writes: [] },
+      failure: {
+        output: `triage=${JSON.stringify({ run: 900, attempt: 2, sha: HEAD, incident: 7, first: 2 })}\n`,
+        writes: [
+          ["label", "create"],
+          ["issue", "create"],
+          ["issue", "edit"],
+        ],
+      },
+    };
+
+    for (const [conclusion, expected] of Object.entries(outcomes)) {
       const directory = yield* useTempDirectory("main-health-retry-");
       yield* fakeGh(directory, routes(2, conclusion));
 
-      const fallback = yield* entry(directory, "scripts/main-health.ts", { UNRECOVERED: SOURCE });
+      const fallback = yield* entry(directory, "scripts/main-health.ts", { RECOVERY: "disabled" });
 
       expect({
         conclusion,
         output: fallback.output,
-        writes: fallback.commands.filter((args) => args[0] !== "api"),
-      }).toEqual({ conclusion, output: "", writes: [] });
+        writes: fallback.commands
+          .filter((args) => args[0] !== "api")
+          .map((args) => args.slice(0, 2)),
+      }).toEqual({ conclusion, ...expected });
     }
   });
 
@@ -1407,7 +1466,7 @@ describe("the Main Health workflow retry path", () => {
     expect(fallback).toContain("issues: write");
     expect(fallback).not.toContain("actions: write");
     expect(fallback).toContain("ref: main");
-    expect(fallback).toContain("UNRECOVERED: ${{ needs.report.outputs.retry }}");
+    expect(fallback).toContain("RECOVERY: disabled");
     expect(fallback).toContain("source: ${{ steps.reconcile.outputs.triage }}");
     expect(triage).toContain("needs: [report, fallback]");
     expect(triage).toContain("needs.fallback.outputs.source != ''");
