@@ -257,8 +257,20 @@ export interface FakeAcp {
   readonly prompts: string[];
   /** Every turn this provider started, whole, in order. */
   readonly turns: AcpRuntimeTurnInput[];
-  /** Every permission decision this fake was answered with. */
+  /** Every permission decision this fake was answered with, as the selected option's kind. */
   readonly decisions: string[];
+  /**
+   * Every `session/request_permission` response this peer received, in order.
+   *
+   * The exact `outcome.optionId` ACPX would send for the decision, correlated
+   * with the prompt whose turn asked, or `cancelled`.
+   */
+  readonly responses: { readonly prompt: string; readonly optionId: string | "cancelled" }[];
+  /** Told of each response the moment it reaches the peer, before its turn completes. */
+  onResponse?: (response: {
+    readonly prompt: string;
+    readonly optionId: string | "cancelled";
+  }) => void;
   /** Whether an agent process would have been started at all. */
   readonly started: boolean;
   /** Every handle this runtime was told to close, by the reason it was given. */
@@ -405,7 +417,7 @@ function permissionAsked(
   options: AcpRuntimeOptions,
   input: AcpRuntimeTurnInput,
   turn: ScriptedTurn,
-  record: (outcome: string) => void,
+  record: (kind: string, optionId: string | "cancelled") => void,
 ): Promise<void> {
   const tool = turn.requestsTool;
   if (tool === undefined || options.onPermissionRequest === undefined) {
@@ -427,10 +439,20 @@ function permissionAsked(
           : [...turn.permissionChoices],
     },
   };
+  const offered = request.raw.options;
   return Promise.resolve(
     options.onPermissionRequest(request, { signal: new AbortController().signal }),
   ).then((decision) => {
-    record(decision?.outcome ?? "none");
+    // The response ACPX sends for this decision: an exact selected option is
+    // kept when it was offered, a kind selects the first option of that kind,
+    // and anything else cancels.
+    const chosen =
+      decision === undefined || decision.outcome === "cancel"
+        ? undefined
+        : decision.outcome === "selected"
+          ? offered.find((option) => option.optionId === decision.optionId)
+          : offered.find((option) => option.kind === decision.outcome);
+    record(chosen?.kind ?? decision?.outcome ?? "none", chosen?.optionId ?? "cancelled");
   });
 }
 
@@ -445,6 +467,7 @@ export function createFakeAcp(): FakeAcp {
   const prompts: string[] = [];
   const turns: AcpRuntimeTurnInput[] = [];
   const decisions: string[] = [];
+  const responses: { prompt: string; optionId: string | "cancelled" }[] = [];
   const closes: string[] = [];
   const configCalls: string[] = [];
   /** What each existing session is running under, by its own key. */
@@ -607,6 +630,7 @@ export function createFakeAcp(): FakeAcp {
     prompts,
     turns,
     decisions,
+    responses,
     closes,
     get started(): boolean {
       return started;
@@ -915,8 +939,11 @@ export function createFakeAcp(): FakeAcp {
           // adapter reaching for a tool mid-turn does. Promise chaining rather
           // than `await`: this is the acpx callback boundary, and it is the one
           // place a Promise belongs.
-          const asked = permissionAsked(options, input, turn, (outcome) => {
-            decisions.push(outcome);
+          const asked = permissionAsked(options, input, turn, (kind, optionId) => {
+            decisions.push(kind);
+            const response = { prompt: input.text, optionId };
+            responses.push(response);
+            fake.onResponse?.(response);
           });
           /**
            * What this turn is waiting for before it says anything.
