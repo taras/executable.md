@@ -866,13 +866,7 @@ describe("TODO default launch refresh", () => {
       { columns: 120, rows: 30 },
       { columns: 72, rows: 20 },
     ];
-    if (process.versions.deno !== undefined && process.platform === "darwin") {
-      yield* all(sizes.map((size) => observeExternalTodo(size)));
-    } else {
-      for (const size of sizes) {
-        yield* scoped(() => observeExternalTodo(size));
-      }
-    }
+    yield* all(sizes.map((size) => observeExternalTodo(size)));
   });
 });
 

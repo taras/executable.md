@@ -289,9 +289,7 @@ export function* useTodo(
         // Until the watch ends its notifications, which it does as it closes.
         while (!(yield* notifications.next()).done) {
           yield* refresh();
-          // Chokidar folds a change that closely follows a reported one into
-          // it, so one more read after its window sees the edit it did not
-          // announce.
+          // A burst can contain writes after the event that prompted the first read.
           yield* sleep(TODO_WATCH_SETTLE_MS);
           yield* refresh();
         }
