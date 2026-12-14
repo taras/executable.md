@@ -12,13 +12,17 @@ import { readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 
 import { Issues, mainHealth, Reads } from "./lib/main-health.ts";
-import { Gh, githubIssues, githubReads, quietPayloads } from "./lib/github.ts";
+import { Gh, githubIssues, githubReads, quietPayloads, toRetry } from "./lib/github.ts";
 
 main(function* () {
   const repo = Deno.env.get("GITHUB_REPOSITORY");
   if (repo === undefined) {
     throw new Error("GITHUB_REPOSITORY is not set");
   }
+
+  // Set only when the retry job could not rerun this attempt.
+  const source = Deno.env.get("UNRECOVERED");
+  const unrecovered = source === undefined || source === "" ? undefined : toRetry(source);
 
   yield* quietPayloads();
 
@@ -29,7 +33,9 @@ main(function* () {
   };
 
   const { decision, retry, triage } = yield* Gh.with(gh, () =>
-    Reads.with(githubReads(repo), () => Issues.with(githubIssues(repo), mainHealth)),
+    Reads.with(githubReads(repo), () =>
+      Issues.with(githubIssues(repo), () => mainHealth(unrecovered)),
+    ),
   );
 
   const output = Deno.env.get("GITHUB_OUTPUT");

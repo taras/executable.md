@@ -417,7 +417,13 @@ function* lostDownloadOnly(run: Run): Operation<boolean> {
  * absence: an outage that resolved to "no authoritative run" would be
  * indistinguishable from a green `main`, and that error's direction is silence.
  */
-export function* mainHealth(): Operation<{
+/**
+ * With `unrecovered`, the retry job could not rerun that attempt, so it is
+ * reconciled with recovery disabled — but only while it is still the
+ * authoritative attempt. Anything newer, including the rerun itself, wakes its
+ * own reconciliation, and acting on it here as well would duplicate it.
+ */
+export function* mainHealth(unrecovered?: Retry): Operation<{
   decision: Decision;
   retry?: Retry;
   triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
@@ -438,7 +444,16 @@ export function* mainHealth(): Operation<{
   }
 
   const authoritative = selectAuthoritative(head, runs);
-  const recoverable = authoritative !== undefined && (yield* lostDownloadOnly(authoritative));
+  if (
+    unrecovered !== undefined &&
+    (authoritative?.id !== unrecovered.run || authoritative.attempt !== unrecovered.attempt)
+  ) {
+    return { decision: { report: "none", assignment: undefined } };
+  }
+  const recoverable =
+    unrecovered === undefined &&
+    authoritative !== undefined &&
+    (yield* lostDownloadOnly(authoritative));
   const decision = decide({ authoritative, report, recoverable });
 
   if (authoritative === undefined) {
