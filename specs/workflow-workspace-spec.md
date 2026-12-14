@@ -2401,22 +2401,27 @@ rolls back the mutation.
 #### GitHub repository search
 
 `<GitHub.Search query="is:pr is:open" as="page" />` is a self-closing
-value component from the bundled Git Plugin. It searches the GitHub repository
-selected by the enclosing `Repository` or by the ordinary run's ambient
-selection. The provider authenticates that selection and checks its GitHub
-repository against the `allowed` list in `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`
-before opening a GitHub session. Configuration is read on invocation.
-A host without a search provider raises an ordinary document error before
-opening a GitHub session or binding a result.
+value component from the bundled Git Plugin. The host authenticates the
+Repository selection and derives the search scope from its GitHub origin.
+An enclosing `Repository` selects the target. An ordinary run or REPL entry
+can also use its ambient selection, including the checkout selected at REPL
+launch. A missing selection, an origin that does not name a GitHub repository,
+or a host without a search provider raises an ordinary document error before
+credentials or transport are opened.
 
-A REPL entry provides search through its authenticated Repository selection,
-including the checkout selected at launch. It applies the same repository
-allowlist and retains an admitted request and its answer per entry occurrence.
-Replaying an acknowledged search restores the validated answer without
-contacting GitHub. A selected repository with a non-GitHub origin or one outside the
-allowlist produces an ordinary document error before contacting GitHub. If it
-reaches the entry root, the REPL records the failure and permits a successor
-after cleanup.
+Workflows and ordinary runs read `XMD_WORKFLOW_GITHUB_PULL_REQUESTS` on
+invocation. Its `allowed` list must match the selected repository before the
+adapter opens credentials or transport. Missing or nonmatching authorization
+refuses the search. An admitted search uses the configuration's `endpoint`
+when supplied and otherwise uses `https://api.github.com`.
+
+A REPL entry uses the [REPL GitHub read policy](repl-spec.md#the-issue-an-entry-filed-and-the-one-it-read)
+for admission, API base and authentication. In every mode a missing credential
+or a transport failure after admission is reported distinctly from an
+authorization refusal. The entry retains the admitted request and answer per
+occurrence. Replaying an acknowledged search restores the validated answer
+without contacting GitHub. An ordinary error that reaches the entry root is
+recorded and the REPL permits a successor after cleanup.
 
 The query uses GitHub REST issue search syntax and includes exactly one
 standalone positive `is:issue` or `is:pr` qualifier. Additional result-kind
