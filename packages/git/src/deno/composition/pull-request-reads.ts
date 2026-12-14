@@ -299,14 +299,16 @@ export type AdmittedReadExecution = (
  * supply its own read configuration resolver. Returning undefined delegates the
  * read without opening a session.
  */
-export function gitHubPullRequestReadResolver(
-  options: GitHubPullRequestsOptions = {},
-  resolveReadConfiguration?: () => Operation<GitHubPullRequestsConfiguration | undefined>,
-): {
+export interface GitHubReadResolver {
   readonly authorized: () => Operation<GitHubPullRequestsConfiguration | undefined>;
   readonly transport: (configuration: GitHubPullRequestsConfiguration) => GitHubSource;
   readonly access: () => Operation<GitHubSource>;
-} {
+}
+
+export function gitHubPullRequestReadResolver(
+  options: GitHubPullRequestsOptions = {},
+  resolveReadConfiguration?: () => Operation<GitHubPullRequestsConfiguration | undefined>,
+): GitHubReadResolver {
   const configuration = resolver(function* () {
     return options.configuration ?? (yield* gitHubPullRequestsConfiguration());
   });

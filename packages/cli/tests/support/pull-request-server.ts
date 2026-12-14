@@ -21,6 +21,8 @@ export interface ServedRequest {
   readonly method: string;
   readonly path: string;
   readonly authorization: string | undefined;
+  /** The search query a `/search/issues` request sent, verbatim. */
+  readonly query?: string;
 }
 
 export interface PullRequestServer {
@@ -114,7 +116,13 @@ export function usePullRequestServer(options: ServerOptions = {}): Operation<Pul
             ? incoming.headers["authorization"]
             : undefined;
         const method = incoming.method ?? "GET";
-        requests.push({ method, path: url.pathname, authorization });
+        const query = url.pathname === "/search/issues" ? url.searchParams.get("q") : null;
+        requests.push({
+          method,
+          path: url.pathname,
+          authorization,
+          ...(query === null ? {} : { query }),
+        });
 
         const answer = yield* respond(
           {
@@ -229,7 +237,7 @@ function* respond(
   }
   const home = `${store.owner}/${store.repository}`;
   if (asked.method === "GET" && asked.url.pathname === "/search/issues") {
-    return asked.url.searchParams.get("q") === "repo:" + home + " is:issue"
+    return (asked.url.searchParams.get("q") ?? "").startsWith("repo:" + home + " ")
       ? answered({ total_count: 0, incomplete_results: false, items: [] })
       : missing();
   }
