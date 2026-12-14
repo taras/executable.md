@@ -1,4 +1,4 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAcpxProvider } from "@executablemd/acp";
 import { registerAgentProvider } from "@executablemd/agent/api";
@@ -34,11 +34,11 @@ const AUDITS = [
 /**
  * A controlled ACP peer that asks one native permission per Prompt.
  *
- * Each Prompt's text names its turn. The peer records that turn and the raw
- * option ID it received, one JSON line per decision, in `permission-peer.log`
- * in the REPL's working directory. The adapter reports a decision by kind, and
- * every turn offers exactly one option of each kind, so the kind names the
- * option ID unambiguously.
+ * Each Prompt's text names its turn. The peer appends the exact
+ * `session/request_permission` response it receives — the turn that asked and
+ * the raw `outcome.optionId`, or `cancelled` — to `permission-peer.log` in the
+ * REPL's working directory, the moment the response arrives and before the
+ * turn completes. The log starts empty when the REPL installs this peer.
  */
 export default Plugin({
   name: "audit-permission-fixture",
@@ -47,6 +47,7 @@ export default Plugin({
       return undefined;
     }
     const log = join(Deno.cwd(), "permission-peer.log");
+    writeFileSync(log, "");
     const fixture = createFakeAcp();
     for (const audit of AUDITS) {
       fixture.script({
@@ -55,46 +56,14 @@ export default Plugin({
         reply: audit.reply,
       });
     }
+    fixture.onResponse = (response) => {
+      const turn = AUDITS.find((one) => response.prompt.includes(one.turn))?.turn ?? "unknown";
+      appendFileSync(log, JSON.stringify({ turn, optionId: response.optionId }) + "\n");
+    };
     yield* registerAgentProvider(
       "audit-permission-fixture",
       createAcpxProvider({
-        createRuntime(options) {
-          const runtime = fixture.create(options);
-          return {
-            ...runtime,
-            startTurn(input) {
-              const audit = AUDITS.find((one) => input.text.includes(one.turn));
-              const before = fixture.decisions.length;
-              const turn = runtime.startTurn(input);
-              // The decision is recorded once it reaches the peer, whatever the
-              // turn's later outcome.
-              const recorded = (): void => {
-                if (audit === undefined || fixture.decisions.length === before) {
-                  return;
-                }
-                const kind = fixture.decisions[before];
-                const option = audit.choices.find((one) => one.kind === kind);
-                appendFileSync(
-                  log,
-                  JSON.stringify({ turn: audit.turn, optionId: option?.optionId ?? kind }) + "\n",
-                );
-              };
-              return {
-                ...turn,
-                result: turn.result.then(
-                  (outcome) => {
-                    recorded();
-                    return outcome;
-                  },
-                  (error: unknown) => {
-                    recorded();
-                    throw error;
-                  },
-                ),
-              };
-            },
-          };
-        },
+        createRuntime: (options) => fixture.create(options),
         agentRegistry: makeRegistry({ fixture: "audit-permission" }),
         sessionStore: makeStore(),
       }),
