@@ -215,7 +215,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:history:positions" || key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
-  if (key === "drawer:sidekick:stop") {
+  if (key === "drawer:sidekick:stop" || key === "drawer:permission:requested") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key.startsWith("entry:")) {

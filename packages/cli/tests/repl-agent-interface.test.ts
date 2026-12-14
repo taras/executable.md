@@ -2217,20 +2217,14 @@ describe("U2 — the program performs a permission, end to end", () => {
       yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
 
-      yield* page.until("the request being announced", requestShown);
-      // Nothing opened by itself: the request is a fact on its turn, and no
-      // drawer is up to answer it with.
-      expect(drawerOpen(page.screen())).toBe(false);
-      expect(page.screen().shows(ALLOW_ONCE)).toBe(false);
-
-      // Activate the request fact, then choose one offered option, through the
-      // ordinary normalized boundary — the pointer, which the row above proves
-      // asks for the same thing Enter does. The fact is reached where the screen
-      // draws it: this frame gives the Transcript a column of its own and the
-      // request stands in it, so there is no surface to open first.
-      yield* page.press(ASKING);
+      // Nothing else was open, so the live request opened its own drawer with
+      // the provider's choices. Presenting it decided nothing.
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(page.screen().shows(ALLOW_ONCE)).toBe(true);
+      expect(stub.outcomes.size).toBe(0);
+
+      // Choose one offered option through the ordinary normalized boundary — the
+      // pointer, which the row above proves asks for the same thing Enter does.
 
       yield* page.press(ALLOW_ONCE);
       // The program performs it: `perform()` calls the session's authority, and
@@ -2274,11 +2268,7 @@ describe("U2 — the program performs a permission, end to end", () => {
       yield* page.key("Tab");
       yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
-      yield* page.until("the request being announced", requestShown);
-
-      // Open it the way a person does: the request stands in the Transcript's
-      // own column at this size, and activating that row is what opens it.
-      yield* page.press(ASKING);
+      // The live request opened its own drawer on this free screen.
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(page.screen().shows("Escape or close denies")).toBe(true);
       expect(stub.outcomes.size).toBe(0);
@@ -2368,9 +2358,12 @@ describe("U4 — the loop wakes for Agent work", () => {
       yield* page.until("the request being announced", requestShown);
       expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
       expect(terminal.fed).toBe(keystrokes);
-      // Arriving opened nothing and moved nobody: no drawer is up.
-      expect(drawerOpen(page.screen())).toBe(false);
-      expect(page.screen().shows("Escape or close denies")).toBe(false);
+      // Arriving on a free screen opened the drawer without a keystroke, and
+      // presenting it answered nothing.
+      yield* page.until("the permission drawer", (one) => drawerOpen(one));
+      expect(page.screen().shows("Escape or close denies")).toBe(true);
+      expect(terminal.fed).toBe(keystrokes);
+      expect(stub.outcomes.size).toBe(0);
 
       yield* leave(page);
     });
@@ -4047,62 +4040,163 @@ describe("EU1 — selecting an entry moves the transcript locus and nothing else
 });
 
 /**
- * A permission arriving on Entries says so and takes nothing (#870 UI14).
+ * A live permission that needs a person is presented, not taken (#1688 UI14).
  *
- * Permission stays Sessions-owned. Arrival is a fact on the turn that is waiting,
- * and the screen's whole job here is to say that the fact exists and where it is
- * answered — not to go there. A screen that routed, opened the drawer or moved
- * focus would take a person off the entry they were reading to answer something
- * they had not asked to see.
+ * On a free screen the request opens the existing Sessions drawer by itself,
+ * naming the asking turn, its call and the provider's own choices. Under another
+ * modal that modal keeps focus and its typed input; `Permission requested` opens
+ * the live request, and settling it returns to the interrupted input. Presenting
+ * a request never answers it, and its countdown appears only for a Prompt that
+ * carries a timeout.
  */
-describe("U2 — a pending permission announces itself without taking the screen", () => {
+const TIMED_REVIEW = '<Session name="reviewer"><Prompt text="review" timeout="90s" /></Session>';
+
+const QUESTION_BESIDE_REVIEW = [
+  "```js eval",
+  `const named = ${JSON.stringify({
+    type: "object",
+    properties: { label: { type: "string" } },
+    required: ["label"],
+    additionalProperties: false,
+  })};`,
+  "```",
+  "",
+  "<All>",
+  '<Spawn><Elicit schema={named} as="answer">Name the release</Elicit></Spawn>',
+  '<Spawn><Session name="reviewer"><Prompt text="review" /></Session></Spawn>',
+  "</All>",
+].join("\n");
+
+describe("U2 — a pending permission opens itself on a free screen", () => {
   beforeAll(() => useTempFileCompiler());
   beforeEach(journalBeforeEach(OWNER));
 
-  it("UI14: the frame says a permission waits in Sessions, and changes no route or focus", function* () {
+  it("UI14: arrival opens the drawer with the turn, call, choices and Prompt deadline, deciding nothing", function* () {
+    const stub = createStub({
+      review: {
+        streaming: true,
+        permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
+      },
+    });
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* useAgentPage(stub);
+      yield* pasteDraft(page, TIMED_REVIEW);
+      yield* page.key("Tab");
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.key("Enter");
+
+      const open = yield* page.until("the permission drawer", (one) => drawerOpen(one));
+      expect(open.shows("Write")).toBe(true);
+      expect(open.shows("call call-1")).toBe(true);
+      expect(open.shows("review ·")).toBe(true);
+      for (const choice of ALL_KINDS) {
+        expect(open.shows(`[${choice.name}]`)).toBe(true);
+      }
+      // The Prompt's own timeout, which presenting the request leaves unchanged.
+      expect(open.shows("Prompt times out in 90s")).toBe(true);
+      expect(stub.outcomes.size).toBe(0);
+
+      yield* page.press(ALLOW_ONCE);
+      yield* answered(stub, "call-1");
+      expect(stub.outcomes.get("call-1")).toEqual({ outcome: "selected", optionId: "once" });
+      expect(stub.answers.get("call-1")).toBe(1);
+      yield* page.until("the drawer closing", (one) => !drawerOpen(one));
+      yield* leave(page);
+    });
+  });
+
+  it("UI14: under an entry question, Permission requested opens the request and returns to the typed answer", function* () {
+    const stub = createStub({
+      review: {
+        queued: true,
+        streaming: true,
+        permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
+      },
+    });
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* useAgentPage(stub);
+      yield* pasteDraft(page, QUESTION_BESIDE_REVIEW);
+      yield* page.key("Tab");
+      yield* page.key("Tab");
+      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.key("Enter");
+
+      // The entry's own question, opened and half answered.
+      yield* page.until("the question offered", (one) => one.shows("[answer]"));
+      yield* page.press("[answer]");
+      yield* page.until("the question form", (one) => one.shows("[submit]"));
+      yield* page.type("half typed");
+      yield* page.until("the typed answer", (one) => one.shows("half typed"));
+
+      // The request arrives under that modal. The question keeps focus and its
+      // input; the request is offered and nothing decides it. The review is the
+      // second spawn, so it runs on the second child coroutine.
+      stub.start(BUILDER);
+      const offered = yield* page.until("the request offered", (one) =>
+        one.shows("[Permission requested]"),
+      );
+      expect(offered.shows("Name the release")).toBe(true);
+      expect(offered.shows("half typed")).toBe(true);
+      expect(offered.shows(ALLOW_ONCE)).toBe(false);
+      expect(stub.outcomes.size).toBe(0);
+
+      // Activating the action opens the live request without answering it.
+      yield* page.press("[Permission requested]");
+      const permission = yield* page.until("the permission drawer", (one) => one.shows(ALLOW_ONCE));
+      expect(permission.shows("call call-1")).toBe(true);
+      // An unbounded Prompt has no countdown.
+      expect(permission.shows("times out")).toBe(false);
+      expect(stub.outcomes.size).toBe(0);
+
+      // Settling it returns to the interrupted question with its input intact.
+      yield* page.press(ALLOW_ONCE);
+      yield* answered(stub, "call-1");
+      expect(stub.answers.get("call-1")).toBe(1);
+      const back = yield* page.until(
+        "the question again",
+        (one) => one.shows("Name the release") && !one.shows(ALLOW_ONCE),
+      );
+      expect(back.shows("half typed")).toBe(true);
+      expect(back.shows("[Permission requested]")).toBe(false);
+      yield* leave(page);
+    });
+  });
+
+  it("UI14: a withdrawn request retires its action and a late activation reaches no successor", function* () {
     const { session } = yield* asking({
       review: { streaming: true, permission: { toolCallId: "call-1", kind: "edit" } },
     });
-
-    // Reading an entry, with a draft, before anything is pending.
-    const before = Object.freeze({
-      ...initialState("agents"),
-      draft: "a draft nobody may take",
-      route: Object.freeze({ ...initialState("agents").route, draft: "a draft nobody may take" }),
-    });
-    const quiet = reading(before, session);
-    const surface = quiet.state.route.surface;
-
     yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
+    const retired = session.agent.requests[0]?.key ?? "";
 
-    // The same state, read again now that a request is pending. Nothing about
-    // where the person is has changed.
-    const after = reading(before, session);
-    expect(after.state.route.surface).toBe(surface);
-    expect(after.state.route.drawers).toEqual([]);
-    expect(after.state.route.session).toBe(before.route.session);
-    expect(after.state.route.at).toBe(before.route.at);
-    expect(after.state.draft).toBe("a draft nobody may take");
-    expect(after.state.permission).toBe(before.permission);
-    // The location is the same string it was: a pending request is process-local
-    // and is carried in no canonical member.
-    expect(after.location).toBe(quiet.location);
+    // Under the History drawer the request is offered, not opened.
+    const history = Object.freeze({
+      ...initialState("agents"),
+      route: Object.freeze({
+        ...initialState("agents").route,
+        drawers: Object.freeze([{ kind: "history" as const }]),
+      }),
+    });
+    const offered = yield* describedBy(reading(history, session));
+    expect(offered.some((one) => one.key === "drawer:permission:requested")).toBe(true);
 
-    // And the frame says it, naming where it is answered rather than going there.
-    const rows = yield* describedBy(after);
-    const guidance = rows.find((one) => one.key === "guidance")?.label ?? "";
-    expect(guidance).toContain("waiting for permission");
-    expect(guidance).toContain("open Sessions");
-    // Said, not done: the permission drawer is not mounted on this surface.
-    expect(rows.some((one) => one.key.startsWith("drawer:permission:"))).toBe(false);
+    // The request goes without a decision from this screen.
+    expect(session.permissions.choose(retired, "once")).toBe(true);
+    yield* until(session, "the request gone", () => session.agent.requests.length === 0);
+    const after = yield* describedBy(reading(history, session));
+    expect(after.some((one) => one.key === "drawer:permission:requested")).toBe(false);
 
-    // The control that answers it is the one Sessions already had. Crossing to it
-    // is a thing the person does, and then the request is there to be settled.
-    const moved = onSessions(session, before);
-    const sessions = yield* describedBy(reading(moved, session));
-    expect(sessions.some((one) => one.key.startsWith("sessions:request:"))).toBe(true);
-    // And the draft crossed with them.
-    expect(moved.draft).toBe("a draft nobody may take");
+    // A late activation and a late choice name the retired key and do nothing.
+    const late = reduceRepl(
+      history,
+      { kind: "select-permission", request: retired },
+      session.model,
+      liveReading(session),
+    );
+    expect(late.state.permission).toBeUndefined();
+    expect(late.state.refusal).toBeDefined();
+    expect(session.permissions.choose(retired, "once")).toBe(false);
   });
 });
 
@@ -4159,6 +4253,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
     it(`C3: at ${size.columns}x${size.rows} the draft survives settling, edits, and becomes Entry 2`, function* () {
       const stub = createStub({
         review: {
+          queued: true,
           streaming: true,
           permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
         },
@@ -4176,36 +4271,19 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
         yield* page.key("Enter");
 
-        // That a request is waiting is read from the one row that says what the
-        // execution is doing, because that row is on the screen at both sizes —
-        // the chronology the request lives on is not: a narrow frame mounts one
-        // routed outlet and this route selects Entries. Matched on the word both
-        // spellings of that state share: the narrow one is `Entry 1 permission`
-        // and the wide one `Entry 1 waiting for permission`, and what each says
-        // to do differs too — a frame that draws the list says to activate the
-        // request and one that does not says where to open it.
-        yield* page.until("the request being announced", (one) => one.shows("permission"));
-        // Arrival opened nothing, which is the row before this one's claim.
-        expect(drawerOpen(page.screen())).toBe(false);
-        expect(page.screen().shows(ALLOW_ONCE)).toBe(false);
-
-        // 1. The next entry, typed while the request is waiting and before the
-        // drawer is opened over it. Focus returns to the draft on its own once
-        // the first entry is admitted.
+        // 1. The next entry, typed while the asking turn is still queued. Focus
+        // returns to the draft on its own once the first entry is admitted.
+        yield* stub.reached(REVIEWER);
         const TYPED = "C3-KEPT";
         yield* draftText(page, TYPED);
         expect(draftShows(page.screen(), TYPED)).toBe(true);
 
-        // 2. Answered once, through the ordinary controls and the one authority.
-        // Where one outlet is routed the chronology is behind its own tab and a
-        // person opens it first; where the Transcript has a column the request
-        // already stands in it, and there is no surface to cross to.
-        if (!requestShown(page.screen())) {
-          yield* page.press("Sessions", TABS);
-          yield* page.until("the request standing in Sessions", requestShown);
-        }
-        yield* page.press(ASKING);
+        // 2. The request arrives and, with no other modal open, its drawer
+        // opens by itself. The draft is held, not consumed, and the request is
+        // answered once through the ordinary controls and the one authority.
+        stub.start(REVIEWER);
         yield* page.until("the permission drawer", (one) => drawerOpen(one));
+        expect(stub.outcomes.size).toBe(0);
         expect(page.screen().shows(ALLOW_ONCE)).toBe(true);
         yield* page.press(ALLOW_ONCE);
         yield* answered(stub, "call-1");

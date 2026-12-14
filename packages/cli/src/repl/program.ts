@@ -99,6 +99,8 @@ import {
   permissionSettled,
   offering,
   permissionWithdrawn,
+  permissionPresentable,
+  nextPermissionSecond,
   presentationFor,
   createHistoryMapPreparation,
   presentedDrawer,
@@ -386,6 +388,20 @@ interface RestoreReading {
 }
 
 const RESTORE_INTERRUPTED = "Session restoration was interrupted.";
+
+/** The next second a live frame changes at: chat activity or a permission countdown. */
+function nextFrameSecond(
+  view: Parameters<typeof nextChatActivitySecond>[0],
+  admission: Parameters<typeof nextChatActivitySecond>[1],
+): number | undefined {
+  const chat = nextChatActivitySecond(view, admission);
+  const permission = nextPermissionSecond(view);
+  return chat === undefined
+    ? permission
+    : permission === undefined
+      ? chat
+      : Math.min(chat, permission);
+}
 
 export function* withColdReplStartup(
   location: string,
@@ -3643,9 +3659,11 @@ function* drive(
     }
 
     let formQuestion = current.overlay.question;
+    /** The pending permission requests already presented, or offered while occupied. */
+    const presentedRequests = new Set<string>();
     activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
     let activitySecond =
-      first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
+      first === undefined ? undefined : nextFrameSecond(first.view, first.admission);
     while (true) {
       const second = activitySecond;
       const taken = yield* second === undefined
@@ -3924,6 +3942,33 @@ function* drive(
         state = permissionWithdrawn(state);
       }
 
+      // A live request that needs a person opens its drawer on a free screen.
+      // Presenting it answers nothing. Under another modal the request is offered
+      // through `Permission requested` instead, and it opens here once that
+      // screen is free again.
+      for (const key of [...presentedRequests]) {
+        if (!current.agent.requests.some((request) => request.key === key)) {
+          presentedRequests.delete(key);
+        }
+      }
+      const arriving = current.agent.requests.find(
+        (request) => !presentedRequests.has(request.key),
+      );
+      if (arriving !== undefined && permissionPresentable(state)) {
+        presentedRequests.add(arriving.key);
+        const presented = reduceRepl(
+          state,
+          { kind: "select-permission", request: arriving.key },
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+        );
+        if (presented.state.refusal === undefined) {
+          state = presented.state;
+        }
+      } else if (state.permission !== undefined) {
+        presentedRequests.add(state.permission);
+      }
+
       // A question that has gone while its drawer was up. Teardown and a
       // settlement elsewhere can both end one, and the drawer over it then
       // resolves to nothing — so it is withdrawn here rather than left to fail
@@ -4060,7 +4105,7 @@ function* drive(
       }
       keepCommitted(committed);
       activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
-      activitySecond = nextChatActivitySecond(committed.view, committed.admission);
+      activitySecond = nextFrameSecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
       }
