@@ -212,45 +212,6 @@
             <Terminal.WaitForText text={"ROUND "+round.id} row={35} as="back" />
             <Terminal.Click at={back} />
           </Each>
-          <Terminal.WaitForText text="Rounds" row={1} as="rounds" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text="> 3  ✓" />
-          <Terminal.Key key="End" />
-          <Terminal.WaitForText text="> 1  ✓" />
-          <Terminal.Key key="Home" />
-          <Terminal.WaitForText text="> 3  ✓" />
-          <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="> 2  ✓" />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Three handoffs" />
-          <Terminal.WaitForText text="ROUND 3" row={35} present={false} />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text="> 2  ✓" />
-          <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="> 1  ✓" />
-          <Terminal.Key key="Escape" />
-          <Terminal.WaitForText text="Three handoffs" />
-          <Terminal.Click at={rounds} />
-          <Each in={["pointer","keyboard"]} let="mode">
-            <Terminal.WaitForText text="> 2  ✓" />
-            <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="> 1  ✓" />
-            <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Close" as="close" />
-            <Terminal.Screenshot name={"close-"+mode} />
-            <If condition={mode === "pointer"}>
-              <Terminal.Click at={close} />
-              <Else><Terminal.Key key="Enter" /></Else>
-            </If>
-            <Terminal.WaitForText text="Rounds: choose a round" present={false} />
-            <Terminal.WaitForText text="Three handoffs" />
-            <Terminal.Click at={rounds} />
-          </Each>
-          <Terminal.WaitForText text="1  ✓" as="invoice" />
-          <Terminal.Click at={invoice} />
-          <Terminal.WaitForText text="The invoice totals" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text="> 1  ✓" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>
@@ -259,7 +220,7 @@
 </Test>
 
 
-<Test name="A three-digit running Round stays visible and the picker retains cancelled Round 6" timeout="180s">
+<Test name="A three-digit running Round stays visible" timeout="180s">
   <Cwd as="checkout" />
   <XMD.Build checkout={checkout}>
     <TempDir>
@@ -295,60 +256,9 @@
           <Terminal.WaitForText text="357 ✓" row={35} as="tip" />
           <Terminal.Click at={tip} />
           <Terminal.WaitForText text="ROUND 357" row={35} />
-          <Terminal.WaitForText text="Rounds" row={1} as="rounds" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text="> 357  ✓" as="newest" />
-          <Terminal.WaitForText text="356  ✓" row={newest.row+1} />
-          <Terminal.WaitForText text="355  ✓" row={newest.row+2} />
-          <Terminal.Key key="End" />
-          <Terminal.WaitForText text=">   1  ✓" />
-          <Terminal.WaitForText text="  6  -" />
-          <Terminal.Screenshot name="oldest-visible" />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Cart review 1" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text=">   1  ✓" />
-          <Terminal.Screenshot name="reopened-oldest" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>
     </TempDir>
   </XMD.Build>
 </Test>
-
-<Each in={[{cols:160, rows:36, count:22}, {cols:120, rows:30, count:18}, {cols:72, rows:20, count:10}]} let="size">
-  <Test name={"Reopening reveals the first offscreen Round at "+size.cols+" columns"} timeout="90s">
-    <Cwd as="checkout" />
-    <XMD.Build checkout={checkout}>
-      <Terminal columns={size.cols} rows={size.rows}>
-        <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Entry 1" />
-          <Terminal.Key key="Ctrl+C" />
-        </XMD.Repl>
-        <Let as="home" value={seed.resume.home} />
-        <Let as="location" value={seed.location} />
-        <Let as="count" value={size.count} />
-
-        ```sh exec
-        deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/seed-history.ts" "{home}" "{location}" {count}
-        ```
-
-        <XMD.Repl resume={seed.resume}>
-          <Terminal.WaitForText text="Rounds" as="rounds" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text={"> "+count+"  ✓"} />
-          <Terminal.WaitForText text="  2  ✓" />
-          <Terminal.WaitForText text="  1  ✓" present={false} />
-          <Terminal.Key key="End" />
-          <Terminal.WaitForText text=">  1  ✓" />
-          <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="Round 1 · ✓ completed" />
-          <Terminal.WaitForText text="Cart review" />
-          <Terminal.Click at={rounds} />
-          <Terminal.WaitForText text=">  1  ✓" />
-          <Terminal.Screenshot name={"picker-overflow-"+size.cols} />
-        </XMD.Repl>
-      </Terminal>
-    </XMD.Build>
-  </Test>
-</Each>

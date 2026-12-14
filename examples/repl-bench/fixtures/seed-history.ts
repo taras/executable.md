@@ -39,13 +39,6 @@ await main(function* () {
     documents.set(155, reviewSource);
   } else if (rounds === 8) {
     documents.set(7, reviewSource);
-  } else if (rounds === 356) {
-    documents.set(
-      6,
-      '<Elicit as="answer" schema={{type:"object",properties:{},additionalProperties:false}}>Approve the cart?</Elicit>',
-    );
-    documents.set(355, "<Output>The invoice totals match the saved checkout.</Output>");
-    documents.set(356, "<Output>Three handoffs are staged for publication.</Output>");
   }
   yield* useHostFiles();
   const { session, execution } = yield* useHarness(undefined, {
@@ -65,16 +58,9 @@ await main(function* () {
     if (!started.ok) {
       throw started.error;
     }
-    if (rounds === 356 && number === 6) {
-      const stopped = yield* session.stopEntry(started.value.entry);
-      if (!stopped.ok) {
-        throw stopped.error;
-      }
-    } else {
-      const finished = yield* started.value.join();
-      if (!finished.ok) {
-        throw finished.error;
-      }
+    const finished = yield* started.value.join();
+    if (!finished.ok) {
+      throw finished.error;
     }
   }
   if (execution.chat.form !== "paired") {

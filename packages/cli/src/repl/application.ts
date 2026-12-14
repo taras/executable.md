@@ -1255,7 +1255,6 @@ export interface ReplState {
     readonly first?: string;
     readonly order?: number;
   };
-  readonly pickingRounds?: boolean;
   /**
    * Whether the Entries catalog is open over this reading.
    *
@@ -2652,12 +2651,11 @@ export function reduceRepl(
               restore: state.catalog
                 ? {
                     kind: "reveal" as const,
-                    key: state.pickingRounds ? "entries:heading" : "work:crumbs",
+                    key: "work:crumbs",
                   }
                 : chosen.state.restore,
               historyLevel: undefined,
               catalog: false,
-              pickingRounds: false,
               inspection: undefined,
               draftOpen: false,
             }),
@@ -2702,15 +2700,6 @@ export function reduceRepl(
         restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "rail:return" },
       });
     }
-    case "open-round-picker": {
-      const entry = state.route.scopes[0] ?? model.entries.at(-1)?.key;
-      return settled({
-        ...state,
-        catalog: true,
-        pickingRounds: true,
-        restore: { kind: "reveal", key: entry === undefined ? "drawer:close" : `entry:${entry}` },
-      });
-    }
     case "open-catalog": {
       // The Entries reading, selected explicitly, and then the overlay over it.
       // Everything else this location names stands: the scope path, the history
@@ -2727,7 +2716,7 @@ export function reduceRepl(
       return opened.state.refusal === undefined
         ? {
             ...opened,
-            state: Object.freeze({ ...opened.state, catalog: true, pickingRounds: false }),
+            state: Object.freeze({ ...opened.state, catalog: true }),
           }
         : opened;
     }
@@ -2735,7 +2724,7 @@ export function reduceRepl(
       // Put away, and nothing else put away with it. The scope being read, the
       // marker, the filter and both drafts are exactly as they were: dismissing
       // a catalog is not choosing anything in it.
-      return settled(Object.freeze({ ...state, catalog: false, pickingRounds: false }));
+      return settled(Object.freeze({ ...state, catalog: false }));
     }
     case "open-drawer": {
       if (action.drawer.kind === "live-elicit") {
@@ -2831,7 +2820,7 @@ export function reduceRepl(
         });
       }
       if (state.route.drawers.length === 0 && state.catalog) {
-        return settled({ ...state, catalog: false, pickingRounds: false });
+        return settled({ ...state, catalog: false });
       }
       if (state.route.drawers.length === 0) {
         // Escape over Configure closes Configure, by the one transition its own
@@ -7066,24 +7055,19 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     styleOf("pane-heading", { selected: routed === "sessions" && !(narrow && showSidekick) }),
     { here: view.focused },
   );
-  // The staged screen has no permanent catalog column, so its way to the
-  // catalog opens one over the reading. The ordinary composition still routes
-  // to its own Entries surface, where the column is already drawn.
   const toEntries = row(
     "entries:heading",
     workspace === undefined
       ? `${selected(routed === "entries" && !(narrow && showSidekick))}Entries`
       : "Rounds",
-    workspace === undefined
-      ? { select: "surface", surface: "entries" }
-      : { select: "round-picker" },
+    { select: "surface", surface: "entries" },
     styleOf("pane-heading", { selected: routed === "entries" && !(narrow && showSidekick) }),
     { here: view.focused },
   );
   // The way between surfaces belongs to neither of them. A narrow frame mounts
   // one outlet, so both controls are described there whichever composition is
   // drawing it; a wider staged frame reaches the catalog through the selected
-  // work's own Entries control instead.
+  // work's current breadcrumb instead.
   if (workspace === undefined || narrow) {
     items.push(toSessions);
   }
@@ -7112,7 +7096,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       ...workspaceHeadings(view, context.selector, {
         transcript: !narrow || routed === "sessions",
         work: showEntry && !(narrow && roundEditorVisible(view)),
-        entries: !narrow && !workCovered,
       }),
     );
   }
@@ -9211,7 +9194,7 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        catalog && view.state.pickingRounds ? "Close" : "[close]",
+        "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : catalog
@@ -9221,8 +9204,8 @@ function drawerFor(
             : asking === undefined
               ? { select: "close" }
               : { select: "sidekick-question-close" },
-        styleOf(catalog && view.state.pickingRounds ? "button-title" : "action"),
-        { here: view.focused, ...(catalog && view.state.pickingRounds ? { button: true } : {}) },
+        styleOf("action"),
+        { here: view.focused },
       ),
     );
   }
@@ -9631,7 +9614,7 @@ function drawerContent(
     };
   }
   if (open === undefined && presentedCatalog(view)) {
-    return catalogContent(view, width, historyWindow);
+    return catalogContent(view, width);
   }
   if (open === undefined) {
     // No route drawer, so this is one of the Sidekick's own two drawers if
@@ -10101,58 +10084,7 @@ function configurationSummary(settings: SessionConfiguration | undefined): strin
  * An execution with no entry says so once, inertly. A placeholder is not a
  * control: there is nothing to go to.
  */
-function catalogContent(
-  view: ReplView,
-  width: number,
-  window?: Pick<ReplWindow, "from" | "count">,
-): DrawerContent {
-  if (view.state.pickingRounds) {
-    const entries = view.model.entries;
-    const end = entries.length - (window?.from ?? 0);
-    const from = Math.max(0, end - (window?.count ?? entries.length));
-    const keyAt = (index: number) => "entry:" + entries[index].key;
-    return {
-      ...(window ? { historyWindowed: true } : {}),
-      title: drawerTitle("Rounds: choose a round", undefined, width),
-      titleStyle: styleOf("drawer-title"),
-      dismissing: undefined,
-      entering: false,
-      content: entries
-        .slice(from, end)
-        .reverse()
-        .map((entry, offset) => {
-          const index = end - 1 - offset;
-          const key = `entry:${entry.key}`;
-          const state = workState(entry, view.model, view.live);
-          const number = String(entry.order).padStart(
-            String(view.model.entries.at(-1)?.order ?? 0).length,
-          );
-          const runs: ReplTokenRun[] = [
-            { text: number, token: "output" },
-            { text: "  " + state.word[0], token: state.style.role },
-          ];
-          return {
-            described: row(
-              key,
-              runText(runs),
-              {
-                select: "scope",
-                scopes: [entry.key],
-                revealEntries: true,
-                reveal: {
-                  Home: keyAt(entries.length - 1),
-                  End: keyAt(0),
-                  ArrowUp: keyAt(Math.min(entries.length - 1, index + 1)),
-                  ArrowDown: keyAt(Math.max(0, index - 1)),
-                },
-              },
-              styleOf(state.style.role, { selected: view.focused === key }),
-              { here: view.focused, claim: focusClaim(view), runs },
-            ),
-          };
-        }),
-    };
-  }
+function catalogContent(view: ReplView, width: number): DrawerContent {
   const rows = entryContent(
     view.model,
     view.focused,
@@ -13394,8 +13326,7 @@ export function admissionFor(input: {
     );
     const rows =
       slot.window === DRAWER_WINDOW
-        ? (presentedCatalog(view) && view.state.pickingRounds) ||
-          view.selection.drawers.at(-1)?.kind === "history"
+        ? view.selection.drawers.at(-1)?.kind === "history"
           ? undefined
           : drawerContent(view, widths.drawer, preview, notices, details)?.content
         : slot.window === QUEUE_WINDOW
@@ -13525,15 +13456,6 @@ function offsetFor(
   sessions: ReplSessionSequence,
 ): number {
   const held = offsetOf(view, window);
-  if (window === DRAWER_WINDOW && presentedCatalog(view) && view.state.pickingRounds) {
-    const key = focusClaim(view);
-    const index = key && view.model.entries.findIndex((entry) => "entry:" + entry.key === key);
-    if (typeof index === "number" && index >= 0 && capacity > 0) {
-      const at = total - 1 - index;
-      return Math.min(Math.max(held, at - capacity + 1), at);
-    }
-    return held;
-  }
   if (window === QUEUE_WINDOW && capacity > 0 && view.state.restore?.kind === "reveal") {
     const requested = view.state.restore.key;
     const at = queueSequence(staged(view) ?? workspaceOf(), queue).findIndex(
@@ -13735,9 +13657,6 @@ function totalOf(
   // admits and what it draws cannot disagree about how tall a notice is.
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     return historyRounds(view)?.length ?? Math.max(1, view.navigation.checkpoints.length);
-  }
-  if (window === DRAWER_WINDOW && presentedCatalog(view) && view.state.pickingRounds) {
-    return view.model.entries.length;
   }
   return drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ?? 0;
 }
@@ -14406,8 +14325,7 @@ function workspaceEntry(view: ReplView): ReplEntry | undefined {
  * The staged left column's own headings, and the selected work's.
  *
  * The Transcript names itself and its conversation selector; the selected work
- * names the entry and the scopes being read as breadcrumbs, with the way to the
- * Entries catalog in front of them and the entry's state at the end.
+ * names the entry and the scopes being read as breadcrumbs, with the entry's state at the end.
  *
  * The selector is a control, not a caption: activating it shows the
  * conversations this reading actually holds, as the same choices the Sessions
@@ -14437,8 +14355,6 @@ function workspaceHeadings(
   shown: {
     readonly transcript: boolean;
     readonly work: boolean;
-    /** Whether this heading owns the Entries control, or a surface bar does. */
-    readonly entries: boolean;
   },
 ): readonly Described[] {
   const items: Described[] = [];
@@ -14465,20 +14381,6 @@ function workspaceHeadings(
   }
   if (!shown.work) {
     return items;
-  }
-  if (shown.entries) {
-    items.push(
-      row(
-        "entries:heading",
-        "Rounds",
-        // The catalog, over this reading. The staged composition keeps no
-        // permanent column for it, so routing to a surface would be routing to
-        // a screen with nothing new on it.
-        { select: "round-picker" },
-        styleOf("navigate"),
-        { here: view.focused },
-      ),
-    );
   }
   const entry = workspaceEntry(view);
   if (entry === undefined) {
@@ -15581,7 +15483,7 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       );
     }
     if (roundEditorVisible(view)) {
-      add("draft", nextRound(view) + " ✎");
+      add("draft", latest + 1 + " ✎");
     }
     if (level === undefined) {
       add("head", "── " + HEAD_LABELS[view.navigation.head]);
@@ -15892,8 +15794,6 @@ const WORKSPACE_HEADERS: readonly {
   readonly gap: number;
   readonly left: readonly string[];
   readonly right: readonly string[];
-  /** The left group where one outlet is routed, if it differs. */
-  readonly outletLeft?: readonly string[];
 }[] = Object.freeze([
   Object.freeze({
     id: "transcript",
@@ -15904,13 +15804,7 @@ const WORKSPACE_HEADERS: readonly {
   Object.freeze({
     id: "work",
     gap: 1,
-    // The Entries control where this heading owns it. A narrow frame's surface
-    // bar holds that control instead, and one key is one mounted node — so the
-    // outlet's own heading is the breadcrumb alone. The breadcrumb itself is a
-    // group rather than a key: every name but the innermost is a control that
-    // goes to it.
-    left: Object.freeze(["entries:heading", "work:crumb:*", "work:crumbs"]),
-    outletLeft: Object.freeze(["work:crumb:*", "work:crumbs"]),
+    left: Object.freeze(["work:crumb:*", "work:crumbs"]),
     right: Object.freeze(["work:state"]),
   }),
   Object.freeze({
@@ -15936,24 +15830,6 @@ const WORKSPACE_HEADERS: readonly {
     ]),
   }),
 ]);
-
-/** One staged header's two groups, as the frame drawing it holds them. */
-function headerGroupsOf(
-  id: string,
-  outlet: boolean,
-):
-  | { readonly gap: number; readonly left: readonly string[]; readonly right: readonly string[] }
-  | undefined {
-  const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
-  if (spec === undefined) {
-    return undefined;
-  }
-  return {
-    gap: spec.gap,
-    left: outlet ? (spec.outletLeft ?? spec.left) : spec.left,
-    right: spec.right,
-  };
-}
 
 /**
  * How many cells the Transcript's selector has to say its name in.
@@ -16077,15 +15953,10 @@ export function workspaceHeaderLines(
       .filter((one): one is string => one !== undefined && one !== "")
       .join(" ".repeat(gap));
 
-  const outlet = profileFor(view.size) === "narrow";
   const lines: { key: string; text: string; room: number }[] = [];
   for (const header of WORKSPACE_HEADERS) {
-    const groups = headerGroupsOf(header.id, outlet);
-    if (groups === undefined) {
-      continue;
-    }
-    const left = said(headerKeysOf(groups.left, screen.rows), header.gap);
-    const right = said(headerKeysOf(groups.right, screen.rows), header.gap);
+    const left = said(headerKeysOf(header.left, screen.rows), header.gap);
+    const right = said(headerKeysOf(header.right, screen.rows), header.gap);
     if (left === "" || right === "") {
       continue;
     }
@@ -16248,7 +16119,7 @@ function workspacePresentation(input: {
    * than an overlay.
    */
   const headerRows = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
-    const spec = headerGroupsOf(id, outlet);
+    const spec = WORKSPACE_HEADERS.find((header) => header.id === id);
     if (spec === undefined) {
       return [];
     }
