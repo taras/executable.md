@@ -1250,7 +1250,7 @@ the region at the same fixed control as Tab and dismisses the hints.
 | --- | --- |
 | 1 | Sidekick Message |
 | 2 | Transcript |
-| 3 | Round reading |
+| 3 | Round |
 | 4 | Round editor, or **+ New Round** when the editor is closed |
 | 5 | Tabs/Configure |
 | 6 | Right reading |

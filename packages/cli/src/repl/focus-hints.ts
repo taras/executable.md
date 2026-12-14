@@ -21,7 +21,7 @@ const DESTINATIONS: Readonly<
 > = {
   "1": { label: "Message", anchors: ["sidekick:message"] },
   "2": { label: "Transcript", anchors: ["transcript:title", "transcript:heading"] },
-  "3": { label: "Round reading", anchors: ["work:crumbs", "entries:heading"] },
+  "3": { label: "Round", anchors: ["work:crumbs", "entries:heading"] },
   "4": { label: "Draft", anchors: ["footer:input"] },
   "5": { label: "Tabs", anchors: ["tab:sidekick", "tab:bindings"] },
   "6": { label: "Reading pane", anchors: ["sidekick:heading:usage:", "binding:anchor"] },
