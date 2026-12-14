@@ -6,8 +6,10 @@
  * it would put a wrong report on a real issue — so it raises, during the read
  * phase, before any mutation.
  */
-import { createContext } from "effection";
-import type { Context, Operation } from "effection";
+import { createContext, Err, Ok } from "effection";
+import type { Context, Operation, Result } from "effection";
+import { when } from "@effectionx/converge";
+import type { ConvergeOptions } from "@effectionx/converge";
 import { Stdio } from "@effectionx/process";
 
 import { CI_WORKFLOW, REPORT_LABEL } from "./main-health.ts";
@@ -245,7 +247,7 @@ export function githubReads(repo: string): GitHubReads {
 
 const CI_PATH = ".github/workflows/ci.yml";
 
-/** Parse the `retry` output the report job hands to the retry and fallback jobs. */
+/** Parse the `retry` output the report job hands to the retry job. */
 export function toRetry(source: string): Retry {
   const retry = fields(JSON.parse(source), "the retry source");
   return {
@@ -313,6 +315,104 @@ export function* retryFailedJobs(
 
   yield* gh.run(["run", "rerun", String(retry.run), "--failed", "--repo", repo]);
   return "rerun";
+}
+
+/** The `timeout-minutes` on the retry job, held here so the two cannot drift. */
+export const RETRY_JOB_TIMEOUT_MINUTES = 60;
+
+/**
+ * A failed-jobs rerun repeats the failed shards and `green`, which takes less
+ * than a whole CI run. The wait expires before the job does, so the job says
+ * what it last saw, and the reconciliation after it still runs.
+ */
+export const RERUN_WAIT_MILLISECONDS = 50 * 60 * 1000;
+
+export const RERUN_POLL_MILLISECONDS = 30 * 1000;
+
+/** Thrown to keep `when()` converging; never escapes this module. */
+class RerunPending extends Error {}
+
+/**
+ * Wait for the rerun of the classified attempt to complete, and return it.
+ *
+ * A rerun started with `GITHUB_TOKEN` need not deliver its own `workflow_run`
+ * event, so the job that asked for it waits instead. It reads the next
+ * attempt by number rather than the run's latest attempt: right after the
+ * request, the run can still describe the completed first attempt, and that
+ * conclusion is not the rerun's. A read that fails — including the attempt
+ * not existing yet — is waited through, and the last one is what a timeout
+ * reports. An attempt that belongs to another run or commit ends the wait.
+ */
+export function* awaitRerun(
+  repo: string,
+  source: string,
+  options: ConvergeOptions & { note?: (message: string) => void } = {},
+): Operation<Run> {
+  const { note = console.log, ...converging } = options;
+  const gh = yield* Gh.expect();
+  const retry = toRetry(source);
+  const attempt = retry.attempt + 1;
+  let said: string | undefined;
+
+  function* poll(): Operation<Result<Run>> {
+    let run: Run;
+    let line: string;
+    try {
+      run = toRun(
+        JSON.parse(
+          yield* gh.run(["api", `repos/${repo}/actions/runs/${retry.run}/attempts/${attempt}`]),
+        ),
+      );
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${run.status} (${run.url})`;
+    } catch (error) {
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${describe(error)}`;
+      if (line !== said) {
+        note(line);
+        said = line;
+      }
+      throw new RerunPending(line);
+    }
+
+    if (run.id !== retry.run || run.attempt !== attempt || run.headSha !== retry.sha) {
+      return Err(
+        new Error(
+          `run ${retry.run} attempt ${attempt} answered as run ${run.id} attempt ` +
+            `${run.attempt} at ${run.headSha}, not the rerun of ${retry.sha}`,
+        ),
+      );
+    }
+    if (run.status === "completed") {
+      return Ok(run);
+    }
+    if (line !== said) {
+      note(line);
+      said = line;
+    }
+    throw new RerunPending(line);
+  }
+
+  const timeout = converging.timeout ?? RERUN_WAIT_MILLISECONDS;
+  let converged: Result<Run>;
+  try {
+    converged = (yield* when(poll, {
+      interval: RERUN_POLL_MILLISECONDS,
+      ...converging,
+      timeout,
+    })).value;
+  } catch (error) {
+    if (error instanceof RerunPending) {
+      throw new Error(`no completed rerun within ${timeout}ms — still ${error.message}`);
+    }
+    throw error;
+  }
+  if (!converged.ok) {
+    throw converged.error;
+  }
+  return converged.value;
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function githubIssues(repo: string): IssueOperations {

@@ -63,17 +63,19 @@ jobs:
             --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
 
   # A first attempt that failed only because Deno lost an npm download is rerun
-  # instead of reported, and its next attempt is reconciled like any other. Only
-  # this job may rerun a workflow, and that is all it may do.
+  # instead of reported. A rerun this token starts need not deliver its own
+  # `workflow_run` event, so this job also waits for the rerun to complete —
+  # outside the report lane, which stays free meanwhile. Only this job may rerun
+  # a workflow, and that is all it may do.
   retry:
     needs: report
     if: needs.report.outputs.retry != ''
     # Wake-ups that classify the same attempt queue here, and the later one
-    # finds the run already rerun.
+    # finds the run already rerun and waits for the same attempt.
     concurrency:
       group: main-health-retry-${{ fromJSON(needs.report.outputs.retry || '{}').run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     permissions:
       actions: write
       contents: read
@@ -87,22 +89,24 @@ jobs:
         with:
           deno-version: v2.9.5
 
-      - name: Rerun the failed jobs of the classified CI attempt
+      - name: Rerun the failed jobs of the classified CI attempt and wait for it
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RETRY: ${{ needs.report.outputs.retry }}
         run: deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts
 
-  # A retry that did not succeed — refused, failed before its script, or
-  # cancelled — would otherwise leave the red attempt reported nowhere. This
-  # reconciles main again in the report job's lane with recovery disabled, so a
-  # red attempt opens an ordinary incident with triage. It reconciles whatever
-  # is authoritative now: queued in this lane, it can displace a newer pending
-  # report job whose red would otherwise be lost.
-  fallback:
+  # Whatever the retry job ended with — a completed rerun, a refused or failed
+  # request, a wait that timed out, or cancellation — this reconciles main again
+  # in the report job's lane with recovery disabled. A green rerun writes
+  # nothing, and a red one opens an ordinary incident with triage. It reconciles
+  # whatever is authoritative now: queued in this lane, it can displace a newer
+  # pending report job whose red would otherwise be lost. A completion event
+  # the rerun does deliver reconciles in the same lane, and the incident's
+  # marker keeps the second one from writing again.
+  after-retry:
     needs: [report, retry]
-    if: always() && needs.report.outputs.retry != '' && needs.retry.result != 'success'
+    if: always() && needs.report.outputs.retry != ''
     concurrency:
       group: main-health
     runs-on: ubuntu-latest
@@ -131,22 +135,22 @@ jobs:
           deno run --frozen --allow-env --allow-run=gh \
             --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
 
-  # At most one of `report` and `fallback` hands over a source.
+  # At most one of `report` and `after-retry` hands over a source.
   triage:
-    needs: [report, fallback]
+    needs: [report, after-retry]
     if: >-
-      !cancelled() && (needs.report.outputs.source != '' || needs.fallback.outputs.source != '')
+      !cancelled() && (needs.report.outputs.source != '' || needs['after-retry'].outputs.source != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read
       contents: read
     outputs:
-      source: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}
+      source: ${{ needs.report.outputs.source || needs['after-retry'].outputs.source }}
       receipt: ${{ steps.receipt.outputs.judgments }}
       artifact: ${{ steps.diagnostics.outputs.artifact-id }}
     env:
-      SOURCE: ${{ needs.report.outputs.source || needs.fallback.outputs.source }}
+      SOURCE: ${{ needs.report.outputs.source || needs['after-retry'].outputs.source }}
     steps:
       - name: Record the selected CI attempt
         id: source
@@ -254,7 +258,7 @@ jobs:
 
   publish-triage:
     needs: triage
-    # A status function, because `fallback` is usually skipped and a skipped
+    # A status function, because `after-retry` is usually skipped and a skipped
     # ancestor would otherwise skip this job too.
     if: >-
       !cancelled() && needs.triage.result == 'success' &&
