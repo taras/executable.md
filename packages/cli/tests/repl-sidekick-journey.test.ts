@@ -67,13 +67,22 @@ import { Markdown, sourceDigest, previewGeneratedXmdRoot } from "@executablemd/c
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
 import { sidekickChatLines } from "../src/repl/application.ts";
-import { sidekickChatRows, sidekickTurnRows } from "../src/repl/program.ts";
+import {
+  createSidekickRowProjection,
+  sidekickChatRows,
+  sidekickTurnRows,
+} from "../src/repl/program.ts";
 import { designatedResults } from "../src/repl/sidekick/feedback.ts";
 import { rootReads } from "../src/repl/sidekick/requests.ts";
 import { ReplClock } from "../src/repl/frame.ts";
 import { ReplHost } from "../src/repl/host.ts";
 import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
-import type { SidekickOwner, SidekickTurn } from "../src/repl/sidekick/owner.ts";
+import type {
+  SidekickLiveTurn,
+  SidekickOwner,
+  SidekickPreview,
+  SidekickTurn,
+} from "../src/repl/sidekick/owner.ts";
 import type { PairedChatStorage } from "../src/repl/sidekick/repository.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
 import type { SubmitReceipt } from "../src/repl/sidekick/controls.ts";
@@ -1796,6 +1805,111 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
 
   it("PV1: control — a successful generation leaves one reply in that same item", function* () {
     yield* oneItem(false);
+  });
+
+  /**
+   * The screen's projection keeps the saved rows of an unchanged reading while
+   * a response streams, and composes what a fresh projection of the same facts
+   * composes at every moment: before the message, through each preview, and
+   * after the saved account, its answer and its status replace the preview.
+   */
+  function* retainedThroughOneResponse(failing: boolean): Operation<void> {
+    const held = yield* useHarness();
+    held.fake.script({ reply: "<Output>Earlier.</Output>\n" });
+    expect((yield* held.owner.message("earlier")).ok).toBe(true);
+    held.fake.script({
+      deltas: ["<Output>One", " two", " three.</Output>\n"],
+      holdsEachPiece: true,
+      ...(failing ? { stopReason: "refusal" } : {}),
+    });
+
+    const project = createSidekickRowProjection();
+    function composed(
+      known: SidekickReading,
+      preview: SidekickPreview | undefined,
+      live: SidekickLiveTurn | undefined,
+    ) {
+      const rows = project(known, preview, live);
+      expect(rows).toEqual(createSidekickRowProjection()(known, preview, live));
+      return rows;
+    }
+    function now() {
+      const read = held.owner.reading;
+      if (!read.ok) {
+        throw read.error;
+      }
+      return {
+        known: read.value,
+        preview: held.owner.previewing,
+        rows: composed(read.value, held.owner.previewing, held.owner.live),
+      };
+    }
+
+    const before = now();
+    expect(before.rows.immutableChat).toBe(true);
+    const task = yield* spawn(() => held.owner.message("stream"));
+    const during: ReturnType<typeof now>[] = [];
+    for (const output of ["One", "One two"]) {
+      yield* held.fake.streamingTurns(1);
+      yield* awaited(`the preview ${output}`, () => held.owner.previewing?.output === output);
+      during.push(now());
+      held.fake.releaseDeltas();
+    }
+    const [first, second] = during;
+    if (first === undefined || second === undefined) {
+      throw new Error("The stream was not observed twice.");
+    }
+    expect(second.known).toBe(first.known);
+    expect(second.rows.immutableChat).toBeUndefined();
+    // The same saved row objects on both frames: the unchanged reading's history
+    // was not composed again for a moved preview.
+    const saved = first.rows.chat.filter((row) => row.kind !== "preview");
+    expect(saved.map((row) => row.kind)).toEqual(["person", "reply", "person"]);
+    saved.forEach((row, index) => expect(second.rows.chat[index]).toBe(row));
+    const savedTurns = first.rows.turns.filter((row) => !row.running);
+    expect(savedTurns).toHaveLength(1);
+    savedTurns.forEach((row, index) => expect(second.rows.turns[index]).toBe(row));
+    const streamed = (rows: ReturnType<typeof now>["rows"]) =>
+      rows.chat.filter((row) => row.kind === "preview").map((row) => row.text);
+    expect(streamed(first.rows)).toEqual(["One"]);
+    expect(streamed(second.rows)).toEqual(["One two"]);
+
+    expect((yield* task).ok).toBe(true);
+    const after = now();
+    expect(after.known).not.toBe(second.known);
+    const answered = after.rows.chat.filter((row) => row.kind !== "person");
+    expect(answered.map((row) => row.kind)).toEqual(
+      failing ? ["reply", "incomplete"] : ["reply", "reply"],
+    );
+    // The preview became its saved account in the item it was shown in.
+    const preview = first.rows.chat.find((row) => row.kind === "preview");
+    expect(answered[1]?.key).toBe(preview?.key);
+    expect(after.rows.turns.map((row) => row.state)).toEqual(
+      failing ? ["completed", "failed"] : ["completed", "completed"],
+    );
+    if (failing) {
+      expect(answered[1]?.retry).not.toBe(undefined);
+    } else {
+      expect(answered[1]?.request).toBe(
+        after.rows.chat.findLast((row) => row.kind === "person")?.key,
+      );
+    }
+    // The address is a live fact of its own: the same reading without the
+    // preview that named the attempt shows that attempt under its own turn.
+    const unaddressed = composed(after.known, undefined, undefined);
+    if (failing) {
+      expect(after.preview).not.toBe(undefined);
+      expect(unaddressed.chat.at(-1)?.key).not.toBe(answered[1]?.key);
+    }
+    expect(composed(after.known, after.preview, undefined).chat).toEqual(after.rows.chat);
+  }
+
+  it("PV1: retained rows — a failed generation recomposes only what moved", function* () {
+    yield* retainedThroughOneResponse(true);
+  });
+
+  it("PV1: retained rows — a successful generation recomposes only what moved", function* () {
+    yield* retainedThroughOneResponse(false);
   });
 
   it("PV1: a reply that says nothing to the person leaves no preview behind", function* () {
