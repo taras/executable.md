@@ -2081,3 +2081,79 @@ the sent draft and show one pending message, with a spinner and elapsed time.
     </Terminal>
   </XMD.Build>
 </Test>
+
+## A permission inside a Sidekick-submitted Round
+
+<Let as="auditPeer" select="code">
+  ~~~~~~xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Audit fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+
+  <WhenPrompt template={"{?context}The person says:\n\nSay hello first."} />
+  <Let as="hello" select="code">
+  ```xmd
+  <Output>Earlier exchange complete.</Output>
+  ```
+  </Let>
+  {hello}
+
+  <WhenPrompt template={"{?context}The person says:\n\nRun the audit round."} />
+  <Let as="submit" select="code">
+  `````xmd
+  <Let as="entry" select="code">
+  ````xmd
+  <AgentProvider name="audit-permission-fixture" defaultAgent="fixture"><Session name="audit"><Prompt text="audit-A" /></Session></AgentProvider>
+  ````
+  </Let>
+  <REPL.EntryInput>{entry}</REPL.EntryInput>
+  <REPL.Submit />
+  `````
+  </Let>
+  {submit}
+
+  <WhenPrompt template="{?text}" />
+  <Let as="reviewed" select="code">
+  ```xmd
+  <Output>Audit round reviewed.</Output>
+  ```
+  </Let>
+  {reviewed}
+  ~~~~~~
+</Let>
+
+<Test name="The submitting chat attributes a direct answer to a Round permission" timeout="120s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <File path="audit-peer.md">{auditPeer}</File>
+    <Cwd as="scratch" />
+    <ReplBench columns={160} rows={36} waitTimeout="15s" sidekick-agent={scratch + "/audit-peer.md"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+      <ReplBench.Type text="Say hello first." />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Earlier exchange complete." />
+      <ReplBench.Type text="Run the audit round." />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="> [Allow audit once]" as="allow" />
+      <ReplBench.WaitForText text="audit-A ·" />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" />
+      <ReplBench.WaitForText text="[Deny audit once]" />
+      <Try>
+        <File path="permission-peer.log" as="early" />
+        <Fail message={"The peer recorded a decision before anyone chose: " + early} />
+        <Catch></Catch>
+      </Try>
+      <ReplBench.Click at={allow} />
+      <ReplBench.WaitForText text="Allow audit once chosen" />
+      <ReplBench.WaitForText text="decided by you" />
+      <ReplBench.WaitForText text="Audit round reviewed." />
+      <ReplBench.WaitForText text="audit A complete" />
+      <ReplBench.WaitForText text="permission requested:" present={false} />
+      <File path="permission-peer.log" as="decided" />
+      <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: "allow-A"}]} />
+    </ReplBench>
+  </TempDir>
+</Test>

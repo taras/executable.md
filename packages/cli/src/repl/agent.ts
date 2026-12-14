@@ -155,6 +155,21 @@ export interface ReplLivePermission {
 }
 
 /**
+ * One permission request this process settled, and who decided it.
+ *
+ * Process-local and never retained: it lets the chat that submitted a Round say
+ * what was decided for that Round's request while this process runs.
+ */
+export interface ReplPermissionDecision {
+  readonly request: string;
+  readonly entry: string;
+  readonly title: string | undefined;
+  /** The offered choice's name, or none for a dismissal. */
+  readonly choice: string | undefined;
+  readonly by: "person";
+}
+
+/**
  * Where one observed Prompt sits, and what it became.
  *
  * A slot outlives the live turn it began as. Publication changes where a turn's
@@ -204,6 +219,8 @@ export interface ReplAgentReading {
   /** Live turns in the order their Prompts were observed. */
   readonly turns: readonly ReplLiveTurn[];
   readonly requests: readonly ReplLivePermission[];
+  /** The requests this process settled, earliest first. */
+  readonly decisions: readonly ReplPermissionDecision[];
   /**
    * Every Prompt this process observed, live or since published.
    *
@@ -511,8 +528,11 @@ export function useReplAgent(
     let reading: ReplAgentReading = Object.freeze({
       turns: Object.freeze([]),
       requests: Object.freeze([]),
+      decisions: Object.freeze([]),
       slots: Object.freeze([]),
     });
+    /** Who decided each request this session settled. */
+    const decisions: ReplPermissionDecision[] = [];
     /**
      * Session-wide, so one key and one place mean one thing across every entry.
      *
@@ -543,6 +563,7 @@ export function useReplAgent(
       reading = Object.freeze({
         turns: Object.freeze((live?.turns ?? []).map(frozenTurn)),
         requests: Object.freeze((live?.requests ?? []).map(frozenRequest)),
+        decisions: Object.freeze([...decisions]),
         slots: Object.freeze(placed.map(frozenSlot)),
       });
     }
@@ -858,6 +879,7 @@ export function useReplAgent(
         if (!live.choices.some((choice) => choice.optionId === option)) {
           return false;
         }
+        decided(live, live.choices.find((choice) => choice.optionId === option)?.name);
         live.settle({ outcome: "selected", optionId: option });
         return true;
       },
@@ -868,10 +890,23 @@ export function useReplAgent(
         }
         // A dismissal while the session continues is a denial the provider turn
         // resumes with, decided by the one authoritative rule.
+        decided(live, undefined);
         live.settle(denyPermission(live.request));
         return true;
       },
     };
+
+    function decided(live: LiveRequest, choice: string | undefined): void {
+      decisions.push(
+        Object.freeze({
+          request: live.key,
+          entry: attached?.entry ?? "",
+          title: live.title,
+          choice,
+          by: "person" as const,
+        }),
+      );
+    }
 
     function publisherFor(attachment: Attachment): AgentPromptPublisher {
       return {
@@ -1092,6 +1127,7 @@ export function useReplAgent(
       // woken.
       failures.length = 0;
       transferred.length = 0;
+      decisions.length = 0;
       attached = undefined;
       // Projected, not announced. A reader still holding this owner sees a
       // retired one; nothing is pushed into consumers that are themselves going

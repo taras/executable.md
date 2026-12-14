@@ -812,6 +812,7 @@ function conversations(turns: readonly ReplSessionTurn[]): readonly string[] {
 export const NO_AGENT: ReplAgentReading = Object.freeze({
   turns: Object.freeze([]),
   requests: Object.freeze([]),
+  decisions: Object.freeze([]),
   slots: Object.freeze([]),
 });
 
@@ -14303,6 +14304,7 @@ function workComposed(
         });
       }
     }
+    found.push(...roundPermissions(staging.live, entry.key, entry.order));
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
@@ -14319,6 +14321,57 @@ function workComposed(
     }
   }
   return found;
+}
+
+/**
+ * What the submitting chat says about its Round's native permissions.
+ *
+ * A pending request names what the agent wants to do and opens the live request
+ * for a direct answer. A settled one says what was chosen and who decided it.
+ * Both are this process's own readings and nothing is retained.
+ */
+function roundPermissions(
+  live: ReplLive,
+  entry: string,
+  order: number,
+): readonly ReplChatComposed[] {
+  const rows: ReplChatComposed[] = [];
+  const turns = new Set(
+    live.agent.turns.filter((turn) => turn.entry === entry).map((turn) => turn.key),
+  );
+  for (const request of live.agent.requests) {
+    if (!turns.has(request.turn)) {
+      continue;
+    }
+    const wants = request.title ?? request.kind ?? request.toolCallId;
+    rows.push({
+      kind: "text",
+      key: `sidekick:work:${entry}:permission:${request.key}`,
+      text: `${CONTROL_ROOM}↳ Round ${order} permission requested: ${wants}`,
+      style: styleOf("waiting"),
+    });
+    rows.push({
+      kind: "text",
+      key: `sidekick:work:${entry}:permission:${request.key}:answer`,
+      text: `${CONTROL_ROOM}${MARKER_ROOM}[Answer permission]`,
+      style: styleOf("action"),
+      action: { select: "permission", request: request.key },
+    });
+  }
+  for (const decision of live.agent.decisions) {
+    if (decision.entry !== entry) {
+      continue;
+    }
+    const what = decision.title === undefined ? "" : ` for ${decision.title}`;
+    const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
+    rows.push({
+      kind: "text",
+      key: `sidekick:work:${entry}:decision:${decision.request}`,
+      text: `${CONTROL_ROOM}↳ ${chose}${what} · decided by you`,
+      style: styleOf("metadata"),
+    });
+  }
+  return rows;
 }
 
 function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {
