@@ -14502,7 +14502,7 @@ function workspaceHeadings(
     view.selection.ancestry.length <= 1;
   const names = [
     running || readingRound
-      ? `Round ${entry.order} · ${state.word.toLowerCase()}`
+      ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
       : `Entry ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
