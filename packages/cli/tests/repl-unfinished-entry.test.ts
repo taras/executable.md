@@ -287,6 +287,36 @@ function* history(f: Fixture) {
   return { path, bytes: yield* readTextFile(path) };
 }
 
+/**
+ * The REPL's GitHub settings for one test: its API base, the workflow setting
+ * the REPL must ignore, and the credential the platform transport reads.
+ */
+function* replGitHub(base: string, workflow: string | undefined, token?: string) {
+  yield* API.Env.around({
+    *env([name], next) {
+      if (name === "XMD_REPL_GITHUB_BASE_URL") {
+        return base;
+      }
+      if (name === "XMD_WORKFLOW_GITHUB_PULL_REQUESTS") {
+        return workflow;
+      }
+      return yield* next(name);
+    },
+  });
+  if (token === undefined) {
+    return;
+  }
+  const previous = process.env.GH_TOKEN;
+  process.env.GH_TOKEN = token;
+  yield* ensure(() => {
+    if (previous === undefined) {
+      delete process.env.GH_TOKEN;
+    } else {
+      process.env.GH_TOKEN = previous;
+    }
+  });
+}
+
 const OWNER = "packages/cli/tests/repl-unfinished-entry.test.ts";
 const OBSERVATION_SOURCE = "observation-host";
 
@@ -528,17 +558,11 @@ describe(REPOSITORY_SUITE, () => {
 });
 
 describe("joined entry diagnostics", () => {
-  it("settles a search outside the allowlist and permits a successor", function* () {
-    yield* API.Env.around({
-      *env([name], next) {
-        if (name === "XMD_WORKFLOW_GITHUB_PULL_REQUESTS") {
-          return undefined;
-        }
-        return yield* next(name);
-      },
-    });
+  it("settles a search of a non-GitHub origin and permits a successor", function* () {
+    const server = yield* usePullRequestServer();
+    yield* replGitHub(server.url, undefined);
     const f = yield* fixture();
-    yield* runGit(f.A, ["remote", "add", "origin", "https://github.com/octo/project"]);
+    yield* runGit(f.A, ["remote", "add", "origin", "https://example.com/octo/project"]);
     const call = yield* submit(f, '<GitHub.Search query="is:issue" as="page" />');
     expect((yield* deadline(call.submission.join())).ok).toBe(false);
     expect(yield* deadline(call.task)).toBe(1);
@@ -550,8 +574,9 @@ describe("joined entry diagnostics", () => {
     );
     expect(entry.value).toMatchObject({
       status: "failed",
-      failure: expect.stringContaining("has not authorized search"),
+      failure: expect.stringContaining("does not name a GitHub repository"),
     });
+    expect(server.requests).toEqual([]);
 
     const successor = value(yield* f.root.session.submit("The session is still usable."));
     value(yield* deadline(successor.join()));
@@ -559,46 +584,114 @@ describe("joined entry diagnostics", () => {
   });
 
   beforeEach(journalBeforeEach(OWNER));
-  it("searches the selected GitHub repository and retains the search result", function* () {
+  it("searches and reads a PR of the selected repository without workflow configuration (#1682)", function* () {
+    const token = "repl-search-test-token";
+    const server = yield* usePullRequestServer({
+      token,
+      pullRequests: [{ number: 7, headSha: "a".repeat(40), reviews: [] }],
+    });
+    yield* replGitHub(server.url, undefined, token);
+    const f = yield* fixture();
+    yield* runGit(f.A, ["remote", "add", "origin", "https://github.com/octo/project"]);
+    const search = yield* submit(
+      f,
+      '<GitHub.Search query="is:pr unref" perPage={30} as="results" />',
+    );
+    value(yield* deadline(search.submission.join()));
+    expect(yield* deadline(search.task)).toBe(0);
+    const read = yield* submit(
+      f,
+      '<PullRequest url="https://github.com/octo/project/pull/7" as="pr" />',
+    );
+    value(yield* deadline(read.submission.join()));
+    expect(yield* deadline(read.task)).toBe(0);
+
+    expect(server.requests[0]).toEqual({
+      method: "GET",
+      path: "/search/issues",
+      authorization: "Bearer " + token,
+      query: "repo:octo/project is:pr unref",
+    });
+    expect(server.requests.slice(1)).toContainEqual({
+      method: "GET",
+      path: "/repos/octo/project/pulls/7",
+      authorization: "Bearer " + token,
+    });
+    const bindings = value(yield* f.root.session.bindings());
+    expect(bindings.results).toEqual({ total_count: 0, incomplete_results: false, items: [] });
+    expect(bindings.pr).toMatchObject({
+      value: { number: 7, url: "https://github.com/octo/project/pull/7" },
+    });
+    const saved = yield* history(f);
+    expect(saved.bytes).toContain('"type":"github_search"');
+    expect(saved.bytes).not.toContain(token);
+    yield* f.task.halt();
+  });
+
+  it("ignores a workflow endpoint and allowlist that exclude the selected repository", function* () {
     const token = "repl-search-test-token";
     const server = yield* usePullRequestServer({ token });
-    const previous = process.env.GH_TOKEN;
-    process.env.GH_TOKEN = token;
-    yield* ensure(() => {
-      if (previous === undefined) {
-        delete process.env.GH_TOKEN;
-      } else {
-        process.env.GH_TOKEN = previous;
-      }
-    });
-
-    const repository = "https://github.com/octo/project";
-    yield* API.Env.around({
-      *env([name], next) {
-        if (name === "XMD_WORKFLOW_GITHUB_PULL_REQUESTS") {
-          return JSON.stringify({ endpoint: server.url, allowed: [repository] });
-        }
-        return yield* next(name);
-      },
-    });
+    yield* replGitHub(
+      server.url,
+      JSON.stringify({
+        endpoint: "http://127.0.0.1:9",
+        allowed: ["https://github.com/octo/other"],
+      }),
+      token,
+    );
     const f = yield* fixture();
-    yield* runGit(f.A, ["remote", "add", "origin", repository]);
+    yield* runGit(f.A, ["remote", "add", "origin", "https://github.com/octo/project"]);
     const call = yield* submit(f, '<GitHub.Search query="is:issue" as="page" />');
     value(yield* deadline(call.submission.join()));
     expect(yield* deadline(call.task)).toBe(0);
 
     expect(server.requests).toEqual([
-      { method: "GET", path: "/search/issues", authorization: "Bearer " + token },
+      {
+        method: "GET",
+        path: "/search/issues",
+        authorization: "Bearer " + token,
+        query: "repo:octo/project is:issue",
+      },
     ]);
     expect(value(yield* f.root.session.bindings()).page).toEqual({
       total_count: 0,
       incomplete_results: false,
       items: [],
     });
-    const saved = yield* history(f);
-    expect(saved.bytes).toContain('"type":"github_search"');
-    expect(saved.bytes).not.toContain(token);
     yield* f.task.halt();
+  });
+
+  it("reports a missing credential and an unreachable API distinctly from authorization", function* () {
+    const server = yield* usePullRequestServer();
+    // Closed before the search, so its port refuses the connection.
+    const closed = yield* scoped(function* () {
+      return (yield* usePullRequestServer()).url;
+    });
+    for (const [base, token, diagnostic] of [
+      [server.url, "", "requires a credential"],
+      [closed, "repl-search-test-token", "could not complete the request"],
+    ]) {
+      yield* scoped(function* () {
+        yield* replGitHub(base ?? "", undefined, token);
+        const f = yield* fixture();
+        yield* runGit(f.A, ["remote", "add", "origin", "https://github.com/octo/project"]);
+        const call = yield* submit(f, '<GitHub.Search query="is:issue" as="page" />');
+        expect((yield* deadline(call.submission.join())).ok).toBe(false);
+        expect(yield* deadline(call.task)).toBe(1);
+        const saved = yield* history(f);
+        const cold = value(projectRepl(yield* readRecords(saved.path)));
+        const entry = value(
+          yield* readEntryJournal({ entry: 1 }, { entries: cold.entries, printing: undefined }),
+        );
+        expect(entry.value).toMatchObject({
+          status: "failed",
+          failure: expect.stringContaining(diagnostic ?? ""),
+        });
+        expect(JSON.stringify(entry.value)).not.toContain("has not authorized");
+        yield* f.task.halt();
+      });
+    }
+    expect(server.requests).toEqual([]);
   });
 
   it("E3/E4/E5: exact earlier outcomes coexist with a live idle entry and joined Stop cleanup", function* () {

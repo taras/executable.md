@@ -439,6 +439,41 @@ describe("GitHub repository search", () => {
     expect(provider.requests).toEqual([]);
   });
 
+  it("refuses workflow and ordinary searches without a matching allowlist before credentials or transport", function* () {
+    const remote = yield* useBareRemote(REMOTE);
+    const checkout = yield* useNamedOriginCheckout(remote, REPOSITORY);
+    const source = `<Repository name="search" url="${REPOSITORY}">\n<GitHub.Search query="is:pr" as="page" />\n</Repository>`;
+    for (const configuration of [
+      {},
+      { allowed: [] },
+      { allowed: ["https://github.com/octo/other"] },
+    ]) {
+      const provider = searchProvider();
+      const options = { ...provider.options, configuration };
+      const ordinary = yield* raised(
+        runOrdinaryDocument('<GitHub.Search query="is:pr" as="page" />', {
+          cwd: checkout.root,
+          root: yield* useTempDirectory("github-search"),
+          gitHubPullRequests: options,
+        }),
+      );
+      expect(String(ordinary)).toContain("has not authorized search");
+      const root = yield* useStorageRoot();
+      yield* withStorage(root, function* () {
+        const database = yield* createRun();
+        const workflow = yield* raised(
+          runWorkflowDocument(database, source, {
+            composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+            gitHubPullRequests: options,
+          }),
+        );
+        expect(String(workflow)).toContain("has not authorized search");
+      });
+      expect(provider.credentials).toEqual([]);
+      expect(provider.requests).toEqual([]);
+    }
+  });
+
   it("forwards native Boolean operators on search terms", function* () {
     const remote = yield* useBareRemote(REMOTE);
     const checkout = yield* useNamedOriginCheckout(remote, REPOSITORY);
@@ -568,7 +603,24 @@ describe("GitHub repository search", () => {
       }),
     );
     expect(String(error)).toContain("requires a credential");
+    expect(String(error)).not.toContain("has not authorized");
     expect(unavailable.requests).toHaveLength(0);
+
+    const unreachable = searchProvider([REPOSITORY], () => {
+      throw new Error("private-transport-detail");
+    });
+    const failed = yield* raised(
+      runOrdinaryDocument(doc, {
+        cwd: checkout.root,
+        root,
+        gitHubPullRequests: unreachable.options,
+      }),
+    );
+    expect(String(failed)).toContain("could not complete the request");
+    expect(String(failed)).not.toContain("has not authorized");
+    expect(String(failed)).not.toContain("private-transport-detail");
+    expect(unreachable.credentials).toEqual(["token"]);
+    expect(unreachable.requests).toHaveLength(1);
 
     for (const [response, diagnostic] of [
       [{ status: 429, body: "private-provider-detail" }, "did not return a search page"],

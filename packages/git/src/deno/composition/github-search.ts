@@ -24,6 +24,7 @@ import {
 import {
   gitHubPullRequestReadResolver,
   type GitHubPullRequestsOptions,
+  type GitHubReadResolver,
   pullRequestAllowed,
 } from "./pull-request-reads.ts";
 
@@ -39,12 +40,22 @@ function invalid(): PullRequestReadError {
   );
 }
 
+/**
+ * Install repository search over the host's GitHub read policy.
+ *
+ * `resolved` is the same read resolver the host's pull-request reads use. Its
+ * default requires a matching `allowed` list, which is the workflow and
+ * ordinary-run policy. A host whose policy admits reads without a list, as the
+ * REPL's does, supplies a resolver answering with an endpoint-only
+ * configuration. Either way admission is decided before a credential or a
+ * transport is opened, and the selected repository alone scopes the query.
+ */
 export function useGitHubSearch(
   options: GitHubPullRequestsOptions,
   locator: (selection: RepositorySelection) => Operation<string | undefined>,
   refuseUnavailable: (message: string) => Error = unavailable,
+  resolved: GitHubReadResolver = gitHubPullRequestReadResolver(options),
 ): Operation<void> {
-  const resolved = gitHubPullRequestReadResolver(options);
   return GitHubSearch.around({
     *search([selection, request]): Operation<SearchResult> {
       const origin = yield* locator(selection);
@@ -55,7 +66,10 @@ export function useGitHubSearch(
       const name = `${repository.owner}/${repository.repository}`;
       const url = `https://github.com/${name}`;
       const configuration = yield* resolved.authorized();
-      if (!configuration?.allowed || !pullRequestAllowed(configuration.allowed, url)) {
+      if (
+        configuration === undefined ||
+        (configuration.allowed !== undefined && !pullRequestAllowed(configuration.allowed, url))
+      ) {
         throw refuseUnavailable("this host has not authorized search in the selected Repository.");
       }
       const apiBase = options.access?.endpoint ?? configuration.endpoint ?? GITHUB_API;

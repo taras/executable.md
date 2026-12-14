@@ -112,10 +112,13 @@ export function* useReplGitHubSearch(
   entryOwner: string,
   locator: (selection: RepositorySelection) => Operation<string | undefined>,
 ): Operation<void> {
+  // The REPL read policy: the same resolver, API base and authentication as
+  // this host's pull-request reads, and no workflow repository list.
   yield* useGitHubSearch(
-    { host: denoGitHubSource },
+    {},
     locator,
     (message) => new Error(SEARCH_ELEMENT + ": " + message),
+    replGitHubPullRequestReadResolver(),
   );
   yield* PullRequestReadExecution.around({
     search: ([repository, request, transport, validate]) =>
