@@ -412,7 +412,8 @@
           <If condition={reason === "interrupted"}>
             <Terminal.Type text="Hold this exchange." />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[U] Hold this exchange." count={2} />
+            <Terminal.WaitForText text="[U] Hold this" count={2} />
+            <Terminal.WaitForText text="[U] Hold this exchange." />
             <Terminal.WaitForText text="[S] working" />
             <Terminal.WaitForText text="Stop" />
           </If>
@@ -1352,7 +1353,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text="HEAD · EMPTY" />
         <Terminal.WaitForText text="(preview): Checking now" as="comment" />
-        <Terminal.WaitForText text="[S] working" as="working" />
+        <Terminal.WaitForText text="evaluating reply · 3s ⠸" endOfLine={true} as="working" />
         <Terminal.WaitForText text="ReviewHold · " count={1} timeout="5s" />
         <Terminal.WaitForText text="ReviewHold · 2s" endOfLine={true} as="line" timeout="5s" />
         <Terminal.Region name="sidekick-composer">

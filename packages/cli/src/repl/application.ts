@@ -2175,7 +2175,7 @@ const EMPTY_MODEL: ReplModel = Object.freeze({
  * Whether answering this action needs the frame's measured admission.
  *
  * Viewport actions use the measured window. Other branches of `reduceRepl`
- * decides from the state, the model and this process's overlay alone. It
+ * decide from the state, the model and this process's overlay alone. It
  * lives here because the reducer reads `admission`.
  *
  * The root measures a frame before the action when this is true. For a
@@ -13614,8 +13614,8 @@ function chatResponseActivity(view: ReplView, workspace: ReplWorkspace) {
     : undefined;
 }
 
-function componentSeconds(activity: ReplActivity, at: number): number {
-  return Math.max(0, Math.floor(at - activity.started));
+function elapsedSeconds(start: number, at: number): number {
+  return Math.max(0, Math.floor(at - start));
 }
 
 export function nextChatActivitySecond(
@@ -13637,7 +13637,7 @@ export function nextChatActivitySecond(
   let next =
     component === undefined
       ? Infinity
-      : component.started + componentSeconds(component, view.frameAt) + 1;
+      : component.started + elapsedSeconds(component.started, view.frameAt) + 1;
   const reading = view.live.sidekick;
   const pending = reading?.current ? reading.pending : undefined;
   if (pending !== undefined && (!window.more || view.restorationNotice !== undefined)) {
@@ -13681,10 +13681,6 @@ interface ReplChatComponentActivity {
 }
 
 const SIDEKICK_SPINNER = ["⠋", "⠙", "⠹", "⠸"];
-
-function elapsedSeconds(start: number, at: number): number {
-  return Math.max(0, Math.floor(at - start));
-}
 
 function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string | undefined {
   const reading = view.live.sidekick;
@@ -13732,7 +13728,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
             entry: detail.entry,
             reply: response?.reply,
             label: inertCommandText(detail.labels.join(" › ")).replaceAll("\n", " "),
-            elapsed: componentSeconds(detail, view.frameAt ?? detail.started),
+            elapsed: elapsedSeconds(detail.started, view.frameAt ?? detail.started),
           },
     pendingStatus: pendingSidekickStatus(view, workspace),
     activity: chatActivity(view, workspace).map(({ slot, activity }) => ({
