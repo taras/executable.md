@@ -3185,6 +3185,14 @@ checkout or `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`. An Enterprise PR URL names
 `provider="github"` explicitly. A paired `<PullRequest>` uses the publication
 configuration and requires matching Push evidence from the entry.
 
+On the same hosts, `<GitHub.Search>` uses this REPL API base and the caller's
+GitHub authentication. It ignores `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`,
+including any endpoint or repository list set there. A search requires an
+authenticated Repository selection with a GitHub origin. That selection
+supplies the repository for the query at the chosen API base. The
+[repository search contract](workflow-workspace-spec.md#github-repository-search)
+owns query scoping, response validation and replay.
+
 ## What the head says the execution is doing
 
 Seven states and no eighth, in one precedence, each a fact about retained

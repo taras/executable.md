@@ -19,8 +19,8 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Session continuation across agent CLI releases | [Decision record 005](decisions/005-current-executable-session-continuation.md); [ACP client sessions](acp-client-spec.md#sessions-ownership-routes-and-attachment) and [native launch executable binding](native-agent-session-launch-spec.md#executable-build-binding) own current behavior. |
 | REPL checkout concurrency | [DEC-018](#dec-018-repl-entries-take-no-shared-git-directory-lock); [the REPL specification](repl-spec.md#the-repositories-and-worktrees-an-entry-selected) owns current behavior. |
 | Structural indentation and standalone lines | [Decision record 006](decisions/006-structural-indentation.md); [the language specification](executable-mdx-spec.md#structural-indentation-and-standalone-lines) owns current behavior. |
-
 | Workspace Search file disclosure | [DEC-020](#dec-020-match-authorized-project-files-before-disclosure) records the timing tradeoff. The [REPL specification](repl-spec.md#workspace-search) owns the order. |
+| GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
 
 ---
 
@@ -1010,3 +1010,15 @@ identical empty pages for an absent query and a query found only in withheld
 files. The latter took about 86 ms longer with match-first ordering. The
 decision accepts this timing distinction while withholding result identities,
 counts and continuations. REPL history processing keeps its existing order.
+
+## DEC-021: Use the REPL GitHub read policy for repository search
+
+[PR #1531](https://github.com/taras/executable.md/pull/1531) installed retained
+search in REPL entries and required the workflow repository allowlist. This
+made finding a PR require extra authorization even when the same entry could
+already read the PR. [Issue #1682](https://github.com/taras/executable.md/issues/1682)
+supersedes that REPL admission decision. Search now shares the
+[REPL GitHub read policy](repl-spec.md#the-issue-an-entry-filed-and-the-one-it-read).
+The authenticated Repository selection still determines where to search.
+The [search specification](workflow-workspace-spec.md#github-repository-search)
+owns that boundary and the existing workflow and ordinary-run allowlist policy.

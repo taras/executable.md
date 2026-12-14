@@ -80,7 +80,7 @@ Providers answer those operations. Runtime entrypoints install the appropriate a
 
 `@executablemd/workflow` adds run identity, retained storage, lifecycle, replay, and Workspace boundaries. It depends on Core, durable-streams, and runtime. Core imports neither Workflow nor Git.
 
-`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It extends Workflow through Workflow’s published boundaries; Workflow imports no Git feature.
+`@executablemd/git` owns repository composition, Git operations, Git-host behavior, issues, and pull requests. It extends Workflow through Workflow’s published boundaries; Workflow imports no Git feature. For [GitHub repository search](specs/workflow-workspace-spec.md#github-repository-search), the authenticated Repository selection supplies the target and the Git adapter applies the execution host's read policy.
 
 `@executablemd/agent` owns the Agent vocabulary over Core: the `Agent` Api,
 the Agent, Session and Prompt components, Prompt journaling, provider
