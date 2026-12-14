@@ -1244,7 +1244,8 @@ Ctrl+G shows a numbered focus hint near each displayed shortcut destination.
 It lists destinations the shortcut can reveal with the route each digit opens.
 The hints appear without moving focus or changing either draft or the selection.
 Escape or Ctrl+G again dismisses them and keeps focus. An offered digit enters
-the region at the same fixed control as Tab and dismisses the hints.
+the region at the same fixed control as Tab and dismisses the hints. From the
+Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcrumb.
 
 | Digit | Region |
 | --- | --- |
