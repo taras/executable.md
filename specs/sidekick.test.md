@@ -2535,7 +2535,9 @@ waiting in Submit.
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[U] still typing" />
-      <ReplBench.WaitForText text="Round 1 · ● running" />
+      <ReplBench.WaitForText text="Round 1 · ● running" as="round" />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="command" />
+      <AssertEquals actual={command.row > round.row} expected={true} msg="The first request stays below its running Round" />
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <If condition={size.columns === 72}>
