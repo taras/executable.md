@@ -145,6 +145,7 @@ import { useNarrowedSyntax } from "./syntax-api.ts";
 import { InvocationTeardownError, withInvocation } from "./invocation.ts";
 import { observeExpansion } from "./component-expansion.ts";
 import type { ObservedExpansion } from "./component-expansion.ts";
+import type { ComponentExpansionRequest } from "./component-api.ts";
 import type { Invocation } from "./invocation.ts";
 import { ActiveProjection } from "./projection.ts";
 import type { ProjectionHandle, ProjectionRequest } from "./projection.ts";
@@ -171,6 +172,8 @@ import { DeclarationScan } from "./declaration-scan.ts";
 import { RESERVED_STRUCTURAL } from "./structural.ts";
 import { renderSegments } from "./render.ts";
 import { markExactSource } from "./output/exact-source.ts";
+import { contributionBox } from "./component-expansion.ts";
+import { retainsOptionalText } from "./secrets/policy.ts";
 import {
   layerEnvironments,
   layerProjectedContentEnvironment,
@@ -3566,9 +3569,34 @@ function* expandComponent(
   // Surrounded before resolution, props validation or any body: what an
   // observer is offered is the whole of this element's expansion, including
   // the parts that decide whether it has one.
-  return yield* observeExpansion(snapshot(path, name, position), (observed) => work(observed));
+  return yield* observeExpansion(snapshot(path, name, position), (observed, request) =>
+    work(observed, request),
+  );
 
-  function* work(observed: ObservedExpansion): Operation<Segment[]> {
+  // Render the selected segments only when the host is following this request.
+  function* record(
+    request: ComponentExpansionRequest,
+    segments: Segment[],
+    start = 0,
+  ): Operation<void> {
+    const box = contributionBox(request);
+    if (box === undefined || segments.length === start) {
+      return;
+    }
+    const selected = start === 0 ? segments : segments.slice(start);
+    if (selected.some((segment) => segment.type === "error")) {
+      return;
+    }
+    const contribution = renderSegments(selected);
+    if (contribution.length > 0 && (yield* retainsOptionalText(contribution))) {
+      box.rendered = contribution;
+    }
+  }
+
+  function* work(
+    observed: ObservedExpansion,
+    request: ComponentExpansionRequest,
+  ): Operation<Segment[]> {
     // Cycle detection — Prosser's algorithm
     if (hideSet.has(name)) {
       return [
@@ -3724,7 +3752,7 @@ function* expandComponent(
 
     // Function component: call the generator function directly
     if (imported.kind === "function") {
-      return yield* expandFunctionComponent(
+      const fnSegments = yield* expandFunctionComponent(
         observed,
         name,
         props,
@@ -3750,6 +3778,8 @@ function* expandComponent(
         filesystem,
         outputFrame,
       );
+      yield* record(request, fnSegments);
+      return fnSegments;
     }
 
     const definition = imported;
@@ -4088,6 +4118,10 @@ function* expandComponent(
         environment?.sourceSegments,
         bodyOwner === undefined ? expanded : bodyOwner.slice(renderedFrom),
       );
+    }
+
+    if (asBinding === undefined) {
+      yield* record(request, bodyOwner ?? expanded, renderedFrom);
     }
 
     if (asBinding) {
