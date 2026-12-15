@@ -1232,9 +1232,10 @@ focus at the live head. The drawer shows the provider's title and tool-input des
 the literal command when present, the tool kind and the waiting turn. A command
 without explanatory text is introduced by “Run this command?” Other requests
 without an explanation ask “Allow this tool request?” The provider's named
-choices appear together as buttons in their original order, flowing onto more
-rows as needed. Resizing keeps the focused option visible. Each button selects its own option ID. Delegation follows on
-its own row. Opening it answers nothing: a drawer that opened by itself puts focus on
+choices appear in provider order, followed by **Let Sidekick decide** when available.
+The drawer renders them as one group of filled buttons with plain labels. They
+flow from left to right and wrap when the next button exceeds the available
+width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: a drawer that opened by itself puts focus on
 the request's reading rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
 Escape and `[close]` keep their meaning and deny it. While another modal holds
@@ -1257,7 +1258,7 @@ cleaning up. A late activation, choice or delegated reply addressed to it
 settles nothing, including any later request.
 
 While the Sidekick reply that submitted the Round is still waiting in its
-Submit, the drawer and the submitting exchange offer `[Let Sidekick decide]`
+Submit, the drawer and the submitting exchange offer **Let Sidekick decide**
 for that one request. The control is bound to the exact live request, the Round
 entry whose turn asked, and that Sidekick reply. Activating it sends one prompt
 to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
@@ -1274,7 +1275,7 @@ One attempt runs per request; a second activation while it runs does nothing,
 and the drawer and chat say Sidekick is deciding. A reply that is not one such
 object, names an option not offered, or arrives after the request changed
 settles nothing; the reason is shown and the person may answer directly or
-use `[Let Sidekick decide]` again. Immediately before delivery the reply is checked against the same live
+use **Let Sidekick decide** again. Immediately before delivery the reply is checked against the same live
 request and attempt. The first accepted choice, direct or delegated, settles the
 request and records who made it in the same step. An answered, withdrawn or
 expired request invalidates its attempt before anything else runs; the

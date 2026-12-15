@@ -1950,40 +1950,11 @@ function delegationOrigin(
   return work === undefined ? undefined : { entry, message: work.message };
 }
 
-/** The delegation control and its status for one request, under one key prefix. */
-function delegationRows(
-  prefix: string,
-  request: ReplLivePermission,
-  origin: { readonly entry: string; readonly message: string },
-  width: number,
-  focused: string | undefined,
-): readonly Described[] {
-  const delegation = request.delegation;
-  if (delegation?.state === "asking") {
-    return [drawerLine(`${prefix}:status`, "  Sidekick is deciding…", width, styleOf("waiting"))];
-  }
-  const rows: Described[] = [];
-  if (delegation?.state === "failed") {
-    rows.push(
-      drawerLine(`${prefix}:status`, `  ${delegation.reason}`, width, styleOf("failed-outcome")),
-    );
-  }
-  rows.push(
-    row(
-      prefix,
-      // One label: after a failed attempt the same control asks again.
-      padControl("[Let Sidekick decide]", width),
-      {
-        select: "permission-delegate",
-        request: request.key,
-        entry: origin.entry,
-        message: origin.message,
-      },
-      styleOf("action"),
-      { here: focused },
-    ),
-  );
-  return rows;
+const DELEGATE_BUTTON = "drawer:permission:delegate";
+const DELEGATE_LABEL = "Let Sidekick decide";
+
+function permissionButton(key: string): boolean {
+  return key.startsWith("drawer:permission:choice:") || key === DELEGATE_BUTTON;
 }
 
 /**
@@ -10547,12 +10518,15 @@ export const NOTICE_INDENT = "  ";
 export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
   if (view.selection.drawers.at(-1)?.kind === "live-permission") {
     const request = view.live.agent.requests.find((one) => one.key === view.state.permission);
-    return (
-      request?.choices.map((choice) => ({
-        key: `drawer:permission:choice:${choice.optionId}`,
-        text: permissionLabel(choice),
-      })) ?? []
-    );
+    if (request === undefined) {
+      return [];
+    }
+    const labels = request.choices.map((choice) => ({
+      key: `drawer:permission:choice:${choice.optionId}`,
+      text: permissionLabel(choice),
+    }));
+    labels.push({ key: DELEGATE_BUTTON, text: DELEGATE_LABEL });
+    return labels;
   }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
@@ -10980,10 +10954,7 @@ function flatReveals(
       [1, "ArrowDown", "Alt+ArrowDown"],
     ] satisfies readonly (readonly [number, string, string])[]) {
       const other = controls[index + step];
-      if (
-        row.one.key.startsWith("drawer:permission:choice:") &&
-        other?.one.key.startsWith("drawer:permission:choice:")
-      ) {
+      if (other !== undefined && permissionButton(row.one.key) && permissionButton(other.one.key)) {
         targets[step < 0 ? "ArrowLeft" : "ArrowRight"] = other.one.key;
       }
       if (other !== undefined && (other.at < from || other.at >= from + count)) {
@@ -11233,14 +11204,11 @@ function permissionContent(
     buttons = [];
     used = 0;
   }
-  for (const choice of request.choices) {
-    const key = `drawer:permission:choice:${choice.optionId}`;
-    const label = permissionLabel(choice);
-    const selection = {
-      select: "permission-choice",
-      request: request.key,
-      option: choice.optionId,
-    };
+  function addButton(
+    key: string,
+    label: string,
+    selection: Readonly<Record<string, ReplViewData>>,
+  ) {
     const fitted = notices?.get(key);
     const cells = (fitted?.cells ?? label.length) + 2;
     if (buttons.length && used + cells > width) {
@@ -11263,7 +11231,7 @@ function permissionContent(
         rows.push({
           described: drawerRowPart(
             row(
-              `drawer:permission:continued:${index}:${choice.optionId}`,
+              `drawer:permission:continued:${index}:${key}`,
               part,
               { ...selection, pointerOnly: true },
               styleOf("button-title", { selected: focused === key }),
@@ -11275,15 +11243,32 @@ function permissionContent(
       }
     }
   }
+  for (const choice of request.choices) {
+    addButton(`drawer:permission:choice:${choice.optionId}`, permissionLabel(choice), {
+      select: "permission-choice",
+      request: request.key,
+      option: choice.optionId,
+    });
+  }
+  const origin = delegationOrigin(model, live, request);
+  if (origin !== undefined && request.delegation?.state !== "asking") {
+    addButton(DELEGATE_BUTTON, DELEGATE_LABEL, {
+      select: "permission-delegate",
+      request: request.key,
+      ...origin,
+    });
+  }
   finishButtons();
-  // A Sidekick-submitted Round may hand this one request to Sidekick.
-  const delegable = delegationOrigin(model, live, request);
-  if (delegable !== undefined) {
-    rows.push(
-      ...delegationRows("drawer:permission:delegate", request, delegable, width, focused).map(
-        (described) => ({ described }),
+  if (origin !== undefined && request.delegation !== undefined) {
+    const status = request.delegation;
+    rows.push({
+      described: drawerLine(
+        `${DELEGATE_BUTTON}:status`,
+        status.state === "asking" ? "  Sidekick is deciding…" : `  ${status.reason}`,
+        width,
+        styleOf(status.state === "asking" ? "waiting" : "failed-outcome"),
       ),
-    );
+    });
   }
   // Said rather than implied: dismissing is a denial of this request, and the
   // session goes on running either way.
@@ -11331,7 +11316,7 @@ function permissionRequested(view: ReplView): ReplLivePermission | undefined {
 }
 
 function permissionLabel(choice: ReplLiveChoice): string {
-  return `[${choice.name}]${lasting(choice.kind)}`;
+  return `${choice.name}${lasting(choice.kind)}`;
 }
 
 /**

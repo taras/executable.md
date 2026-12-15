@@ -104,13 +104,13 @@ describe("wheel real consumers", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     // The request opens itself with focus beside its choices, deciding nothing;
     // the person moves to the first choice.
-    yield* page.until("pending permission", (one) => one.shows("[Allow]"));
-    expect(page.screen().shows(">[Allow]")).toBe(false);
+    yield* page.until("pending permission", (one) => one.shows("Allow"));
+    expect(page.screen().shows(">Allow")).toBe(false);
     // Out to the drawer's actions and back in, which enters at its first choice.
     yield* page.key("Tab");
     yield* page.key("Backtab");
-    yield* page.until("first permission choice", (one) => one.shows(">[Allow]"));
-    expect(page.screen().shows("[Reject]")).toBe(true);
+    yield* page.until("first permission choice", (one) => one.shows(">Allow"));
+    expect(page.screen().shows("Reject")).toBe(true);
     for (let step = 0; step < 5; step += 1) {
       yield* key(page, "PageUp");
     }
