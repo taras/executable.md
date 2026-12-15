@@ -1745,7 +1745,7 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* page.press("[answer]");
         yield* page.until(
           "the question field owning input",
-          (one) => one.shows("[submit]") && one.shows("Enter answers"),
+          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
         );
         yield* page.key("Escape");
         yield* page.until("the question dismissed", (one) => !one.shows("[close]"));
@@ -1753,7 +1753,7 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* page.key("Enter");
         yield* page.until(
           "Enter reopening the unanswered question",
-          (one) => one.shows("[submit]") && one.shows("Enter answers"),
+          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
         );
         yield* page.type("go");
         yield* page.until("the go answer held by its editable value", (one) => one.shows("= go"));
@@ -1811,7 +1811,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* page.press("[answer]");
     yield* page.until(
       "the long question's form",
-      (one) => one.shows("[close]") && one.shows("decision: go") && one.shows("Enter answers"),
+      (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
     );
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
@@ -1821,7 +1821,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* page.press("[answer]");
     yield* page.until(
       "the long question still pending",
-      (one) => one.shows("[close]") && one.shows("decision: go") && one.shows("Enter answers"),
+      (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
     );
   });
 
@@ -1861,7 +1861,7 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* page.press("[answer]");
         yield* page.until(
           "the question field owning input",
-          (one) => one.shows("[submit]") && one.shows("Enter answers"),
+          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
         );
         yield* page.type("go");
         yield* page.until("the modal field taking the keystrokes", (one) => one.shows("= go"));

@@ -4189,10 +4189,11 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       expect(drawerOpen(page.screen())).toBe(true);
       expect(stub.outcomes.size).toBe(0);
       expect(page.screen().shows(`> ${ALLOW_ONCE}`)).toBe(false);
-      // The choices are in view beside the focused reading, which says Enter
-      // does nothing there.
+      // The choices are in view beside the focused reading, and the drawer
+      // carries no block of key instructions.
       expect(page.screen().shows(ALLOW_ONCE)).toBe(true);
-      expect(page.screen().shows("Enter does nothing")).toBe(true);
+      expect(page.screen().shows("Enter does nothing")).toBe(false);
+      expect(page.screen().shows("Tab regions")).toBe(false);
       // A choice is selected on purpose before it decides.
       yield* page.press(ALLOW_ONCE);
       yield* answered(stub, "call-1");

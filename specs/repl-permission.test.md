@@ -17,7 +17,8 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[Choice 00]" timeout="5s" />
     <ReplBench.WaitForText text="> [Choice" present={false} />
-    <ReplBench.WaitForText text="Enter does nothing" />
+    <ReplBench.WaitForText text="Enter does nothing" present={false} />
+    <ReplBench.WaitForText text="Tab regions" present={false} />
     <ReplBench.Key key="Enter" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[Choice 00]" />
