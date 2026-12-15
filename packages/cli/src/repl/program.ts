@@ -396,6 +396,24 @@ interface Delegation {
   readonly task: Task<void>;
 }
 
+/**
+ * Cancel one invalidated Sidekick decision and join it, off the frame loop.
+ *
+ * Spawned into the caller's scope, which owns and joins it at teardown. A
+ * provider that is slow to acknowledge cancellation holds only this task, and a
+ * cancellation that fails is contained here rather than ending the REPL.
+ */
+function* retireDelegation(held: Delegation): Operation<void> {
+  yield* spawn(function* (): Operation<void> {
+    try {
+      yield* held.task.halt();
+    } catch {
+      // The attempt was already invalidated and its request answers nothing
+      // from it; a failed cancellation leaves nothing further to settle.
+    }
+  });
+}
+
 /** Why a Sidekick decision attempt ended without a choice, as one line. */
 function delegationFailure(error: Error): string {
   const line = error.message.split("\n")[0] ?? "";
@@ -2970,6 +2988,17 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      if (before.permissionReturn === undefined && state.permissionReturn !== undefined) {
+        // The interrupted modal's own control, so returning puts focus back
+        // where the person was typing or choosing.
+        state = Object.freeze({
+          ...state,
+          permissionReturn: Object.freeze({
+            ...state.permissionReturn,
+            ...(focused === undefined ? {} : { focus: focused }),
+          }),
+        });
+      }
       const performed = yield* perform(
         transition.intent,
         current,
@@ -3945,12 +3974,15 @@ function* drive(
       }
 
       // An outstanding Sidekick decision ends with its request: answered,
-      // withdrawn or expired, the attempt is halted and joined here.
+      // withdrawn or expired, the attempt is retired and its cancellation joined
+      // by a task this loop owns.
       for (const [key, held] of [...delegations]) {
         const pending = current.agent.requests.find((request) => request.key === key);
         if (pending?.delegation?.state !== "asking") {
           delegations.delete(key);
-          yield* held.task.halt();
+          // The request's removal already invalidated the attempt; its
+          // provider cancellation is joined off the frame loop.
+          yield* retireDelegation(held);
         }
       }
 
@@ -3966,7 +3998,7 @@ function* drive(
       const arriving = current.agent.requests.find(
         (request) => !presentedRequests.has(request.key),
       );
-      if (arriving !== undefined && permissionPresentable(state)) {
+      if (arriving !== undefined && permissionPresentable(state, focused)) {
         presentedRequests.add(arriving.key);
         const presented = reduceRepl(
           state,
@@ -3975,7 +4007,13 @@ function* drive(
           liveOf(current, preparingOf(admitting), sidekickReading(state)),
         );
         if (presented.state.refusal === undefined) {
-          state = presented.state;
+          // Opened by arrival, so focus starts on the request's reading rather
+          // than on a choice: a key already in flight decides nothing, and a
+          // person moves to a choice before Enter can select it.
+          state = Object.freeze({
+            ...presented.state,
+            restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
+          });
         }
       } else if (state.permission !== undefined) {
         presentedRequests.add(state.permission);
@@ -5361,7 +5399,13 @@ function* perform(
       const owner = chat.owner;
       const key = intent.request;
       const task = yield* spawn(function* (): Operation<void> {
-        const reply = yield* owner.consult(intent.prompt);
+        let reply: Result<string>;
+        try {
+          reply = yield* owner.consult(intent.prompt);
+        } catch (error) {
+          // A consultation that throws fails this attempt and nothing else.
+          reply = Err(error instanceof Error ? error : new Error(String(error)));
+        }
         // Read again after the reply: the request may have been answered,
         // withdrawn or expired while Sidekick was deciding.
         const pending = session.agent.requests.find((request) => request.key === key);
@@ -5384,12 +5428,14 @@ function* perform(
       // A Stop ends any Sidekick decision too. The requests stay pending and
       // directly answerable.
       for (const [key, held] of chat.delegations) {
-        yield* held.task.halt();
+        // Invalidated first, so a reply that lands during cancellation cannot
+        // decide; its cancellation is joined off the frame loop.
         session.permissions.undelegate(
           key,
           held.attempt,
           "Sidekick was stopped before it decided.",
         );
+        yield* retireDelegation(held);
       }
       chat.delegations.clear();
       // Spawned for the same reason Send is: Stop joins everything the

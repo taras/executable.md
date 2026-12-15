@@ -1,4 +1,4 @@
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAcpxProvider } from "@executablemd/acp";
 import { registerAgentProvider } from "@executablemd/agent/api";
@@ -14,8 +14,12 @@ const AUDITS = [
   {
     turn: "audit-A",
     command: "git rev-parse HEAD && git status --short",
+    // A decoy precedes each real choice with the same kind, so only the exact
+    // option ID can select allow-A or deny-A.
     choices: [
+      { optionId: "allow-A0", name: "Allow decoy once", kind: "allow_once" },
       { optionId: "allow-A", name: "Allow audit once", kind: "allow_once" },
+      { optionId: "deny-A0", name: "Deny decoy once", kind: "reject_once" },
       { optionId: "deny-A", name: "Deny audit once", kind: "reject_once" },
     ],
     reply: "audit A complete",
@@ -30,6 +34,26 @@ const AUDITS = [
     reply: "audit B complete",
   },
 ] as const;
+
+/**
+ * The peer's own withdrawal of request A, once the case writes `withdraw-A`.
+ *
+ * Logged as `{turn, withdrawn: true}` before the request is aborted, apart from
+ * the `cancelled` response that withdrawal then produces. The poll is unref'd,
+ * so a case that never withdraws keeps no process alive.
+ */
+function withdrawal(log: string): Promise<void> {
+  return new Promise((resolve) => {
+    const poll = setInterval(() => {
+      if (existsSync(join(Deno.cwd(), "withdraw-A"))) {
+        clearInterval(poll);
+        appendFileSync(log, JSON.stringify({ turn: "audit-A", withdrawn: true }) + "\n");
+        resolve();
+      }
+    }, 50);
+    Deno.unrefTimer(poll);
+  });
+}
 
 /**
  * A controlled ACP peer that asks one native permission per Prompt.
@@ -54,6 +78,7 @@ export default Plugin({
         requestsTool: audit.command,
         permissionChoices: audit.choices,
         reply: audit.reply,
+        ...(audit.turn === "audit-A" ? { withdraw: withdrawal(log) } : {}),
       });
     }
     fixture.onResponse = (response) => {

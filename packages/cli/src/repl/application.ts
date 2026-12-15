@@ -1168,6 +1168,8 @@ export interface ReplState {
   readonly permissionReturn?: {
     readonly route: ReplRoute;
     readonly heldHistory: true | undefined;
+    /** The control that held focus in the interrupted modal, where known. */
+    readonly focus?: string;
   };
   readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
@@ -2003,38 +2005,34 @@ function delegationTarget(
   if (request === undefined) {
     return "that permission request is no longer waiting.";
   }
-  const turn = live.agent.turns.find((candidate) => candidate.key === request.turn);
-  if (turn?.entry !== entry) {
-    return "that permission request does not belong to this Round.";
-  }
   if (request.delegation?.state === "asking") {
     return "Sidekick is already deciding this request.";
   }
-  const sidekick = live.sidekick;
-  if (sidekick === undefined || sidekick.current === false) {
-    return "the Sidekick that submitted this Round is not the one running.";
+  const origin = delegationOrigin(model, live, request);
+  if (origin === undefined || origin.entry !== entry || origin.message !== message) {
+    return "the Sidekick reply that submitted this Round is no longer waiting on it.";
   }
-  const work = associatedWork(model, sidekick).find(
-    (one) => one.entry === entry && one.message === message,
-  );
-  if (work === undefined || work.settled === true) {
+  const sidekick = live.sidekick;
+  const turn = live.agent.turns.find((candidate) => candidate.key === request.turn);
+  if (sidekick === undefined || turn === undefined) {
     return "the Sidekick reply that submitted this Round is no longer waiting on it.";
   }
   const round = model.entries.find((candidate) => candidate.key === entry)?.order ?? 0;
   // The person's message the submitting reply answered: its own request link
   // where the history establishes one, otherwise the nearest earlier person row
   // of the same conversation.
-  const at = sidekick.chat.findIndex((row) => row.key === message);
+  const at = sidekick.chat.findIndex((item) => item.key === message);
   const reply = sidekick.chat[at];
   const asked =
     reply === undefined
       ? undefined
       : reply.request !== undefined
-        ? sidekick.chat.find((row) => row.key === reply.request)?.text
+        ? sidekick.chat.find((item) => item.key === reply.request)?.text
         : sidekick.chat
             .slice(0, at)
             .reverse()
-            .find((row) => row.kind === "person" && row.conversation === reply.conversation)?.text;
+            .find((item) => item.kind === "person" && item.conversation === reply.conversation)
+            ?.text;
   return {
     request,
     prompt: delegationPrompt(request, { message: asked, round, turn: turn.prompt }),
@@ -2059,7 +2057,8 @@ function permissionReturned(state: ReplState): ReplState {
     permission: undefined,
     route: held.route,
     heldHistory: held.heldHistory,
-    restore: undefined,
+    restore:
+      held.focus === undefined ? undefined : Object.freeze({ kind: "reveal", key: held.focus }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
     refusal: undefined,
   });
@@ -2074,8 +2073,18 @@ function permissionReturned(state: ReplState): ReplState {
  * is in the middle of. A frozen position is never free, because the live head's
  * requests do not reach it.
  */
-export function permissionPresentable(state: ReplState): boolean {
+export function permissionPresentable(state: ReplState, focused?: string): boolean {
+  // Unfinished text somebody is typing is occupied too: the request is offered
+  // as `Permission requested` rather than taking the keys mid-word.
+  const typingDraft =
+    state.draft.length > 0 &&
+    (focused === "footer:input" || focused?.startsWith("draft:value:") === true);
+  const typingMessage =
+    state.message.length > 0 &&
+    (focused === "sidekick:message" || focused?.startsWith("sidekick:message:value:") === true);
   return (
+    !typingDraft &&
+    !typingMessage &&
     state.route.at === undefined &&
     state.permission === undefined &&
     state.route.drawers.length === 0 &&
@@ -3347,7 +3356,12 @@ export function reduceRepl(
       // this drawer, so the interrupted stack cannot stay mounted beside it.
       const interrupting =
         state.permissionReturn === undefined &&
-        state.route.drawers.some((drawer) => drawer.kind !== "live-permission");
+        (state.route.drawers.some((drawer) => drawer.kind !== "live-permission") ||
+          state.asking?.open === true ||
+          state.configuring.open ||
+          state.catalog ||
+          state.confirmingDiscard === true ||
+          state.inspection !== undefined);
       const holding = Object.freeze({
         ...state,
         ...(interrupting
@@ -7763,6 +7777,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
   }
+  // A live request held back because a person is in the middle of typing is
+  // offered here, beside the input it would otherwise have interrupted.
+  const requested = modal ? undefined : permissionRequested(view);
+  if (requested !== undefined && offering("footer:permission")) {
+    items.push(
+      row(
+        "footer:permission",
+        "[Permission requested]",
+        { select: "permission", request: requested.key },
+        styleOf("waiting"),
+        { here: view.focused },
+      ),
+    );
+  }
   if (live.question !== undefined && state.route.at === undefined && offering("footer:asked")) {
     items.push(
       row(
@@ -11148,14 +11176,6 @@ function permissionContent(
       drawerLine("drawer:permission:kind", `  ${request.kind}`, width, styleOf("field-label")),
     );
   }
-  content.push(
-    drawerLine(
-      "drawer:permission:call",
-      `  call ${request.toolCallId}`,
-      width,
-      styleOf("metadata"),
-    ),
-  );
   // Whose turn is waiting, so a decision is not made about an anonymous one.
   const waiting = chronology(model, live).find((candidate) => candidate.key === request.turn);
   if (waiting !== undefined) {
@@ -11165,6 +11185,19 @@ function permissionContent(
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
     content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
   }
+  // The call, one short line directly above the choices, is where an arriving
+  // request puts focus: a reading stop beside the choices it shows and on none
+  // of them, where Enter does nothing.
+  const call = `  call ${request.toolCallId}`;
+  content.push({
+    key: "drawer:permission:anchor",
+    style: styleOf("metadata"),
+    description: describeNode<ReplAction>({
+      key: "drawer:permission:anchor",
+      component: READING,
+      input: { label: width < 1 ? call : call.padEnd(width, " "), reading: "drawer" },
+    }),
+  });
   // Every choice the provider offered, in its order, each one its own control.
   for (const choice of request.choices) {
     content.push(
@@ -12259,7 +12292,7 @@ function slotOf(key: string): ReplSlot | undefined {
   // out and loses the sentence, never the other way round. `footer:asked` is a
   // control as well as a status, which is why it is here rather than ahead of
   // them — the drawer it opens is also reachable by Tab.
-  if (key === "footer:refused" || key === "footer:asked") {
+  if (key === "footer:refused" || key === "footer:asked" || key === "footer:permission") {
     return "status";
   }
   if (key.startsWith("footer:")) {
@@ -14487,6 +14520,9 @@ function roundPermissions(
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
 ): readonly ReplChatComposed[] {
+  if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
+    return [];
+  }
   const rows: ReplChatComposed[] = [];
   const turns = new Set(
     live.agent.turns.filter((turn) => turn.entry === entry).map((turn) => turn.key),

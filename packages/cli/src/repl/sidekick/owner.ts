@@ -201,6 +201,12 @@ export interface SidekickAssembly {
    * by this list not carrying one rather than by a rule written somewhere.
    */
   readonly installations: readonly ExecutionInstallation[];
+  /**
+   * What a one-prompt consultation installs instead of `installations`.
+   *
+   * The same agent and restrictions, with session records kept in memory.
+   */
+  readonly consultation?: readonly ExecutionInstallation[];
   readonly scripted?: {
     readonly agent: string;
     hasScenario(conversation: string): boolean;
@@ -1266,7 +1272,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       const installations =
         scripted?.agent === agent
           ? [scripted.installation(id)]
-          : [...assembly.installations, sidekickProviderInstallation(assembly.repl ?? [])];
+          : [
+              ...(assembly.consultation ?? assembly.installations),
+              sidekickProviderInstallation(assembly.repl ?? []),
+            ];
       return yield* scoped(function* (): Operation<Result<string>> {
         const directory = input.projectCwd ?? (yield* cwd());
         if (directory !== undefined) {
