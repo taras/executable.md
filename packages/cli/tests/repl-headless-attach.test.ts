@@ -993,8 +993,7 @@ describe("headless live UI", () => {
         }),
       );
     expect(stalePermission.presentationId).not.toBe(permission.presentationId);
-    yield* visible(terminal.terminal, "asks: Write");
-    yield* click("asks: Write");
+    // The live request opened its own drawer on the attached screen.
     yield* visible(terminal.terminal, "[Allow]");
     yield* visible(terminal.terminal, "Enter decides");
     yield* held.input.input(terminal.terminal, "\r");

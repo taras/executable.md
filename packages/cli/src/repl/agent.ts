@@ -145,13 +145,24 @@ export interface ReplLivePermission {
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
   /**
-   * When the asking Prompt's own timeout ends its turn, on {@link ReplClock}.
+   * The command the tool call carries in `rawInput.command`, when it is a string.
    *
-   * Only where the Prompt carried an effective timeout. An unbounded Prompt has
-   * none, and nothing here estimates one. Arrival and presentation leave it
-   * unchanged, because it belongs to the turn rather than to the request.
+   * Kept apart from the title, because a provider's title can be generic while
+   * the command is what a person or Sidekick has to decide about.
    */
-  readonly deadline: number | undefined;
+  readonly command: string | undefined;
+  /**
+   * Where asking the Sidekick to decide this one request stands, or none.
+   *
+   * `asking` while one attempt is outstanding; `failed` once it ended without
+   * a choice, which leaves the direct answer and an explicit retry.
+   */
+  readonly delegation?:
+    | { readonly state: "asking" }
+    | {
+        readonly state: "failed";
+        readonly reason: string;
+      };
 }
 
 /**
@@ -166,7 +177,7 @@ export interface ReplPermissionDecision {
   readonly title: string | undefined;
   /** The offered choice's name, or none for a dismissal. */
   readonly choice: string | undefined;
-  readonly by: "person";
+  readonly by: "person" | "sidekick";
 }
 
 /**
@@ -239,8 +250,26 @@ export interface ReplAgentReading {
  * answered key acts on nothing rather than on whatever is pending now.
  */
 export interface ReplAgentAuthority {
-  /** Answer with one offered option. */
-  choose(request: string, option: string): boolean;
+  /**
+   * Answer with one offered option.
+   *
+   * The first accepted choice wins and records who made it in the same step.
+   * A Sidekick choice must name the delegation attempt that is still current.
+   */
+  choose(
+    request: string,
+    option: string,
+    by?: { readonly kind: "person" } | { readonly kind: "sidekick"; readonly attempt: number },
+  ): boolean;
+  /**
+   * Begin one attempt at asking the Sidekick, or none while one is outstanding.
+   *
+   * The attempt is valid only while this exact request is still pending; its
+   * removal for any reason invalidates it before anything else can run.
+   */
+  delegate(request: string): number | undefined;
+  /** End the current attempt without a choice, leaving the request answerable. */
+  undelegate(request: string, attempt: number, reason: string): boolean;
   /** Dismiss while the session is live, which denies. */
   dismiss(request: string): boolean;
 }
@@ -309,8 +338,6 @@ interface LiveTurn {
   readonly entry: string;
   readonly coroutine: string;
   readonly prompt: string;
-  /** The end of the Prompt's effective timeout, or none for an unbounded one. */
-  deadline: number | undefined;
   state: ReplLiveTurnState;
   text: string;
   inputResults: Extract<
@@ -342,7 +369,11 @@ interface LiveRequest {
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
-  readonly deadline: number | undefined;
+  readonly command: string | undefined;
+  delegation:
+    | { readonly attempt: number; readonly state: "asking" }
+    | { readonly attempt: number; readonly state: "failed"; readonly reason: string }
+    | undefined;
   /** The one wait this answers, and the request only it may see. */
   settle(outcome: PermissionOutcome): void;
   readonly request: PermissionRequest;
@@ -387,7 +418,15 @@ function frozenRequest(request: LiveRequest): ReplLivePermission {
     title: request.title,
     kind: request.kind,
     choices: request.choices,
-    deadline: request.deadline,
+    command: request.command,
+    ...(request.delegation === undefined
+      ? {}
+      : {
+          delegation:
+            request.delegation.state === "asking"
+              ? Object.freeze({ state: "asking" as const })
+              : Object.freeze({ state: "failed" as const, reason: request.delegation.reason }),
+        }),
   });
 }
 
@@ -398,6 +437,16 @@ function offeredChoices(request: PermissionRequest): readonly ReplLiveChoice[] {
       Object.freeze({ optionId: option.optionId, name: option.name, kind: option.kind }),
     ),
   );
+}
+
+/** The string `rawInput.command` a tool call carries, or none. */
+function rawCommand(request: PermissionRequest): string | undefined {
+  const input: unknown = request.toolCall.rawInput;
+  if (typeof input !== "object" || input === null || !("command" in input)) {
+    return undefined;
+  }
+  const command: unknown = input.command;
+  return typeof command === "string" ? command : undefined;
 }
 
 /** The approval a mode would select, or none when the provider offered neither. */
@@ -542,6 +591,8 @@ export function useReplAgent(
      */
     let keys = 0;
     let places = 0;
+    /** Delegation attempts, session-wide, so a stale attempt names nothing current. */
+    let attempts = 0;
     let failure: Error | undefined;
     const failures: Array<(error: Error) => void> = [];
 
@@ -647,7 +698,6 @@ export function useReplAgent(
         entry: attachment.entry,
         coroutine,
         prompt,
-        deadline: undefined,
         state: "queued",
         text: "",
         inputResults: [],
@@ -810,7 +860,8 @@ export function useReplAgent(
           title: request.toolCall.title,
           kind: request.toolCall.kind,
           choices: offeredChoices(request),
-          deadline: held.deadline,
+          command: rawCommand(request),
+          delegation: undefined,
           request,
           settle(outcome: PermissionOutcome): void {
             if (settled) {
@@ -869,7 +920,7 @@ export function useReplAgent(
      * attachment, so it settles nothing rather than reaching a wait nobody holds.
      */
     const authority: ReplAgentAuthority = {
-      choose(request: string, option: string): boolean {
+      choose(request, option, by = { kind: "person" }): boolean {
         const live = attached?.requests.find((candidate) => candidate.key === request);
         if (live === undefined) {
           return false;
@@ -879,8 +930,34 @@ export function useReplAgent(
         if (!live.choices.some((choice) => choice.optionId === option)) {
           return false;
         }
-        decided(live, live.choices.find((choice) => choice.optionId === option)?.name);
+        // A Sidekick reply counts only for the attempt that is still asking.
+        if (
+          by.kind === "sidekick" &&
+          (live.delegation?.state !== "asking" || live.delegation.attempt !== by.attempt)
+        ) {
+          return false;
+        }
+        decided(live, live.choices.find((choice) => choice.optionId === option)?.name, by.kind);
         live.settle({ outcome: "selected", optionId: option });
+        return true;
+      },
+      delegate(request: string): number | undefined {
+        const live = attached?.requests.find((candidate) => candidate.key === request);
+        if (live === undefined || live.delegation?.state === "asking") {
+          return undefined;
+        }
+        attempts += 1;
+        live.delegation = { attempt: attempts, state: "asking" };
+        announce();
+        return attempts;
+      },
+      undelegate(request: string, attempt: number, reason: string): boolean {
+        const live = attached?.requests.find((candidate) => candidate.key === request);
+        if (live?.delegation?.state !== "asking" || live.delegation.attempt !== attempt) {
+          return false;
+        }
+        live.delegation = { attempt, state: "failed", reason };
+        announce();
         return true;
       },
       dismiss(request: string): boolean {
@@ -890,20 +967,24 @@ export function useReplAgent(
         }
         // A dismissal while the session continues is a denial the provider turn
         // resumes with, decided by the one authoritative rule.
-        decided(live, undefined);
+        decided(live, undefined, "person");
         live.settle(denyPermission(live.request));
         return true;
       },
     };
 
-    function decided(live: LiveRequest, choice: string | undefined): void {
+    function decided(
+      live: LiveRequest,
+      choice: string | undefined,
+      by: ReplPermissionDecision["by"],
+    ): void {
       decisions.push(
         Object.freeze({
           request: live.key,
           entry: attached?.entry ?? "",
           title: live.title,
           choice,
-          by: "person" as const,
+          by,
         }),
       );
     }
@@ -998,12 +1079,6 @@ export function useReplAgent(
               const scope = yield* useScope();
               const turn = attachment.begun.get(scope);
               attachment.begun.delete(scope);
-              // The effective timeout core resolved, inherited or explicit, is
-              // what bounds this turn; the clock starts where the turn is asked.
-              const timeout = options?.timeout;
-              if (turn !== undefined && timeout !== undefined) {
-                turn.deadline = (yield* ReplClock.operations.now()) + timeout / 1000;
-              }
               const stream = yield* next(text, options);
               return turn === undefined ? stream : watch(turn, stream);
             },

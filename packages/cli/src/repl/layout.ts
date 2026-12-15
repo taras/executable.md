@@ -370,7 +370,27 @@ export function routeDrawerRect(
   size: ReplTerminalSize,
   guidanceBottom: number | undefined,
   staged = false,
+  /**
+   * Keep the staged conversation column uncovered.
+   *
+   * A permission drawer opened while the Sidekick's chat is drawn stays over the
+   * Transcript and selected work, so the chat that submitted the Round remains
+   * readable beside the request.
+   */
+  besideConversation = false,
 ): ReplBounds | undefined {
+  const conversation = staged && besideConversation ? workspaceConversationWidth(size) : undefined;
+  if (conversation !== undefined) {
+    const body = drawerRect(size, staged);
+    if (body !== undefined) {
+      return Object.freeze({
+        x: 0,
+        y: 1,
+        width: Math.max(0, size.columns - conversation),
+        height: workspaceBodyRows(size),
+      });
+    }
+  }
   const base = drawerRect(size, staged);
   // The staged composition draws its guidance below the body rather than above
   // its reading, so there is no block in this layer's way to move clear of.

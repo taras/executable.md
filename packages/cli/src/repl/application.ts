@@ -38,6 +38,7 @@ import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
 import { messageOrigin } from "./sidekick/origin.ts";
+import { delegationPrompt } from "./sidekick/permission-delegation.ts";
 import type { MessageOrigin } from "./sidekick/history.ts";
 import { Ok, type Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
@@ -73,7 +74,7 @@ import {
   drawerLayerProps,
   sidekickNoticeProps,
   sidekickNoticeWidth,
-  drawerRect,
+  routeDrawerRect,
   sidekickDrawerRect,
   footerProps,
   inspectionWidth,
@@ -1421,6 +1422,19 @@ export type ReplIntent =
       readonly turn: string;
     }
   /**
+   * Ask the Sidekick to decide one pending request, once.
+   *
+   * The prompt is assembled from the request and its originating exchange at
+   * the moment of activation; the root opens a separate one-prompt
+   * conversation and delivers an accepted choice only if this exact request is
+   * still the one waiting.
+   */
+  | {
+      readonly kind: "delegate-permission";
+      readonly request: string;
+      readonly prompt: string;
+    }
+  /**
    * End the command.
    *
    * The root's to perform because only the root owns the scope that holds the
@@ -1912,6 +1926,119 @@ export function permissionWithdrawn(state: ReplState): ReplState {
     }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
   });
+}
+
+/**
+ * The submitting Sidekick reply and Round a pending request may be delegated from.
+ *
+ * Only while that reply's Submit is still waiting on the Round whose turn asked.
+ */
+function delegationOrigin(
+  model: ReplModel,
+  live: ReplLive,
+  request: ReplLivePermission,
+): { readonly entry: string; readonly message: string } | undefined {
+  const entry = live.agent.turns.find((turn) => turn.key === request.turn)?.entry;
+  if (entry === undefined || live.sidekick === undefined || live.sidekick.current === false) {
+    return undefined;
+  }
+  const work = associatedWork(model, live.sidekick).find(
+    (one) => one.entry === entry && one.settled !== true,
+  );
+  return work === undefined ? undefined : { entry, message: work.message };
+}
+
+/** The delegation control and its status for one request, under one key prefix. */
+function delegationRows(
+  prefix: string,
+  request: ReplLivePermission,
+  origin: { readonly entry: string; readonly message: string },
+  width: number,
+  focused: string | undefined,
+): readonly Described[] {
+  const delegation = request.delegation;
+  if (delegation?.state === "asking") {
+    return [drawerLine(`${prefix}:status`, "  Sidekick is deciding…", width, styleOf("waiting"))];
+  }
+  const rows: Described[] = [];
+  if (delegation?.state === "failed") {
+    rows.push(
+      drawerLine(`${prefix}:status`, `  ${delegation.reason}`, width, styleOf("failed-outcome")),
+    );
+  }
+  rows.push(
+    row(
+      prefix,
+      padControl(
+        delegation === undefined ? "[Ask Sidekick to decide]" : "[Ask Sidekick again]",
+        width,
+      ),
+      {
+        select: "permission-delegate",
+        request: request.key,
+        entry: origin.entry,
+        message: origin.message,
+      },
+      styleOf("action"),
+      { here: focused },
+    ),
+  );
+  return rows;
+}
+
+/**
+ * The Sidekick-submitted Round a pending request may be delegated from, or why not.
+ *
+ * Bound to the exact request key, the Round entry whose turn asked, and the
+ * Sidekick reply whose Submit admitted that entry and is still waiting on it.
+ */
+function delegationTarget(
+  model: ReplModel,
+  live: ReplLive,
+  key: string,
+  entry: string,
+  message: string,
+): { readonly request: ReplLivePermission; readonly prompt: string } | string {
+  const request = live.agent.requests.find((candidate) => candidate.key === key);
+  if (request === undefined) {
+    return "that permission request is no longer waiting.";
+  }
+  const turn = live.agent.turns.find((candidate) => candidate.key === request.turn);
+  if (turn?.entry !== entry) {
+    return "that permission request does not belong to this Round.";
+  }
+  if (request.delegation?.state === "asking") {
+    return "Sidekick is already deciding this request.";
+  }
+  const sidekick = live.sidekick;
+  if (sidekick === undefined || sidekick.current === false) {
+    return "the Sidekick that submitted this Round is not the one running.";
+  }
+  const work = associatedWork(model, sidekick).find(
+    (one) => one.entry === entry && one.message === message,
+  );
+  if (work === undefined || work.settled === true) {
+    return "the Sidekick reply that submitted this Round is no longer waiting on it.";
+  }
+  const round = model.entries.find((candidate) => candidate.key === entry)?.order ?? 0;
+  // The person's message the submitting reply answered: its own request link
+  // where the history establishes one, otherwise the nearest earlier person row
+  // of the same conversation.
+  const at = sidekick.chat.findIndex((row) => row.key === message);
+  const reply = sidekick.chat[at];
+  const asked =
+    reply === undefined
+      ? undefined
+      : reply.request !== undefined
+        ? sidekick.chat.find((row) => row.key === reply.request)?.text
+        : sidekick.chat
+            .slice(0, at)
+            .reverse()
+            .find((row) => row.kind === "person" && row.conversation === reply.conversation)?.text;
+  return {
+    request,
+    prompt: delegationPrompt(request, { message: asked, round, turn: turn.prompt }),
+  };
 }
 
 /**
@@ -3286,6 +3413,16 @@ export function reduceRepl(
           option: action.option,
           turn: pending.turn,
         },
+      };
+    }
+    case "delegate-permission": {
+      const target = delegationTarget(model, live, action.request, action.entry, action.message);
+      if (typeof target === "string") {
+        return refuse(state, target);
+      }
+      return {
+        state: Object.freeze({ ...state, refusal: undefined }),
+        intent: { kind: "delegate-permission", request: action.request, prompt: target.prompt },
       };
     }
     case "dismiss-permission": {
@@ -9142,6 +9279,21 @@ function presentedCatalog(view: ReplView): boolean {
   return view.selection.drawers.length === 0 && view.state.catalog && staged(view) !== undefined;
 }
 
+/**
+ * Whether the open permission drawer stands beside the drawn Sidekick chat.
+ *
+ * One answer for measurement, painting and hit testing, so the chat that
+ * submitted a Round stays readable while its request is being answered.
+ */
+export function permissionBesideConversation(view: ReplView): boolean {
+  return (
+    view.selection.drawers.at(-1)?.kind === "live-permission" &&
+    staged(view) !== undefined &&
+    profileFor(view.size) !== "narrow" &&
+    showingSidekick(view)
+  );
+}
+
 /** Whether this view's Sidekick pane is the one being drawn. */
 function showingSidekick(view: ReplView): boolean {
   return profileFor(view.size) === "narrow"
@@ -9200,7 +9352,8 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
     view.selection.drawers.length > 0 || view.state.confirmingDiscard || presentedCatalog(view)
-      ? (context.drawer ?? drawerRect(view.size, workspace))
+      ? (context.drawer ??
+        routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
       : configuring && workspace && sidekick !== undefined
         ? (context.configureDrawer ?? {
             ...sidekick,
@@ -9949,7 +10102,6 @@ function drawerContent(
       width,
       view.focused,
       preview,
-      view.frameAt,
     )) {
       content.push({ described: placed });
     }
@@ -10966,10 +11118,9 @@ function permissionContent(
   width: number,
   focused: string | undefined,
   preview?: readonly ReplFittedLine[],
-  now?: number,
 ): readonly Described[] {
   const content: Described[] = [];
-  // Only the provider's explanation, never rawInput or the request object.
+  // The provider's explanation first; the tool's string command follows it.
   if (request.title !== undefined) {
     for (const [offset, part] of messageRows({ message: request.title }, preview).entries()) {
       content.push(
@@ -10980,6 +11131,15 @@ function permissionContent(
           styleOf("source"),
           part.runs,
         ),
+      );
+    }
+  }
+  // The command itself, whole and wrapped, because the title may name the tool
+  // generically while the command is what the decision is about.
+  if (request.command !== undefined && request.command !== request.title) {
+    for (const [offset, part] of wrappedCommand(request.command, width).entries()) {
+      content.push(
+        drawerLine(`drawer:permission:command:${offset}`, part, width, styleOf("source")),
       );
     }
   }
@@ -11005,18 +11165,6 @@ function permissionContent(
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
     content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
   }
-  // Only a deadline the asking Prompt actually carries. Presenting the request
-  // changes nothing about it, and an unbounded Prompt shows no countdown.
-  if (request.deadline !== undefined) {
-    content.push(
-      drawerLine(
-        "drawer:permission:deadline",
-        `  ${permissionRemaining(request.deadline, now)}`,
-        width,
-        styleOf("waiting"),
-      ),
-    );
-  }
   // Every choice the provider offered, in its order, each one its own control.
   for (const choice of request.choices) {
     content.push(
@@ -11027,6 +11175,13 @@ function permissionContent(
         styleOf("action"),
         { here: focused },
       ),
+    );
+  }
+  // A Sidekick-submitted Round may hand this one request to Sidekick.
+  const delegable = delegationOrigin(model, live, request);
+  if (delegable !== undefined) {
+    content.push(
+      ...delegationRows("drawer:permission:delegate", request, delegable, width, focused),
     );
   }
   // Said rather than implied: dismissing is a denial of this request, and the
@@ -11042,32 +11197,20 @@ function permissionContent(
   return content;
 }
 
-/** The time left before the asking Prompt's own timeout, in whole seconds. */
-function permissionRemaining(deadline: number, now: number | undefined): string {
-  if (now === undefined) {
-    return "Prompt timeout pending";
+/** A command split into rows that fit the drawer, each indented under the title. */
+function wrappedCommand(command: string, width: number): readonly string[] {
+  const room = Math.max(1, width - 4);
+  const rows: string[] = [];
+  for (const line of command.split("\n")) {
+    const points = [...line];
+    if (points.length === 0) {
+      rows.push("  ");
+    }
+    for (let at = 0; at < points.length; at += room) {
+      rows.push(`  ${points.slice(at, at + room).join("")}`);
+    }
   }
-  const left = Math.max(0, Math.ceil(deadline - now));
-  return left === 0 ? "Prompt timeout reached" : `Prompt times out in ${left}s`;
-}
-
-/**
- * The next second a presented permission countdown changes at, or none.
- *
- * Only while its drawer is open over a request with a known deadline.
- */
-export function nextPermissionSecond(view: ReplView): number | undefined {
-  if (view.frameAt === undefined || view.selection.drawers.at(-1)?.kind !== "live-permission") {
-    return undefined;
-  }
-  const deadline = view.live.agent.requests.find(
-    (request) => request.key === view.state.permission,
-  )?.deadline;
-  if (deadline === undefined || deadline <= view.frameAt) {
-    return undefined;
-  }
-  const left = deadline - view.frameAt;
-  return view.frameAt + (left - Math.floor(left) || 1);
+  return rows;
 }
 
 /**
@@ -14304,7 +14447,14 @@ function workComposed(
         });
       }
     }
-    found.push(...roundPermissions(staging.live, entry.key, entry.order));
+    found.push(
+      ...roundPermissions(
+        staging.live,
+        entry.key,
+        entry.order,
+        one.settled === true ? undefined : one.message,
+      ),
+    );
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
@@ -14334,6 +14484,8 @@ function roundPermissions(
   live: ReplLive,
   entry: string,
   order: number,
+  /** The submitting reply, while its Submit is still waiting on this Round. */
+  waiting: string | undefined,
 ): readonly ReplChatComposed[] {
   const rows: ReplChatComposed[] = [];
   const turns = new Set(
@@ -14343,20 +14495,55 @@ function roundPermissions(
     if (!turns.has(request.turn)) {
       continue;
     }
-    const wants = request.title ?? request.kind ?? request.toolCallId;
+    const wants = request.command ?? request.title ?? request.kind ?? request.toolCallId;
+    const key = `sidekick:work:${entry}:permission:${request.key}`;
     rows.push({
       kind: "text",
-      key: `sidekick:work:${entry}:permission:${request.key}`,
+      key,
       text: `${CONTROL_ROOM}↳ Round ${order} permission requested: ${wants}`,
       style: styleOf("waiting"),
     });
     rows.push({
       kind: "text",
-      key: `sidekick:work:${entry}:permission:${request.key}:answer`,
+      key: `${key}:answer`,
       text: `${CONTROL_ROOM}${MARKER_ROOM}[Answer permission]`,
       style: styleOf("action"),
       action: { select: "permission", request: request.key },
     });
+    if (waiting !== undefined) {
+      const delegation = request.delegation;
+      if (delegation?.state === "failed") {
+        rows.push({
+          kind: "text",
+          key: `${key}:delegate:status`,
+          text: `${CONTROL_ROOM}${MARKER_ROOM}${delegation.reason}`,
+          style: styleOf("failed-outcome"),
+        });
+      }
+      rows.push(
+        delegation?.state === "asking"
+          ? {
+              kind: "text",
+              key: `${key}:delegate:status`,
+              text: `${CONTROL_ROOM}${MARKER_ROOM}Sidekick is deciding…`,
+              style: styleOf("waiting"),
+            }
+          : {
+              kind: "text",
+              key: `${key}:delegate`,
+              text: `${CONTROL_ROOM}${MARKER_ROOM}${
+                delegation === undefined ? "[Ask Sidekick to decide]" : "[Ask Sidekick again]"
+              }`,
+              style: styleOf("action"),
+              action: {
+                select: "permission-delegate",
+                request: request.key,
+                entry,
+                message: waiting,
+              },
+            },
+      );
+    }
   }
   for (const decision of live.agent.decisions) {
     if (decision.entry !== entry) {
@@ -14367,7 +14554,9 @@ function roundPermissions(
     rows.push({
       kind: "text",
       key: `sidekick:work:${entry}:decision:${decision.request}`,
-      text: `${CONTROL_ROOM}↳ ${chose}${what} · decided by you`,
+      text: `${CONTROL_ROOM}↳ ${chose}${what} · decided by ${
+        decision.by === "sidekick" ? "Sidekick" : "you"
+      }`,
       style: styleOf("metadata"),
     });
   }

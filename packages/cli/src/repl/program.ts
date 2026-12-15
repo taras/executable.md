@@ -100,7 +100,7 @@ import {
   offering,
   permissionWithdrawn,
   permissionPresentable,
-  nextPermissionSecond,
+  permissionBesideConversation,
   presentationFor,
   createHistoryMapPreparation,
   presentedDrawer,
@@ -160,6 +160,7 @@ import {
 import type { Json, NormalizedIssue } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
+import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
 import type { ReplQuestion } from "./elicitation.ts";
 import type {
   ReplAction,
@@ -389,18 +390,16 @@ interface RestoreReading {
 
 const RESTORE_INTERRUPTED = "Session restoration was interrupted.";
 
-/** The next second a live frame changes at: chat activity or a permission countdown. */
-function nextFrameSecond(
-  view: Parameters<typeof nextChatActivitySecond>[0],
-  admission: Parameters<typeof nextChatActivitySecond>[1],
-): number | undefined {
-  const chat = nextChatActivitySecond(view, admission);
-  const permission = nextPermissionSecond(view);
-  return chat === undefined
-    ? permission
-    : permission === undefined
-      ? chat
-      : Math.min(chat, permission);
+/** One outstanding Sidekick decision and the task asking for it. */
+interface Delegation {
+  readonly attempt: number;
+  readonly task: Task<void>;
+}
+
+/** Why a Sidekick decision attempt ended without a choice, as one line. */
+function delegationFailure(error: Error): string {
+  const line = error.message.split("\n")[0] ?? "";
+  return `Sidekick could not decide: ${line.length > 160 ? `${line.slice(0, 159)}…` : line}`;
 }
 
 export function* withColdReplStartup(
@@ -2009,6 +2008,8 @@ function* drive(
      * provider, no options inspection, no prompt, no control and no upgrade. A
      * chat history this version cannot read stays an explicit refusal.
      */
+    /** Each request's outstanding Sidekick decision, owned by this loop's scope. */
+    const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
       follow: () => follow,
       assembly: options.profile.sidekickAssembly,
@@ -2982,6 +2983,7 @@ function* drive(
         reopening,
         {
           owner: sidekick,
+          delegations,
           reference(accept, reference): void {
             const pending = referenceWait;
             if (
@@ -3663,7 +3665,7 @@ function* drive(
     const presentedRequests = new Set<string>();
     activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
     let activitySecond =
-      first === undefined ? undefined : nextFrameSecond(first.view, first.admission);
+      first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
     while (true) {
       const second = activitySecond;
       const taken = yield* second === undefined
@@ -3942,6 +3944,16 @@ function* drive(
         state = permissionWithdrawn(state);
       }
 
+      // An outstanding Sidekick decision ends with its request: answered,
+      // withdrawn or expired, the attempt is halted and joined here.
+      for (const [key, held] of [...delegations]) {
+        const pending = current.agent.requests.find((request) => request.key === key);
+        if (pending?.delegation?.state !== "asking") {
+          delegations.delete(key);
+          yield* held.task.halt();
+        }
+      }
+
       // A live request that needs a person opens its drawer on a free screen.
       // Presenting it answers nothing. Under another modal the request is offered
       // through `Permission requested` instead, and it opens here once that
@@ -4105,7 +4117,7 @@ function* drive(
       }
       keepCommitted(committed);
       activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
-      activitySecond = nextFrameSecond(committed.view, committed.admission);
+      activitySecond = nextChatActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
       }
@@ -5186,6 +5198,13 @@ function* perform(
    */
   chat: {
     readonly owner: SidekickOwner;
+    /**
+     * The one outstanding Sidekick decision per pending permission request.
+     *
+     * Held by the loop, which halts and joins an attempt as soon as its request
+     * stops waiting for it.
+     */
+    readonly delegations: Map<string, Delegation>;
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
@@ -5333,7 +5352,46 @@ function* perform(
       });
       return { remounted: true };
     }
+    case "delegate-permission": {
+      // One attempt, begun synchronously so a second activation finds it held.
+      const attempt = session.permissions.delegate(intent.request);
+      if (attempt === undefined) {
+        return { refusal: "Sidekick is already deciding this request." };
+      }
+      const owner = chat.owner;
+      const key = intent.request;
+      const task = yield* spawn(function* (): Operation<void> {
+        const reply = yield* owner.consult(intent.prompt);
+        // Read again after the reply: the request may have been answered,
+        // withdrawn or expired while Sidekick was deciding.
+        const pending = session.agent.requests.find((request) => request.key === key);
+        if (pending === undefined) {
+          return;
+        }
+        const chosen = reply.ok ? parseDelegationReply(reply.value, pending) : reply;
+        if (!chosen.ok) {
+          session.permissions.undelegate(key, attempt, delegationFailure(chosen.error));
+        } else if (!session.permissions.choose(key, chosen.value, { kind: "sidekick", attempt })) {
+          session.permissions.undelegate(key, attempt, "Sidekick's choice no longer applied.");
+        }
+        wakes.send({ kind: "session" });
+      });
+      chat.delegations.set(key, { attempt, task });
+      wakes.send({ kind: "session" });
+      return {};
+    }
     case "stop-sidekick": {
+      // A Stop ends any Sidekick decision too. The requests stay pending and
+      // directly answerable.
+      for (const [key, held] of chat.delegations) {
+        yield* held.task.halt();
+        session.permissions.undelegate(
+          key,
+          held.attempt,
+          "Sidekick was stopped before it decided.",
+        );
+      }
+      chat.delegations.clear();
       // Spawned for the same reason Send is: Stop joins everything the
       // Sidekick had in flight — the generation, the response's controls, the
       // wait for an entry's outcome — and returns only once all of it has come
@@ -6517,6 +6575,7 @@ export function* prepareFrame(
     view.size,
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
+    permissionBesideConversation(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the

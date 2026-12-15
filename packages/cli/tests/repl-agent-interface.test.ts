@@ -2355,12 +2355,11 @@ describe("U4 — the loop wakes for Agent work", () => {
       // waiting, in a frame nothing else asked for.
       const beforeAsking = terminal.presented.length;
       stub.start(BUILDER);
-      yield* page.until("the request being announced", requestShown);
-      expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
-      expect(terminal.fed).toBe(keystrokes);
       // Arriving on a free screen opened the drawer without a keystroke, and
       // presenting it answered nothing.
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
+      expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
+      expect(terminal.fed).toBe(keystrokes);
       expect(page.screen().shows("Escape or close denies")).toBe(true);
       expect(terminal.fed).toBe(keystrokes);
       expect(stub.outcomes.size).toBe(0);
@@ -3400,9 +3399,6 @@ function* answered(stub: Stub, toolCallId: string): Operation<void> {
   );
 }
 
-/** What the chronology draws for the one request this suite's stub asks. */
-const ASKING = "asks: Write";
-
 /** The option a person chooses to allow it this once, as the drawer offers it. */
 const ALLOW_ONCE = "[Allow once]";
 
@@ -3414,11 +3410,6 @@ const ALLOW_ONCE = "[Allow once]";
  * is pressed on the row that holds both of them.
  */
 const TABS: ScreenScope = { onRow: "Rounds" };
-
-/** Whether the screen draws the request fact. */
-function requestShown(reading: ScreenReading): boolean {
-  return reading.shows(ASKING);
-}
 
 /** The command's outcome, once the person is gone and the command has returned. */
 function* leave(page: ReplPage): Operation<ReplOutcome> {
@@ -4071,7 +4062,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
   beforeAll(() => useTempFileCompiler());
   beforeEach(journalBeforeEach(OWNER));
 
-  it("UI14: arrival opens the drawer with the turn, call, choices and Prompt deadline, deciding nothing", function* () {
+  it("UI14: arrival opens the drawer with the turn, call and choices, deciding nothing", function* () {
     const stub = createStub({
       review: {
         streaming: true,
@@ -4093,8 +4084,9 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       for (const choice of ALL_KINDS) {
         expect(open.shows(`[${choice.name}]`)).toBe(true);
       }
-      // The Prompt's own timeout, which presenting the request leaves unchanged.
-      expect(open.shows("Prompt times out in 90s")).toBe(true);
+      // The provider owns this Prompt's timeout and its start is not observable
+      // here, so no countdown is drawn rather than an estimated one.
+      expect(open.shows("times out")).toBe(false);
       expect(stub.outcomes.size).toBe(0);
 
       yield* page.press(ALLOW_ONCE);
@@ -4161,6 +4153,50 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       expect(back.shows("[Permission requested]")).toBe(false);
       yield* leave(page);
     });
+  });
+
+  it("UI14: one delegation attempt per request, a stale attempt decides nothing, and the first choice records its actor", function* () {
+    const { session } = yield* asking({
+      review: { streaming: true, permission: { toolCallId: "call-1", kind: "edit" } },
+    });
+    yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
+    const key = session.agent.requests[0]?.key ?? "";
+
+    const first = session.permissions.delegate(key);
+    expect(first).toBeDefined();
+    // A second activation while the first is outstanding starts nothing.
+    expect(session.permissions.delegate(key)).toBeUndefined();
+    expect(session.agent.requests[0]?.delegation).toEqual({ state: "asking" });
+
+    // A failed attempt leaves the request for the person and allows a retry.
+    expect(session.permissions.undelegate(key, first ?? 0, "Sidekick could not decide.")).toBe(
+      true,
+    );
+    expect(session.agent.requests[0]?.delegation).toEqual({
+      state: "failed",
+      reason: "Sidekick could not decide.",
+    });
+    const second = session.permissions.delegate(key);
+    expect(second).toBeDefined();
+    expect(second).not.toBe(first);
+
+    // The superseded attempt cannot choose, and an unoffered option settles nothing.
+    expect(session.permissions.choose(key, "no", { kind: "sidekick", attempt: first ?? 0 })).toBe(
+      false,
+    );
+    expect(
+      session.permissions.choose(key, "approve-all", { kind: "sidekick", attempt: second ?? 0 }),
+    ).toBe(false);
+
+    // The person answers first; that choice wins and records who made it.
+    expect(session.permissions.choose(key, "once")).toBe(true);
+    expect(session.permissions.choose(key, "no", { kind: "sidekick", attempt: second ?? 0 })).toBe(
+      false,
+    );
+    yield* until(session, "the request settled", () => session.agent.requests.length === 0);
+    expect(session.agent.decisions.map((one) => [one.request, one.by, one.choice])).toEqual([
+      [key, "person", "Allow once"],
+    ]);
   });
 
   it("UI14: a withdrawn request retires its action and a late activation reaches no successor", function* () {
