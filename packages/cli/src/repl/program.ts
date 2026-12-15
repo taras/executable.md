@@ -99,6 +99,7 @@ import {
   permissionSettled,
   offering,
   permissionWithdrawn,
+  delegationOrigin,
   permissionPresentable,
   permissionBesideConversation,
   presentationFor,
@@ -4019,6 +4020,17 @@ function* drive(
             restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
           });
         }
+      } else if (
+        arriving !== undefined &&
+        permissionPresentable(state) &&
+        delegationOrigin(
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+          arriving,
+        ) !== undefined
+      ) {
+        // Moving from the editor to an offered chat button must leave it reachable.
+        presentedRequests.add(arriving.key);
       } else if (state.permission !== undefined) {
         presentedRequests.add(state.permission);
       }

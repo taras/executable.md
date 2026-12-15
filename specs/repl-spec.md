@@ -2424,8 +2424,10 @@ to show its complete Output, including on the narrow surface and after reopening
 
 While a native permission request from a Sidekick Round is pending, the
 submitting exchange names it under the Round with the command the agent wants to
-run (or its title) and an `[Answer permission]` control that opens the live
-request. Once this process settles it, that exchange says which choice was made
+run (or its title) and a filled **Answer permission** button that opens the live
+request. When delegation is available, **Let Sidekick decide** sits beside it
+on the same row. Both buttons have plain labels. A person who receives the
+request while typing can move focus from the editor to these buttons. Once this process settles it, that exchange says which choice was made
 and whether the person or Sidekick decided it. None of these lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
