@@ -5,7 +5,7 @@ import { expect } from "@executablemd/test-support/expect";
 import { sleep, scoped } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import { generateTypingHistory } from "./support/typing-history.ts";
-import { intoDraft, sendMessage } from "./support/screen-journeys.ts";
+import { intoDraft } from "./support/screen-journeys.ts";
 
 import { awaited } from "./support/mounted-repl.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
@@ -17,75 +17,6 @@ function hasRound(row: string, round: number): boolean {
 const OWNER = "packages/cli/tests/repl-history-rounds.test.ts";
 describe("History round controls", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("follows admissions in the recent range while keeping historical readings in place", function* () {
-    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
-    yield* generateTypingHistory(page, 11, 24);
-    for (let order = 12; order <= 17; order++) {
-      page.repl.fake.script({
-        held: true,
-        reply: `<REPL.EntryInput>Parcel ${order} received.</REPL.EntryInput><REPL.Submit />`,
-      });
-    }
-    page.repl.fake.script({ reply: "<Output>All parcels received.</Output>" });
-    yield* sendMessage(page, "Record the parcels.");
-    yield* page.repl.fake.holdingTurns(1);
-    const footer = { onRow: "+ New Round" };
-    yield* page.press("11 ✓", footer);
-    yield* page.until(
-      "steps for the selected Round",
-      (one) => one.rows.at(-1)?.includes("Round 11") === true,
-    );
-    yield* page.press("Source");
-    const source = yield* page.until("saved source", (one) => one.shows("<Output>TAIL-BEGIN"));
-    yield* page.wheel("down", source.locate("TAIL-BEGIN"), 3);
-    const scrolled = yield* page.until(
-      "scrolled source",
-      (one) => !one.shows("TAIL-BEGIN") && one.shows("TAIL-LINE"),
-    );
-    const anchor = scrolled.rows.findIndex((line) => line.includes("TAIL-LINE"));
-    const [sourceLine] = scrolled.rows[anchor].match(/TAIL-LINE-\d+/) ?? [];
-    expect(sourceLine).toBeDefined();
-    yield* page.press("Round 11", footer);
-    yield* page.until("recent range focused", (one) => one.shows("> 11 ✓"));
-    for (let order = 12; order <= 15; order++) {
-      yield* page.repl.fake.holdingTurns(1);
-      page.repl.fake.releaseTurn();
-      yield* page.until("new admission beside the selected Round", (one) =>
-        one.shows(`11/${order}`),
-      );
-      const row = yield* page.until(
-        "recent chip completes",
-        (one) => one.rows.at(-1)?.includes(`${order} ✓`) === true,
-      );
-      expect(row.rows.at(-1)).toContain("> 11 ✓");
-      expect(
-        row.rows
-          .at(-1)
-          ?.match(/\d+(?= ✓)/g)
-          ?.map(Number),
-      ).toEqual(Array.from({ length: 10 }, (_, index) => order - 9 + index));
-      expect(row.rows[anchor].match(/TAIL-LINE-\d+/)?.[0]).toBe(sourceLine);
-    }
-    yield* page.press("15 ✓", footer);
-    yield* page.until("new chip opens its Output", (one) => one.shows("Parcel 15 received."));
-    yield* page.repl.fake.holdingTurns(1);
-    page.repl.fake.releaseTurn();
-    yield* page.until(
-      "steps stay open",
-      (one) => one.shows("15/16") && one.rows.at(-1)?.includes("Round 15") === true,
-    );
-    yield* page.press("Round 15", footer);
-    yield* page.until("returned chip focus", (one) => one.shows("> 15 ✓"));
-    yield* page.press("History", footer);
-    yield* page.until("older range available", (one) => one.shows("1–6"));
-    yield* page.press("1–6", footer);
-    yield* page.until("older range focused", (one) => one.shows("> 6 ✓"));
-    yield* page.repl.fake.holdingTurns(1);
-    page.repl.fake.releaseTurn();
-    const older = yield* page.until("older range survives admission", (one) => one.shows("15/17"));
-    expect(older.rows.at(-1)).toContain("> 6 ✓");
-    expect(older.rows.at(-1)).not.toContain("17 ✓");
-  });
   for (const size of [
     { columns: 160, rows: 36 },
     { columns: 72, rows: 20 },

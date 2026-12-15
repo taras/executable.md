@@ -798,15 +798,17 @@ describe("the dedicated ReplBench job", () => {
     }
   });
 
-  it("adds saved recovery and permission scrolling to Ubuntu pull requests", function* () {
+  it("runs recovery, permission scrolling and History admissions on Ubuntu pull requests", function* () {
     const bench = (yield* workflow())["repl-bench"];
-    const name = "Exercise saved recovery and permission scrolling on pull requests";
+    const name = "Exercise focused REPL journeys on pull requests";
     const step = bench?.steps.find((step) => step.name === name);
     expect(step?.if).toBe(
       "github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'",
     );
     expect(step?.shell).toBe("bash");
-    expect(step?.run).toContain("for journey in repl-saved-recovery repl-wheel-permission; do");
+    expect(step?.run).toContain(
+      "for journey in repl-saved-recovery repl-wheel-permission history-admissions; do",
+    );
     expect(step?.run).toContain(
       'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
     );
