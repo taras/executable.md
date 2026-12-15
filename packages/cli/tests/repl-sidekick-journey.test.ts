@@ -6300,9 +6300,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
   it("lays out live, settled and reopened Round Output at the reading's width", function* () {
     const wide = { columns: 240, rows: 36 };
     const markdown = [
-      "| Work item | Assignee | Progress | Evidence | Decision |",
-      "| --- | --- | --- | --- | --- |",
-      "| **Ship it** | reviewer | complete | [docs](https://e.test) | approved |",
+      "| Work item | Assignee | Progress | Evidence | Decision | Priority | Category |",
+      "| --- | --- | --- | --- | --- | --- | --- |",
+      "| **Ship it** | reviewer | complete | [docs](https://e.test) | approved | standard | delivery |",
       "",
       "```text",
       "| Fenced | example |",
@@ -6330,13 +6330,37 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       const headingRow = cells.findIndex((row) => /Work item +│ Assignee/.test(row.join("")));
       const itemRow = headingRow + 2;
       const column = cells[headingRow].join("").indexOf("Work item");
-      expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer/);
+      expect(cells[headingRow].slice(column).join("")).toMatch(
+        /^Work item +│ Assignee .*│ Category/,
+      );
+      expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer .*│ delivery/);
       const linkColumn = cells[itemRow].join("").indexOf("docs (https://e.test)", column);
       expect(linkColumn).toBeGreaterThan(column);
       expect(screenOf(page).styleAt(column, headingRow).attrs).toContain(1);
       expect(screenOf(page).styleAt(column, itemRow).attrs).toContain(1);
       expect(screenOf(page).styleAt(linkColumn, itemRow).attrs).toContain(4);
       expect(page.screen().rows[headingRow + 5]).toContain("| Fenced | example |");
+    }
+
+    function* stackedRows(page: ReplPage) {
+      yield* page.resize(NARROW_SIZE);
+      yield* page.until("the Rounds tab", (one) =>
+        one.rows.some((row) => row.includes("Sessions") && row.includes("Rounds")),
+      );
+      yield* page.press("Rounds", { onRow: "Sessions" });
+      yield* page.until("the selected Round reading", (one) => one.shows("› Entry 1"));
+      const stacked = (one: ScreenReading) =>
+        one.rows.some(
+          (row, at) =>
+            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
+        );
+      for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
+        const index = page.screen().index;
+        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
+        yield* page.wheel("up", { column: 4, row: trail + 4 });
+        yield* page.until("the scrolled Round reading", (one) => one.index > index);
+      }
+      yield* page.until("Round Output table stacked by heading", stacked);
     }
 
     const location = yield* scoped(function* () {
@@ -6353,22 +6377,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* page.until("the round settles", (one) => one.shows("HEAD · SETTLED"));
       expect((yield* settledReading(page.repl)).model.entries[0]?.terminal?.output).toBe(output);
       yield* columns(page);
-
-      yield* page.resize(NARROW_SIZE);
-      yield* page.press("Rounds", { onRow: "Sessions" });
-      yield* page.until("the selected Round reading", (one) => one.shows("› Entry 1"));
-      const stacked = (one: ScreenReading) =>
-        one.rows.some(
-          (row, at) =>
-            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
-        );
-      for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
-        const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
-        yield* page.wheel("up", { column: 4, row: trail + 4 });
-        yield* page.until("the scrolled Round reading", (one) => one.index > index);
-      }
-      yield* page.until("Round Output table stacked by heading", stacked);
+      yield* stackedRows(page);
 
       page.repl.terminal.end();
       yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
@@ -6382,6 +6391,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     const cold = yield* useReplPage({ host, size: wide, location });
     yield* columns(cold);
     expect((yield* settledReading(cold.repl)).model.entries[0]?.terminal?.output).toBe(output);
+    yield* stackedRows(cold);
   });
 
   it("1535 T2: a table-first preview keeps its label on the header row and every table row in one column", function* () {

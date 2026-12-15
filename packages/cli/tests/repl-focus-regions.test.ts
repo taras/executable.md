@@ -221,21 +221,24 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
-    const readingContains = (one: ScreenReading, row: number) =>
+    const outputContains = (one: ScreenReading, row: number) =>
+      one.rows.some((line) => line.includes(`│  Reading row ${row} `));
+    const sourceContains = (one: ScreenReading, row: number) =>
       one.rows.some(
         (line, at) => line.includes("│  Reading row") && one.rows[at + 1]?.includes(`│  ${row} `),
       );
-    yield* page.until("the reading's final row", (one) => readingContains(one, 49));
+    yield* page.until("the reading's final row", (one) => outputContains(one, 49));
     yield* key(page, "Home");
-    yield* page.until("the reading's first row", (one) => readingContains(one, 0));
+    yield* page.until("the reading's first row", (one) => outputContains(one, 0));
     yield* key(page, "PageDown");
     yield* key(page, "ArrowUp");
     yield* key(page, "Enter");
     yield* key(page, "End");
-    yield* page.until("the final Output row", (one) => readingContains(one, 49));
+    yield* page.until("the final Output row", (one) => outputContains(one, 49));
     yield* page.press("Source", { onRow: "Output" });
+    yield* page.until("the first Source row", (one) => sourceContains(one, 0));
     yield* page.press("Output", { onRow: "Source" });
-    yield* page.until("the same final Output row", (one) => readingContains(one, 49));
+    yield* page.until("the same final Output row", (one) => outputContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
     expect(page.screen().shows("Ready for Entry 2")).toBe(true);
