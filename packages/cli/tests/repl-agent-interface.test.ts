@@ -35,6 +35,7 @@ import type {
 } from "@executablemd/agent/api";
 import type { ExecutionInstallation } from "@executablemd/core/host";
 
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { ordinaryGeneratedSelection } from "../src/evaluation-profile.ts";
 import { agentReferenceEvents } from "./fixtures/repl/reference.ts";
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -3403,7 +3404,7 @@ function* answered(stub: Stub, toolCallId: string): Operation<void> {
 }
 
 /** The option a person chooses to allow it this once, as the drawer offers it. */
-const ALLOW_ONCE = "[Allow once]";
+const ALLOW_ONCE = "Allow once";
 
 /**
  * The row the sidebar's two tabs are drawn on, which is the way to either.
@@ -4086,7 +4087,12 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       expect(open.shows("call call-1")).toBe(false);
       expect(open.shows("review ·")).toBe(true);
       for (const choice of ALL_KINDS) {
-        expect(open.shows(`[${choice.name}]`)).toBe(true);
+        const { column, row } = open.locate(choice.name);
+        for (let x = column - 1; x < column + choice.name.length; x += 1) {
+          expect(page.repl.terminal.screen?.styleAt(x, row).background).toBe(
+            REPL_PALETTE.buttonSurface,
+          );
+        }
       }
       // The provider owns this Prompt's timeout and its start is not observable
       // here, so no countdown is drawn rather than an estimated one.

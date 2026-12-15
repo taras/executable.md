@@ -994,11 +994,11 @@ describe("headless live UI", () => {
       );
     expect(stalePermission.presentationId).not.toBe(permission.presentationId);
     // The live request opened its own drawer on the attached screen.
-    yield* visible(terminal.terminal, "[Allow]");
+    yield* visible(terminal.terminal, "Allow");
     // Arrival focuses the request's reading, where Enter decides nothing; the
     // person chooses on purpose. The drawer carries no key instructions.
     expect(shownOn(terminal.terminal, "Tab regions")).toBe(false);
-    yield* click("[Allow]");
+    yield* click("Allow");
     const completed = yield* working.value.join();
     if (!completed.ok) {
       throw completed.error;

@@ -30,7 +30,7 @@ function* key(page: ReplPage, name: PageKey): Operation<void> {
 
 /** The choice this permission's options draw at one order. */
 function choiceLabel(order: number): string {
-  return `[Choice ${String(order).padStart(2, "0")}]`;
+  return `Choice ${String(order).padStart(2, "0")}`;
 }
 
 /**
@@ -124,13 +124,13 @@ describe("wheel remaining migration journeys", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     // The request opens itself with focus beside its choices, deciding nothing;
     // the person moves to the first choice.
-    yield* page.until("permission pending", (one) => one.shows("[Choice 00]"));
-    expect(page.screen().shows(">[Choice")).toBe(false);
+    yield* page.until("permission pending", (one) => one.shows("Choice 00"));
+    expect(page.screen().shows(">Choice")).toBe(false);
     yield* page.key("ArrowDown");
-    yield* page.until("first option", (one) => one.shows(">[Choice 00]"));
-    const choice = page.screen().locate("[Choice 00]");
+    yield* page.until("first option", (one) => one.shows(">Choice 00"));
+    const choice = page.screen().locate("Choice 00");
     yield* ticks(page, "down", choice, 8);
-    expect(page.screen().shows(">[Choice 00]")).toBe(true);
+    expect(page.screen().shows(">Choice 00")).toBe(true);
     for (let at = 1; at < 20; at += 1) {
       yield* steppedTo(page, "ArrowDown", at);
     }
