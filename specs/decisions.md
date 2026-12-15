@@ -560,53 +560,10 @@ incident's earlier failed attempt. The XMD entry starts its diagnostic journal
 before collecting GitHub evidence. The journal contains progress and source
 identity. Logs, archive payloads and the rendered findings stay in live
 evaluation and the findings go to a separate report on the Main Health run. The report job can reconcile newer CI results
-while triage reads evidence. Maintainers decide whether to retry or file a
-flake issue, with one deterministic exception.
-
-**A lost npm download is retried once, not reported.** When the authoritative
-run is attempt 1 and concluded `failure`, the report job reads that attempt's
-jobs. Each one must belong to that run, attempt and commit, and must have
-succeeded or been skipped, be the `green` aggregate, or have failed only at
-`Install dependencies`. Each install failure's log must hold Deno's
-`Failed caching npm package` error with `error reading a body from connection`
-in that same error's cause chain. At least one such job is required. Then the
-attempt opens and comments on no incident, assigns nobody and starts no triage
-or model call. A separate `retry` job, holding only `actions: write` and
-`contents: read`, re-reads the run and reruns its failed jobs with
-`gh run rerun --failed`. The run must be this repository's `CI` workflow at
-`.github/workflows/ci.yml`, pushed to `main` at the classified commit, and
-still its failed first attempt. A later attempt means the rerun already
-happened, so the job requests nothing. A rerun requested with `GITHUB_TOKEN`
-need not deliver its own `workflow_run` event, so the `retry` job then waits
-for attempt 2 of the same run to complete. It reads that attempt by number —
-right after the request the run can still describe the completed first
-attempt — and requires the same run and commit. A read that fails, including
-an attempt that does not exist yet, is waited through. Hosted runners have
-queued a rerun for most of an hour and taken more than 200 minutes to complete
-one, so the wait polls every 2 minutes, expires after 320 minutes inside the
-job's 350-minute timeout — under the 360 minutes GitHub allows a hosted job —
-and runs outside the `main-health` lane, which stays free for other reports.
-However the `retry` job ends — a completed rerun, a refused request, a wait
-that timed out, or cancellation — an `after-retry` job in the report job's
-`main-health` lane reconciles `main` again with recovery disabled. Queued in
-that lane, it can displace a newer pending report job, so it reconciles
-whatever is authoritative now rather than only the classified attempt. A red
-attempt — the classified one, a failed rerun, or a newer run, even one that
-lost a download — opens or comments on an ordinary incident and hands it to
-triage. A green attempt closes an open incident as usual, and a pending one
-writes nothing — except the rerun itself. When the `retry` job did not see
-that rerun complete, and the same run at the same commit is still
-authoritative with that rerun pending, nothing promises another event, so the
-first attempt's known failure opens or comments on an incident with triage,
-attributed to that first attempt and saying the retry's outcome is unknown.
-Another run or a newer head is reconciled as usual and never reported as the
-old failure. When the rerun does deliver a completion event, its report
-job reconciles in the same lane, and the incident's marker keeps the second
-reconciliation from opening or commenting again. `selectAuthoritative()` and
-the `main-green` gate are unchanged. A recovered rerun opens no incident,
-starts no triage and files no flake issue. Another failed step, a cancelled
-job, a log without that cause, a later attempt, or a classification read that
-fails is reported as before.
+while triage reads evidence. When an interrupted npm download is the only cause of CI
+failure, Main Health automatically retries the failed jobs once. A successful
+recovery needs no flake issue. For other failures, maintainers decide whether
+to retry or file a flake issue.
 
 Codex reviews each unresolved observation with its original attempt and bounded
 evidence. A missing or ambiguous assertion match is part of that evidence.
