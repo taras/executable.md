@@ -154,7 +154,7 @@ const MANY_CHOICES: readonly PermissionOption[] = [
   { optionId: "never", name: "Deny for this session", kind: "reject_always" },
   { optionId: "halt", name: "Deny and stop", kind: "reject_always" },
   ...Array.from(
-    { length: 10 },
+    { length: 30 },
     (_, at): PermissionOption => ({
       optionId: `extra-${at}`,
       name: `Additional choice ${at}`,
@@ -251,6 +251,7 @@ interface Script {
     readonly toolCallId: string;
     readonly title?: string;
     readonly kind?: string;
+    readonly rawInput?: { command: string };
     readonly options?: readonly PermissionOption[];
   };
   readonly status?: "completed" | "failed" | "cancelled";
@@ -393,6 +394,7 @@ function one(
                 session,
                 toolCall: {
                   toolCallId: wanted.toolCallId,
+                  rawInput: wanted.rawInput,
                   ...(wanted.title === undefined ? {} : { title: wanted.title }),
                   ...(wanted.kind === undefined ? {} : { kind: wanted.kind }),
                 },
@@ -4081,7 +4083,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
 
       const open = yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(open.shows("Write")).toBe(true);
-      expect(open.shows("call call-1")).toBe(true);
+      expect(open.shows("call call-1")).toBe(false);
       expect(open.shows("review ·")).toBe(true);
       for (const choice of ALL_KINDS) {
         expect(open.shows(`[${choice.name}]`)).toBe(true);
@@ -4105,7 +4107,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       review: {
         queued: true,
         streaming: true,
-        permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
+        permission: { toolCallId: "call-1", title: " ", rawInput: { command: "git diff --stat" } },
       },
     });
     yield* scoped(function* (): Operation<void> {
@@ -4138,7 +4140,8 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       // Activating the action opens the live request without answering it.
       yield* page.press("[Permission requested]");
       const permission = yield* page.until("the permission drawer", (one) => one.shows(ALLOW_ONCE));
-      expect(permission.shows("call call-1")).toBe(true);
+      expect(permission.shows("Run this command?")).toBe(true);
+      expect(permission.shows("git diff --stat")).toBe(true);
       // An unbounded Prompt has no countdown.
       expect(permission.shows("times out")).toBe(false);
       expect(stub.outcomes.size).toBe(0);

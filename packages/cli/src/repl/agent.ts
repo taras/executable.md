@@ -141,6 +141,7 @@ export interface ReplLivePermission {
   /** The live turn that owns it. */
   readonly turn: string;
   readonly toolCallId: string;
+  readonly description?: string | undefined;
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
@@ -366,6 +367,7 @@ interface LiveRequest {
   readonly key: string;
   readonly turn: string;
   readonly toolCallId: string;
+  readonly description?: string | undefined;
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
@@ -416,6 +418,7 @@ function frozenRequest(request: LiveRequest): ReplLivePermission {
     turn: request.turn,
     toolCallId: request.toolCallId,
     title: request.title,
+    description: request.description,
     kind: request.kind,
     choices: request.choices,
     command: request.command,
@@ -439,14 +442,14 @@ function offeredChoices(request: PermissionRequest): readonly ReplLiveChoice[] {
   );
 }
 
-/** The string `rawInput.command` a tool call carries, or none. */
-function rawCommand(request: PermissionRequest): string | undefined {
-  const input: unknown = request.toolCall.rawInput;
-  if (typeof input !== "object" || input === null || !("command" in input)) {
+/** A provider-supplied string in the native tool input. */
+function rawText(request: PermissionRequest, field: "command" | "description"): string | undefined {
+  const input = request.toolCall.rawInput;
+  if (typeof input !== "object" || input === null) {
     return undefined;
   }
-  const command: unknown = input.command;
-  return typeof command === "string" ? command : undefined;
+  const value: unknown = Object.getOwnPropertyDescriptor(input, field)?.value;
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
 /** The approval a mode would select, or none when the provider offered neither. */
@@ -858,9 +861,10 @@ export function useReplAgent(
           turn: held.key,
           toolCallId: request.toolCall.toolCallId,
           title: request.toolCall.title,
+          description: rawText(request, "description"),
           kind: request.toolCall.kind,
           choices: offeredChoices(request),
-          command: rawCommand(request),
+          command: rawText(request, "command"),
           delegation: undefined,
           request,
           settle(outcome: PermissionOutcome): void {

@@ -36,6 +36,7 @@ export function delegationPrompt(request: ReplLivePermission, context: Delegatio
     },
     request: {
       title: request.title ?? null,
+      description: request.description ?? null,
       kind: request.kind ?? null,
       command: request.command ?? null,
       options: request.choices.map((choice) => ({

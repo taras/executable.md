@@ -14,19 +14,17 @@ const AUDITS = [
   {
     turn: "audit-A",
     command: "git rev-parse HEAD && git status --short",
-    // A decoy precedes each real choice with the same kind, so only the exact
-    // option ID can select allow-A or deny-A.
+    description: "Read the current Git revision and working-tree status?",
     choices: [
-      { optionId: "allow-A0", name: "Allow decoy once", kind: "allow_once" },
-      { optionId: "allow-A", name: "Allow audit once", kind: "allow_once" },
-      { optionId: "deny-A0", name: "Deny decoy once", kind: "reject_once" },
-      { optionId: "deny-A", name: "Deny audit once", kind: "reject_once" },
+      { optionId: "allow-A", name: "Allow once", kind: "allow_once" },
+      { optionId: "deny-A", name: "Deny once", kind: "reject_once" },
     ],
     reply: "audit A complete",
   },
   {
     turn: "audit-B",
     command: "git log -1 --oneline",
+    description: "Read the latest Git commit?",
     choices: [
       { optionId: "allow-B", name: "Allow log once", kind: "allow_once" },
       { optionId: "deny-B", name: "Deny log once", kind: "reject_once" },
@@ -75,7 +73,7 @@ export default Plugin({
     const fixture = createFakeAcp();
     for (const audit of AUDITS) {
       fixture.script({
-        requestsTool: audit.command,
+        requestsTool: { command: audit.command, description: audit.description },
         permissionChoices: audit.choices,
         reply: audit.reply,
         ...(audit.turn === "audit-A" ? { withdraw: withdrawal(log) } : {}),

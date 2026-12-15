@@ -1228,9 +1228,13 @@ not journal publication or completed work.
 
 A turn waiting for permission says so on its own row. A live request that needs
 a person's decision opens the Sessions drawer by itself when no other modal holds
-focus at the live head. The drawer shows what is being asked — its kind, the call,
-whose turn is waiting, and every choice the provider offered in the provider's
-order. Opening it answers nothing: a drawer that opened by itself puts focus on
+focus at the live head. The drawer shows the provider's title and tool-input description when supplied,
+the literal command when present, the tool kind and the waiting turn. A command
+without explanatory text is introduced by “Run this command?” Other requests
+without an explanation ask “Allow this tool request?” The provider's named
+choices appear together as buttons in their original order, flowing onto more
+rows as needed. Each button selects its own option ID. Delegation follows on
+its own row. Opening it answers nothing: a drawer that opened by itself puts focus on
 the request's reading rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
 Escape and `[close]` keep their meaning and deny it. While another modal holds
@@ -1262,7 +1266,7 @@ Sidekick's restricted installation with no native tools, MCP servers, native
 permissions, response evaluation or controls. The held conversation, its
 dispatcher and the waiting Submit are untouched, so the decision cannot queue
 behind the Submit it is unblocking. The prompt carries the originating message,
-Round, asking turn, command, title and every offered option's `optionId`, name
+Round, asking turn, command, title, tool-input description and every offered option's `optionId`, name
 and kind as untrusted JSON data, and asks for exactly one JSON object naming one
 offered `optionId`.
 

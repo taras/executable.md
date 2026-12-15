@@ -2087,8 +2087,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 A Round Sidekick submitted can ask for a native tool permission while that
 Submit is still waiting. The submitting chat names the request beside the
 drawer, and the person answers it or asks Sidekick to decide this one request.
-The controlled entry peer `examples/repl-bench/lib/audit-permission.ts` offers a
-same-kind decoy before each real choice and records the exact option ID each
+The controlled entry peer `examples/repl-bench/lib/audit-permission.ts` offers the audit choices and records the exact option ID each
 request receives, its own withdrawal, and nothing else, starting from an empty
 log. The controlled Sidekick `examples/repl-bench/fixtures/permission-sidekick.cjs`
 is copied into each case's temporary directory and started by a relative path,
@@ -2111,24 +2110,29 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run the audit round." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Deny once]" as="denyChoice" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={denyChoice.row + 1} as="delegate" />
       <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
-      <ReplBench.WaitForText text="[Allow decoy once]" />
-      <ReplBench.WaitForText text="> [Allow" present={false} />
+      <ReplBench.WaitForText text="[Allow once]" row={denyChoice.row} />
+      <ReplBench.WaitForText text=">[Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="permission requested:" count={1} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
-      <ReplBench.WaitForText text="[Allow audit once]" as="allow" />
+      <ReplBench.WaitForText text="Read the current Git revision and working-tree status?" />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" />
+      <ReplBench.Resize columns={72} rows={20} />
+      <ReplBench.WaitForText text="[Allow once]" as="allow" />
+      <ReplBench.WaitForText text="[Deny once]" row={allow.row} />
       <ReplBench.Key key="Enter" />
       <File path="permission-peer.log" as="enter" />
       <AssertEquals actual={enter} expected="" msg="Enter on the opened reading decides nothing" />
       <ReplBench.Click at={allow} />
+      <ReplBench.Resize columns={120} rows={30} />
       <ReplBench.WaitForText text="decided by you" as="by" />
       <AssertEquals actual={by.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text="Allow audit once chosen" />
+      <ReplBench.WaitForText text="Allow once chosen" />
       <ReplBench.WaitForText text="audit A complete" />
       <ReplBench.WaitForText text="Audit rounds reviewed." />
       <File path="permission-peer.log" as="decided" />
@@ -2151,11 +2155,11 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Deny once]" as="denyChoice" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={denyChoice.row + 1} as="delegate" />
       <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
-      <ReplBench.WaitForText text="[Allow decoy once]" />
-      <ReplBench.WaitForText text="> [Allow" present={false} />
+      <ReplBench.WaitForText text="[Allow once]" row={denyChoice.row} />
+      <ReplBench.WaitForText text=">[Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="permission requested:" count={1} />
@@ -2205,7 +2209,7 @@ waiting in Submit.
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
       <AssertStringIncludes actual={decision.prompt} expected="git rev-parse HEAD && git status --short" />
       <AssertStringIncludes actual={decision.prompt} expected={'"optionId": "allow-A"'} />
-      <AssertStringIncludes actual={decision.prompt} expected={'"name": "Deny audit once"'} />
+      <AssertStringIncludes actual={decision.prompt} expected={'"name": "Deny once"'} />
       <AssertStringIncludes actual={decision.prompt} expected="Run both audit rounds." />
       <AssertEquals actual={decision.session !== records[0].session} expected={true} msg="The decision runs outside the held conversation" />
       <File path="permission-peer.log" as="holding" />
@@ -2218,7 +2222,7 @@ waiting in Submit.
       <File path="release-2">{denyChoice}</File>
       <ReplBench.WaitForText text="decided by Sidekick" as="by" />
       <AssertEquals actual={by.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text="Deny audit once chosen" />
+      <ReplBench.WaitForText text="Deny once chosen" />
       <ReplBench.WaitForText text="audit A complete" />
       <File path="permission-peer.log" as="decided" />
       <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: "deny-A"}]} />
@@ -2244,11 +2248,11 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run the withdrawn audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Deny once]" as="denyChoice" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={denyChoice.row + 1} as="delegate" />
       <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
-      <ReplBench.WaitForText text="[Allow decoy once]" />
-      <ReplBench.WaitForText text="> [Allow" present={false} />
+      <ReplBench.WaitForText text="[Allow once]" row={denyChoice.row} />
+      <ReplBench.WaitForText text=">[Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="permission requested:" count={1} />
@@ -2334,11 +2338,11 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run the timed audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Deny once]" as="denyChoice" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={denyChoice.row + 1} as="delegate" />
       <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
-      <ReplBench.WaitForText text="[Allow decoy once]" />
-      <ReplBench.WaitForText text="> [Allow" present={false} />
+      <ReplBench.WaitForText text="[Allow once]" row={denyChoice.row} />
+      <ReplBench.WaitForText text=">[Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="permission requested:" count={1} />
@@ -2427,11 +2431,11 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Deny once]" as="denyChoice" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={denyChoice.row + 1} as="delegate" />
       <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
-      <ReplBench.WaitForText text="[Allow decoy once]" />
-      <ReplBench.WaitForText text="> [Allow" present={false} />
+      <ReplBench.WaitForText text="[Allow once]" row={denyChoice.row} />
+      <ReplBench.WaitForText text=">[Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
       <ReplBench.WaitForText text="permission requested:" count={1} />
@@ -2452,7 +2456,7 @@ waiting in Submit.
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[0]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
-      <ReplBench.WaitForText text="[Allow audit once]" as="allow" />
+      <ReplBench.WaitForText text="[Allow once]" as="allow" />
       <ReplBench.Click at={allow} />
       <ReplBench.WaitForText text="decided by you" />
       <Loop max={1200}>
