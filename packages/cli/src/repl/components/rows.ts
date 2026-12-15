@@ -846,6 +846,10 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
       if (event.key === "Enter") {
         return { kind: "noop" };
       }
+      const target = revealed(node.input, event.key);
+      if (target !== undefined) {
+        return { kind: "reveal", key: target };
+      }
       const reading = fields(node.input)?.["reading"];
       if (
         reading !== "selected" &&

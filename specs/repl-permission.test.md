@@ -16,7 +16,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text=">Submit" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[Choice 00]" timeout="5s" />
-    <ReplBench.WaitForText text="> [Choice" present={false} />
+    <ReplBench.WaitForText text=">[Choice" present={false} />
     <ReplBench.WaitForText text="Enter does nothing" present={false} />
     <ReplBench.WaitForText text="Tab regions" present={false} />
     <ReplBench.Key key="Enter" />
@@ -24,13 +24,13 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="[Choice 00]" />
     <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
     <ReplBench.Key key="ArrowDown" />
-    <ReplBench.WaitForText text="> [Choice 00]" />
+    <ReplBench.WaitForText text=">[Choice 00]" />
     <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="[Choice 39]" as="last" />
+    <ReplBench.WaitForText text="[Choice 99]" as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="Ready for Entry 2" />
     <ReplBench.WaitForText text="✓ COMPLETED" />

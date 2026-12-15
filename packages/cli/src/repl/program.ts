@@ -122,7 +122,7 @@ import {
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
   CONFIGURE_LABEL_WIDTH,
-  configureNoticesOf,
+  drawerNoticesOf,
   configurePanelHeight,
   roundEditorVisible,
   NOTICE_INDENT,
@@ -7124,24 +7124,28 @@ function* prepareNotices(
   view: ReplView,
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
-  const notices = configureNoticesOf(view);
+  const notices = drawerNoticesOf(view);
   const room = width - NOTICE_INDENT.length;
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
   const choice = (key: string) =>
-    key.startsWith("drawer:configure:effort:") || key.startsWith("drawer:configure:model:");
+    key.startsWith("drawer:configure:effort:") ||
+    key.startsWith("drawer:configure:model:") ||
+    key.startsWith("drawer:permission:choice:");
   for (const inline of [false, true]) {
     const lines = notices.filter((one) => choice(one.key) === inline);
     if (lines.length === 0) {
       continue;
     }
+    const inset =
+      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH;
     const fitted = yield* fitPlain(
       renderer,
       view.size,
       lines,
-      inline ? Math.max(1, width - CONFIGURE_LABEL_WIDTH) : room,
+      inline ? Math.max(1, width - inset) : room,
     );
     if (!fitted.ok) {
       return fitted;

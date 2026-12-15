@@ -87,7 +87,9 @@ export interface ScriptedTurn {
    * The title travels into the request exactly as an adapter would put it
    * there, which is what lets a test assert it reaches no diagnostic.
    */
-  readonly requestsTool?: string;
+  readonly requestsTool?:
+    | string
+    | { readonly title?: string; readonly command: string; readonly description?: string };
   /**
    * Withdraw this turn's pending permission request when it settles.
    *
@@ -437,7 +439,14 @@ function permissionAsked(
     inferredKind: undefined,
     raw: {
       sessionId,
-      toolCall: { toolCallId: "call-1", title: tool, rawInput: { command: tool } },
+      toolCall:
+        typeof tool === "string"
+          ? { toolCallId: "call-1", title: tool, rawInput: { command: tool } }
+          : {
+              toolCallId: "call-1",
+              ...(tool.title === undefined ? {} : { title: tool.title }),
+              rawInput: { command: tool.command, description: tool.description },
+            },
       options:
         turn.permissionChoices === undefined
           ? [

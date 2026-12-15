@@ -95,24 +95,11 @@ fitter, lifecycle owner, cache service or persistent representation is needed.
 When adding retained detail content, include its logical lines in
 `retainedDetailsOf` and use the fitted collection in its drawer builder.
 
-Permission explanations use the question preview path rather than a separate
-fitter or context input. `previewedMessage(view)` selects the presented
-request's provider title; preparation fits it at the measured drawer width.
-The permission branch passes that preview to the shared builder:
-
-```ts
-permissionContent(view.model, view.live, request, width, view.focused, preview)
-```
-
-`messageRows({ message: request.title }, preview)` supplies complete displayed
-rows above the request metadata and choices. Display and admission count the
-same collection. A hidden request contributes no preview to another drawer.
-Opening uses the existing reveal request for the first offered choice, then
-`focusSettled` retains its admitted permission offset. Keyboard paging reaches
-the explanation above it; wheel keeps its separate focused-control limit.
-Provider text, choice identity and decision/dismissal behavior stay with the
-existing request owner. Change explanation content at `previewedMessage` and
-`permissionContent` together; do not replace provider text with raw tool input.
+The live permission drawer fits its provider explanation through
+`previewedMessage` and its button labels through the drawer notice fitter.
+`permissionContent` supplies the same ordered rows for display, scrolling and
+focus. A row can hold several choices, each with its own focus target and option
+ID. Arrival focuses the decision heading. ArrowDown reaches the first option.
 
 Necessary retained work: each reading still owns its offset and semantic
 reduction; composition must identify admitted descendants and keep fixed

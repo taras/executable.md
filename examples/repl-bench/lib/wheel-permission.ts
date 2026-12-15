@@ -19,10 +19,10 @@ export default Plugin({
         { length: 45 },
         (_, index) => `Permission prose ${String(index).padStart(2, "0")}`,
       ).join("\n"),
-      permissionChoices: Array.from({ length: 40 }, (_, index) => ({
+      permissionChoices: Array.from({ length: 100 }, (_, index) => ({
         optionId: `allow-${index}`,
         name: `Choice ${String(index).padStart(2, "0")}`,
-        kind: index === 39 ? "allow_always" : "allow_once",
+        kind: "allow_once",
       })),
       reply: "Permission prompt completed.",
     });
@@ -37,21 +37,20 @@ export default Plugin({
               const turn = runtime.startTurn(input);
               return {
                 ...turn,
-                // The adapter reports only a decision kind, so Choice 39 has the unique kind.
                 result: turn.result.then((outcome): Awaited<typeof turn.result> => {
                   if (outcome.status !== "completed") {
                     return outcome;
                   }
                   if (
                     fixture.prompts.length !== 1 ||
-                    fixture.decisions.length !== 1 ||
-                    fixture.decisions[0] !== "allow_always"
+                    fixture.responses.length !== 1 ||
+                    fixture.responses[0]?.optionId !== "allow-99"
                   ) {
                     return {
                       status: "failed",
                       error: {
                         message:
-                          "Expected one prompt and exactly one decision selecting Choice 39.",
+                          "Expected one prompt and exactly one decision selecting Choice 99.",
                       },
                     };
                   }
