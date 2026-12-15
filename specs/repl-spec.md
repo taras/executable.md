@@ -639,7 +639,9 @@ shows its number out of the current total. A newer Round can finish while an
 older one is selected. The older reading keeps its address, scroll and focus.
 
 Activate History to replace its marks with ranges of ten, counting back from
-the newest Round. A range opens its numbered chips on that same row. Moving
+the newest Round. A range opens its numbered chips on that same row.
+The newest chip range advances as Rounds are admitted and shows their current
+outcomes. An explicitly browsed older range or step list stays in place. Moving
 between ranges and chips changes only which control has focus. Positions opens
 the retained checkpoint controls.
 
