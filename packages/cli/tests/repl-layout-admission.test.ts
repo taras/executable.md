@@ -1605,7 +1605,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
     }
   });
 
-  it("UI10: a narrow question field, Submit and scroll each keep all four guidance facts", function* () {
+  it("UI10: a narrow entry question carries no key-instruction block on its field or Submit", function* () {
     yield* useTempFileCompiler();
     const events = yield* referenceEvents();
     const at = events.findIndex(
@@ -1667,7 +1667,11 @@ describe("Owned narrow guidance and pane navigation routes", () => {
         .textIn(layer)
         .map((row) => row.trim())
         .join(" ");
-      expect(help).toContain(`Enter ${action} · Esc closes · Tab regions Alt↑↓`);
+      // The question and its controls, without a block of key instructions.
+      expect(help).toContain("Go?");
+      expect(help).not.toContain(`Enter ${action}`);
+      expect(help).not.toContain("Esc closes");
+      expect(help).not.toContain("Tab regions");
       expect(presenter.grid.rows()[0]).toContain("Entry 1 question");
     }
   });
@@ -1910,10 +1914,10 @@ describe("Owned Transcript control geometry", () => {
   });
 });
 
-describe("accepted rendered scrolling guidance", () => {
+describe("the entry question keeps its keys without a help block", () => {
   beforeEach(journalBeforeEach(OWNER));
   for (const size of [MEDIUM, NARROW]) {
-    it(`Content and reading help fit whole at ${size.columns}x${size.rows}`, function* () {
+    it(`an entry question reads, edits and scrolls without key instructions at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage({ size });
       const schema = {
         type: "object",
@@ -1936,10 +1940,7 @@ describe("accepted rendered scrolling guidance", () => {
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until(
-        "Content help",
-        (one) => one.shows("[submit]") && one.shows("PageUp/PageDown reads"),
-      );
+      yield* page.until("the question form", (one) => one.shows("[submit]"));
       yield* sleep(30);
       const words = () => {
         const { rows } = page.screen();
@@ -1952,13 +1953,10 @@ describe("accepted rendered scrolling guidance", () => {
           .join(" ")
           .replace(/\s+/g, " ");
       };
-      const wheelHelp =
-        "Wheel scrolls the reading under your pointer, three displayed rows per tick. It stops before hiding the focused control.";
-      expect(words()).toContain(
-        "PageUp/PageDown reads more content. Arrows and Home/End keep editing a field.",
-      );
-      expect(words()).toContain(wheelHelp);
-      expect(words()).toContain("Esc closes");
+      const instructions = ["PageUp/PageDown", "Wheel scrolls", "Esc closes", "Tab regions"];
+      for (const words_ of instructions) {
+        expect(words()).not.toContain(words_);
+      }
       expect(page.screen().shows("[close]")).toBe(true);
       yield* page.type("saved-value");
       yield* page.until("typed value", (one) => one.shows("saved-value"));
@@ -1975,16 +1973,13 @@ describe("accepted rendered scrolling guidance", () => {
         yield* sleep(30);
       }
       expect(page.screen().shows("Help preview 00")).toBe(true);
-      expect(words()).toContain("Enter does nothing");
-      expect(words()).toContain(
-        "Up/Down reads one row; PageUp/PageDown reads a page; Home/End reaches the bounds.",
-      );
-      expect(words()).toContain(wheelHelp);
-      expect(words()).not.toContain("Enter or click activates");
-      expect(words()).not.toContain("Enter activates");
+      expect(words()).not.toContain("Enter does nothing");
+      expect(words()).not.toContain("Up/Down reads one row");
+      for (const words_ of instructions) {
+        expect(words()).not.toContain(words_);
+      }
       expect(page.screen().shows("[submit]")).toBe(true);
       expect(page.screen().shows("[close]")).toBe(true);
-      expect(words()).toContain("Esc closes");
       const shown = [...page.screen().rows];
       const before = page.screen().index;
       yield* page.key("Enter");

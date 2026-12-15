@@ -2112,8 +2112,8 @@ waiting in Submit.
       <ReplBench.Type text="Run the audit round." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" count={2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
       <ReplBench.WaitForText text="[Allow decoy once]" />
       <ReplBench.WaitForText text="> [Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
@@ -2152,8 +2152,8 @@ waiting in Submit.
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" count={2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
       <ReplBench.WaitForText text="[Allow decoy once]" />
       <ReplBench.WaitForText text="> [Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
@@ -2163,7 +2163,7 @@ waiting in Submit.
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.Click at={delegate} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" present={false} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" present={false} />
       <Loop max={1200}>
         <Try>
           <File path="sidekick-prompts.jsonl" as="watched" />
@@ -2181,10 +2181,10 @@ waiting in Submit.
       <File path="release-1">{unknownChoice}</File>
       <ReplBench.WaitForText text="option this request did not offer." as="reason" />
       <AssertEquals actual={reason.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text="[Ask Sidekick again]" row={reason.row + 2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={reason.row + 2} />
       <ReplBench.WaitForText text="could not decide: Sidekick chose an option this" as="drawerReason" />
       <AssertEquals actual={drawerReason.column < pane.column} expected={true} />
-      <ReplBench.WaitForText text="[Ask Sidekick again]" row={drawerReason.row + 1} as="again" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" row={drawerReason.row + 1} as="again" />
       <File path="permission-peer.log" as="unknown" />
       <AssertEquals actual={unknown} expected="" msg="An unknown option reached nothing" />
 
@@ -2245,8 +2245,8 @@ waiting in Submit.
       <ReplBench.Type text="Run the withdrawn audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" count={2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
       <ReplBench.WaitForText text="[Allow decoy once]" />
       <ReplBench.WaitForText text="> [Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
@@ -2335,8 +2335,8 @@ waiting in Submit.
       <ReplBench.Type text="Run the timed audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" count={2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
       <ReplBench.WaitForText text="[Allow decoy once]" />
       <ReplBench.WaitForText text="> [Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />
@@ -2428,8 +2428,8 @@ waiting in Submit.
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[Deny audit once]" as="denyChoice" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
-      <ReplBench.WaitForText text="[Ask Sidekick to decide]" count={2} />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" at={{row: denyChoice.row + 1, column: denyChoice.column}} as="delegate" />
+      <ReplBench.WaitForText text="[Let Sidekick decide]" count={2} />
       <ReplBench.WaitForText text="[Allow decoy once]" />
       <ReplBench.WaitForText text="> [Allow" present={false} />
       <ReplBench.WaitForText text="permission requested:" as="pending" />

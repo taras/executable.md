@@ -1253,7 +1253,7 @@ cleaning up. A late activation, choice or delegated reply addressed to it
 settles nothing, including any later request.
 
 While the Sidekick reply that submitted the Round is still waiting in its
-Submit, the drawer and the submitting exchange offer `[Ask Sidekick to decide]`
+Submit, the drawer and the submitting exchange offer `[Let Sidekick decide]`
 for that one request. The control is bound to the exact live request, the Round
 entry whose turn asked, and that Sidekick reply. Activating it sends one prompt
 to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
@@ -1269,8 +1269,8 @@ offered `optionId`.
 One attempt runs per request; a second activation while it runs does nothing,
 and the drawer and chat say Sidekick is deciding. A reply that is not one such
 object, names an option not offered, or arrives after the request changed
-settles nothing; the reason is shown and the person may answer directly or ask
-again. Immediately before delivery the reply is checked against the same live
+settles nothing; the reason is shown and the person may answer directly or
+use `[Let Sidekick decide]` again. Immediately before delivery the reply is checked against the same live
 request and attempt. The first accepted choice, direct or delegated, settles the
 request and records who made it in the same step. An answered, withdrawn or
 expired request invalidates its attempt before anything else runs; the
@@ -1491,7 +1491,7 @@ guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
 directions appropriate to the focused control. Fit this guidance to the measured
 drawer width in as many rows as it takes. Its rows reduce the scrolling Content
-window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size) omits these guidance rows.
+window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size), the live permission drawer and the entry's own question drawer omit these guidance rows: those show what is asked and the controls that answer it, and their keys behave as described above.
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a

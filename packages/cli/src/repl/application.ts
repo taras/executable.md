@@ -1971,10 +1971,8 @@ function delegationRows(
   rows.push(
     row(
       prefix,
-      padControl(
-        delegation === undefined ? "[Ask Sidekick to decide]" : "[Ask Sidekick again]",
-        width,
-      ),
+      // One label: after a failed attempt the same control asks again.
+      padControl("[Let Sidekick decide]", width),
       {
         select: "permission-delegate",
         request: request.key,
@@ -14567,9 +14565,7 @@ function roundPermissions(
           : {
               kind: "text",
               key: `${key}:delegate`,
-              text: `${CONTROL_ROOM}${MARKER_ROOM}${
-                delegation === undefined ? "[Ask Sidekick to decide]" : "[Ask Sidekick again]"
-              }`,
+              text: `${CONTROL_ROOM}${MARKER_ROOM}[Let Sidekick decide]`,
               style: styleOf("action"),
               action: {
                 select: "permission-delegate",

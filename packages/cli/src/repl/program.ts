@@ -6316,6 +6316,10 @@ export function* prepareFrame(
     !modalOpen(view) ||
     (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
+    // A live permission and the entry's own question show what is asked and
+    // the controls that answer it, without a block of key instructions.
+    view.selection.drawers.at(-1)?.kind === "live-permission" ||
+    view.selection.drawers.at(-1)?.kind === "live-elicit" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1
       ? Ok([])
