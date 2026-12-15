@@ -1241,7 +1241,11 @@ decides nothing and a person moves to a choice before Enter can select it.
 Escape and `[close]` keep their meaning and deny it. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
 Sidekick's message, that input keeps focus and the request is offered as a
-`Permission requested` action — inside the modal, or in the footer. Activating the action opens the live request without answering it;
+`Permission requested` action — inside the modal, or in the footer. If a request arrives while the
+person is typing in either editor and its Round offers delegation, the chat
+buttons and footer action remain available after typing ends. The drawer
+opens when the person asks to answer. A request without delegation can open
+automatically once the screen is free. Activating the action opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
 drawer, Configure, the Sidekick's question, the catalog or an inspection — with
 its input and the control that held focus. A request that arrived under a modal opens by itself once the
@@ -2426,8 +2430,7 @@ While a native permission request from a Sidekick Round is pending, the
 submitting exchange names it under the Round with the command the agent wants to
 run (or its title) and a filled **Answer permission** button that opens the live
 request. When delegation is available, **Let Sidekick decide** sits beside it
-on the same row. Both buttons have plain labels. A person who receives the
-request while typing can move focus from the editor to these buttons. Once this process settles it, that exchange says which choice was made
+on the same row. Both buttons have plain labels. Once this process settles it, that exchange says which choice was made
 and whether the person or Sidekick decided it. None of these lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
