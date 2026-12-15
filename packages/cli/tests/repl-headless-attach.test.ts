@@ -1,3 +1,4 @@
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { todoPlugin } from "../src/repl/todo/plugin.ts";
 import { Plugin } from "@executablemd/core/api";
 import { defineReplTab, type ReplPluginInstallation } from "../api.ts";
@@ -994,7 +995,18 @@ describe("headless live UI", () => {
       );
     expect(stalePermission.presentationId).not.toBe(permission.presentationId);
     // The live request opened its own drawer on the attached screen.
-    yield* visible(terminal.terminal, "Allow");
+    const actionRow = " Allow   Reject   Let Sidekick decide ";
+    yield* visible(terminal.terminal, actionRow);
+    const buttons = yield* locate(terminal.terminal, actionRow);
+    let column = buttons.column;
+    for (const label of ["Allow", "Reject", "Let Sidekick decide"]) {
+      for (let offset = 0; offset < label.length + 2; offset += 1) {
+        expect(terminal.terminal.screen?.styleAt(column + offset, buttons.row).background).toBe(
+          REPL_PALETTE.buttonSurface,
+        );
+      }
+      column += label.length + 3;
+    }
     // Arrival focuses the request's reading, where Enter decides nothing; the
     // person chooses on purpose. The drawer carries no key instructions.
     expect(shownOn(terminal.terminal, "Tab regions")).toBe(false);
