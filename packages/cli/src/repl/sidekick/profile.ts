@@ -230,6 +230,37 @@ export function sidekickSelection(ceiling: ResponseCeiling): GeneratedSelection 
  * registration, a middleware replacement or a second selection changes nothing
  * a response is admitted under.
  */
+/**
+ * The selected Plugins' Sidekick providers, and nothing else.
+ *
+ * What a one-prompt consultation needs to reach the same agent the Sidekick
+ * conversation reaches, without the response ceiling, its controls or any
+ * generated evaluation.
+ */
+export function sidekickProviderInstallation(
+  extensions: readonly ReplPluginExtension[],
+): ExecutionInstallation {
+  return {
+    *install(): Operation<void> {
+      yield* Execution.around({
+        *execute([request], next) {
+          yield* Execution.around({
+            *document([document], nextDocument) {
+              for (const extension of extensions) {
+                if (extension.sidekick !== undefined) {
+                  yield* extension.sidekick();
+                }
+              }
+              yield* nextDocument(document);
+            },
+          });
+          yield* next(request);
+        },
+      });
+    },
+  };
+}
+
 export function sidekickCeilingInstallation(ceiling: ResponseCeiling): ExecutionInstallation {
   /** The definition this CLI answers each owned name with. */
   const owned = new Map<string, FunctionComponentDefinition>();

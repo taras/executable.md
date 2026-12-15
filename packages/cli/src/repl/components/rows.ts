@@ -568,6 +568,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "choose-permission", request, option }
       : undefined;
   }
+  if (select === "permission-delegate") {
+    const request = named["request"];
+    const entry = named["entry"];
+    const message = named["message"];
+    return typeof request === "string" && typeof entry === "string" && typeof message === "string"
+      ? { kind: "delegate-permission", request, entry, message }
+      : undefined;
+  }
   if (select === "permission-dismiss") {
     const request = named["request"];
     return typeof request === "string" ? { kind: "dismiss-permission", request } : undefined;

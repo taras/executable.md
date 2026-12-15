@@ -418,6 +418,7 @@ function permissionAsked(
   input: AcpRuntimeTurnInput,
   turn: ScriptedTurn,
   record: (kind: string, optionId: string | "cancelled") => void,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
   const tool = turn.requestsTool;
   if (tool === undefined || options.onPermissionRequest === undefined) {
@@ -440,9 +441,7 @@ function permissionAsked(
     },
   };
   const offered = request.raw.options;
-  return Promise.resolve(
-    options.onPermissionRequest(request, { signal: new AbortController().signal }),
-  ).then((decision) => {
+  return Promise.resolve(options.onPermissionRequest(request, { signal })).then((decision) => {
     // The response ACPX sends for this decision: an exact selected option is
     // kept when it was offered, a kind selects the first option of that kind,
     // and anything else cancels.
@@ -939,11 +938,33 @@ export function createFakeAcp(): FakeAcp {
           // adapter reaching for a tool mid-turn does. Promise chaining rather
           // than `await`: this is the acpx callback boundary, and it is the one
           // place a Promise belongs.
-          const asked = permissionAsked(options, input, turn, (kind, optionId) => {
-            decisions.push(kind);
-            const response = { prompt: input.text, optionId };
-            responses.push(response);
-            fake.onResponse?.(response);
+          // The turn's own deadline, as ACPX keeps one: on expiry the pending
+          // permission request is aborted and answered `cancelled`, and the
+          // turn fails as timed out.
+          const deadline = new AbortController();
+          const timeoutMs = input.timeoutMs;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          if (timeoutMs !== undefined && timeoutMs > 0) {
+            timer = setTimeout(() => deadline.abort(), timeoutMs);
+          }
+          const asked = permissionAsked(
+            options,
+            input,
+            turn,
+            (kind, optionId) => {
+              decisions.push(kind);
+              const response = { prompt: input.text, optionId };
+              responses.push(response);
+              fake.onResponse?.(response);
+            },
+            deadline.signal,
+          ).then(() => {
+            if (timer !== undefined) {
+              clearTimeout(timer);
+            }
+            if (deadline.signal.aborted) {
+              throw new Error(`Timed out after ${timeoutMs}ms`);
+            }
           });
           /**
            * What this turn is waiting for before it says anything.

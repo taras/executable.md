@@ -387,6 +387,18 @@ export type ReplAction =
   /** Dismiss the selected request, which denies it while the session runs on. */
   | { readonly kind: "dismiss-permission"; readonly request: string }
   /**
+   * Ask the Sidekick to decide this one pending request.
+   *
+   * Bound to the exact request key, the Round entry that is asking and the
+   * Sidekick reply whose Submit admitted it.
+   */
+  | {
+      readonly kind: "delegate-permission";
+      readonly request: string;
+      readonly entry: string;
+      readonly message: string;
+    }
+  /**
    * Leave the REPL.
    *
    * Lifecycle and nothing else. It is not an answer to a question, a decision

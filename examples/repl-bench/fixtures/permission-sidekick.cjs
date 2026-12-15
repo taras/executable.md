@@ -1,0 +1,154 @@
+// A controlled Sidekick ACP peer for Round permission delegation.
+//
+// Every prompt is appended to `sidekick-prompts.jsonl` in the working
+// directory as `{id, session, prompt, status: "pending"}` before it is
+// answered, and again with its final status. A permission decision prompt is
+// held until the case writes `release-<n>`, where n counts decision prompts
+// from 1; its reply is that file's exact contents. A cancelled decision
+// records `cancelled`.
+const { randomUUID } = require("node:crypto");
+const { createInterface } = require("node:readline");
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+
+const LOG = "sidekick-prompts.jsonl";
+const HEADING = "Permission decision request from the XMD REPL.";
+
+const entry = (prompt) =>
+  '<AgentProvider name="audit-permission-fixture" defaultAgent="fixture">' +
+  `<Session name="audit">${prompt}</Session></AgentProvider>`;
+const submit = (prompt) =>
+  '<Let as="entry" select="code">\n```xmd\n' +
+  entry(prompt) +
+  "\n```\n</Let>\n<REPL.EntryInput>{entry}</REPL.EntryInput>\n<REPL.Submit />";
+
+function send(message) {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
+}
+function record(event) {
+  appendFileSync(LOG, JSON.stringify(event) + "\n");
+}
+function decisions() {
+  return history().filter((one) => one.status === "pending" && one.prompt.startsWith(HEADING))
+    .length;
+}
+
+let sessionId;
+const held = new Map();
+
+/** Everything this peer recorded, across every process that served a session. */
+function history() {
+  if (!existsSync(LOG)) {
+    return [];
+  }
+  return readFileSync(LOG, "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line));
+}
+
+function answer(id, key, sessionFor, text) {
+  record({ id: key, status: "completed", answer: text });
+  send({
+    method: "session/update",
+    params: {
+      sessionId: sessionFor,
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+    },
+  });
+  send({ id, result: { stopReason: "end_turn" } });
+}
+
+function reply(text) {
+  if (text.startsWith(HEADING)) {
+    return undefined;
+  }
+  if (text.includes("Initialize this Sidekick")) {
+    return "<Output>Audit fixture ready.</Output>";
+  }
+  const said = text.includes("The person says:\n\n")
+    ? text.split("The person says:\n\n").at(-1)
+    : undefined;
+  if (said === "Say hello first.") {
+    return "<Output>Earlier exchange complete.</Output>";
+  }
+  if (said !== undefined) {
+    return submit(
+      said.includes("timed") ? '<Prompt text="audit-A" timeout="4s" />' : '<Prompt text="audit-A" />',
+    );
+  }
+  // The Round instruction and how many Rounds were submitted, read from the
+  // log, because ACPX may serve a later turn from a new process.
+  const records = history();
+  const asked = records
+    .filter((one) => one.status === "pending" && one.prompt.includes("The person says:\n\nRun "))
+    .map((one) => one.prompt.split("The person says:\n\n").at(-1))
+    .at(-1);
+  const submitted = records.filter(
+    (one) => one.status === "completed" && one.answer.includes("<REPL.Submit />"),
+  ).length;
+  if (asked?.endsWith("rounds.") && submitted === 1) {
+    return submit('<Prompt text="audit-B" />');
+  }
+  return "<Output>Audit rounds reviewed.</Output>";
+}
+
+function handle(line) {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "session/cancel") {
+    for (const [key, call] of held) {
+      if (call.session === params.sessionId) {
+        clearInterval(call.timer);
+        held.delete(key);
+        record({ id: key, status: "cancelled" });
+        send({ id: call.id, result: { stopReason: "cancelled" } });
+      }
+    }
+  }
+  if (id === undefined) {
+    return;
+  }
+  switch (method) {
+    case "initialize":
+      send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+      break;
+    case "session/new":
+      sessionId = randomUUID();
+      send({ id, result: { sessionId } });
+      break;
+    case "session/load":
+      sessionId = params.sessionId;
+      send({ id, result: { sessionId } });
+      break;
+    case "session/prompt": {
+      const text = params.prompt.map((block) => block.text ?? "").join("");
+      const key = randomUUID();
+      const session = params.sessionId;
+      record({ id: key, session, prompt: text, status: "pending" });
+      const text_ = reply(text);
+      if (text_ !== undefined) {
+        answer(id, key, session, text_);
+        break;
+      }
+      const release = `release-${decisions()}`;
+      const timer = setInterval(() => {
+        if (!existsSync(release)) {
+          return;
+        }
+        const choice = readFileSync(release, "utf8");
+        if (choice.trim() === "") {
+          return;
+        }
+        clearInterval(timer);
+        held.delete(key);
+        answer(id, key, session, choice.trim());
+      }, 50);
+      held.set(key, { id, session, timer });
+      break;
+    }
+    default:
+      send({ id, error: { code: -32601, message: "Method not found" } });
+  }
+}
+
+const input = createInterface({ input: process.stdin });
+input.on("line", handle);
