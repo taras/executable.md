@@ -122,8 +122,11 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type('<Session name="permission"><Prompt text="many choices" /></Session>');
     yield* page.until("source", (one) => one.shows("</Session>"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("permission pending", (one) => one.shows("asks:"));
-    yield* page.press("asks:");
+    // The request opens itself with focus beside its choices, deciding nothing;
+    // the person moves to the first choice.
+    yield* page.until("permission pending", (one) => one.shows("[Choice 00]"));
+    expect(page.screen().shows("> [Choice")).toBe(false);
+    yield* page.key("ArrowDown");
     yield* page.until("first option", (one) => one.shows("> [Choice 00]"));
     const choice = page.screen().locate("[Choice 00]");
     yield* ticks(page, "down", choice, 8);
