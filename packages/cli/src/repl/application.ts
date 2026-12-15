@@ -1935,7 +1935,7 @@ export function permissionWithdrawn(state: ReplState): ReplState {
  *
  * Only while that reply's Submit is still waiting on the Round whose turn asked.
  */
-function delegationOrigin(
+export function delegationOrigin(
   model: ReplModel,
   live: ReplLive,
   request: ReplLivePermission,
@@ -4628,14 +4628,16 @@ type ReplChatComposed =
        */
       readonly lines?: readonly ReplMarkdownLine[];
     }
-  | {
-      readonly kind: "control";
-      readonly key: string;
-      readonly label: string;
-      readonly action: { readonly [name: string]: Json };
-      readonly style: ReplRowStyle;
-      readonly button?: true;
-    };
+  | (ReplChatControl & { readonly companion?: ReplChatControl });
+
+interface ReplChatControl {
+  readonly kind: "control";
+  readonly key: string;
+  readonly label: string;
+  readonly action: { readonly [name: string]: Json };
+  readonly style: ReplRowStyle;
+  readonly button?: true;
+}
 
 function chatRetry(asked: {
   readonly conversation: string;
@@ -5055,7 +5057,15 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     return false;
   }
   if (before.kind === "control" || next.kind === "control") {
-    return before.kind === "control" && next.kind === "control" && before.label === next.label;
+    return (
+      before.kind === "control" &&
+      next.kind === "control" &&
+      before.label === next.label &&
+      (before.companion === next.companion ||
+        (before.companion !== undefined &&
+          next.companion !== undefined &&
+          sameSettledChatItem(before.companion, next.companion)))
+    );
   }
   if (
     before.text !== next.text ||
@@ -5138,6 +5148,9 @@ function chatSequence(
   }
   for (const [at, one] of rows.entries()) {
     positions.set(one.key, at);
+    if (one.kind === "control" && one.companion !== undefined) {
+      positions.set(one.companion.key, at);
+    }
   }
   return {
     rows,
@@ -5196,7 +5209,11 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
   const materialize = context.chatMaterialize ?? materializeChatRow;
   return sequence.rows
     .slice(held.from, held.from + held.count)
-    .map((one) => materialize(one, view.focused));
+    .flatMap((one) =>
+      one.kind === "control" && one.companion !== undefined
+        ? [materialize(one, view.focused), materialize(one.companion, view.focused)]
+        : [materialize(one, view.focused)],
+    );
 }
 
 type ChatFacts = readonly (string | number | boolean | null | undefined)[];
@@ -12459,6 +12476,7 @@ function slotOf(key: string): ReplSlot | undefined {
 interface ReplCandidate {
   readonly historyRound?: string;
   readonly drawerGroup?: string;
+  readonly buttonGroup?: string;
   readonly partWidth?: number;
   readonly field?: ReplDescribedView<ReplAction>;
   readonly key: string;
@@ -12521,9 +12539,11 @@ function candidatesOf(
       const input = fields(read.input);
       const group = input?.["drawerGroup"];
       const width = input?.["partWidth"];
+      const buttonGroup = input?.["buttonGroup"];
       found.push({
         key: read.key,
         ...(typeof group === "string" ? { drawerGroup: group } : {}),
+        ...(typeof buttonGroup === "string" ? { buttonGroup } : {}),
         ...(typeof width === "number" ? { partWidth: width } : {}),
         ...(read.component === FIELD ? { field: read } : {}),
         ...(typeof fields(read.input)?.["historyRound"] === "string"
@@ -13215,24 +13235,37 @@ export function presentationFor(
    */
   const bodyWidth = (): number | undefined => context.widths?.body;
   const chatColumn = (region: ReplRegion): readonly ReplBox[] => {
-    const rows = of("inspection").map((candidate) => {
+    const candidates = of("inspection");
+    const rows: ReplBox[] = [];
+    for (let at = 0; at < candidates.length; at++) {
+      const candidate = candidates[at];
       const item = rowBox(candidate, region, bodyWidth());
-      return candidate.button !== true
-        ? item
-        : box({
-            id: `${item.id}:inset`,
-            region,
-            props: partsRowProps(1, 0, bodyWidth()),
-            children: [
-              box({
-                id: `${item.id}:gutter`,
-                region,
-                props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1),
-              }),
-              item,
-            ],
-          });
-    });
+      if (candidate.button !== true) {
+        rows.push(item);
+        continue;
+      }
+      const children = [item];
+      const companion = candidates[at + 1];
+      if (candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup) {
+        children.push(rowBox(companion, region, bodyWidth()));
+        at++;
+      }
+      rows.push(
+        box({
+          id: `${item.id}:inset`,
+          region,
+          props: partsRowProps(1, BUTTON_GAP, bodyWidth()),
+          children: [
+            box({
+              id: `${item.id}:gutter`,
+              region,
+              props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1 - BUTTON_GAP),
+            }),
+            ...children,
+          ],
+        }),
+      );
+    }
     const id = "box:inspection:viewport";
     const windowed =
       showingSidekick(view) &&
@@ -14592,44 +14625,48 @@ function roundPermissions(
       text: `${CONTROL_ROOM}↳ Round ${order} permission requested: ${wants}`,
       style: styleOf("waiting"),
     });
+    const delegation = request.delegation;
+    if (waiting !== undefined && delegation?.state === "failed") {
+      rows.push({
+        kind: "text",
+        key: `${key}:delegate:status`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${delegation.reason}`,
+        style: styleOf("failed-outcome"),
+      });
+    }
     rows.push({
-      kind: "text",
+      kind: "control",
       key: `${key}:answer`,
-      text: `${CONTROL_ROOM}${MARKER_ROOM}[Answer permission]`,
-      style: styleOf("action"),
-      action: { select: "permission", request: request.key },
-    });
-    if (waiting !== undefined) {
-      const delegation = request.delegation;
-      if (delegation?.state === "failed") {
-        rows.push({
-          kind: "text",
-          key: `${key}:delegate:status`,
-          text: `${CONTROL_ROOM}${MARKER_ROOM}${delegation.reason}`,
-          style: styleOf("failed-outcome"),
-        });
-      }
-      rows.push(
-        delegation?.state === "asking"
-          ? {
-              kind: "text",
-              key: `${key}:delegate:status`,
-              text: `${CONTROL_ROOM}${MARKER_ROOM}Sidekick is deciding…`,
-              style: styleOf("waiting"),
-            }
-          : {
-              kind: "text",
+      label: "Answer permission",
+      button: true,
+      style: styleOf("button-title"),
+      action: { select: "permission", request: request.key, buttonGroup: key },
+      ...(waiting !== undefined && delegation?.state !== "asking"
+        ? {
+            companion: {
+              kind: "control",
               key: `${key}:delegate`,
-              text: `${CONTROL_ROOM}${MARKER_ROOM}[Let Sidekick decide]`,
-              style: styleOf("action"),
+              label: DELEGATE_LABEL,
+              style: styleOf("button-title"),
+              button: true,
               action: {
                 select: "permission-delegate",
                 request: request.key,
                 entry,
                 message: waiting,
+                buttonGroup: key,
               },
             },
-      );
+          }
+        : {}),
+    });
+    if (waiting !== undefined && delegation?.state === "asking") {
+      rows.push({
+        kind: "text",
+        key: `${key}:delegate:status`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}Sidekick is deciding…`,
+        style: styleOf("waiting"),
+      });
     }
   }
   for (const decision of live.agent.decisions) {

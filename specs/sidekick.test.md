@@ -2201,7 +2201,7 @@ waiting in Submit.
       <File path="release-1">{unknownChoice}</File>
       <ReplBench.WaitForText text="option this request did not offer." as="reason" />
       <AssertEquals actual={reason.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text="[Let Sidekick decide]" row={reason.row + 2} />
+      <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={reason.row + 2} />
       <ReplBench.WaitForText text="could not decide: Sidekick chose an option this" as="drawerReason" />
       <AssertEquals actual={drawerReason.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="Deny once" as="retryDeny" />
@@ -2513,6 +2513,59 @@ waiting in Submit.
       <ReplBench.WaitForText text="[Permission requested]" />
       <ReplBench.WaitForText text="decided by Sidekick" present={false} />
       <ReplBench.WaitForText text="still typing" />
+    </ReplBench>
+  </TempDir>
+</Test>
+
+<Test name="The chat permission buttons act on the request beside them" timeout="180s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
+  <TempDir>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={160} rows={36} waitTimeout="15s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+      <ReplBench.Type text="Run the two audit checks together." />
+      <ReplBench.Key key="Enter" />
+      <Repl.Focus.Message />
+      <ReplBench.Type text="still typing" />
+      <ReplBench.WaitForText text="still typing" />
+      <File path="submit-A">go</File>
+      <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
+        <ReplBench.Resize columns={size.columns} rows={size.rows} />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " />
+        <ReplBench.Screenshot name={"chat-permission-" + size.columns} format="png" />
+      </Each>
+      <ReplBench.Resize columns={160} rows={36} />
+      <File path="ask-B">go</File>
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
+      <Repl.Focus.RightReading />
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.Key key="ArrowDown" />
+      <ReplBench.WaitForText text=">Answer permission" />
+      <ReplBench.Key key="ArrowRight" />
+      <ReplBench.WaitForText text=">Let Sidekick decide" />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Sidekick is deciding" />
+      <Loop max={300}>
+        <File path="sidekick-prompts.jsonl" as="calls" />
+        <If condition={calls.includes("Permission decision request")}><Break /></If>
+        <Sleep duration="50ms" />
+      </Loop>
+      <File path="sidekick-prompts.jsonl" as="calls" />
+      <AssertEquals actual={calls.includes("Permission decision request")} expected={true} />
+      <Let as="choice" value={JSON.stringify({optionId: "deny-A"})} />
+      <File path="release-1">{choice}</File>
+      <ReplBench.WaitForText text="decided by Sidekick" />
+
+      <ReplBench.WaitForText text="git log -1 --oneline" />
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" as="actions" />
+      <File path="permission-peer.log" as="pending" />
+      <AssertEquals actual={pending.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"}]} />
+      <ReplBench.Click at={{row:actions.row,column:actions.column + "Answer permission".length}} />
+      <ReplBench.WaitForText text="Allow log once" as="allow" />
+      <ReplBench.Click at={allow} />
+      <ReplBench.WaitForText text="decided by you" />
+      <File path="permission-peer.log" as="answered" />
+      <AssertEquals actual={answered.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"allow-B"}]} />
     </ReplBench>
   </TempDir>
 </Test>

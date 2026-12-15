@@ -301,6 +301,10 @@ function screenPlacement(
     return { region: TABS_REGION, ...(key === "tab:bindings" ? { entry: 0 } : {}) };
   }
   const reading = outlet(READING_REGION, facts);
+  const buttonGroup = fields(input)?.["buttonGroup"];
+  if (typeof buttonGroup === "string") {
+    return { region: reading, groups: [horizontal(buttonGroup)] };
+  }
   if (key === "sidekick:anchor" || key === "binding:anchor") {
     return { region: reading, entry: 0 };
   }

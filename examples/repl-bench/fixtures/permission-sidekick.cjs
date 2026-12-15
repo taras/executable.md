@@ -16,13 +16,14 @@ const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const LOG = "sidekick-prompts.jsonl";
 const HEADING = "Permission decision request from the XMD REPL.";
 
-const entry = (prompt) =>
-  '<AgentProvider name="audit-permission-fixture" defaultAgent="fixture">' +
-  `<Session name="audit">${prompt}</Session></AgentProvider>`;
-const submit = (prompt) =>
+const submitSessions = (sessions) =>
   '<Let as="entry" select="code">\n```xmd\n' +
-  entry(prompt) +
+  '<AgentProvider name="audit-permission-fixture" defaultAgent="fixture">' +
+  sessions +
+  "</AgentProvider>" +
   "\n```\n</Let>\n<REPL.EntryInput>{entry}</REPL.EntryInput>\n<REPL.Submit />";
+
+const submit = (prompt) => submitSessions(`<Session name="audit">${prompt}</Session>`);
 
 function send(message) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
@@ -74,9 +75,18 @@ function reply(text) {
   if (said === "Say hello first.") {
     return "<Output>Earlier exchange complete.</Output>";
   }
+  if (said === "Run the two audit checks together.") {
+    return submitSessions(
+      '<All><Spawn><Session name="first"><Prompt text="audit-A" /></Session></Spawn>' +
+        '<Spawn><Loop max={1200}><Try><File path="ask-B" as="ready" /><Break /><Catch></Catch></Try>' +
+        '<Sleep duration="50ms" /></Loop><Session name="second"><Prompt text="audit-B" /></Session></Spawn></All>',
+    );
+  }
   if (said !== undefined) {
     return submit(
-      said.includes("timed") ? '<Prompt text="audit-A" timeout="15s" />' : '<Prompt text="audit-A" />',
+      said.includes("timed")
+        ? '<Prompt text="audit-A" timeout="15s" />'
+        : '<Prompt text="audit-A" />',
     );
   }
   // The Round instruction and how many Rounds were submitted, read from the
@@ -126,10 +136,15 @@ function handle(line) {
       const session = params.sessionId;
       record({ id: key, session, prompt: text, status: "pending" });
       const text_ = reply(text);
-      if (text_ !== undefined && text_.includes('"audit-B"')) {
-        // Round B is submitted only once the case writes `submit-B`.
+      const gateFile =
+        text_?.includes('"audit-B"') && !text_.includes('"audit-A"')
+          ? "submit-B"
+          : text_?.includes('name="first"')
+            ? "submit-A"
+            : undefined;
+      if (gateFile !== undefined) {
         const gate = setInterval(() => {
-          if (existsSync("submit-B")) {
+          if (existsSync(gateFile)) {
             clearInterval(gate);
             answer(id, key, session, text_);
           }
