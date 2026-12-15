@@ -34,6 +34,7 @@ import type { Operation, Result, Stream } from "effection";
 
 // The pinned factories are core-internal, as main keeps them: there is no
 // public siteless evaluator and no public pinning surface.
+import { inspectInputOwner, createInputOwner } from "../../core/src/secrets/inputs.ts";
 import { pinnedComponent, pinnedMutation } from "../../core/src/generated-xmd.ts";
 import type {
   GeneratedMutation,
@@ -702,6 +703,25 @@ describe("Tier PV — the live account of a canonical turn", () => {
       return scanner;
     });
   }
+
+  it("withdraws the live Prompt preview when a later delta completes a protected answer", function* () {
+    const owner = yield* createInputOwner();
+    const values = inspectInputOwner(owner);
+    const answer = "synthetic market pickup";
+    values.protect({ coroutine: "root", index: 0, field: "answer" }, answer);
+    const seen: (string | null)[] = [];
+    const replied = yield* withConversation(
+      new InMemoryStream(),
+      stub(fresh(), { respond: () => ({ deltas: ["Receipt: ", "synthetic market ", "pickup"] }) }),
+      function* (chat) {
+        return yield* chat.prompt("Read the receipt");
+      },
+      "chat-1",
+      [{ secretInputs: owner }, watcher(seen, [], [])],
+    );
+    expect(replied.ok).toBe(true);
+    expect(seen).toEqual(["Receipt: ", "Receipt: synthetic market ", null]);
+  });
 
   it("PV4: a secret split across deltas is found in the whole, and withdraws the body", function* () {
     const stream = new InMemoryStream();

@@ -16,7 +16,7 @@ import type {
   Expansion,
 } from "@executablemd/core";
 import {
-  clearsLiveOutput,
+  retainsOptionalText,
   durabilityFailure,
   filesFatalFailure,
   hasCause,
@@ -767,7 +767,7 @@ function liveObservation(
     if (withheld) {
       return;
     }
-    if (!(yield* clearsLiveOutput(whole))) {
+    if (!(yield* retainsOptionalText(whole))) {
       withheld = true;
       offered = undefined;
       yield* tell(null);
