@@ -2091,6 +2091,8 @@ The controlled entry peer `examples/repl-bench/lib/audit-permission.ts` offers a
 same-kind decoy before each real choice and records the exact option ID each
 request receives, its own withdrawal, and nothing else, starting from an empty
 log. The controlled Sidekick `examples/repl-bench/fixtures/permission-sidekick.cjs`
+is copied into each case's temporary directory and started by a relative path,
+as an agent command is split at spaces and a checkout path may contain them. It
 records every prompt with its status, holds a decision until the case writes
 `release-<n>`, and when that decision is cancelled holds the acknowledgement and
 then delivers the late reply. Sidekick's decision runs in a separate one-prompt
@@ -2099,8 +2101,10 @@ waiting in Submit.
 
 <Test name="A person answers a Sidekick Round's permission directly" timeout="180s">
   <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/permission-sidekick.cjs"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
@@ -2135,8 +2139,10 @@ waiting in Submit.
 
 <Test name="Sidekick decides one delegated Round permission while its Submit waits" timeout="180s">
   <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/permission-sidekick.cjs"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
@@ -2224,8 +2230,10 @@ waiting in Submit.
 
 <Test name="A late Sidekick reply for a request its peer withdrew cannot decide the next one" timeout="180s">
   <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/permission-sidekick.cjs"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
@@ -2310,8 +2318,10 @@ waiting in Submit.
 
 <Test name="A late Sidekick reply for an expired request cannot decide the next one" timeout="180s">
   <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/permission-sidekick.cjs"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
@@ -2399,8 +2409,10 @@ waiting in Submit.
 
 <Test name="A late Sidekick reply for a directly answered request cannot decide the next one" timeout="180s">
   <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
-    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent={"node " + checkout + "/examples/repl-bench/fixtures/permission-sidekick.cjs"} entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={120} rows={30} waitTimeout="20s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
