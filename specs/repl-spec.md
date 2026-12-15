@@ -1233,7 +1233,7 @@ the literal command when present, the tool kind and the waiting turn. A command
 without explanatory text is introduced by “Run this command?” Other requests
 without an explanation ask “Allow this tool request?” The provider's named
 choices appear together as buttons in their original order, flowing onto more
-rows as needed. Each button selects its own option ID. Delegation follows on
+rows as needed. Resizing keeps the focused option visible. Each button selects its own option ID. Delegation follows on
 its own row. Opening it answers nothing: a drawer that opened by itself puts focus on
 the request's reading rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
