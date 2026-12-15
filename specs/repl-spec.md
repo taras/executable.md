@@ -2426,12 +2426,14 @@ keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
-While a native permission request from a Sidekick Round is pending, the
-submitting exchange names it under the Round with the command the agent wants to
-run (or its title) and a filled **Answer permission** button that opens the live
-request. When delegation is available, **Let Sidekick decide** sits beside it
-on the same row. Both buttons have plain labels. Once this process settles it, that exchange says which choice was made
-and whether the person or Sidekick decided it. None of these lines is retained.
+Each pending native permission request stays under the Round that submitted it,
+including when another message arrives. The request shows the command the agent
+wants to run (or its prompt when there is no command) directly above its own
+filled **Answer permission** button. That button opens the live request.
+When delegation is available, **Let Sidekick decide** sits beside it on the same
+row. Once this process settles the request, the submitting exchange shows which
+choice was made and whether the person or Sidekick decided it. None of these
+lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
