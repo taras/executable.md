@@ -4102,6 +4102,33 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     });
   });
 
+  it("a request without metadata asks for a decision and its wrapped option is clickable", function* () {
+    const stub = createStub({
+      review: {
+        streaming: true,
+        permission: {
+          toolCallId: "opaque-id",
+          options: [
+            { optionId: "first", name: "Allow once", kind: "allow_once" },
+            {
+              optionId: "second",
+              name: "Allow the requested operation with the provider's additional confirmation",
+              kind: "allow_once",
+            },
+          ],
+        },
+      },
+    });
+    const { page } = yield* useAgentPage(stub, { columns: 72, rows: 20 });
+    yield* pasteDraft(page, TIMED_REVIEW);
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until("the tool request", (one) => one.shows("Allow this tool request?"));
+    yield* page.press("additional confirmation");
+    yield* answered(stub, "opaque-id");
+    expect(stub.outcomes.get("opaque-id")).toEqual({ outcome: "selected", optionId: "second" });
+    yield* leave(page);
+  });
+
   it("UI14: under an entry question, Permission requested opens the request and returns to the typed answer", function* () {
     const stub = createStub({
       review: {
@@ -4191,7 +4218,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       yield* page.key("Enter");
       expect(drawerOpen(page.screen())).toBe(true);
       expect(stub.outcomes.size).toBe(0);
-      expect(page.screen().shows(`> ${ALLOW_ONCE}`)).toBe(false);
+      expect(page.screen().shows(`>${ALLOW_ONCE}`)).toBe(false);
       // The choices are in view beside the focused reading, and the drawer
       // carries no block of key instructions.
       expect(page.screen().shows(ALLOW_ONCE)).toBe(true);

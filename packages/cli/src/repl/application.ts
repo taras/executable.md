@@ -8790,9 +8790,7 @@ function sessionRows(
       const asks: readonly ReplLabelPart[] = [
         { text: "    asks: " },
         {
-          text: headline(
-            request.title?.trim() || request.description || request.command || "Tool request",
-          ),
+          text: headline(request.command ?? permissionMessage(request)),
           elide: true,
         },
       ];
@@ -10969,7 +10967,7 @@ function flatReveals(
     .map((one, at) => ({ one, at: one.at ?? at }))
     .filter(({ one }) => {
       const read = readDescription(one.description);
-      return isControl(read.component, read.input);
+      return isControl(read.component, read.input) && fields(read.input)?.["pointerOnly"] !== true;
     });
   const found = new Map<string, Readonly<Record<string, string>>>();
   for (const [index, row] of controls.entries()) {
@@ -11157,7 +11155,7 @@ function permissionMessage(request: ReplLivePermission): string {
 /**
  * Everything a permission drawer holds inside its window, in order.
  *
- * The kind, the call, whose turn is waiting, every choice the provider offered
+ * The requested action, the waiting turn, every choice the provider offered
  * and what closing does — one ordered whole rather than a fixed head and a
  * scrolling tail, because a reader who has scrolled to the choices no longer
  * needs the line saying which call they are for taking up a row.
@@ -11238,6 +11236,11 @@ function permissionContent(
   for (const choice of request.choices) {
     const key = `drawer:permission:choice:${choice.optionId}`;
     const label = permissionLabel(choice);
+    const selection = {
+      select: "permission-choice",
+      request: request.key,
+      option: choice.optionId,
+    };
     const fitted = notices?.get(key);
     const cells = (fitted?.cells ?? label.length) + 2;
     if (buttons.length && used + cells > width) {
@@ -11246,13 +11249,10 @@ function permissionContent(
     const group = `drawer:permission:buttons:${rows.length}`;
     buttons.push(
       drawerRowPart(
-        row(
-          key,
-          fitted?.lines[0] ?? label,
-          { select: "permission-choice", request: request.key, option: choice.optionId },
-          styleOf("button-title"),
-          { here: focused, button: true },
-        ),
+        row(key, fitted?.lines[0] ?? label, selection, styleOf("button-title"), {
+          here: focused,
+          button: true,
+        }),
         group,
       ),
     );
@@ -11261,11 +11261,15 @@ function permissionContent(
       finishButtons();
       for (const [index, part] of fitted.lines.slice(1).entries()) {
         rows.push({
-          described: drawerLine(
-            `drawer:permission:continued:${index}:${choice.optionId}`,
-            part,
-            width,
-            styleOf("source"),
+          described: drawerRowPart(
+            row(
+              `drawer:permission:continued:${index}:${choice.optionId}`,
+              part,
+              { ...selection, pointerOnly: true },
+              styleOf("button-title", { selected: focused === key }),
+              { button: true },
+            ),
+            `drawer:permission:buttons:${rows.length}`,
           ),
         });
       }
@@ -11324,20 +11328,6 @@ function permissionRequested(view: ReplView): ReplLivePermission | undefined {
     return undefined;
   }
   return view.live.agent.requests[0];
-}
-
-/**
- * How many rows that drawer holds, whatever its window shows.
- *
- * The same builder, asked for its length: what a scroll clamps against is the
- * list it is clamping.
- */
-function permissionContentRows(
-  model: ReplModel,
-  live: ReplLive,
-  request: ReplLivePermission,
-): number {
-  return permissionContent(model, live, request, 0, undefined).length;
 }
 
 function permissionLabel(choice: ReplLiveChoice): string {
@@ -12688,11 +12678,7 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
           box({
             id,
             region: "drawer",
-            props: partsRowProps(
-              1,
-              candidate.key.startsWith("drawer:permission:choice:") ? 1 : 0,
-              width,
-            ),
+            props: partsRowProps(1, candidate.button === true ? 1 : 0, width),
           }),
         );
       } else {
@@ -12728,11 +12714,12 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
             id: `box:drawer:${part.key}`,
             key: part.key,
             region: "drawer",
-            props: part.key.startsWith("drawer:permission:choice:")
-              ? BUTTON_PROPS
-              : part.partWidth === undefined
-                ? CONTROL_PROPS
-                : rowProps(part.partWidth),
+            props:
+              groupParts[0]?.button === true
+                ? BUTTON_PROPS
+                : part.partWidth === undefined
+                  ? CONTROL_PROPS
+                  : rowProps(part.partWidth),
             text: part.text,
             control: part.control,
             style: part.style,
@@ -14612,7 +14599,7 @@ function roundPermissions(
     if (!turns.has(request.turn)) {
       continue;
     }
-    const wants = request.command ?? permissionMessage(request);
+    const wants = request.command ?? headline(permissionMessage(request));
     const key = `sidekick:work:${entry}:permission:${request.key}`;
     rows.push({
       kind: "text",
@@ -15253,9 +15240,7 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     const asks: readonly ReplLabelPart[] = [
       { text: `${CONTROL_ROOM}${MARKER_ROOM}asks: ` },
       {
-        text: headline(
-          request.title?.trim() || request.description || request.command || "Tool request",
-        ),
+        text: headline(request.command ?? permissionMessage(request)),
         elide: true,
       },
     ];

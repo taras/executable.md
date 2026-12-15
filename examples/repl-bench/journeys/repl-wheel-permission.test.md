@@ -19,6 +19,12 @@
       <ReplBench.Key key="ArrowDown" />
       <ReplBench.WaitForText text={">[Choice "+String(choice).padStart(2,"0")+"]"} />
     </Each>
+    <ReplBench.Resize columns={160} rows={30} />
+    <ReplBench.Key key="ArrowLeft" />
+    <ReplBench.WaitForText text=">[Choice 98]" />
+    <ReplBench.Resize columns={124} rows={30} />
+    <ReplBench.Key key="ArrowRight" />
+    <ReplBench.WaitForText text=">[Choice 99]" />
     <Each in={Array.from({length:99},(_,step)=>98-step)} let="choice">
       <ReplBench.Key key="ArrowUp" />
       <ReplBench.WaitForText text={">[Choice "+String(choice).padStart(2,"0")+"]"} />

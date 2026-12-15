@@ -173,7 +173,9 @@ export const LINE: ReplComponent<ReplAction> = component<ReplAction>({
 export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
   name: "select-row",
   attach(node: ReplNode<ReplAction>): void {
-    node.focusable();
+    if (fields(node.input)?.["pointerOnly"] !== true) {
+      node.focusable();
+    }
     node.render(marked(node.input, textOf(node.input, "label")));
     node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
