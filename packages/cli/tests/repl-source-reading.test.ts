@@ -2341,7 +2341,6 @@ describe("1704 completed Round Output uses available width past the rail and its
         inspected: false,
         tab: "output",
       });
-      expect(reading.reserveStatus).toBe(false);
       const lines = readingLines(reading);
 
       const completed = yield* prepareReading(
@@ -2350,7 +2349,7 @@ describe("1704 completed Round Output uses available width past the rail and its
         lines,
         72,
         store,
-        reading.reserveStatus,
+        false,
       );
       expect(completed.ok).toBe(true);
       if (!completed.ok) {

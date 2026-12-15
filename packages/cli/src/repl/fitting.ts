@@ -142,10 +142,11 @@ export interface ReplRowCut {
  * Everything about a reading that measurement decides.
  *
  * The reservation and one cut list per logical line, in order. It is a
- * function of the lines' text, depth and table metadata, the room they were fitted to, and
- * the terminal size — and of nothing else. A badge arriving, a phase
- * settling, a selection moving and a position being inspected all leave it
- * exactly as it was, which is why it can be kept and reused.
+ * function of the lines' text, depth and table metadata, the room they were
+ * fitted to, the terminal size, and whether the status column is reserved —
+ * and of nothing else. A badge arriving, a phase settling, a selection moving
+ * and a position being inspected all leave it exactly as it was, which is why
+ * it can be kept and reused.
  */
 export interface ReplFitGeometry {
   readonly reservation: ReplFitReservation;
