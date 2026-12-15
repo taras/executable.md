@@ -8005,6 +8005,42 @@ export function selectedWorkLines(
   return readingLines(readingOf(view, formatted, sourceInspections));
 }
 
+function selectedStepOf(view: ReplView, entry: ReplEntry) {
+  if (view.state.route.step === undefined) {
+    return undefined;
+  }
+  const steps = roundSteps(entry);
+  const index = steps.findIndex((step) => step.marker === view.state.route.step);
+  return index >= 0 ? { index, step: steps[index] } : undefined;
+}
+
+function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | undefined {
+  return entry.terminal !== undefined && view.state.route.scopes.length <= 1
+    ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
+    : undefined;
+}
+
+/**
+ * Whether the selected work reading reserves the lifecycle status column.
+ *
+ * Completed Round Output omits the status column so prose uses the full body
+ * width past the rail and its gap. Source, step, nested-scope and live readings
+ * keep the status column reserved.
+ */
+export function readingReservesStatus(view: ReplView): boolean {
+  if (view.roundDocument !== undefined) {
+    return true;
+  }
+  const entry = workspaceEntry(view);
+  if (entry === undefined || entry.terminal === undefined) {
+    return true;
+  }
+  if (selectedStepOf(view, entry) !== undefined) {
+    return true;
+  }
+  return readingTabOf(view, entry) !== "output";
+}
+
 /**
  * The reading one view holds, before any width has fitted it.
  *
@@ -8025,12 +8061,12 @@ export function readingOf(
   if (entry === undefined) {
     return NO_READING;
   }
-  if (view.state.route.step !== undefined) {
-    const steps = roundSteps(entry);
-    const at = steps.findIndex((step) => step.marker === view.state.route.step);
-    if (at >= 0) {
-      return stepReading(`Step ${at + 1} · ${steps[at].label}`, steps[at].text);
-    }
+  const selectedStep = selectedStepOf(view, entry);
+  if (selectedStep !== undefined) {
+    return stepReading(
+      `Step ${selectedStep.index + 1} · ${selectedStep.step.label}`,
+      selectedStep.step.text,
+    );
   }
   return entryReading({
     entry,
@@ -8040,11 +8076,7 @@ export function readingOf(
     inspected: view.state.route.at !== undefined,
     formatted,
     sourceInspections,
-    tab:
-      liveTab ??
-      (entry.terminal !== undefined && view.state.route.scopes.length <= 1
-        ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
-        : undefined),
+    tab: liveTab ?? readingTabOf(view, entry),
   });
 }
 

@@ -117,6 +117,13 @@ export interface ReplReadingSection {
 /** One entry's whole reading: what it produced, then what produced it. */
 export interface ReplReading {
   readonly tab?: "source" | "output" | undefined;
+  /**
+   * Whether this reading reserves the status column beside its text.
+   *
+   * Completed Round Output carries no lifecycle badges and omits the status
+   * column so its text uses the full body width past the rail and its gap.
+   */
+  readonly reserveStatus?: boolean;
   readonly output: ReplReadingSection;
   readonly commands?: readonly ReplReadingSection[];
   readonly source: ReplReadingSection;
@@ -223,8 +230,10 @@ export interface ReplReadingRequest {
  * still output, and a root that closed `err` is a failure whatever it rendered.
  */
 export function entryReading(request: ReplReadingRequest): ReplReading {
+  const reserveStatus = !(request.tab === "output" && request.entry.terminal !== undefined);
   return Object.freeze({
     ...(request.tab === undefined ? {} : { tab: request.tab }),
+    ...(reserveStatus ? {} : { reserveStatus }),
     output: request.tab === "source" ? NO_READING.output : outputSection(request),
     commands: Object.freeze(
       (request.tab === "source" ? [] : (request.commandOutput ?? [])).map((chunk, index) =>

@@ -34,6 +34,7 @@ import {
   entryReading,
   NO_READING,
   READING_STATUSES,
+  readingLines,
 } from "../src/repl/source-reading.ts";
 import type { ReplReadingLine } from "../src/repl/source-reading.ts";
 import {
@@ -46,17 +47,28 @@ import {
   reserveFor,
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
-import { useCountingRenderer } from "./fixtures/repl/presentation.ts";
+import { useCountingRenderer, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
 import { runText, tokenRuns } from "../src/repl/description.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
-import type { ReplEntry, ReplScope, ReplTerminal } from "../src/repl/model.ts";
+import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { LIFECYCLE, RAIL } from "./fixtures/repl/reference-style.ts";
 import { REPL_PALETTE, runStyleOf } from "../src/repl/presentation-style.ts";
+import {
+  initialState,
+  NO_AGENT,
+  readingReservesStatus,
+  TRANSCRIPT_BODY,
+  viewFor,
+  withWorkspace,
+  workspaceOf,
+} from "../src/repl/application.ts";
+import type { ReplLive } from "../src/repl/application.ts";
+import { prepareFrame } from "../src/repl/program.ts";
 
 describe("source inspection reuse", () => {
   it("keys inspection by exact text and source kind, and drops unread bodies", function* () {
@@ -2110,4 +2122,264 @@ describe("incremental Markdown for a live preview", () => {
     frame(replacement + "Output grows and changes turn after close", "output", true, "other");
     expect(parsed.map((one) => one.fragments)).toEqual(Array(6).fill(undefined));
   });
+});
+
+describe("1704 completed Round Output uses available width past the rail and its gap", () => {
+  const COMPLETED_OUTPUT_SIZE: ReplTerminalSize = { columns: 157, rows: 70 };
+  const COMPLETED_OUTPUT_LINE =
+    "The parcel arrived at the north depot before the evening shift began.";
+  const COMPLETED_OUTPUT = `${COMPLETED_OUTPUT_LINE}\n\nReceipt filed.`;
+
+  function stagedRoundView(options: {
+    readonly source: string;
+    readonly output?: string;
+    readonly liveOutput?: string;
+    readonly tab?: "source" | "output";
+    readonly size?: ReplTerminalSize;
+  }) {
+    const completed = options.output !== undefined;
+    const entry = entryOf(options.source, {
+      terminal: options.output === undefined ? undefined : settled("ok", options.output),
+      settled: completed,
+    });
+    const model: ReplModel = Object.freeze({
+      selection: undefined,
+      head: true,
+      entries: Object.freeze([entry]),
+      settled: completed,
+      terminal: entry.terminal,
+      checkpoints: Object.freeze([]),
+      transcript: Object.freeze([]),
+      turns: Object.freeze([]),
+      sessions: Object.freeze([]),
+    });
+    const base = initialState("exec-1");
+    const state = Object.freeze({
+      ...base,
+      route: Object.freeze({
+        ...base.route,
+        scopes: Object.freeze([entry.key]),
+        ...(options.tab === undefined ? {} : { tab: options.tab }),
+      }),
+    });
+    const live: ReplLive = Object.freeze({
+      output: options.liveOutput ?? "",
+      question: undefined,
+      expansion: "playing",
+      pausable: false,
+      running: !completed,
+      agent: NO_AGENT,
+      lifecycle: NO_LIFECYCLE,
+    });
+    const built = viewFor(state, model, live, options.size ?? COMPLETED_OUTPUT_SIZE);
+    if (!built.ok) {
+      throw built.error;
+    }
+    return withWorkspace(built.value, workspaceOf(model));
+  }
+
+  it("fits a 69-cell completed Output line on one row and preserves the blank line at 157x70", () =>
+    scoped(function* () {
+      expect(COMPLETED_OUTPUT_LINE.length).toBe(69);
+      const defaultView = stagedRoundView({
+        source: COMPLETED_OUTPUT,
+        output: COMPLETED_OUTPUT,
+      });
+      const outputView = stagedRoundView({
+        source: COMPLETED_OUTPUT,
+        output: COMPLETED_OUTPUT,
+        tab: "output",
+      });
+      expect(readingReservesStatus(defaultView)).toBe(false);
+      expect(readingReservesStatus(outputView)).toBe(false);
+
+      const presenter = yield* usePresenter(COMPLETED_OUTPUT_SIZE);
+      const prepared = yield* prepareFrame(presenter.renderer, outputView);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) {
+        return;
+      }
+      const { widths, reading } = prepared.value.context;
+      expect(widths?.surface).toBe(76);
+      expect(widths?.surfaceBody).toBe(72);
+      expect(reading).toBeDefined();
+      if (reading === undefined) {
+        return;
+      }
+      expect(reading.reservation.rail).toBe(1);
+      expect(reading.reservation.separator).toBe(2);
+      expect(reading.reservation.status).toBe(0);
+      expect(reading.reservation.content).toBe(69);
+      expect(reading.rows.map((one) => one.text)).toEqual([
+        "Output",
+        COMPLETED_OUTPUT_LINE,
+        "",
+        "Receipt filed.",
+      ]);
+      expect(reading.rows[1].width).toBe(69);
+      expect(runText(readingRuns(reading, reading.rows[1]))).toBe(
+        `\u2502  ${COMPLETED_OUTPUT_LINE}`,
+      );
+
+      const observed = yield* presenter.commit(outputView);
+      const pane = observed.regionOf("box:transcript:content");
+      const body = observed.regionOf(TRANSCRIPT_BODY);
+      expect(pane?.width).toBe(76);
+      expect(body?.width).toBe(72);
+      if (pane === undefined || body === undefined) {
+        return;
+      }
+      expect(body.x - pane.x).toBe(2);
+      expect(pane.x + pane.width - (body.x + body.width)).toBe(2);
+      const drawn = presenter.grid.textIn(body).slice(0, 4);
+      expect(drawn[1]).toBe(`\u2502  ${COMPLETED_OUTPUT_LINE}`);
+      expect(drawn.map((row) => row.trimEnd())).toEqual([
+        "\u2502  Output",
+        `\u2502  ${COMPLETED_OUTPUT_LINE}`,
+        "\u2502",
+        "\u2502  Receipt filed.",
+      ]);
+    }));
+
+  it("wraps overflowing completed Output at 69 cells while preserving blank lines and hard breaks", () =>
+    scoped(function* () {
+      const overflow = `${COMPLETED_OUTPUT_LINE.slice(0, -1)} today.`;
+      const output = `${overflow}\n\nFirst line.\nSecond line.`;
+      const view = stagedRoundView({
+        source: output,
+        output,
+        tab: "output",
+      });
+      const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
+      const prepared = yield* prepareFrame(renderer, view);
+      expect(prepared.ok).toBe(true);
+      if (!prepared.ok) {
+        return;
+      }
+      const reading = prepared.value.context.reading;
+      expect(reading).toBeDefined();
+      if (reading === undefined) {
+        return;
+      }
+      expect(reading.reservation.status).toBe(0);
+      expect(reading.reservation.content).toBe(69);
+      expect(reading.rows.map((one) => one.text)).toEqual([
+        "Output",
+        "The parcel arrived at the north depot before the evening shift began ",
+        "today.",
+        "",
+        "First line.",
+        "Second line.",
+      ]);
+      expect(recovered(reading).get("output:0")).toBe(overflow);
+      for (const one of reading.rows) {
+        expect(one.width).toBeLessThanOrEqual(reading.reservation.content);
+      }
+    }));
+
+  it("keeps the status column and existing wrapping for Source and live readings at 157x70", () =>
+    scoped(function* () {
+      const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
+      const sourceView = stagedRoundView({
+        source: COMPLETED_OUTPUT,
+        output: COMPLETED_OUTPUT,
+        tab: "source",
+      });
+      expect(readingReservesStatus(sourceView)).toBe(true);
+      const sourceFrame = yield* prepareFrame(renderer, sourceView);
+      expect(sourceFrame.ok).toBe(true);
+      if (!sourceFrame.ok) {
+        return;
+      }
+      const sourceReading = sourceFrame.value.context.reading;
+      expect(sourceReading).toBeDefined();
+      if (sourceReading === undefined) {
+        return;
+      }
+      expect(sourceReading.reservation.status).toBeGreaterThan(0);
+      expect(sourceReading.reservation.content).toBe(49);
+      expect(sourceReading.rows.map((one) => one.text)).toEqual([
+        "The parcel arrived at the north depot before the ",
+        "evening shift began.",
+        "",
+        "Receipt filed.",
+      ]);
+
+      const liveView = stagedRoundView({
+        source: COMPLETED_OUTPUT,
+        liveOutput: COMPLETED_OUTPUT,
+      });
+      expect(readingReservesStatus(liveView)).toBe(true);
+      const liveFrame = yield* prepareFrame(renderer, liveView);
+      expect(liveFrame.ok).toBe(true);
+      if (!liveFrame.ok) {
+        return;
+      }
+      const liveReading = liveFrame.value.context.reading;
+      expect(liveReading).toBeDefined();
+      if (liveReading === undefined) {
+        return;
+      }
+      expect(liveReading.reservation.status).toBeGreaterThan(0);
+      expect(liveReading.reservation.content).toBe(49);
+      expect(
+        liveReading.rows.filter((one) => one.line === "output:live:0").map((one) => one.text),
+      ).toEqual(["The parcel arrived at the north depot before the ", "evening shift began."]);
+    }));
+
+  it("re-measures when only status reservation changes in a shared fit store", () =>
+    scoped(function* () {
+      const renderer = yield* useCountingRenderer(COMPLETED_OUTPUT_SIZE);
+      const store = createFitStore();
+      const reading = entryReading({
+        entry: entryOf(COMPLETED_OUTPUT, {
+          terminal: settled("ok", COMPLETED_OUTPUT),
+          settled: true,
+        }),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        inspected: false,
+        tab: "output",
+      });
+      expect(reading.reserveStatus).toBe(false);
+      const lines = readingLines(reading);
+
+      const completed = yield* prepareReading(
+        renderer,
+        COMPLETED_OUTPUT_SIZE,
+        lines,
+        72,
+        store,
+        reading.reserveStatus,
+      );
+      expect(completed.ok).toBe(true);
+      if (!completed.ok) {
+        return;
+      }
+      expect(completed.value.reservation.status).toBe(0);
+      expect(completed.value.reservation.content).toBe(69);
+      expect(completed.value.rows.map((one) => one.text)).toEqual([
+        "Output",
+        COMPLETED_OUTPUT_LINE,
+        "",
+        "Receipt filed.",
+      ]);
+
+      renderer.reset();
+      const reserved = yield* prepareReading(renderer, COMPLETED_OUTPUT_SIZE, lines, 72, store, true);
+      expect(renderer.measures()).toBeGreaterThan(0);
+      expect(reserved.ok).toBe(true);
+      if (!reserved.ok) {
+        return;
+      }
+      expect(reserved.value.reservation.status).toBeGreaterThan(0);
+      expect(reserved.value.reservation.content).toBe(49);
+      expect(reserved.value.rows.map((one) => one.text)).toEqual([
+        "Output",
+        "The parcel arrived at the north depot before the ",
+        "evening shift began.",
+        "",
+        "Receipt filed.",
+      ]);
+    }));
 });

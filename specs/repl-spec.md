@@ -2527,7 +2527,10 @@ depth; that indent is display, and no source byte or offset moves with it. The r
 status column are reserved first, from measurements rather than character
 counts, and the column is wide enough for every reading a badge can hold —
 including a cleanup wait, which says two things at once — so an element
-settling cannot reflow the document beside it.
+settling cannot reflow the document beside it. A completed Round's Output tab
+is the exception: it carries no lifecycle badges, so it reserves only the rail
+and the gap after it and gives the remaining body width to its text, while
+Source and live readings keep the status column reserved.
 
 The Round editor keeps each source line on one row and scrolls it sideways to
 reveal the caret. Measure the outline and inset as part of the pane. Fit the
