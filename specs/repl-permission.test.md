@@ -24,7 +24,12 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="[Choice 00]" />
     <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
     <ReplBench.Key key="ArrowDown" />
-    <ReplBench.WaitForText text=">[Choice 00]" />
+    <ReplBench.WaitForText text=">[Choice 00]" as="first" />
+    <ReplBench.WaitForText text="[Choice 01]" row={first.row} />
+    <ReplBench.Key key="ArrowRight" />
+    <ReplBench.WaitForText text=">[Choice 01]" row={first.row} />
+    <ReplBench.Key key="ArrowLeft" />
+    <ReplBench.WaitForText text=">[Choice 00]" row={first.row} />
     <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">

@@ -44,7 +44,7 @@ function choiceLabel(order: number): string {
 function* steppedTo(page: ReplPage, name: PageKey, order: number): Operation<void> {
   yield* page.key(name);
   yield* page.until(`focus on ${choiceLabel(order)} after ${name}`, (one) =>
-    one.shows(`> ${choiceLabel(order)}`),
+    one.shows(`>${choiceLabel(order)}`),
   );
 }
 
@@ -63,10 +63,10 @@ function* heldStepTo(page: ReplPage, name: PageKey, order: number): Operation<vo
   yield* awaitedFact(`the frame carrying ${name} held`, function* () {
     return page.repl.terminal.holdPresent !== undefined;
   });
-  expect(page.screen().shows(`> ${choiceLabel(order)}`)).toBe(false);
+  expect(page.screen().shows(`>${choiceLabel(order)}`)).toBe(false);
   page.repl.terminal.holdPresent?.release();
   yield* page.until(`focus on ${choiceLabel(order)} after the released ${name}`, (one) =>
-    one.shows(`> ${choiceLabel(order)}`),
+    one.shows(`>${choiceLabel(order)}`),
   );
 }
 function* wheel(page: ReplPage, direction: "up" | "down", at: ScreenCell): Operation<void> {
@@ -110,7 +110,7 @@ describe("wheel remaining migration journeys", () => {
       (_, at) => `Permission prose ${String(at).padStart(2, "0")}`,
     ).join("\n");
     page.repl.fake.script({
-      requestsTool: explanation,
+      requestsTool: { title: explanation, command: "git status --short" },
       manual: true,
       permissionChoices: Array.from({ length: 40 }, (_, at) => ({
         optionId: `allow-${at}`,
@@ -125,12 +125,12 @@ describe("wheel remaining migration journeys", () => {
     // The request opens itself with focus beside its choices, deciding nothing;
     // the person moves to the first choice.
     yield* page.until("permission pending", (one) => one.shows("[Choice 00]"));
-    expect(page.screen().shows("> [Choice")).toBe(false);
+    expect(page.screen().shows(">[Choice")).toBe(false);
     yield* page.key("ArrowDown");
-    yield* page.until("first option", (one) => one.shows("> [Choice 00]"));
+    yield* page.until("first option", (one) => one.shows(">[Choice 00]"));
     const choice = page.screen().locate("[Choice 00]");
     yield* ticks(page, "down", choice, 8);
-    expect(page.screen().shows("> [Choice 00]")).toBe(true);
+    expect(page.screen().shows(">[Choice 00]")).toBe(true);
     for (let at = 1; at < 20; at += 1) {
       yield* steppedTo(page, "ArrowDown", at);
     }
