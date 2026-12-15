@@ -88,6 +88,13 @@ export interface ScriptedTurn {
    * there, which is what lets a test assert it reaches no diagnostic.
    */
   readonly requestsTool?: string;
+  /**
+   * Withdraw this turn's pending permission request when it settles.
+   *
+   * The peer's own withdrawal, distinct from a timeout: the request is aborted
+   * and answered `cancelled`, and the turn then completes with its reply.
+   */
+  readonly withdraw?: Promise<void>;
   readonly permissionChoices?: readonly {
     readonly optionId: string;
     readonly name: string;
@@ -947,6 +954,11 @@ export function createFakeAcp(): FakeAcp {
           if (timeoutMs !== undefined && timeoutMs > 0) {
             timer = setTimeout(() => deadline.abort(), timeoutMs);
           }
+          let withdrawn = false;
+          void turn.withdraw?.then(() => {
+            withdrawn = true;
+            deadline.abort();
+          });
           const asked = permissionAsked(
             options,
             input,
@@ -962,7 +974,7 @@ export function createFakeAcp(): FakeAcp {
             if (timer !== undefined) {
               clearTimeout(timer);
             }
-            if (deadline.signal.aborted) {
+            if (deadline.signal.aborted && !withdrawn) {
               throw new Error(`Timed out after ${timeoutMs}ms`);
             }
           });

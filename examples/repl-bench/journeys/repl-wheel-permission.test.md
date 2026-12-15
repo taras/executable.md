@@ -8,6 +8,9 @@
     <ReplBench.Key key="Tab" />
     <ReplBench.WaitForText text=">Submit" />
     <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="[Choice 00]" />
+    <ReplBench.WaitForText text="> [Choice" present={false} />
+    <ReplBench.Key key="ArrowDown" />
     <ReplBench.WaitForText text="> [Choice 00]" as="first" />
     <ReplBench.WaitForText text="Permission prose 44" present={false} />
     <ReplBench.Scroll delta={8} at={first} />

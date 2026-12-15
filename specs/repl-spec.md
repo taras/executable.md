@@ -1230,16 +1230,22 @@ A turn waiting for permission says so on its own row. A live request that needs
 a person's decision opens the Sessions drawer by itself when no other modal holds
 focus at the live head. The drawer shows what is being asked — its kind, the call,
 whose turn is waiting, and every choice the provider offered in the provider's
-order. Opening it answers nothing. While another modal holds focus, that modal
-keeps focus and its unfinished input, and it offers a `Permission requested`
-action. Activating the action opens the live request without answering it;
-settling or withdrawing that request returns to the interrupted modal with its
-input intact. A request that arrived under a modal opens by itself once the
+order. Opening it answers nothing: a drawer that opened by itself puts focus on
+the request's reading rather than on a choice, so a key already in flight
+decides nothing and a person moves to a choice before Enter can select it.
+Escape and `[close]` keep their meaning and deny it. While another modal holds
+focus, or while a person is typing unfinished text in the Draft or the
+Sidekick's message, that input keeps focus and the request is offered as a
+`Permission requested` action — inside the modal, or in the footer. Activating the action opens the live request without answering it;
+settling or withdrawing that request returns to the interrupted modal — a route
+drawer, Configure, the Sidekick's question, the catalog or an inspection — with
+its input and the control that held focus. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
 
-The drawer shows remaining time only when the host knows when the Prompt's
-timeout owner started counting. An ACP Prompt's timeout is counted inside its
-provider runtime, so the drawer shows no countdown for it, and an unbounded
+The drawer shows remaining time only for an effective deadline the host knows,
+never an estimated one. An ACP Prompt's timeout is counted inside its provider
+runtime from a moment the host does not observe, so no current provider gives
+the REPL a known deadline and the drawer shows no countdown; an unbounded
 Prompt shows none either. Presenting a request never changes its deadline. A
 request that expires or is withdrawn retires its drawer, its `Permission
 requested` action and its Sidekick actions, including while its turn is still
@@ -1267,9 +1273,13 @@ settles nothing; the reason is shown and the person may answer directly or ask
 again. Immediately before delivery the reply is checked against the same live
 request and attempt. The first accepted choice, direct or delegated, settles the
 request and records who made it in the same step. An answered, withdrawn or
-expired request invalidates its attempt before anything else runs, and the
-attempt is cancelled and joined; Sidekick Stop and command teardown cancel it
-too. Sidekick Stop leaves the admitted Round and its request directly
+expired request invalidates its attempt before anything else runs; the
+attempt's cancellation is then joined by a task the screen owns, off its frame
+loop, so a provider slow to acknowledge it holds nothing the person is using.
+Sidekick Stop invalidates and cancels it the same way, and command teardown
+joins it. A consultation that fails or throws fails only that attempt. Each
+consultation keeps its provider session record in memory and leaves none in the
+machine session store. Sidekick Stop leaves the admitted Round and its request directly
 answerable.
 
 When the tool call carries a string `rawInput.command`, the drawer shows that

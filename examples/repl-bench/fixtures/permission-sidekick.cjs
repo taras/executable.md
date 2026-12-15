@@ -4,8 +4,11 @@
 // directory as `{id, session, prompt, status: "pending"}` before it is
 // answered, and again with its final status. A permission decision prompt is
 // held until the case writes `release-<n>`, where n counts decision prompts
-// from 1; its reply is that file's exact contents. A cancelled decision
-// records `cancelled`.
+// from 1; its reply is that file's exact contents. Cancelling a held decision
+// records `cancel-received` and acknowledges nothing yet: the release still
+// delivers that reply late, recorded as `late-delivered`, and that delivery
+// is the cancelled prompt's only response. Round B is submitted only after the
+// case writes `submit-B`.
 const { randomUUID } = require("node:crypto");
 const { createInterface } = require("node:readline");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -96,11 +99,9 @@ function handle(line) {
   const { id, method, params } = JSON.parse(line);
   if (method === "session/cancel") {
     for (const [key, call] of held) {
-      if (call.session === params.sessionId) {
-        clearInterval(call.timer);
-        held.delete(key);
-        record({ id: key, status: "cancelled" });
-        send({ id: call.id, result: { stopReason: "cancelled" } });
+      if (call.session === params.sessionId && !call.cancelled) {
+        call.cancelled = true;
+        record({ id: key, status: "cancel-received" });
       }
     }
   }
@@ -125,6 +126,16 @@ function handle(line) {
       const session = params.sessionId;
       record({ id: key, session, prompt: text, status: "pending" });
       const text_ = reply(text);
+      if (text_ !== undefined && text_.includes('"audit-B"')) {
+        // Round B is submitted only once the case writes `submit-B`.
+        const gate = setInterval(() => {
+          if (existsSync("submit-B")) {
+            clearInterval(gate);
+            answer(id, key, session, text_);
+          }
+        }, 50);
+        break;
+      }
       if (text_ !== undefined) {
         answer(id, key, session, text_);
         break;
@@ -139,10 +150,26 @@ function handle(line) {
           return;
         }
         clearInterval(timer);
+        const call = held.get(key);
         held.delete(key);
+        if (call?.cancelled) {
+          record({ id: key, status: "late-delivered", answer: choice.trim() });
+          send({
+            method: "session/update",
+            params: {
+              sessionId: session,
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: choice.trim() },
+              },
+            },
+          });
+          send({ id, result: { stopReason: "end_turn" } });
+          return;
+        }
         answer(id, key, session, choice.trim());
       }, 50);
-      held.set(key, { id, session, timer });
+      held.set(key, { id, session, timer, cancelled: false });
       break;
     }
     default:
