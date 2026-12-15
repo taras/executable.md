@@ -31,6 +31,9 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Key key="ArrowLeft" />
     <ReplBench.WaitForText text=">[Choice 00]" row={first.row} />
     <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
+    <ReplBench.Resize columns={72} rows={20} />
+    <ReplBench.WaitForText text="* Sessions" />
+    <ReplBench.WaitForText text=">[Choice 00]" />
     <ReplBench.WaitForText text="times out" present={false} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
@@ -38,6 +41,6 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="[Choice 99]" as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="Ready for Entry 2" />
-    <ReplBench.WaitForText text="✓ COMPLETED" />
+    <ReplBench.WaitForText text="Permission prompt completed." />
   </ReplBench>
 </Test>

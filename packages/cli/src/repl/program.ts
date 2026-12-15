@@ -3772,6 +3772,10 @@ function* drive(
           ended = true;
         } else if (wake.event.kind === "resize") {
           renderer?.resize(wake.event.size);
+          // The new drawer width can place the same option on a different row.
+          if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
+            state = { ...state, restore: { kind: "reveal", key: focused } };
+          }
         } else if (wake.event.kind === "pointer" || wake.event.kind === "wheel") {
           restorationNotice = undefined;
           focusPrefix = false;
