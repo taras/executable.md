@@ -125,11 +125,7 @@ Delivery:
   a flake: create or update a dedicated issue labeled `flake` with the failing
   command, runtime, run link, output and evidence of intermittence. A green
   re-run restores health; close the issue only after the cause is fixed and the
-  regression evidence is recorded. The one exception is Main Health's
-  automatic rerun of a first `main` attempt that failed only on a lost npm
-  download ([DEC-013](specs/decisions.md#dec-013-a-red-main-is-reported-as-an-issue-and-gates-pull-requests-no-merge-queue)):
-  its recovery files no flake issue, and a failed rerun, or a rerun that could
-  not start, is an ordinary red `main`.
+  regression evidence is recorded.
 - Capture a failure's first output before re-running anything; a second run can
   hide the first.
 - Never promote an implementation module to an entry point to silence a
