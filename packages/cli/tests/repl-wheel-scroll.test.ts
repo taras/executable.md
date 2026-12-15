@@ -102,8 +102,13 @@ describe("wheel real consumers", () => {
     yield* page.type('<Session name="permission"><Prompt text="permission-witness" /></Session>');
     yield* page.until("entry source ready", (one) => one.shows("</Session>"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("pending permission", (one) => one.shows("asks:"));
-    yield* page.press("asks:");
+    // The request opens itself with focus beside its choices, deciding nothing;
+    // the person moves to the first choice.
+    yield* page.until("pending permission", (one) => one.shows("[Allow]"));
+    expect(page.screen().shows("> [Allow]")).toBe(false);
+    // Out to the drawer's actions and back in, which enters at its first choice.
+    yield* page.key("Tab");
+    yield* page.key("Backtab");
     yield* page.until("first permission choice", (one) => one.shows("> [Allow]"));
     expect(page.screen().shows("[Reject]")).toBe(true);
     for (let step = 0; step < 5; step += 1) {
