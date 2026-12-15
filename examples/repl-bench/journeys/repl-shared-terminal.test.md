@@ -67,8 +67,7 @@
     <XMD.Repl resume={reopened.resume}>
       <Terminal.WaitForText text="TRANSCRIPT" row={1} />
       <Terminal.WaitForText text="Output" row={4} as="output" />
-      <Terminal.WaitForText text="retained-mar" row={output.row + 1} />
-      <Terminal.WaitForText text="ker-1272" row={output.row + 2} />
+      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 1} />
     </XMD.Repl>
   </Terminal>
 </Test>

@@ -2365,7 +2365,14 @@ describe("1704 completed Round Output uses available width past the rail and its
       ]);
 
       renderer.reset();
-      const reserved = yield* prepareReading(renderer, COMPLETED_OUTPUT_SIZE, lines, 72, store, true);
+      const reserved = yield* prepareReading(
+        renderer,
+        COMPLETED_OUTPUT_SIZE,
+        lines,
+        72,
+        store,
+        true,
+      );
       expect(renderer.measures()).toBeGreaterThan(0);
       expect(reserved.ok).toBe(true);
       if (!reserved.ok) {
