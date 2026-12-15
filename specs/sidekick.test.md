@@ -2116,9 +2116,9 @@ waiting in Submit.
         <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
         <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
         <ReplBench.WaitForText text=">Allow" present={false} />
-        <ReplBench.WaitForText text="permission requested:" as="pending" />
+        <ReplBench.WaitForText text="Answer permission" as="pending" />
         <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-        <ReplBench.WaitForText text="permission requested:" count={1} />
+        <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
         <File path="permission-peer.log" as="early" />
         <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
         <ReplBench.WaitForText text="Read the current Git revision and working-tree status?" />
@@ -2165,9 +2165,9 @@ waiting in Submit.
       <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="permission requested:" as="pending" />
+      <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="permission requested:" count={1} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.Key key="ArrowDown" />
@@ -2270,9 +2270,9 @@ waiting in Submit.
       <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="permission requested:" as="pending" />
+      <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="permission requested:" count={1} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.Click at={delegate} />
@@ -2360,9 +2360,9 @@ waiting in Submit.
       <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="permission requested:" as="pending" />
+      <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="permission requested:" count={1} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.WaitForText text="times out" present={false} />
@@ -2453,9 +2453,9 @@ waiting in Submit.
       <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
       <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
       <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="permission requested:" as="pending" />
+      <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="permission requested:" count={1} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.Click at={delegate} />
@@ -2529,17 +2529,29 @@ waiting in Submit.
       <ReplBench.Type text="still typing" />
       <ReplBench.WaitForText text="still typing" />
       <File path="submit-A">go</File>
-      <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
-        <ReplBench.Resize columns={size.columns} rows={size.rows} />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " />
-        <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
-      </Each>
-      <ReplBench.Resize columns={160} rows={36} />
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} />
       <ReplBench.WaitForText text="git log -1 --oneline" present={false} />
       <File path="ask-B">go</File>
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
-      <ReplBench.Screenshot name="chat-permission-pair" />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="[U] still typing" />
+      <ReplBench.WaitForText text="Round 1 · ● running" />
+      <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
+        <ReplBench.Resize columns={size.columns} rows={size.rows} />
+        <If condition={size.columns === 72}>
+          <ReplBench.WaitForText text="git log -1 --oneline" as="lastCommand" />
+          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={lastCommand.row + 2} />
+          <ReplBench.Scroll delta={-1} at={lastCommand} />
+        </If>
+        <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="first" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
+        <ReplBench.WaitForText text="git log -1 --oneline" row={first.row + 4} as="second" />
+        <If condition={size.columns !== 72}>
+          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
+        </If>
+        <ReplBench.WaitForText text="permission requested:" present={false} />
+        <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
+      </Each>
       <Repl.Focus.RightReading />
       <ReplBench.Key key="Alt+ArrowDown" />
       <ReplBench.Key key="ArrowDown" />

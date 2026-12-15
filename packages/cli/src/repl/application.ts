@@ -14567,12 +14567,7 @@ function workComposed(
       }
     }
     found.push(
-      ...roundPermissions(
-        staging.live,
-        entry.key,
-        entry.order,
-        one.settled === true ? undefined : one.message,
-      ),
+      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
     );
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
@@ -14602,7 +14597,6 @@ function workComposed(
 function roundPermissions(
   live: ReplLive,
   entry: string,
-  order: number,
   /** The submitting reply, while its Submit is still waiting on this Round. */
   waiting: string | undefined,
 ): readonly ReplChatComposed[] {
@@ -14622,7 +14616,7 @@ function roundPermissions(
     rows.push({
       kind: "text",
       key,
-      text: `${CONTROL_ROOM}↳ Round ${order} permission requested: ${wants}`,
+      text: `${CONTROL_ROOM}${wants}`,
       style: styleOf("waiting"),
     });
     const delegation = request.delegation;
