@@ -1258,11 +1258,11 @@ export interface ReplState {
   readonly filtering: boolean;
   /** The footer controls currently visible in this process. */
   readonly historyLevel?: {
-    readonly level: "ranges" | "rounds" | "steps";
-    readonly end: number;
     readonly first?: string;
-    readonly order?: number;
-  };
+  } & (
+    | { readonly level: "ranges" | "rounds"; readonly end?: number }
+    | { readonly level: "steps"; readonly end: number; readonly order: number }
+  );
   /**
    * Whether the Entries catalog is open over this reading.
    *
@@ -2705,7 +2705,10 @@ export function reduceRepl(
         ...state,
         historyLevel: {
           level: action.level,
-          end: action.end,
+          // The newest chip range follows admissions. Older ranges keep their endpoint.
+          ...(action.level === "rounds" && action.end === model.entries.at(-1)?.order
+            ? {}
+            : { end: action.end }),
           ...(action.focus ? { first: action.focus } : {}),
         },
         restore: { kind: "reveal", key: action.focus ?? "footer:history" },
