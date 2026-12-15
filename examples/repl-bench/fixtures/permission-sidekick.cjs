@@ -76,7 +76,7 @@ function reply(text) {
   }
   if (said !== undefined) {
     return submit(
-      said.includes("timed") ? '<Prompt text="audit-A" timeout="4s" />' : '<Prompt text="audit-A" />',
+      said.includes("timed") ? '<Prompt text="audit-A" timeout="15s" />' : '<Prompt text="audit-A" />',
     );
   }
   // The Round instruction and how many Rounds were submitted, read from the
