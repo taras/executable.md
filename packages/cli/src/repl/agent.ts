@@ -100,6 +100,10 @@ export interface ReplLiveChoice {
  * name a session the provider never issued.
  */
 export interface ReplLiveTurn {
+  /** The live invocation that opened this provider stream. */
+  readonly occurrence?: string;
+  /** Whole reply prefix cleared by the Prompt publisher. Null withdraws it. */
+  readonly preview?: string | null;
   /** This process's own opaque handle. Never a location, model or Journal value. */
   readonly key: string;
   /**
@@ -273,6 +277,8 @@ export class ReplAgentCorrelationError extends Error {
 
 /** Mutable bookkeeping for one observed turn. */
 interface LiveTurn {
+  occurrence?: string;
+  preview?: string | null;
   readonly slot: Slot;
   readonly key: string;
   readonly entry: string;
@@ -317,6 +323,9 @@ interface LiveRequest {
 function frozenTurn(turn: LiveTurn): ReplLiveTurn {
   return Object.freeze({
     key: turn.key,
+    ...(turn.occurrence === undefined
+      ? {}
+      : { occurrence: turn.occurrence, preview: turn.preview }),
     entry: turn.entry,
     prompt: turn.prompt,
     state: turn.state,
@@ -694,6 +703,7 @@ export function useReplAgent(
       return {
         *[Symbol.iterator]() {
           const detail = waits?.prompt === undefined ? undefined : yield* waits.prompt();
+          turn.occurrence = detail?.occurrence;
           const subscription = yield* stream;
           return {
             *next() {
@@ -868,6 +878,15 @@ export function useReplAgent(
           const handle: object = {};
           attachment.minted.set(handle, turn);
           return handle;
+        },
+        *observe({ begun, text }) {
+          const turn =
+            typeof begun === "object" && begun !== null ? attachment.minted.get(begun) : undefined;
+          if (turn?.occurrence !== undefined && turn.preview !== text) {
+            turn.preview = text;
+            announce();
+          }
+          return undefined;
         },
         *publish(publication: AgentPromptPublication): Operation<void> {
           const handle = publication.begun;

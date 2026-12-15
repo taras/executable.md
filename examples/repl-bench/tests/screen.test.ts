@@ -109,3 +109,25 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
     backend.destroy();
   }
 });
+
+Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
+  const divider = (left: string, middle: string, right: string) =>
+    left.padEnd(14) + "│" + middle.padEnd(35) + "│" + right;
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    divider(" TRANSCRIPT", "Round 1 › Totals", " SIDEKICK"),
+    divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
+    divider("", "Sales tax: $1.60", ""),
+    divider("", " ● running · user  Stop", ""),
+    " [History]",
+  ]);
+  try {
+    assert.deepEqual(screen.readRoundPane(), {
+      heading: "Round 1 › Totals",
+      body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
+      bar: "● running · user  Stop",
+    });
+  } finally {
+    backend.destroy();
+  }
+});

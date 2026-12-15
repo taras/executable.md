@@ -1828,9 +1828,27 @@ leaves only that conversation's rows, whichever owner did them. **All sessions**
 brings them all back. The choices are put away again by choosing one or by
 activating the selector a second time, and putting them away chooses nothing.
 
-The **Round reading** in the centre names the entry and the scopes you are
+The **Round pane** in the centre names the entry and the scopes you are
 reading as breadcrumbs and
-shows that entry's exact source, its execution state and its results. Every name
+shows that entry's source, execution state and results. At the live head of a
+successful sequential Round, the last component in the breadcrumb owns the
+visible document. Entering a Markdown component shows its local body. A native
+component with authored content shows that content. On return, the first frame
+in the caller places the child's disclosed rendered contribution at that
+invocation. Surrounding text and pending siblings keep their places. Two
+occurrences of the same component are distinct calls.
+
+A running Prompt shows its authored question and the cleared reply prefix for
+that invocation. Public tool activity is a separate status. An uncaptured
+Prompt contributes its accepted final return, even when it differs from the
+streamed text. A captured Prompt publishes its binding under the usual
+expansion rules. Reading a Round performs no component or provider work.
+
+Selecting an earlier scope keeps that scope visible as execution continues.
+The live control resumes following the running occurrence. Once the root
+settles, its ordinary completed reading shows the final Output.
+
+Every name
 in that trail except the last one is a way back out to it: the reading is already
 at the last, and choosing an outer name leaves the reading there with the scopes
 beneath it no longer selected — the same thing choosing that scope's row in the
@@ -1843,7 +1861,7 @@ conversation and unsent Message remain available.
 Immediately below the editor, the secondary **Discard** and filled primary
 **Submit** actions align right with one cell between them. Empty Submit is
 disabled and skipped by Tab. Discarding an empty editor restores the prior
-selected work immediately. With any text, **Discard this draft?** opens with
+selection in the Round pane immediately. With any text, **Discard this draft?** opens with
 **Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
 immediately below the question. Keep editing or Escape restores editor focus, text
 and caret. Explicit **Discard** clears the draft and restores the prior
@@ -2266,8 +2284,9 @@ The canonical addresses use the Round's entry path with `view=source` or
 Round and tab. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 
-An unfinished entry or a nested execution scope keeps its annotated reading
-with Output followed by Source. With no explicit entry, the reading follows
+At the live head, the active component document keeps the entry's already-emitted
+Output and command channels in the same reading. A frozen unfinished entry or a
+nested scope without a live occurrence keeps its annotated Output and Source. With no explicit entry, the reading follows
 the last entry the prefix admitted.
 
 Output says which of four things is true, and never two of them. Text still

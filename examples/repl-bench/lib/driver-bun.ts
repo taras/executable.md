@@ -328,6 +328,15 @@ export function useDriver(options: Launch) {
                 })(),
               ]);
             }
+            case "read-round-pane":
+              return yield* wait(
+                `Round pane containing ${JSON.stringify(command.text)}`,
+                (frame) => {
+                  const reading = frame.readRoundPane();
+                  return reading?.body.includes(command.text) ? reading : undefined;
+                },
+                command.timeout ?? ACTION_TIMEOUT,
+              );
             case "read-composer": {
               const reading = lastFrame().readComposer();
               if (reading === undefined) {

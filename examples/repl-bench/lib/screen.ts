@@ -86,6 +86,36 @@ export function viewport(backend: TerminalBackend, size: Size) {
     /** A cell inside the composer's input, for a pointer that wants to reach it. */
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
+    readRoundPane() {
+      const header = cells[transcriptTitle];
+      const right = header?.indexOf("│", transcriptDivider + 1) ?? -1;
+      if (transcriptDivider < 0 || right < 0) {
+        return undefined;
+      }
+      const lines = cells.slice(transcriptTitle, bodyBottom).map((row) =>
+        row
+          .slice(transcriptDivider + 1, right)
+          .join("")
+          .trimEnd(),
+      );
+      const bar = lines.findLastIndex((line) => /^\s*● running(?: · user)?\s+Stop\s*$/.test(line));
+      const end = rows.findIndex((line) => /^\s*History\s/.test(line));
+      if (bar < 0 && end < 0) {
+        return undefined;
+      }
+      const channels = lines.findIndex((line) =>
+        /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
+      );
+      const bodyEnd = bar < 0 ? end - transcriptTitle : channels < 0 ? bar : channels;
+      return {
+        heading: lines[0]
+          .trim()
+          .replace(/(?:^|\s)>\s*(?=›)/, " ").trim()
+          .replace(/\s+›\s+/g, " › "),
+        body: lines.slice(1, bodyEnd).join("\n").trimEnd(),
+        bar: bar < 0 ? "" : lines[bar].trim(),
+      };
+    },
     readComposer() {
       if (input === undefined) {
         return undefined;

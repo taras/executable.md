@@ -116,7 +116,7 @@ function* focusRegion(page: ReplPage, digit: string): Operation<void> {
 
 function* selectedWork(page: ReplPage): Operation<void> {
   yield* focusRegion(page, "3");
-  yield* page.until("the selected work reading", (one) => !one.shows("New round draft"));
+  yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));
 }
 
 function* selectCatalog(page: ReplPage, label: string): Operation<void> {
@@ -819,15 +819,15 @@ describe("REPL original retained readings and navigation", () => {
     yield* referenceAsking(page);
     yield* selectCatalog(page, "component Checklist");
     const before = trail(page.screen());
-    expect(before).toContain("Entry 1");
+    expect(before).toContain("Round 1");
     expect(before).toContain("Checklist");
-    expect(before.indexOf("Entry 1")).toBeLessThan(before.indexOf("Checklist"));
-    yield* page.press("Entry 1", { onRow: before });
+    expect(before.indexOf("Round 1")).toBeLessThan(before.indexOf("Checklist"));
+    yield* page.press("Round 1", { onRow: before });
     yield* page.until(
       "the ancestor selecting its prefix",
       (one) => !trail(one).includes("Checklist"),
     );
-    expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
+    expect(trail(page.screen())).toContain("Round 1");
     yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
@@ -839,6 +839,8 @@ describe("REPL original retained readings and navigation", () => {
     yield* referenceAsking(page);
     yield* selectCatalog(page, "component Checklist");
     expect(trail(page.screen())).toContain("Checklist");
+    const liveControl = page.screen().shows("[live]");
+    expect(liveControl).toBe(true);
     const before = yield* journalRecords(page);
     yield* openHistoryPositions(page);
     expect(page.screen().occurrences("[close]")).toBe(1);
@@ -849,7 +851,7 @@ describe("REPL original retained readings and navigation", () => {
     yield* page.press("Entry 1 admitted");
     yield* page.until("the navigation refusal", (one) => one.shows("!"));
     expect(page.screen().shows("History")).toBe(true);
-    expect(page.screen().shows("[live]")).toBe(false);
+    expect(page.screen().shows("[live]")).toBe(liveControl);
     expect(yield* journalRecords(page)).toEqual(before);
     expect(page.screen().occurrences("[close]")).toBe(1);
     yield* page.press("[close]");

@@ -719,10 +719,11 @@
               printf 'tax\n' >> executions
               while [ ! -f release-tax ]; do sleep 0.1; done
               ```
-              <Output>Tax check B42: the calculated tax is $4.20.</Output>
+              <Output><File path="tax-result.md" /></Output>
               ````
           </Let>
           <Dir path="components"><File path="HeldTax.md">{held}</File></Dir>
+          <File path="tax-result.md">Tax check B42: the calculated tax is $4.20.</File>
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
@@ -795,10 +796,11 @@
               printf 'tax\n' >> executions
               while [ ! -f release-tax ]; do sleep 0.1; done
               ```
-              <Output>Tax check B42: the calculated tax is $4.20.</Output>
+              <Output><File path="tax-result.md" /></Output>
               ````
           </Let>
           <Dir path="components"><File path="HeldTax.md">{held}</File></Dir>
+          <File path="tax-result.md">Tax check B42: the calculated tax is $4.20.</File>
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />

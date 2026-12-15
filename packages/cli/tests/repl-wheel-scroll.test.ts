@@ -136,7 +136,7 @@ describe("wheel real consumers", () => {
     expect(page.repl.fake.prompts).toHaveLength(1);
   });
 
-  it("selected work scrolls under Draft and keeps its exact keyboard route", function* () {
+  it("the Round pane scrolls under Draft and keeps its exact keyboard route", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     yield* intoDraft(page);
     yield* page.type(Array.from({ length: 70 }, (_, at) => `Work row ${at}`).join("\n"));
@@ -148,7 +148,7 @@ describe("wheel real consumers", () => {
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until(
-      "selected work",
+      "the Round pane",
       (one) => one.shows("Work row 0") && !one.shows("New round draft"),
     );
     const at = page.screen().locate("Work row 0");
@@ -160,7 +160,7 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("> › Entry 1")).toBe(true);
     for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
-      yield* page.until("Selected Work control " + label, (one) => one.shows("> " + label));
+      yield* page.until("Round pane control " + label, (one) => one.shows("> " + label));
     }
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
@@ -511,8 +511,21 @@ describe("wheel real consumers", () => {
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("entry waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until("question opened", (one) => one.shows("[submit]") && one.shows("pick-34"));
-      expect(page.screen().shows("Preview row 0")).toBe(false);
+      yield* page.until(
+        "question opened",
+        (one) => one.shows("[submit]") && one.shows("( ) pick-34"),
+      );
+      const title = page.screen().locate("Answer");
+      const form = {
+        within: {
+          top: title.row,
+          bottom: page.screen().locate("[submit]").row + 1,
+          left: title.column,
+          right: size.columns,
+        },
+      };
+      const formShows = (text: string) => page.screen().found(text, form) > 0;
+      expect(formShows("Preview row 0")).toBe(false);
       yield* page.type("pick-34");
       yield* page.until("enum value typed", (one) => one.shows("= pick-34"));
       const option = page.screen().locate("(x) pick-34");
@@ -542,20 +555,16 @@ describe("wheel real consumers", () => {
       expect(page.screen().rows.filter((row) => row.includes("( ) pick-"))).toEqual(visible);
       yield* page.type("!");
       yield* page.until("wheel kept the field and caret", (one) => one.shows("p!ick-34"));
-      for (let pageNo = 0; pageNo < 90 && !page.screen().shows("Preview row 0"); pageNo += 1) {
+      for (let pageNo = 0; pageNo < 90 && !formShows("Preview row 0"); pageNo += 1) {
         yield* key(page, "PageUp");
       }
-      expect(page.screen().shows("Preview row 0")).toBe(true);
+      expect(formShows("Preview row 0")).toBe(true);
       expect(page.screen().shows("[submit]")).toBe(true);
       expect(page.screen().shows("[close]")).toBe(true);
-      for (
-        let pageNo = 0;
-        pageNo < 90 && !page.screen().shows("Final field witness");
-        pageNo += 1
-      ) {
+      for (let pageNo = 0; pageNo < 90 && !formShows("Final field witness"); pageNo += 1) {
         yield* key(page, "PageDown");
       }
-      expect(page.screen().shows("Final field witness")).toBe(true);
+      expect(formShows("Final field witness")).toBe(true);
       for (let pageNo = 0; pageNo < 90 && !page.screen().shows("p!ick-34"); pageNo += 1) {
         yield* key(page, "PageUp");
       }
