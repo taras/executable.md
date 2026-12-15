@@ -2532,11 +2532,14 @@ waiting in Submit.
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " />
-        <ReplBench.Screenshot name={"chat-permission-" + size.columns} format="png" />
+        <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
       </Each>
       <ReplBench.Resize columns={160} rows={36} />
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={1} />
+      <ReplBench.WaitForText text="git log -1 --oneline" present={false} />
       <File path="ask-B">go</File>
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
+      <ReplBench.Screenshot name="chat-permission-pair" />
       <Repl.Focus.RightReading />
       <ReplBench.Key key="Alt+ArrowDown" />
       <ReplBench.Key key="ArrowDown" />

@@ -8,7 +8,8 @@
 // records `cancel-received` and acknowledges nothing yet: the release still
 // delivers that reply late, recorded as `late-delivered`, and that delivery
 // is the cancelled prompt's only response. Round B is submitted only after the
-// case writes `submit-B`.
+// case writes `submit-B`. The concurrent Round waits for `submit-A`, and its
+// second session waits for `ask-B` before requesting its permission.
 const { randomUUID } = require("node:crypto");
 const { createInterface } = require("node:readline");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
@@ -17,11 +18,11 @@ const LOG = "sidekick-prompts.jsonl";
 const HEADING = "Permission decision request from the XMD REPL.";
 
 const submitSessions = (sessions) =>
-  '<Let as="entry" select="code">\n```xmd\n' +
+  '<Let as="entry" select="code">\n~~~~xmd\n' +
   '<AgentProvider name="audit-permission-fixture" defaultAgent="fixture">' +
   sessions +
   "</AgentProvider>" +
-  "\n```\n</Let>\n<REPL.EntryInput>{entry}</REPL.EntryInput>\n<REPL.Submit />";
+  "\n~~~~\n</Let>\n<REPL.EntryInput>{entry}</REPL.EntryInput>\n<REPL.Submit />";
 
 const submit = (prompt) => submitSessions(`<Session name="audit">${prompt}</Session>`);
 
@@ -78,8 +79,8 @@ function reply(text) {
   if (said === "Run the two audit checks together.") {
     return submitSessions(
       '<All><Spawn><Session name="first"><Prompt text="audit-A" /></Session></Spawn>' +
-        '<Spawn><Loop max={1200}><Try><File path="ask-B" as="ready" /><Break /><Catch></Catch></Try>' +
-        '<Sleep duration="50ms" /></Loop><Session name="second"><Prompt text="audit-B" /></Session></Spawn></All>',
+        '<Spawn>\n```sh exec\nwhile [ ! -f ask-B ]; do sleep 0.05; done\n```\n' +
+        '<Session name="second"><Prompt text="audit-B" /></Session></Spawn></All>',
     );
   }
   if (said !== undefined) {
