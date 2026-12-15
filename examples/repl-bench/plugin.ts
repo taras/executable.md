@@ -684,6 +684,19 @@ const focusActions = Object.entries({
 );
 
 const sidekickActions = [
+  registration(
+    "Repl.Panes.Round",
+    function* (props) {
+      const text = z.string().parse(props.text);
+      return z
+        .object({ heading: z.string(), body: z.string(), bar: z.string() })
+        .parse(
+          yield* action({ action: "read-round-pane", text, timeout: yield* WaitTimeout.get() }),
+        );
+    },
+    { text: string },
+    ["text"],
+  ),
   registration("Repl.Sidekick.ReadComposer", function* () {
     return composerReading.parse(yield* action({ action: "read-composer" }));
   }),

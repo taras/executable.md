@@ -150,7 +150,14 @@ import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import { roundSteps } from "./model.ts";
-import { entryReading, NO_READING, stepReading } from "./source-reading.ts";
+import {
+  documentLines,
+  entryReading,
+  NO_READING,
+  readingLines,
+  stepReading,
+} from "./source-reading.ts";
+import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText } from "./command-output.ts";
@@ -1154,6 +1161,7 @@ export interface ReplState {
   readonly draftOpen?: boolean;
   readonly confirmingDiscard?: boolean;
   readonly humanRound?: string;
+  readonly pinnedOccurrence?: string;
   readonly messageCaret?: ReplCaret;
   readonly route: ReplRoute;
   /**
@@ -1453,6 +1461,7 @@ interface ReplRestoreView {
 
 /** One complete reading of the product, ready to describe. */
 export interface ReplView {
+  readonly roundDocument?: ReturnType<typeof roundDocument>;
   readonly sidekickTabs?: readonly { readonly id: string; readonly label: string }[];
   readonly tabBody?: TabBody;
   readonly fitTabList?: ReturnType<typeof createTabListFit>;
@@ -2032,6 +2041,7 @@ export function viewFor(
   size: ReplTerminalSize,
   focused?: string,
   navigation: ReplHistoryNavigation = NO_NAVIGATION,
+  sources: ReturnType<typeof roundSources> = roundSources(),
 ): Result<ReplView> {
   // This process is the only thing that can say a question is waiting, so it
   // says so here rather than leaving resolution to infer it from a history that
@@ -2073,6 +2083,14 @@ export function viewFor(
           // History selection.
           ...(live.sidekick === undefined ? {} : { sidekick: live.sidekick }),
         };
+  const selected = resolved.value;
+  const latest = model.entries.at(-1);
+  const entry =
+    selected.entry === undefined || selected.entry.key === latest?.key ? latest : undefined;
+  const document =
+    entry === undefined || state.route.step !== undefined
+      ? undefined
+      : roundDocument(entry, shown.lifecycle, state.pinnedOccurrence, selected.scope, sources);
   const location = locationReader(state.route);
   return Ok(
     Object.freeze({
@@ -2080,6 +2098,7 @@ export function viewFor(
       model,
       navigation,
       selection: resolved.value,
+      roundDocument: document,
       live: shown,
       get location() {
         return location();
@@ -2643,6 +2662,24 @@ export function reduceRepl(
       // closes behind it and the reading it chose is what a reader is left
       // looking at. A refused one changes nothing, the catalog included: the
       // row they pressed is still there to press again.
+      const entry = model.entries.at(-1);
+      let pinned = action.occurrence;
+      if (
+        pinned === undefined &&
+        entry &&
+        entry.key === action.scopes[0] &&
+        entry.key === live.lifecycle.entry &&
+        entry.terminal === undefined
+      ) {
+        const selection = resolveLocation(
+          model,
+          chosen.state.route,
+          availabilityOf(chosen.state, live),
+        );
+        if (selection.ok && selection.value.scope) {
+          pinned = scopeOccurrence(selection.value.scope, live.lifecycle);
+        }
+      }
       return chosen.state.refusal === undefined
         ? {
             ...chosen,
@@ -2655,6 +2692,7 @@ export function reduceRepl(
                   }
                 : chosen.state.restore,
               historyLevel: undefined,
+              pinnedOccurrence: pinned,
               catalog: false,
               inspection: undefined,
               draftOpen: false,
@@ -3206,10 +3244,14 @@ export function reduceRepl(
     case "go-live": {
       return settled({
         ...state,
+        pinnedOccurrence: undefined,
         route: Object.freeze({
           ...state.route,
           at: undefined,
           inspect: false,
+          ...(state.pinnedOccurrence === undefined
+            ? {}
+            : { scopes: state.route.scopes.slice(0, 1) }),
           // A recorded drawer may name something the head no longer selects.
           drawers: Object.freeze([]),
         }),
@@ -7032,7 +7074,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
    */
   const covered = presentedAsking(view) !== undefined;
   // The staged composition draws the Transcript of agent work on the left and
-  // reaches the catalog through the selected work's breadcrumbs, so the two
+  // reaches the catalog through the Round pane's breadcrumbs, so the two
   // surface headings and the catalog's own rows have no region in it.
   const workspace = staged(view);
 
@@ -7091,6 +7133,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       ...workspaceHeadings(view, context.selector, {
         transcript: !narrow || routed === "sessions",
         work: showEntry && !(narrow && roundEditorVisible(view)),
+        width: context.widths && headerRoomOf("work", context.widths),
       }),
     );
   }
@@ -7431,7 +7474,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       items.push(exit);
     }
   }
-  if (state.route.at !== undefined && offering("footer:live")) {
+  if (
+    (state.route.at !== undefined ||
+      (state.pinnedOccurrence !== undefined &&
+        view.roundDocument?.crumbs.at(-1)?.key === state.pinnedOccurrence)) &&
+    offering("footer:live")
+  ) {
     items.push(
       row("footer:live", "[live]", { select: "live" }, styleOf("action"), { here: view.focused }),
     );
@@ -7562,7 +7610,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view.focused === undefined &&
     claim === undefined;
   if (workspace !== undefined) {
-    // With the selected work, which is the surface it is part of. A narrow
+    // With the Round pane, which is the surface it is part of. A narrow
     // frame showing the Transcript or the Sidekick has no region to draw it in.
     if (historyFooterVisible(view)) {
       items.push(
@@ -7917,6 +7965,43 @@ function readingRows(
   });
 }
 
+function selectedPrompt(view: ReplView) {
+  const leaf = view.roundDocument?.leaf;
+  return leaf?.name !== "Prompt"
+    ? undefined
+    : view.live.agent.turns.find(
+        (turn) => turn.entry === view.live.lifecycle.entry && turn.occurrence === leaf.key,
+      );
+}
+
+/** One mounted body, following the same occurrence that supplied the breadcrumb. */
+export function selectedWorkLines(
+  view: ReplView,
+  formatted?: ReplMarkdownStore,
+  sourceInspections?: ReplSourceInspectionStore,
+) {
+  const document = view.roundDocument;
+  if (document !== undefined) {
+    const prompt = selectedPrompt(view);
+    const source =
+      prompt === undefined
+        ? document.source
+        : `${document.source}\n\nReply\n\n${prompt.preview ?? ""}▍`;
+    const body = documentLines(source, formatted, Boolean(document.leaf?.waiting.length));
+    if (
+      view.live.output.length === 0 &&
+      !view.live.commandOutput?.some(
+        (one) => one.entry === view.live.lifecycle.entry && one.chunks.length,
+      )
+    ) {
+      return body;
+    }
+    const reading = readingOf(view, formatted, sourceInspections, "output");
+    return [...body, ...readingLines(reading)];
+  }
+  return readingLines(readingOf(view, formatted, sourceInspections));
+}
+
 /**
  * The reading one view holds, before any width has fitted it.
  *
@@ -7931,6 +8016,7 @@ export function readingOf(
   view: ReplView,
   formatted?: ReplMarkdownStore,
   sourceInspections?: ReplSourceInspectionStore,
+  liveTab?: "output",
 ): ReplReading {
   const entry = workspaceEntry(view);
   if (entry === undefined) {
@@ -7952,9 +8038,10 @@ export function readingOf(
     formatted,
     sourceInspections,
     tab:
-      entry.terminal !== undefined && view.state.route.scopes.length <= 1
+      liveTab ??
+      (entry.terminal !== undefined && view.state.route.scopes.length <= 1
         ? (view.state.route.tab ?? (staged(view) === undefined ? undefined : "output"))
-        : undefined,
+        : undefined),
   });
 }
 
@@ -11503,7 +11590,7 @@ export interface ReplPresentationContext {
   /**
    * The rows the staged Draft draws of the draft's own value, or none.
    *
-   * Fitted to the selected work's measured width and windowed to the newest
+   * Fitted to the Round pane's measured width and windowed to the newest
    * rows the Draft has room for. The value itself is untouched.
    */
   readonly draft?: readonly string[] | undefined;
@@ -14314,9 +14401,9 @@ function workspaceEntry(view: ReplView): ReplEntry | undefined {
 }
 
 /**
- * The staged left column's own headings, and the selected work's.
+ * The staged left column's own headings, and the Round pane's.
  *
- * The Transcript names itself and its conversation selector; the selected work
+ * The Transcript names itself and its conversation selector; the Round pane
  * names the entry and the scopes being read as breadcrumbs, with the entry's state at the end.
  *
  * The selector is a control, not a caption: activating it shows the
@@ -14347,6 +14434,7 @@ function workspaceHeadings(
   shown: {
     readonly transcript: boolean;
     readonly work: boolean;
+    readonly width?: number;
   },
 ): readonly Described[] {
   const items: Described[] = [];
@@ -14394,13 +14482,34 @@ function workspaceHeadings(
     (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
-  const names = [
+  const following =
+    view.state.pinnedOccurrence !== undefined || view.selection.ancestry.length <= 1;
+  const trail = following ? view.roundDocument?.crumbs : undefined;
+  const names = trail?.map((crumb) => crumb.name) ?? [
     running || readingRound
       ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
       : `Entry ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
+  if (trail && running) {
+    names[0] = `Round ${entry.order} · running`;
+  }
   const separator = " › ";
+  // Keep the innermost component visible when the live path outgrows its own row.
+  let first = 0;
+  if (trail && shown.width !== undefined) {
+    // Even on its own header row the trail has a gap before the trailing spacer.
+    const room = Math.max(1, shown.width - 1);
+    const marker = FOCUS_MARKER + separator.trimStart().length;
+    let used = names.at(-1)!.length + marker;
+    first = names.length - 1;
+    while (first > 0 && used + names[first - 1].length + separator.length + FOCUS_MARKER <= room) {
+      used += names[--first].length + separator.length + FOCUS_MARKER;
+    }
+    if (first === names.length - 1) {
+      names[first] = elided(names[first], Math.max(1, room - marker));
+    }
+  }
   // Each name with the separator that leads to it. The separator is stated once,
   // on the part it leads to, and the single space after it is the one this row
   // already puts between its parts — so the names drawn in order are the one
@@ -14421,13 +14530,17 @@ function workspaceHeadings(
   // at it, which is the same scope path the catalog's own rows select — so
   // reaching one from the trail and reaching it from the catalog are the same
   // act, and the route that comes out says so.
-  for (let at = 0; at < names.length - 1; at += 1) {
+  for (let at = first; at < names.length - 1; at += 1) {
     const part = spelled(at);
     items.push(
       row(
         `work:crumb:${at}`,
         part.text,
-        { select: "scope", scopes: view.state.route.scopes.slice(0, at + 1) },
+        {
+          select: "scope",
+          scopes: trail?.[at].scopes ?? view.state.route.scopes.slice(0, at + 1),
+          ...(trail ? { occurrence: trail[at].key } : {}),
+        },
         styleOf("metadata"),
         { here: view.focused, runs: part.runs },
       ),
@@ -14441,7 +14554,14 @@ function workspaceHeadings(
     }),
   );
   const position = readingRound ? `${entry.order}/${view.model.entries.length}` : state.word;
-  items.push(line("work:state", position, state.style));
+  const prompt = selectedPrompt(view);
+  const activity =
+    prompt && view.live.agent.slots.find((slot) => slot.key === prompt.key)?.activity;
+  const status =
+    activity?.toolCallId === undefined || activity.finished !== undefined
+      ? position
+      : `${state.word} · ${activity.label}`;
+  items.push(line("work:state", status, state.style));
   return items;
 }
 
@@ -15977,7 +16097,7 @@ export function workspaceHeaderLines(
  *
  * One identity row, the body, and below it one compact History row carrying the
  * contextual actions. The wide and medium profiles give
- * the body three columns — the Transcript of agent work, the selected work with
+ * the body three columns — the Transcript of agent work, the Round pane with
  * its Draft, and Bindings/Sidekick with the tray above its composer. The narrow
  * profile routes one outlet instead, under the two surface controls, exactly as
  * the ordinary composition does: the surface it is not showing is in no cell,

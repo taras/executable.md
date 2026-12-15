@@ -337,6 +337,17 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
  * observed in. The live text and the retained result take the same path, so a
  * settled reading draws what its last live frame drew.
  */
+export function documentLines(text: string, formatted?: ReplMarkdownStore, waiting = false) {
+  const lines = written(text, "document", styleOf("output"), formatted);
+  if (waiting && lines.length > 0) {
+    return [
+      { ...lines[0], rail: "rail-waiting" as const, badge: badgeRuns(["waiting"]) },
+      ...lines.slice(1),
+    ];
+  }
+  return lines;
+}
+
 function written(
   text: string,
   prefix: string,

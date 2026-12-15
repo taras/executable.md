@@ -616,7 +616,7 @@ const COMPLETED = [
  * The running entry's exact source.
  *
  * It invokes one component, so the entry admits a nested scope the screen can
- * select and show as a breadcrumb. One line is longer than the selected work's
+ * select and show as a breadcrumb. One line is longer than the Round
  * pane, so it wraps at a measured word boundary, and a run of spaces inside it
  * must survive the reading.
  */
@@ -994,7 +994,7 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
  * What the specification says each shipping profile looks like, from the
  * running command, and nothing else.
  *
- * One mounted workspace per size: the Transcript, the selected work and the
+ * One mounted workspace per size: the Transcript, the Round pane and the
  * Bindings/Sidekick pane at the two wide sizes, one routed surface at the
  * narrow one, each under the identity row and above the compact History row. The numbers are the specification's — the
  * first composition at 160x36 gives the columns 36, 54 and 70 cells, dividers
@@ -5308,7 +5308,7 @@ function wrappedRows(rows: readonly string[], start: string): string[] {
   return pieces;
 }
 
-/** The trail the selected work is read through, wherever this size draws it. */
+/** The trail the Round pane is read through, wherever this size draws it. */
 function trailOf(reading: ScreenReading): string {
   return reading.rows.filter((row) => row.includes("›")).join(" ");
 }
@@ -5666,7 +5666,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
    * #971 B1: the Entries catalog, opened over the reading it navigates.
    *
    * The staged screen keeps no permanent catalog column — its three columns are
-   * the Transcript, the selected work and Bindings/Sidekick — so Entries opens
+   * the Transcript, the Round pane and Bindings/Sidekick — so Entries opens
    * the catalog as a drawer over the body, the way every other whole-execution
    * reading is opened. What this holds it to is that the overlay is a
    * *presentation*: it selects nothing by existing, it changes nothing by
@@ -5682,7 +5682,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
         message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
         filter: reading.shows("All sessions ▾"),
-        frozen: reading.shows("[live]"),
+        frozen: reading.shows("reading earlier"),
+        resume: reading.shows("[live]"),
       };
     };
     const standing = function* () {
@@ -5737,9 +5738,17 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // and child, and the catalog closes behind the choice it was opened to make.
       yield* page.press("component Checklist");
       yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
-      expect([where, trailOf(page.screen()).includes("Entry 2")]).toEqual([where, true]);
+      expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, kept]);
+      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      // The editor hides the History footer at smaller sizes. Read the same
+      // catalog selection with room for the full head label.
+      const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
+      expect(withFooter.shows("HEAD ·")).toBe(true);
+      expect(withFooter.shows("reading earlier")).toBe(false);
+      if (size !== WIDE) {
+        yield* page.resize(size);
+      }
 
       // An older entry, by its own name, from the same open catalog.
       yield* openCatalog(page);
@@ -6154,11 +6163,11 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     }
   });
 
-  it("A2: medium gives the selected work room its reading can use", function* () {
+  it("A2: medium gives the Round pane room its reading can use", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(MEDIUM);
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
-    // The corrected medium proportions, dividers included: the selected work
+    // The corrected medium proportions, dividers included: the Round pane
     // takes the remainder because it is the column whose room is spent on a
     // reserved rail and badge column before a reader sees any source.
     expect(columnsOf(observed)).toEqual({
@@ -6195,7 +6204,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
   });
 
-  it("A2: the selected work's source wraps at word boundaries and stays exact", function* () {
+  it("A2: the Round pane's source wraps at word boundaries and stays exact", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(MEDIUM);
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
@@ -6311,7 +6320,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
   it("A2: narrow routes one outlet, keeps both surface controls and the Draft", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* intoDraft(page);
-    // The entry surface: the selected work, its reading and its Draft.
+    // The entry surface: the Round pane, its reading and its Draft.
     yield* page.resize(SMALL);
     yield* page.until(
       "the narrow surface bar",
@@ -6384,7 +6393,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size !== WIDE) {
         yield* page.resize(size);
       }
-      // The running entry's outcome is the selected work's own header; a narrow
+      // The running entry's outcome is the Round pane's own header; a narrow
       // frame routes one outlet, and the conversation is the outlet the rest
       // are read in.
       const inks = new Map<string, CellStyle>();

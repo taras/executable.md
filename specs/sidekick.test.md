@@ -157,7 +157,7 @@
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
         <Terminal.WaitForText text="Rounds" row={1} />
-        <Terminal.WaitForText text="› Entry 1" row={2} />
+        <Terminal.WaitForText text="› Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-pointer" />
 
@@ -168,7 +168,7 @@
         <Terminal.WaitForText text="> [R] Round 1 · ● running" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Rounds" row={1} />
-        <Terminal.WaitForText text="› Entry 1" row={2} />
+        <Terminal.WaitForText text="› Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
@@ -1182,7 +1182,7 @@ before allowing their replies to stream.
         <File path="shell-enter">release</File>
         <Terminal.WaitForText text="Round › Shell · 0s" />
         <Terminal.Resize columns={160} rows={160} />
-        <Terminal.WaitForText text="› Entry 1" row={1} as="catalog" />
+        <Terminal.WaitForText text="› Round 1" row={1} as="catalog" />
         <Terminal.Click at={catalog} />
         <Terminal.WaitForText text="entry-1" />
         <File path="clock-5">advance</File>
@@ -1194,9 +1194,11 @@ before allowing their replies to stream.
         <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
         <Terminal.Screenshot name="activity-round-shell" />
-        <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
-        <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
+        The activity begins at the Sidekick Round's column and ends after its elapsed time.
+        The Round reading shows the command's stdout while the shell is still running.
+
+        <Terminal.WaitForText text="Command stdout" as="runningStdout" />
+        <Terminal.WaitForText text="OUTPUT_WITNESS" row={runningStdout.row + 1} />
         <File path="shell-exit">release</File>
         <Terminal.WaitForText text="Round · 5s" />
         <Terminal.Screenshot name="activity-round-parent" />

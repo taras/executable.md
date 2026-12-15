@@ -2282,7 +2282,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       }
       yield* page.press("Entry 1 · ✓ COMPLETED ›");
       yield* page.until(
-        "the exact retained round in Selected work",
+        "the exact retained Round in the Round pane",
         (one) =>
           one.shows("› Round 1") &&
           one.shows("the first entry ran") &&
@@ -3770,7 +3770,7 @@ describe("975 — the shipped session component journey", () => {
         one.rows.some((line) => {
           // The same fact the catalog used to spell as `entry-4 [ok]`: the fourth
           // entry is the one being read, and it completed. The staged screen says
-          // it in the selected work's own heading — both on that one row, because
+          // it in the Round pane's own heading — both on that one row, because
           // a chat row naming an entry and a breadcrumb naming an outcome are two
           // different rows saying two different things.
           return line.includes("Entry 4") && line.includes("\u2713 COMPLETED");
@@ -4394,10 +4394,13 @@ describe("Follow: submitted rounds in the running command", () => {
       return read.model.entries.length === 3 && read.model.entries[2]?.terminal === undefined;
     });
     yield* asking.operation;
-    yield* page.until(
-      "the actual interrupted prefix beside its source",
-      (one) => one.occurrences("INTERRUPTED-PREFIX") >= 2,
-    );
+    yield* page.until("the interrupted prefix below live Output while Elicit is active", (one) => {
+      if (!one.shows("<Elicit") || one.occurrences("Output · live") !== 1) {
+        return false;
+      }
+      const { row, column } = one.locate("Output · live");
+      return one.rows[row + 1]?.startsWith("INTERRUPTED-PREFIX", column) === true;
+    });
     yield* page.until("Entry Stop", (one) => one.found("Stop", ROUND_RUNNING) === 1);
     yield* page.press("Stop", ROUND_RUNNING);
     yield* savedReplies(page.repl, 5);
@@ -5923,7 +5926,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       expect(page.screen().shows("1. entry first")).toBe(true);
       yield* reveal(
         page,
-        "the end of Selected work's Output",
+        "the end of the Round pane’s Output",
         (one) =>
           one.shows("<span>entry raw") && one.shows("html</span>") && one.shows("Entryend marker."),
         (one) => ({ column: 65, row: Math.floor(one.size.rows / 2) }),
@@ -6328,10 +6331,11 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       const itemRow = headingRow + 2;
       const column = cells[headingRow].join("").indexOf("Work item");
       expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer/);
-      const docs = cellOf(page, "docs (https://e.test)");
+      const linkColumn = cells[itemRow].join("").indexOf("docs (https://e.test)", column);
+      expect(linkColumn).toBeGreaterThan(column);
       expect(screenOf(page).styleAt(column, headingRow).attrs).toContain(1);
       expect(screenOf(page).styleAt(column, itemRow).attrs).toContain(1);
-      expect(screenOf(page).styleAt(docs.column, docs.row).attrs).toContain(4);
+      expect(screenOf(page).styleAt(linkColumn, itemRow).attrs).toContain(4);
       expect(page.screen().rows[headingRow + 5]).toContain("| Fenced | example |");
     }
 

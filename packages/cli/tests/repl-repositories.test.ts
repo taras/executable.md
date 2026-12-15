@@ -54,6 +54,8 @@ import { runGit } from "./support/fixture-git.ts";
 import { gitPlugin } from "@executablemd/git";
 import { replRepositoryPlugin } from "../src/repl/repositories/plugin.ts";
 import { ReplHost } from "../src/repl/host.ts";
+import { initialState, reduceRepl, selectedWorkLines, viewFor } from "../src/repl/application.ts";
+import { roundSteps } from "../src/repl/model.ts";
 import { openReplSession, submitReplEntry } from "../src/repl/session.ts";
 import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
 import {
@@ -669,7 +671,43 @@ describe("how a REPL entry gets its repository behavior", () => {
         }),
       );
       yield* waitForQuestion(session);
-      return yield* run.stream.readAll();
+      const events = yield* run.stream.readAll();
+      const model = projected(events);
+      const entry = model.entries[0];
+      const live = {
+        output: session.overlay.output,
+        question: session.overlay.question,
+        expansion: session.expansion.state,
+        pausable: true,
+        running: session.live,
+        agent: session.agent,
+        lifecycle: session.lifecycle,
+      };
+      const selected = reduceRepl(
+        initialState(session.execution),
+        { kind: "history-round", entry: entry.key, order: entry.order, end: entry.order },
+        model,
+        live,
+      );
+      const size = { columns: 160, rows: 36 };
+      const before = viewFor(selected.state, model, live, size);
+      expect(before.ok && before.value.roundDocument?.source).toBe(source);
+      const step = roundSteps(entry)[1];
+      const openedStep = reduceRepl(
+        selected.state,
+        { kind: "history-step", marker: step.marker },
+        model,
+        live,
+      );
+      const shown = viewFor(openedStep.state, model, live, size);
+      if (!shown.ok) {
+        throw shown.error;
+      }
+      expect(selectedWorkLines(shown.value).map((line) => line.text)).toEqual([
+        "Step 2 · File",
+        step.text,
+      ]);
+      return events;
     });
 
     // One record, for the read a fragment performed on the one Files route,

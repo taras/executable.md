@@ -1,3 +1,4 @@
+import { roundSources } from "./round-document.ts";
 import {
   SIDEKICK_TAB_WINDOW,
   openReplTab,
@@ -108,7 +109,7 @@ import {
   executionRefusal,
   guidanceSentence,
   readinessOf,
-  readingOf,
+  selectedWorkLines,
   SIDEBAR_BODY,
   SIDEKICK_BODY,
   SESSIONS_WINDOW,
@@ -243,7 +244,6 @@ import {
 } from "./fitting.ts";
 import type { ReplEditor, ReplFittedLabel, ReplFitStore, ReplPlainFitStore } from "./fitting.ts";
 import { prepareRail } from "./history-rail.ts";
-import { readingLines } from "./source-reading.ts";
 import { inertCommandText } from "./command-output.ts";
 import { sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
@@ -1582,6 +1582,7 @@ function* drive(
 
   const outcome = yield* scoped(function* (): Operation<Result<ReplOutcome>> {
     const liveScreen = options.headless?.view;
+    const sources = roundSources();
     const coldTerminal = options.coldTerminal;
     if (coldTerminal !== undefined) {
       yield* coldTerminal.takeOver();
@@ -2481,6 +2482,7 @@ function* drive(
               ...state,
               humanRound: report.submission.entry,
               confirmingDiscard: false,
+              pinnedOccurrence: undefined,
               draftOpen: false,
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
@@ -2525,6 +2527,7 @@ function* drive(
         at,
         focused,
         resolved.navigation,
+        sources,
       );
       return view.ok
         ? withWorkspace(
@@ -3968,6 +3971,7 @@ function* drive(
               drawnAt,
               focused,
               candidate.navigation,
+              sources,
             );
       if (built !== undefined && !built.ok) {
         // A position earlier than the selected entry's admission has no such
@@ -3983,6 +3987,7 @@ function* drive(
             drawnAt,
             focused,
             candidate.navigation,
+            sources,
           );
           if (without.ok) {
             adopting = cleared;
@@ -6529,7 +6534,7 @@ export function* prepareFrame(
       : yield* prepareReading(
           renderer,
           view.size,
-          readingLines(readingOf(view, store?.formatted, store?.sourceInspections)),
+          selectedWorkLines(view, store?.formatted, store?.sourceInspections),
           widths.surfaceBody,
           store,
         );

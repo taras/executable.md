@@ -38,6 +38,11 @@ export const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("focus") }),
   z.object({ action: z.literal("read-composer") }),
   z.object({
+    action: z.literal("read-round-pane"),
+    text: z.string(),
+    timeout: z.int().positive().optional(),
+  }),
+  z.object({
     action: z.literal("focus-shortcut"),
     digit: z.string().regex(/^[1-9]$/),
     timeout: z.int().positive().optional(),

@@ -38,6 +38,7 @@ import type { ComponentExpansionPhase, ComponentExpansionRequest } from "@execut
 import { createContext } from "effection";
 import type { Context } from "effection";
 import type { ExecutionInstallation } from "@executablemd/core/host";
+import { takeComponentContribution, wantComponentContribution } from "@executablemd/core/host";
 import type { SourcePosition } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
 import { Agent, isSessionRequest } from "@executablemd/agent/api";
@@ -59,6 +60,15 @@ export interface ReplOccurrence {
   readonly phase: ReplLifecyclePhase;
   /** Why an element that has not settled is waiting, if it is. */
   readonly waiting: readonly ReplWaitReason[];
+  /**
+   * What this call rendered at its invocation site, once it has settled.
+   *
+   * The text the document shows where this element was written — carried from
+   * the completion observation so a reader following the live breadcrumb can
+   * read a returned child's contribution in its caller's body. None until the
+   * call settles, and none for a call that rendered nothing there.
+   */
+  readonly rendered?: string;
 }
 
 /** What an element is waiting on, counted rather than guessed. */
@@ -78,6 +88,7 @@ export interface ReplWaits {
 }
 
 interface ReplActivityPrompt {
+  readonly occurrence: string;
   shell(id: string, phase: "entered" | "exited"): Operation<void>;
 }
 
@@ -143,6 +154,7 @@ interface Observed {
   position: Readonly<SourcePosition> | undefined;
   phase: ReplLifecyclePhase;
   waiting: ReplWaitReason[];
+  rendered: string | undefined;
   activity?: ActivityNode;
 }
 
@@ -229,6 +241,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 position: one.position,
                 phase: one.phase,
                 waiting: Object.freeze([...one.waiting]),
+                rendered: one.rendered,
               }),
             ),
           ),
@@ -310,7 +323,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 sequence += 1;
                 const key = `${entry}#${sequence}`;
                 const parent = yield* CurrentOccurrence.get();
-                observed.set(key, {
+                const one: Observed = {
                   key,
                   expansion: request.expansion.id,
                   name: request.expansion.name,
@@ -318,7 +331,9 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                   position: request.expansion.position,
                   phase: "enter",
                   waiting: [],
-                });
+                  rendered: undefined,
+                };
+                observed.set(key, one);
                 announce();
                 // Started before the delegation and owned by the session, so
                 // it is still there when the terminal phase is published after
@@ -331,11 +346,30 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                     yield* each.next();
                   }
                 });
-                // Bound *around* the delegation rather than set on this
-                // frame, which is what makes it the enclosing key for
-                // everything the call reaches — generated descendants
-                // included — and for nothing beside it.
+                // The execution records what this call rendered at its site
+                // against the request it was issued, once it has cleared
+                // disclosure. Interest is registered before the delegation and
+                // read back after it returns, so the contribution is attributed
+                // to this exact occurrence — a repeated id never claims
+                // another's — by the request itself rather than a forgeable name.
+                // Only a Round is followed into a body, so only a Round opens a
+                // box: a response run leaves the execution building nothing.
+                const following = round !== undefined;
+                if (following) {
+                  wantComponentContribution(request);
+                }
+                // Bound *around* the delegation rather than set on this frame,
+                // which is what makes it the enclosing key for everything the
+                // call reaches — generated descendants included — and for
+                // nothing beside it.
                 yield* CurrentOccurrence.with(key, () => next(request));
+                if (following) {
+                  const rendered = takeComponentContribution(request);
+                  if (rendered !== undefined && generation === entry) {
+                    one.rendered = rendered;
+                    announce();
+                  }
+                }
               },
             });
           },
@@ -366,8 +400,9 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
         },
         activityChanges,
         *prompt() {
-          const prompt = yield* current();
-          if (prompt?.label !== "Prompt" || !active.has(prompt)) {
+          const key = yield* CurrentOccurrence.get();
+          const prompt = key === undefined ? undefined : observed.get(key)?.activity;
+          if (key === undefined || prompt?.label !== "Prompt" || !active.has(prompt)) {
             return undefined;
           }
           const shells = new Map<string, ActivityNode>();
@@ -377,6 +412,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
             }
           });
           return {
+            occurrence: key,
             *shell(id, phase) {
               if (!active.has(prompt)) {
                 return;

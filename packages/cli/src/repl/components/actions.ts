@@ -181,6 +181,7 @@ export type ReplAction =
   /** Select a structural scope by its key path, outermost first. */
   | {
       readonly kind: "select-scope";
+      readonly occurrence?: string;
       readonly scopes: readonly string[];
       readonly revealEntries?: true;
     }

@@ -258,6 +258,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
       }
       keys.push(key);
     }
+    if (typeof named["occurrence"] === "string") {
+      return { kind: "select-scope", scopes: keys, occurrence: named["occurrence"] };
+    }
     return named["revealEntries"] === true
       ? { kind: "select-scope", scopes: keys, revealEntries: true }
       : { kind: "select-scope", scopes: keys };
