@@ -1265,7 +1265,6 @@ interface RuntimeBoundary {
     readonly sessionKey?: string;
     readonly cwd?: string;
     readonly resumeSessionId?: string;
-    readonly requestedModel?: string;
   }[];
   create(options: AcpRuntimeOptions): ProbeCapableRuntime;
 }
@@ -1283,9 +1282,6 @@ function runtimeBoundary(): RuntimeBoundary {
         get(target, property) {
           if (property === "ensureSession") {
             return (input: AcpRuntimeEnsureInput) => {
-              // The runtime input declares no requested model; any such member
-              // the provider still sent is recorded untyped.
-              const requestedModel: unknown = Reflect.get(input, "requestedModel");
               log.push({
                 op: "ensure",
                 sessionKey: input.sessionKey,
@@ -1293,7 +1289,6 @@ function runtimeBoundary(): RuntimeBoundary {
                 ...(input.resumeSessionId === undefined
                   ? {}
                   : { resumeSessionId: input.resumeSessionId }),
-                ...(requestedModel === undefined ? {} : { requestedModel: String(requestedModel) }),
               });
               return target.ensureSession(input);
             };

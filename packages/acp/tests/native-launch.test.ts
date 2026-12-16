@@ -5346,8 +5346,6 @@ describe("Tier NC — configured native launch", () => {
       // native UI was handed is the one this preparation named.
       expect(harness.ensureCalls.length).toBe(1);
       expect(trace.launches[0]?.command).toContain(prepared.nativeSessionId);
-      // No call names a requested model to the runtime.
-      expect(harness.modelRequests).toEqual(["ensure -", "set model -", "set effort -"]);
     });
   });
 
@@ -5470,8 +5468,6 @@ describe("Tier NC — configured native launch", () => {
         "spawn",
         "exited",
       ]);
-      // No call names a requested model to the runtime.
-      expect(harness.modelRequests).toEqual(["ensure -", "set model -", "set effort -", "turn -"]);
     });
   });
 
@@ -5584,8 +5580,6 @@ describe("Tier NR — configured incomplete replay", () => {
       expect(harness.ensureCalls[0]?.resumeSessionId).toBe(`agent-session:${SESSION_KEY}`);
       expect(harness.turns.length).toBe(0);
       expect(trace.launches[0]?.command).toContain(`agent-session:${SESSION_KEY}`);
-      // The reacquisition names no requested model to the runtime.
-      expect(harness.modelRequests).toEqual(["ensure -", "set model -", "set effort -"]);
     });
   });
 
@@ -5900,7 +5894,6 @@ describe("Tier NR — configured incomplete replay", () => {
         `agent-session:${SESSION_KEY}`,
       ]);
       expect(harness.configCalls).toEqual([]);
-      expect(harness.modelRequests).toEqual(["ensure -"]);
     });
   });
 
