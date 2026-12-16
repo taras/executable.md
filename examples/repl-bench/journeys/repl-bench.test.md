@@ -233,7 +233,6 @@
     <ReplBench.WaitForText text="✓ COMPLETED" />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
-    <ReplBench.WaitForText text="Caret: Draft kept through" row={sentOutput.row+1} />
-    <ReplBench.WaitForText text="resize" row={sentOutput.row+2} />
+    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+1} />
   </ReplBench>
 </Test>
