@@ -11295,7 +11295,10 @@ function permissionContent(
     });
   }
   finishButtons();
-  if (origin !== undefined && request.delegation !== undefined) {
+  if (
+    request.delegation !== undefined &&
+    (origin !== undefined || request.delegation.state === "failed")
+  ) {
     const status = request.delegation;
     rows.push({
       described: drawerLine(

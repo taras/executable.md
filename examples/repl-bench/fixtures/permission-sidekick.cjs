@@ -38,6 +38,7 @@ function decisions() {
 }
 
 let sessionId;
+let late;
 const held = new Map();
 
 /** Everything this peer recorded, across every process that served a session. */
@@ -51,8 +52,8 @@ function history() {
     .map((line) => JSON.parse(line));
 }
 
-function answer(id, key, sessionFor, text) {
-  record({ id: key, status: "completed", answer: text });
+function answer(id, key, sessionFor, text, status = "completed") {
+  record({ id: key, status, answer: text });
   send({
     method: "session/update",
     params: {
@@ -79,14 +80,14 @@ function reply(text) {
   if (said === "Run the two audit checks together.") {
     return submitSessions(
       '<All><Spawn><Session name="first"><Prompt text="audit-A" /></Session></Spawn>' +
-        '<Spawn>\n```sh exec\nwhile [ ! -f ask-B ]; do sleep 0.05; done\n```\n' +
+        "<Spawn>\n```sh exec\nwhile [ ! -f ask-B ]; do sleep 0.05; done\n```\n" +
         '<Session name="second"><Prompt text="audit-B" /></Session></Spawn></All>',
     );
   }
   if (said !== undefined) {
     return submit(
       said.includes("timed")
-        ? '<Prompt text="audit-A" timeout="15s" />'
+        ? '<Prompt text="audit-A" timeout="8s" />'
         : '<Prompt text="audit-A" />',
     );
   }
@@ -107,7 +108,11 @@ function reply(text) {
 }
 
 function handle(line) {
-  const { id, method, params } = JSON.parse(line);
+  const { id, method, params, result } = JSON.parse(line);
+  if (late && id === late && result?.outcome) {
+    record({ id: late, status: "reply-processed" });
+    return;
+  }
   if (method === "session/cancel") {
     for (const [key, call] of held) {
       if (call.session === params.sessionId && !call.cancelled) {
@@ -140,10 +145,11 @@ function handle(line) {
       const gateFile =
         text_?.includes('"audit-B"') && !text_.includes('"audit-A"')
           ? "submit-B"
-          : text_?.includes('name="first"')
+          : text_?.includes('name="first"') || text.endsWith("Run the held audit round.")
             ? "submit-A"
             : undefined;
       if (gateFile !== undefined) {
+        record({ id: key, status: "waiting", gate: gateFile });
         const gate = setInterval(() => {
           if (existsSync(gateFile)) {
             clearInterval(gate);
@@ -169,18 +175,19 @@ function handle(line) {
         const call = held.get(key);
         held.delete(key);
         if (call?.cancelled) {
-          record({ id: key, status: "late-delivered", answer: choice.trim() });
+          answer(id, key, session, choice.trim(), "late-delivered");
+          // The strict consultation client answers this next request on the same
+          // ACP stream only after consuming the preceding prompt result.
+          late = key;
           send({
-            method: "session/update",
+            id: key,
+            method: "session/request_permission",
             params: {
               sessionId: session,
-              update: {
-                sessionUpdate: "agent_message_chunk",
-                content: { type: "text", text: choice.trim() },
-              },
+              toolCall: { toolCallId: "receipt", title: "Receipt" },
+              options: [{ optionId: "reject", name: "Reject", kind: "reject_once" }],
             },
           });
-          send({ id, result: { stopReason: "end_turn" } });
           return;
         }
         answer(id, key, session, choice.trim());

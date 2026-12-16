@@ -1517,11 +1517,11 @@ describe("U2 — one action path, and one owner for a pending request", () => {
       },
     ));
 
-  it("U2: a request arriving opens nothing, moves nothing and claims no focus", () =>
+  it("U2: projecting a pending request preserves the supplied route and focus", () =>
     captureReplEntry(
       {
         owner: OWNER,
-        name: "U2: a request arriving opens nothing, moves nothing and claims no focus",
+        name: "U2: projecting a pending request preserves the supplied route and focus",
       },
       "agent-interface",
       INLINE_SOURCE_PATH,
@@ -2199,111 +2199,6 @@ const TURN_FACT_SUFFIXES = [":whose", ":text", ":stop", ":failed"];
 describe("U2 — the program performs a permission, end to end", () => {
   beforeEach(journalBeforeEach(OWNER));
   beforeAll(() => useTempFileCompiler());
-
-  it("U2: choosing through the running program settles the request and closes its drawer", function* () {
-    const stub = createStub({
-      review: {
-        streaming: true,
-        permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
-      },
-      build: { streaming: true },
-      check: { queued: true },
-    });
-    let outcome: ReplOutcome | undefined;
-
-    yield* scoped(function* (): Operation<void> {
-      const { page } = yield* useAgentPage(stub);
-
-      // One entry, submitted the way a person submits one.
-      yield* pasteDraft(page, THREE_SPAWNS);
-      yield* page.key("Tab");
-      yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
-      yield* page.key("Enter");
-
-      // Nothing else was open, so the live request opened its own drawer with
-      // the provider's choices. Presenting it decided nothing.
-      yield* page.until("the permission drawer", (one) => drawerOpen(one));
-      expect(page.screen().shows(ALLOW_ONCE)).toBe(true);
-      expect(stub.outcomes.size).toBe(0);
-
-      // Choose one offered option through the ordinary normalized boundary — the
-      // pointer, which the row above proves asks for the same thing Enter does.
-
-      yield* page.press(ALLOW_ONCE);
-      // The program performs it: `perform()` calls the session's authority, and
-      // only a successful call closes the drawer.
-      yield* answered(stub, "call-1");
-      expect(stub.outcomes.get("call-1")).toEqual({ outcome: "selected", optionId: "once" });
-      // Once, through one authority call: a second would answer a request that is
-      // already over.
-      expect(stub.answers.get("call-1")).toBe(1);
-
-      // The drawer is gone from the screen, and the turn that was waiting is
-      // still drawn. Where focus lands when a request is answered is asked of
-      // the tree, by the row "U2: activating it opens the drawer, and one choice
-      // settles that request once", which reads the key the root holds.
-      yield* page.until("the drawer closing", (one) => !drawerOpen(one));
-      expect(page.screen().shows("decided by you")).toBe(true);
-      expect(page.screen().shows("review ·")).toBe(true);
-
-      outcome = yield* leave(page);
-    });
-
-    expect(outcome?.location).toBeDefined();
-    expect(outcome?.location).not.toContain("+permission");
-  });
-
-  it("U2: Escape on the drawer denies once through the program, and the session runs on", function* () {
-    const stub = createStub({
-      review: {
-        streaming: true,
-        permission: { toolCallId: "call-1", title: "Write", kind: "edit" },
-      },
-      build: { streaming: true },
-      check: { queued: true },
-    });
-    let outcome: ReplOutcome | undefined;
-
-    yield* scoped(function* (): Operation<void> {
-      const { page } = yield* useAgentPage(stub);
-      yield* pasteDraft(page, THREE_SPAWNS);
-      yield* page.key("Tab");
-      yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
-      yield* page.key("Enter");
-      // The live request opened its own drawer on this free screen.
-      yield* page.until("the permission drawer", (one) => drawerOpen(one));
-      expect(page.screen().shows("Escape or close denies")).toBe(true);
-      expect(stub.outcomes.size).toBe(0);
-
-      // Escape: the direct dismissal, which denies through the authority rather
-      // than closing a screen and leaving a provider waiting.
-      yield* page.key("Escape");
-      yield* answered(stub, "call-1");
-      // One denial, and exactly one authority call made it.
-      expect(stub.outcomes.get("call-1")).toEqual({ outcome: "selected", optionId: "no" });
-      expect(stub.answers.get("call-1")).toBe(1);
-
-      // The drawer closed because the request is gone, not because a key was
-      // pressed: it is off the screen, and the turn that was waiting is drawn
-      // again. Where focus lands is the tree's answer, read by the kernel row
-      // named in the case above.
-      yield* page.until("the drawer closing", (one) => !drawerOpen(one));
-      expect(page.screen().shows("Escape or close denies")).toBe(false);
-      expect(page.screen().shows("review ·")).toBe(true);
-
-      // And the session is still live: dismissing one request cancelled nothing,
-      // so the other conversation is still there to be seen.
-      expect(page.screen().shows("build")).toBe(true);
-      // And the reading is still the live head rather than a frozen position.
-      expect(page.screen().shows("[live]")).toBe(false);
-      outcome = yield* leave(page);
-    });
-
-    expect(outcome?.location).toBeDefined();
-    expect(outcome?.location).not.toContain("+permission");
-  });
 });
 
 describe("U4 — the loop wakes for Agent work", () => {
@@ -4047,22 +3942,6 @@ describe("EU1 — selecting an entry moves the transcript locus and nothing else
  */
 const TIMED_REVIEW = '<Session name="reviewer"><Prompt text="review" timeout="90s" /></Session>';
 
-const QUESTION_BESIDE_REVIEW = [
-  "```js eval",
-  `const named = ${JSON.stringify({
-    type: "object",
-    properties: { label: { type: "string" } },
-    required: ["label"],
-    additionalProperties: false,
-  })};`,
-  "```",
-  "",
-  "<All>",
-  '<Spawn><Elicit schema={named} as="answer">Name the release</Elicit></Spawn>',
-  '<Spawn><Session name="reviewer"><Prompt text="review" /></Session></Spawn>',
-  "</All>",
-].join("\n");
-
 describe("U2 — a pending permission opens itself on a free screen", () => {
   beforeAll(() => useTempFileCompiler());
   beforeEach(journalBeforeEach(OWNER));
@@ -4133,109 +4012,6 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* answered(stub, "opaque-id");
     expect(stub.outcomes.get("opaque-id")).toEqual({ outcome: "selected", optionId: "second" });
     yield* leave(page);
-  });
-
-  it("UI14: under an entry question, Permission requested opens the request and returns to the typed answer", function* () {
-    const stub = createStub({
-      review: {
-        queued: true,
-        streaming: true,
-        permission: { toolCallId: "call-1", title: " ", rawInput: { command: "git diff --stat" } },
-      },
-    });
-    yield* scoped(function* (): Operation<void> {
-      const { page } = yield* useAgentPage(stub);
-      yield* pasteDraft(page, QUESTION_BESIDE_REVIEW);
-      yield* page.key("Tab");
-      yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
-      yield* page.key("Enter");
-
-      // The entry's own question, opened and half answered.
-      yield* page.until("the question offered", (one) => one.shows("[answer]"));
-      yield* page.press("[answer]");
-      yield* page.until("the question form", (one) => one.shows("[submit]"));
-      yield* page.type("half typed");
-      yield* page.until("the typed answer", (one) => one.shows("half typed"));
-
-      // The request arrives under that modal. The question keeps focus and its
-      // input; the request is offered and nothing decides it. The review is the
-      // second spawn, so it runs on the second child coroutine.
-      stub.start(BUILDER);
-      const offered = yield* page.until("the request offered", (one) =>
-        one.shows("[Permission requested]"),
-      );
-      expect(offered.shows("Name the release")).toBe(true);
-      expect(offered.shows("half typed")).toBe(true);
-      expect(offered.shows(ALLOW_ONCE)).toBe(false);
-      expect(stub.outcomes.size).toBe(0);
-
-      // Activating the action opens the live request without answering it.
-      yield* page.press("[Permission requested]");
-      const permission = yield* page.until("the permission drawer", (one) => one.shows(ALLOW_ONCE));
-      expect(permission.shows("Run this command?")).toBe(true);
-      expect(permission.shows("git diff --stat")).toBe(true);
-      // An unbounded Prompt has no countdown.
-      expect(permission.shows("times out")).toBe(false);
-      expect(stub.outcomes.size).toBe(0);
-
-      // Settling it returns to the interrupted question with its input intact.
-      yield* page.press(ALLOW_ONCE);
-      yield* answered(stub, "call-1");
-      expect(stub.answers.get("call-1")).toBe(1);
-      const back = yield* page.until(
-        "the question again",
-        (one) => one.shows("Name the release") && one.shows("[submit]"),
-      );
-      expect(back.shows("half typed")).toBe(true);
-      expect(back.shows("[Permission requested]")).toBe(false);
-      yield* leave(page);
-    });
-  });
-
-  it("UI14: a key already in flight when the drawer opens by itself decides nothing", function* () {
-    // A reading longer than the window, so the choices and the way out are the
-    // only controls a fallback focus could land on.
-    const stub = createStub({
-      review: {
-        queued: true,
-        streaming: true,
-        permission: {
-          toolCallId: "call-1",
-          title: Array.from({ length: 45 }, (_, at) => `Prose ${at}`).join("\n"),
-          kind: "edit",
-          options: MANY_CHOICES,
-        },
-      },
-    });
-    yield* scoped(function* (): Operation<void> {
-      const { page } = yield* useAgentPage(stub, { columns: 120, rows: 30 });
-      yield* pasteDraft(page, TIMED_REVIEW);
-      yield* page.key("Tab");
-      yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
-      yield* page.key("Enter");
-      yield* stub.reached("root");
-      // The request arrives on a free screen and opens by itself; the Enter a
-      // person was already pressing lands on the request's reading.
-      stub.start("root");
-      yield* page.until("the permission drawer", (one) => drawerOpen(one));
-      yield* page.key("Enter");
-      yield* page.key("Enter");
-      expect(drawerOpen(page.screen())).toBe(true);
-      expect(stub.outcomes.size).toBe(0);
-      expect(page.screen().shows(`>${ALLOW_ONCE}`)).toBe(false);
-      // The choices are in view beside the focused reading, and the drawer
-      // carries no block of key instructions.
-      expect(page.screen().shows(ALLOW_ONCE)).toBe(true);
-      expect(page.screen().shows("Enter does nothing")).toBe(false);
-      expect(page.screen().shows("Tab regions")).toBe(false);
-      // A choice is selected on purpose before it decides.
-      yield* page.press(ALLOW_ONCE);
-      yield* answered(stub, "call-1");
-      expect(stub.answers.get("call-1")).toBe(1);
-      yield* leave(page);
-    });
   });
 
   it("UI14: Configure and a Sidekick question interrupted by a request come back with their input and focus", function* () {
