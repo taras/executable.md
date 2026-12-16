@@ -36,6 +36,7 @@ import { installReplHost } from "../../../../src/repl-assembly.ts";
 import { resolveAgentStack } from "../../../../src/agent-stack.ts";
 import { assembleReplProfile } from "../../../../src/repl-profile.ts";
 import type { ReplExecutionProfile } from "../../../../src/repl-profile.ts";
+import type { MachineSessionAssembly } from "../../../../src/session-coordinator.ts";
 import { installPlugins } from "../../../../src/plugin-host.ts";
 import type { Plugin } from "@executablemd/core/api";
 import { openReplSession } from "../../../../src/repl/session.ts";
@@ -132,14 +133,26 @@ export function* useHarness(
     readonly fill?: (source: string) => Operation<Result<void>>;
     /** The host's own build facts, for a case about the Prompt usage it retains. */
     readonly promptUsageHost?: PromptUsageHost;
-    /** The adapter builds and child environment a case about adapter usage semantics names. */
+    /**
+     * The adapter builds and child environment a case about adapter usage
+     * semantics names, or the whole subprocess boundary for a case that runs a
+     * carried adapter and its runtime instead of the scripted provider.
+     */
     readonly acp?: Pick<
       AcpxProviderDependencies,
       | "adapterBuild"
       | "agentProcessEnv"
       | "advertiseNativeLaunch"
       | "advertiseClientNativeAttachment"
+      | "createRuntime"
+      | "sessionStore"
+      | "agentRegistry"
+      | "prepareAgent"
     >;
+    /** The agent the Sidekick opens its conversation under, for a case with a real adapter. */
+    readonly agent?: string;
+    /** The machine's session ownership and routes, stated to the stack as a command states them. */
+    readonly sessions?: MachineSessionAssembly;
   } = {},
 ): Operation<Harness> {
   // An entry's eval block compiles through a module this host has to supply, so
@@ -165,15 +178,16 @@ export function* useHarness(
   const execution = yield* repository.create();
 
   const fake = createFakeAcp();
+  const agent = extra.agent ?? AGENT;
   const stack = yield* resolveAgentStack(
     {
       agentProvider: "acpx",
-      defaultAgent: AGENT,
+      defaultAgent: agent,
       approveAll: false,
       approveReads: false,
       denyAll: false,
     },
-    undefined,
+    extra.sessions,
   );
   if (!stack.ok) {
     throw stack.error;
@@ -188,13 +202,21 @@ export function* useHarness(
         sessionStore: makeStore(),
         agentRegistry: makeRegistry({ [AGENT]: `${AGENT}-cmd` }),
         ...(extra.promptUsageHost === undefined ? {} : { promptUsageHost: extra.promptUsageHost }),
+        ...(extra.sessions === undefined
+          ? {}
+          : {
+              ...(extra.sessions.coordinator ? { coordinator: extra.sessions.coordinator } : {}),
+              ...(extra.sessions.routeStore ? { routeStore: extra.sessions.routeStore } : {}),
+              advertiseNativeLaunch: extra.sessions.advertiseNativeLaunch,
+              advertiseClientNativeAttachment: extra.sessions.advertiseClientNativeAttachment,
+            }),
         ...extra.acp,
       },
       // The scripted agent, named to the profile rather than left to the
       // environment: the Sidekick assembly is built with it, and a conversation
       // opened under an agent this registry does not know would fail as an
       // availability refusal rather than reaching the fake.
-      sidekickAgent: AGENT,
+      sidekickAgent: agent,
       planWriterRoot: yield* useTemporary("xmd-sidekick-plan-"),
     },
   )).finalize(workspace);

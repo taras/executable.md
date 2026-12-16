@@ -42,7 +42,25 @@ import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { spawn as spawnProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import {
+  ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
+  ADVERTISED_NATIVE_LAUNCH,
+  createAcpRuntime,
+  createAcpxSessionStore,
+  createDenoSessionRouteStore,
+  createMemorySessionRouteStore,
+} from "@executablemd/acp";
+import { makeCoordinator } from "../../acp/tests/helpers.ts";
+import { createDenoAgentSessionHost } from "@executablemd/runtime";
+import type { MachineSessionAssembly } from "../src/session-coordinator.ts";
+import type { AcpRuntimeOptions, ProbeCapableRuntime } from "@executablemd/acp";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -5682,4 +5700,455 @@ describe("1311 — a withheld reply from another native conversation", () => {
     expect(required(saved, undefined)).toBe(true);
     expect(completed.ok).toBe(false);
   });
+});
+
+/** One step of the shared writer table, or of the host's own runtime, in the order it happened. */
+interface WriterEvent {
+  readonly event: string;
+  readonly connection?: string;
+  readonly writer?: string;
+  readonly pid?: number;
+  readonly thread?: string;
+  readonly holder?: string;
+  readonly reason?: string;
+  readonly turn?: string;
+  readonly model?: string | null;
+  readonly effort?: string | null;
+  readonly sessionKey?: string;
+  readonly resumeSessionId?: string;
+  /** Which of the host's runtimes received an observed call. */
+  readonly runtime?: string;
+}
+
+/**
+ * The real Codex adapter and runtime over a fake App Server whose writers share
+ * one per-thread table (#1710). The table is the native writer this case holds
+ * and releases; the host's runtime is observed, never replaced.
+ */
+function* nativeWriters(): Operation<{
+  acp: NonNullable<Parameters<typeof useHarness>[1]>["acp"];
+  sessions: MachineSessionAssembly;
+  events(): Operation<WriterEvent[]>;
+  release(thread: string, writer: string): Operation<void>;
+  retain(ordinal: number): Operation<void>;
+  competitor(thread: string): Operation<string>;
+  reply(ordinal: number, text: string): Operation<void>;
+}> {
+  const root = yield* useTemporary("xmd-1710-writers-");
+  const directory = join(root, "writers");
+  yield* until(mkdir(join(directory, "holders"), { recursive: true }));
+  yield* until(mkdir(join(directory, "replies"), { recursive: true }));
+  const log = join(directory, "events.jsonl");
+  yield* until(writeFile(log, ""));
+  const fixture = fileURLToPath(
+    new URL("../../acp/tests/fixtures/fake-codex-app-server.cjs", import.meta.url),
+  );
+  const body = (yield* until(readFile(fixture, "utf8"))).replace(/^#!.*\n/, "");
+  const host = join(root, "codex");
+  yield* until(
+    writeFile(
+      host,
+      [
+        "#!/usr/bin/env node",
+        `process.env.FAKE_CODEX_WRITERS = ${JSON.stringify(directory)};`,
+        `process.env.FAKE_CODEX_CATALOG = "sol";`,
+        body,
+      ].join("\n"),
+      { mode: 0o755 },
+    ),
+  );
+  const adapters = createEmbeddedAdapters(join(root, "adapters"));
+  yield* adapters.materialize("codex");
+  const embedded = embeddedAdapterDependencies(adapters);
+  let runtimes = 0;
+  function record(entry: WriterEvent): Promise<void> {
+    return appendFile(log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+  }
+  const acp = {
+    ...embedded,
+    sessionStore: createAcpxSessionStore(join(root, "store")),
+    // deno-lint-ignore require-yield
+    *agentProcessEnv(agentName: string): Operation<Record<string, string> | undefined> {
+      return agentName === "codex" ? { CODEX_PATH: host } : undefined;
+    },
+    // Observed, never replaced: each call is recorded with the runtime that
+    // received it and then forwarded unchanged.
+    createRuntime(options: AcpRuntimeOptions): ProbeCapableRuntime {
+      const runtime = createAcpRuntime(options);
+      const instance = `runtime-${++runtimes}`;
+      return new Proxy(runtime, {
+        get(target, key) {
+          if (key === "ensureSession") {
+            return (input: Parameters<ProbeCapableRuntime["ensureSession"]>[0]) =>
+              record({
+                event: "host ensure",
+                runtime: instance,
+                sessionKey: input.sessionKey,
+                ...(input.resumeSessionId === undefined
+                  ? {}
+                  : { resumeSessionId: input.resumeSessionId }),
+              }).then(() => target.ensureSession(input));
+          }
+          if (key === "setConfigOption") {
+            return (input: Parameters<NonNullable<ProbeCapableRuntime["setConfigOption"]>>[0]) =>
+              record({
+                event: "host setConfigOption",
+                runtime: instance,
+                sessionKey: input.handle.sessionKey,
+                reason: `${input.key}=${input.value}`,
+              }).then(() => target.setConfigOption?.(input));
+          }
+          if (key === "close") {
+            return (input: Parameters<ProbeCapableRuntime["close"]>[0]) =>
+              record({
+                event: "host close",
+                runtime: instance,
+                sessionKey: input.handle.sessionKey,
+                reason: input.reason,
+              })
+                .then(() => target.close(input))
+                .then(() =>
+                  record({
+                    event: "host closed",
+                    runtime: instance,
+                    sessionKey: input.handle.sessionKey,
+                  }),
+                );
+          }
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+  };
+  // This machine's own session host where the runtime can build one, and the
+  // ACP doubles where it cannot.
+  const machine = createDenoAgentSessionHost(join(root, "sessions"));
+  return {
+    acp,
+    sessions: {
+      ...(machine === undefined
+        ? { coordinator: makeCoordinator().coordinator }
+        : {
+            coordinator: machine.coordinator,
+            ownershipAdministration: machine.ownershipAdministration,
+          }),
+      routeStore:
+        createDenoSessionRouteStore(join(root, "sessions")) ?? createMemorySessionRouteStore(),
+      advertiseNativeLaunch: ADVERTISED_NATIVE_LAUNCH,
+      advertiseClientNativeAttachment: ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
+    },
+    *events() {
+      return (yield* until(readFile(log, "utf8")))
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line));
+    },
+    *release(thread, writer) {
+      const path = join(directory, "holders", `${thread}.json`);
+      const holder = JSON.parse(yield* until(readFile(path, "utf8")));
+      expect(holder.writer).toBe(writer);
+      yield* until(rm(path));
+      yield* until(record({ event: "release-ack", thread, holder: writer, reason: "case" }));
+    },
+    *retain(ordinal) {
+      yield* until(mkdir(join(directory, "retain"), { recursive: true }));
+      yield* until(writeFile(join(directory, "retain", String(ordinal)), ""));
+    },
+    *competitor(thread) {
+      return yield* competingWriter(host, thread, log);
+    },
+    *reply(ordinal, text) {
+      yield* until(writeFile(join(directory, "replies", `${ordinal}.txt`), text));
+    },
+  };
+}
+
+/**
+ * A distinct native writer on its own connection, holding `thread` until the
+ * case ends. Answers the writer it acquired as.
+ */
+function* competingWriter(host: string, thread: string, log: string): Operation<string> {
+  const answered = withResolvers<void>();
+  const closed = withResolvers<void>();
+  let output = "";
+  const onData = (chunk: Uint8Array): void => {
+    output += new TextDecoder().decode(chunk);
+    if (output.includes("\n")) {
+      answered.resolve();
+    }
+  };
+  const onClose = (): void => closed.resolve();
+  let child: ChildProcess | undefined;
+  yield* ensure(function* () {
+    if (child !== undefined) {
+      try {
+        child.stdin?.end();
+        yield* closed.operation;
+      } finally {
+        child.stdout?.off("data", onData);
+        child.off("close", onClose);
+      }
+    }
+  });
+  child = spawnProcess(host, ["app-server"], { stdio: ["pipe", "pipe", "inherit"] });
+  child.on("close", onClose);
+  child.stdout?.on("data", onData);
+  child.stdin?.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "thread/resume", params: { threadId: thread } })}\n`,
+  );
+  yield* answered.operation;
+  expect(JSON.parse(output.split("\n")[0] ?? "{}").error).toBeUndefined();
+  const acquired = (yield* until(readFile(log, "utf8")))
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line): WriterEvent => JSON.parse(line))
+    .findLast((one) => one.event === "acquire" && one.thread === thread);
+  if (acquired?.writer === undefined) {
+    throw new Error("The competing writer did not acquire the thread.");
+  }
+  return acquired.writer;
+}
+
+/** Every record this case's chat history holds. */
+function chatRecords(held: Harness): Operation<readonly SidekickRecord[]> {
+  if (held.execution.chat.form !== "paired") {
+    throw new Error("Expected paired history.");
+  }
+  return held.execution.chat.writer.readAll();
+}
+
+/** The native turns a writer table recorded. */
+function turns(events: readonly WriterEvent[]): WriterEvent[] {
+  return events.filter((one) => one.event === "turn/start");
+}
+
+/** Every saved canonical Prompt in this chat, read through Core's own Prompt reader. */
+function savedPrompts(all: readonly SidekickRecord[]): { name: string; saved: PromptRecord }[] {
+  const prompts: { name: string; saved: PromptRecord }[] = [];
+  for (const record of all) {
+    if (record.kind !== "event") {
+      continue;
+    }
+    for (const event of parseEntryRecords(record.event)) {
+      if (
+        event.type !== "yield" ||
+        event.description.type !== AGENT_PROMPT ||
+        event.result.status !== "ok"
+      ) {
+        continue;
+      }
+      const saved = parsePromptRecord(event.result.value);
+      if (saved !== undefined) {
+        prompts.push({ name: event.description.name, saved });
+      }
+    }
+  }
+  return prompts;
+}
+
+describe("same-host native writer recovery", () => {
+  for (const holder of ["delayed", "competitor"] as const) {
+    it(`W${holder === "delayed" ? 1 : 2}: an explicit new message continues the original thread after the ${holder === "delayed" ? "old writer" : "competing writer"} is released`, function* () {
+      const writers = yield* nativeWriters();
+      let effects = 0;
+      const held = yield* useHarness(undefined, {
+        agent: "codex",
+        acp: writers.acp,
+        sessions: writers.sessions,
+        entryInstallation: {
+          components: [
+            {
+              name: "CountedEffect",
+              origin: "test",
+              props: { type: "object", additionalProperties: false },
+              factory: () =>
+                function* () {
+                  effects++;
+                  return "counted once";
+                },
+            },
+          ],
+        },
+      });
+      const owner = held.owner;
+      const execution = held.execution.id;
+      yield* writers.reply(
+        1,
+        '<Let as="code" select="code">\n```xmd\n<CountedEffect />\n```\n</Let>\n' +
+          "<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />\n<Output>Working.</Output>",
+      );
+      yield* writers.reply(2, "<Output>Counted.</Output>");
+      yield* writers.reply(3, "<Output>Recovered.</Output>");
+      // W1: the writer serving the establishing exchange's last turn keeps the
+      // thread after its transport ends, until this case releases it.
+      if (holder === "delayed") {
+        yield* writers.retain(2);
+      }
+
+      expect((yield* owner.configure({ model: "gpt-6.1-sol", effort: "medium" })).ok).toBe(true);
+      const first = yield* owner.message("Run the counted effect.");
+      if (!first.ok) {
+        throw first.error;
+      }
+      expect(first.value.failure).toBeUndefined();
+      expect(first.value.output).toBe("Counted.");
+      const established = yield* writers.events();
+      const thread = established.find((one) => one.event === "thread/start")?.thread;
+      if (thread === undefined) {
+        throw new Error("Expected the established native thread.");
+      }
+      expect(turns(established).map((one) => [one.thread, one.effort])).toEqual([
+        [thread, "medium"],
+        [thread, "medium"],
+      ]);
+      const original = turns(established).at(-1);
+      const baseline = project(yield* chatRecords(held));
+      expect(baseline.turns.map((one) => [one.status, one.asked])).toEqual([
+        ["completed", "person"],
+        ["completed", "automatic"],
+      ]);
+      expect(effects).toBe(1);
+      const sessionKey = baseline.turns[0]?.sessionKey;
+      const conversation = baseline.active;
+
+      // Saving the preference sends nothing.
+      expect((yield* owner.configure({ model: "gpt-6.1-sol", effort: "low" })).ok).toBe(true);
+      expect(yield* writers.events()).toEqual(established);
+
+      let occupant = original?.writer;
+      if (holder === "competitor") {
+        // W is gone before X takes the thread on a connection of its own.
+        expect(established.at(-2)).toMatchObject({
+          event: "release-ack",
+          thread,
+          holder: original?.writer,
+          reason: "eof",
+        });
+        occupant = yield* writers.competitor(thread);
+      } else {
+        expect(established.at(-2)).toMatchObject({
+          event: "retained",
+          writer: original?.writer,
+          reason: "eof",
+        });
+      }
+      if (occupant === undefined) {
+        throw new Error("Expected the occupying writer.");
+      }
+      const armed = (yield* writers.events()).length;
+
+      // A: an explicit message, refused before any prompt reaches the thread.
+      const refused = yield* owner.message("Summarize the counted result.");
+      if (!refused.ok) {
+        throw refused.error;
+      }
+      expect(refused.value.failure).toContain(`Thread ${thread} already has an active writer.`);
+      expect(refused.value.failure).toContain("could not be resumed");
+      const order = yield* writers.events();
+      const attempted = order.slice(armed);
+      expect(turns(attempted)).toEqual([]);
+      expect(attempted.filter((one) => one.event === "thread/start")).toEqual([]);
+      const refusals = attempted.filter((one) => one.event === "refused");
+      expect(refusals).toEqual([expect.objectContaining({ thread, holder: occupant })]);
+      const at = (match: (one: WriterEvent) => boolean) => order.findIndex(match);
+      const refusedAt = at((one) => one.event === "refused");
+      if (holder === "delayed") {
+        // EOF(C1) < refused(T, W), with W still the holder.
+        expect(at((one) => one.event === "eof" && one.writer === occupant)).toBeLessThan(refusedAt);
+      } else {
+        // releaseAck(T, W) < acquire(T, X) < refused(T, X).
+        const released = at(
+          (one) => one.event === "release-ack" && one.holder === original?.writer,
+        );
+        const acquired = at((one) => one.event === "acquire" && one.writer === occupant);
+        expect(released).toBeLessThan(acquired);
+        expect(acquired).toBeLessThan(refusedAt);
+      }
+      const afterA = yield* chatRecords(held);
+      const readingA = project(afterA);
+      expect(readingA.turns.map((one) => one.status)).toEqual(["completed", "completed", "failed"]);
+      expect(readingA.turns.at(-1)?.incomplete?.failure).toBe(refused.value.failure);
+      expect(readingA.feedback).toHaveLength(1);
+      const promptA = savedPrompts(afterA).at(-1)?.saved;
+      expect(promptA).toMatchObject({ status: "failed", text: "", sessionKey: "" });
+      expect(promptA?.configuration).toBeUndefined();
+      expect(promptA?.agentSessionId).toBeUndefined();
+      expect(promptA?.error?.diagnostic).toMatchObject({
+        operation: "session/prompt",
+        stage: "held-session-ensure",
+      });
+      expect(promptA?.error?.diagnostic?.requestId).toBeUndefined();
+      expect(effects).toBe(1);
+
+      // Release only the recorded holder of T, and the host stays idle.
+      yield* writers.release(thread, occupant);
+      const releasedAt = (yield* writers.events()).length;
+      expect(owner.busy).toBe(false);
+      expect((yield* writers.events()).length).toBe(releasedAt);
+
+      // B: a distinct, explicitly submitted message in the same host.
+      const next = yield* owner.message("Continue from the counted result.");
+      if (!next.ok) {
+        throw next.error;
+      }
+      expect(next.value.failure).toBeUndefined();
+      expect(next.value.output).toBe("Recovered.");
+      const recovered = (yield* writers.events()).slice(releasedAt);
+      expect(turns(recovered).map((one) => [one.thread, one.model, one.effort])).toEqual([
+        [thread, "gpt-6.1-sol", "low"],
+      ]);
+      expect(recovered.filter((one) => one.event === "thread/start")).toEqual([]);
+      expect(recovered.filter((one) => one.event === "refused")).toEqual([]);
+      // The setting is written through the runtime whose handle the held
+      // ensure took, not through one an earlier request left behind.
+      const write = recovered.findIndex((one) => one.event === "host setConfigOption");
+      expect(recovered[write]).toMatchObject({ reason: "reasoning_effort=low" });
+      expect(recovered[write]?.runtime).toBe(
+        recovered.slice(0, write).findLast((one) => one.event === "host ensure")?.runtime,
+      );
+      expect(recovered.filter((one) => one.event === "connected")).toHaveLength(2);
+      const all = yield* writers.events();
+      expect(all.filter((one) => one.event === "thread/start")).toHaveLength(1);
+      expect(turns(all)).toHaveLength(3);
+      const hosted = all.filter((one) => one.event.startsWith("host "));
+      expect(new Set(hosted.map((one) => one.pid))).toEqual(new Set([process.pid]));
+      expect(
+        new Set(hosted.filter((one) => one.sessionKey !== undefined).map((one) => one.sessionKey)),
+      ).toEqual(new Set([sessionKey]));
+      expect(
+        new Set(
+          hosted
+            .filter((one) => one.event === "host ensure" && one.resumeSessionId !== undefined)
+            .map((one) => one.resumeSessionId),
+        ),
+      ).toEqual(new Set([thread]));
+      expect(all.filter((one) => one.event === "thread/unsubscribe")).toEqual([]);
+
+      expect(held.owner).toBe(owner);
+      expect(held.execution.id).toBe(execution);
+      const final = yield* chatRecords(held);
+      const reading = project(final);
+      expect(reading.active).toBe(conversation);
+      expect(reading.turns.map((one) => [one.status, one.asked, one.title ?? null])).toEqual([
+        ["completed", "person", "Run the counted effect."],
+        ["completed", "automatic", null],
+        ["failed", "person", "Summarize the counted result."],
+        ["completed", "person", "Continue from the counted result."],
+      ]);
+      expect(reading.turns.at(-1)?.sessionKey).toBe(sessionKey);
+      expect(reading.feedback).toHaveLength(1);
+      const promptB = savedPrompts(final).at(-1)?.saved;
+      expect(promptB).toMatchObject({
+        status: "completed",
+        sessionKey,
+        agentSessionId: thread,
+        configuration: { effort: "low" },
+      });
+      expect(savedPrompts(final).filter(({ saved }) => saved.status === "completed")).toHaveLength(
+        3,
+      );
+      expect(effects).toBe(1);
+    });
+  }
 });

@@ -2998,9 +2998,21 @@ function* useAcpxProviderState(
     if (known !== undefined) {
       return known;
     }
-    const configure: ConfigureAgentSession = (configuration) =>
-      configureSession(agentName, entry, configuration);
-    configuring.set(entry.session, configure);
+    const session = entry.session;
+    // The entry is read when the operation runs: a reattachment keeps this
+    // Session but gets a new handle and runtime, and the old runtime would
+    // open a second child for the conversation the new one already holds.
+    const configure: ConfigureAgentSession = function* (configuration) {
+      const current = managed.get(session.sessionKey);
+      if (current === undefined || current.session !== session || !isLive(current)) {
+        throw new AcpConfigurationError(
+          `agent "${agentName}" holds no live handle for session "${session.sessionKey}", so ` +
+            `it cannot be configured in place`,
+        );
+      }
+      return yield* configureSession(agentName, current, configuration);
+    };
+    configuring.set(session, configure);
     return configure;
   }
 
