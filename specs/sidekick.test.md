@@ -2460,7 +2460,15 @@ waiting in Submit.
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="firstChat" />
       <ReplBench.WaitForText text="git log -1 --oneline" row={firstChat.row + 4} as="commandB" />
       <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 2} as="delegateB" />
-      <ReplBench.Click at={delegateB} />
+      <Repl.Focus.RightReading />
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.Key key="ArrowDown" />
+      <ReplBench.WaitForText text=">Answer permission" />
+      <ReplBench.Key key="ArrowDown" />
+      <ReplBench.WaitForText text=">Answer permission" row={delegateB.row} />
+      <ReplBench.Key key="ArrowRight" />
+      <ReplBench.WaitForText text=">Let Sidekick decide" row={delegateB.row} />
+      <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={300}>
         <File path="sidekick-prompts.jsonl" as="calls" />

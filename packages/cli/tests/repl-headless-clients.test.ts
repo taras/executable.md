@@ -453,6 +453,7 @@ describe("headless child ACP clients", () => {
       ],
       reply: "Tool completed.",
     });
+    held.host.fake.script({ promptPrefix: "Permission decision request", manual: true });
     held.host.fake.script({ reply: "<Output>Stock permission exchange finished.</Output>" });
     const finished = yield* exec("node", {
       arguments: [
@@ -598,6 +599,7 @@ describe("headless child ACP clients", () => {
       ],
       reply: "Tool completed.",
     });
+    held.host.fake.script({ promptPrefix: "Permission decision request", manual: true });
     held.host.fake.script({ reply: "<Output>Permission exchange finished.</Output>" });
     const notices: AgentPromptEvent[] = [];
     const observing = yield* spawn(function* () {
