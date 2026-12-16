@@ -2086,7 +2086,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
 A Round Sidekick submitted can ask for a native tool permission while that
 Submit is still waiting. The submitting chat names the request beside the
-drawer, and the person answers it or asks Sidekick to decide this one request.
+drawer, and Follow starts one consultation at arrival. With Follow off the person answers directly or delegates explicitly.
 The controlled entry peer `examples/repl-bench/lib/audit-permission.ts` offers the audit choices and records the exact option ID each
 request receives, its own withdrawal, and nothing else, starting from an empty
 log. The controlled Sidekick `examples/repl-bench/fixtures/permission-sidekick.cjs`
@@ -2109,6 +2109,9 @@ waiting in Submit.
         <ReplBench.Type text="Say hello first." />
         <ReplBench.Key key="Enter" />
         <ReplBench.WaitForText text="Earlier exchange complete." />
+        <ReplBench.WaitForText text="∞" as="follow" />
+        <ReplBench.Click at={follow} />
+        <Repl.Focus.Message />
         <ReplBench.Type text="Run the audit round." />
         <ReplBench.Key key="Enter" />
         <ReplBench.WaitForText text="Deny once" as="denyChoice" />
@@ -2138,7 +2141,7 @@ waiting in Submit.
         <AssertEquals actual={by.column >= pane.column} expected={true} />
         <ReplBench.WaitForText text={choice.label + " chosen"} />
         <ReplBench.WaitForText text="audit A complete" />
-        <ReplBench.WaitForText text="Audit rounds reviewed." />
+        <ReplBench.WaitForText text="Round 1 completed · not sent" />
         <File path="permission-peer.log" as="decided" />
         <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: choice.id}]} />
         <File path="sidekick-prompts.jsonl" as="log" />
@@ -2158,6 +2161,9 @@ waiting in Submit.
       <ReplBench.Type text="Say hello first." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Earlier exchange complete." />
+      <ReplBench.WaitForText text="∞" as="follow" />
+      <ReplBench.Click at={follow} />
+      <Repl.Focus.Message />
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Deny once" as="denyChoice" />
@@ -2170,6 +2176,8 @@ waiting in Submit.
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
+      <File path="sidekick-prompts.jsonl" as="manual" />
+      <AssertEquals actual={manual.includes("Permission decision request")} expected={false} />
       <ReplBench.Key key="ArrowDown" />
       <ReplBench.WaitForText text=">Allow once" />
       <ReplBench.Key key="ArrowRight" />
@@ -2193,7 +2201,7 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="watched" />
-      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length >= 1} expected={true} msg="Sidekick received the decision input" />
+      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} msg="Sidekick received the decision input" />
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[0]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
@@ -2220,7 +2228,7 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="watched" />
-      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length >= 2} expected={true} msg="Sidekick received the decision input" />
+      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length} expected={2} msg="Sidekick received the decision input" />
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[1]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
@@ -2244,11 +2252,6 @@ waiting in Submit.
       <File path="permission-peer.log" as="decided" />
       <AssertEquals actual={decided.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn: "audit-A", optionId: "deny-A"}]} />
 
-      <File path="submit-B">go</File>
-      <ReplBench.WaitForText text="Allow log once" />
-      <ReplBench.WaitForText text="git log -1 --oneline" />
-      <File path="permission-peer.log" as="afterB" />
-      <AssertEquals actual={afterB} expected={decided} msg="Delegating A decided nothing for B" />
     </ReplBench>
   </TempDir>
 </Test>
@@ -2265,17 +2268,6 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run the withdrawn audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="Deny once" as="denyChoice" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={denyChoice.row} as="delegate" />
-      <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
-      <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
-      <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="Answer permission" as="pending" />
-      <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
-      <File path="permission-peer.log" as="early" />
-      <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
-      <ReplBench.Click at={delegate} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={1200}>
         <Try>
@@ -2286,7 +2278,9 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="watched" />
-      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length >= 1} expected={true} msg="Sidekick received the decision input" />
+      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} msg="Sidekick received the decision input" />
+      <File path="permission-peer.log" as="before" />
+      <AssertEquals actual={before} expected="" />
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[0]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
@@ -2355,18 +2349,6 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run the timed audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="Deny once" as="denyChoice" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={denyChoice.row} as="delegate" />
-      <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
-      <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
-      <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="Answer permission" as="pending" />
-      <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
-      <File path="permission-peer.log" as="early" />
-      <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
-      <ReplBench.WaitForText text="times out" present={false} />
-      <ReplBench.Click at={delegate} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={1200}>
         <Try>
@@ -2377,7 +2359,9 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="watched" />
-      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length >= 1} expected={true} msg="Sidekick received the decision input" />
+      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} msg="Sidekick received the decision input" />
+      <File path="permission-peer.log" as="before" />
+      <AssertEquals actual={before} expected="" />
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[0]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
@@ -2448,17 +2432,6 @@ waiting in Submit.
       <ReplBench.WaitForText text="Earlier exchange complete." />
       <ReplBench.Type text="Run both audit rounds." />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="Deny once" as="denyChoice" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={denyChoice.row} as="delegate" />
-      <ReplBench.WaitForText text="Let Sidekick decide" count={2} />
-      <ReplBench.WaitForText text="Allow once" row={denyChoice.row} />
-      <ReplBench.WaitForText text=">Allow" present={false} />
-      <ReplBench.WaitForText text="Answer permission" as="pending" />
-      <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
-      <File path="permission-peer.log" as="early" />
-      <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
-      <ReplBench.Click at={delegate} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Loop max={1200}>
         <Try>
@@ -2469,7 +2442,9 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="watched" />
-      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length >= 1} expected={true} msg="Sidekick received the decision input" />
+      <AssertEquals actual={watched.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} msg="Sidekick received the decision input" />
+      <File path="permission-peer.log" as="before" />
+      <AssertEquals actual={before} expected="" />
       <Let as="records" value={watched.trim().split("\n").map(line => JSON.parse(line))} />
       <Let as="decision" value={records.filter(one => (one.prompt ?? "").startsWith("Permission decision request"))[0]} />
       <AssertEquals actual={records.filter(one => one.id === decision.id).map(one => one.status)} expected={["pending"]} msg="Sidekick holds the decision input" />
@@ -2523,6 +2498,9 @@ waiting in Submit.
   <TempDir>
     <File path="permission-sidekick.cjs">{sidekickPeer}</File>
     <ReplBench columns={160} rows={36} waitTimeout="15s" sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]}>
+      <ReplBench.WaitForText text="∞" as="follow" />
+      <ReplBench.Click at={follow} />
+      <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />
       <ReplBench.Key key="Enter" />
       <Repl.Focus.Message />
@@ -2554,6 +2532,10 @@ waiting in Submit.
         <ReplBench.WaitForText text="permission requested:" present={false} />
         <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
       </Each>
+      <File path="sidekick-prompts.jsonl" as="before" />
+      <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
+      <File path="permission-peer.log" as="held" />
+      <AssertEquals actual={held} expected="" />
       <Repl.Focus.RightReading />
       <ReplBench.Key key="Alt+ArrowDown" />
       <ReplBench.Key key="ArrowDown" />
@@ -2568,7 +2550,7 @@ waiting in Submit.
         <Sleep duration="50ms" />
       </Loop>
       <File path="sidekick-prompts.jsonl" as="calls" />
-      <AssertEquals actual={calls.includes("Permission decision request")} expected={true} />
+      <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} />
       <Let as="choice" value={JSON.stringify({optionId: "deny-A"})} />
       <File path="release-1">{choice}</File>
       <ReplBench.WaitForText text="decided by Sidekick" />

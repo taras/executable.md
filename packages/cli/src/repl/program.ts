@@ -415,6 +415,46 @@ function* retireDelegation(held: Delegation): Operation<void> {
   });
 }
 
+function* delegatePermission(
+  intent: Extract<ReplIntent, { kind: "delegate-permission" }>,
+  session: ReplSession,
+  owner: SidekickOwner,
+  delegations: Map<string, Delegation>,
+  wakes: Wakes,
+): Operation<Performed> {
+  // One attempt, begun synchronously so a second activation finds it held.
+  const attempt = session.permissions.delegate(intent.request);
+  if (attempt === undefined) {
+    return { refusal: "Sidekick is already deciding this request." };
+  }
+  const key = intent.request;
+  const task = yield* spawn(function* (): Operation<void> {
+    let reply: Result<string>;
+    try {
+      reply = yield* owner.consult(intent.prompt);
+    } catch (error) {
+      // A consultation that throws fails this attempt and nothing else.
+      reply = Err(error instanceof Error ? error : new Error(String(error)));
+    }
+    // Read again after the reply: the request may have been answered,
+    // withdrawn or expired while Sidekick was deciding.
+    const pending = session.agent.requests.find((request) => request.key === key);
+    if (pending === undefined) {
+      return;
+    }
+    const chosen = reply.ok ? parseDelegationReply(reply.value, pending) : reply;
+    if (!chosen.ok) {
+      session.permissions.undelegate(key, attempt, delegationFailure(chosen.error));
+    } else if (!session.permissions.choose(key, chosen.value, { kind: "sidekick", attempt })) {
+      session.permissions.undelegate(key, attempt, "Sidekick's choice no longer applied.");
+    }
+    wakes.send({ kind: "session" });
+  });
+  delegations.set(key, { attempt, task });
+  wakes.send({ kind: "session" });
+  return {};
+}
+
 /** Why a Sidekick decision attempt ended without a choice, as one line. */
 function delegationFailure(error: Error): string {
   const line = error.message.split("\n")[0] ?? "";
@@ -1434,7 +1474,7 @@ function queued(): Wakes {
 /** What woke the loop. */
 type Wake =
   | { readonly kind: "screen"; readonly event: ReplScreenEvent }
-  | { readonly kind: "session" };
+  | { readonly kind: "session"; readonly arrivals?: readonly string[] };
 
 /**
  * What a reopened history still owes, and what the screen is true of now.
@@ -1702,7 +1742,12 @@ function* drive(
     });
 
     let activityShown = false;
-    yield* watch(current, wakes, () => activityShown);
+    yield* watch(
+      current,
+      wakes,
+      () => activityShown,
+      () => follow,
+    );
 
     /**
      * Whether the refusal now standing is one the readiness gave.
@@ -3761,6 +3806,29 @@ function* drive(
           }
         }
         if (wake.kind === "session") {
+          for (const key of wake.arrivals ?? []) {
+            const live = liveOf(
+              current,
+              preparingOf(admitting),
+              sidekickReadingOf(sidekick, askingNow(), undefined, projectRows),
+            );
+            const request = live.agent.requests.find((one) => one.key === key);
+            if (request === undefined || request.delegation !== undefined) {
+              continue;
+            }
+            const origin = delegationOrigin(current.model, live, request);
+            if (origin !== undefined) {
+              const { intent } = reduceRepl(
+                state,
+                { kind: "delegate-permission", request: key, ...origin },
+                current.model,
+                live,
+              );
+              if (intent.kind === "delegate-permission") {
+                yield* delegatePermission(intent, current, sidekick, delegations, wakes);
+              }
+            }
+          }
           if (current.attend === undefined) {
             reading = { model: current.model, navigation: current.navigation };
           } else {
@@ -5044,6 +5112,7 @@ function* watch(
   session: ReplSession,
   wakes: Wakes,
   activityVisible: () => boolean,
+  follow: () => boolean,
 ): Operation<void> {
   if (session.activity !== undefined) {
     const changes = yield* session.activity.activityChanges;
@@ -5065,13 +5134,21 @@ function* watch(
   // A spawned body starts a turn after the spawn returns, and a turn is long
   // enough for the first of those changes to be sent to nobody.
   const agents = yield* session.agentChanges;
+  let previous = session.agent.requests;
   yield* spawn(function* conversations(): Operation<void> {
     while (true) {
       const next = yield* agents.next();
       if (next.done === true) {
         return;
       }
-      wakes.send({ kind: "session" });
+      const requests = next.value.requests;
+      const arrivals = follow()
+        ? requests
+            .filter((one) => !previous.some((old) => old.key === one.key))
+            .map((one) => one.key)
+        : [];
+      previous = requests;
+      wakes.send({ kind: "session", arrivals });
     }
   });
   yield* spawn(function* projections(): Operation<void> {
@@ -5406,40 +5483,8 @@ function* perform(
       });
       return { remounted: true };
     }
-    case "delegate-permission": {
-      // One attempt, begun synchronously so a second activation finds it held.
-      const attempt = session.permissions.delegate(intent.request);
-      if (attempt === undefined) {
-        return { refusal: "Sidekick is already deciding this request." };
-      }
-      const owner = chat.owner;
-      const key = intent.request;
-      const task = yield* spawn(function* (): Operation<void> {
-        let reply: Result<string>;
-        try {
-          reply = yield* owner.consult(intent.prompt);
-        } catch (error) {
-          // A consultation that throws fails this attempt and nothing else.
-          reply = Err(error instanceof Error ? error : new Error(String(error)));
-        }
-        // Read again after the reply: the request may have been answered,
-        // withdrawn or expired while Sidekick was deciding.
-        const pending = session.agent.requests.find((request) => request.key === key);
-        if (pending === undefined) {
-          return;
-        }
-        const chosen = reply.ok ? parseDelegationReply(reply.value, pending) : reply;
-        if (!chosen.ok) {
-          session.permissions.undelegate(key, attempt, delegationFailure(chosen.error));
-        } else if (!session.permissions.choose(key, chosen.value, { kind: "sidekick", attempt })) {
-          session.permissions.undelegate(key, attempt, "Sidekick's choice no longer applied.");
-        }
-        wakes.send({ kind: "session" });
-      });
-      chat.delegations.set(key, { attempt, task });
-      wakes.send({ kind: "session" });
-      return {};
-    }
+    case "delegate-permission":
+      return yield* delegatePermission(intent, session, chat.owner, chat.delegations, wakes);
     case "stop-sidekick": {
       // A Stop ends any Sidekick decision too. The requests stay pending and
       // directly answerable.

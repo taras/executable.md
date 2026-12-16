@@ -1264,7 +1264,11 @@ settles nothing, including any later request.
 While the Sidekick reply that submitted the Round is still waiting in its
 Submit, the drawer and the submitting exchange offer **Let Sidekick decide**
 for that one request. The control is bound to the exact live request, the Round
-entry whose turn asked, and that Sidekick reply. Activating it sends one prompt
+entry whose turn asked, and that Sidekick reply. With Follow on at arrival, the
+REPL starts this decision once, even while another request is open. With Follow
+off, the person may activate it explicitly. A request from a person-submitted
+Round waits for the person. Redraws and later changes to Follow do not start a
+consultation for a pending request. Each activation sends one prompt
 to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
 an in-memory history, the active conversation's agent, model and effort, and the
 Sidekick's restricted installation with no native tools, MCP servers, native
@@ -1281,7 +1285,8 @@ object, names an option not offered, or arrives after the request changed
 settles nothing; the reason is shown and the person may answer directly or
 use **Let Sidekick decide** again. Immediately before delivery the reply is checked against the same live
 request and attempt. The first accepted choice, direct or delegated, settles the
-request and records who made it in the same step. An answered, withdrawn or
+request and records who made it in the same step. For a person-submitted Round,
+the transcript shows that decision under its Round heading. An answered, withdrawn or
 expired request invalidates its attempt before anything else runs; the
 attempt's cancellation is then joined by a task the screen owns, off its frame
 loop, so a provider slow to acknowledge it holds nothing the person is using.
