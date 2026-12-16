@@ -37,7 +37,6 @@ const SEAMS: readonly string[] = [
   "materialization",
   "XMD prompt diagnostic:",
   "XMD prompt usage:",
-  "XMD requested model:",
   "XMD workflow role controls:",
   "XMD exact-model replay:",
   "XMD verified resume:",

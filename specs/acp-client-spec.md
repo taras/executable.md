@@ -487,12 +487,11 @@ history. A provider that cannot reconfigure that conversation in place refuses.
 A provider that releases its handle after each owned operation reconnects for
 the next one, and a reconnect initializes the resumed conversation before the
 steps above run. A reconnect whose use names a model resumes exactly as an
-unconfigured one does: the provider hands the in-process runtime no requested
-model, so no Claude `session/load` or `session/resume` carries
+unconfigured one does: the in-process runtime has no per-call model input, so
+no Claude `session/load` or `session/resume` carries
 `_meta["executablemd.has-explicit-model/v1"]`, and the prepared adapter keeps
 its existing resume initialization, including the environment or settings
-model it reasserts. The runtime's `requestedModel` input and the marker it
-derives remain in ACPX and the prepared adapter; XMD supplies neither.
+model it reasserts.
 
 After the resume, ACPX's reconnect replay writes the conversation's saved model
 selection when the resumed session reports another current value. The steps
