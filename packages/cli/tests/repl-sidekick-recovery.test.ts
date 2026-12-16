@@ -43,6 +43,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
 import { spawn as spawnProcess } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -5718,6 +5719,12 @@ interface WriterEvent {
   readonly resumeSessionId?: string;
   /** Which of the host's runtimes received an observed call. */
   readonly runtime?: string;
+  /** The case's request markers a native `turn/start` carried. */
+  readonly markers?: readonly string[];
+  /** An observed ACP session method, its target session, and how its response settled. */
+  readonly method?: string;
+  readonly target?: string;
+  readonly outcome?: "ok" | "error";
 }
 
 /**
@@ -5733,6 +5740,7 @@ function* nativeWriters(): Operation<{
   retain(ordinal: number): Operation<void>;
   competitor(thread: string): Operation<string>;
   reply(ordinal: number, text: string): Operation<void>;
+  markers(markers: readonly string[]): Operation<void>;
 }> {
   const root = yield* useTemporary("xmd-1710-writers-");
   const directory = join(root, "writers");
@@ -5764,6 +5772,57 @@ function* nativeWriters(): Operation<{
   function record(entry: WriterEvent): Promise<void> {
     return appendFile(log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
   }
+  /**
+   * The ACP session methods one runtime's clients exchange, by method and
+   * target only. The observer runs before the transport write, and the log's
+   * line order is the causal order across the host and the native peers, so
+   * the line is appended before the observer returns.
+   */
+  function observeAcp(
+    instance: string,
+    direction: "inbound" | "outbound",
+    message: unknown,
+    pending: Map<unknown, string>,
+  ): void {
+    if (typeof message !== "object" || message === null) {
+      return;
+    }
+    const method = Reflect.get(message, "method");
+    const id = Reflect.get(message, "id");
+    let entry: WriterEvent | undefined;
+    if (
+      direction === "outbound" &&
+      typeof method === "string" &&
+      method.startsWith("session/") &&
+      id !== undefined
+    ) {
+      const params = Reflect.get(message, "params");
+      const target =
+        typeof params === "object" && params !== null
+          ? Reflect.get(params, "sessionId")
+          : undefined;
+      pending.set(id, method);
+      entry = {
+        event: "acp request",
+        runtime: instance,
+        method,
+        ...(typeof target === "string" ? { target } : {}),
+      };
+    } else if (direction === "inbound" && method === undefined && pending.has(id)) {
+      entry = {
+        event: "acp response",
+        runtime: instance,
+        method: pending.get(id),
+        outcome: Reflect.get(message, "error") === undefined ? "ok" : "error",
+      };
+      pending.delete(id);
+    }
+    if (entry !== undefined) {
+      // Synchronous because the log's line order is the causal order this case asserts.
+      // oxlint-disable-next-line local/no-sync-filesystem
+      appendFileSync(log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+    }
+  }
   const acp = {
     ...embedded,
     sessionStore: createAcpxSessionStore(join(root, "store")),
@@ -5774,8 +5833,16 @@ function* nativeWriters(): Operation<{
     // Observed, never replaced: each call is recorded with the runtime that
     // received it and then forwarded unchanged.
     createRuntime(options: AcpRuntimeOptions): ProbeCapableRuntime {
-      const runtime = createAcpRuntime(options);
       const instance = `runtime-${++runtimes}`;
+      const prior = options.onAcpMessage;
+      const pending = new Map<unknown, string>();
+      const runtime = createAcpRuntime({
+        ...options,
+        onAcpMessage(direction, message) {
+          observeAcp(instance, direction, message, pending);
+          prior?.(direction, message);
+        },
+      });
       return new Proxy(runtime, {
         get(target, key) {
           if (key === "ensureSession") {
@@ -5858,6 +5925,9 @@ function* nativeWriters(): Operation<{
     *competitor(thread) {
       return yield* competingWriter(host, thread, log);
     },
+    *markers(markers) {
+      yield* until(writeFile(join(directory, "markers.json"), JSON.stringify(markers)));
+    },
     *reply(ordinal, text) {
       yield* until(writeFile(join(directory, "replies", `${ordinal}.txt`), text));
     },
@@ -5918,9 +5988,22 @@ function chatRecords(held: Harness): Operation<readonly SidekickRecord[]> {
   return held.execution.chat.writer.readAll();
 }
 
-/** The native turns a writer table recorded. */
+/** Every native `turn/start` that arrived, whether or not its writer held the thread. */
 function turns(events: readonly WriterEvent[]): WriterEvent[] {
   return events.filter((one) => one.event === "turn/start");
+}
+
+/** Where the first event matching `match` sits in `events`, which it must contain. */
+function position(
+  events: readonly WriterEvent[],
+  match: (one: WriterEvent) => boolean,
+  after = -1,
+): number {
+  const found = events.findIndex((one, index) => index > after && match(one));
+  if (found < 0) {
+    throw new Error(`Expected a matching event after position ${after}.`);
+  }
+  return found;
 }
 
 /** Every saved canonical Prompt in this chat, read through Core's own Prompt reader. */
@@ -5973,6 +6056,13 @@ describe("same-host native writer recovery", () => {
       });
       const owner = held.owner;
       const execution = held.execution.id;
+      // Two distinct requests, each carrying a marker the native peer reports
+      // when a turn/start arrives with it.
+      const markerA = "XMD-1710-REQUEST-A";
+      const markerB = "XMD-1710-REQUEST-B";
+      const textA = `Summarize the counted result. (${markerA})`;
+      const textB = `Continue from the counted result. (${markerB})`;
+      yield* writers.markers([markerA, markerB]);
       yield* writers.reply(
         1,
         '<Let as="code" select="code">\n```xmd\n<CountedEffect />\n```\n</Let>\n' +
@@ -5998,11 +6088,18 @@ describe("same-host native writer recovery", () => {
       if (thread === undefined) {
         throw new Error("Expected the established native thread.");
       }
-      expect(turns(established).map((one) => [one.thread, one.effort])).toEqual([
-        [thread, "medium"],
-        [thread, "medium"],
+      expect(turns(established).map((one) => [one.thread, one.effort, one.markers])).toEqual([
+        [thread, "medium", []],
+        [thread, "medium", []],
       ]);
-      const original = turns(established).at(-1);
+      // W: the writer that accepted the establishing exchange's last turn.
+      const accepted = established.findLast(
+        (one) => one.event === "turn/accepted" && one.thread === thread,
+      );
+      const original = accepted?.writer;
+      if (original === undefined) {
+        throw new Error("Expected the writer of the establishing exchange's last turn.");
+      }
       const baseline = project(yield* chatRecords(held));
       expect(baseline.turns.map((one) => [one.status, one.asked])).toEqual([
         ["completed", "person"],
@@ -6016,30 +6113,39 @@ describe("same-host native writer recovery", () => {
       expect((yield* owner.configure({ model: "gpt-6.1-sol", effort: "low" })).ok).toBe(true);
       expect(yield* writers.events()).toEqual(established);
 
-      let occupant = original?.writer;
+      // W's own transport closes after the host closes its runtime handle.
+      const acceptedAt = position(established, (one) => one === accepted);
+      const closedAt = position(established, (one) => one.event === "host close", acceptedAt);
+      const eofAt = position(
+        established,
+        (one) => one.event === "eof" && one.writer === original,
+        closedAt,
+      );
+      let occupant = original;
       if (holder === "competitor") {
-        // W is gone before X takes the thread on a connection of its own.
-        expect(established.at(-2)).toMatchObject({
-          event: "release-ack",
-          thread,
-          holder: original?.writer,
-          reason: "eof",
-        });
+        // W released at its EOF, before X takes the thread on its own connection.
+        position(
+          established,
+          (one) =>
+            one.event === "release-ack" &&
+            one.thread === thread &&
+            one.holder === original &&
+            one.reason === "eof",
+          eofAt,
+        );
         occupant = yield* writers.competitor(thread);
+        expect(occupant).not.toBe(original);
       } else {
-        expect(established.at(-2)).toMatchObject({
-          event: "retained",
-          writer: original?.writer,
-          reason: "eof",
-        });
-      }
-      if (occupant === undefined) {
-        throw new Error("Expected the occupying writer.");
+        // W kept the thread through its EOF.
+        position(established, (one) => one.event === "retained" && one.writer === original, eofAt);
+        expect(
+          established.filter((one) => one.event === "release-ack" && one.holder === original),
+        ).toEqual([]);
       }
       const armed = (yield* writers.events()).length;
 
       // A: an explicit message, refused before any prompt reaches the thread.
-      const refused = yield* owner.message("Summarize the counted result.");
+      const refused = yield* owner.message(textA);
       if (!refused.ok) {
         throw refused.error;
       }
@@ -6049,20 +6155,55 @@ describe("same-host native writer recovery", () => {
       const attempted = order.slice(armed);
       expect(turns(attempted)).toEqual([]);
       expect(attempted.filter((one) => one.event === "thread/start")).toEqual([]);
-      const refusals = attempted.filter((one) => one.event === "refused");
-      expect(refusals).toEqual([expect.objectContaining({ thread, holder: occupant })]);
-      const at = (match: (one: WriterEvent) => boolean) => order.findIndex(match);
-      const refusedAt = at((one) => one.event === "refused");
+      expect(
+        attempted.filter((one) => one.event === "acp request" && one.method === "session/prompt"),
+      ).toEqual([]);
+      // The reconnect ACP selected for T, the native resume it became, the
+      // holder's refusal and the refused ACP answer, in that order.
+      const reconnectA = position(
+        order,
+        (one) =>
+          one.event === "acp request" &&
+          (one.method === "session/resume" || one.method === "session/load") &&
+          one.target === thread,
+        armed - 1,
+      );
+      const resumedA = position(
+        order,
+        (one) => one.event === "thread/resume" && one.thread === thread,
+        reconnectA,
+      );
+      const refusedAt = position(
+        order,
+        (one) => one.event === "refused" && one.thread === thread && one.holder === occupant,
+        resumedA,
+      );
+      position(
+        order,
+        (one) =>
+          one.event === "acp response" &&
+          one.runtime === order[reconnectA]?.runtime &&
+          one.method === order[reconnectA]?.method &&
+          one.outcome === "error",
+        refusedAt,
+      );
+      expect(
+        attempted.filter((one) => one.event === "refused").map((one) => [one.thread, one.holder]),
+      ).toEqual([[thread, occupant]]);
       if (holder === "delayed") {
-        // EOF(C1) < refused(T, W), with W still the holder.
-        expect(at((one) => one.event === "eof" && one.writer === occupant)).toBeLessThan(refusedAt);
+        // EOF(W) < refused(T, W): W still held T after its transport ended.
+        expect(eofAt).toBeLessThan(refusedAt);
       } else {
         // releaseAck(T, W) < acquire(T, X) < refused(T, X).
-        const released = at(
-          (one) => one.event === "release-ack" && one.holder === original?.writer,
+        const released = position(
+          order,
+          (one) => one.event === "release-ack" && one.thread === thread && one.holder === original,
         );
-        const acquired = at((one) => one.event === "acquire" && one.writer === occupant);
-        expect(released).toBeLessThan(acquired);
+        const acquired = position(
+          order,
+          (one) => one.event === "acquire" && one.thread === thread && one.writer === occupant,
+          released,
+        );
         expect(acquired).toBeLessThan(refusedAt);
       }
       const afterA = yield* chatRecords(held);
@@ -6083,35 +6224,100 @@ describe("same-host native writer recovery", () => {
 
       // Release only the recorded holder of T, and the host stays idle.
       yield* writers.release(thread, occupant);
-      const releasedAt = (yield* writers.events()).length;
+      const released = yield* writers.events();
+      const acknowledged = position(
+        released,
+        (one) =>
+          one.event === "release-ack" &&
+          one.thread === thread &&
+          one.holder === occupant &&
+          one.reason === "case",
+        refusedAt,
+      );
+      expect(acknowledged).toBe(released.length - 1);
       expect(owner.busy).toBe(false);
-      expect((yield* writers.events()).length).toBe(releasedAt);
+      expect(yield* writers.events()).toEqual(released);
 
       // B: a distinct, explicitly submitted message in the same host.
-      const next = yield* owner.message("Continue from the counted result.");
+      const next = yield* owner.message(textB);
       if (!next.ok) {
         throw next.error;
       }
       expect(next.value.failure).toBeUndefined();
       expect(next.value.output).toBe("Recovered.");
-      const recovered = (yield* writers.events()).slice(releasedAt);
-      expect(turns(recovered).map((one) => [one.thread, one.model, one.effort])).toEqual([
-        [thread, "gpt-6.1-sol", "low"],
-      ]);
+      const all = yield* writers.events();
+      const recovered = all.slice(released.length);
+      // Exactly one native turn arrived after the release, on T, at low, and
+      // its input carried B and not A.
+      expect(
+        turns(recovered).map((one) => [one.thread, one.model, one.effort, one.markers]),
+      ).toEqual([[thread, "gpt-6.1-sol", "low", [markerB]]]);
+      const startedB = position(
+        all,
+        (one) => one.event === "turn/start" && one.markers?.includes(markerB) === true,
+        acknowledged,
+      );
+      const acceptedB = all[position(all, (one) => one.event === "turn/accepted", startedB)];
+      expect(acceptedB?.thread).toBe(thread);
+      // The writer that accepted B took T after the release.
+      position(
+        all,
+        (one) =>
+          one.event === "acquire" && one.thread === thread && one.writer === acceptedB?.writer,
+        acknowledged,
+      );
+      // A reconnect to T that ACP answered, before B's prompt and its turn.
+      const reconnectB = position(
+        all,
+        (one) =>
+          one.event === "acp request" &&
+          (one.method === "session/resume" || one.method === "session/load") &&
+          one.target === thread,
+        acknowledged,
+      );
+      position(
+        all,
+        (one) =>
+          one.event === "acp response" &&
+          one.runtime === all[reconnectB]?.runtime &&
+          one.method === all[reconnectB]?.method &&
+          one.outcome === "ok",
+        reconnectB,
+      );
+      const promptedB = position(
+        all,
+        (one) =>
+          one.event === "acp request" && one.method === "session/prompt" && one.target === thread,
+        acknowledged,
+      );
+      expect(promptedB).toBeLessThan(startedB);
       expect(recovered.filter((one) => one.event === "thread/start")).toEqual([]);
       expect(recovered.filter((one) => one.event === "refused")).toEqual([]);
       // The setting is written through the runtime whose handle the held
       // ensure took, not through one an earlier request left behind.
-      const write = recovered.findIndex((one) => one.event === "host setConfigOption");
-      expect(recovered[write]).toMatchObject({ reason: "reasoning_effort=low" });
-      expect(recovered[write]?.runtime).toBe(
-        recovered.slice(0, write).findLast((one) => one.event === "host ensure")?.runtime,
+      const write = position(
+        all,
+        (one) => one.event === "host setConfigOption" && one.reason === "reasoning_effort=low",
+        acknowledged,
       );
-      expect(recovered.filter((one) => one.event === "connected")).toHaveLength(2);
-      const all = yield* writers.events();
+      expect(all[write]?.runtime).toBe(
+        all.slice(0, write).findLast((one) => one.event === "host ensure")?.runtime,
+      );
+
+      // Across the whole case: one native thread, no start ever carried A,
+      // one carried B, every start addressed T, and nothing closed the
+      // session at ACP or native level.
       expect(all.filter((one) => one.event === "thread/start")).toHaveLength(1);
-      expect(turns(all)).toHaveLength(3);
-      const hosted = all.filter((one) => one.event.startsWith("host "));
+      expect(turns(all).filter((one) => one.markers?.includes(markerA))).toEqual([]);
+      expect(turns(all).filter((one) => one.markers?.includes(markerB))).toHaveLength(1);
+      expect(turns(all).filter((one) => one.thread !== thread)).toEqual([]);
+      expect(
+        all.filter((one) => one.event === "acp request" && one.method === "session/close"),
+      ).toEqual([]);
+      expect(all.filter((one) => one.event === "thread/unsubscribe")).toEqual([]);
+      const hosted = all.filter(
+        (one) => one.event.startsWith("host ") || one.event.startsWith("acp "),
+      );
       expect(new Set(hosted.map((one) => one.pid))).toEqual(new Set([process.pid]));
       expect(
         new Set(hosted.filter((one) => one.sessionKey !== undefined).map((one) => one.sessionKey)),
@@ -6123,7 +6329,6 @@ describe("same-host native writer recovery", () => {
             .map((one) => one.resumeSessionId),
         ),
       ).toEqual(new Set([thread]));
-      expect(all.filter((one) => one.event === "thread/unsubscribe")).toEqual([]);
 
       expect(held.owner).toBe(owner);
       expect(held.execution.id).toBe(execution);
@@ -6133,8 +6338,8 @@ describe("same-host native writer recovery", () => {
       expect(reading.turns.map((one) => [one.status, one.asked, one.title ?? null])).toEqual([
         ["completed", "person", "Run the counted effect."],
         ["completed", "automatic", null],
-        ["failed", "person", "Summarize the counted result."],
-        ["completed", "person", "Continue from the counted result."],
+        ["failed", "person", textA],
+        ["completed", "person", textB],
       ]);
       expect(reading.turns.at(-1)?.sessionKey).toBe(sessionKey);
       expect(reading.feedback).toHaveLength(1);

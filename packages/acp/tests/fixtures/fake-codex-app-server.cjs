@@ -31,6 +31,8 @@ const { randomBytes } = require("node:crypto");
  * whose order is the order the steps happened in across processes. Thread names
  * are random so two connections never mint the same one, and turn `n`'s reply
  * is the text of `replies/<n>.txt`, `n` counting turns across the whole table.
+ * Each arriving `turn/start` names the `markers.json` strings its input
+ * carries, and `turn/accepted` follows only for a start the holder made.
  */
 const WRITERS = process.env.FAKE_CODEX_WRITERS;
 const CONNECTION = `connection-${randomBytes(4).toString("hex")}`;
@@ -91,6 +93,16 @@ function leave(reason) {
       event({ event: "release-ack", thread: holder.thread, holder: WRITER, reason });
     }
   }
+}
+
+/** Which of the case's request markers, listed in `markers.json`, a turn's input carries. */
+function markersIn(params) {
+  const path = join(WRITERS, "markers.json");
+  if (!fs.existsSync(path)) {
+    return [];
+  }
+  const input = JSON.stringify(params?.input ?? null);
+  return JSON.parse(fs.readFileSync(path, "utf8")).filter((marker) => input.includes(marker));
 }
 
 /** The table's next turn ordinal, and the reply scripted for it. */
@@ -515,6 +527,15 @@ function writerTable(message) {
       return true;
     }
     case "turn/start": {
+      // Recorded on arrival, before the holder check, so a start the table
+      // refuses is still counted with the request markers its input carried.
+      event({
+        event: "turn/start",
+        thread: threadId,
+        markers: markersIn(message.params),
+        model: message.params?.model ?? null,
+        effort: message.params?.effort ?? null,
+      });
       if (!holds(threadId)) {
         event({ event: "turn/start refused", thread: threadId });
         send({
@@ -527,13 +548,7 @@ function writerTable(message) {
       const { ordinal, text } = nextReply();
       const turnId = `turn:${threadId}:${ordinal}`;
       retaining ||= fs.existsSync(join(WRITERS, "retain", String(ordinal)));
-      event({
-        event: "turn/start",
-        thread: threadId,
-        turn: turnId,
-        model: message.params?.model ?? null,
-        effort: message.params?.effort ?? null,
-      });
+      event({ event: "turn/accepted", thread: threadId, turn: turnId });
       send({
         jsonrpc: "2.0",
         method: "turn/started",
