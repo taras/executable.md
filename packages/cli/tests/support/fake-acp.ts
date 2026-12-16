@@ -74,6 +74,8 @@ export interface HeldCancellation {
 
 /** One scripted turn: what the agent says, and what it asks for first. */
 export interface ScriptedTurn {
+  /** A concurrent conversation consumes this turn only when its prompt starts here. */
+  readonly promptPrefix?: string;
   /**
    * The reply text this turn streams, as one piece.
    *
@@ -893,7 +895,10 @@ export function createFakeAcp(): FakeAcp {
           // workflow that treats it as one is being tested against a fiction.
           // Two `<Plan>` sites with one scripted reply silently gave the second
           // site "" for exactly this reason.
-          const turn = scripted.shift();
+          const index = scripted.findIndex(
+            (turn) => turn.promptPrefix === undefined || input.text.startsWith(turn.promptPrefix),
+          );
+          const turn = index < 0 ? undefined : scripted.splice(index, 1)[0];
           if (turn === undefined) {
             throw new Error(
               `the fake agent was asked for turn ${prompts.length} and only ` +
