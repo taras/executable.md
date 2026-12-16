@@ -120,8 +120,10 @@ import {
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
   CONFIGURE_LABEL_WIDTH,
+  configureLabelOf,
   configureNoticesOf,
   configurePanelHeight,
+  configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -6269,29 +6271,48 @@ export function* prepareFrame(
     selector = fitted.value;
   }
   // Which staged headers need two rows, asked of the engine rather than
-  // counted: each header's one-row text is fitted to the width the engine
-  // measured for it, and a header whose text needs more than one row is drawn
-  // as two rows of its own pane's body.
-  const headerLines = workspaceHeaderLines(
-    view,
-    { ...measuringAt(widths, false, undefined), ...(selector === undefined ? {} : { selector }) },
-    widths,
-  );
+  // counted: each header's one-row width is measured against the room the
+  // engine gave it, and a header that overflows draws as two rows of its own
+  // pane's body.
+  const configureLabel = workspace ? configureLabelOf(view) : undefined;
+  const configureRoom = workspace ? configureRoomOf(widths) : undefined;
+  let configure: ReplFittedLabel | undefined;
+  const headerContext = (jumpToLatest = false): ReplPresentationContext => ({
+    ...measuringAt(widths, false, undefined),
+    ...(selector === undefined ? {} : { selector }),
+    ...(configure === undefined ? {} : { configure }),
+    ...(jumpToLatest ? { jumpToLatest: true } : {}),
+  });
   const wrapped = new Set<string>();
-  for (const line of headerLines) {
-    const fitted = yield* fitPlain(
-      renderer,
-      view.size,
-      [{ key: line.key, text: line.text }],
-      line.room,
-    );
-    if (!fitted.ok) {
-      return fitted;
+  const initialHeaders = workspaceHeaderLines(view, headerContext(), widths);
+  const measureConfigure =
+    configureLabel !== undefined &&
+    configureRoom !== undefined &&
+    initialHeaders.some((line) => line.key === "header:tray");
+  const headerBatch = [
+    ...initialHeaders.map((line) => line.text),
+    ...(measureConfigure ? [configureLabel] : []),
+  ];
+  if (headerBatch.length > 0) {
+    const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
+    if (!measuredHeaders.ok) {
+      return measuredHeaders;
     }
-    if (fitted.value.length > 1) {
-      wrapped.add(line.key);
+    for (const [index, line] of initialHeaders.entries()) {
+      if (measuredHeaders.value[index] > line.room) {
+        wrapped.add(line.key);
+      }
+    }
+    if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
+      const fitted = yield* fitCells(renderer, view.size, configureLabel, "", configureRoom);
+      if (!fitted.ok) {
+        return fitted;
+      }
+      configure = fitted.value;
+      wrapped.add("header:tray");
     }
   }
+  let showJumpToLatest = false;
   let messageText: number | undefined;
   let historyRoom: number | undefined;
   let historySpace: number | undefined;
@@ -6326,6 +6347,8 @@ export function* prepareFrame(
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(selector === undefined ? {} : { selector }),
+    ...(configure === undefined ? {} : { configure }),
+    ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -6623,18 +6646,19 @@ export function* prepareFrame(
       ? 1
       : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
   // The newest rows, because the end is where somebody is typing.
-  const shown =
+  const messageSlice = (rows: number): readonly string[] | undefined =>
     message.value === undefined
       ? undefined
       : Object.freeze(
           message.value.display
             .slice(
-              Math.max(0, Math.min(message.value.active, fittedRows - height)),
-              Math.max(0, Math.min(message.value.active, fittedRows - height)) + height,
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)),
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)) + rows,
             )
             .map((own) => own.text)
-            .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
+            .concat(Array.from({ length: Math.max(0, rows - fittedRows) }, () => "")),
         );
+  let shown = messageSlice(height);
   let placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
 
   let geometry =
@@ -6780,21 +6804,99 @@ export function* prepareFrame(
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
   const sessionSequence = sessions.prepare(view, widths.listBody);
-  const admission = admissionFor({
-    sessions: sessionSequence,
-    view,
-    manifest: placed.manifest,
-    widths,
-    reading: reading.value,
-    preview: preview.value,
-    chatSequence: chat.value,
-    queue: queued.value,
-    ...(tabList === undefined ? {} : { tabList }),
-    notices: notices.value,
-    details: details.value,
-    headerRefusalWindow,
-    boundsOf: (id: string) => geometry.value.boundsOf(id),
-  });
+  const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
+    admissionFor({
+      sessions: sessionSequence,
+      view,
+      manifest,
+      widths,
+      reading: reading.value,
+      preview: preview.value,
+      chatSequence: chat.value,
+      queue: queued.value,
+      ...(tabList === undefined ? {} : { tabList }),
+      notices: notices.value,
+      details: details.value,
+      headerRefusalWindow,
+      boundsOf: (id: string) => measured.boundsOf(id),
+    });
+  let admission = admitFrom(placed.manifest, geometry.value);
+  // `sidekick:latest` joins the tray only after chat admission proves newer
+  // rows lie below the viewport. Re-measure tray wrapping and viewport room
+  // with that control present so neither the tray nor the chat overflows.
+  if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+    showJumpToLatest = true;
+    const lateHeaders = workspaceHeaderLines(view, headerContext(true), widths).filter(
+      (line) => line.key === "header:tray" || line.key === "header:tray-actions",
+    );
+    let trayChanged = false;
+    if (lateHeaders.length > 0) {
+      const measuredLate = yield* measureCellWidths(
+        renderer,
+        view.size,
+        lateHeaders.map((line) => line.text),
+      );
+      if (!measuredLate.ok) {
+        return measuredLate;
+      }
+      for (const [index, line] of lateHeaders.entries()) {
+        if (measuredLate.value[index] > line.room && !wrapped.has(line.key)) {
+          wrapped.add(line.key);
+          trayChanged = true;
+        }
+      }
+    }
+    if (trayChanged || wrapped.has("header:tray-actions")) {
+      let nextHeight = height;
+      placed = measuringComposerAt(nextHeight);
+      geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
+      if (!geometry.ok) {
+        return geometry;
+      }
+      if (hasMessage && nextHeight > 1 && capacityOf(geometry.value.boundsOf(messageRoom)) === 0) {
+        placed = measuringComposerAt(1);
+        geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
+        if (!geometry.ok) {
+          return geometry;
+        }
+        const spare = capacityOf(geometry.value.boundsOf(messageRoom));
+        nextHeight = spare === 0 ? 1 : Math.min(nextHeight, spare);
+        if (nextHeight !== 1) {
+          placed = measuringComposerAt(nextHeight);
+          geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
+          if (!geometry.ok) {
+            return geometry;
+          }
+        }
+      }
+      if (presentedDrawer(view)?.kind === "configure") {
+        const trigger = geometry.value.boundsOf(`box:${inspection}:sidekick:configure`);
+        const layer = geometry.value.boundsOf("box:drawer:layer");
+        if (trigger !== undefined && layer !== undefined) {
+          const bottom = Math.floor(trigger.y);
+          const top = Math.max(
+            Math.floor(layer.y),
+            bottom - configurePanelHeight(view, widths.drawer, notices.value),
+          );
+          configureDrawer = {
+            x: Math.floor(trigger.x),
+            y: top,
+            width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+            height: Math.max(0, bottom - top),
+          };
+          placed = measuringComposerAt(nextHeight, configureDrawer);
+          geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
+          if (!geometry.ok) {
+            return geometry;
+          }
+        }
+      }
+      if (nextHeight !== height) {
+        shown = messageSlice(nextHeight);
+      }
+      admission = admitFrom(placed.manifest, geometry.value);
+    }
+  }
   const context: ReplPresentationContext = {
     historyRuns,
     widths,
@@ -6825,6 +6927,7 @@ export function* prepareFrame(
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
     selector,
+    ...(configure === undefined ? {} : { configure }),
     draft: draftRows,
     draftFrom,
     editors,
