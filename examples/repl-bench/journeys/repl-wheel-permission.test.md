@@ -48,6 +48,11 @@
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
     <ReplBench.WaitForText text=">Choice" present={false} />
     <ReplBench.WaitForText text="Enter decides" present={false} />
+    <ReplBench.Scroll delta={80} at={prose} />
+    <ReplBench.WaitForText text="Choice 99" />
+    <ReplBench.WaitForText text="[close]" />
+    <ReplBench.Scroll delta={-80} at={prose} />
+    <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>

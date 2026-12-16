@@ -686,7 +686,9 @@ describe("headless child ACP clients", () => {
       throw result.error;
     }
     yield* observing.halt();
-    expect(held.host.fake.decisions).toEqual(["allow_once"]);
+    expect(held.host.fake.responses.map((response) => response.optionId)).toEqual([
+      "allow-this-one",
+    ]);
     expect(held.root.session.agent.requests).toHaveLength(0);
     expect(notices.some((one) => one.type === "permission_decision_result")).toBe(true);
     yield* held.task.halt();

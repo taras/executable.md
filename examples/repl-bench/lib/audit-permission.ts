@@ -24,7 +24,7 @@ const AUDITS = [
   {
     turn: "audit-B",
     command: "git log -1 --oneline",
-    description: "Read the latest Git commit?",
+    description: "",
     choices: [
       { optionId: "allow-B", name: "Allow log once", kind: "allow_once" },
       { optionId: "deny-B", name: "Deny log once", kind: "reject_once" },
@@ -74,14 +74,13 @@ export default Plugin({
     for (const audit of AUDITS) {
       fixture.script({
         requestsTool: { command: audit.command, description: audit.description },
-        permissionChoices:
-          audit.turn === "audit-A" && existsSync(join(Deno.cwd(), "three-choices"))
-            ? [
-                audit.choices[0],
-                { optionId: "deny-with-note", name: "Decline with a note", kind: "reject_once" },
-                audit.choices[1],
-              ]
-            : audit.choices,
+        permissionChoices: existsSync(join(Deno.cwd(), "three-choices"))
+          ? [
+              audit.choices[0],
+              { optionId: "deny-with-note", name: "Decline with a note", kind: "reject_once" },
+              audit.choices[1],
+            ]
+          : audit.choices,
         reply: audit.reply,
         ...(audit.turn === "audit-A" ? { withdraw: withdrawal(log) } : {}),
       });
