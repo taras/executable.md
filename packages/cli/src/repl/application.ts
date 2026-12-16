@@ -8469,11 +8469,16 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
     materialize: materializeSessionRow,
     prepare(view, width) {
       const turns = chronology(view.model, view.live);
-      const human =
+      const entry =
         view.state.route.at === undefined && view.state.route.session === undefined
-          ? (workspaceEntry(view)?.order ??
-            view.model.entries.find((one) => one.key === view.state.humanRound)?.order)
+          ? (workspaceEntry(view) ??
+            view.model.entries.find((one) => one.key === view.state.humanRound))
           : undefined;
+      const human = entry?.order;
+      const decisions =
+        entry !== undefined && entry.key === view.state.humanRound
+          ? view.live.agent.decisions.filter((one) => one.entry === entry.key)
+          : [];
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
       const facts: (string | number | boolean | null | undefined)[] = [
@@ -8490,6 +8495,9 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         turns.length,
         human,
       ];
+      for (const decision of decisions) {
+        facts.push(decision.request, decision.choice, decision.by);
+      }
       for (const turn of turns) {
         facts.push(
           turn.key,
@@ -8580,6 +8588,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         compact,
         view.workspace?.feedback ?? [],
         human,
+        decisions,
       );
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
@@ -8621,6 +8630,7 @@ function sessionRows(
   compact = false,
   feedback: readonly ReplRecordedFeedback[] = [],
   human?: number,
+  decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
   const filter = state.route.session;
@@ -8681,6 +8691,15 @@ function sessionRows(
     entries.push(
       sessionLine(`sessions:round:${human}`, `── Round ${human} ──`, styleOf("pane-heading")),
     );
+    for (const decision of decisions) {
+      entries.push(
+        sessionLine(
+          `sessions:decision:${decision.request}`,
+          permissionReceipt(decision, width),
+          styleOf("metadata"),
+        ),
+      );
+    }
   }
   let named: string | undefined;
   for (const turn of turns) {
@@ -14667,18 +14686,29 @@ function roundPermissions(
     if (decision.entry !== entry) {
       continue;
     }
-    const what = decision.title === undefined ? "" : ` for ${decision.title}`;
-    const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
     rows.push({
       kind: "text",
       key: `sidekick:work:${entry}:decision:${decision.request}`,
-      text: `${CONTROL_ROOM}↳ ${chose}${what} · decided by ${
-        decision.by === "sidekick" ? "Sidekick" : "you"
-      }`,
+      text: permissionReceipt(decision),
       style: styleOf("metadata"),
     });
   }
   return rows;
+}
+
+function permissionReceipt(
+  decision: ReplAgentReading["decisions"][number],
+  width?: number,
+): string {
+  const what = decision.title === undefined ? "" : ` for ${decision.title}`;
+  const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
+  return fitLine(
+    [
+      { text: `${CONTROL_ROOM}↳ ${chose}${what}`, elide: true },
+      { text: ` · decided by ${decision.by === "sidekick" ? "Sidekick" : "you"}`, keep: true },
+    ],
+    width,
+  );
 }
 
 function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {

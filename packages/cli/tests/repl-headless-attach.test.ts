@@ -979,6 +979,7 @@ describe("headless live UI", () => {
     });
     held.host.fake.script({ requestsTool: "Write", reply: "Synthetic native work completed." });
     held.host.fake.script({ reply: "<Output>Permission round completed.</Output>" });
+    yield* click("∞");
     const working = yield* held.root.session.submit(promptChild("Run the permission entry."));
     if (!working.ok) {
       throw working.error;

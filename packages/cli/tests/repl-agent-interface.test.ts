@@ -2244,7 +2244,7 @@ describe("U2 — the program performs a permission, end to end", () => {
       // the tree, by the row "U2: activating it opens the drawer, and one choice
       // settles that request once", which reads the key the root holds.
       yield* page.until("the drawer closing", (one) => !drawerOpen(one));
-      expect(page.screen().shows(ALLOW_ONCE)).toBe(false);
+      expect(page.screen().shows("decided by you")).toBe(true);
       expect(page.screen().shows("review ·")).toBe(true);
 
       outcome = yield* leave(page);
@@ -4185,7 +4185,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       expect(stub.answers.get("call-1")).toBe(1);
       const back = yield* page.until(
         "the question again",
-        (one) => one.shows("Name the release") && !one.shows(ALLOW_ONCE),
+        (one) => one.shows("Name the release") && one.shows("[submit]"),
       );
       expect(back.shows("half typed")).toBe(true);
       expect(back.shows("[Permission requested]")).toBe(false);

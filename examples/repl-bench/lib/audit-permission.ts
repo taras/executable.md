@@ -74,7 +74,14 @@ export default Plugin({
     for (const audit of AUDITS) {
       fixture.script({
         requestsTool: { command: audit.command, description: audit.description },
-        permissionChoices: audit.choices,
+        permissionChoices:
+          audit.turn === "audit-A" && existsSync(join(Deno.cwd(), "three-choices"))
+            ? [
+                audit.choices[0],
+                { optionId: "deny-with-note", name: "Decline with a note", kind: "reject_once" },
+                audit.choices[1],
+              ]
+            : audit.choices,
         reply: audit.reply,
         ...(audit.turn === "audit-A" ? { withdraw: withdrawal(log) } : {}),
       });
