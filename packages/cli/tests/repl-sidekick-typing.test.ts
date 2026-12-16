@@ -219,6 +219,38 @@ describe("1048 — selected chat preparation", () => {
     expect(results[1]).toBe(results[0]);
   });
 
+  it("shows a permission receipt on the first frame after the decision", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 1, 1);
+    const view = typingView(read, WIDE);
+    const work = view.workspace?.work[0];
+    if (work === undefined) {
+      throw new Error("The conversation has no submitted Round.");
+    }
+    const store = createChatPreparationStore(createPlainFitStore());
+    const renderer = yield* useReplRenderer(WIDE);
+    const warm = yield* store.prepare(view, renderer, 68);
+    if (!warm.ok) {
+      throw warm.error;
+    }
+    const decision = {
+      entry: work.entry,
+      request: "audit",
+      title: "Run audit",
+      choice: "Deny once",
+      by: "sidekick" as const,
+    };
+    const updated = yield* store.prepare(
+      { ...view, live: { ...view.live, agent: { ...view.live.agent, decisions: [decision] } } },
+      renderer,
+      68,
+    );
+    if (!updated.ok) {
+      throw updated.error;
+    }
+    expect(updated.value.rows.some((row) => row.label.includes("decided by Sidekick"))).toBe(true);
+  });
+
   it("draws a new streamed and then acknowledged reply after warming the retained rows", function* () {
     const page = yield* useReplPage({ size: WIDE });
     yield* generateTypingHistory(page, 2, 32);

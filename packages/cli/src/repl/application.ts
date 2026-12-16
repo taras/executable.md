@@ -5246,6 +5246,24 @@ function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boole
   return facts;
 }
 
+function chatPermissionFacts(agent: ReplAgentReading): ChatFacts {
+  const facts: (string | number | boolean | undefined)[] = [agent.requests.length];
+  for (const request of agent.requests) {
+    facts.push(
+      request.key,
+      request.turn,
+      agent.turns.find((turn) => turn.key === request.turn)?.entry,
+      request.command ?? headline(permissionMessage(request)),
+      request.delegation?.state,
+      request.delegation?.state === "failed" ? request.delegation.reason : undefined,
+    );
+  }
+  for (const decision of agent.decisions) {
+    facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
+  }
+  return facts;
+}
+
 function sameChatFacts(left: ChatFacts, right: ChatFacts): boolean {
   return (
     left === right || (left.length === right.length && left.every((one, at) => one === right[at]))
@@ -5312,6 +5330,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     facts.push(
       one.message,
       one.entry,
+      one.settled,
       view.state.showUsage === true ? one.usageLine : undefined,
       entry?.key,
       entry?.order,
@@ -5374,6 +5393,8 @@ export function createChatPreparationStore(
     | {
         readonly facts: ChatFacts;
         readonly rowFacts: ChatFacts;
+        readonly agent: ReplAgentReading;
+        readonly permissions: ChatFacts;
         readonly projection: ReplSidekickReading["chat"] | undefined;
         readonly conversation: string | undefined;
         readonly showUsage: boolean;
@@ -5406,6 +5427,9 @@ export function createChatPreparationStore(
         held.rows === view.size.rows
           ? held
           : undefined;
+      const agent = view.live.agent;
+      const permissions =
+        previous?.agent === agent ? previous.permissions : chatPermissionFacts(agent);
       const reading = view.live.sidekick;
       const projection = reading?.immutableChat === true ? reading.chat : undefined;
       const conversation = reading?.reading;
@@ -5420,11 +5444,12 @@ export function createChatPreparationStore(
           : chatRowFacts(reading, showUsage);
       if (
         previous !== undefined &&
+        sameChatFacts(permissions, previous.permissions) &&
         sameChatFacts(rowFacts, previous.rowFacts) &&
         sameChatFacts(facts, previous.facts)
       ) {
-        if (rowFacts !== previous.rowFacts) {
-          held = { ...previous, rowFacts, projection, conversation, showUsage };
+        if (rowFacts !== previous.rowFacts || agent !== previous.agent) {
+          held = { ...previous, agent, permissions, rowFacts, projection, conversation, showUsage };
         }
         return Ok(previous.sequence);
       }
@@ -5608,6 +5633,8 @@ export function createChatPreparationStore(
           prefix: nextPrefix,
           facts,
           rowFacts,
+          agent,
+          permissions,
           projection,
           conversation,
           showUsage,
