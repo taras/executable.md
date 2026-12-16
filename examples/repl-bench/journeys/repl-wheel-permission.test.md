@@ -8,24 +8,32 @@
     <ReplBench.Key key="Tab" />
     <ReplBench.WaitForText text=">Submit" />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="asks:" as="permission" />
-    <ReplBench.Click at={permission} />
-    <ReplBench.WaitForText text="> [Choice 00]" as="first" />
-    <ReplBench.WaitForText text="Permission prose 44" present={false} />
+    <ReplBench.WaitForText text="Choice 00" />
+    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.Key key="ArrowDown" />
+    <ReplBench.WaitForText text=">Choice 00" as="first" />
+    <ReplBench.WaitForText text="Permission prose 00" present={false} />
     <ReplBench.Scroll delta={8} at={first} />
-    <ReplBench.WaitForText text="> [Choice 00]" at={first} />
-    <Each in={Array.from({length:39},(_,step)=>step+1)} let="choice">
+    <ReplBench.WaitForText text=">Choice 00" at={first} />
+    <Each in={Array.from({length:99},(_,step)=>step+1)} let="choice">
       <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text={"> [Choice "+String(choice).padStart(2,"0")+"]"} />
+      <ReplBench.WaitForText text={">Choice "+String(choice).padStart(2,"0")} />
     </Each>
-    <Each in={Array.from({length:39},(_,step)=>38-step)} let="choice">
+    <ReplBench.Resize columns={160} rows={30} />
+    <ReplBench.Key key="ArrowLeft" />
+    <ReplBench.WaitForText text=">Choice 98" />
+    <ReplBench.Resize columns={124} rows={30} />
+    <ReplBench.Key key="ArrowRight" />
+    <ReplBench.WaitForText text=">Choice 99" />
+    <Each in={Array.from({length:99},(_,step)=>98-step)} let="choice">
       <ReplBench.Key key="ArrowUp" />
-      <ReplBench.WaitForText text={"> [Choice "+String(choice).padStart(2,"0")+"]"} />
+      <ReplBench.WaitForText text={">Choice "+String(choice).padStart(2,"0")} />
     </Each>
     <Each in={[1,2,3,4,5,6,7,8]} let="page">
       <ReplBench.Key key="PageUp" />
     </Each>
-    <ReplBench.WaitForText text="Enter does nothing" />
+    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.WaitForText text="Tab regions" present={false} />
     <ReplBench.WaitForText text="Permission prose 01" as="prose" />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
     <ReplBench.Scroll delta={1} at={prose} />
@@ -38,12 +46,17 @@
     <ReplBench.Scroll delta={-1} at={prose} />
     <ReplBench.WaitForText text="Permission prose 01" at={prose} />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
-    <ReplBench.WaitForText text="Enter does nothing" />
+    <ReplBench.WaitForText text=">Choice" present={false} />
     <ReplBench.WaitForText text="Enter decides" present={false} />
+    <ReplBench.Scroll delta={80} at={prose} />
+    <ReplBench.WaitForText text="Choice 99" />
+    <ReplBench.WaitForText text="[close]" />
+    <ReplBench.Scroll delta={-80} at={prose} />
+    <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="[Choice 39]" as="last" />
+    <ReplBench.WaitForText text="Choice 99" as="last" />
     <ReplBench.WaitForText text="[close]" />
     <ReplBench.WaitForText text="completed." present={false} />
     <Each in={[1,2,3,4,5,6,7,8]} let="page">
@@ -51,8 +64,8 @@
     </Each>
     <ReplBench.WaitForText text="Permission prose 01" at={prose} />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
-    <ReplBench.WaitForText text="[Choice 00]" present={false} />
-    <ReplBench.WaitForText text="[Choice 39]" present={false} />
+    <ReplBench.WaitForText text="Choice 00" present={false} />
+    <ReplBench.WaitForText text="Choice 99" present={false} />
     <ReplBench.WaitForText text="[↑ earlier]" present={false} />
     <ReplBench.WaitForText text="[↓ later]" present={false} />
     <ReplBench.WaitForText text="[Scroll up]" present={false} />
@@ -60,12 +73,12 @@
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="[Choice 39]" at={last} />
+    <ReplBench.WaitForText text="Choice 99" at={last} />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="Ready for Entry 2" />
     <ReplBench.WaitForText text="│  Output" as="output" />
     <ReplBench.WaitForText text="│  Permission prompt completed." row={output.row+1} />
     <ReplBench.WaitForText text="✓ COMPLETED" />
-    <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 39." present={false} />
+    <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 99." present={false} />
   </ReplBench>
 </Test>

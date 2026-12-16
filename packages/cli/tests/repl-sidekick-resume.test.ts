@@ -26,7 +26,7 @@ import type { AgentConversation } from "@executablemd/agent/host";
 import { sidekickAssembly } from "../src/repl/sidekick/assembly.ts";
 import { createFakeAcp, makeRegistry, makeStore } from "./support/fake-acp.ts";
 import type { FakeAcp, FakeStore, ScriptedConfiguration } from "./support/fake-acp.ts";
-import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const AGENT = "scripted-sidekick";
 
@@ -158,5 +158,16 @@ describe("Sidekick resume through a changed adapter command", () => {
     expect(writes).toContain("set effort=high");
     expect(fake.configCalls.at(-1)).toBe("status");
     expect(fake.running(original)).toEqual({ model: "fast", effort: "high" });
+  });
+});
+
+describe("Sidekick permission consultation storage", () => {
+  it("a permission consultation completes without saving a machine session record", function* () {
+    const machine = makeStore();
+    const { owner, fake } = yield* useHarness(undefined, { acp: { sessionStore: machine } });
+    const reply = JSON.stringify({ optionId: "deny" });
+    fake.script({ reply });
+    expect(yield* owner.consult("Choose an offered option.")).toEqual(Ok(reply));
+    expect(machine.records.size).toBe(0);
   });
 });

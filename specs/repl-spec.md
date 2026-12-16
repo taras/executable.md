@@ -1226,10 +1226,81 @@ a denial. Correlated response outcomes are transient live-turn notices outside
 reply text and retained Prompt records; accepted means original-owner acceptance,
 not journal publication or completed work.
 
-A turn waiting for permission says so on its own row, and that is all arriving
-does: nothing moves, nothing takes focus, and nothing else stops. Activate it and
-a drawer shows what is being asked — its kind, the call, whose turn is waiting,
-and every choice the provider offered in the provider's order. A choice that
+A turn waiting for permission says so on its own row. A live request that needs
+a person's decision opens the Sessions drawer by itself when no other modal holds
+focus at the live head. The drawer shows the provider's title and tool-input description when supplied,
+the literal command when present, the tool kind and the waiting turn. A command
+without explanatory text is introduced by “Run this command?” Other requests
+without an explanation ask “Allow this tool request?” The provider's named
+choices appear in provider order, followed by **Let Sidekick decide** when available.
+The drawer renders them as one group of filled buttons with plain labels. They
+flow from left to right and wrap when the next button exceeds the available
+width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: a drawer that opened by itself puts focus on
+the request's reading rather than on a choice, so a key already in flight
+decides nothing and a person moves to a choice before Enter can select it.
+Escape and `[close]` keep their meaning and deny it. While another modal holds
+focus, or while a person is typing unfinished text in the Draft or the
+Sidekick's message, that input keeps focus and the request is offered as a
+`Permission requested` action — inside the modal, or in the footer. If a request arrives while the
+person is typing in either editor and its Round offers delegation, the chat
+buttons and footer action remain available after typing ends. The drawer
+opens when the person asks to answer. A request without delegation can open
+automatically once the screen is free. Activating the action opens the live request without answering it;
+settling or withdrawing that request returns to the interrupted modal — a route
+drawer, Configure, the Sidekick's question, the catalog or an inspection — with
+its input and the control that held focus. A request that arrived under a modal opens by itself once the
+screen is free again. A frozen position presents no live request.
+
+The drawer shows remaining time only for an effective deadline the host knows,
+never an estimated one. An ACP Prompt's timeout is counted inside its provider
+runtime from a moment the host does not observe, so no current provider gives
+the REPL a known deadline and the drawer shows no countdown; an unbounded
+Prompt shows none either. Presenting a request never changes its deadline. A
+request that expires or is withdrawn retires its drawer, its `Permission
+requested` action and its Sidekick actions, including while its turn is still
+cleaning up. A late activation, choice or delegated reply addressed to it
+settles nothing, including any later request.
+
+While the Sidekick reply that submitted the Round is still waiting in its
+Submit, the drawer and the submitting exchange offer **Let Sidekick decide**
+for that one request. The control is bound to the exact live request, the Round
+entry whose turn asked, and that Sidekick reply. With Follow on at arrival, the
+REPL starts this decision once, even while another request is open. With Follow
+off, the person may activate it explicitly. A request from a person-submitted
+Round waits for the person. Redraws and later changes to Follow do not start a
+consultation for a pending request. Each activation sends one prompt
+to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
+an in-memory history, the active conversation's agent, model and effort, and the
+Sidekick's restricted installation with no native tools, MCP servers, native
+permissions, response evaluation or controls. The held conversation, its
+dispatcher and the waiting Submit are untouched, so the decision cannot queue
+behind the Submit it is unblocking. The prompt carries the originating message,
+Round, asking turn, command, title, tool-input description and every offered option's `optionId`, name
+and kind as untrusted JSON data, and asks for exactly one JSON object naming one
+offered `optionId`.
+
+One attempt runs per request; a second activation while it runs does nothing,
+and the drawer and chat say Sidekick is deciding. A reply that is not one such
+object, names an option not offered, or arrives after the request changed
+settles nothing; the reason is shown and the person may answer directly or
+use **Let Sidekick decide** again. Immediately before delivery the reply is checked against the same live
+request and attempt. The first accepted choice, direct or delegated, settles the
+request and records who made it in the same step. For a person-submitted Round,
+the transcript shows that decision under its Round heading. An answered, withdrawn or
+expired request invalidates its attempt before anything else runs; the
+attempt's cancellation is then joined by a task the screen owns, off its frame
+loop, so a provider slow to acknowledge it holds nothing the person is using.
+Sidekick Stop invalidates and cancels it the same way, and command teardown
+joins it. A consultation that fails or throws fails only that attempt. Each
+consultation keeps its provider session record in memory and leaves none in the
+machine session store. Sidekick Stop leaves the admitted Round and its request directly
+answerable.
+
+When the tool call carries a string `rawInput.command`, the drawer shows that
+command whole, wrapped to the drawer, even where the provider's title is
+generic. While the Sidekick's chat is drawn, the drawer covers only the
+Transcript and selected work, so the chat that submitted the Round stays
+readable beside it. A choice that
 lasts says it lasts *for this Agent session*, because nothing here can make a
 rule that outlives the conversation asking. The drawer is windowed like the list
 behind it, so however many options a provider offers, each one can be reached and
@@ -1420,7 +1491,8 @@ editable value. Escape closes the top drawer, including the catalog.
 
 History over a held form or Configure contains input in its own modal and closes
 to the exact surviving opener. Form values and carets remain held underneath.
-Permission close settles its denial before restoring its waiting turn; entry
+Permission close settles its denial before restoring its waiting turn, or the
+modal it interrupted; entry
 question close discards its values, Sidekick question close keeps them, and
 Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
@@ -1433,7 +1505,7 @@ guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
 directions appropriate to the focused control. Fit this guidance to the measured
 drawer width in as many rows as it takes. Its rows reduce the scrolling Content
-window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size) omits these guidance rows.
+window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size), the live permission drawer and the entry's own question drawer omit these guidance rows: those show what is asked and the controls that answer it, and their keys behave as described above.
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
@@ -2134,11 +2206,12 @@ whatever the thing that failed said, and what failed may be a compiler; the
 unbounded text stays in the file, which is where something unbounded belongs. An
 entry that did not fail is given no failure text.
 
-**A waiting permission is announced, not taken.** Permission belongs to Sessions.
-A request arriving while another surface is being read says that it is waiting and
-where it is answered; it moves no route, opens no drawer, takes no focus, and
-changes neither the selected entry, the conversation filter, the draft nor the
-history position. The control that answers it is the one Sessions already had.
+**A waiting permission is presented, not decided.** Permission belongs to
+Sessions. A live request that needs a person opens the Sessions permission drawer
+on a free screen and changes neither the draft nor the history position. Under
+another modal it is offered as `Permission requested`, and that modal keeps focus
+and its input. Neither presentation answers the request. The control that answers
+it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
 that submitting is unavailable there, and offers the way back to the head as a
@@ -2357,6 +2430,16 @@ round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›`.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
+
+Each pending native permission request stays under the Round that submitted it,
+including when another message arrives. The request shows the command the agent
+wants to run (or the prompt headline when there is no command). Its filled
+**Answer permission** button appears directly below and opens the live request.
+When delegation is available, **Let Sidekick decide** sits beside it on the same
+row. If delegation fails, the reason appears between the command or prompt and
+its buttons. Once this process settles the request, the submitting exchange shows which
+choice was made and whether the person or Sidekick decided it. None of these
+lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
@@ -4720,6 +4803,12 @@ in the control outcome and adds the corresponding PNG to the next live
 feedback prompt, in control order. Image bytes remain in the session assets
 and the live request. Recovered feedback gives the retained references and
 asks the agent to request the assets again if it needs to see them.
+
+A Round permission delegated to Sidekick is not a Sidekick message. It never
+enters the dispatch service, reserves no active cycle, appends no message and
+waits behind nothing: it runs as one prompt in its own short-lived conversation
+while the exchange that submitted the Round stays in its Submit. See
+[Permission: a live request, and a retained audit](#permission-a-live-request-and-a-retained-audit).
 
 One shared dispatch service owns a Sidekick message exchange through generation,
 control evaluation, automatic feedback and joined cleanup. UI Send and Retry

@@ -392,7 +392,7 @@ describe("Tier AP — ACPX provider", () => {
       const signal = new AbortController().signal;
       const routed = yield* until(options!.onPermissionRequest!(request, { signal }));
       // Routed to the active prompt scope: the base policy denies.
-      expect(routed).toEqual({ outcome: "reject_once" });
+      expect(routed).toEqual({ outcome: "selected", optionId: "opt-reject" });
 
       const stale = yield* until(
         options!.onPermissionRequest!(
@@ -488,7 +488,7 @@ describe("Tier AP — ACPX provider", () => {
         options!.onPermissionRequest!(request, { signal: new AbortController().signal }),
       );
       // The scoped policy — not ACPX's mode resolver — decided.
-      expect(routed).toEqual({ outcome: "allow_once" });
+      expect(routed).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       harness.turns[0]!.finish([{ type: "text_delta", text: "ok", stream: "output" }], {
         status: "completed",
@@ -560,7 +560,7 @@ describe("Tier AP — ACPX provider", () => {
       const routedB = yield* until(
         options!.onPermissionRequest!(request("id-B"), { signal: abort }),
       );
-      expect(routedB).toEqual({ outcome: "allow_once" });
+      expect(routedB).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       // The stale id A no longer routes.
       const staleA = yield* until(
@@ -1865,7 +1865,7 @@ describe("Tier WAP — strict workflow Agent profile", () => {
       );
       // The authored policy decided, which is what `xmd run` has always done.
       expect(consulted).toBe(1);
-      expect(decision).toEqual({ outcome: "allow_once" });
+      expect(decision).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       harness.turns[0]!.finish([{ type: "text_delta", text: "ok", stream: "output" }], {
         status: "completed",

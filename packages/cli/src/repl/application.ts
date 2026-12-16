@@ -38,6 +38,7 @@ import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
 import { messageOrigin } from "./sidekick/origin.ts";
+import { delegationPrompt } from "./sidekick/permission-delegation.ts";
 import type { MessageOrigin } from "./sidekick/history.ts";
 import { Ok, type Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
@@ -73,7 +74,7 @@ import {
   drawerLayerProps,
   sidekickNoticeProps,
   sidekickNoticeWidth,
-  drawerRect,
+  routeDrawerRect,
   sidekickDrawerRect,
   footerProps,
   inspectionWidth,
@@ -812,6 +813,7 @@ function conversations(turns: readonly ReplSessionTurn[]): readonly string[] {
 export const NO_AGENT: ReplAgentReading = Object.freeze({
   turns: Object.freeze([]),
   requests: Object.freeze([]),
+  decisions: Object.freeze([]),
   slots: Object.freeze([]),
 });
 
@@ -1156,6 +1158,19 @@ export interface ReplState {
   readonly lastSidekickTab?: string;
   readonly tabOffsets?: ReadonlyMap<string, number>;
   readonly heldHistory?: true;
+  /**
+   * The route a permission drawer interrupted, held while that request is answered.
+   *
+   * Set only when the request opened over another modal. The interrupted
+   * modal's typed values stay in their own state members; this is how the
+   * screen returns to it once the request is settled or withdrawn.
+   */
+  readonly permissionReturn?: {
+    readonly route: ReplRoute;
+    readonly heldHistory: true | undefined;
+    /** The control that held focus in the interrupted modal, where known. */
+    readonly focus?: string;
+  };
   readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
@@ -1407,6 +1422,19 @@ export type ReplIntent =
       readonly request: string;
       readonly option: string | undefined;
       readonly turn: string;
+    }
+  /**
+   * Ask the Sidekick to decide one pending request, once.
+   *
+   * The prompt is assembled from the request and its originating exchange at
+   * the moment of activation; the root opens a separate one-prompt
+   * conversation and delivers an accepted choice only if this exact request is
+   * still the one waiting.
+   */
+  | {
+      readonly kind: "delegate-permission";
+      readonly request: string;
+      readonly prompt: string;
     }
   /**
    * End the command.
@@ -1858,6 +1886,9 @@ export function answered(state: ReplState, model: ReplModel, answer: Json): Repl
  * waiting rather than to wherever the drawer was opened from.
  */
 export function permissionSettled(state: ReplState, turn: string): ReplState {
+  if (state.permissionReturn !== undefined) {
+    return permissionReturned(state);
+  }
   return Object.freeze({
     ...state,
     permission: undefined,
@@ -1883,6 +1914,9 @@ export function permissionSettled(state: ReplState, turn: string): ReplState {
  * reports a choice or a denial, because none was made.
  */
 export function permissionWithdrawn(state: ReplState): ReplState {
+  if (state.permissionReturn !== undefined) {
+    return permissionReturned(state);
+  }
   return Object.freeze({
     ...state,
     permission: undefined,
@@ -1894,6 +1928,141 @@ export function permissionWithdrawn(state: ReplState): ReplState {
     }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
   });
+}
+
+/**
+ * The submitting Sidekick reply and Round a pending request may be delegated from.
+ *
+ * Only while that reply's Submit is still waiting on the Round whose turn asked.
+ */
+export function delegationOrigin(
+  model: ReplModel,
+  live: ReplLive,
+  request: ReplLivePermission,
+): { readonly entry: string; readonly message: string } | undefined {
+  const entry = live.agent.turns.find((turn) => turn.key === request.turn)?.entry;
+  if (entry === undefined || live.sidekick === undefined || live.sidekick.current === false) {
+    return undefined;
+  }
+  const work = associatedWork(model, live.sidekick).find(
+    (one) => one.entry === entry && one.settled !== true,
+  );
+  return work === undefined ? undefined : { entry, message: work.message };
+}
+
+const DELEGATE_BUTTON = "drawer:permission:delegate";
+const DELEGATE_LABEL = "Let Sidekick decide";
+
+function permissionButton(key: string): boolean {
+  return key.startsWith("drawer:permission:choice:") || key === DELEGATE_BUTTON;
+}
+
+/**
+ * The Sidekick-submitted Round a pending request may be delegated from, or why not.
+ *
+ * Bound to the exact request key, the Round entry whose turn asked, and the
+ * Sidekick reply whose Submit admitted that entry and is still waiting on it.
+ */
+function delegationTarget(
+  model: ReplModel,
+  live: ReplLive,
+  key: string,
+  entry: string,
+  message: string,
+): { readonly request: ReplLivePermission; readonly prompt: string } | string {
+  const request = live.agent.requests.find((candidate) => candidate.key === key);
+  if (request === undefined) {
+    return "that permission request is no longer waiting.";
+  }
+  if (request.delegation?.state === "asking") {
+    return "Sidekick is already deciding this request.";
+  }
+  const origin = delegationOrigin(model, live, request);
+  if (origin === undefined || origin.entry !== entry || origin.message !== message) {
+    return "the Sidekick reply that submitted this Round is no longer waiting on it.";
+  }
+  const sidekick = live.sidekick;
+  const turn = live.agent.turns.find((candidate) => candidate.key === request.turn);
+  if (sidekick === undefined || turn === undefined) {
+    return "the Sidekick reply that submitted this Round is no longer waiting on it.";
+  }
+  const round = model.entries.find((candidate) => candidate.key === entry)?.order ?? 0;
+  // The person's message the submitting reply answered: its own request link
+  // where the history establishes one, otherwise the nearest earlier person row
+  // of the same conversation.
+  const at = sidekick.chat.findIndex((item) => item.key === message);
+  const reply = sidekick.chat[at];
+  const asked =
+    reply === undefined
+      ? undefined
+      : reply.request !== undefined
+        ? sidekick.chat.find((item) => item.key === reply.request)?.text
+        : sidekick.chat
+            .slice(0, at)
+            .reverse()
+            .find((item) => item.kind === "person" && item.conversation === reply.conversation)
+            ?.text;
+  return {
+    request,
+    prompt: delegationPrompt(request, { message: asked, round, turn: turn.prompt }),
+  };
+}
+
+/**
+ * The modal a permission drawer interrupted, given back once that request is over.
+ *
+ * Its route and held History come back exactly as they were. Its typed values
+ * never left their own state members, so returning restores the input that was
+ * interrupted rather than a fresh form.
+ */
+function permissionReturned(state: ReplState): ReplState {
+  const held = state.permissionReturn;
+  if (held === undefined) {
+    return state;
+  }
+  const { permissionReturn: _, ...rest } = state;
+  return Object.freeze({
+    ...rest,
+    permission: undefined,
+    route: held.route,
+    heldHistory: held.heldHistory,
+    restore:
+      held.focus === undefined ? undefined : Object.freeze({ kind: "reveal", key: held.focus }),
+    viewports: Object.freeze({ ...state.viewports, permission: 0 }),
+    refusal: undefined,
+  });
+}
+
+/**
+ * Whether nothing modal stands where an arriving permission would be presented.
+ *
+ * Read from state rather than from a frame, and conservatively: a held form,
+ * Configure, the catalog, a discard confirmation, an inspection or any route
+ * drawer counts as occupied, so an arriving request never covers input somebody
+ * is in the middle of. A frozen position is never free, because the live head's
+ * requests do not reach it.
+ */
+export function permissionPresentable(state: ReplState, focused?: string): boolean {
+  // Unfinished text somebody is typing is occupied too: the request is offered
+  // as `Permission requested` rather than taking the keys mid-word.
+  const typingDraft =
+    state.draft.length > 0 &&
+    (focused === "footer:input" || focused?.startsWith("draft:value:") === true);
+  const typingMessage =
+    state.message.length > 0 &&
+    (focused === "sidekick:message" || focused?.startsWith("sidekick:message:value:") === true);
+  return (
+    !typingDraft &&
+    !typingMessage &&
+    state.route.at === undefined &&
+    state.permission === undefined &&
+    state.route.drawers.length === 0 &&
+    state.confirmingDiscard !== true &&
+    !state.catalog &&
+    state.asking?.open !== true &&
+    !state.configuring.open &&
+    state.inspection === undefined
+  );
 }
 
 /**
@@ -3151,8 +3320,28 @@ export function reduceRepl(
       // to be the one already holding it. A refusal keeps neither.
       const first = live.agent.requests.find((request) => request.key === action.request)
         ?.choices[0];
+      // Another modal keeps its input underneath: its route is held aside and
+      // given back when this request is over. The Sessions surface holds only
+      // this drawer, so the interrupted stack cannot stay mounted beside it.
+      const interrupting =
+        state.permissionReturn === undefined &&
+        (state.route.drawers.some((drawer) => drawer.kind !== "live-permission") ||
+          state.asking?.open === true ||
+          state.configuring.open ||
+          state.catalog ||
+          state.confirmingDiscard === true ||
+          state.inspection !== undefined);
       const holding = Object.freeze({
         ...state,
+        ...(interrupting
+          ? {
+              permissionReturn: Object.freeze({
+                route: state.route,
+                heldHistory: state.heldHistory,
+              }),
+              heldHistory: undefined,
+            }
+          : {}),
         permission: action.request,
         restore:
           first === undefined
@@ -3176,7 +3365,14 @@ export function reduceRepl(
           // where the screen put it. Selecting a request is a statement about
           // going to the request, so the location says so.
           surface: "sessions",
-          drawers: Object.freeze([...state.route.drawers, opening]),
+          drawers: Object.freeze(
+            interrupting || state.permissionReturn !== undefined
+              ? [opening]
+              : [
+                  ...state.route.drawers.filter((drawer) => drawer.kind !== "live-permission"),
+                  opening,
+                ],
+          ),
         },
         live,
       );
@@ -3200,6 +3396,16 @@ export function reduceRepl(
           option: action.option,
           turn: pending.turn,
         },
+      };
+    }
+    case "delegate-permission": {
+      const target = delegationTarget(model, live, action.request, action.entry, action.message);
+      if (typeof target === "string") {
+        return refuse(state, target);
+      }
+      return {
+        state: Object.freeze({ ...state, refusal: undefined }),
+        intent: { kind: "delegate-permission", request: action.request, prompt: target.prompt },
       };
     }
     case "dismiss-permission": {
@@ -4235,6 +4441,24 @@ export function withoutLiveDrawers(state: ReplState): ReplState {
  * filling it in never offered it.
  */
 export function elicitWithdrawn(state: ReplState): ReplState {
+  const held = state.permissionReturn;
+  if (held !== undefined && held.route.drawers.some((drawer) => drawer.kind === "live-elicit")) {
+    // The question ended while a permission drawer covered it, so the route
+    // that drawer returns to no longer holds the question either.
+    return Object.freeze({
+      ...state,
+      form: EMPTY_FORM,
+      permissionReturn: Object.freeze({
+        ...held,
+        route: Object.freeze({
+          ...held.route,
+          drawers: Object.freeze(
+            held.route.drawers.filter((drawer) => drawer.kind !== "live-elicit"),
+          ),
+        }),
+      }),
+    });
+  }
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
   if (remaining.length === state.route.drawers.length) {
     return state;
@@ -4404,14 +4628,16 @@ type ReplChatComposed =
        */
       readonly lines?: readonly ReplMarkdownLine[];
     }
-  | {
-      readonly kind: "control";
-      readonly key: string;
-      readonly label: string;
-      readonly action: { readonly [name: string]: Json };
-      readonly style: ReplRowStyle;
-      readonly button?: true;
-    };
+  | (ReplChatControl & { readonly companion?: ReplChatControl });
+
+interface ReplChatControl {
+  readonly kind: "control";
+  readonly key: string;
+  readonly label: string;
+  readonly action: { readonly [name: string]: Json };
+  readonly style: ReplRowStyle;
+  readonly button?: true;
+}
 
 function chatRetry(asked: {
   readonly conversation: string;
@@ -4831,7 +5057,15 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     return false;
   }
   if (before.kind === "control" || next.kind === "control") {
-    return before.kind === "control" && next.kind === "control" && before.label === next.label;
+    return (
+      before.kind === "control" &&
+      next.kind === "control" &&
+      before.label === next.label &&
+      (before.companion === next.companion ||
+        (before.companion !== undefined &&
+          next.companion !== undefined &&
+          sameSettledChatItem(before.companion, next.companion)))
+    );
   }
   if (
     before.text !== next.text ||
@@ -4914,6 +5148,9 @@ function chatSequence(
   }
   for (const [at, one] of rows.entries()) {
     positions.set(one.key, at);
+    if (one.kind === "control" && one.companion !== undefined) {
+      positions.set(one.companion.key, at);
+    }
   }
   return {
     rows,
@@ -4972,7 +5209,11 @@ function chatWindow(view: ReplView, context: ReplPresentationContext): readonly 
   const materialize = context.chatMaterialize ?? materializeChatRow;
   return sequence.rows
     .slice(held.from, held.from + held.count)
-    .map((one) => materialize(one, view.focused));
+    .flatMap((one) =>
+      one.kind === "control" && one.companion !== undefined
+        ? [materialize(one, view.focused), materialize(one.companion, view.focused)]
+        : [materialize(one, view.focused)],
+    );
 }
 
 type ChatFacts = readonly (string | number | boolean | null | undefined)[];
@@ -5001,6 +5242,24 @@ function chatRowFacts(reading: ReplSidekickReading | undefined, showUsage: boole
       one.origin?.kind,
       one.origin?.kind === "acp" ? one.origin.attachment : undefined,
     );
+  }
+  return facts;
+}
+
+function chatPermissionFacts(agent: ReplAgentReading): ChatFacts {
+  const facts: (string | number | boolean | undefined)[] = [agent.requests.length];
+  for (const request of agent.requests) {
+    facts.push(
+      request.key,
+      request.turn,
+      agent.turns.find((turn) => turn.key === request.turn)?.entry,
+      request.command ?? headline(permissionMessage(request)),
+      request.delegation?.state,
+      request.delegation?.state === "failed" ? request.delegation.reason : undefined,
+    );
+  }
+  for (const decision of agent.decisions) {
+    facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
   }
   return facts;
 }
@@ -5071,6 +5330,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     facts.push(
       one.message,
       one.entry,
+      one.settled,
       view.state.showUsage === true ? one.usageLine : undefined,
       entry?.key,
       entry?.order,
@@ -5133,6 +5393,8 @@ export function createChatPreparationStore(
     | {
         readonly facts: ChatFacts;
         readonly rowFacts: ChatFacts;
+        readonly agent: ReplAgentReading;
+        readonly permissions: ChatFacts;
         readonly projection: ReplSidekickReading["chat"] | undefined;
         readonly conversation: string | undefined;
         readonly showUsage: boolean;
@@ -5165,6 +5427,9 @@ export function createChatPreparationStore(
         held.rows === view.size.rows
           ? held
           : undefined;
+      const agent = view.live.agent;
+      const permissions =
+        previous?.agent === agent ? previous.permissions : chatPermissionFacts(agent);
       const reading = view.live.sidekick;
       const projection = reading?.immutableChat === true ? reading.chat : undefined;
       const conversation = reading?.reading;
@@ -5179,11 +5444,12 @@ export function createChatPreparationStore(
           : chatRowFacts(reading, showUsage);
       if (
         previous !== undefined &&
+        sameChatFacts(permissions, previous.permissions) &&
         sameChatFacts(rowFacts, previous.rowFacts) &&
         sameChatFacts(facts, previous.facts)
       ) {
-        if (rowFacts !== previous.rowFacts) {
-          held = { ...previous, rowFacts, projection, conversation, showUsage };
+        if (rowFacts !== previous.rowFacts || agent !== previous.agent) {
+          held = { ...previous, agent, permissions, rowFacts, projection, conversation, showUsage };
         }
         return Ok(previous.sequence);
       }
@@ -5367,6 +5633,8 @@ export function createChatPreparationStore(
           prefix: nextPrefix,
           facts,
           rowFacts,
+          agent,
+          permissions,
           projection,
           conversation,
           showUsage,
@@ -7522,6 +7790,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
   }
+  // A live request held back because a person is in the middle of typing is
+  // offered here, beside the input it would otherwise have interrupted.
+  const requested = modal ? undefined : permissionRequested(view);
+  if (requested !== undefined && offering("footer:permission")) {
+    items.push(
+      row(
+        "footer:permission",
+        "[Permission requested]",
+        { select: "permission", request: requested.key },
+        styleOf("waiting"),
+        { here: view.focused },
+      ),
+    );
+  }
   if (live.question !== undefined && state.route.at === undefined && offering("footer:asked")) {
     items.push(
       row(
@@ -8214,11 +8496,16 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
     materialize: materializeSessionRow,
     prepare(view, width) {
       const turns = chronology(view.model, view.live);
-      const human =
+      const entry =
         view.state.route.at === undefined && view.state.route.session === undefined
-          ? (workspaceEntry(view)?.order ??
-            view.model.entries.find((one) => one.key === view.state.humanRound)?.order)
+          ? (workspaceEntry(view) ??
+            view.model.entries.find((one) => one.key === view.state.humanRound))
           : undefined;
+      const human = entry?.order;
+      const decisions =
+        entry !== undefined && entry.key === view.state.humanRound
+          ? view.live.agent.decisions.filter((one) => one.entry === entry.key)
+          : [];
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
       const facts: (string | number | boolean | null | undefined)[] = [
@@ -8235,6 +8522,9 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         turns.length,
         human,
       ];
+      for (const decision of decisions) {
+        facts.push(decision.request, decision.choice, decision.by);
+      }
       for (const turn of turns) {
         facts.push(
           turn.key,
@@ -8325,6 +8615,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         compact,
         view.workspace?.feedback ?? [],
         human,
+        decisions,
       );
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
@@ -8366,6 +8657,7 @@ function sessionRows(
   compact = false,
   feedback: readonly ReplRecordedFeedback[] = [],
   human?: number,
+  decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
   const filter = state.route.session;
@@ -8426,6 +8718,15 @@ function sessionRows(
     entries.push(
       sessionLine(`sessions:round:${human}`, `── Round ${human} ──`, styleOf("pane-heading")),
     );
+    for (const decision of decisions) {
+      entries.push(
+        sessionLine(
+          `sessions:decision:${decision.request}`,
+          permissionReceipt(decision, width),
+          styleOf("metadata"),
+        ),
+      );
+    }
   }
   let named: string | undefined;
   for (const turn of turns) {
@@ -8522,7 +8823,10 @@ function sessionRows(
       // somebody activates it.
       const asks: readonly ReplLabelPart[] = [
         { text: "    asks: " },
-        { text: headline(request.title ?? request.toolCallId), elide: true },
+        {
+          text: headline(request.command ?? permissionMessage(request)),
+          elide: true,
+        },
       ];
       entries.push(
         state.route.surface === "sessions"
@@ -8919,7 +9223,8 @@ function outcomeOf(audit: ReplAgentPermission): string {
 export function previewedMessage(view: ReplView): string | undefined {
   const open = view.selection.drawers.at(-1);
   if (open?.kind === "live-permission") {
-    return view.live.agent.requests.find((request) => request.key === view.state.permission)?.title;
+    const request = view.live.agent.requests.find((one) => one.key === view.state.permission);
+    return request === undefined ? undefined : permissionMessage(request);
   }
   if (open !== undefined) {
     return open.kind === "live-elicit" ? view.live.question?.message : undefined;
@@ -9038,6 +9343,21 @@ function presentedCatalog(view: ReplView): boolean {
   return view.selection.drawers.length === 0 && view.state.catalog && staged(view) !== undefined;
 }
 
+/**
+ * Whether the open permission drawer stands beside the drawn Sidekick chat.
+ *
+ * One answer for measurement, painting and hit testing, so the chat that
+ * submitted a Round stays readable while its request is being answered.
+ */
+export function permissionBesideConversation(view: ReplView): boolean {
+  return (
+    view.selection.drawers.at(-1)?.kind === "live-permission" &&
+    staged(view) !== undefined &&
+    profileFor(view.size) !== "narrow" &&
+    showingSidekick(view)
+  );
+}
+
 /** Whether this view's Sidekick pane is the one being drawn. */
 function showingSidekick(view: ReplView): boolean {
   return profileFor(view.size) === "narrow"
@@ -9096,7 +9416,8 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
     view.selection.drawers.length > 0 || view.state.confirmingDiscard || presentedCatalog(view)
-      ? (context.drawer ?? drawerRect(view.size, workspace))
+      ? (context.drawer ??
+        routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
       : configuring && workspace && sidekick !== undefined
         ? (context.configureDrawer ?? {
             ...sidekick,
@@ -9277,6 +9598,20 @@ function drawerFor(
       row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action"), {
         here: view.focused,
       }),
+    );
+  }
+  const requested = permissionRequested(view);
+  if (requested !== undefined) {
+    // Opening the live request answers nothing, and the modal it covers keeps
+    // its input until the request is over.
+    rows.push(
+      row(
+        "drawer:permission:requested",
+        "[Permission requested]",
+        { select: "permission", request: requested.key },
+        styleOf("waiting"),
+        { here: view.focused },
+      ),
     );
   }
   if (!inline && offered("footer:history")) {
@@ -9818,22 +10153,15 @@ function drawerContent(
     if (request === undefined) {
       return undefined;
     }
-    title = drawerTitle("Permission", request.title, width);
+    title = "Permission requested";
     titleStyle = styleOf("question-title");
     // One window over the whole of it. `options` is the provider's, and nothing
     // bounds how many it offers: a drawer that described every choice would have
     // layout clip the last ones, which are exactly the ones a person scrolled
     // down to find.
-    for (const placed of permissionContent(
-      view.model,
-      view.live,
-      request,
-      width,
-      view.focused,
-      preview,
-    )) {
-      content.push({ described: placed });
-    }
+    content.push(
+      ...permissionContent(view.model, view.live, request, width, view.focused, preview, notices),
+    );
     dismissing = request.key;
   } else if (open.kind === "history") {
     title = "History";
@@ -10241,7 +10569,7 @@ export interface ReplDrawerNotice {
 export const NOTICE_INDENT = "  ";
 
 /**
- * The notices this Configure drawer would say, in the order it says them.
+ * The provider labels and notices to fit in the open drawer.
  *
  * One answer for two readers: the preparation that fits them to the interior
  * the frame measured, and the builder that draws the rows that fitting
@@ -10250,7 +10578,19 @@ export const NOTICE_INDENT = "  ";
  * counts code units rather than cells, which is how a seventy-character token
  * came to be drawn as nothing at all.
  */
-export function configureNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
+export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
+  if (view.selection.drawers.at(-1)?.kind === "live-permission") {
+    const request = view.live.agent.requests.find((one) => one.key === view.state.permission);
+    if (request === undefined) {
+      return [];
+    }
+    const labels = request.choices.map((choice) => ({
+      key: `drawer:permission:choice:${choice.optionId}`,
+      text: permissionLabel(choice),
+    }));
+    labels.push({ key: DELEGATE_BUTTON, text: DELEGATE_LABEL });
+    return labels;
+  }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
 }
@@ -10338,14 +10678,14 @@ function noticesOf(view: ReplView, held: ReplConfiguring): readonly ReplDrawerNo
 export const CONFIGURE_LABEL_WIDTH = 8;
 const CONFIGURE_AGENT_PROMPT = "Agent ".padEnd(CONFIGURE_LABEL_WIDTH - 1);
 
-function configurePart(part: Described, group: string, width?: number): Described {
+function drawerRowPart(part: Described, group: string, width?: number): Described {
   const read = readDescription(part.description);
   return {
     ...part,
     description: describeNode<ReplAction>({
       key: read.key,
       component: read.component,
-      input: { ...fields(read.input), configureGroup: group, configureWidth: width ?? null },
+      input: { ...fields(read.input), drawerGroup: group, partWidth: width ?? null },
       ...(read.focus ? { focus: true } : {}),
     }),
   };
@@ -10358,12 +10698,12 @@ function configureLine(
   choiceWidth?: number,
 ): DrawerRow {
   return {
-    described: configurePart(
+    described: drawerRowPart(
       line(key, ` ${label}`, styleOf("action-label")),
       key,
       CONFIGURE_LABEL_WIDTH - 1,
     ),
-    companions: choices.map((choice) => configurePart(choice, key, choiceWidth)),
+    companions: choices.map((choice) => drawerRowPart(choice, key, choiceWidth)),
   };
 }
 
@@ -10664,7 +11004,7 @@ function flatReveals(
     .map((one, at) => ({ one, at: one.at ?? at }))
     .filter(({ one }) => {
       const read = readDescription(one.description);
-      return isControl(read.component, read.input);
+      return isControl(read.component, read.input) && fields(read.input)?.["pointerOnly"] !== true;
     });
   const found = new Map<string, Readonly<Record<string, string>>>();
   for (const [index, row] of controls.entries()) {
@@ -10677,6 +11017,9 @@ function flatReveals(
       [1, "ArrowDown", "Alt+ArrowDown"],
     ] satisfies readonly (readonly [number, string, string])[]) {
       const other = controls[index + step];
+      if (other !== undefined && permissionButton(row.one.key) && permissionButton(other.one.key)) {
+        targets[step < 0 ? "ArrowLeft" : "ArrowRight"] = other.one.key;
+      }
       if (other !== undefined && (other.at < from || other.at >= from + count)) {
         targets[arrow] = other.one.key;
         targets[alt] = other.one.key;
@@ -10832,10 +11175,21 @@ function catalogReveals(
   return found;
 }
 
+function permissionMessage(request: ReplLivePermission): string {
+  const details = [request.title, request.description].filter(
+    (text): text is string =>
+      !!text?.trim() && text !== request.command && text !== request.toolCallId,
+  );
+  return (
+    [...new Set(details)].join("\n") ||
+    (request.command ? "Run this command?" : "Allow this tool request?")
+  );
+}
+
 /**
  * Everything a permission drawer holds inside its window, in order.
  *
- * The kind, the call, whose turn is waiting, every choice the provider offered
+ * The requested action, the waiting turn, every choice the provider offered
  * and what closing does — one ordered whole rather than a fixed head and a
  * scrolling tail, because a reader who has scrolled to the choices no longer
  * needs the line saying which call they are for taking up a row.
@@ -10847,19 +11201,29 @@ function permissionContent(
   width: number,
   focused: string | undefined,
   preview?: readonly ReplFittedLine[],
-): readonly Described[] {
+  notices?: ReplPreparedNotices,
+): readonly DrawerRow[] {
   const content: Described[] = [];
-  // Only the provider's explanation, never rawInput or the request object.
-  if (request.title !== undefined) {
-    for (const [offset, part] of messageRows({ message: request.title }, preview).entries()) {
+  for (const [offset, part] of messageRows(
+    { message: permissionMessage(request) },
+    preview,
+  ).entries()) {
+    content.push(
+      drawerLine(
+        `drawer:permission:message:${offset}`,
+        part.text,
+        width,
+        styleOf("source"),
+        part.runs,
+      ),
+    );
+  }
+  // The command itself, whole and wrapped, because the title may name the tool
+  // generically while the command is what the decision is about.
+  if (request.command !== undefined) {
+    for (const [offset, part] of wrappedCommand(request.command, width).entries()) {
       content.push(
-        drawerLine(
-          `drawer:permission:message:${offset}`,
-          part.text,
-          width,
-          styleOf("source"),
-          part.runs,
-        ),
+        drawerLine(`drawer:permission:command:${offset}`, part, width, styleOf("source")),
       );
     }
   }
@@ -10868,14 +11232,6 @@ function permissionContent(
       drawerLine("drawer:permission:kind", `  ${request.kind}`, width, styleOf("field-label")),
     );
   }
-  content.push(
-    drawerLine(
-      "drawer:permission:call",
-      `  call ${request.toolCallId}`,
-      width,
-      styleOf("metadata"),
-    ),
-  );
   // Whose turn is waiting, so a decision is not made about an anonymous one.
   const waiting = chronology(model, live).find((candidate) => candidate.key === request.turn);
   if (waiting !== undefined) {
@@ -10885,43 +11241,148 @@ function permissionContent(
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
     content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
   }
-  // Every choice the provider offered, in its order, each one its own control.
-  for (const choice of request.choices) {
-    content.push(
-      row(
-        `drawer:permission:choice:${choice.optionId}`,
-        padControl(`[${choice.name}]${lasting(choice.kind)}`, width),
-        { select: "permission-choice", request: request.key, option: choice.optionId },
-        styleOf("action"),
-        { here: focused },
+  // Arrival lands here so Enter cannot answer the request.
+  const first = request.choices[0];
+  content.push({
+    key: "drawer:permission:anchor",
+    style: styleOf("metadata"),
+    description: describeNode<ReplAction>({
+      key: "drawer:permission:anchor",
+      component: READING,
+      input: {
+        label: pad("  Your decision", width),
+        reading: "drawer",
+        ...(first ? { reveal: { ArrowDown: `drawer:permission:choice:${first.optionId}` } } : {}),
+      },
+    }),
+  });
+  const rows: DrawerRow[] = content.map((described) => ({ described }));
+  let used = 0;
+  let buttons: Described[] = [];
+  function finishButtons() {
+    const [described, ...companions] = buttons;
+    if (described !== undefined) {
+      rows.push({ described, companions });
+    }
+    buttons = [];
+    used = 0;
+  }
+  function addButton(
+    key: string,
+    label: string,
+    selection: Readonly<Record<string, ReplViewData>>,
+  ) {
+    const fitted = notices?.get(key);
+    const cells = (fitted?.cells ?? label.length) + 2;
+    if (buttons.length && used + cells > width) {
+      finishButtons();
+    }
+    const group = `drawer:permission:buttons:${rows.length}`;
+    buttons.push(
+      drawerRowPart(
+        row(key, fitted?.lines[0] ?? label, selection, styleOf("button-title"), {
+          here: focused,
+          button: true,
+        }),
+        group,
       ),
     );
+    used += cells + 1;
+    if (fitted && fitted.lines.length > 1) {
+      finishButtons();
+      for (const [index, part] of fitted.lines.slice(1).entries()) {
+        rows.push({
+          described: drawerRowPart(
+            row(
+              `drawer:permission:continued:${index}:${key}`,
+              part,
+              { ...selection, pointerOnly: true },
+              styleOf("button-title", { selected: focused === key }),
+              { button: true },
+            ),
+            `drawer:permission:buttons:${rows.length}`,
+          ),
+        });
+      }
+    }
+  }
+  for (const choice of request.choices) {
+    addButton(`drawer:permission:choice:${choice.optionId}`, permissionLabel(choice), {
+      select: "permission-choice",
+      request: request.key,
+      option: choice.optionId,
+    });
+  }
+  const origin = delegationOrigin(model, live, request);
+  if (origin !== undefined && request.delegation?.state !== "asking") {
+    addButton(DELEGATE_BUTTON, DELEGATE_LABEL, {
+      select: "permission-delegate",
+      request: request.key,
+      ...origin,
+    });
+  }
+  finishButtons();
+  if (
+    request.delegation !== undefined &&
+    (origin !== undefined || request.delegation.state === "failed")
+  ) {
+    const status = request.delegation;
+    rows.push({
+      described: drawerLine(
+        `${DELEGATE_BUTTON}:status`,
+        status.state === "asking" ? "  Sidekick is deciding…" : `  ${status.reason}`,
+        width,
+        styleOf(status.state === "asking" ? "waiting" : "failed-outcome"),
+      ),
+    });
   }
   // Said rather than implied: dismissing is a denial of this request, and the
   // session goes on running either way.
-  content.push(
-    drawerLine(
+  rows.push({
+    described: drawerLine(
       "drawer:permission:dismissal",
       "  Escape or close denies this request; the session keeps running.",
       width,
       styleOf("field-hint"),
     ),
-  );
-  return content;
+  });
+  return rows;
+}
+
+/** A command split into rows that fit the drawer, each indented under the title. */
+function wrappedCommand(command: string, width: number): readonly string[] {
+  const room = Math.max(1, width - 4);
+  const rows: string[] = [];
+  for (const line of command.split("\n")) {
+    const points = [...line];
+    if (points.length === 0) {
+      rows.push("  ");
+    }
+    for (let at = 0; at < points.length; at += room) {
+      rows.push(`  ${points.slice(at, at + room).join("")}`);
+    }
+  }
+  return rows;
 }
 
 /**
- * How many rows that drawer holds, whatever its window shows.
+ * The pending request the `Permission requested` action opens, or none.
  *
- * The same builder, asked for its length: what a scroll clamps against is the
- * list it is clamping.
+ * Offered while another modal holds focus at the live head. The permission
+ * drawer itself and a frozen position offer none.
  */
-function permissionContentRows(
-  model: ReplModel,
-  live: ReplLive,
-  request: ReplLivePermission,
-): number {
-  return permissionContent(model, live, request, 0, undefined).length;
+function permissionRequested(view: ReplView): ReplLivePermission | undefined {
+  if (
+    view.state.route.at !== undefined ||
+    view.selection.drawers.at(-1)?.kind === "live-permission"
+  ) {
+    return undefined;
+  }
+  return view.live.agent.requests[0];
+}
+
+function permissionLabel(choice: ReplLiveChoice): string {
+  return `${choice.name}${lasting(choice.kind)}`;
 }
 
 /**
@@ -11927,7 +12388,8 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "drawer:configure:close" ||
     key === "drawer:configure:refresh" ||
     key === "drawer:sidekick:stop" ||
-    key === "drawer:form:submit"
+    key === "drawer:form:submit" ||
+    key === "drawer:permission:requested"
   ) {
     return "drawer-actions";
   }
@@ -11941,7 +12403,7 @@ function slotOf(key: string): ReplSlot | undefined {
   // out and loses the sentence, never the other way round. `footer:asked` is a
   // control as well as a status, which is why it is here rather than ahead of
   // them — the drawer it opens is also reachable by Tab.
-  if (key === "footer:refused" || key === "footer:asked") {
+  if (key === "footer:refused" || key === "footer:asked" || key === "footer:permission") {
     return "status";
   }
   if (key.startsWith("footer:")) {
@@ -12064,8 +12526,9 @@ function slotOf(key: string): ReplSlot | undefined {
 /** One classified candidate: what it is, and what measurement would draw. */
 interface ReplCandidate {
   readonly historyRound?: string;
-  readonly configureGroup?: string;
-  readonly configureWidth?: number;
+  readonly drawerGroup?: string;
+  readonly buttonGroup?: string;
+  readonly partWidth?: number;
   readonly field?: ReplDescribedView<ReplAction>;
   readonly key: string;
   readonly slot: ReplSlot;
@@ -12125,12 +12588,14 @@ function candidatesOf(
           : slotOf(read.key);
     if (slot !== undefined) {
       const input = fields(read.input);
-      const group = input?.["configureGroup"];
-      const width = input?.["configureWidth"];
+      const group = input?.["drawerGroup"];
+      const width = input?.["partWidth"];
+      const buttonGroup = input?.["buttonGroup"];
       found.push({
         key: read.key,
-        ...(typeof group === "string" ? { configureGroup: group } : {}),
-        ...(typeof width === "number" ? { configureWidth: width } : {}),
+        ...(typeof group === "string" ? { drawerGroup: group } : {}),
+        ...(typeof buttonGroup === "string" ? { buttonGroup } : {}),
+        ...(typeof width === "number" ? { partWidth: width } : {}),
         ...(read.component === FIELD ? { field: read } : {}),
         ...(typeof fields(read.input)?.["historyRound"] === "string"
           ? { historyRound: String(fields(read.input)?.["historyRound"]) }
@@ -12258,14 +12723,20 @@ function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
 function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undefined): ReplBox[] {
   const groups = new Map<string, ReplCandidate[]>();
   const boxes: ReplBox[] = [];
-  const configureGroups = new Map<string, ReplCandidate[]>();
+  const drawerGroups = new Map<string, ReplCandidate[]>();
   for (const candidate of candidates) {
-    if (candidate.configureGroup !== undefined) {
-      const id = `box:${candidate.configureGroup}`;
-      const group = configureGroups.get(id);
+    if (candidate.drawerGroup !== undefined) {
+      const id = `box:${candidate.drawerGroup}`;
+      const group = drawerGroups.get(id);
       if (group === undefined) {
-        configureGroups.set(id, [candidate]);
-        boxes.push(box({ id, region: "drawer", props: partsRowProps(1, 0, width) }));
+        drawerGroups.set(id, [candidate]);
+        boxes.push(
+          box({
+            id,
+            region: "drawer",
+            props: partsRowProps(1, candidate.button === true ? 1 : 0, width),
+          }),
+        );
       } else {
         group.push(candidate);
       }
@@ -12290,17 +12761,21 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
     }
   }
   return boxes.map((one) => {
-    const configure = configureGroups.get(one.id);
-    if (configure !== undefined) {
+    const groupParts = drawerGroups.get(one.id);
+    if (groupParts !== undefined) {
       return box({
         ...one,
-        children: configure.map((part) =>
+        children: groupParts.map((part) =>
           box({
             id: `box:drawer:${part.key}`,
             key: part.key,
             region: "drawer",
             props:
-              part.configureWidth === undefined ? CONTROL_PROPS : rowProps(part.configureWidth),
+              groupParts[0]?.button === true
+                ? BUTTON_PROPS
+                : part.partWidth === undefined
+                  ? CONTROL_PROPS
+                  : rowProps(part.partWidth),
             text: part.text,
             control: part.control,
             style: part.style,
@@ -12811,24 +13286,37 @@ export function presentationFor(
    */
   const bodyWidth = (): number | undefined => context.widths?.body;
   const chatColumn = (region: ReplRegion): readonly ReplBox[] => {
-    const rows = of("inspection").map((candidate) => {
+    const candidates = of("inspection");
+    const rows: ReplBox[] = [];
+    for (let at = 0; at < candidates.length; at++) {
+      const candidate = candidates[at];
       const item = rowBox(candidate, region, bodyWidth());
-      return candidate.button !== true
-        ? item
-        : box({
-            id: `${item.id}:inset`,
-            region,
-            props: partsRowProps(1, 0, bodyWidth()),
-            children: [
-              box({
-                id: `${item.id}:gutter`,
-                region,
-                props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1),
-              }),
-              item,
-            ],
-          });
-    });
+      if (candidate.button !== true) {
+        rows.push(item);
+        continue;
+      }
+      const children = [item];
+      const companion = candidates[at + 1];
+      if (candidate.buttonGroup !== undefined && companion?.buttonGroup === candidate.buttonGroup) {
+        children.push(rowBox(companion, region, bodyWidth()));
+        at++;
+      }
+      rows.push(
+        box({
+          id: `${item.id}:inset`,
+          region,
+          props: partsRowProps(1, BUTTON_GAP, bodyWidth()),
+          children: [
+            box({
+              id: `${item.id}:gutter`,
+              region,
+              props: statedPartProps(CONTROL_ROOM.length + MARKER_ROOM.length - 1 - BUTTON_GAP),
+            }),
+            ...children,
+          ],
+        }),
+      );
+    }
     const id = "box:inspection:viewport";
     const windowed =
       showingSidekick(view) &&
@@ -14129,6 +14617,9 @@ function workComposed(
         });
       }
     }
+    found.push(
+      ...roundPermissions(staging.live, entry.key, one.settled === true ? undefined : one.message),
+    );
     const detail = staging.componentActivity;
     if (running && detail?.reply === undefined && detail?.entry === entry.key) {
       found.push(componentActivityRow(`sidekick:work:${entry.key}`, detail));
@@ -14145,6 +14636,111 @@ function workComposed(
     }
   }
   return found;
+}
+
+/**
+ * What the submitting chat says about its Round's native permissions.
+ *
+ * A pending request names what the agent wants to do and opens the live request
+ * for a direct answer. A settled one says what was chosen and who decided it.
+ * Both are this process's own readings and nothing is retained.
+ */
+function roundPermissions(
+  live: ReplLive,
+  entry: string,
+  /** The submitting reply, while its Submit is still waiting on this Round. */
+  waiting: string | undefined,
+): readonly ReplChatComposed[] {
+  if (live.agent.requests.length === 0 && live.agent.decisions.length === 0) {
+    return [];
+  }
+  const rows: ReplChatComposed[] = [];
+  const turns = new Set(
+    live.agent.turns.filter((turn) => turn.entry === entry).map((turn) => turn.key),
+  );
+  for (const request of live.agent.requests) {
+    if (!turns.has(request.turn)) {
+      continue;
+    }
+    const wants = request.command ?? headline(permissionMessage(request));
+    const key = `sidekick:work:${entry}:permission:${request.key}`;
+    rows.push({
+      kind: "text",
+      key,
+      text: `${CONTROL_ROOM}${wants}`,
+      style: styleOf("waiting"),
+    });
+    const delegation = request.delegation;
+    if (waiting !== undefined && delegation?.state === "failed") {
+      rows.push({
+        kind: "text",
+        key: `${key}:delegate:status`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${delegation.reason}`,
+        style: styleOf("failed-outcome"),
+      });
+    }
+    rows.push({
+      kind: "control",
+      key: `${key}:answer`,
+      label: "Answer permission",
+      button: true,
+      style: styleOf("button-title"),
+      action: { select: "permission", request: request.key, buttonGroup: key },
+      ...(waiting !== undefined && delegation?.state !== "asking"
+        ? {
+            companion: {
+              kind: "control",
+              key: `${key}:delegate`,
+              label: DELEGATE_LABEL,
+              style: styleOf("button-title"),
+              button: true,
+              action: {
+                select: "permission-delegate",
+                request: request.key,
+                entry,
+                message: waiting,
+                buttonGroup: key,
+              },
+            },
+          }
+        : {}),
+    });
+    if (waiting !== undefined && delegation?.state === "asking") {
+      rows.push({
+        kind: "text",
+        key: `${key}:delegate:status`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}Sidekick is deciding…`,
+        style: styleOf("waiting"),
+      });
+    }
+  }
+  for (const decision of live.agent.decisions) {
+    if (decision.entry !== entry) {
+      continue;
+    }
+    rows.push({
+      kind: "text",
+      key: `sidekick:work:${entry}:decision:${decision.request}`,
+      text: permissionReceipt(decision),
+      style: styleOf("metadata"),
+    });
+  }
+  return rows;
+}
+
+function permissionReceipt(
+  decision: ReplAgentReading["decisions"][number],
+  width?: number,
+): string {
+  const what = decision.title === undefined ? "" : ` for ${decision.title}`;
+  const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
+  return fitLine(
+    [
+      { text: `${CONTROL_ROOM}↳ ${chose}${what}`, elide: true },
+      { text: ` · decided by ${decision.by === "sidekick" ? "Sidekick" : "you"}`, keep: true },
+    ],
+    width,
+  );
 }
 
 function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {
@@ -14721,7 +15317,10 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     // said somebody was waiting and offered nothing to do about it.
     const asks: readonly ReplLabelPart[] = [
       { text: `${CONTROL_ROOM}${MARKER_ROOM}asks: ` },
-      { text: headline(request.title ?? request.toolCallId), elide: true },
+      {
+        text: headline(request.command ?? permissionMessage(request)),
+        elide: true,
+      },
     ];
     rows.push(
       sessionControl(

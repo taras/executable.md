@@ -99,6 +99,9 @@ import {
   permissionSettled,
   offering,
   permissionWithdrawn,
+  delegationOrigin,
+  permissionPresentable,
+  permissionBesideConversation,
   presentationFor,
   createHistoryMapPreparation,
   presentedDrawer,
@@ -121,7 +124,7 @@ import {
   ROUND_EDITOR_BODY,
   CONFIGURE_LABEL_WIDTH,
   configureLabelOf,
-  configureNoticesOf,
+  drawerNoticesOf,
   configurePanelHeight,
   configureRoomOf,
   roundEditorVisible,
@@ -160,6 +163,7 @@ import {
 import type { Json, NormalizedIssue } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
+import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
 import type { ReplQuestion } from "./elicitation.ts";
 import type {
   ReplAction,
@@ -388,6 +392,76 @@ interface RestoreReading {
 }
 
 const RESTORE_INTERRUPTED = "Session restoration was interrupted.";
+
+/** One outstanding Sidekick decision and the task asking for it. */
+interface Delegation {
+  readonly attempt: number;
+  readonly task: Task<void>;
+}
+
+/**
+ * Cancel one invalidated Sidekick decision and join it, off the frame loop.
+ *
+ * Spawned into the caller's scope, which owns and joins it at teardown. A
+ * provider that is slow to acknowledge cancellation holds only this task, and a
+ * cancellation that fails is contained here rather than ending the REPL.
+ */
+function* retireDelegation(held: Delegation): Operation<void> {
+  yield* spawn(function* (): Operation<void> {
+    try {
+      yield* held.task.halt();
+    } catch {
+      // The attempt was already invalidated and its request answers nothing
+      // from it; a failed cancellation leaves nothing further to settle.
+    }
+  });
+}
+
+function* delegatePermission(
+  intent: Extract<ReplIntent, { kind: "delegate-permission" }>,
+  session: ReplSession,
+  owner: SidekickOwner,
+  delegations: Map<string, Delegation>,
+  wakes: Wakes,
+): Operation<Performed> {
+  // One attempt, begun synchronously so a second activation finds it held.
+  const attempt = session.permissions.delegate(intent.request);
+  if (attempt === undefined) {
+    return { refusal: "Sidekick is already deciding this request." };
+  }
+  const key = intent.request;
+  const task = yield* spawn(function* (): Operation<void> {
+    let reply: Result<string>;
+    try {
+      reply = yield* owner.consult(intent.prompt);
+    } catch (error) {
+      // A consultation that throws fails this attempt and nothing else.
+      reply = Err(error instanceof Error ? error : new Error(String(error)));
+    }
+    // Read again after the reply: the request may have been answered,
+    // withdrawn or expired while Sidekick was deciding.
+    const pending = session.agent.requests.find((request) => request.key === key);
+    if (pending === undefined) {
+      return;
+    }
+    const chosen = reply.ok ? parseDelegationReply(reply.value, pending) : reply;
+    if (!chosen.ok) {
+      session.permissions.undelegate(key, attempt, delegationFailure(chosen.error));
+    } else if (!session.permissions.choose(key, chosen.value, { kind: "sidekick", attempt })) {
+      session.permissions.undelegate(key, attempt, "Sidekick's choice no longer applied.");
+    }
+    wakes.send({ kind: "session" });
+  });
+  delegations.set(key, { attempt, task });
+  wakes.send({ kind: "session" });
+  return {};
+}
+
+/** Why a Sidekick decision attempt ended without a choice, as one line. */
+function delegationFailure(error: Error): string {
+  const line = error.message.split("\n")[0] ?? "";
+  return `Sidekick could not decide: ${line.length > 160 ? `${line.slice(0, 159)}…` : line}`;
+}
 
 export function* withColdReplStartup(
   location: string,
@@ -1402,7 +1476,7 @@ function queued(): Wakes {
 /** What woke the loop. */
 type Wake =
   | { readonly kind: "screen"; readonly event: ReplScreenEvent }
-  | { readonly kind: "session" };
+  | { readonly kind: "session"; readonly arrivals?: readonly string[] };
 
 /**
  * What a reopened history still owes, and what the screen is true of now.
@@ -1670,7 +1744,12 @@ function* drive(
     });
 
     let activityShown = false;
-    yield* watch(current, wakes, () => activityShown);
+    yield* watch(
+      current,
+      wakes,
+      () => activityShown,
+      () => follow,
+    );
 
     /**
      * Whether the refusal now standing is one the readiness gave.
@@ -1995,6 +2074,8 @@ function* drive(
      * provider, no options inspection, no prompt, no control and no upgrade. A
      * chat history this version cannot read stays an explicit refusal.
      */
+    /** Each request's outstanding Sidekick decision, owned by this loop's scope. */
+    const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
       follow: () => follow,
       assembly: options.profile.sidekickAssembly,
@@ -2402,6 +2483,38 @@ function* drive(
      */
     function sidekickReading(held: ReplState): ReplSidekickReading {
       return sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
+    }
+
+    function* consultArrivals(keys: readonly string[]): Operation<void> {
+      // A session opened at an earlier position keeps that prefix as its model.
+      // Permission ownership belongs to the live Submit, wherever the reader is.
+      const head = current.reading(undefined);
+      if (!head.ok) {
+        return;
+      }
+      const live = liveOf(
+        current,
+        preparingOf(admitting),
+        sidekickReadingOf(sidekick, askingNow(), undefined, projectRows),
+      );
+      for (const key of keys) {
+        const request = live.agent.requests.find((one) => one.key === key);
+        if (request === undefined || request.delegation !== undefined) {
+          continue;
+        }
+        const origin = delegationOrigin(head.value.model, live, request);
+        if (origin !== undefined) {
+          const { intent } = reduceRepl(
+            state,
+            { kind: "delegate-permission", request: key, ...origin },
+            head.value.model,
+            live,
+          );
+          if (intent.kind === "delegate-permission") {
+            yield* delegatePermission(intent, current, sidekick, delegations, wakes);
+          }
+        }
+      }
     }
 
     /**
@@ -2955,6 +3068,17 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      if (before.permissionReturn === undefined && state.permissionReturn !== undefined) {
+        // The interrupted modal's own control, so returning puts focus back
+        // where the person was typing or choosing.
+        state = Object.freeze({
+          ...state,
+          permissionReturn: Object.freeze({
+            ...state.permissionReturn,
+            ...(focused === undefined ? {} : { focus: focused }),
+          }),
+        });
+      }
       const performed = yield* perform(
         transition.intent,
         current,
@@ -2968,6 +3092,7 @@ function* drive(
         reopening,
         {
           owner: sidekick,
+          delegations,
           reference(accept, reference): void {
             const pending = referenceWait;
             if (
@@ -3645,6 +3770,8 @@ function* drive(
     }
 
     let formQuestion = current.overlay.question;
+    /** The pending permission requests already presented, or offered while occupied. */
+    const presentedRequests = new Set<string>();
     activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
     let activitySecond =
       first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
@@ -3713,6 +3840,9 @@ function* drive(
           }
         }
         if (wake.kind === "session") {
+          if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
+            yield* consultArrivals(wake.arrivals);
+          }
           if (current.attend === undefined) {
             reading = { model: current.model, navigation: current.navigation };
           } else {
@@ -3725,6 +3855,10 @@ function* drive(
           ended = true;
         } else if (wake.event.kind === "resize") {
           renderer?.resize(wake.event.size);
+          // The new drawer width can place the same option on a different row.
+          if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
+            state = { ...state, restore: { kind: "reveal", key: focused } };
+          }
         } else if (wake.event.kind === "pointer" || wake.event.kind === "wheel") {
           restorationNotice = undefined;
           focusPrefix = false;
@@ -3924,6 +4058,63 @@ function* drive(
         !current.agent.requests.some((request) => request.key === state.permission)
       ) {
         state = permissionWithdrawn(state);
+      }
+
+      // An outstanding Sidekick decision ends with its request: answered,
+      // withdrawn or expired, the attempt is retired and its cancellation joined
+      // by a task this loop owns.
+      for (const [key, held] of [...delegations]) {
+        const pending = current.agent.requests.find((request) => request.key === key);
+        if (pending?.delegation?.state !== "asking") {
+          delegations.delete(key);
+          // The request's removal already invalidated the attempt; its
+          // provider cancellation is joined off the frame loop.
+          yield* retireDelegation(held);
+        }
+      }
+
+      // A live request that needs a person opens its drawer on a free screen.
+      // Presenting it answers nothing. Under another modal the request is offered
+      // through `Permission requested` instead, and it opens here once that
+      // screen is free again.
+      for (const key of [...presentedRequests]) {
+        if (!current.agent.requests.some((request) => request.key === key)) {
+          presentedRequests.delete(key);
+        }
+      }
+      const arriving = current.agent.requests.find(
+        (request) => !presentedRequests.has(request.key),
+      );
+      if (arriving !== undefined && permissionPresentable(state, focused)) {
+        presentedRequests.add(arriving.key);
+        const presented = reduceRepl(
+          state,
+          { kind: "select-permission", request: arriving.key },
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+        );
+        if (presented.state.refusal === undefined) {
+          // Opened by arrival, so focus starts on the request's reading rather
+          // than on a choice: a key already in flight decides nothing, and a
+          // person moves to a choice before Enter can select it.
+          state = Object.freeze({
+            ...presented.state,
+            restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
+          });
+        }
+      } else if (
+        arriving !== undefined &&
+        permissionPresentable(state) &&
+        delegationOrigin(
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+          arriving,
+        ) !== undefined
+      ) {
+        // Moving from the editor to an offered chat button must leave it reachable.
+        presentedRequests.add(arriving.key);
+      } else if (state.permission !== undefined) {
+        presentedRequests.add(state.permission);
       }
 
       // A question that has gone while its drawer was up. Teardown and a
@@ -4935,6 +5126,7 @@ function* watch(
   session: ReplSession,
   wakes: Wakes,
   activityVisible: () => boolean,
+  follow: () => boolean,
 ): Operation<void> {
   if (session.activity !== undefined) {
     const changes = yield* session.activity.activityChanges;
@@ -4956,13 +5148,21 @@ function* watch(
   // A spawned body starts a turn after the spawn returns, and a turn is long
   // enough for the first of those changes to be sent to nobody.
   const agents = yield* session.agentChanges;
+  let previous = session.agent.requests;
   yield* spawn(function* conversations(): Operation<void> {
     while (true) {
       const next = yield* agents.next();
       if (next.done === true) {
         return;
       }
-      wakes.send({ kind: "session" });
+      const requests = next.value.requests;
+      const arrivals = follow()
+        ? requests
+            .filter((one) => !previous.some((old) => old.key === one.key))
+            .map((one) => one.key)
+        : [];
+      previous = requests;
+      wakes.send({ kind: "session", arrivals });
     }
   });
   yield* spawn(function* projections(): Operation<void> {
@@ -5143,6 +5343,13 @@ function* perform(
    */
   chat: {
     readonly owner: SidekickOwner;
+    /**
+     * The one outstanding Sidekick decision per pending permission request.
+     *
+     * Held by the loop, which halts and joins an attempt as soon as its request
+     * stops waiting for it.
+     */
+    readonly delegations: Map<string, Delegation>;
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
@@ -5290,7 +5497,22 @@ function* perform(
       });
       return { remounted: true };
     }
+    case "delegate-permission":
+      return yield* delegatePermission(intent, session, chat.owner, chat.delegations, wakes);
     case "stop-sidekick": {
+      // A Stop ends any Sidekick decision too. The requests stay pending and
+      // directly answerable.
+      for (const [key, held] of chat.delegations) {
+        // Invalidated first, so a reply that lands during cancellation cannot
+        // decide; its cancellation is joined off the frame loop.
+        session.permissions.undelegate(
+          key,
+          held.attempt,
+          "Sidekick was stopped before it decided.",
+        );
+        yield* retireDelegation(held);
+      }
+      chat.delegations.clear();
       // Spawned for the same reason Send is: Stop joins everything the
       // Sidekick had in flight — the generation, the response's controls, the
       // wait for an entry's outcome — and returns only once all of it has come
@@ -6169,6 +6391,10 @@ export function* prepareFrame(
     !modalOpen(view) ||
     (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
+    // A live permission and the entry's own question show what is asked and
+    // the controls that answer it, without a block of key instructions.
+    view.selection.drawers.at(-1)?.kind === "live-permission" ||
+    view.selection.drawers.at(-1)?.kind === "live-elicit" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1
       ? Ok([])
@@ -6499,6 +6725,7 @@ export function* prepareFrame(
     view.size,
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
+    permissionBesideConversation(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the
@@ -7105,24 +7332,29 @@ function* prepareNotices(
   view: ReplView,
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
-  const notices = configureNoticesOf(view);
+  const notices = drawerNoticesOf(view);
   const room = width - NOTICE_INDENT.length;
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
   const choice = (key: string) =>
-    key.startsWith("drawer:configure:effort:") || key.startsWith("drawer:configure:model:");
+    key.startsWith("drawer:configure:effort:") ||
+    key.startsWith("drawer:configure:model:") ||
+    key.startsWith("drawer:permission:choice:") ||
+    key === "drawer:permission:delegate";
   for (const inline of [false, true]) {
     const lines = notices.filter((one) => choice(one.key) === inline);
     if (lines.length === 0) {
       continue;
     }
+    const inset =
+      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH;
     const fitted = yield* fitPlain(
       renderer,
       view.size,
       lines,
-      inline ? Math.max(1, width - CONFIGURE_LABEL_WIDTH) : room,
+      inline ? Math.max(1, width - inset) : room,
     );
     if (!fitted.ok) {
       return fitted;

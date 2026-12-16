@@ -444,5 +444,7 @@ function toDecision(
   if (!selected || !OPTION_KINDS.includes(selected.kind)) {
     return CANCEL;
   }
-  return { outcome: selected.kind };
+  // The exact option, not its kind: a provider may offer two options of one
+  // kind, and ACPX selects the first of a kind when it is given only that.
+  return { outcome: "selected", optionId: selected.optionId };
 }

@@ -173,7 +173,9 @@ export const LINE: ReplComponent<ReplAction> = component<ReplAction>({
 export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
   name: "select-row",
   attach(node: ReplNode<ReplAction>): void {
-    node.focusable();
+    if (fields(node.input)?.["pointerOnly"] !== true) {
+      node.focusable();
+    }
     node.render(marked(node.input, textOf(node.input, "label")));
     node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
@@ -568,6 +570,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "choose-permission", request, option }
       : undefined;
   }
+  if (select === "permission-delegate") {
+    const request = named["request"];
+    const entry = named["entry"];
+    const message = named["message"];
+    return typeof request === "string" && typeof entry === "string" && typeof message === "string"
+      ? { kind: "delegate-permission", request, entry, message }
+      : undefined;
+  }
   if (select === "permission-dismiss") {
     const request = named["request"];
     return typeof request === "string" ? { kind: "dismiss-permission", request } : undefined;
@@ -837,6 +847,10 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
       }
       if (event.key === "Enter") {
         return { kind: "noop" };
+      }
+      const target = revealed(node.input, event.key);
+      if (target !== undefined) {
+        return { kind: "reveal", key: target };
       }
       const reading = fields(node.input)?.["reading"];
       if (

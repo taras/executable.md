@@ -135,6 +135,7 @@ export function* useHarness(
     /** The adapter builds and child environment a case about adapter usage semantics names. */
     readonly acp?: Pick<
       AcpxProviderDependencies,
+      | "sessionStore"
       | "adapterBuild"
       | "agentProcessEnv"
       | "advertiseNativeLaunch"

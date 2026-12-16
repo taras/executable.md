@@ -262,15 +262,24 @@ describe("REPL boundaries: what production code cannot reach", () => {
   });
 
   it("S1: no production REPL module retains a provider's raw request", function* () {
-    // `rawInput` is whatever an agent handed the adapter. The surface shows a
-    // request's title and the options it offered; keeping the raw payload would
-    // put an agent's own text into this process's state and into a frame.
+    // Only the live permission owner may project the provider's command and
+    // description into the drawer. Other modules receive the projected values.
     for (const path of yield* authored()) {
       const text = yield* code(path);
-      expect([path.slice(CLI.length), text.includes("rawInput")]).toEqual([
+      const owner = path.endsWith(join("src", "repl", "agent.ts"));
+      const reads = owner
+        ? text.replaceAll("toolCall.rawInput;", "").replaceAll("`rawInput.command`", "")
+        : text;
+      expect([path.slice(CLI.length), reads.includes("rawInput")]).toEqual([
         path.slice(CLI.length),
         false,
       ]);
+      if (owner) {
+        expect(text.split("toolCall.rawInput").length - 1).toBe(1);
+        expect(text).toContain('field: "command" | "description"');
+        expect(text).toContain("Object.getOwnPropertyDescriptor(input, field)?.value");
+        expect(text).toContain('typeof value === "string"');
+      }
     }
   });
 

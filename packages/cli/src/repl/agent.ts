@@ -141,9 +141,44 @@ export interface ReplLivePermission {
   /** The live turn that owns it. */
   readonly turn: string;
   readonly toolCallId: string;
+  readonly description?: string | undefined;
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
+  /**
+   * The command the tool call carries in `rawInput.command`, when it is a string.
+   *
+   * Kept apart from the title, because a provider's title can be generic while
+   * the command is what a person or Sidekick has to decide about.
+   */
+  readonly command: string | undefined;
+  /**
+   * Where asking the Sidekick to decide this one request stands, or none.
+   *
+   * `asking` while one attempt is outstanding; `failed` once it ended without
+   * a choice, which leaves the direct answer and an explicit retry.
+   */
+  readonly delegation?:
+    | { readonly state: "asking" }
+    | {
+        readonly state: "failed";
+        readonly reason: string;
+      };
+}
+
+/**
+ * One permission request this process settled, and who decided it.
+ *
+ * Process-local and never retained: it lets the chat that submitted a Round say
+ * what was decided for that Round's request while this process runs.
+ */
+export interface ReplPermissionDecision {
+  readonly request: string;
+  readonly entry: string;
+  readonly title: string | undefined;
+  /** The offered choice's name, or none for a dismissal. */
+  readonly choice: string | undefined;
+  readonly by: "person" | "sidekick";
 }
 
 /**
@@ -196,6 +231,8 @@ export interface ReplAgentReading {
   /** Live turns in the order their Prompts were observed. */
   readonly turns: readonly ReplLiveTurn[];
   readonly requests: readonly ReplLivePermission[];
+  /** The requests this process settled, earliest first. */
+  readonly decisions: readonly ReplPermissionDecision[];
   /**
    * Every Prompt this process observed, live or since published.
    *
@@ -214,8 +251,26 @@ export interface ReplAgentReading {
  * answered key acts on nothing rather than on whatever is pending now.
  */
 export interface ReplAgentAuthority {
-  /** Answer with one offered option. */
-  choose(request: string, option: string): boolean;
+  /**
+   * Answer with one offered option.
+   *
+   * The first accepted choice wins and records who made it in the same step.
+   * A Sidekick choice must name the delegation attempt that is still current.
+   */
+  choose(
+    request: string,
+    option: string,
+    by?: { readonly kind: "person" } | { readonly kind: "sidekick"; readonly attempt: number },
+  ): boolean;
+  /**
+   * Begin one attempt at asking the Sidekick, or none while one is outstanding.
+   *
+   * The attempt is valid only while this exact request is still pending; its
+   * removal for any reason invalidates it before anything else can run.
+   */
+  delegate(request: string): number | undefined;
+  /** End the current attempt without a choice, leaving the request answerable. */
+  undelegate(request: string, attempt: number, reason: string): boolean;
   /** Dismiss while the session is live, which denies. */
   dismiss(request: string): boolean;
 }
@@ -312,9 +367,15 @@ interface LiveRequest {
   readonly key: string;
   readonly turn: string;
   readonly toolCallId: string;
+  readonly description?: string | undefined;
   readonly title: string | undefined;
   readonly kind: string | undefined;
   readonly choices: readonly ReplLiveChoice[];
+  readonly command: string | undefined;
+  delegation:
+    | { readonly attempt: number; readonly state: "asking" }
+    | { readonly attempt: number; readonly state: "failed"; readonly reason: string }
+    | undefined;
   /** The one wait this answers, and the request only it may see. */
   settle(outcome: PermissionOutcome): void;
   readonly request: PermissionRequest;
@@ -357,8 +418,18 @@ function frozenRequest(request: LiveRequest): ReplLivePermission {
     turn: request.turn,
     toolCallId: request.toolCallId,
     title: request.title,
+    description: request.description,
     kind: request.kind,
     choices: request.choices,
+    command: request.command,
+    ...(request.delegation === undefined
+      ? {}
+      : {
+          delegation:
+            request.delegation.state === "asking"
+              ? Object.freeze({ state: "asking" as const })
+              : Object.freeze({ state: "failed" as const, reason: request.delegation.reason }),
+        }),
   });
 }
 
@@ -369,6 +440,16 @@ function offeredChoices(request: PermissionRequest): readonly ReplLiveChoice[] {
       Object.freeze({ optionId: option.optionId, name: option.name, kind: option.kind }),
     ),
   );
+}
+
+/** A provider-supplied string in the native tool input. */
+function rawText(request: PermissionRequest, field: "command" | "description"): string | undefined {
+  const input = request.toolCall.rawInput;
+  if (typeof input !== "object" || input === null) {
+    return undefined;
+  }
+  const value: unknown = Object.getOwnPropertyDescriptor(input, field)?.value;
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
 /** The approval a mode would select, or none when the provider offered neither. */
@@ -499,8 +580,11 @@ export function useReplAgent(
     let reading: ReplAgentReading = Object.freeze({
       turns: Object.freeze([]),
       requests: Object.freeze([]),
+      decisions: Object.freeze([]),
       slots: Object.freeze([]),
     });
+    /** Who decided each request this session settled. */
+    const decisions: ReplPermissionDecision[] = [];
     /**
      * Session-wide, so one key and one place mean one thing across every entry.
      *
@@ -510,6 +594,8 @@ export function useReplAgent(
      */
     let keys = 0;
     let places = 0;
+    /** Delegation attempts, session-wide, so a stale attempt names nothing current. */
+    let attempts = 0;
     let failure: Error | undefined;
     const failures: Array<(error: Error) => void> = [];
 
@@ -531,6 +617,7 @@ export function useReplAgent(
       reading = Object.freeze({
         turns: Object.freeze((live?.turns ?? []).map(frozenTurn)),
         requests: Object.freeze((live?.requests ?? []).map(frozenRequest)),
+        decisions: Object.freeze([...decisions]),
         slots: Object.freeze(placed.map(frozenSlot)),
       });
     }
@@ -774,8 +861,11 @@ export function useReplAgent(
           turn: held.key,
           toolCallId: request.toolCall.toolCallId,
           title: request.toolCall.title,
+          description: rawText(request, "description"),
           kind: request.toolCall.kind,
           choices: offeredChoices(request),
+          command: rawText(request, "command"),
+          delegation: undefined,
           request,
           settle(outcome: PermissionOutcome): void {
             if (settled) {
@@ -834,7 +924,7 @@ export function useReplAgent(
      * attachment, so it settles nothing rather than reaching a wait nobody holds.
      */
     const authority: ReplAgentAuthority = {
-      choose(request: string, option: string): boolean {
+      choose(request, option, by = { kind: "person" }): boolean {
         const live = attached?.requests.find((candidate) => candidate.key === request);
         if (live === undefined) {
           return false;
@@ -844,7 +934,34 @@ export function useReplAgent(
         if (!live.choices.some((choice) => choice.optionId === option)) {
           return false;
         }
+        // A Sidekick reply counts only for the attempt that is still asking.
+        if (
+          by.kind === "sidekick" &&
+          (live.delegation?.state !== "asking" || live.delegation.attempt !== by.attempt)
+        ) {
+          return false;
+        }
+        decided(live, live.choices.find((choice) => choice.optionId === option)?.name, by.kind);
         live.settle({ outcome: "selected", optionId: option });
+        return true;
+      },
+      delegate(request: string): number | undefined {
+        const live = attached?.requests.find((candidate) => candidate.key === request);
+        if (live === undefined || live.delegation?.state === "asking") {
+          return undefined;
+        }
+        attempts += 1;
+        live.delegation = { attempt: attempts, state: "asking" };
+        announce();
+        return attempts;
+      },
+      undelegate(request: string, attempt: number, reason: string): boolean {
+        const live = attached?.requests.find((candidate) => candidate.key === request);
+        if (live?.delegation?.state !== "asking" || live.delegation.attempt !== attempt) {
+          return false;
+        }
+        live.delegation = { attempt, state: "failed", reason };
+        announce();
         return true;
       },
       dismiss(request: string): boolean {
@@ -854,10 +971,27 @@ export function useReplAgent(
         }
         // A dismissal while the session continues is a denial the provider turn
         // resumes with, decided by the one authoritative rule.
+        decided(live, undefined, "person");
         live.settle(denyPermission(live.request));
         return true;
       },
     };
+
+    function decided(
+      live: LiveRequest,
+      choice: string | undefined,
+      by: ReplPermissionDecision["by"],
+    ): void {
+      decisions.push(
+        Object.freeze({
+          request: live.key,
+          entry: attached?.entry ?? "",
+          title: live.title,
+          choice,
+          by,
+        }),
+      );
+    }
 
     function publisherFor(attachment: Attachment): AgentPromptPublisher {
       return {
@@ -1072,6 +1206,7 @@ export function useReplAgent(
       // woken.
       failures.length = 0;
       transferred.length = 0;
+      decisions.length = 0;
       attached = undefined;
       // Projected, not announced. A reader still holding this owner sees a
       // retired one; nothing is pushed into consumers that are themselves going

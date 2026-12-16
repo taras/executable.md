@@ -1590,6 +1590,13 @@ it denies with the base semantics rather than deferring outward, so a policy
 nested inside a more permissive one can never be overruled by it. Every
 permission request therefore receives a concrete decision.
 
+A selected option reaches the agent as that exact option. The bridge answers
+ACPX with `{ outcome: "selected", optionId }` for an offered option, so the
+agent's `session/request_permission` response carries the same `optionId` even
+when it offered several options of one kind. An unoffered option and a
+cancellation answer `cancelled`, and the strict profile's refusal still selects
+a reject option by kind.
+
 ### The workflow Agent profile
 
 The retained Claude and Codex adapters use their host-installed CLIs through the

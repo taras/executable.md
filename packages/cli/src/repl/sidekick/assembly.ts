@@ -30,7 +30,11 @@ import type { ExecutionInstallation } from "@executablemd/core/host";
 import type { PermissionMode } from "@executablemd/agent/api";
 import type { Operation } from "effection";
 import { createAcpxProvider } from "@executablemd/acp";
-import type { AcpxProviderDependencies } from "@executablemd/acp";
+import type {
+  AcpSessionRecord,
+  AcpxProviderDependencies,
+  AcpxSessionStore,
+} from "@executablemd/acp";
 
 import type { SidekickAssembly } from "./owner.ts";
 import type { ScriptedSidekick } from "./scripted.ts";
@@ -60,10 +64,17 @@ export function sidekickAssembly(
   scripted?: ScriptedSidekick,
 ): SidekickAssembly {
   const ordinary = { install: () => installSidekickProvider(agent, dependencies) };
+  // A consultation keeps its ACPX session record in memory for its own
+  // lifetime, so a one-prompt decision leaves no session in the machine store.
+  const consultation = {
+    install: () =>
+      installSidekickProvider(agent, { ...dependencies, sessionStore: memorySessionStore() }),
+  };
   return {
     agent,
     repl,
     installations: [ordinary],
+    consultation: [consultation],
     ...(scripted === undefined
       ? {}
       : {
@@ -101,6 +112,18 @@ export function sidekickAssembly(
           },
         }),
     ...(ownershipAdministration === undefined ? {} : { ownershipAdministration }),
+  };
+}
+
+/** An ACPX session store that lives and dies with one installation. */
+function memorySessionStore(): AcpxSessionStore {
+  const sessions = new Map<string, AcpSessionRecord>();
+  return {
+    load: (id) => Promise.resolve(sessions.get(id)),
+    save(record) {
+      sessions.set(record.acpxRecordId, record);
+      return Promise.resolve();
+    },
   };
 }
 
