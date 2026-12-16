@@ -132,3 +132,51 @@ the choices rather than on one, so a key already in flight decides nothing.
     </ReplBench>
   </TempDir>
 </Test>
+
+<Test name="Follow finds the live Submit after reopening at an earlier history position" timeout="120s">
+  <Cwd as="checkout" />
+  <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
+  <TempDir>
+    <File path="permission-sidekick.cjs">{sidekickPeer}</File>
+    <ReplBench columns={160} rows={36} waitTimeout="10s" sidekick-agent="node ./permission-sidekick.cjs" expectExit={true} as="closed">
+      <Repl.Focus.Draft />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.Type text="Earlier entry." />
+      <ReplBench.WaitForText text="Earlier entry." />
+      <ReplBench.WaitForText text="Submit" as="submit" />
+      <ReplBench.Click at={submit} />
+      <ReplBench.WaitForText text="1 ✓" />
+      <ReplBench.WaitForText text="History" as="history" />
+      <ReplBench.Click at={history} />
+      <ReplBench.WaitForText text="Positions" row={history.row} as="rail" />
+      <ReplBench.Click at={rail} />
+      <ReplBench.WaitForText text="[Positions]" as="positions" />
+      <ReplBench.Click at={positions} />
+      <ReplBench.WaitForText text="1 · Entry 1 admitted" as="earlier" />
+      <ReplBench.Click at={earlier} />
+      <ReplBench.WaitForText text="[live]" />
+      <ReplBench.WaitForText text="[exit]" as="exit" />
+      <ReplBench.Click at={exit} />
+    </ReplBench>
+    <AssertStringIncludes actual={closed.location} expected="at=" />
+    <ReplBench resume={closed.resume} sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]} waitTimeout="10s">
+      <ReplBench.WaitForText text="[close]" as="close" />
+      <ReplBench.Click at={close} />
+      <ReplBench.WaitForText text="[close]" present={false} />
+      <ReplBench.WaitForText text="[live]" as="live" />
+      <ReplBench.Click at={live} />
+      <ReplBench.WaitForText text="[live]" present={false} />
+      <Repl.Focus.Message />
+      <ReplBench.Type text="Run the audit round." />
+      <ReplBench.Key key="Enter" />
+      <ReplBench.WaitForText text="Sidekick is deciding" />
+      <Let as="choice" value={JSON.stringify({optionId:"deny-A"})} />
+      <File path="release-1">{choice}</File>
+      <ReplBench.WaitForText text="decided by Sidekick" />
+      <File path="sidekick-prompts.jsonl" as="calls" />
+      <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={1} />
+      <File path="permission-peer.log" as="selected" />
+      <AssertEquals actual={selected.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"}]} />
+    </ReplBench>
+  </TempDir>
+</Test>
