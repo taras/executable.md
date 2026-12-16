@@ -16108,13 +16108,21 @@ function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
  *
  * The texts are the ones the descriptions carry, read from a pass that has
  * described them — never spelled a second time here, which is how the row that
- * is measured and the row that is drawn stay the same row.
+ * is measured and the row that is drawn stay the same row. When the described
+ * tray includes `sidekick:latest`, both variants are returned — the baseline
+ * row without it, and a `withLatest: true` variant with it — so preparation
+ * measures both in one batch.
  */
 export function workspaceHeaderLines(
   view: ReplView,
   context: ReplPresentationContext,
   widths: ReplMeasuredWidths,
-): readonly { readonly key: string; readonly text: string; readonly room: number }[] {
+): readonly {
+  readonly key: string;
+  readonly text: string;
+  readonly room: number;
+  readonly withLatest?: true;
+}[] {
   if (staged(view) === undefined) {
     return [];
   }
@@ -16136,7 +16144,7 @@ export function workspaceHeaderLines(
   const said = (keys: readonly string[], gap: number): string =>
     keys.map((key) => text.get(key) ?? "").join(" ".repeat(gap));
 
-  const lines: { key: string; text: string; room: number }[] = [];
+  const lines: { key: string; text: string; room: number; withLatest?: true }[] = [];
   for (const header of WORKSPACE_HEADERS) {
     const leftKeys = present(headerKeysOf(header.left, screen.rows));
     const rightKeys = present(headerKeysOf(header.right, screen.rows));
@@ -16145,45 +16153,57 @@ export function workspaceHeaderLines(
     }
     const room = headerRoomOf(header.id, widths);
     if (header.id === "tray") {
+      if (room < 1) {
+        continue;
+      }
       const left = said(leftKeys, header.gap);
       const leftPad = leftKeys.reduce(
         (sum, key) => sum + (key === "sidekick:configure" ? horizontalPaddingOf(BUTTON_PROPS) : 0),
         0,
       );
-      const actionKeys = TRAY_BUTTON_KEYS.filter((key) => rightKeys.includes(key));
-      const restKeys = rightKeys.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
-      const rightOrdered = [...actionKeys, ...restKeys];
-      const rightText = said(rightOrdered, 1);
-      const actionPad = actionKeys.reduce(
-        (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
-        0,
-      );
-      const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
-      const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
-      const rightExtra =
-        actionPad +
-        Math.max(0, actionKeys.length - 1) * actionGap +
-        Math.max(0, rightGroups - 1) * header.gap -
-        Math.max(0, rightOrdered.length - 1);
-      if (room > 0) {
+      const pushTray = (trayRight: readonly string[], withLatest?: true): void => {
+        if (trayRight.length === 0) {
+          return;
+        }
+        const actionKeys = TRAY_BUTTON_KEYS.filter((key) => trayRight.includes(key));
+        const restKeys = trayRight.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
+        const rightOrdered = [...actionKeys, ...restKeys];
+        const rightText = said(rightOrdered, 1);
+        const actionPad = actionKeys.reduce(
+          (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
+          0,
+        );
+        const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
+        const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
+        const rightExtra =
+          actionPad +
+          Math.max(0, actionKeys.length - 1) * actionGap +
+          Math.max(0, rightGroups - 1) * header.gap -
+          Math.max(0, rightOrdered.length - 1);
+        const variant = withLatest ? { withLatest } : {};
         // The wrapped actions row keeps a leading spacer and its gap.
         lines.push({
           key: "header:tray-actions",
           text: rightText,
           room: room - header.gap - rightExtra,
+          ...variant,
         });
+        lines.push({
+          key: "header:tray",
+          // Two gaps, not one: the drawn row is the left group, the spacer that
+          // takes what is over, and the right group, and the engine puts its gap
+          // on both sides of that spacer.
+          text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
+          room: room - leftPad - rightExtra,
+          ...variant,
+        });
+      };
+      if (rightKeys.includes("sidekick:latest")) {
+        pushTray(rightKeys.filter((key) => key !== "sidekick:latest"));
+        pushTray(rightKeys, true);
+      } else {
+        pushTray(rightKeys);
       }
-      if (room < 1) {
-        continue;
-      }
-      lines.push({
-        key: "header:tray",
-        // Two gaps, not one: the drawn row is the left group, the spacer that
-        // takes what is over, and the right group, and the engine puts its gap
-        // on both sides of that spacer.
-        text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
-        room: room - leftPad - rightExtra,
-      });
       continue;
     }
     const left = said(leftKeys, header.gap);
