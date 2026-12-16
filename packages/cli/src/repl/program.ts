@@ -2483,6 +2483,38 @@ function* drive(
       return sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
     }
 
+    function* consultArrivals(keys: readonly string[]): Operation<void> {
+      // A session opened at an earlier position keeps that prefix as its model.
+      // Permission ownership belongs to the live Submit, wherever the reader is.
+      const head = current.reading(undefined);
+      if (!head.ok) {
+        return;
+      }
+      const live = liveOf(
+        current,
+        preparingOf(admitting),
+        sidekickReadingOf(sidekick, askingNow(), undefined, projectRows),
+      );
+      for (const key of keys) {
+        const request = live.agent.requests.find((one) => one.key === key);
+        if (request === undefined || request.delegation !== undefined) {
+          continue;
+        }
+        const origin = delegationOrigin(head.value.model, live, request);
+        if (origin !== undefined) {
+          const { intent } = reduceRepl(
+            state,
+            { kind: "delegate-permission", request: key, ...origin },
+            head.value.model,
+            live,
+          );
+          if (intent.kind === "delegate-permission") {
+            yield* delegatePermission(intent, current, sidekick, delegations, wakes);
+          }
+        }
+      }
+    }
+
     /**
      * The question this key names, and only while it is still the pending one.
      *
@@ -3806,28 +3838,8 @@ function* drive(
           }
         }
         if (wake.kind === "session") {
-          for (const key of wake.arrivals ?? []) {
-            const live = liveOf(
-              current,
-              preparingOf(admitting),
-              sidekickReadingOf(sidekick, askingNow(), undefined, projectRows),
-            );
-            const request = live.agent.requests.find((one) => one.key === key);
-            if (request === undefined || request.delegation !== undefined) {
-              continue;
-            }
-            const origin = delegationOrigin(current.model, live, request);
-            if (origin !== undefined) {
-              const { intent } = reduceRepl(
-                state,
-                { kind: "delegate-permission", request: key, ...origin },
-                current.model,
-                live,
-              );
-              if (intent.kind === "delegate-permission") {
-                yield* delegatePermission(intent, current, sidekick, delegations, wakes);
-              }
-            }
+          if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
+            yield* consultArrivals(wake.arrivals);
           }
           if (current.attend === undefined) {
             reading = { model: current.model, navigation: current.navigation };
