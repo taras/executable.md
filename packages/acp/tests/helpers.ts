@@ -77,6 +77,12 @@ export function makeStore(records?: Record<string, AcpSessionRecord>): AcpSessio
   };
 }
 
+/** A `requestedModel` member the runtime input does not declare, or `-`. */
+function undeclaredRequestedModel(input: object): string {
+  const value: unknown = Reflect.get(input, "requestedModel");
+  return value === undefined ? "-" : String(value);
+}
+
 export function makeRegistry(commands: Record<string, string>): AcpAgentRegistry {
   return {
     resolve(agentName) {
@@ -124,10 +130,11 @@ export interface FakeRuntimeHarness {
   ensureCalls: AcpRuntimeEnsureInput[];
   turns: FakeTurn[];
   /**
-   * Whether each ensure, turn and write said its use names a model, in order.
+   * Whether each ensure, turn and write carried a `requestedModel` member, in order.
    *
-   * `<call> <requestedModel>`, with `-` for an omitted member, so a case can
-   * state that the requested model travelled with exactly the calls it belongs to.
+   * `<call> <requestedModel>`, with `-` for an omitted member. The runtime
+   * declares no such input, so the member is read untyped: a case can still
+   * state that the provider hands the runtime no requested model.
    */
   modelRequests: string[];
   closeCalls: AcpRuntimeHandle[];
@@ -438,7 +445,7 @@ export function createFakeRuntime(): FakeRuntimeHarness {
       ): Promise<AcpRuntimeHandle> {
         harness.activity?.("ensure");
         harness.ensureCalls.push(input);
-        harness.modelRequests.push(`ensure ${input.requestedModel ?? "-"}`);
+        harness.modelRequests.push(`ensure ${undeclaredRequestedModel(input)}`);
         const handleId = `${input.sessionKey}#${harness.handleIds.length}`;
         harness.handleIds.push(handleId);
         // Deferred materialization: the record occupies the key and asserts
@@ -518,7 +525,7 @@ export function createFakeRuntime(): FakeRuntimeHarness {
         return gate ? run(() => gate).then(answer) : Promise.resolve().then(answer);
       }
       function startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn {
-        harness.modelRequests.push(`turn ${input.requestedModel ?? "-"}`);
+        harness.modelRequests.push(`turn ${undeclaredRequestedModel(input)}`);
         harness.activity?.("turn");
         const script = scripted.shift() ?? {};
         const recordId = input.handle.acpxRecordId ?? input.handle.sessionKey;
@@ -679,9 +686,8 @@ export function createFakeRuntime(): FakeRuntimeHarness {
                 handle: AcpRuntimeHandle;
                 key: string;
                 value: string;
-                requestedModel?: string;
               }) {
-                harness.modelRequests.push(`set ${input.key} ${input.requestedModel ?? "-"}`);
+                harness.modelRequests.push(`set ${input.key} ${undeclaredRequestedModel(input)}`);
                 harness.activity?.(`set ${input.key}=${input.value}`);
                 harness.configCalls.push(`set ${input.key}=${input.value}`);
                 const failure = harness.writeFailures?.[input.key];

@@ -3079,16 +3079,6 @@ var AcpClient = class {
 		const { command, args } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
 		return buildClaudeCodeOptionsMeta(this.options.sessionOptions, isClaudeAcpCommand(command, args));
 	}
-	/** XMD requested model: only its presence reaches Claude load/resume metadata, never session/new. */
-	continuationMeta() {
-		const meta = this.sessionMeta();
-		const { command, args } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
-		if (this.options.requestedModel === void 0 || !isClaudeAcpCommand(command, args)) return meta;
-		return {
-			...meta,
-			"executablemd.has-explicit-model/v1": true
-		};
-	}
 	async createSession(cwd = this.options.cwd, authority) {
 		assertControlAuthority(authority);
 		const connection = this.getConnection();
@@ -3142,8 +3132,7 @@ var AcpClient = class {
 				sessionId,
 				cwd: sessionCwd,
 				mcpServers: this.options.mcpServers ?? [],
-				// XMD requested model: continuation metadata belongs to this call.
-				_meta: this.continuationMeta()
+				_meta: this.sessionMeta()
 			}), options.authority);
 			await this.waitForSessionUpdateDrain(options.replayIdleMs ?? REPLAY_IDLE_MS, options.replayDrainTimeoutMs ?? REPLAY_DRAIN_TIMEOUT_MS);
 		} finally {
@@ -3162,8 +3151,7 @@ var AcpClient = class {
 			sessionId,
 			cwd: sessionCwd,
 			mcpServers: this.options.mcpServers ?? [],
-			// XMD requested model: continuation metadata belongs to this call.
-			_meta: this.continuationMeta()
+			_meta: this.sessionMeta()
 		}), authority);
 		this.loadedSessionId = sessionId;
 		const result = toReconnectedSessionResult(response);
