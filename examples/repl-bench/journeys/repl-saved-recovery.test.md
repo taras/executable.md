@@ -4,7 +4,10 @@
     <Repl.Sidekick.Activate />
     <ReplBench.Type text="Inspect output." />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="Entry saved. Feedback receipt unknown." />
+    <ReplBench.WaitForText text="Feedback receipt unknown." />
+    <ReplBench.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
+    <ReplBench.WaitForText text="Feedback receipt unknown." at={{row:round.row + 1,column:round.column + 4}} />
+    <Terminal.Screenshot name="saved-receipt-wide" />
     <ReplBench.SidekickStatus as="before" />
     <ReplBench.EntryOutput entry={1} as="entryBefore" />
     <AssertEquals actual={entryBefore.status} expected="completed" />
@@ -16,7 +19,8 @@
     <ReplBench.Resize columns={120} rows={30} />
     <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="Entry saved. Feedback receipt unknown." />
+    <ReplBench.WaitForText text="Feedback receipt unknown." />
+    <Terminal.Screenshot name="saved-receipt-narrow" />
     <ReplBench.SidekickStatus as="passive" />
     <ReplBench.EntryOutput entry={1} as="entryPassive" />
     <AssertEquals actual={passive.conversation} expected={before.conversation} />

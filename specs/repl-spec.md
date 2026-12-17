@@ -2517,11 +2517,19 @@ Markdown they were written in, by one display rule. In the chat the rule covers
 a person's message and the Sidekick's preview, reply and unfinished attempt. The
 speaker, origin, status and gutter in front of a body are not part of it: the
 body is formatted first, so a heading or a fence can begin on its first row.
-In the Sidekick chat, each person message has a four-cell pale-grey `[U]`
-chip over a 14% tint. A single-cell tinted rule runs beside the whole message.
+In the Sidekick chat, the three glyphs of each person’s `[U]` chip have a 14% tint. The fourth cell uses the chat background. A single-cell tinted rule runs beside the whole message.
 The body uses light ink (`#e6ecf1`) and continuation lines align with its
 first line. The rule occupies an existing gutter cell, so the chip and
 continuation keep their columns as keyboard focus changes.
+
+Conversation and queued origin markers share a column. Text starts four cells
+after the opening bracket. Paths, Round activity, waiting text, receipts and
+wrapped continuations start in that text column. Receipts immediately follow
+the last child or heading. The arrow, `[X]`, label and continuations use muted
+grey. Activating a receipt opens its saved feedback. Independent person
+exchanges have one blank row between them. Round headings use “completed”
+and “running”, and waiting text names the same Round. A populated queue has a
+“Queue” heading and a separate removal control at the right of each message.
 
 A heading is drawn as its text in the source-heading style. Strong text is bold,
 emphasis is italic and a link is underlined, each in the colour of the text
@@ -3755,8 +3763,11 @@ history position is selected, or while Sidekick is active. Arrival wakes the
 screen without moving selection, focus, Follow or either editable draft.
 Ordinary `xmd run` retains its existing foreground forwarding.
 
-The Sidekick shows saved work and unknown feedback receipt with the fixed
-controls above the ordinary Message tray. The chat shows the full instruction
+The chat attaches “Feedback receipt unknown.” to the response identified by the
+retained feedback request. A late update, retry or reopen projects the same
+notice once at its origin. Earlier answers and later Rounds keep their own
+outcomes. When the owner cannot be established, the recovery records and
+actions remain available without an attributed chat notice. The chat shows the full instruction
 from an unused recovery decision. **Use saved instruction** loads it into an
 empty Message composer. Send requires a separate action and checks the exact
 saved text again. The chat and

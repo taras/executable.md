@@ -4907,12 +4907,12 @@ describe("1183 — the exact live feedback request is the only exception", () =>
     if (conversation === undefined) {
       throw new Error("Expected the retained conversation.");
     }
-    const status = owner.recoveryStatus(conversation);
-    expect(status).toBe("Entry saved. Feedback receipt unknown.");
+    const status = owner.uncertainFeedback(conversation);
+    expect(status.map((request) => request.response)).toEqual([reading.value.submits[0].response]);
     const first = reads;
     expect(first).toBeGreaterThan(0);
     for (let edit = 0; edit < 30; edit++) {
-      expect(owner.recoveryStatus(conversation)).toBe(status);
+      expect(owner.uncertainFeedback(conversation)).toBe(status);
     }
     expect(reads).toBe(first);
   });
@@ -4934,12 +4934,16 @@ describe("1183 — the exact live feedback request is the only exception", () =>
       if (conversation === undefined) {
         throw new Error("Expected the retained conversation.");
       }
-      const unknown = "Entry saved. Feedback receipt unknown.";
-      expect(held.owner.recoveryStatus(conversation)).toBe(undefined);
+      const response = reading.value.submits[0].response;
+      expect(held.owner.uncertainFeedback(conversation)).toEqual([]);
       const during = yield* coldOwner(held, administered("clean"));
-      expect(during.owner.recoveryStatus(conversation)).toBe(unknown);
-      expect(during.owner.recoveryStatus("unrelated conversation")).toBe(undefined);
-      expect(during.owner.recoveryStatus(conversation)).toBe(unknown);
+      expect(
+        during.owner.uncertainFeedback(conversation).map((request) => request.response),
+      ).toEqual([response]);
+      expect(during.owner.uncertainFeedback("unrelated conversation")).toEqual([]);
+      expect(
+        during.owner.uncertainFeedback(conversation).map((request) => request.response),
+      ).toEqual([response]);
 
       const exchange = dispatch.current;
       if (exchange === undefined) {
@@ -4947,10 +4951,14 @@ describe("1183 — the exact live feedback request is the only exception", () =>
       }
       held.fake.releaseTurn();
       expect((yield* exchange.completion).ok).toBe(outcome === "completed");
-      const expected = outcome === "failed" ? unknown : undefined;
-      expect(held.owner.recoveryStatus(conversation)).toBe(expected);
+      const expected = outcome === "failed" ? [response] : [];
+      expect(held.owner.uncertainFeedback(conversation).map((request) => request.response)).toEqual(
+        expected,
+      );
       const after = yield* coldOwner(held, administered("clean"));
-      expect(after.owner.recoveryStatus(conversation)).toBe(expected);
+      expect(
+        after.owner.uncertainFeedback(conversation).map((request) => request.response),
+      ).toEqual(expected);
     });
   }
 

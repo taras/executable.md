@@ -20,10 +20,10 @@
     <ReplBench.WaitForText text=">Stop" bold={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text=" Stop " present={false} />
-    <ReplBench.WaitForText text="Answer saved. Feedback receipt unknown." timeout="10s" />
+    <ReplBench.WaitForText text="Feedback receipt unknown." timeout="10s" />
     <ReplBench.SidekickStatus as="before" />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="Answer saved. Feedback receipt unknown." />
+    <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.WaitForText text="Retained chat row 01." present={false} />
     <ReplBench.Focus target="sidekick-composer" />
     <ReplBench.Type text="RECOVERY-1269-FRES" />
@@ -33,7 +33,7 @@
     </ReplBench.Region>
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Fresh instruction reached the same chat." />
-    <ReplBench.WaitForText text="Answer saved. Feedback receipt unknown." />
+    <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.WaitForText text=" Stop " present={false} />
     <ReplBench.SidekickStatus as="after" />
     <AssertEquals actual={after.conversation} expected={before.conversation} />

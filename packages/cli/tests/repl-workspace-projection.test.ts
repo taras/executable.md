@@ -56,7 +56,7 @@ describe("Sidekick work links while editing Message", () => {
     yield* page.until(
       "the completed work link beside the unchanged draft",
       (row) =>
-        row.shows("Entry 4 · ✓ COMPLETED") &&
+        row.shows("Round 4 · ✓ completed") &&
         row.shows("Workspace witness output.") &&
         composerHolds(row, "retained unsent"),
     );
@@ -84,7 +84,7 @@ describe("Sidekick work links while editing Message", () => {
       "the newer link removed, with the draft intact",
       (row) =>
         !row.shows("Round 4 result sent to Sidekick") &&
-        !row.shows("Entry 4 · ✓ COMPLETED") &&
+        !row.shows("Round 4 · ✓ completed") &&
         composerHolds(row, "retained unsent text"),
     );
 
@@ -93,7 +93,7 @@ describe("Sidekick work links while editing Message", () => {
       "the live links restored, with the draft intact",
       (row) =>
         !row.shows("[live]") &&
-        row.shows("Entry 4 · ✓ COMPLETED") &&
+        row.shows("Round 4 · ✓ completed") &&
         row.shows("Round 4 result sent to Sidekick") &&
         composerHolds(row, "retained unsent text"),
     );

@@ -1277,7 +1277,7 @@ function paneOutputRows(page: ReplPage, text: string): number[] {
 }
 
 /** The entry rows this pane draws, by the words each one carries. */
-const ENTRY_ROWS = ["Entry 1 \u00b7", "Entry 2 \u00b7"] as const;
+const ENTRY_ROWS = ["Round 1 \u00b7", "Round 2 \u00b7"] as const;
 
 /**
  * Wait until this command's own history holds this many evaluated replies.
@@ -2103,8 +2103,8 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       const at = (said: string): number => paneRow(page, said);
       const submissions = paneOutputRows(page, "Submitted it.");
       expect(submissions).toHaveLength(2);
-      const first = at("Entry 1 · ✓ COMPLETED ›");
-      const second = at("Entry 2 · ✓ COMPLETED ›");
+      const first = at("Round 1 · ✓ completed ›");
+      const second = at("Round 2 · ✓ completed ›");
       expect(first).toBeGreaterThan(submissions[0]);
       expect(first).toBeLessThan(at("That is one."));
       expect(at("That is one.")).toBeLessThan(submissions[1]);
@@ -2246,7 +2246,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       // handed to a reply that did not submit it — which is what following the
       // latest entry rather than the record's own coordinates would do here,
       // because this prefix holds exactly one.
-      expect(counted("Entry 1 \u00b7 \u2713 COMPLETED")).toBe(1);
+      expect(counted("Round 1 \u00b7 \u2713 completed")).toBe(1);
       expect(counted("the first entry ran")).toBe(0);
       expect(counted("First round second line.")).toBe(0);
       expect(counted("the second entry ran")).toBe(0);
@@ -2280,7 +2280,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       for (const row of ENTRY_ROWS) {
         expect([row, paneRow(page, row) < refusedAt, paneCount(page, row)]).toEqual([row, true, 1]);
       }
-      yield* page.press("Entry 1 · ✓ COMPLETED ›");
+      yield* page.press("Round 1 · ✓ completed ›");
       yield* page.until(
         "the exact retained Round in the Round pane",
         (one) =>
@@ -5992,12 +5992,12 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       yield* reveal(
         page,
         "the narrow chat's round link",
-        (one) => one.shows("Entry 1 · ✓ COMPLETED ›"),
+        (one) => one.shows("Round 1 · ✓ completed ›"),
         inChat,
         "down",
       );
       expect(page.screen().shows("Entrymark heading")).toBe(false);
-      yield* page.press("Entry 1 · ✓ COMPLETED ›");
+      yield* page.press("Round 1 · ✓ completed ›");
       yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({

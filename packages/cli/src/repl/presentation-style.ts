@@ -147,6 +147,7 @@ export type ReplPresentationRole =
   | "origin-agent"
   | "origin-attachment"
   | "origin-repl"
+  | "feedback-receipt"
   | "round-chip"
   | "person-chip"
   | "person-rule"
@@ -197,6 +198,7 @@ export const REPL_PALETTE = Object.freeze({
   heading: 0xcfe0ea,
   /** Subordinate facts: metadata, a hint, where a record came from. */
   muted: 0x7b858d,
+  feedbackReceipt: 0x939da5,
   /** What a field is called, and the one JSON value that is an absence. */
   label: 0x8b959c,
   /** A heading written in the source being shown. */
@@ -594,6 +596,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.historyHeadLive;
     case "history-head":
       return REPL_PALETTE.historyHead;
+    case "feedback-receipt":
+      return REPL_PALETTE.feedbackReceipt;
     case "person-chip":
     case "origin-person":
       return REPL_PALETTE.originPerson;

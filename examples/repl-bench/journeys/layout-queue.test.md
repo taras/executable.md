@@ -92,7 +92,17 @@
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
         <AssertEquals actual={secondWaiting.row + 1} expected={controls.row} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
+        <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />
+        <Terminal.WaitForText text="[R] Round 1 · ● running" as="running" />
+        <AssertEquals actual={running.column} expected={firstWaiting.column} />
         <Terminal.Screenshot name="queue-two-waiting" />
+        <Terminal.Resize columns={72} rows={20} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="[U] Wait for tax check." as="narrowFirst" />
+        <Terminal.WaitForText text="Queue" at={{row: narrowFirst.row - 1, column: narrowFirst.column}} />
+        <Terminal.WaitForText text="[U] Send results later." at={{row: narrowFirst.row + 1, column: narrowFirst.column}} />
+        <Terminal.Screenshot name="queue-two-narrow" />
+        <Terminal.Resize columns={160} rows={36} />
 
         <File path="queue-release">release</File>
         <Terminal.WaitForText text="Follow gate held" />
@@ -102,7 +112,30 @@
         <Terminal.WaitForText text="X" row={remaining.row} as="remove" />
         <Terminal.Click at={remove} />
         <Terminal.WaitForText text="[U] Send results later." present={false} />
+        <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} present={false} />
         <Terminal.Screenshot name="queue-empty" />
+        <Repl.Focus.Message />
+        <Terminal.Type text={"Compare the parcel image.\n/review-fixtures/" + "x".repeat(65) + "/marker.png"} />
+        <Terminal.Key key="Enter" />
+        <Each in={[[160,36],[72,20]]} let="size">
+          <Terminal.Resize columns={size[0]} rows={size[1]} />
+          <Repl.Focus.Message />
+          <Terminal.WaitForText text="[U] Compare the parcel image." as="parent" />
+          <Terminal.WaitForText text="Queue" at={{row: parent.row - 1,column: parent.column}} />
+          <Terminal.WaitForText text="/review-fixtures/" at={{row:parent.row+1,column:parent.column+4}} />
+          <Terminal.WaitForText text="xxx" at={{row:parent.row+2,column:parent.column+4}} />
+          <Terminal.WaitForText text="/marker.png" row={parent.row+2} />
+          <Terminal.WaitForText text="X" row={parent.row} as="control" />
+          <AssertEquals actual={control.column > parent.column + 28} expected={true} />
+          <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
+        </Each>
+        <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
+        <Terminal.WaitForText text="X" row={last.row} as="lastRemove" />
+        <Terminal.Click at={lastRemove} />
+        <Terminal.WaitForText text="Compare the parcel image." present={false} />
+        <Terminal.WaitForText text="Queue" at={{row:last.row-1,column:last.column}} present={false} />
+        <Terminal.Screenshot name="queue-empty-narrow" />
+        <Terminal.Resize columns={160} rows={36} />
         <File path="queue-final-release">release</File>
         <Terminal.WaitForText text="Follow fixture settled." />
       </XMD.Repl>

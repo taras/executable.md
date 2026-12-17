@@ -2206,7 +2206,9 @@ function* drive(
         failed:
           (latest.status === "failed" || latest.reply?.failure !== undefined) &&
           (latest.asked !== "automatic" ||
-            sidekick.recoveryStatus(latest.conversation) === undefined),
+            !sidekick
+              .uncertainFeedback(latest.conversation)
+              .some((request) => request.turn === latest.turn)),
       };
     }
     let lastSidekickOutcome = latestSidekickOutcome();
@@ -4476,7 +4478,10 @@ function sidekickReadingOf(
     savedRecovery:
       saved === undefined ? undefined : Object.freeze({ id: saved.id, text: saved.text }),
     recovery: owner.recoveryPending,
-    recoveryStatus: reading === undefined ? undefined : owner.recoveryStatus(reading),
+    uncertainFeedback:
+      reading === undefined
+        ? undefined
+        : owner.uncertainFeedback(reading).map((request) => request.response),
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     followSkipped: owner.followSkipped,

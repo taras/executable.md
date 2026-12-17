@@ -85,6 +85,46 @@ function handle(line) {
         });
         reply({ stopReason: "end_turn" });
       }
+      if (process.argv[2] === "older-feedback") {
+        if (message.trim().startsWith("Save the label colour.")) {
+          answerWith(
+            '<Output>Choose the parcel label.</Output><Elicit as="answer" schema={{type:"object",properties:{colour:{type:"string",enum:["amber"]}},required:["colour"],additionalProperties:false}}>Label colour?</Elicit>',
+          );
+        } else if (message.trim().startsWith("Inspect the next run separately.")) {
+          answerWith(
+            [
+              "<Output>Inspecting the next parcel.</Output>",
+              '<Let as="source" select="code">',
+              "```xmd",
+              '<Sleep duration="90s" />',
+              "```",
+              "</Let>",
+              "<REPL.EntryInput>{source}</REPL.EntryInput>",
+              "<REPL.Submit />",
+            ].join("\n"),
+          );
+        } else if (message.trim().startsWith("Inspect the earlier run.")) {
+          answerWith(
+            [
+              "<Output>Checking the earlier parcel.</Output>",
+              '<Let as="source" select="code">',
+              "````xmd",
+              "```js eval",
+              'throw new Error("Parcel scan failed.");',
+              "```",
+              "````",
+              "</Let>",
+              "<REPL.EntryInput>{source}</REPL.EntryInput>",
+              "<REPL.Submit />",
+            ].join("\n"),
+          );
+        } else if (text.includes("## REPL.Submit")) {
+          held = { id, key: randomUUID() };
+        } else {
+          answerWith("<Output>The saved label is amber.</Output>");
+        }
+        return;
+      }
       if (sessionPeer) {
         const key = randomUUID();
         record({ id: key, session: sessionId, prompt: text }, () => {
