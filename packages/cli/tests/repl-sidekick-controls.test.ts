@@ -3273,6 +3273,89 @@ function respond(request) {
     ).toEqual([null]);
   });
 
+  it("recovery: a saved observation reads back cold on its completed and failed Prompts only", function* () {
+    const saved = yield* savedEvents();
+    expect(JSON.stringify(saved)).not.toContain('"recovery"');
+    // The same history with an observation retained on the first completed
+    // and the first failed Prompt, as their acknowledged records would carry it.
+    const statuses: string[] = [];
+    const events: DurableEvent[] = saved.map((event) => {
+      if (
+        event.type !== "yield" ||
+        event.description.type !== "agent_prompt" ||
+        event.result.status !== "ok"
+      ) {
+        return event;
+      }
+      const value = event.result.value;
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return event;
+      }
+      const status = String(value.status);
+      if (statuses.includes(status) || (status !== "completed" && status !== "failed")) {
+        return event;
+      }
+      statuses.push(status);
+      return {
+        ...event,
+        result: {
+          ...event.result,
+          value: {
+            ...value,
+            recovery: {
+              kind: "acp-provisional-owner-lost",
+              abandonedAcpSessionId: `abandoned-${status}`,
+            },
+          },
+        },
+      };
+    });
+    expect(new Set(statuses)).toEqual(new Set(["completed", "failed"]));
+    const reads = readsOver(projectedOf(events));
+    const rows = z
+      .array(z.object({ prompt: z.number(), status: z.string(), recovery: z.json() }))
+      .parse(
+        answered(
+          yield* reads.inspectJournal({
+            entry: 1,
+            yq: '[.records[] | select(.prompt != null) | {"prompt": .prompt, "status": .status, "recovery": .recovery}]',
+          }),
+        ).value,
+      );
+    expect(rows).toHaveLength(9);
+    expect(rows.filter((row) => row.recovery !== null)).toEqual([
+      expect.objectContaining({
+        status: "completed",
+        recovery: {
+          kind: "acp-provisional-owner-lost",
+          abandonedAcpSessionId: "abandoned-completed",
+        },
+      }),
+      expect.objectContaining({
+        status: "failed",
+        recovery: { kind: "acp-provisional-owner-lost", abandonedAcpSessionId: "abandoned-failed" },
+      }),
+    ]);
+    // Completed stays without a failure; nothing besides a Prompt carries one.
+    const completed = rows.find((row) => row.recovery !== null && row.status === "completed");
+    expect(
+      answered(
+        yield* reads.inspectJournal({
+          entry: 1,
+          yq: `.records[] | select(.prompt == ${completed?.prompt}) | .promptError`,
+        }),
+      ).value,
+    ).toBe(null);
+    expect(
+      answered(
+        yield* reads.inspectJournal({
+          entry: 1,
+          yq: "[.records[] | select(.prompt == null) | .recovery] | unique",
+        }),
+      ).value,
+    ).toEqual([null]);
+  });
+
   it("E2: a relative read pins its continuation to the entry it resolved", function* () {
     const events = yield* savedEvents();
     // A real session over the saved history, so the later admission below is

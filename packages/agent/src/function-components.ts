@@ -81,11 +81,13 @@ import type { SerializedPromptFailure } from "./errors.ts";
 import {
   auditedPromptStream,
   completedPromptAudit,
+  completedPromptRecovery,
   completedPromptUsage,
   persistPrompt,
   promptFailureFromRecord,
 } from "./journal.ts";
 import { retainablePromptUsage } from "./usage.ts";
+import { retainablePromptRecovery } from "./recovery.ts";
 import type { PromptRecord, RetainPromptInput } from "./journal.ts";
 import { checkpointOf } from "./checkpoint.ts";
 import type { AgentPromptCheckpoint } from "./checkpoint.ts";
@@ -1143,6 +1145,18 @@ export function* runPrompt(
       }
     } catch {
       // Unknown usage is what an absent member already says.
+    }
+  }
+  // The same exact stream again, and for every outcome: a provider that
+  // authorized a fresh preparation reported it whether or not that preparation
+  // then succeeded, and the record is where it is kept.
+  // No catch: the observation is closed and already validated, so only the
+  // execution's own disclosure machinery can fail here, and its failures keep
+  // their precedence.
+  if (audited !== undefined) {
+    const recovery = yield* completedPromptRecovery(audited);
+    if (recovery !== undefined) {
+      record.recovery = yield* retainablePromptRecovery(recovery);
     }
   }
   if (throwOnError && status !== "completed") {

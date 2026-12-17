@@ -1554,6 +1554,63 @@ unconfigured record performs no configuration read. Live prompt and launch
 records always derive their configuration from the final routed authentic use,
 never from a requested/effective pair.
 
+### Prompt recovery diagnostics
+
+When a provider abandons an eligible provisional preparation and authorizes the
+one fresh preparation described under ACPX provider Creation, it reports one
+observation to the Prompt it is running under. Agent owns the value and keeps
+it on that Prompt's own record; the provider owns only the report.
+
+```ts
+interface PromptRecovery {
+  readonly kind: "acp-provisional-owner-lost";
+  /** The abandoned ACP loading target, or null when it cannot be disclosed. */
+  readonly abandonedAcpSessionId: string | null;
+}
+type PromptRecoveryReporter = (recovery: PromptRecovery) => void;
+```
+
+Both types are exported from `@executablemd/agent/api`. The launch coordinator
+offers an optional `promptRecovery()` that answers the current subscription's
+receiver, delivered and forwarded across package copies exactly as
+`promptUsage()` is. The provider captures it once, before ensure or
+configuration, independently of usage. An absent member or receiver refuses
+nothing and changes no recovery decision.
+
+The report follows the positive decision and joined cleanup, and precedes the
+fresh ensure. Its meaning is the authorized abandonment, not a successful
+replacement; a cancellation right after it may still prevent the ensure. The
+literal implies every eligibility condition, so no ordinal, timestamp, PID,
+record or request id, retry count, booleans or input is stored. The identifier
+is a nonempty loading target of at most 512 Unicode code points, copied
+verbatim; a longer or unavailable one is reported as `null`, never shortened.
+The bound limits the diagnostic only, never which sessions are supported. No
+native identity, prompt, response, protocol message, error, credential,
+environment or path is reported.
+
+Agent creates one destination per audited subscription and places it around
+that subscription and every `next()`, as it does for usage. A report is copied
+and validated on arrival; the same report again is idempotent, a malformed or
+conflicting one leaves no observation, and a report after the subscription's
+joined teardown is ignored. Only a single audited subscription supplies one;
+held conversations keep their one-consumption audit. The canonical runner reads
+it after joined consumption, selects the identifier under the producing
+execution's disclosure policy (an undisclosable one becomes `null`) and adds an
+optional `PromptRecord.recovery` before serialization. This holds for a
+completed, failed or cancelled acknowledged Prompt, including one whose fresh
+preparation failed before `started`; a completed Prompt gains no `error`.
+
+The observation is persisted only inside the ordinary Prompt result through
+the existing publisher and its transaction: no Prompt event, failure, usage
+record, Session member, checkpoint, conversation text or separate write, and no
+acknowledgment before replacement. Interruption before the Prompt is
+acknowledged may lose it, and nothing reconstructs it. A final publication
+failure keeps its existing fatal behavior and never permits a resend. Direct
+`Agent.prompt()` and direct ACP streams have no canonical record, store nothing
+and still recover. Historical records without the member read as absent; a
+present member must be exactly this shape or the record refuses to parse. A
+cold replay restores it from the stored result and performs no provider work.
+
 ## Config
 
 `Config` (`@executablemd/runtime`, re-exported from `@executablemd/core`) is the

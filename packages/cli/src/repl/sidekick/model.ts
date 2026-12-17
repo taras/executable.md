@@ -40,7 +40,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
-import type { SessionConfiguration } from "@executablemd/agent/api";
+import type { PromptRecovery, SessionConfiguration } from "@executablemd/agent/api";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { projectUsage, type ReplUsage } from "../usage.ts";
 import { parseDurableEvent } from "@executablemd/durable-streams";
@@ -284,6 +284,8 @@ export interface SidekickSavedTurn {
   /** How the provider turn itself ended, as its record holds it. */
   readonly status: PromptRecord["status"];
   readonly usage?: ReplUsage;
+  /** The saved recovery observation for this turn, when one was retained. */
+  readonly recovery?: PromptRecovery;
   /**
    * What this turn was asked on behalf of, where its request establishes it.
    *
@@ -1104,6 +1106,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     sessionKey: string | undefined;
     status: PromptRecord["status"];
     usage?: ReplUsage;
+    recovery?: PromptRecovery;
     incomplete: { output: string; failure: string } | undefined;
     withheld: boolean;
   }[] = [];
@@ -1314,6 +1317,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           sessionKey: prompt.sessionKey.length === 0 ? undefined : prompt.sessionKey,
           status: prompt.status,
           usage: projectUsage(prompt.usage),
+          ...(prompt.recovery === undefined ? {} : { recovery: { ...prompt.recovery } }),
           incomplete:
             prompt.status === "completed"
               ? undefined
@@ -1569,6 +1573,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       sessionKey: one.sessionKey,
       status: one.status,
       usage: one.usage,
+      ...(one.recovery === undefined ? {} : { recovery: Object.freeze({ ...one.recovery }) }),
       asked:
         request === undefined
           ? undefined
