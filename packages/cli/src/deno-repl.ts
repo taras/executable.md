@@ -21,6 +21,7 @@ import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembl
 import { readSourceCheckout } from "./node-repl-build.ts";
 import { XMD_VERSION } from "./cli.ts";
 import { useDenoReplTerminal } from "./deno-repl-terminal.ts";
+import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
 export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<void> {
   yield* useNodeReplAssetImport();
@@ -70,4 +71,5 @@ export function* useDenoRepl(entrypoint?: string, launcher?: string): Operation<
     appendRecord: (path, record) => appendFile(path, record),
   });
   yield* useDenoReplTerminal();
+  yield* useNodeReplClipboard();
 }

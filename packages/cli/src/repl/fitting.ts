@@ -33,7 +33,7 @@
  * recovers on resize.
  */
 
-import { boundaries, caretRow } from "./caret.ts";
+import { boundaries, caretRow, selectionRange } from "./caret.ts";
 import type { ReplCaret, ReplCaretRow } from "./caret.ts";
 
 import { close, fit, open, text } from "../../generated/tty/mod.js";
@@ -1652,6 +1652,7 @@ export interface ReplEditor {
   readonly rows: readonly ReplCaretRow[];
   readonly display: readonly { readonly text: string; readonly runs: readonly ReplTokenRun[] }[];
   readonly active: number;
+  readonly left?: number;
 }
 
 export function* fitEditor(
@@ -1721,8 +1722,32 @@ export function* fitEditor(
   }
   store?.keepCarets(retained, Math.max(1, room - 1), size);
   const active = caretRow(rows, caret.offset, caret.backward);
+  const selected = selectionRange(caret);
+  if (selected !== undefined) {
+    for (const [at, one] of display.entries()) {
+      const stops = rows[at]?.stops;
+      const rowStart = stops?.[0]?.offset ?? 0;
+      const rowEnd = stops?.at(-1)?.offset ?? rowStart;
+      const selFrom = Math.max(selected.from, rowStart);
+      const selTo = Math.min(selected.to, rowEnd);
+      if (selTo <= selFrom) {
+        continue;
+      }
+      const indent = fitted.value[at]?.indent ?? 0;
+      const localFrom = indent + (selFrom - rowStart);
+      const localTo = indent + (selTo - rowStart);
+      display[at] = {
+        text: one.text,
+        runs: tokenRuns([
+          ...slicedRuns(one.runs, 0, localFrom),
+          { text: one.text.slice(localFrom, localTo), token: "selection" },
+          ...slicedRuns(one.runs, localTo, one.text.length),
+        ]),
+      };
+    }
+  }
   const line = fitted.value[active];
-  if (focused && line !== undefined) {
+  if (focused && selected === undefined && line !== undefined) {
     const from = rows[active].stops[0]?.offset ?? 0;
     const at = caret.offset - from;
     const end = boundaries(line.text).find((one) => one > at) ?? at;
@@ -1742,12 +1767,14 @@ export function* fitEditor(
       ]),
     };
   }
+  let horizontalLeft: number | undefined;
   if (mode === "horizontal") {
     const activeStops = rows[active]?.stops ?? [];
     const caretIndex = activeStops.findIndex((stop) => stop.offset === caret.offset);
     const activeColumn = activeStops[caretIndex]?.column ?? 0;
     const caretEnd = activeStops[caretIndex + 1]?.column ?? activeColumn + 1;
     const left = Math.max(0, Math.max(activeColumn + 1, caretEnd) - room);
+    horizontalLeft = left;
     for (const [at, one] of display.entries()) {
       const stops = rows[at].stops;
       const first = stops[0]?.offset ?? 0;
@@ -1769,6 +1796,7 @@ export function* fitEditor(
         end.offset -
         first +
         (focused &&
+        selected === undefined &&
         at === active &&
         end === last &&
         end.column < left + room &&
@@ -1778,5 +1806,11 @@ export function* fitEditor(
       display[at] = { text: one.text.slice(from, to), runs: slicedRuns(one.runs, from, to) };
     }
   }
-  return Ok({ caret, rows, display, active });
+  return Ok({
+    caret,
+    rows,
+    display,
+    active,
+    ...(horizontalLeft === undefined ? {} : { left: horizontalLeft }),
+  });
 }

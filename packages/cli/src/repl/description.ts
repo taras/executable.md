@@ -118,6 +118,7 @@ export type ReplKey =
   | "Tab"
   | "Backtab"
   | "Backspace"
+  | "Copy"
   | "Interrupt"
   | "Ctrl+G"
   | `Focus${number}`

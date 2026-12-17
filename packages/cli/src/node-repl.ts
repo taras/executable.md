@@ -21,6 +21,7 @@ import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembl
 import { readSourceCheckout, requiredRuntimeDirectory } from "./node-repl-build.ts";
 import { XMD_VERSION } from "./cli.ts";
 import { useNodeReplTerminal } from "./node-repl-terminal.ts";
+import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
 function inheritedNodeOptions(value: string): string[] {
   // NODE_OPTIONS splits on spaces outside double quotes and escapes only inside them.
@@ -68,4 +69,5 @@ export function* useNodeRepl(command: readonly string[], interactive = true): Op
     appendRecord: (path, record) => appendFile(path, record),
   });
   yield* useNodeReplTerminal();
+  yield* useNodeReplClipboard();
 }

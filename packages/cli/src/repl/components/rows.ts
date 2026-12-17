@@ -653,6 +653,9 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       if (event.key === "Backspace") {
         return { kind: "erase", ...owns };
       }
+      if (event.key === "Copy") {
+        return { kind: "copy-selection", ...owns };
+      }
       if (event.key === "Interrupt") {
         // Only the message box. Control-C anywhere else, including in the draft
         // or an answer, goes on up and leaves.

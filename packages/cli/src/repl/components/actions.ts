@@ -78,6 +78,13 @@ export type ReplAction =
       readonly purpose?: ReplFieldPurpose;
       readonly question?: string;
     }
+  /** Copy the selected text of one named field, or the draft. */
+  | {
+      readonly kind: "copy-selection";
+      readonly field?: string;
+      readonly purpose?: ReplFieldPurpose;
+      readonly question?: string;
+    }
   /**
    * A caret key pressed in one named field, or in the draft when it names none.
    *
