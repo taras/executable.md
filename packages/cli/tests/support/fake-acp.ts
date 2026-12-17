@@ -332,6 +332,8 @@ export interface FakeAcp {
     details?: string,
     retryable?: boolean,
     during?: "ensure" | "configure",
+    /** The adapter's readable reason, sent as the protocol error's `data.message`. */
+    reason?: string,
   ): void;
   /**
    * Report this native conversation identity instead of a derived one.
@@ -672,10 +674,14 @@ export function createFakeAcp(): FakeAcp {
     missingSession(sessionKey) {
       missingSessions.add(sessionKey);
     },
-    refuseSessionResume(sessionKey, details, retryable, during = "ensure") {
+    refuseSessionResume(sessionKey, details, retryable, during = "ensure", reason) {
       const rpc = Object.assign(new Error("Internal error"), {
         code: -32041,
-        data: { details, unrelated: "unrelated synthetic RPC payload" },
+        data: {
+          details,
+          ...(reason === undefined ? {} : { message: reason }),
+          unrelated: "unrelated synthetic RPC payload",
+        },
       });
       refusedResumes.set(sessionKey, {
         during,
