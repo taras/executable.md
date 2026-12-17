@@ -12,7 +12,8 @@
     <ReplBench.WaitForText text="! Failed to import component" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
-    <ReplBench.WaitForText text="Feedback receipt unknown." at={{row:round.row + 1,column:round.column + 4}} />
+    <ReplBench.WaitForText text="OUTPUT-BEGIN: verified…" at={{row:round.row + 1,column:round.column + 4}} />
+    <ReplBench.WaitForText text="Feedback receipt unknown." at={{row:round.row + 2,column:round.column + 4}} />
     <Terminal.Screenshot name="saved-receipt-wide" />
     <ReplBench.SidekickStatus as="before" />
     <ReplBench.EntryOutput entry={1} as="entryBefore" />

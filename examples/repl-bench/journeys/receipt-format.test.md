@@ -5,16 +5,24 @@
     <Terminal.Type text={"Review the parcel lines.\n/review-fixtures/parcels/parcel-lines.md"} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="Parcel lines recorded." />
+    <Terminal.WaitForText text="[R] Round 7" as="tail" />
+    <Terminal.Scroll at={tail} delta={-12} />
     <Terminal.WaitForText text="│[U] Review the parcel lines." as="person" />
     <Terminal.WaitForText text="/review-fixtures/parcels/parcel-lines.md" at={{row:person.row+1,column:person.column+5}} />
-    <Terminal.WaitForText text="[S] Inspecting parcel lines." at={{row:person.row+2,column:person.column+1}} />
+    <Terminal.WaitForText text="[S] Inspecting parcel lines." at={{row:person.row+3,column:person.column+1}} />
+    <Terminal.WaitForText text="[R] Round 1" at={{row:person.row+5,column:person.column+1}} />
+    <Terminal.Scroll at={person} delta={12} />
     <Each in={[[160,36],[72,20]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Repl.Focus.Message />
+      <If condition={size[0] === 72}>
+        <Terminal.WaitForText text="jump to latest" as="latest" />
+        <Terminal.Click at={latest} />
+      </If>
       <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
-      <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+1,column:round.column+4}} />
-      <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+2,column: round.column+4}} as="continuation" />
-      <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:round.row+3,column:round.column+4}} />
+      <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
+      <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+3,column: round.column+4}} />
+      <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:round.row+4,column:round.column+4}} />
       <If condition={size[0] === 72}>
         <Terminal.WaitForText text="Round 7 · ✓ completed" row={18} />
       </If>
@@ -23,13 +31,18 @@
       <AssertEquals actual={/fill="#939da5"[^>]*>[^<]*↳ \[X\] Round 1,/.test(svg)} expected={true} />
       <AssertEquals actual={/fill="#939da5"[^>]*>[^<]*Round 7 result sent to Sidekick/.test(svg)} expected={true} />
       <If condition={size[0] === 160}>
+        <Terminal.Scroll at={round} delta={-12} />
         <Repl.Focus.RightReading />
         <Each in={["> [S] Parcel fixture ready.",">│[U] Review the parcel","> [S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "> [R] Round " + (i+1)),">     ↳ [X] Round 1,",">     ↳ [X] REPL.Bindings"]} let="focused">
           <Terminal.Key key="Alt+ArrowDown" />
-          <Terminal.WaitForText text={focused} />
+          <Terminal.WaitForText text={focused} as="selected" />
+          <If condition={focused === "> [R] Round 4"}>
+            <Terminal.Scroll at={selected} delta={3} />
+          </If>
         </Each>
       </If>
-      <Terminal.Click at={continuation} />
+      <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="currentContinuation" />
+      <Terminal.Click at={currentContinuation} />
       <Terminal.WaitForText text="Show recorded feedback" as="show" />
       <Terminal.Click at={show} />
       <Terminal.WaitForText text="Hide recorded feedback" />

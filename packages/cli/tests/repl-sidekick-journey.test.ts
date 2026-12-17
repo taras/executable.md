@@ -2224,13 +2224,9 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       expect(at("That is one.")).toBeLessThan(submissions[1]);
       expect(second).toBeGreaterThan(submissions[1]);
       expect(second).toBeLessThan(at("That is two."));
-      for (const output of [
-        "the first entry ran",
-        "First round second line.",
-        "the second entry ran",
-      ]) {
-        expect(paneCount(page, output)).toBe(0);
-      }
+      expect(at("the first entry ran…")).toBe(first + 1);
+      expect(paneCount(page, "First round second line.")).toBe(0);
+      expect(at("the second entry ran")).toBe(second + 1);
       // One row each: a reply is followed by the entry it submitted, not by
       // every entry this execution has admitted.
       for (const said of ENTRY_ROWS) {
@@ -2361,7 +2357,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       // latest entry rather than the record's own coordinates would do here,
       // because this prefix holds exactly one.
       expect(counted("Round 1 \u00b7 \u2713 completed")).toBe(1);
-      expect(counted("the first entry ran")).toBe(0);
+      expect(counted("the first entry ran…")).toBe(1);
       expect(counted("First round second line.")).toBe(0);
       expect(counted("the second entry ran")).toBe(0);
       expect(counted("Entry 2 \u00b7")).toBe(0);
@@ -6110,7 +6106,8 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
         inChat,
         "down",
       );
-      expect(page.screen().shows("Entrymark heading")).toBe(false);
+      expect(page.screen().shows("Entrymark heading…")).toBe(true);
+      expect(page.screen().shows("Entryend marker.")).toBe(false);
       yield* page.press("Round 1 · ✓ completed ›");
       yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
       // The reading scrolls below the selected entry's trail.
