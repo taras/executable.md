@@ -66,6 +66,7 @@ export class ReplFitRefusal extends Error {
  * what was prepared.
  */
 export interface ReplPreparedRow {
+  readonly sourceSlice?: (from: number, to: number) => string;
   readonly instruction?: boolean;
   readonly key: string;
   /** Exactly the characters this row draws. Never trimmed, never shortened. */
@@ -624,8 +625,7 @@ export function* fitCells(
  * can hold, including the cleanup wait that says two things at once. Reserving
  * per row instead would make every phase change re-cut the source beside it, so
  * a reader watching an element settle would see their own document reflow.
- * Completed Round Output sets `reserveStatus` to false, reserving only the rail
- * and the gap after it so prose uses the remaining body width.
+ * Both settled document tabs use the entire measured body.
  */
 export function* reserveFor(
   renderer: ReplRenderer,
@@ -633,26 +633,25 @@ export function* reserveFor(
   room: number,
   reserveStatus = true,
 ): Operation<Result<ReplFitReservation>> {
-  const measured = yield* widths(
-    renderer,
-    size,
-    reserveStatus ? [RAIL, SEPARATOR, ...READING_STATUSES] : [RAIL, SEPARATOR],
-  );
+  if (!reserveStatus) {
+    return room > 0
+      ? Ok({ rail: 0, separator: 0, status: 0, content: room, statusWidths: new Map() })
+      : Err(new ReplFitRefusal("the document needs one cell"));
+  }
+  const measured = yield* widths(renderer, size, [RAIL, SEPARATOR, ...READING_STATUSES]);
   if (!measured.ok) {
     return measured;
   }
   const [rail, separator, ...statuses] = measured.value;
-  const status = reserveStatus ? statuses.reduce((widest, one) => Math.max(widest, one), 0) : 0;
-  const reserved = reserveStatus ? rail + separator + separator + status : rail + separator;
+  const status = Math.max(...statuses);
+  const reserved = rail + separator + separator + status;
   const content = room - reserved;
   if (content < 1) {
     return Err(new ReplFitRefusal(`a reading needs ${reserved + 1} columns and has ${room}`));
   }
   const statusWidths = new Map<string, number>();
-  if (reserveStatus) {
-    for (const [index, one] of READING_STATUSES.entries()) {
-      statusWidths.set(one, statuses[index]);
-    }
+  for (const [index, one] of READING_STATUSES.entries()) {
+    statusWidths.set(one, statuses[index]);
   }
   return Ok(Object.freeze({ rail, separator, status, content, statusWidths }));
 }
@@ -1284,6 +1283,7 @@ function row(
   continuation: boolean,
   hanging: number,
 ): ReplPreparedRow {
+  const slice = line.sourceSlice;
   return Object.freeze({
     // Replaced by the engine's answer for this exact row before the reading is
     // returned; nothing reads it in between.
@@ -1291,6 +1291,9 @@ function row(
     indent: continuation ? hanging : 0,
     key: continuation ? `${line.key}+${from}` : line.key,
     text: shown,
+    ...(slice && {
+      sourceSlice: (start: number, end: number) => slice(from + start, from + end),
+    }),
     runs: slicedRuns(line.runs, from, from + shown.length),
     line: line.key,
     continuation,
@@ -1346,10 +1349,13 @@ export function readingRuns(
 ): readonly ReplTokenRun[] {
   const { reservation } = prepared;
   const indent = Math.min(one.depth * 2 + one.indent, Math.max(0, reservation.content - 1));
-  const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] = [
-    { text: one.instruction ? "▶" : RAIL, token: one.rail },
-    { text: SEPARATOR, token: "punctuation" },
-  ];
+  const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] =
+    reservation.rail === 0
+      ? []
+      : [
+          { text: one.instruction ? "▶" : RAIL, token: one.rail },
+          { text: SEPARATOR, token: "punctuation" },
+        ];
   if (indent > 0) {
     parts.push({ text: " ".repeat(indent), token: "punctuation" });
   }

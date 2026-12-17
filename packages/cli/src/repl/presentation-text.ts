@@ -12,13 +12,8 @@
  * It is pure and private to the REPL. No operation, no host Api, no state — a
  * line in, runs out — so what it answers cannot depend on anything but the line.
  *
- * ## Why one line at a time
- *
- * A cell is a row. The screen has already decided which rows a reading is drawn
- * in by the time these are built, so a classifier that carried state from one
- * row to the next would be answering about a document while the thing being
- * drawn is a row. An unterminated quote therefore ends with its line, which is
- * also what a person typing one wants to see.
+ * `sourceRuns` classifies one editor line. A complete reading carries open
+ * tag and fence state across its logical lines before the pane wraps them.
  *
  * ## JSON is classified from JSON
  *
@@ -58,7 +53,11 @@ const HEADING = /^(\s*)(#{1,6}(?:\s.*)?)$/;
  * together with the name after it rather than on its own.
  */
 export function sourceRuns(line: string): readonly ReplTokenRun[] {
-  const heading = HEADING.exec(line);
+  return classifySourceLine(line, { tag: false });
+}
+
+function classifySourceLine(line: string, context: { tag: boolean }): readonly ReplTokenRun[] {
+  const heading = context.tag ? null : HEADING.exec(line);
   if (heading !== null) {
     return tokenRuns([
       { text: heading[1], token: "source" },
@@ -67,12 +66,16 @@ export function sourceRuns(line: string): readonly ReplTokenRun[] {
   }
   const parts: Part[] = [];
   let at = 0;
-  let tag = false;
+  const list = context.tag ? null : /^(\s*)([-+*]|\d+[.)])(?=\s)/.exec(line);
+  if (list) {
+    parts.push({ text: list[1], token: "source" }, { text: list[2], token: "source-heading" });
+    at = list[0].length;
+  }
   while (at < line.length) {
-    if (tag) {
+    if (context.tag) {
       const stepped = withinTag(line, at, parts);
       at = stepped.at;
-      tag = stepped.tag;
+      context.tag = stepped.tag;
       continue;
     }
     const rest = line.slice(at);
@@ -86,18 +89,50 @@ export function sourceRuns(line: string): readonly ReplTokenRun[] {
         parts.push({ text: name[0], token: "xmd-tag" });
         at += name[0].length;
       }
-      tag = true;
+      context.tag = true;
       continue;
     }
     if (rest.startsWith("{")) {
       at = reference(line, at, parts);
       continue;
     }
-    const next = nextOf(line, at + 1, ["<", "{"]);
+    if (rest.startsWith("`")) {
+      const delimiter = /^`+/.exec(rest)![0];
+      const close = line.indexOf(delimiter, at + delimiter.length);
+      const end = close < 0 ? line.length : close + delimiter.length;
+      parts.push({ text: line.slice(at, end), token: "markdown-code" });
+      at = end;
+      continue;
+    }
+    const next = nextOf(line, at + 1, ["<", "{", "`"]);
     parts.push({ text: line.slice(at, next), token: "source" });
     at = next;
   }
   return tokenRuns(parts);
+}
+
+/** Highlight a document without parsing or formatting an unfinished draft. */
+export function sourceDocumentRuns(lines: readonly string[]): readonly (readonly ReplTokenRun[])[] {
+  const context = { tag: false };
+  let fence: { marker: string; length: number } | undefined;
+  return lines.map((line) => {
+    const marker = context.tag ? null : /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const code = fence !== undefined || marker !== null;
+    if (marker && !fence) {
+      fence = { marker: marker[1][0], length: marker[1].length };
+    } else if (
+      marker &&
+      fence &&
+      marker[1][0] === fence.marker &&
+      marker[1].length >= fence.length &&
+      !marker[2].trim()
+    ) {
+      fence = undefined;
+    }
+    return code
+      ? tokenRuns([{ text: line, token: "markdown-code" }])
+      : classifySourceLine(line, context);
+  });
 }
 
 /** One step inside a tag: where the next one starts, and whether the tag is still open. */

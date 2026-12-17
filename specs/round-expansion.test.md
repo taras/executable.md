@@ -150,9 +150,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
         <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
-        <AssertEquals actual={rows.includes("Output")} expected={true} />
-        <Let as="source" value={rows.indexOf("Source")} />
-        <Let as="output" value={rows.slice(rows.indexOf("Output") + 1, source < 0 ? undefined : source).filter(Boolean)} />
+        <AssertMatch actual={rows[0]} expected={/Source\s+Output/} />
+        <Let as="output" value={rows.slice(1).filter(Boolean)} />
         <AssertEquals actual={output} expected={[
           "Saturday market order",
           "Mara packed two blue mugs for the morning pickup.",
@@ -618,7 +617,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Terminal.WaitForText text="1 ✓" timeout="45s" />
         <Repl.Panes.Round text="Receipt ready." as="completed" />
         <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
-        <AssertEquals actual={output.slice(output.indexOf("Output") + 1)} expected={receiptLines} />
+        <AssertEquals actual={output.slice(1)} expected={receiptLines} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -685,7 +684,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Terminal.Resize columns={160} rows={36} />
         <Repl.Panes.Round text="Receipt ready." as="completed" />
         <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
-        <AssertEquals actual={output.slice(output.indexOf("Output") + 1)} expected={receiptLines} />
+        <AssertEquals actual={output.slice(1)} expected={receiptLines} />
         <Terminal.Screenshot name="taxrate-receipt" />
       </XMD.Repl>
     </XMD.Build>
