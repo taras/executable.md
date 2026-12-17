@@ -206,7 +206,9 @@ jobs:
 
       # Both acceptance lanes keep the `specs` directory target and narrow it
       # with patterns, so a new acceptance document joins `product` without an
-      # edit here.
+      # edit here. Each discovered path is escaped into a literal pattern, and
+      # `find` writes to a file so its failure stops the step instead of
+      # leaving a partial list.
       - name: Run product acceptance through a host terminal
         if: ${{ matrix.lane != 'journeys' && !cancelled() && steps.prepare.outcome == 'success' }}
         working-directory: repl bench checkout
@@ -219,9 +221,20 @@ jobs:
           if [ "$LANE" = sidekick ]; then
             patterns=(--pattern sidekick.test.md)
           else
-            while IFS= read -r document; do
-              patterns+=(--pattern "${document#specs/}")
-            done < <(find specs -type f -name '*.test.md' ! -path specs/sidekick.test.md | LC_ALL=C sort)
+            listing=$(mktemp)
+            trap 'rm -f "$listing"' EXIT
+            find specs -type f -name '*.test.md' ! -path specs/sidekick.test.md -print0 > "$listing"
+            while IFS= read -r -d '' document; do
+              name=${document#specs/}
+              pattern=
+              while [ -n "$name" ]; do
+                character=${name:0:1}
+                name=${name:1}
+                case $character in [][?*{},\\]) pattern+='\' ;; esac
+                pattern+=$character
+              done
+              patterns+=(--pattern "$pattern")
+            done < "$listing"
           fi
           if [ "${#patterns[@]}" -eq 0 ]; then
             echo "::error::No acceptance document selected for the $LANE lane"
@@ -247,6 +260,7 @@ jobs:
         shell: bash
         working-directory: repl bench checkout
         run: |
+          mkdir -p .bench
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
             examples/repl-bench/tests/driver-exit.test.ts \
             examples/repl-bench/tests/teardown.test.ts

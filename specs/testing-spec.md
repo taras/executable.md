@@ -1108,7 +1108,10 @@ lanes run in parallel and share no checkout, terminal or saved state:
   all ReplBench example journeys.
 
 Both acceptance lanes run the `specs` directory target narrowed by
-`--pattern`, so each document runs once per host. The Sidekick document has
+`--pattern`, so each document runs once per host. The `product` lane escapes
+every glob character in each discovered path, so each pattern names exactly
+its own document, and a failed discovery fails the lane instead of running a
+partial list. The Sidekick document has
 its own lane because it outlasts the rest of the acceptance corpus: measured
 serially on one machine at `4bbe4164b`, its 44 cases took 379 seconds and the
 other three documents' 31 cases took 214 seconds.
