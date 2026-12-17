@@ -532,13 +532,19 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
             <Repl.Focus.SelectedWork />
             <Terminal.Key key="Enter" />
           </If>
-          <If condition={call !== "DemoTaxRate"}>
+          <If condition={call === "DemoSalesTax"}>
+            <Repl.Focus.SelectedWork />
+            <Terminal.Key key="ArrowLeft" />
+            <Terminal.Key key="Enter" />
+          </If>
+          <If condition={call !== "DemoTaxRate" && call !== "DemoSalesTax"}>
             <Terminal.WaitForText text={"› " + call} as="breadcrumb" />
             <Terminal.Click at={breadcrumb} />
           </If>
           <Repl.Panes.Round text="Markdown definition" as="source" />
           <Let as="sourceLines" value={source.body.split("\n").map(line => line.replace(/^\s*│ {0,2}/, "").trimEnd())} />
           <AssertStringIncludes actual={sourceLines.join("\n")} expected={demoSources[call].trimEnd()} />
+          <AssertStringIncludes actual={source.heading} expected="● running" />
           <AssertEquals actual={source.controlForeground} expected={0x7fd3e8} />
           <Terminal.Key key="ArrowRight" />
           <Terminal.Key key="Enter" />
@@ -578,12 +584,23 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Terminal.Click at={rounds} />
         <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="narrow" />
         <Each in={[wide, narrow]} let="frame">
+          <Let as="lines" value={frame.body.split("\n")} />
+          <Let as="sleepLine" value={lines.find(line => line.includes('<Sleep duration="10s" />'))} />
+          <Let as="fenceLine" value={lines.find(line => line.includes("```"))} />
           <AssertStringIncludes actual={frame.heading} expected={demoCalls.join(" › ")} />
           <AssertEquals actual={frame.body.includes("<Demo")} expected={false} />
           <AssertEquals actual={frame.body.split("● ACTIVE").length} expected={2} />
           <AssertEquals actual={frame.body.split("▶").length} expected={2} />
           <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/> +● ACTIVE/} />
+          <AssertEquals actual={sleepLine.indexOf('<Sleep duration="10s" />')} expected={fenceLine.indexOf("```")} />
         </Each>
+        <Let as="deepestLines" value={deepest.body.split("\n")} />
+        <Let as="pendingSleeps" value={deepestLines.filter(line => line.includes('<Sleep duration="6s" />'))} />
+        <AssertEquals actual={deepestLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={deepestLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
+        <AssertEquals actual={pendingSleeps.length} expected={4} />
+        <AssertEquals actual={pendingSleeps.every(line => !/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(line))} expected={true} />
+        <Let as="wideLines" value={wide.body.split("\n")} />
+        <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
         <Terminal.Screenshot name="taxrate-72x20" />
         <Terminal.WaitForText text="▶" as="timerRow" />
         <Terminal.Scroll at={timerRow} delta={-20} />
@@ -614,6 +631,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text={'<Sleep duration="6s" />'} phase="● ACTIVE" as="returned" />
         <AssertEquals actual={returned.body.includes("<DemoTaxRate />")} expected={false} />
         <AssertMatch actual={returned.body} expected={/Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>[^\n]*● ACTIVE[\s\S]*Sales tax: \$1\.60/} />
+        <AssertEquals actual={/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(returned.body.split("\n").find(line => line.includes("Local tax rate: 8%")))} expected={false} />
         <Terminal.Screenshot name="salestax-return" />
         <Terminal.WaitForText text="1 ✓" timeout="45s" />
         <Repl.Panes.Round text="Receipt ready." as="completed" />
@@ -679,7 +697,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text="Sales tax: $1.60" as="finished" />
         <AssertEquals actual={finished.body} expected={selected.body} />
         <AssertEquals actual={finished.focus} expected={selected.focus} />
-        <AssertStringIncludes actual={finished.heading} expected="completed" />
+        <AssertStringIncludes actual={finished.heading} expected="Completed" />
         <Terminal.Screenshot name="salestax-pinned-completed" />
         <Terminal.Click at={finished.control} />
         <Terminal.Resize columns={160} rows={36} />

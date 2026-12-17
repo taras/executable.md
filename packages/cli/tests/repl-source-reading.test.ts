@@ -48,11 +48,18 @@ import {
   reserveFor,
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
-import { useCountingRenderer, usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
+import {
+  committedContext,
+  useCountingRenderer,
+  usePresenter,
+  windowOf,
+} from "./fixtures/repl/presentation.ts";
 import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
-import { runText, tokenRuns } from "../src/repl/description.ts";
+import { fields, readDescription, runText, tokenRuns } from "../src/repl/description.ts";
+import type { ReplDescribedView, ReplDescription } from "../src/repl/description.ts";
+import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
@@ -64,6 +71,7 @@ import {
   focusSettled,
   initialState,
   NO_AGENT,
+  presentationFor,
   READING_WINDOW,
   reduceRepl,
   readingReservesStatus,
@@ -413,7 +421,76 @@ describe("inline Round reading", () => {
     );
     expect(folded.from).toBeLessThan(held.from);
     expect(presenter.grid.rows()[pendingRow]).toContain(pending);
+
+    // Resuming live follow clears the manual anchor and moves upward only far
+    // enough to place the earlier instruction on the first visible row.
+    const resumed = reduceRepl(scrolled, { kind: "go-live" }, live.model, live.live, before).state;
+    expect(resumed.viewports.roundAnchor).toBeUndefined();
+    const liveTop = windowOf(
+      (yield* presenter.commit(view(entered, resumed))).committed.admission,
+      READING_WINDOW,
+    );
+    expect(liveTop.round?.rows[liveTop.from]?.key).toBe("instruction:entry-1#2");
   });
+
+  it("aligns badges at the inner status column across authored indentation and wrapping", () =>
+    withRenderer(function* (renderer) {
+      const longCall = '<Sleep duration="10s" label="very-long-wrapped-attribute-value" />';
+      const pairedText = ["<Outer>", `  ${longCall}`, `  ${sleep}`, "</Outer>"].join("\n");
+      const pairedDocument = roundDocument(
+        entryOf(pairedText),
+        observing([
+          { name: "Outer", position: at(0) },
+          { name: "Sleep", parent: "entry-1#1", position: at(pairedText.indexOf(longCall)) },
+        ]),
+        undefined,
+        undefined,
+        roundSources(),
+      );
+      if (pairedDocument === undefined) {
+        throw new Error("Expected a reading for the paired Round");
+      }
+      const lines = documentLines(pairedDocument.passages);
+      const pendingLine = lines.find((line) => line.text === `  ${sleep}`);
+      if (pendingLine === undefined) {
+        throw new Error("Expected pending sibling line in paired Round");
+      }
+      expect(pendingLine.badge).toBeUndefined();
+      for (const width of [42, 56]) {
+        const prepared = yield* prepareReading(renderer, WIDE, lines, width);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+        const badged = rows.filter((text) => text.endsWith("● ACTIVE"));
+        expect(badged.length).toBe(2);
+        expect(badged.map((text) => text.length)).toEqual([width, width]);
+        expect(badged.every((text) => / ● ACTIVE$/.test(text))).toBe(true);
+        expect(badged[0]).toContain("<Outer>");
+        expect(badged[1]).toContain("  <Sleep");
+        expect(rows.filter((text) => text.startsWith("▶"))).toEqual([badged[1]]);
+        expect(
+          prepared.value.rows.some(
+            (row) => row.line === "instruction:entry-1#2" && row.continuation,
+          ),
+        ).toBe(true);
+        expect(
+          prepared.value.rows
+            .filter((row) => row.continuation)
+            .every((row) => row.badge === undefined),
+        ).toBe(true);
+        expect(recovered(prepared.value).get(pendingLine.key)).toBe(`  ${sleep}`);
+        const pendingPrepared = prepared.value.rows.filter((row) => row.line === pendingLine.key);
+        expect(pendingPrepared.length).toBeGreaterThan(0);
+        if (width === 56) {
+          expect(pendingPrepared.length).toBe(1);
+        }
+        expect(pendingPrepared.every((row) => row.badge === undefined)).toBe(true);
+        expect(
+          pendingPrepared.every((row) => !runText(readingRuns(prepared.value, row)).includes("●")),
+        ).toBe(true);
+      }
+    }));
 
   it("reads the recorded definition and identifies a call without a recorded definition", function* () {
     const calls = [first, second, timer];
@@ -427,6 +504,206 @@ describe("inline Round reading", () => {
       source: '<Sleep duration="10s" />',
       passages: [],
     });
+    const tsSource = "<TaxRate />";
+    const tsEntry = entryOf(tsSource, {
+      scope: scope({
+        source: tsSource,
+        scopes: [
+          scope({
+            kind: "component",
+            name: "TaxRate",
+            key: "tax-rate-ts",
+            path: "TaxRate.ts",
+            source: "export default function TaxRate() { return '8%'; }",
+            position: at(0),
+          }),
+        ],
+      }),
+    });
+    const tsDocument = roundDocument(
+      tsEntry,
+      observing([{ name: "TaxRate", position: at(0) }]),
+      "entry-1#1",
+      undefined,
+      roundSources(),
+    );
+    expect(tsDocument).toMatchObject({
+      inspection: "Invocation",
+      source: tsSource,
+      passages: [],
+    });
+  });
+
+  it("reuses the projected document while the inputs are unchanged", function* () {
+    const sources = roundSources();
+    const reading = observing([first, second, timer]);
+    const sameFirst = roundDocument(recorded, reading, undefined, undefined, sources);
+    const sameSecond = roundDocument(recorded, reading, undefined, undefined, sources);
+    expect(sameFirst).toBeDefined();
+    expect(sameSecond).toBe(sameFirst);
+    const updated = roundDocument(
+      recorded,
+      observing([first, { ...second, phase: "exit" }, { ...timer, phase: "settled" }]),
+      undefined,
+      undefined,
+      sources,
+    );
+    expect(updated).toBeDefined();
+    expect(updated).not.toBe(sameFirst);
+  });
+
+  it("exposes the static cyan running control with its accessible name and Completed when pinned", function* () {
+    function findDescription(
+      descriptions: readonly ReplDescription<ReplAction>[],
+      key: string,
+    ): ReplDescribedView<ReplAction> | undefined {
+      for (const one of descriptions) {
+        const read = readDescription(one);
+        if (read.key === key) {
+          return read;
+        }
+        const nested = findDescription(read.children, key);
+        if (nested !== undefined) {
+          return nested;
+        }
+      }
+      return undefined;
+    }
+
+    const presenter = yield* usePresenter(WIDE);
+    const activeLifecycle = observing([first, second, timer]);
+    const runningModel: ReplModel = Object.freeze({
+      selection: undefined,
+      head: true,
+      entries: Object.freeze([recorded]),
+      settled: false,
+      terminal: undefined,
+      checkpoints: Object.freeze([]),
+      transcript: Object.freeze([]),
+      turns: Object.freeze([]),
+      sessions: Object.freeze([]),
+    });
+    const base = initialState("exec-1");
+    const runningState = Object.freeze({
+      ...base,
+      route: Object.freeze({ ...base.route, scopes: Object.freeze([recorded.key]) }),
+    });
+    const runningLive: ReplLive = Object.freeze({
+      output: "",
+      question: undefined,
+      expansion: "playing",
+      pausable: false,
+      running: true,
+      agent: NO_AGENT,
+      lifecycle: activeLifecycle,
+    });
+    const builtRunning = viewFor(runningState, runningModel, runningLive, WIDE);
+    if (!builtRunning.ok) {
+      throw builtRunning.error;
+    }
+    const runningView = withWorkspace(builtRunning.value, workspaceOf(runningModel));
+    const runningObserved = yield* presenter.commit(runningView);
+    const runningContext = yield* committedContext(presenter.renderer, runningView);
+    const runningControl = findDescription(
+      presentationFor(runningView, runningContext).descriptions,
+      "work:follow",
+    );
+    if (runningControl === undefined) {
+      throw new Error("Expected work:follow control while Round is running");
+    }
+    expect(fields(runningControl.input)).toMatchObject({
+      label: "● running",
+      select: "live",
+      name: "Follow running component",
+    });
+    const bounds = runningObserved.boundsOf("work:follow");
+    if (bounds === undefined) {
+      throw new Error("Expected bounds for work:follow control");
+    }
+    expect(presenter.grid.textIn(bounds).join("").trim()).toBe("● running");
+    let dotColumn: number | undefined;
+    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
+      if (presenter.grid.at(x, bounds.y) === "●") {
+        dotColumn = x;
+        break;
+      }
+    }
+    if (dotColumn === undefined) {
+      throw new Error("Expected filled circle glyph in work:follow control");
+    }
+    expect(presenter.grid.styleAt(dotColumn, bounds.y).foreground).toBe(
+      REPL_PALETTE.lifecycleActive,
+    );
+    const secondCommit = yield* presenter.commit(runningView);
+    const secondBounds = secondCommit.boundsOf("work:follow");
+    if (secondBounds === undefined) {
+      throw new Error("Expected bounds for work:follow on second commit");
+    }
+    expect(presenter.grid.textIn(secondBounds).join("").trim()).toBe("● running");
+
+    const pinnedDoc = roundDocument(
+      recorded,
+      activeLifecycle,
+      "entry-1#2",
+      undefined,
+      roundSources(),
+    );
+    if (pinnedDoc === undefined) {
+      throw new Error("Expected pinned document for DemoTaxRate");
+    }
+    const finishedEntry = entryOf(source, {
+      scope: recorded.scope,
+      terminal: settled("ok", "Final receipt"),
+      settled: true,
+    });
+    const finishedModel: ReplModel = Object.freeze({
+      ...runningModel,
+      entries: Object.freeze([finishedEntry]),
+      settled: true,
+      terminal: finishedEntry.terminal,
+    });
+    const finishedLive: ReplLive = Object.freeze({
+      ...runningLive,
+      running: false,
+      lifecycle: NO_LIFECYCLE,
+    });
+    const pinnedState = Object.freeze({
+      ...runningState,
+      pinnedDocument: pinnedDoc,
+    });
+    const builtFinished = viewFor(pinnedState, finishedModel, finishedLive, WIDE);
+    if (!builtFinished.ok) {
+      throw builtFinished.error;
+    }
+    const finishedView = withWorkspace(builtFinished.value, workspaceOf(finishedModel));
+    const finishedObserved = yield* presenter.commit(finishedView);
+    const finishedContext = yield* committedContext(presenter.renderer, finishedView);
+    const completedControl = findDescription(
+      presentationFor(finishedView, finishedContext).descriptions,
+      "work:follow",
+    );
+    if (completedControl === undefined) {
+      throw new Error("Expected work:follow Completed control when source is pinned");
+    }
+    expect(fields(completedControl.input)).toMatchObject({
+      label: "Completed",
+      select: "read-round",
+      entry: finishedEntry.key,
+      tab: "output",
+    });
+    const completedBounds = finishedObserved.boundsOf("work:follow");
+    if (completedBounds === undefined) {
+      throw new Error("Expected bounds for Completed control");
+    }
+    expect(presenter.grid.textIn(completedBounds).join("").trim()).toBe("Completed");
+    const opened = reduceRepl(
+      pinnedState,
+      { kind: "read-round", entry: finishedEntry.key, tab: "output" },
+      finishedModel,
+      finishedLive,
+    ).state;
+    expect(opened.pinnedDocument).toBeUndefined();
+    expect(opened.route.tab).toBe("output");
   });
 });
 

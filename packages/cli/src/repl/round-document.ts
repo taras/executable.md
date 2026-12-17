@@ -18,12 +18,33 @@ interface Region {
   readonly scope: ReplScope;
 }
 
-export function roundSources() {
-  return new WeakMap<ReplScope, Region>();
+interface RoundDocument {
+  readonly crumbs: readonly RoundCrumb[];
+  readonly source: string;
+  readonly leaf: ReplOccurrence | undefined;
+  readonly inspection: "Markdown definition" | "Invocation" | undefined;
+  readonly passages: readonly RoundPassage[];
+}
+
+interface RoundMemo {
+  readonly entry: ReplEntry;
+  readonly reading: ReplLifecycleReading;
+  readonly pinned: string | undefined;
+  readonly selected: ReplScope | undefined;
+  readonly result: RoundDocument | undefined;
+}
+
+interface RoundSources {
+  readonly regions: WeakMap<ReplScope, Region>;
+  last?: RoundMemo;
+}
+
+export function roundSources(): RoundSources {
+  return { regions: new WeakMap<ReplScope, Region>() };
 }
 
 function document(sources: ReturnType<typeof roundSources>, scope: ReplScope): Region {
-  const saved = sources.get(scope);
+  const saved = sources.regions.get(scope);
   if (saved !== undefined) {
     return saved;
   }
@@ -37,7 +58,7 @@ function document(sources: ReturnType<typeof roundSources>, scope: ReplScope): R
       (scope.kind === "component" ? (scope.source.match(/\r?\n$/)?.[0].length ?? 0) : 0),
     scope,
   };
-  sources.set(scope, region);
+  sources.regions.set(scope, region);
   return region;
 }
 
@@ -103,7 +124,29 @@ export function roundDocument(
   pinned: string | undefined,
   selected: ReplScope | undefined,
   sources: ReturnType<typeof roundSources>,
-) {
+): RoundDocument | undefined {
+  const cached = sources.last;
+  if (
+    cached !== undefined &&
+    cached.entry === entry &&
+    cached.reading === reading &&
+    cached.pinned === pinned &&
+    cached.selected === selected
+  ) {
+    return cached.result;
+  }
+  const result = computeRoundDocument(entry, reading, pinned, selected, sources);
+  sources.last = { entry, reading, pinned, selected, result };
+  return result;
+}
+
+function computeRoundDocument(
+  entry: ReplEntry,
+  reading: ReplLifecycleReading,
+  pinned: string | undefined,
+  selected: ReplScope | undefined,
+  sources: ReturnType<typeof roundSources>,
+): RoundDocument | undefined {
   if (reading.entry !== entry.key || (entry.terminal !== undefined && pinned === undefined)) {
     return undefined;
   }
