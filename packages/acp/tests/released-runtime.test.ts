@@ -952,81 +952,153 @@ describe("verified native resume", { sanitizeOps: false, sanitizeResources: fals
   }
 });
 
+/**
+ * The cold load failures ACPX answers with a fresh session for a never-prompted
+ * record. An exact explicit resume refuses each of them instead.
+ */
+const UNUSED_SESSION_LOAD_FAILURES = [
+  { code: -32603, message: "Controlled cold load failure" },
+  { code: -32002, message: "Resource not found" },
+] as const;
+
+describe(
+  "verified native resume after a recoverable load failure",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    for (const failure of UNUSED_SESSION_LOAD_FAILURES) {
+      for (const operation of ["control", "prompt"]) {
+        it(`${failure.code} refuses a cold ${operation} with no replacement or prompt`, function* () {
+          const f = yield* explicitResumeWorld();
+          yield* f.restart();
+          const handle = yield* until(
+            f.runtime.ensureSession({
+              ...f.input,
+              resumeSessionId: f.before.acpSessionId,
+              expectedAgentSessionId: f.before.agentSessionId,
+            }),
+          );
+          yield* until(
+            f.runtime.close({ handle, reason: "force a cold client in the same runtime" }),
+          );
+          yield* writeTextFile(join(f.dir, "fail-load"), JSON.stringify(failure));
+          const controls = (yield* f.reports()).filter(
+            (report) => report.method === "session/set_config_option",
+          );
+          if (operation === "control") {
+            const [outcome] = yield* allSettled([
+              until(f.runtime.setConfigOption({ handle, key: "model", value: "initial" })),
+            ]);
+            expect(outcome.ok).toBe(false);
+            if (!outcome.ok) {
+              expect(outcome.error.message).toContain("could not be resumed");
+            }
+          } else {
+            const result = yield* drainedResult(
+              f.runtime.startTurn({
+                handle,
+                text: "must not send",
+                requestId: "refused",
+                mode: "prompt",
+              }),
+            );
+            expect(result.status).toBe("failed");
+            if (result.status === "failed") {
+              expect(result.error.message).toContain("could not be resumed");
+            }
+          }
+          expect(yield* f.lifecycle()).toEqual(["session/new", "session/load", "session/load"]);
+          expect(
+            (yield* f.reports()).filter((report) => report.method === "session/set_config_option"),
+          ).toEqual(controls);
+          expect((yield* f.reports()).some((report) => report.method === "session/prompt")).toBe(
+            false,
+          );
+          const after = yield* until(f.store.load(f.input.sessionKey));
+          assertProjection(f.before, after);
+          expect(after?.agentSessionId).toBe(f.before.agentSessionId);
+        });
+      }
+    }
+  },
+);
+
 describe(
   "vendored strict explicit resume",
   { sanitizeOps: false, sanitizeResources: false },
   () => {
-    for (const operation of ["control", "prompt"]) {
-      it(`same-record aliases refuse cold ${operation} replacement`, function* () {
-        const f = yield* explicitResumeWorld();
-        yield* f.restart();
-        const handle = yield* f.attach();
-        yield* until(f.runtime.close({ handle, reason: "strict alias remains strict" }));
-        yield* until(f.runtime.ensureSession(f.input));
-        yield* f.mark("fail-load");
-        const controls = (yield* f.reports()).filter(
-          (report) => report.method === "session/set_config_option",
-        );
-        if (operation === "control") {
-          const [outcome] = yield* allSettled([
-            until(
-              f.runtime.setConfigOption({ handle: f.original, key: "model", value: "initial" }),
-            ),
-          ]);
-          expect({ refused: !outcome.ok, lifecycle: yield* f.lifecycle() }).toEqual({
-            refused: true,
-            lifecycle: ["session/new", "session/load"],
-          });
-          if (!outcome.ok) {
-            expect(outcome.error.message).toContain("could not be resumed");
-          }
-        } else {
-          const result = yield* drainedResult(
-            f.runtime.startTurn({
-              handle,
-              text: "must not send",
-              requestId: "refused",
-              mode: "prompt",
-            }),
-          );
-          expect({ status: result.status, lifecycle: yield* f.lifecycle() }).toEqual({
-            status: "failed",
-            lifecycle: ["session/new", "session/load"],
-          });
-          if (result.status === "failed") {
-            expect(result.error.message).toContain("could not be resumed");
-          }
-        }
-        expect(yield* f.lifecycle()).toEqual(["session/new", "session/load"]);
-        expect(
-          (yield* f.reports()).filter((report) => report.method === "session/set_config_option"),
-        ).toEqual(controls);
-        expect((yield* f.reports()).some((report) => report.method === "session/prompt")).toBe(
-          false,
-        );
-        const after = yield* until(f.store.load(f.input.sessionKey));
-        assertProjection(f.before, after);
-        if (operation === "control") {
-          expect(after?.messages).toEqual([]);
-          yield* f.unmark("fail-load");
+    for (const failure of UNUSED_SESSION_LOAD_FAILURES) {
+      for (const operation of ["control", "prompt"]) {
+        it(`same-record aliases refuse cold ${operation} replacement after ${failure.code}`, function* () {
+          const f = yield* explicitResumeWorld();
           yield* f.restart();
-          const next = yield* f.attach();
-          expect(
-            (yield* drainedResult(
+          const handle = yield* f.attach();
+          yield* until(f.runtime.close({ handle, reason: "strict alias remains strict" }));
+          yield* until(f.runtime.ensureSession(f.input));
+          yield* writeTextFile(join(f.dir, "fail-load"), JSON.stringify(failure));
+          const controls = (yield* f.reports()).filter(
+            (report) => report.method === "session/set_config_option",
+          );
+          if (operation === "control") {
+            const [outcome] = yield* allSettled([
+              until(
+                f.runtime.setConfigOption({ handle: f.original, key: "model", value: "initial" }),
+              ),
+            ]);
+            expect({ refused: !outcome.ok, lifecycle: yield* f.lifecycle() }).toEqual({
+              refused: true,
+              lifecycle: ["session/new", "session/load"],
+            });
+            if (!outcome.ok) {
+              expect(outcome.error.message).toContain("could not be resumed");
+            }
+          } else {
+            const result = yield* drainedResult(
               f.runtime.startTurn({
-                handle: next,
-                text: "after refusal",
-                requestId: "after-refusal",
+                handle,
+                text: "must not send",
+                requestId: "refused",
                 mode: "prompt",
               }),
-            )).status,
-          ).toBe("completed");
-          assertProjection(f.before, yield* until(f.store.load(f.input.sessionKey)));
-          expect(yield* f.lifecycle()).toEqual(["session/new", "session/load", "session/load"]);
-        } else {
-          expect(JSON.stringify(after?.messages)).toContain("must not send");
-        }
-      });
+            );
+            expect({ status: result.status, lifecycle: yield* f.lifecycle() }).toEqual({
+              status: "failed",
+              lifecycle: ["session/new", "session/load"],
+            });
+            if (result.status === "failed") {
+              expect(result.error.message).toContain("could not be resumed");
+            }
+          }
+          expect(yield* f.lifecycle()).toEqual(["session/new", "session/load"]);
+          expect(
+            (yield* f.reports()).filter((report) => report.method === "session/set_config_option"),
+          ).toEqual(controls);
+          expect((yield* f.reports()).some((report) => report.method === "session/prompt")).toBe(
+            false,
+          );
+          const after = yield* until(f.store.load(f.input.sessionKey));
+          assertProjection(f.before, after);
+          if (operation === "control") {
+            expect(after?.messages).toEqual([]);
+            yield* f.unmark("fail-load");
+            yield* f.restart();
+            const next = yield* f.attach();
+            expect(
+              (yield* drainedResult(
+                f.runtime.startTurn({
+                  handle: next,
+                  text: "after refusal",
+                  requestId: "after-refusal",
+                  mode: "prompt",
+                }),
+              )).status,
+            ).toBe("completed");
+            assertProjection(f.before, yield* until(f.store.load(f.input.sessionKey)));
+            expect(yield* f.lifecycle()).toEqual(["session/new", "session/load", "session/load"]);
+          } else {
+            expect(JSON.stringify(after?.messages)).toContain("must not send");
+          }
+        });
+      }
     }
 
     it("cold exact reconnect replays omitted settings on the original projection", function* () {
