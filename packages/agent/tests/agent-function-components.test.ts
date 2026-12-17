@@ -2133,7 +2133,7 @@ describe("1039 saved Prompt diagnostics", () => {
   }
 
   for (const raised of [false, true]) {
-    it(`1141: a selected reason leads the ${raised ? "thrown" : "aggregated"} failure and the saved message stays generic`, function* () {
+    it(`1141: a safe reason replaces the generic message in the ${raised ? "thrown" : "aggregated"} failure while the saved facts stay`, function* () {
       const reason = "You've hit your usage limit. Try again later.";
       const diagnostic = { ...DIAGNOSTIC, acp: { ...DIAGNOSTIC.acp, reason } };
       const error = Object.assign(new Error("Internal error"), { [DIAGNOSTIC_KEY]: diagnostic });
@@ -2143,21 +2143,34 @@ describe("1039 saved Prompt diagnostics", () => {
       const record = diagnosticRecord(run.events);
       expect(record.error).toEqual({ message: "Internal error", diagnostic });
       expect(record.text).toBe("partial reply");
-      expect(promptFailureFromRecord(record)?.message).toBe(`${reason}\nInternal error`);
+      expect(promptFailureFromRecord(record)?.message).toBe(reason);
       if (run.result.ok) {
         throw new Error("the failed Prompt completed");
       }
       // An aggregate keeps its own message; only its Prompt member reads the
       // reason that Prompt's own diagnostic kept.
-      expect(run.result.error.message).toBe(
-        raised ? `${reason}\nInternal error` : "1 agent prompt(s) failed",
-      );
+      expect(run.result.error.message).toBe(raised ? reason : "1 agent prompt(s) failed");
       const member =
         run.result.error instanceof AggregateError ? run.result.error.errors[0] : run.result.error;
-      expect(member.message).toBe(`${reason}\nInternal error`);
+      expect(member.message).toBe(reason);
       expect(Reflect.get(member, DIAGNOSTIC_KEY)).toEqual(diagnostic);
     });
   }
+
+  it("1141: a meaningful saved message stays beneath the reason", function* () {
+    const reason = "You've hit your usage limit. Try again later.";
+    const diagnostic = { ...DIAGNOSTIC, acp: { ...DIAGNOSTIC.acp, reason } };
+    for (const message of ["Adapter session closed while answering", "Internal error: quota"]) {
+      const error = Object.assign(new Error(message), { [DIAGNOSTIC_KEY]: diagnostic });
+      const run = yield* runDoc('<Prompt text="once" throwOnError />', {
+        handler: () => diagnosticPrompt(error),
+      });
+      const record = diagnosticRecord(run.events);
+      expect(record.error).toEqual({ message, diagnostic });
+      expect(promptFailureFromRecord(record)?.message).toBe(`${reason}\n${message}`);
+      expect(run.result.ok ? undefined : run.result.error.message).toBe(`${reason}\n${message}`);
+    }
+  });
 
   it("1141: a saved diagnostic without a reason reads and reconstructs unchanged; a blank one refuses", function* () {
     const legacy = { message: "Internal error", diagnostic: DIAGNOSTIC };

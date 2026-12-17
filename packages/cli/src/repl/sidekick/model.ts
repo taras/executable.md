@@ -853,8 +853,9 @@ function incompleteFailure(record: PromptRecord): string {
 }
 
 /**
- * The agent's own reason leads when the saved diagnostic kept one; without it a
- * resume refusal's details lead instead. The saved message always follows.
+ * The saved failure as `readablePromptFailure` reads it when the diagnostic kept
+ * the agent's reason; without one, a resume refusal's details lead and the
+ * saved message follows.
  */
 export function sidekickFailureText(failure: NonNullable<PromptRecord["error"]>): string {
   if (failure.diagnostic?.acp?.reason !== undefined) {
