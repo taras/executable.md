@@ -799,6 +799,13 @@ function* openCatalog(page: ReplPage): Operation<void> {
   yield* page.type("3");
   yield* page.until("the current breadcrumb focused", (one) => one.shows("> ›"));
   yield* page.key("Enter");
+  const opened = yield* page.until(
+    "the selected source or Entries catalog",
+    (one) => drawerOpen(one) || one.shows("Markdown definition") || one.shows("Invocation"),
+  );
+  if (!drawerOpen(opened)) {
+    yield* page.key("Enter");
+  }
   yield* page.until("the catalog opening", drawerOpen);
 }
 
@@ -1163,7 +1170,7 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
       sidekickTabs: [{ id: "todo", label: "TODO" }],
     });
     const work = yield* presenter.commit(viewOf());
-    expect(inkIn(work, grid, "box:transcript:header", "● ACTIVE").foreground).toBe(
+    expect(inkIn(work, grid, "box:transcript:header", "● running").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);
@@ -5290,7 +5297,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ COMPLETED", "× FAILED", "- INTERRUPTED", "● ACTIVE"] as const;
+const OUTCOMES = ["✓ COMPLETED", "× FAILED", "- INTERRUPTED", "● running"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -6400,6 +6407,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size === SMALL) {
         yield* page.press("Rounds", { onRow: "Sessions" });
       }
+      yield* page.until("the running Round status", (one) => one.shows("● running"));
       outcomesNow(page, inks);
       if (size === SMALL) {
         yield* page.press("Sessions", { onRow: "Rounds" });
@@ -6438,7 +6446,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
         roles: [
           inks.get("✓ COMPLETED")?.foreground,
           inks.get("× FAILED")?.foreground,
-          inks.get("● ACTIVE")?.foreground,
+          inks.get("● running")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
 

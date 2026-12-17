@@ -1072,6 +1072,8 @@ export interface ReplSidekickReveal {
  * anything.
  */
 export interface ReplViewports {
+  /** The first visible fitted row after a person scrolls away from the live instruction. */
+  readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
   /** Rows the Sessions reading is scrolled by. */
   readonly sessions: number;
   /** Fitted rows the live queue is scrolled by. */
@@ -1176,7 +1178,7 @@ export interface ReplState {
   readonly draftOpen?: boolean;
   readonly confirmingDiscard?: boolean;
   readonly humanRound?: string;
-  readonly pinnedOccurrence?: string;
+  readonly pinnedDocument?: NonNullable<ReturnType<typeof roundDocument>>;
   readonly messageCaret?: ReplCaret;
   readonly route: ReplRoute;
   /**
@@ -2259,7 +2261,9 @@ export function viewFor(
   const document =
     entry === undefined || state.route.step !== undefined
       ? undefined
-      : roundDocument(entry, shown.lifecycle, state.pinnedOccurrence, selected.scope, sources);
+      : state.route.at === undefined && entry.key === state.pinnedDocument?.crumbs[0]?.key
+        ? state.pinnedDocument
+        : roundDocument(entry, shown.lifecycle, undefined, selected.scope, sources);
   const location = locationReader(state.route);
   return Ok(
     Object.freeze({
@@ -2788,7 +2792,11 @@ export function reduceRepl(
     }
     case "read-round":
       return navigate(
-        { ...state, restore: { kind: "reveal", key: `round-tab:${action.tab}` } },
+        {
+          ...state,
+          pinnedDocument: undefined,
+          restore: { kind: "reveal", key: `round-tab:${action.tab}` },
+        },
         model,
         {
           ...state.route,
@@ -2849,19 +2857,35 @@ export function reduceRepl(
           pinned = scopeOccurrence(selection.value.scope, live.lifecycle);
         }
       }
+      const previous = state.pinnedDocument;
+      const index = previous?.crumbs.findIndex((crumb) => crumb.key === pinned) ?? -1;
+      const crumb = previous?.crumbs[index];
+      const pinnedDocument =
+        previous && crumb && entry?.key === previous.crumbs[0]?.key
+          ? {
+              ...previous,
+              crumbs: previous.crumbs.slice(0, index + 1),
+              source: crumb.source,
+              inspection: crumb.inspection,
+              leaf: undefined,
+            }
+          : entry !== undefined && pinned !== undefined
+            ? roundDocument(entry, live.lifecycle, pinned, undefined, roundSources())
+            : undefined;
       return chosen.state.refusal === undefined
         ? {
             ...chosen,
             state: Object.freeze({
               ...chosen.state,
-              restore: state.catalog
-                ? {
-                    kind: "reveal" as const,
-                    key: "work:crumbs",
-                  }
-                : chosen.state.restore,
+              restore:
+                state.catalog || action.occurrence !== undefined
+                  ? {
+                      kind: "reveal" as const,
+                      key: "work:crumbs",
+                    }
+                  : chosen.state.restore,
               historyLevel: undefined,
-              pinnedOccurrence: pinned,
+              pinnedDocument,
               catalog: false,
               inspection: undefined,
               draftOpen: false,
@@ -3283,14 +3307,20 @@ export function reduceRepl(
         return settled({ ...state, refusal: undefined });
       }
       const key = entryReadingKeyOf(state, model);
+      const from = scrolled(window, action.delta);
+      const round = window.round;
+      const row = round?.rows[from];
       return settled({
         ...state,
         viewports: Object.freeze({
           ...state.viewports,
           readings: Object.freeze({
             ...state.viewports.readings,
-            [key]: scrolled(window, action.delta),
+            [key]: from,
           }),
+          ...(round !== undefined && row !== undefined && from !== window.from
+            ? { roundAnchor: { reading: key, row: row.key, top: round.top } }
+            : {}),
         }),
         refusal: undefined,
       });
@@ -3453,14 +3483,13 @@ export function reduceRepl(
     case "go-live": {
       return settled({
         ...state,
-        pinnedOccurrence: undefined,
+        pinnedDocument: undefined,
+        viewports: { ...state.viewports, roundAnchor: undefined },
         route: Object.freeze({
           ...state.route,
           at: undefined,
           inspect: false,
-          ...(state.pinnedOccurrence === undefined
-            ? {}
-            : { scopes: state.route.scopes.slice(0, 1) }),
+          ...(state.pinnedDocument === undefined ? {} : { scopes: state.route.scopes.slice(0, 1) }),
           // A recorded drawer may name something the head no longer selects.
           drawers: Object.freeze([]),
         }),
@@ -6312,6 +6341,19 @@ export function focusSettled(
   admission?: ReplAdmission,
 ): ReplState {
   let state = view.state;
+  const readingWindow = admission?.windows.get(READING_WINDOW);
+  if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
+    const key = entryReadingKeyOf(state, view.model);
+    if (readingWindow.from !== (state.viewports.readings[key] ?? 0)) {
+      state = {
+        ...state,
+        viewports: {
+          ...state.viewports,
+          readings: { ...state.viewports.readings, [key]: readingWindow.from },
+        },
+      };
+    }
+  }
   const tabFrom = admission?.windows.get(SIDEKICK_TAB_WINDOW)?.from;
   if (
     tabFrom !== undefined &&
@@ -7611,6 +7653,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (
       workspace !== undefined &&
       entry?.terminal !== undefined &&
+      view.roundDocument?.inspection === undefined &&
       !state.draftOpen &&
       state.route.scopes.length <= 1
     ) {
@@ -7747,8 +7790,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   }
   if (
     (state.route.at !== undefined ||
-      (state.pinnedOccurrence !== undefined &&
-        view.roundDocument?.crumbs.at(-1)?.key === state.pinnedOccurrence)) &&
+      (state.pinnedDocument !== undefined && view.roundDocument === state.pinnedDocument)) &&
     offering("footer:live")
   ) {
     items.push(
@@ -8267,12 +8309,11 @@ export function selectedWorkLines(
 ) {
   const document = view.roundDocument;
   if (document !== undefined) {
+    if (document.inspection !== undefined) {
+      return readingLines(stepReading(document.inspection, document.source));
+    }
     const prompt = selectedPrompt(view);
-    const source =
-      prompt === undefined
-        ? document.source
-        : `${document.source}\n\nReply\n\n${prompt.preview ?? ""}▍`;
-    const body = documentLines(source, formatted, Boolean(document.leaf?.waiting.length));
+    const body = documentLines(document.passages, formatted, prompt && (prompt.preview ?? ""));
     if (
       view.live.output.length === 0 &&
       !view.live.commandOutput?.some(
@@ -12231,7 +12272,15 @@ export interface ReplPresentation {
  */
 function entryReadingKeyOf(state: ReplState, model: ReplModel): string {
   const entry = state.route.scopes[0] ?? model.entries.at(-1)?.key ?? "execution";
-  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.step ?? state.route.tab ?? "output"}`;
+  const latest = model.entries.at(-1);
+  const pinned = state.pinnedDocument;
+  const live =
+    latest?.key === entry && latest.terminal === undefined && state.route.at === undefined;
+  const selected =
+    pinned?.crumbs[0]?.key === entry && state.route.at === undefined
+      ? `occurrence:${pinned.crumbs.at(-1)?.key}`
+      : undefined;
+  return `reading:${state.route.execution}:${state.route.at ?? "head"}:${entry}:${state.route.step ?? selected ?? state.route.tab ?? (live ? "live" : "output")}`;
 }
 
 /**
@@ -12506,6 +12555,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "work:crumbs" ||
     key.startsWith("work:crumb:") ||
     key === "work:state" ||
+    key === "work:follow" ||
     key === "work:compact" ||
     key.startsWith("draft:") ||
     key === "follow" ||
@@ -13876,7 +13926,8 @@ export function admissionFor(input: {
   };
   const windows = new Map<string, ReplWindow>();
   for (const slot of manifest.viewports) {
-    const capacity = capacityOf(boundsOf(slot.id));
+    const bounds = boundsOf(slot.id);
+    const capacity = capacityOf(bounds);
     if (slot.window === HEADER_REFUSAL_WINDOW) {
       if (input.headerRefusalWindow !== undefined && capacity > 0) {
         windows.set(slot.window, input.headerRefusalWindow);
@@ -13908,6 +13959,32 @@ export function admissionFor(input: {
               focus: { from: focused.from, to: Math.min(focused.from + capacity, focused.to) },
             },
       );
+      continue;
+    }
+    if (
+      slot.window === READING_WINDOW &&
+      view.roundDocument !== undefined &&
+      view.roundDocument.inspection === undefined &&
+      bounds !== undefined &&
+      reading !== undefined
+    ) {
+      const held = offsetOf(view, READING_WINDOW);
+      const anchor = view.state.viewports.roundAnchor;
+      const manual =
+        anchor !== undefined && anchor.reading === entryReadingKeyOf(view.state, view.model);
+      const at = manual
+        ? reading.rows.findIndex((row) => row.key === anchor.row)
+        : reading.rows.findIndex((row) => row.instruction);
+      const offset =
+        at < 0 || capacity < 1
+          ? held
+          : manual
+            ? at + bounds.y - anchor.top
+            : Math.min(Math.max(held, at - capacity + 1), at);
+      windows.set(slot.window, {
+        ...admitRows({ offset, total: reading.rows.length, capacity }),
+        round: { top: bounds.y, rows: reading.rows },
+      });
       continue;
     }
     if (slot.window === BINDINGS_WINDOW) {
@@ -15115,8 +15192,7 @@ function workspaceHeadings(
     (view.state.route.tab !== undefined || view.state.route.step !== undefined) &&
     view.state.route.at === undefined &&
     view.selection.ancestry.length <= 1;
-  const following =
-    view.state.pinnedOccurrence !== undefined || view.selection.ancestry.length <= 1;
+  const following = view.state.pinnedDocument !== undefined || view.selection.ancestry.length <= 1;
   const trail = following ? view.roundDocument?.crumbs : undefined;
   const names = trail?.map((crumb) => crumb.name) ?? [
     running || readingRound
@@ -15124,7 +15200,7 @@ function workspaceHeadings(
       : `Entry ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
-  if (trail && running) {
+  if (trail && running && view.roundDocument?.inspection === undefined) {
     names[0] = `Round ${entry.order} · running`;
   }
   const separator = " › ";
@@ -15157,12 +15233,7 @@ function workspaceHeadings(
       ]),
     };
   };
-  // Every name but the innermost is somewhere to go: the reading is already at
-  // the last one, and a control that selected where you are would be a control
-  // that does nothing. Each ancestor selects the prefix of the path that ends
-  // at it, which is the same scope path the catalog's own rows select — so
-  // reaching one from the trail and reaching it from the catalog are the same
-  // act, and the route that comes out says so.
+  // Each ancestor selects the prefix that ends at its occurrence.
   for (let at = first; at < names.length - 1; at += 1) {
     const part = spelled(at);
     items.push(
@@ -15180,21 +15251,46 @@ function workspaceHeadings(
     );
   }
   const innermost = spelled(names.length - 1);
+  const last = trail?.at(-1);
   items.push(
-    row("work:crumbs", innermost.text, { select: "catalog" }, styleOf("metadata"), {
-      here: view.focused,
-      runs: innermost.runs,
-    }),
+    row(
+      "work:crumbs",
+      innermost.text,
+      last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
+        ? { select: "scope", scopes: last.scopes, occurrence: last.key }
+        : { select: "catalog" },
+      styleOf("metadata"),
+      { here: view.focused, claim: focusClaim(view), runs: innermost.runs },
+    ),
   );
   const position = readingRound ? `${entry.order}/${view.model.entries.length}` : state.word;
   const prompt = selectedPrompt(view);
   const activity =
     prompt && view.live.agent.slots.find((slot) => slot.key === prompt.key)?.activity;
-  const status =
-    activity?.toolCallId === undefined || activity.finished !== undefined
-      ? position
-      : `${state.word} · ${activity.label}`;
-  items.push(line("work:state", status, state.style));
+  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
+  const runningControl = head && state.style.role === "lifecycle-active";
+  const completed =
+    head &&
+    entry.terminal?.status === "ok" &&
+    (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
+  if (activity?.toolCallId !== undefined && activity.finished === undefined) {
+    items.push(line("work:state", activity.label, state.style));
+  }
+  if (runningControl || (completed && view.roundDocument?.inspection !== undefined)) {
+    items.push(
+      row(
+        "work:follow",
+        completed ? "Completed" : "● running",
+        completed ? { select: "read-round", entry: entry.key, tab: "output" } : { select: "live" },
+        state.style,
+        { here: view.focused, button: true },
+      ),
+    );
+  } else {
+    items.push(
+      line("work:state", completed && !readingRound ? "Completed" : position, state.style),
+    );
+  }
   return items;
 }
 
@@ -16571,7 +16667,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "work",
     gap: 1,
     left: Object.freeze(["work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state"]),
+    right: Object.freeze(["work:state", "work:follow"]),
   }),
   Object.freeze({
     id: "conversation",
@@ -16732,7 +16828,8 @@ export function workspaceHeaderLines(
   const text = new Map(
     screen.rows.map((one) => {
       const read = readDescription(one.description);
-      return [one.key, measurementTextOf(read.component, read.input)];
+      const text = measurementTextOf(read.component, read.input);
+      return [one.key, one.key === "work:follow" ? text + " " : text];
     }),
   );
   const present = (keys: readonly string[]): readonly string[] =>
@@ -16896,13 +16993,15 @@ function workspacePresentation(input: {
       region,
       // Fixed panel labels contain only single-cell glyphs; fit can leave fractional widths.
       props:
-        candidate.button === true
-          ? BUTTON_PROPS
-          : candidate.key === "identity:usage" ||
-              candidate.key.startsWith("footer:") ||
-              (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
-            ? statedPartProps(candidate.text.length)
-            : fittedPartProps(surface),
+        candidate.key === "work:follow"
+          ? { ...statedPartProps(candidate.text.length + 1), bg: BUTTON_PROPS.bg }
+          : candidate.button === true
+            ? BUTTON_PROPS
+            : candidate.key === "identity:usage" ||
+                candidate.key.startsWith("footer:") ||
+                (candidate.key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(candidate.text))
+              ? statedPartProps(candidate.text.length)
+              : fittedPartProps(surface),
       text: candidate.text,
       control: candidate.control,
       style: candidate.style,

@@ -6,6 +6,8 @@ interface RoundCrumb {
   readonly name: string;
   readonly key: string;
   readonly scopes: readonly string[];
+  readonly source: string;
+  readonly inspection: "Markdown definition" | "Invocation";
 }
 
 interface Region {
@@ -68,6 +70,16 @@ export function scopeOccurrence(scope: ReplScope, reading: ReplLifecycleReading)
   return matches.length === 1 ? matches[0].key : undefined;
 }
 
+export interface RoundPassage {
+  readonly key: string;
+  readonly text: string;
+  readonly depth: number;
+  readonly lineKeys?: readonly string[];
+  readonly invocation?: ReplOccurrence;
+  readonly instruction?: boolean;
+  readonly reply?: true;
+}
+
 /** The authored region and the calls that belong to this particular running instance. */
 export function roundDocument(
   entry: ReplEntry,
@@ -76,12 +88,12 @@ export function roundDocument(
   selected: ReplScope | undefined,
   sources: ReturnType<typeof roundSources>,
 ) {
-  if (reading.entry !== entry.key || entry.terminal !== undefined) {
+  if (reading.entry !== entry.key || (entry.terminal !== undefined && pinned === undefined)) {
     return undefined;
   }
   const byKey = new Map(reading.occurrences.map((one) => [one.key, one]));
   if (pinned !== entry.key && pinned !== undefined && !byKey.has(pinned)) {
-    pinned = undefined;
+    return undefined;
   }
   const active = reading.occurrences.filter(
     (call) => call.phase === "active" || call.phase === "exit",
@@ -107,60 +119,172 @@ export function roundDocument(
     chain.unshift(call);
   }
 
+  const children = new Map<string | undefined, ReplOccurrence[]>();
+  for (const call of reading.occurrences) {
+    const siblings = children.get(call.parent) ?? [];
+    siblings.push(call);
+    children.set(call.parent, siblings);
+  }
+
   const crumbs: RoundCrumb[] = [
-    { name: `Round ${entry.order}`, key: entry.key, scopes: [entry.key] },
+    {
+      name: `Round ${entry.order}`,
+      key: entry.key,
+      scopes: [entry.key],
+      source: entry.source,
+      inspection: "Markdown definition",
+    },
   ];
-  let region = document(sources, entry.scope);
-  for (const call of chain) {
-    const element = site(region, call);
-    if (element === undefined) {
+  const entered: { region: Region; element: SourceElement; call: ReplOccurrence }[] = [];
+  let body: Region | undefined = document(sources, entry.scope);
+  for (const current of chain) {
+    if (body === undefined) {
       return undefined;
     }
-    const imported = region.scope.scopes.find(
+    const currentSite = site(body, current);
+    if (currentSite === undefined) {
+      return undefined;
+    }
+    const parent = entered.at(-1)?.call;
+    entered.push({ region: body, element: currentSite, call: current });
+    const { opening, closing } = currentSite;
+    const end = (closing ?? opening).end;
+    const matches = body.scope.scopes.filter(
       (scope) =>
-        scope.name === call.name &&
-        scope.position?.offset === element.opening.start &&
-        scope.position.path === call.position?.path,
+        scope.name === current.name &&
+        scope.position?.offset === opening.start &&
+        scope.position.path === current.position?.path,
     );
+    // Re-entering the same written site can record a fresh definition. Match
+    // the retained admission in occurrence order within this caller.
+    const ordinal = (children.get(parent?.key) ?? [])
+      .filter(
+        (call) =>
+          call.name === current.name &&
+          call.position?.path === current.position?.path &&
+          call.position?.offset === opening.start,
+      )
+      .indexOf(current);
+    const imported = matches[ordinal];
     const scopes = crumbs[crumbs.length - 1].scopes;
     crumbs.push({
-      key: call.key,
-      name: call.name,
+      key: current.key,
+      name: current.name,
       scopes: imported ? [...scopes, imported.key] : scopes,
+      source: imported?.source ?? body.source.slice(opening.start, end),
+      inspection: imported ? "Markdown definition" : "Invocation",
     });
-    region = imported
-      ? document(sources, imported)
-      : {
-          ...region,
-          start:
-            element.closing === undefined || call.waiting.length > 0
-              ? element.opening.start
-              : element.opening.end,
-          end:
-            call.waiting.length > 0
-              ? (element.closing ?? element.opening).end
-              : (element.closing?.start ?? element.opening.end),
-        };
-  }
-  const replacements = new Map<number, { end: number; text: string }>();
-  for (const call of reading.occurrences) {
-    if (call.parent !== leaf?.key || call.phase !== "settled" || call.rendered === undefined) {
-      continue;
+    if (imported) {
+      body = document(sources, imported);
+    } else if (closing) {
+      body = { ...body, start: opening.end, end: closing.start };
+    } else {
+      body = undefined;
     }
-    const element = site(region, call);
-    if (element !== undefined) {
-      replacements.set(element.opening.start, {
-        end: (element.closing ?? element.opening).end,
-        text: call.rendered,
+  }
+
+  const last = crumbs[crumbs.length - 1];
+  const inspecting = pinned !== undefined || (selected !== undefined && selected.kind !== "entry");
+  const passages: RoundPassage[] = [];
+  if (inspecting) {
+    return { crumbs, source: last.source, leaf, inspection: last.inspection, passages };
+  }
+  const innermost = body;
+
+  function expand(depth: number): void {
+    const frame = entered[depth];
+    const region = frame?.region ?? innermost;
+    if (!region) {
+      return;
+    }
+    const parent = chain[depth - 1];
+    const replacements = new Map<number, { end: number; text: string }>();
+    for (const call of children.get(parent?.key) ?? []) {
+      if (call.phase !== "settled") {
+        continue;
+      }
+      const element = site(region, call);
+      if (element !== undefined) {
+        replacements.set(element.opening.start, {
+          end: (element.closing ?? element.opening).end,
+          text: call.rendered ?? "",
+        });
+      }
+    }
+    const ordered = [...replacements].sort(([a], [b]) => a - b);
+    const owner = parent?.key ?? entry.key;
+
+    function prose(start: number, end: number, afterCall: boolean, beforeCall: boolean) {
+      const parts: string[] = [];
+      const keys: string[] = [];
+      function append(value: string, key: string, offset: number) {
+        if (!value) {
+          return;
+        }
+        if (!parts.length || parts[parts.length - 1].endsWith("\n")) {
+          keys[Math.max(0, keys.length - 1)] = key + ":" + offset;
+        }
+        for (let at = value.indexOf("\n"); at >= 0; at = value.indexOf("\n", at + 1)) {
+          keys.push(key + ":" + (offset + at + 1));
+        }
+        parts.push(value);
+      }
+      let cursor = start;
+      for (const [at, replacement] of ordered) {
+        if (at >= cursor && replacement.end <= end) {
+          append(region.source.slice(cursor, at), owner, cursor);
+          append(replacement.text, owner + ":return:" + at, 0);
+          cursor = replacement.end;
+        }
+      }
+      append(region.source.slice(cursor, end), owner, cursor);
+      let text = parts.join("");
+      // The invocation occupies its own row. The adjacent newline separates
+      // that row from its neighbor, so only further newlines are blank rows.
+      if (afterCall && /^\r?\n/.test(text)) {
+        keys.shift();
+        text = text.replace(/^\r?\n/, "");
+      }
+      if (beforeCall && /\r?\n$/.test(text)) {
+        keys.pop();
+        text = text.replace(/\r?\n$/, "");
+      }
+      if (text.length > 0) {
+        passages.push({ key: owner + ":body:" + start, text, depth, lineKeys: keys });
+      }
+    }
+
+    if (!frame) {
+      prose(region.start, region.end, false, false);
+      return;
+    }
+    const {
+      element: { opening, closing },
+      call: current,
+    } = frame;
+    const end = (closing ?? opening).end;
+    prose(region.start, opening.start, false, true);
+    passages.push({
+      key: "instruction:" + current.key,
+      instruction: current === leaf,
+      text: region.source.slice(opening.start, opening.end),
+      depth,
+      invocation: current,
+    });
+    expand(depth + 1);
+    if (current === leaf && current.name === "Prompt") {
+      passages.push({ key: current.key + ":reply", text: "", depth: depth + 1, reply: true });
+    }
+    if (closing) {
+      passages.push({
+        key: current.key + ":close",
+        text: region.source.slice(closing.start, closing.end),
+        depth,
       });
     }
+    prose(end, region.end, true, false);
   }
-  const parts: string[] = [];
-  let cursor = region.start;
-  for (const [start, replacement] of [...replacements].sort(([left], [right]) => left - right)) {
-    parts.push(region.source.slice(cursor, start), replacement.text);
-    cursor = replacement.end;
-  }
-  parts.push(region.source.slice(cursor, region.end));
-  return { crumbs, source: parts.join(""), leaf };
+
+  expand(0);
+  return { crumbs, source: last.source, leaf, inspection: undefined, passages };
 }

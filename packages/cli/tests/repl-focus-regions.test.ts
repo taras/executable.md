@@ -302,7 +302,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
       );
     }
     // The current breadcrumb opens the nested catalog.
-    yield* page.press("Entry 6", { onRow: "COMPLETED" });
+    yield* page.press("Entry 6", { onRow: "Completed" });
     yield* page.until("catalog open", (one) => one.shows("[close]"));
     expect(page.screen().shows("1. [")).toBe(true);
     expect(page.screen().shows("6. [")).toBe(false);

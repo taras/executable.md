@@ -2598,7 +2598,7 @@ function* drive(
               ...state,
               humanRound: report.submission.entry,
               confirmingDiscard: false,
-              pinnedOccurrence: undefined,
+              pinnedDocument: undefined,
               draftOpen: false,
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }

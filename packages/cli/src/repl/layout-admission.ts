@@ -19,6 +19,11 @@ import type { ReplActionCandidate, ReplBounds } from "./layout.ts";
 
 /** One window over one ordered reading. */
 export interface ReplWindow {
+  /** Stable row identities for a live Round whose reader can hold a place during expansion. */
+  readonly round?: {
+    readonly top: number;
+    readonly rows: readonly { readonly key: string }[];
+  };
   /** The displayed extent of the focused content control, in fitted row order. */
   readonly focus?: { readonly from: number; readonly to: number };
   /** The index in the whole reading that the first shown row came from. */

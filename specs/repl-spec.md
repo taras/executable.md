@@ -1905,12 +1905,15 @@ activating the selector a second time, and putting them away chooses nothing.
 The **Round pane** in the centre names the entry and the scopes you are
 reading as breadcrumbs and
 shows that entry's source, execution state and results. At the live head of a
-successful sequential Round, the last component in the breadcrumb owns the
-visible document. Entering a Markdown component shows its local body. A native
-component with authored content shows that content. On return, the first frame
-in the caller places the child's disclosed rendered contribution at that
-invocation. Surrounding text and pending siblings keep their places. Two
-occurrences of the same component are distinct calls.
+successful sequential Round, the reading starts with the admitted document.
+An entered component opens one indentation level below its invocation. Each
+caller keeps its surrounding text and pending instructions in document order.
+Each entered delimiter has a phase badge at the pane’s right inner edge on its
+first display line. Only the deepest current instruction carries the instruction
+marker. A running timer is active. A reported wait shows waiting, and a call
+in its exit phase shows exit on its own delimiter. The first frame back in the
+caller replaces that occurrence with its rendered contribution. Pending
+instructions and returned values carry no badge.
 
 A running Prompt shows its authored question and the cleared reply prefix for
 that invocation. Public tool activity is a separate status. An uncaptured
@@ -1918,15 +1921,20 @@ Prompt contributes its accepted final return, even when it differs from the
 streamed text. A captured Prompt publishes its binding under the usual
 expansion rules. Reading a Round performs no component or provider work.
 
-Selecting an earlier scope keeps that scope visible as execution continues.
-The live control resumes following the running occurrence. Once the root
-settles, its ordinary completed reading shows the final Output.
+Following moves the viewport only far enough to reveal the current instruction.
+Manually scrolling holds the older visible line at its screen row as execution
+advances below it. Activating a live breadcrumb name with the pointer or
+keyboard opens the recorded Markdown in the same pane. When only the call
+was recorded, the pane labels its verbatim source **Invocation**. The reader
+keeps the source, focus, text selection and scroll through child return,
+selected component return and Round completion.
 
-Every name
-in that trail except the last one is a way back out to it: the reading is already
-at the last, and choosing an outer name leaves the reading there with the scopes
-beneath it no longer selected — the same thing choosing that scope's row in the
-catalog does. The innermost breadcrumb opens the Entries catalog and regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
+The standard button at the top right shows a static cyan (`#7fd3e8`)
+**● running**. Activating it follows the instruction executing at that moment
+and resumes automatic following. On successful completion the button reads
+**Completed**. When a source is pinned, activating **Completed** opens the
+final Output. The selected innermost breadcrumb opens the Entries catalog and
+regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
