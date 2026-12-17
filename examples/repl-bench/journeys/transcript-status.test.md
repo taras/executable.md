@@ -36,7 +36,8 @@
       <Terminal.Screenshot name="running" />
       <Terminal.WaitForText text="Stop" as="stop" />
       <Terminal.Click at={stop} />
-      <Terminal.WaitForText text="INTERRUPTED" />
+      <Terminal.WaitForText text="- interrupted" row={1} />
+      <Terminal.WaitForText text="3 -" row={35} />
       <Terminal.Screenshot name="interrupted" />
     </XMD.Repl>
   </Terminal>
