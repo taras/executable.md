@@ -3775,7 +3775,9 @@ from an unused recovery decision. Beside the saved instruction or reference conf
 conversation shows “A saved recovery decision needs your confirmation.” once
 for that decision. The cue, recovery details and action labels start in the
 conversation text column, four cells after the opening marker bracket. Wrapped
-lines keep that column. Using or withdrawing the decision clears the cue.
+lines keep that column. The fixed refusal above **Start new chat** uses one
+row, with an ellipsis when the diagnostic exceeds the available cells. The
+saved failed turn retains the full diagnostic. Using or withdrawing the decision clears the cue.
 **Use saved instruction** loads the text into an
 empty Message composer. Send requires a separate action and checks the exact
 saved text again. The chat and

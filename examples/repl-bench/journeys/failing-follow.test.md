@@ -65,13 +65,33 @@
         <AssertEquals actual={start.column} expected={marker.column+4} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={[1,2,3,4,5]} let="step">
+      <Each in={[">Send",">∞",">xmd-test-",">     [Start new chat]",">     [Use saved instruction]"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text={focused} />
       </Each>
-      <Terminal.WaitForText text=">     [Use saved instruction]" />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Confirm the parcel inventory." count={2} />
       <Terminal.WaitForText text="A saved recovery decision" count={1} />
+    </XMD.Repl>
+    <XMD.Repl columns={72} rows={20} resume={closed.resume}>
+      <Repl.Focus.Message />
+      <Terminal.WaitForText text="[Use saved instruction]" as="use" />
+      <Terminal.Click at={use} />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Confirm the parcel inventory." />
+      </Terminal.Region>
+      <Terminal.WaitForText text="A saved recovery decision" count={1} />
+    </XMD.Repl>
+    <XMD.Repl columns={72} rows={20} resume={closed.resume}>
+      <Repl.Focus.Message />
+      <Terminal.Type text="Keep the parcel draft." />
+      <Terminal.WaitForText text="[Start new chat]" as="start" />
+      <Terminal.Click at={start} />
+      <Terminal.WaitForText text="requires its original Markdown TestAgent" />
+      <Terminal.WaitForText text="A saved recovery decision" count={1} />
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="Keep the parcel draft." />
+      </Terminal.Region>
     </XMD.Repl>
   </TempDir>
 </Test>
