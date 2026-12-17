@@ -456,8 +456,6 @@ interface RuntimeEntry {
  */
 interface ProvisionalSlot {
   preparation?: Preparation;
-  /** The ACPX record the answered handle names. */
-  recordKey?: string;
 }
 
 /**
@@ -1658,9 +1656,6 @@ function* useAcpxProviderState(
       const adopt = (handle: AcpRuntimeHandle, entry: RuntimeEntry): ManagedSession => {
         const session = toSession(handle, entry);
         const preparation = provisional?.preparation;
-        if (provisional !== undefined) {
-          provisional.recordKey = handle.acpxRecordId ?? input.sessionKey;
-        }
         if (preparation !== undefined) {
           preparation.seal(handle.backendSessionId);
           session.preparation = preparation;
@@ -3656,19 +3651,32 @@ function* useAcpxProviderState(
               });
             } catch (error) {
               const preparation = slot.preparation;
-              if (preparation === undefined || !lostBeforeHandoff(preparation)) {
+              const ownerLost = preparation !== undefined && lostBeforeHandoff(preparation);
+              // Disposal gives the handle up through its runtime, so only the
+              // first loss of this operation attempts it here.
+              const replaceable =
+                ownerLost &&
+                lost === undefined &&
+                (yield* disposedForRecovery(preparation, prepared.sessionKey, cleanupBefore));
+              if (!replaceable) {
                 attemptUsage.decide(true);
-                throw error;
-              }
-              if (lost !== undefined) {
-                attemptUsage.decide(true);
-                throw exhaustedRecovery(prepared.sessionKey, lost, error);
-              }
-              if (
-                !(yield* disposedForRecovery(preparation, slot, prepared.sessionKey, cleanupBefore))
-              ) {
-                attemptUsage.decide(true);
-                throw error;
+                // The operation ends here. A preparation that is still
+                // provisional is given up first, so a later Prompt prepares
+                // fresh instead of meeting a sealed handle whose owner may be
+                // gone. Disposal already tried for a first loss, and a close
+                // that failed keeps the handle owned and its session sealed.
+                const disposalTried = ownerLost && lost === undefined;
+                if (
+                  preparation !== undefined &&
+                  preparation.phase === "sealed" &&
+                  !preparation.accepted &&
+                  !disposalTried
+                ) {
+                  yield* releaseHandle(prepared.sessionKey);
+                }
+                throw ownerLost && lost !== undefined
+                  ? exhaustedRecovery(prepared.sessionKey, lost, error)
+                  : error;
               }
               // The one fresh preparation this operation may make. Its settings
               // are applied again from the same request, so poisoning that only
@@ -3700,7 +3708,6 @@ function* useAcpxProviderState(
    */
   function* disposedForRecovery(
     preparation: Preparation,
-    slot: ProvisionalSlot,
     sessionKey: string,
     cleanupBefore: number,
   ): Operation<boolean> {
@@ -3710,7 +3717,8 @@ function* useAcpxProviderState(
     }
     let record: AcpSessionRecord | undefined;
     try {
-      record = yield* until(store.load(slot.recordKey ?? sessionKey));
+      // A persistent ACPX record is kept under its session key.
+      record = yield* until(store.load(sessionKey));
     } catch {
       return false;
     }
