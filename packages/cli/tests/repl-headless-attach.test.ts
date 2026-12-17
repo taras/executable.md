@@ -117,6 +117,28 @@ describe("987 — fresh child recovery reference", () => {
         .parse(/xmd repl --attach ([0-9a-f-]+)/.exec(text)?.[1]);
       expect(fresh).not.toBe(held.reference.sessionId);
       expect(text).toContain(`{sessionId: "${fresh}"}`);
+      for (const size of [
+        { columns: 160, rows: 36 },
+        { columns: 72, rows: 20 },
+      ]) {
+        terminal.terminal.resized(size);
+        yield* visible(
+          terminal.terminal,
+          size.columns === 160 ? "TRANSCRIPT" : "* Sidekick",
+          frames,
+        );
+        const marker = yield* locate(terminal.terminal, "[S] Saved instruction:", frames);
+        for (const label of [
+          "A saved recovery decision needs your confirmation.",
+          `xmd repl --attach ${fresh}`,
+          `{sessionId: "${fresh}"}`,
+          "[saved reference; continue]",
+          "[cancel switch]",
+        ]) {
+          const at = yield* locate(terminal.terminal, label, frames);
+          expect(at.column).toBe(marker.column + 4);
+        }
+      }
       if (branch === "continue") {
         console.log(
           JSON.stringify({

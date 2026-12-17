@@ -5772,6 +5772,89 @@ function chatRow(
   );
 }
 
+/** Fit fixed recovery rows to the same inset and width as the conversation above them. */
+export function* prepareInlineRecovery(
+  renderer: ReplRenderer,
+  view: ReplView,
+  width: number,
+): Operation<Result<readonly ReplChatPreparedRow[]>> {
+  const reading = view.live.sidekick;
+  if (
+    !reading?.current ||
+    width < 1 ||
+    (reading.savedRecovery === undefined && view.state.recovering === undefined)
+  ) {
+    return Ok([]);
+  }
+  const rows: Extract<ReplChatComposed, { kind: "text" }>[] = [];
+  const add = (
+    key: string,
+    label: string,
+    role: ReplPresentationRole,
+    action?: Readonly<Record<string, Json>>,
+  ) => {
+    rows.push({
+      kind: "text",
+      key: `sidekick:recovery:${key}`,
+      text: label
+        .split("\n")
+        .map((part) => CONTROL_ROOM + MARKER_ROOM + part)
+        .join("\n"),
+      style: styleOf(role),
+      ...(action === undefined ? {} : { action }),
+    });
+  };
+  const saved = reading.savedRecovery;
+  const held = view.state.recovering;
+  if (saved !== undefined && reading.conversation !== undefined) {
+    add(
+      `confirmation:${saved.id}`,
+      "A saved recovery decision needs your confirmation.",
+      "waiting",
+    );
+    if (held?.reference === undefined) {
+      add(`use:${saved.id}`, "[Use saved instruction]", "action", {
+        select: "use-saved-recovery",
+        conversation: reading.conversation,
+        decision: saved.id,
+      });
+    }
+  }
+  if (held !== undefined && held.conversation === reading.conversation) {
+    if (held.reference !== undefined) {
+      const reference = held.reference;
+      add("command", `xmd repl --attach ${reference}`, "metadata");
+      add("composition", `{sessionId: "${reference}"}`, "metadata");
+      add("save", "[saved reference; continue]", "action", {
+        select: "recovery-reference",
+        accept: true,
+        reference,
+      });
+      add("cancel", "[cancel switch]", "action", {
+        select: "recovery-reference",
+        accept: false,
+        reference,
+      });
+    } else if (reading.recovery) {
+      if (held.refusal !== undefined) {
+        add("refusal", held.refusal, "failed-outcome");
+      }
+      if (held.canStartNewChat) {
+        add(`new:${saved?.id ?? ""}`, "[Start new chat]", "action", {
+          select: "start-new-chat",
+          conversation: held.conversation,
+          decision: saved?.id ?? "",
+        });
+      }
+    }
+  }
+  if (rows.length === 0) {
+    return Ok([]);
+  }
+  const fitted = yield* fitPlain(renderer, view.size, rows.flatMap(chatLinesOf), width);
+  return fitted.ok ? Ok(chatSequence(rows, fitted.value).rows) : fitted;
+}
+
 /**
  * The Sidekick pane's own controls, which stay put while its chat moves.
  *
@@ -5787,80 +5870,6 @@ function chatRow(
  * absent from the description rather than drawn and refused, because a control
  * a person cannot tell is inert is worse than no control.
  */
-function inlineRecovery(view: ReplView, reading: ReplSidekickReading): readonly Described[] {
-  const rows: Described[] = [];
-  const saved = reading.savedRecovery;
-  const held = view.state.recovering;
-  if (reading.current && saved !== undefined && reading.conversation !== undefined) {
-    rows.push(
-      line(
-        `sidekick:recovery:confirmation:${saved.id}`,
-        "A saved recovery decision needs your confirmation.",
-        styleOf("waiting"),
-      ),
-    );
-    if (held?.reference === undefined) {
-      rows.push(
-        row(
-          `sidekick:recovery:use:${saved.id}`,
-          "[Use saved instruction]",
-          { select: "use-saved-recovery", conversation: reading.conversation, decision: saved.id },
-          styleOf("action"),
-          { here: view.focused },
-        ),
-      );
-    }
-  }
-  if (!reading.current || held === undefined || held.conversation !== reading.conversation) {
-    return rows;
-  }
-  if (held.reference !== undefined) {
-    const reference = held.reference;
-    rows.push(
-      line("sidekick:recovery:command", `xmd repl --attach ${reference}`, styleOf("metadata")),
-      line("sidekick:recovery:composition", `{sessionId: "${reference}"}`, styleOf("metadata")),
-      row(
-        "sidekick:recovery:save",
-        "[saved reference; continue]",
-        {
-          select: "recovery-reference",
-          accept: true,
-          reference,
-        },
-        styleOf("action"),
-        { here: view.focused },
-      ),
-      row(
-        "sidekick:recovery:cancel",
-        "[cancel switch]",
-        {
-          select: "recovery-reference",
-          accept: false,
-          reference,
-        },
-        styleOf("action"),
-        { here: view.focused },
-      ),
-    );
-  } else if (reading.recovery) {
-    if (held.refusal !== undefined) {
-      rows.push(line("sidekick:recovery:refusal", held.refusal, styleOf("failed-outcome")));
-    }
-    if (held.canStartNewChat) {
-      rows.push(
-        row(
-          `sidekick:recovery:new:${saved?.id ?? ""}`,
-          "[Start new chat]",
-          { select: "start-new-chat", conversation: held.conversation, decision: saved?.id ?? "" },
-          styleOf("action"),
-          { here: view.focused },
-        ),
-      );
-    }
-  }
-  return rows;
-}
-
 function sidekickControls(
   state: ReplState,
   reading: ReplSidekickReading | undefined,
@@ -5886,7 +5895,7 @@ function sidekickControls(
       ),
     );
   }
-  items.push(...inlineRecovery(view, reading));
+  items.push(...(context.recovery ?? []).map((one) => materializeChatRow(one, view.focused)));
   if (reading.refusal !== undefined || !reading.current) {
     // A history nobody can read has nothing to send into, and a chat this
     // Sidekick is not continuing is not a conversation anybody may continue.
@@ -12112,6 +12121,7 @@ export interface ReplPresentationContext {
   readonly tabTextWidth?: number;
   readonly tabControls?: ReadonlyMap<string, number>;
   readonly queue?: readonly ReplFittedLine[] | undefined;
+  readonly recovery?: readonly ReplChatPreparedRow[];
   readonly queueStatus?: readonly ReplFittedLine[] | undefined;
   /**
    * How wide the Draft's field is, once its row and its control are measured.
@@ -15671,7 +15681,7 @@ function workspaceControls(
       ),
     );
   }
-  items.push(...inlineRecovery(view, reading));
+  items.push(...(context.recovery ?? []).map((one) => materializeChatRow(one, view.focused)));
   if (reading.refusal !== undefined || !reading.current) {
     return items;
   }
@@ -15786,7 +15796,10 @@ function workspaceControls(
     // without the controls that will sit around the viewport is the capacity
     // of a region nobody is going to draw.
     const beside = items.filter(
-      (one) => one.key === "sidekick:back" || one.key === "sidekick:answer",
+      (one) =>
+        one.key === "sidekick:back" ||
+        one.key === "sidekick:answer" ||
+        one.key.startsWith("sidekick:recovery:"),
     ).length;
     const overflowing = trayAllocation(view, context, beside) !== undefined;
     // Which rows this pass puts in the tray.
@@ -17591,11 +17604,11 @@ function workspacePresentation(input: {
               ...(tabColumn ?? input.chatColumn(region)),
               ...byKey("sidekick:back").map((one) => rowBox(one, region, room)),
               ...byKey("sidekick:answer").map((one) => rowBox(one, region, room)),
+              ...recovery.map((one) => rowBox(one, region, room)),
             ],
           }),
         ],
       }),
-      ...recovery.map((one) => rowBox(one, region, room)),
       ...usage.map((one) => rowBox(one, region, room, REPL_PALETTE.composerSurface)),
       ...(tray.length === 0 && composer.length === 0
         ? []

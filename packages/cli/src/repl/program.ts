@@ -106,6 +106,7 @@ import {
   createHistoryMapPreparation,
   presentedDrawer,
   previewedMessage,
+  prepareInlineRecovery,
   retainedDetailsOf,
   MESSAGE_VALUE_ROWS,
   drawerGuidance,
@@ -6558,6 +6559,10 @@ export function* prepareFrame(
   if (!queued.ok) {
     return queued;
   }
+  const recovery = yield* prepareInlineRecovery(renderer, view, widths.body);
+  if (!recovery.ok) {
+    return recovery;
+  }
   const queueStatus = yield* fitPlain(
     renderer,
     view.size,
@@ -6702,6 +6707,7 @@ export function* prepareFrame(
     drawerHelp,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     ...(queued.value === undefined ? {} : { queue: queued.value }),
+    recovery: recovery.value,
     queueStatus: queueStatus.value,
     ...(wrapped.size === 0 ? {} : { headers: wrapped }),
     ...(historySpace === undefined ? {} : { historyGap: historySpace }),
@@ -7328,6 +7334,7 @@ export function* prepareFrame(
     details: details.value,
     ...(tabList === undefined ? {} : { tabList, tabTextWidth, tabControls }),
     queue: queued.value,
+    recovery: recovery.value,
     queueStatus: queueStatus.value,
     headers: wrapped.size === 0 ? undefined : wrapped,
   };
