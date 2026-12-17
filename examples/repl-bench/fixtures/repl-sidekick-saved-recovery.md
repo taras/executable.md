@@ -35,7 +35,7 @@ OUTPUT-END: retained</Output>
 </Let>
 {submission}
 
-<WhenPrompt template="{?receipt}OUTPUT-BEGIN: verified{?rows}OUTPUT-END: retained{?rest}" />
+<WhenPrompt template="{?receipt}## REPL.Submit{?rest}" />
 
 <!-- This deliberately unresolved component fails the ACP feedback turn. -->
 <FailSavedFeedbackFixture />

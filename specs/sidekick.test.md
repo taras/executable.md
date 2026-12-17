@@ -125,12 +125,12 @@
         <Terminal.WaitForText text="Round 1 · ● running" as="round" />
         <Terminal.WaitForText text="claude · coder ·" present={false} />
         <Terminal.WaitForText text="Waiting for agent update" present={false} />
-        <Terminal.WaitForText text="waiting for Entry 1 · " row={round.row + 3} />
+        <Terminal.WaitForText text="waiting for Round 1 · " row={round.row + 2} />
         <Terminal.Screenshot name="round-before-prompt" />
 
         <File path="start">release</File>
         <Terminal.WaitForText text="claude · coder · Waiting for agent update" at={{row: round.row + 1, column: round.column}} />
-        <Terminal.WaitForText text="waiting for Entry 1 · " row={round.row + 4} />
+        <Terminal.WaitForText text="waiting for Round 1 · " row={round.row + 3} />
         <Terminal.Screenshot name="round-waiting" />
 
         <File path="stream">release</File>
@@ -163,6 +163,8 @@
 
         <Repl.Focus.RightReading />
         <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.Key key="Alt+ArrowDown" />
+        <Terminal.WaitForText text=">│[U] Review checkout." />
         <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.WaitForText text="> [R] Round 1 · ● running" />
@@ -225,7 +227,7 @@
         <XMD.Repl.Sidekick.AwaitMessageHandled message={chat.messages.at(-1)} as="review" />
         <AssertStringIncludes actual={review.output} expected="Checkout review complete." />
         <Terminal.WaitForText text="[S] Checkout review complete." count={2} />
-        <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="settled" />
+        <Terminal.WaitForText text="Round 1 · ✓ completed ›" as="settled" />
         <Terminal.WaitForText text="claude · first · Completed · " at={{row: settled.row + 1, column: settled.column}} />
         <Terminal.WaitForText text="claude · second · Completed · " at={{row: settled.row + 2, column: settled.column}} />
         <Terminal.Screenshot name="overlapping-prompts-settled" />
@@ -696,7 +698,7 @@
         <Terminal.WaitForText text="[U] Check the tax first." as="savedMessage" />
         <Terminal.WaitForText text="[S] Tax check first." count={1} />
         <Terminal.WaitForText text="[C] Send results later." count={1} />
-        <Terminal.Scroll at={savedMessage} delta={-2} />
+        <Terminal.Scroll at={savedMessage} delta={-1} />
         <Terminal.WaitForText text="[R] Round 1" />
         <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" count={1} />
         <Terminal.WaitForText text="│[U] Check the tax first." as="linkedPerson" />
@@ -707,6 +709,49 @@
         <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
         <Terminal.Click at={savedReceipt} />
         <Terminal.WaitForText text="Show recorded feedback" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="Uncertainty arriving after a newer message stays with the source Round" timeout="100s">
+  <Cwd as="checkout" />
+  <TempDir>
+    <File path="queue-follow.md">{combinedRoundPeer}</File>
+    <Cwd as="scratch" />
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl sidekick-agent={scratch + "/queue-follow.md"} columns={160} rows={36} expectExit={true} as="closed">
+        <Terminal.Type text="Start the held checkout round." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Queue gate held" />
+        <Terminal.Type text="Check the tax first." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[U] Check the tax first." />
+        <File path="queue-release">release</File>
+        <Terminal.WaitForText text="Check the tax first. · sent with Round 1 result" />
+        <Terminal.WaitForText text="Feedback receipt unknown." present={false} />
+        <Terminal.WaitForText text="Stop" as="stop" />
+        <Terminal.Click at={stop} />
+        <Terminal.WaitForText text=" Stop " present={false} />
+        <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
+        <Each in={[[160,36],[72,20]]} let="size">
+          <Terminal.Resize columns={size[0]} rows={size[1]} />
+          <Repl.Focus.Message />
+          <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
+          <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
+          <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
+          <Terminal.WaitForText text="│[U] Check the tax first." at={{row:round.row+3,column:round.column-1}} />
+          <Terminal.Screenshot name={"late-receipt-"+size[0]} />
+        </Each>
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <XMD.Repl resume={closed.resume} columns={160} rows={36}>
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
+        <Terminal.WaitForText text="Feedback receipt unknown." count={1} />
+        <Terminal.WaitForText text="Feedback receipt unknown." at={{row:round.row+1,column:round.column+4}} />
+        <Terminal.WaitForText text="│[U] Check the tax first." at={{row:round.row+3,column:round.column-1}} />
+        <Terminal.Screenshot name="late-receipt-reopened" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -899,7 +944,7 @@
           <Terminal.Screenshot name={mode.name + "-running-off"} />
 
           <File path="queue-release">release</File>
-          <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
+          <Terminal.WaitForText text="Round 1 · ✓ completed ›" />
           <Terminal.WaitForText text="Round 1 completed · not sent, because Follow is off" />
           <Terminal.WaitForText text="[X]" present={false} />
           <If condition={mode.waiting}>
@@ -909,7 +954,7 @@
           <Terminal.WaitForText text="+ New Round" as="newRound" />
           <Terminal.Click at={newRound} />
           <Terminal.WaitForText text="New round draft" />
-          <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" as="round" />
+          <Terminal.WaitForText text="Round 1 · ✓ completed ›" as="round" />
           <Terminal.Click at={round} />
           <Terminal.WaitForText text="Command stdout" as="stdout" />
           <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
@@ -947,7 +992,7 @@
         <Terminal.WaitForText text="Round 1 · ● running" />
         <Terminal.WaitForText text="Queue gate held" />
         <File path="queue-release">release</File>
-        <Terminal.WaitForText text="Entry 1 · ✓ COMPLETED ›" />
+        <Terminal.WaitForText text="Round 1 · ✓ completed ›" />
         <Terminal.WaitForText text="Command stdout" as="stdout" />
         <Terminal.WaitForText text="Queue gate released" row={stdout.row + 2} />
         <File path="acknowledge-request">release</File>
@@ -2238,7 +2283,7 @@ waiting in Submit.
       <File path="permission-peer.log" as="holding" />
       <AssertEquals actual={holding} expected="" msg="The held decision has not reached the peer" />
       <ReplBench.WaitForText text="Round 1 · ● running" />
-      <ReplBench.WaitForText text="waiting for Entry 1" />
+      <ReplBench.WaitForText text="waiting for Round 1" />
       <ReplBench.WaitForText text="audit A complete" present={false} />
 
       <Let as="denyChoice" value={JSON.stringify({optionId: "deny-A"})} />

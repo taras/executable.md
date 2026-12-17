@@ -514,7 +514,9 @@ export interface SidekickOwner {
   readonly configurationRefusal: string | undefined;
   readonly followSkipped: ReadonlySet<string>;
   reviewRecovery(): Operation<Result<RecoveryReview>>;
-  recoveryStatus(conversation: string): string | undefined;
+  uncertainFeedback(
+    conversation: string,
+  ): readonly { readonly response: string; readonly turn: number | undefined }[];
   inspectContinuation(): Operation<Result<void>>;
   prepareLocalReplacement(conversation: string, current: () => boolean): Operation<Result<void>>;
   /**
@@ -910,7 +912,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     let projected: { records: readonly SidekickRecord[]; history: ProjectedHistory } | undefined;
     const recoveryStatuses = new Map<
       string,
-      { readonly live: number | undefined; readonly status: string | undefined }
+      {
+        readonly live: number | undefined;
+        readonly status: ReturnType<SidekickOwner["uncertainFeedback"]>;
+      }
     >();
     function reckon(): void {
       // Each refresh replaces the retained snapshot. Relinquishing a live request
@@ -1509,7 +1514,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       });
     }
 
-    function recoveryStatus(conversation: string): string | undefined {
+    function uncertainFeedback(
+      conversation: string,
+    ): ReturnType<SidekickOwner["uncertainFeedback"]> {
       const live = inFlight?.at;
       const cached = recoveryStatuses.get(conversation);
       if (cached !== undefined && cached.live === live) {
@@ -1523,28 +1530,17 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
     function deriveRecoveryStatus(
       conversation: string,
       live: number | undefined,
-    ): string | undefined {
+    ): ReturnType<SidekickOwner["uncertainFeedback"]> {
       if (projected === undefined) {
-        return undefined;
+        return [];
       }
       const { records, history } = projected;
-      const unknown = uncertainRequests(records, history.reading.requests, conversation).some(
-        (at) => at !== live && records[at]?.kind === "feedback",
-      );
-      if (!unknown) {
-        return conversation === history.reading.active && recovering
-          ? "A saved recovery decision needs your confirmation."
-          : undefined;
-      }
-      const saved = history.reading.operations.some(
-        (one) =>
-          one.conversation === conversation && one.component === "Elicit" && one.status === "ok",
-      )
-        ? "Answer saved."
-        : history.reading.submits.some((one) => one.conversation === conversation && one.admitted)
-          ? "Entry saved."
-          : "Conversation saved.";
-      return `${saved} Feedback receipt unknown.`;
+      return history.uncertainFeedback.flatMap(({ at, turn }) => {
+        const record = records[at];
+        return at !== live && record?.kind === "feedback" && record.conversation === conversation
+          ? [{ response: record.response, turn }]
+          : [];
+      });
     }
 
     function* inspectContinuation(): Operation<Result<void>> {
@@ -3239,7 +3235,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return applicable;
       },
       reviewRecovery,
-      recoveryStatus,
+      uncertainFeedback,
       inspectContinuation,
       prepareLocalReplacement,
       prepareContinuation,

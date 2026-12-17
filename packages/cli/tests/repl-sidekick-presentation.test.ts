@@ -194,9 +194,8 @@ describe("987 — mounted original recovery", () => {
       if (size !== WIDE) {
         yield* page.resize(size);
       }
-      yield* page.until(
-        "the fixed saved status",
-        (one) => one.shows("Entry saved.") && one.shows("Feedback receipt unknown."),
+      yield* page.until("the saved receipt status", (one) =>
+        one.shows("Feedback receipt unknown."),
       );
       yield* focusMessage(page);
       const passive = yield* settledReading(page.repl);
@@ -341,7 +340,7 @@ describe("Sidekick presentation: visible work owns its controls", () => {
       const start = screen.locate("│[U] Review the invoice");
       const end = screen.locate("customer.");
       expect(end.row).toBeGreaterThan(start.row);
-      for (let offset = 1; offset <= 4; offset += 1) {
+      for (let offset = 1; offset <= 3; offset += 1) {
         expect(terminal.styleAt(start.column + offset, start.row).background).toBe(0x282b2d);
       }
       for (let row = start.row; row <= end.row; row += 1) {
@@ -2369,7 +2368,14 @@ describe("Older chats retain their identity across failure and cold opening", ()
     for (const absent of ["goes wrong", "Current half."]) {
       expect(sidekickShows(page.screen(), absent)).toBe(false);
     }
-    yield* backToCurrent(page, "goes wrong");
+    yield* page.press("[Back to current chat]");
+    yield* page.until("the current failure notification", (one) =>
+      one.shows("× Sidekick reply failed"),
+    );
+    yield* page.key("Escape");
+    yield* page.until("the failed request after dismissal", (one) =>
+      sidekickShows(one, "goes wrong"),
+    );
     expect(chatLines(page.screen(), "[U] goes wrong").join(" ")).toContain("refusal");
   });
 
@@ -3330,8 +3336,8 @@ describe("Sidekick original independent readings and streaming rows", () => {
     yield* sendComposed(page);
     yield* page.repl.fake.holdingTurns(1);
     const fed = page.repl.terminal.fed;
-    yield* page.until("the Sidekick waiting for Entry 1", (one) =>
-      chatHas(one, "waiting for Entry 1"),
+    yield* page.until("the Sidekick waiting for Round 1", (one) =>
+      chatHas(one, "waiting for Round 1"),
     );
     const read = yield* settledReading(page.repl);
     expect(

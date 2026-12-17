@@ -902,7 +902,7 @@ describe("headless live UI", () => {
     yield* click("› Entry 1");
     yield* visible(terminal.terminal, ">   1. [ok]");
     yield* click("1. [ok]");
-    yield* visible(terminal.terminal, "Entry 1");
+    yield* visible(terminal.terminal, "Round 1");
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* visible(terminal.terminal, "entry-1 Input");

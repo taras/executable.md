@@ -950,6 +950,8 @@ export interface ProjectedHistory {
   readonly reading: SidekickReading;
   /** The record position of each `reading.unestablished` entry, index for index. */
   readonly unestablishedAt: readonly number[];
+  /** Feedback without a completed receiving turn inside its own request boundary. */
+  readonly uncertainFeedback: readonly { readonly at: number; readonly turn: number | undefined }[];
 }
 
 /** {@link projectSidekick}, keeping the record positions a live owner's exception needs. */
@@ -1466,6 +1468,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   // though an agent had been told something it may never have been sent, and
   // dropping it would lose the fact that a turn may already have been accepted
   // — which is exactly the state a blind resend must not be argued from.
+  const uncertainFeedback = [];
   for (const retained of retainedFeedback) {
     const held = conversations.get(retained.conversation)!;
     const bounded = retained.request?.turn;
@@ -1475,6 +1478,8 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       held.completed.get(bounded) === retained.text
     ) {
       acceptedFeedback(retained, bounded, retained.request);
+    } else {
+      uncertainFeedback.push({ at: retained.at, turn: bounded });
     }
     let owner: number | undefined;
     let owningAt = Number.POSITIVE_INFINITY;
@@ -1658,6 +1663,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       answers: Object.freeze(answers.map((held) => Object.freeze(held))),
     }),
     unestablishedAt: Object.freeze(unestablished.map((held) => held.at)),
+    uncertainFeedback: Object.freeze(uncertainFeedback),
   });
 }
 

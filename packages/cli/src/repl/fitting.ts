@@ -1243,7 +1243,9 @@ function wordBoundary(text: string, longest: number): number | undefined {
       at = index + 1;
     }
   }
-  return at === undefined || at === 0 ? undefined : at;
+  // Indentation alone does not end a word. Fit the first long word beside
+  // its gutter instead of emitting an empty row before it.
+  return at !== undefined && /\S/.test(text.slice(0, at)) ? at : undefined;
 }
 
 /**

@@ -542,7 +542,7 @@ export interface ReplSidekickReading {
   readonly immutableChat?: true;
   /** Whether the current exchange is running. */
   readonly recovery?: boolean;
-  readonly recoveryStatus?: string;
+  readonly uncertainFeedback?: readonly string[];
   readonly savedRecovery?: { readonly id: string; readonly text: string };
   readonly busy: boolean;
   readonly pending?: {
@@ -4643,7 +4643,6 @@ type ReplChatComposed =
   | {
       readonly kind: "text";
       readonly tail?: string;
-      readonly attached?: true;
       readonly key: string;
       readonly text: string;
       readonly style: ReplRowStyle;
@@ -5100,8 +5099,7 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     before.text !== next.text ||
     before.mark?.text !== next.mark?.text ||
     before.mark?.role !== next.mark?.role ||
-    before.tail !== next.tail ||
-    before.attached !== next.attached
+    before.tail !== next.tail
   ) {
     return false;
   }
@@ -5209,7 +5207,7 @@ function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefine
       here: focused,
       personRule: mark.role === "person-chip",
       runs: tokenRuns([
-        { text: mark.text, token: mark.role },
+        ...markedRuns(mark, mark.text, one.item.style.role),
         ...slicedRuns(one.runs, behind, one.label.length),
       ]),
     });
@@ -5314,6 +5312,9 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     reading?.busy,
     reading?.current,
     reading?.refusal,
+    reading?.savedRecovery?.id,
+    reading?.savedRecovery?.text,
+    ...(reading?.uncertainFeedback ?? []),
     view.state.showUsage === true,
     view.state.showUsage === true ? reading?.usageTotal : undefined,
     view.state.showUsage === true ? reading?.inspectUsage : undefined,
@@ -5784,25 +5785,6 @@ function chatRow(
  */
 function inlineRecovery(view: ReplView, reading: ReplSidekickReading): readonly Described[] {
   const rows: Described[] = [];
-  if (reading.recoveryStatus !== undefined) {
-    const receipt = "Feedback receipt unknown.";
-    if (
-      view.size.columns >= 120 &&
-      view.size.columns < 160 &&
-      reading.recoveryStatus.endsWith(receipt)
-    ) {
-      rows.push(
-        line(
-          "sidekick:recovery:saved",
-          reading.recoveryStatus.slice(0, -receipt.length).trimEnd(),
-          styleOf("waiting"),
-        ),
-        line("sidekick:recovery:status", receipt, styleOf("waiting")),
-      );
-    } else {
-      rows.push(line("sidekick:recovery:status", reading.recoveryStatus, styleOf("waiting")));
-    }
-  }
   const saved = reading.savedRecovery;
   const held = view.state.recovering;
   if (
@@ -14373,9 +14355,10 @@ function markedRuns(
   label: string,
   role: ReplPresentationRole,
 ): readonly ReplTokenRun[] {
+  const glyphs = mark.role === "person-chip" ? mark.text.trimEnd() : mark.text;
   return tokenRuns([
-    { text: mark.text, token: mark.role },
-    { text: label.slice(mark.text.length), token: role },
+    { text: glyphs, token: mark.role },
+    { text: label.slice(glyphs.length), token: role },
   ]);
 }
 
@@ -14525,7 +14508,7 @@ function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string
     reading.question !== undefined
       ? "waiting for your answer"
       : entry !== undefined
-        ? `waiting for Entry ${entry.order}`
+        ? `waiting for Round ${entry.order}`
         : pending?.evaluating === true
           ? "evaluating reply"
           : "working";
@@ -14632,7 +14615,7 @@ function workComposed(
     const label = `${CONTROL_ROOM}${MARKER_ROOM}${
       running
         ? `Round ${entry.order} · ● running`
-        : `${delivered ? "Round" : "Entry"} ${entry.order} · ${state.word} ›`
+        : `Round ${entry.order} · ${state.word.toLowerCase()} ›`
     }`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
     const lines = suffix
@@ -14657,22 +14640,8 @@ function workComposed(
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
-    if (delivered) {
-      const packet = delivery.packet;
-      found.push({
-        kind: "text",
-        key: `sidekick:round-delivery:${entry.key}`,
-        attached: true,
-        text: `${CONTROL_ROOM}↳ [X] Round ${entry.order} result sent to Sidekick with 1 waiting message`,
-        style: styleOf(packet === undefined ? "metadata" : "action", {
-          selected:
-            packet !== undefined &&
-            staging.inspection?.kind === "feedback" &&
-            staging.inspection.key === packet.key,
-        }),
-        action: packet === undefined ? undefined : inspectionAction("feedback", packet.key),
-      });
-    } else if (
+    if (
+      !delivered &&
       entry.terminal?.status === "ok" &&
       staging.live.sidekick?.followSkipped?.has(entry.key)
     ) {
@@ -14710,6 +14679,21 @@ function workComposed(
           style: styleOf("metadata"),
         }),
       );
+    }
+    if (delivered) {
+      const packet = delivery.packet;
+      found.push({
+        kind: "text",
+        key: `sidekick:round-delivery:${entry.key}`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}↳ [X] Round ${entry.order} result sent to Sidekick with 1 waiting message`,
+        style: styleOf("feedback-receipt", {
+          selected:
+            packet !== undefined &&
+            staging.inspection?.kind === "feedback" &&
+            staging.inspection.key === packet.key,
+        }),
+        action: packet === undefined ? undefined : inspectionAction("feedback", packet.key),
+      });
     }
   }
   return found;
@@ -14798,7 +14782,7 @@ function roundPermissions(
     rows.push({
       kind: "text",
       key: `sidekick:work:${entry}:decision:${decision.request}`,
-      text: permissionReceipt(decision),
+      text: MARKER_ROOM + permissionReceipt(decision),
       style: styleOf("metadata"),
     });
   }
@@ -14906,9 +14890,15 @@ function workspaceChatComposed(
   if (shownChat.length === 0) {
     items.push(text("sidekick:empty", "No messages yet.", styleOf("metadata"), SIDEKICK_MARK));
   }
+  const uncertain = new Set(
+    reading.uncertainFeedback?.map((response) => `chat:${reading.reading}:${response}`),
+  );
   for (const item of shownChat) {
     const key = `sidekick:${item.key}`;
     if (item.kind === "person") {
+      if (items.length > 0) {
+        items.push({ kind: "text", key: `${key}:gap`, text: "", style: ORDINARY });
+      }
       const round = messageRounds.get(item.key);
       const origin = messageOrigin(item.origin);
       const mark = origin === PERSON_MARK ? PERSON_CHAT_MARK : origin;
@@ -15021,9 +15011,19 @@ function workspaceChatComposed(
       items.push({
         kind: "text",
         key: `${key}:usage`,
-        text: `${MARKER_ROOM}${item.usageLine}`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${item.usageLine}`,
         style: styleOf("metadata"),
       });
+    }
+    if (staging.showUsage && reading.inspectUsage) {
+      for (const [index, detail] of (item.usageDetails ?? []).entries()) {
+        items.push({
+          kind: "text",
+          key: `${key}:usage:${index}`,
+          text: `${CONTROL_ROOM}${MARKER_ROOM}${detail}`,
+          style: styleOf("metadata"),
+        });
+      }
     }
     const activity = staging.componentActivity;
     if (activity?.reply === item.key) {
@@ -15032,26 +15032,24 @@ function workspaceChatComposed(
     items.push(...workComposed(staging, key, deliveries.get(item.key)));
     for (const packet of feedback.get(item.key) ?? []) {
       items.push({
-        kind: "control",
+        kind: "text",
         key: `sidekick:feedback:${packet.key}`,
-        label: `↳ [X] ${packet.label}`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}↳ [X] ${packet.label}`,
         action: inspectionAction("feedback", packet.key),
-        style: styleOf("action", {
+        style: styleOf("feedback-receipt", {
           selected:
             staging.inspection?.kind === "feedback" && staging.inspection.key === packet.key,
         }),
       });
     }
 
-    if (staging.showUsage && reading.inspectUsage) {
-      for (const [index, detail] of (item.usageDetails ?? []).entries()) {
-        items.push({
-          kind: "text",
-          key: `${key}:usage:${index}`,
-          text: `${MARKER_ROOM}${detail}`,
-          style: styleOf("metadata"),
-        });
-      }
+    if (item.kind === "reply" && uncertain.has(item.key)) {
+      items.push({
+        kind: "text",
+        key: `${key}:uncertain-feedback`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}Feedback receipt unknown.`,
+        style: styleOf("waiting"),
+      });
     }
   }
   if (reading.savedRecovery !== undefined) {
@@ -15075,33 +15073,20 @@ function workspaceChatComposed(
         item.hasOutput,
     );
     items.push(
-      preview
+      preview ||
+        staging.work.some(
+          (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
+        )
         ? {
             kind: "text",
             key: "sidekick:status",
             text: `${CONTROL_ROOM}${MARKER_ROOM}${staging.pendingStatus}`,
             style: styleOf("waiting"),
-            attached: true,
           }
         : text("sidekick:status", staging.pendingStatus, styleOf("waiting"), SIDEKICK_MARK),
     );
   }
-  // One blank row between utterances and the work they started, as the
-  // reference separates them. Display only: a gap is no message.
-  const spaced: ReplChatComposed[] = [];
-  for (const [at, one] of items.entries()) {
-    const key = one.key;
-    const continues =
-      one.kind === "text" &&
-      (one.attached === true || key.endsWith(":output") || one.tail !== undefined);
-    if (at > 0 && !continues) {
-      spaced.push(
-        Object.freeze({ kind: "text" as const, key: `${key}:gap`, text: "", style: ORDINARY }),
-      );
-    }
-    spaced.push(one);
-  }
-  return spaced;
+  return items;
 }
 
 function workspaceEntry(view: ReplView): ReplEntry | undefined {
@@ -15782,7 +15767,13 @@ function workspaceControls(
   }
   const queueWindow = context.admission.windows.get(QUEUE_WINDOW);
   for (const [at, one] of (context.queueStatus ?? []).entries()) {
-    items.push(line(`queue-status:${at}`, one.text, styleOf("waiting")));
+    items.push(
+      line(
+        `queue-status:${at}`,
+        one.text,
+        styleOf(one.line === "queue-heading" ? "pane-heading" : "waiting"),
+      ),
+    );
   }
   if (queueWindow !== undefined && (queueWindow.less || queueWindow.more)) {
     const more = `${queueWindow.less ? "↑" : ""}${queueWindow.more ? "↓" : ""} more`;
@@ -15830,14 +15821,21 @@ function workspaceControls(
     const controls = sequence.filter((one) => one.first);
     for (const one of shownRows) {
       const mark = messageOrigin(one.message.origin);
-      const marked = one.first && one.text.startsWith(MARKER_ROOM);
-      const said = marked ? `${mark.text}${one.text.slice(MARKER_ROOM.length)}` : one.text;
+      const marked = one.first && one.text.startsWith(CONTROL_ROOM + MARKER_ROOM);
+      const said = marked
+        ? `${CONTROL_ROOM}${mark.text}${one.text.slice(CONTROL_ROOM.length + MARKER_ROOM.length)}`
+        : one.text;
       items.push(
         line(
           `queue:${one.message.key}:row:${one.offset}`,
           said,
           styleOf("queued"),
-          marked ? markedRuns(mark, said, "queued") : undefined,
+          marked
+            ? tokenRuns([
+                { text: CONTROL_ROOM, token: "queued" },
+                ...markedRuns(mark, said.slice(CONTROL_ROOM.length), "queued"),
+              ])
+            : undefined,
         ),
       );
       // The control belongs to the row its message begins at and shares it, so
@@ -18073,10 +18071,12 @@ export function queueLinesOf(
   if (workspace === undefined || !showingSidekick(view)) {
     return undefined;
   }
-  return workspace.queued.map((message) => ({
-    key: `queue:${message.key}`,
-    text: `${MARKER_ROOM}${message.text}`,
-  }));
+  return workspace.queued.flatMap((message) =>
+    message.text.split("\n").map((text) => ({
+      key: `queue:${message.key}`,
+      text: `${CONTROL_ROOM}${MARKER_ROOM}${text}`,
+    })),
+  );
 }
 
 function historyFooterVisible(view: ReplView): boolean {
@@ -18098,5 +18098,10 @@ export function queueStatusLinesOf(
   view: ReplView,
 ): readonly { readonly key: string; readonly text: string }[] {
   const reason = staged(view)?.queueHeld?.reason;
-  return reason === undefined ? [] : [{ key: "queue-hold", text: reason }];
+  return [
+    ...((staged(view)?.queued.length ?? 0) > 0
+      ? [{ key: "queue-heading", text: CONTROL_ROOM + "Queue" }]
+      : []),
+    ...(reason === undefined ? [] : [{ key: "queue-hold", text: reason }]),
+  ];
 }

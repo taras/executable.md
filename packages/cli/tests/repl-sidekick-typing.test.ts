@@ -707,7 +707,7 @@ describe("1048 — generated retained output", () => {
         yield* page.key("Ctrl+G");
         yield* page.key("1");
         yield* page.until("the Sidekick composer", composerShown);
-        const link = `Entry ${entry} · ✓ COMPLETED ›`;
+        const link = `Round ${entry} · ✓ completed ›`;
         const composer = composerAt(page.screen());
         for (let step = 0; step < 20 && !page.screen().shows(link); step++) {
           const before = page.screen().index;
