@@ -32,6 +32,8 @@ import { projectRepl } from "../src/repl/model.ts";
 import { sidekickChatRows, sidekickTurnRows } from "../src/repl/program.ts";
 import type { MountedHost } from "./support/mounted-repl.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
+import { parseEntryRecords } from "../src/repl/sidekick/history.ts";
+import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
 import { awaitedFact } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
@@ -4109,5 +4111,65 @@ describe("Retained Sidekick token usage", () => {
     expect(cold.fake.ensured).toHaveLength(0);
     expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);
     expect(yield* pairBytes(cold.root, read.execution)).toEqual(before);
+  });
+});
+
+describe("1141: a failed Sidekick turn reads the agent's structured reason", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("leads with a structured reason and leaves identical streamed prose as reply text", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const reason = "You've hit your usage limit. Try again later.";
+    const facts = (data?: { message?: string; details?: string }) => ({
+      code: "RUNTIME",
+      origin: "runtime" as const,
+      acp: { code: -32603, message: "Internal error", ...(data === undefined ? {} : { data }) },
+    });
+    // The failure notice's first line is the failure text's first line.
+    const noticeLead = (one: ScreenReading) => {
+      const at = one.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
+      const column = (one.rows[at] ?? "").indexOf("× Sidekick reply failed");
+      return at < 0
+        ? undefined
+        : [one.rows[at + 1], one.rows[at + 2]].map((row) => row?.slice(column)).join("\n");
+    };
+    page.repl.fake.script({
+      reply: "",
+      failure: "Internal error",
+      failureFacts: facts({ message: reason, details: "" }),
+    });
+    yield* sendMessage(page, "Summarize the entry.");
+    const first = yield* page.until("the structured reason above the generic message", (one) => {
+      const lead = noticeLead(one);
+      return lead !== undefined && /\n.*Internal error/.test(lead) && lead.includes(reason);
+    });
+    expect(first.shows(reason)).toBe(true);
+    yield* page.key("Escape");
+    yield* page.until("the notice dismissed", (one) => noticeLead(one) === undefined);
+    // The same sentence streamed as reply text is not a failure fact: the
+    // failure stays the generic message.
+    page.repl.fake.script({ reply: reason, failure: "Internal error", failureFacts: facts() });
+    yield* sendMessage(page, "Try once more.");
+    const second = yield* page.until(
+      "the generic failure",
+      (one) => noticeLead(one)?.split("\n")[0]?.includes("Internal error") === true,
+    );
+    expect(noticeLead(second)).not.toContain("usage limit");
+    expect(page.repl.fake.prompts).toHaveLength(2);
+    const turns = (yield* settledReading(page.repl)).chat.flatMap((one) =>
+      one.kind === "event"
+        ? parseEntryRecords(one.event).flatMap((event) =>
+            event.type === "yield" &&
+            event.description.type === AGENT_PROMPT &&
+            event.result.status === "ok"
+              ? [parsePromptRecord(event.result.value)?.error]
+              : [],
+          )
+        : [],
+    );
+    expect(turns.map((error) => error?.diagnostic?.acp)).toEqual([
+      { code: -32603, message: "Internal error", reason, details: "" },
+      { code: -32603, message: "Internal error" },
+    ]);
+    expect(turns.map((error) => error?.message)).toEqual(["Internal error", "Internal error"]);
   });
 });

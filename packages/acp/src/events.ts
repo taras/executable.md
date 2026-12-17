@@ -285,7 +285,10 @@ export function withPromptDiagnostic(
             acp: {
               code: facts.acp.code,
               message: facts.acp.message,
-              ...(facts.acp.details === undefined ? {} : { details: facts.acp.details }),
+              // The saved diagnostic stays flat: the runtime's selected
+              // `data.message` is the agent's reason, beside its details.
+              ...(facts.acp.data?.message === undefined ? {} : { reason: facts.acp.data.message }),
+              ...(facts.acp.data?.details === undefined ? {} : { details: facts.acp.data.details }),
             },
           }),
     },

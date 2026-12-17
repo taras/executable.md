@@ -41,7 +41,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { validateBindingName } from "@executablemd/core";
 import { readElicitationSchema } from "@executablemd/core/host";
-import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
+import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { parseReplLocalRecord, REPL_REPOSITORY_LOCAL } from "./repositories/records.ts";
 import { projectUsage, type ReplUsage } from "./usage.ts";
@@ -207,7 +207,8 @@ export interface ReplAgentTurn {
   /**
    * What went wrong, as one line a reader can act on.
    *
-   * The message alone, for the reason the entry's own outcome keeps only the
+   * The saved message, below the agent's own reason when the screened
+   * diagnostic kept one, for the reason the entry's own outcome keeps only the
    * message: a serialized failure names host paths and engine frames, and a
    * transcript is a reader's view of their own entry.
    */
@@ -1494,7 +1495,7 @@ function agentTurn(
     usage: projectUsage(record.usage),
     stopReason: record.stopReason,
     text: record.text,
-    failure: record.error?.message,
+    failure: record.error === undefined ? undefined : readablePromptFailure(record.error),
     error:
       record.error === undefined
         ? undefined

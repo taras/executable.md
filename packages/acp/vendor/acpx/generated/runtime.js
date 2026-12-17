@@ -2107,15 +2107,15 @@ var AcpRuntimeManager = class {
 		task.promptStarted.reject(error);
 		task.sessionReady.reject(error);
 		const normalized = normalizeOutputError(error, { origin: "runtime" });
-		// XMD prompt diagnostic: retain the extracted protocol facts, never raw data.
-		const acp = normalized.acp;
-		const details = acp?.data !== null && typeof acp?.data === "object" ? acp.data.details : void 0;
+		// XMD prompt diagnostic: retain the extracted protocol facts, never raw data (openclaw/acpx#1141).
+		const data = isRecord(normalized.acp?.data) ? normalized.acp.data : {};
+		const selected = { ...typeof data.message === "string" && data.message.trim() ? { message: data.message } : {}, ...typeof data.details === "string" ? { details: data.details } : {} };
 		return {
 			status: "failed",
 			error: {
 				message: normalized.message,
 				...normalized.origin !== void 0 ? { origin: normalized.origin } : {},
-				...acp ? { acp: { code: acp.code, message: acp.message, ...typeof details === "string" ? { details } : {} } } : {},
+				...normalized.acp ? { acp: { code: normalized.acp.code, message: normalized.acp.message, ...Object.keys(selected).length > 0 ? { data: selected } : {} } } : {},
 				...normalized.code ? { code: normalized.code } : {},
 				...normalized.detailCode ? { detailCode: normalized.detailCode } : {},
 				...normalized.retryable !== void 0 ? { retryable: normalized.retryable } : {}

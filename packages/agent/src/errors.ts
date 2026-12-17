@@ -33,6 +33,7 @@ const Diagnostic: z.ZodObject<
         {
           code: z.ZodNumber;
           message: z.ZodOptional<z.ZodString>;
+          reason: z.ZodOptional<z.ZodString>;
           details: z.ZodOptional<z.ZodString>;
         },
         z.core.$strict
@@ -54,6 +55,7 @@ const Diagnostic: z.ZodObject<
       .object({
         code: z.number().finite(),
         message: z.string().min(1).optional(),
+        reason: z.string().regex(/\S/).optional(),
         details: z.string().optional(),
       })
       .strict()
@@ -64,6 +66,19 @@ const Diagnostic: z.ZodObject<
 type PromptDiagnostic = z.infer<typeof Diagnostic>;
 
 export const SESSION_RESUME_REQUIRED_ERROR = "SessionResumeRequiredError";
+
+/**
+ * A saved Prompt failure as a person reads it: the agent's own selected reason,
+ * when its screened diagnostic kept one, above the saved message. The message
+ * always stays, because it may describe a wrapper the reason does not.
+ */
+export function readablePromptFailure(failure: {
+  message: string;
+  diagnostic?: PromptDiagnostic;
+}): string {
+  const reason = failure.diagnostic?.acp?.reason;
+  return reason === undefined ? failure.message : `${reason}\n${failure.message}`;
+}
 
 export function readPromptDiagnostic(error: unknown): PromptDiagnostic | undefined {
   return isRecord(error) ? parsePromptDiagnostic(error[PROMPT_DIAGNOSTIC]) : undefined;
