@@ -78,7 +78,7 @@
     <ReplBench.WaitForText text="Ready for Entry 2" />
     <ReplBench.WaitForText text="│  Output" as="output" />
     <ReplBench.WaitForText text="│  Permission prompt completed." row={output.row+1} />
-    <ReplBench.WaitForText text="✓ COMPLETED" />
+    <ReplBench.WaitForText text="Completed" row={1} />
     <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 99." present={false} />
   </ReplBench>
 </Test>
