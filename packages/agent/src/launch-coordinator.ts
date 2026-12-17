@@ -22,7 +22,8 @@ import { createSessionSetupOwner } from "./session-setup.ts";
 import type { AgentSessionSetup, SessionSetupOwner } from "./session-setup.ts";
 import type { ReadSessionUse } from "./session-use.ts";
 import { associateCheckpoint } from "./checkpoint.ts";
-import { currentPromptUsageReporter } from "./journal.ts";
+import { currentPromptRecoveryReporter, currentPromptUsageReporter } from "./journal.ts";
+import type { PromptRecoveryReporter } from "./recovery.ts";
 import type { PromptUsageReporter } from "./usage.ts";
 import { AgentLaunchProtocolError } from "./launch-request.ts";
 import type { AgentLaunchRequest, IssuedLaunch } from "./launch-request.ts";
@@ -135,6 +136,12 @@ export interface AgentLaunchCoordinator {
    * An absent method or receiver leaves usage unavailable without refusing work.
    */
   promptUsage?(): Operation<PromptUsageReporter | undefined>;
+  /**
+   * Capture this subscription's optional recovery audit receiver before provider
+   * work. Reporting appends nothing and grants no authority. Absence does not
+   * refuse work; the canonical Prompt alone retains the observation on settlement.
+   */
+  promptRecovery?(): Operation<PromptRecoveryReporter | undefined>;
   /**
    * Say how a session this provider just issued is configured.
    *
@@ -258,6 +265,7 @@ export function createLaunchCoordinator(
     // Read from the subscription being started, never from the coordinator:
     // one installation serves many turns, and each turn's receiver is its own.
     promptUsage: currentPromptUsageReporter,
+    promptRecovery: currentPromptRecoveryReporter,
     *perform(request, phases) {
       const launch = locate(request);
       launch.issued.admit(request, generation);

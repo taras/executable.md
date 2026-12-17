@@ -151,6 +151,9 @@ export type {
   UsageProvenance,
   UsageReading,
 } from "./src/usage.ts";
+// What a provider reports when it abandoned a provisional preparation, and what
+// a canonical Prompt record retains of it with the Prompt's outcome.
+export type { PromptRecovery, PromptRecoveryReporter } from "./src/recovery.ts";
 // What settles one session setup. A provider receives the handle through the
 // coordinator delivered to its factory; the types are here so it can name them.
 export type {

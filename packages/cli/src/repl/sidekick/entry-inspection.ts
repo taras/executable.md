@@ -50,6 +50,7 @@ import { queryJournal } from "./journal-query.ts";
 import type { ReplAgentTurn, ReplEntry, ReplPosition, ReplRecord } from "../model.ts";
 import type { ReplEntryExecution } from "../session.ts";
 import type { ReplUsage } from "../usage.ts";
+import type { PromptRecovery } from "@executablemd/agent/api";
 
 /** Why one inspection could not be performed. */
 export class EntryInspectionError extends Error {
@@ -152,6 +153,8 @@ type PageRecord = {
   readonly agent: string | null;
   readonly promptError: NonNullable<ReplAgentTurn["error"]> | null;
   readonly usage: ReturnType<typeof pageUsage>;
+  /** Saved recovery observation for this Prompt, or null when none was retained. */
+  readonly recovery: ReturnType<typeof pageRecovery>;
   readonly exec: {
     readonly exitCode: number;
     readonly stdout?: string;
@@ -637,6 +640,18 @@ function pageRecord(record: ReplRecord, turn: ReplAgentTurn | undefined): PageRe
     exec: record.exec ?? null,
     promptError: turn !== undefined && turn.status !== "completed" ? (turn.error ?? null) : null,
     usage: pageUsage(turn?.usage),
+    recovery: pageRecovery(turn?.recovery),
+  });
+}
+
+/** One saved Prompt's retained recovery observation, or `null` where none was retained. */
+function pageRecovery(recovery: PromptRecovery | undefined) {
+  if (recovery === undefined) {
+    return null;
+  }
+  return Object.freeze({
+    kind: recovery.kind,
+    abandonedAcpSessionId: recovery.abandonedAcpSessionId,
   });
 }
 

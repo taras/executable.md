@@ -1024,3 +1024,30 @@ supersedes that REPL admission decision. Search now shares the
 The authenticated Repository selection still determines where to search.
 The [search specification](workflow-workspace-spec.md#github-repository-search)
 owns that boundary and the existing workflow and ordinary-run allowlist policy.
+
+## DEC-022: Recover a lost provisional owner once, from the provider
+
+During the ACPX 0.27 upgrade a strong first Prompt whose provisional owner was
+lost after ensure was reconnected cold beneath its pending handle: the released
+`-32603`/`-32002` fallback created another ACP session and promoted a record
+that asserted no native identity. The first architecture review concluded the
+provider could not enforce the invariant and proposed two vendor refusal sites.
+That conclusion was too broad. A provider status check cannot close the race,
+but a provider callback at the runtime's process-admission boundary can: the
+released `processLifecycle.onBeforeSpawn` refuses a launch before any process
+exists, and `onAcpMessage` reports an outbound prompt before it is written.
+The vendor refusal proposal and its upstream prerequisites are withdrawn; the
+materialization patch is unchanged.
+
+The user approved transparent recovery: one fresh preparation for a positively
+identified provisional-owner loss before transport handoff, inside the same
+authorized operation, never for native launch materialization, and never after
+a prompt was handed to a transport. The maintainer then approved outcome-based
+diagnostic retention: one bounded recovery observation travels with the owning
+Prompt's acknowledged outcome through the existing audit and Journal, with no
+durable write or acknowledgment before replacement. That withdraws the inferred
+requirement for a pre-replacement persistence gate. The
+[Creation contract](acp-client-spec.md#acpx-provider) owns eligibility and the
+[Prompt recovery diagnostics contract](acp-client-spec.md#prompt-recovery-diagnostics)
+owns retention. Evidence: `artifacts/acpx-027-upgrade/transparent-recovery-design/`
+(ARCHITECTURE.md, DIAGNOSTICS.md, REPORT.md and its receipts).

@@ -4612,14 +4612,25 @@ diagnostic object with an 8 MiB response budget:
 ```
 
 Each record carries `marker`, `type`, nullable
-`name`, `position`, `prompt` and `agent`, its `status`, `exec`, and required nullable `promptError`
-and `usage`. A supported
+`name`, `position`, `prompt` and `agent`, its `status`, `exec`, and required nullable `promptError`,
+`usage` and `recovery`. A supported
 settled exec has `{exitCode,stdout?,stderr?}`; other records have `exec: null`.
 Missing channels are absent members, retained empty channels are empty strings,
 and timeout, cancellation or missing results invent no exit or complete output.
 Protocol `ok`, a nonzero command exit and the enclosing failed entry remain
 separate facts. Journal exposes no arbitrary result payload or provider data
-beyond a Prompt's retained usage.
+beyond a Prompt's retained usage and recovery observation.
+
+`recovery` is the saved Prompt's retained recovery observation,
+`{kind, abandonedAcpSessionId}`, exactly as its acknowledged record holds it
+under the [Prompt recovery diagnostics
+contract](acp-client-spec.md#prompt-recovery-diagnostics), with a null
+identifier kept null. A completed, failed or cancelled Prompt shows it when its
+record retained one; every other record and a Prompt that retained none has
+`recovery: null`, which is not proof that nothing was recovered. It is read only
+from acknowledged records on explicit query: it adds no Prompt event, activity
+row, default display or conversation text, and it is never folded into
+`promptError`.
 
 `usage` is the saved Prompt's provider-reported usage, `{readings,coverage}`,
 exactly as its record retains them under the

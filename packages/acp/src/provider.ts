@@ -53,6 +53,7 @@ import type { JsonObject } from "@executablemd/core";
 import type {
   ExecutableBuildBindingV1,
   PromptUsage,
+  PromptRecoveryReporter,
   PromptUsageReporter,
   AgentOptions,
   ProviderSessionConfiguration,
@@ -490,6 +491,56 @@ function deferredUsage(report: PromptUsageReporter | undefined): {
       held = undefined;
     },
   };
+}
+
+/**
+ * This subscription's recovery receiver, captured once before provider work.
+ *
+ * Optional, like usage: an installation that offers none, or one whose
+ * acquisition fails, still runs and still recovers.
+ */
+function* capturePromptRecovery(
+  coordinator: AgentLaunchCoordinator | undefined,
+): Operation<PromptRecoveryReporter | undefined> {
+  if (coordinator?.promptRecovery === undefined) {
+    return undefined;
+  }
+  try {
+    return yield* coordinator.promptRecovery();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The longest abandoned loading target a recovery observation discloses, in code points. */
+const RECOVERY_IDENTIFIER_LIMIT = 512;
+
+/**
+ * Report that this Prompt abandoned a provisional preparation and authorized
+ * its one fresh preparation.
+ *
+ * Observation only: the decision is already made, and a receiver that throws
+ * changes neither it nor the outcome. A loading target past the bound is
+ * reported as null, never shortened into another apparent identity.
+ */
+function reportRecovery(
+  report: PromptRecoveryReporter | undefined,
+  abandonedAcpSessionId: string | undefined,
+): void {
+  if (report === undefined) {
+    return;
+  }
+  const disclosed =
+    abandonedAcpSessionId !== undefined &&
+    abandonedAcpSessionId.length > 0 &&
+    [...abandonedAcpSessionId].length <= RECOVERY_IDENTIFIER_LIMIT
+      ? abandonedAcpSessionId
+      : null;
+  try {
+    report({ kind: "acp-provisional-owner-lost", abandonedAcpSessionId: disclosed });
+  } catch {
+    // An optional observer's failure is not the Prompt's.
+  }
 }
 
 /**
@@ -3309,6 +3360,9 @@ function* useAcpxProviderState(
         // any native work so the turn reports to the subscription that started
         // it and to no later one.
         const reportUsage = yield* capturePromptUsage(launchCoordinator, promptUsageHost);
+        // Captured with it, and independent of a usage host: the observation a
+        // recovery reports belongs to this subscription and to no later one.
+        const recoveryReporter = yield* capturePromptRecovery(launchCoordinator);
         // Same distinction as a session resolution's: an ordinary turn resolves
         // its agent through the chain, and a conversation's turn was handed the
         // agent its own session was resolved under.
@@ -3628,6 +3682,7 @@ function* useAcpxProviderState(
                   delete detached.unusable;
                 }
               }
+              reportRecovery(recoveryReporter, preparation.acpSessionId);
             }
           }
         });

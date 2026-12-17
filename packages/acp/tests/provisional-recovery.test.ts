@@ -33,7 +33,7 @@ import {
   createAdmissionGate,
   lostBeforeHandoff,
 } from "../src/provisional-admission.ts";
-import { createAcpxProvider } from "../src/provider.ts";
+import { createAcpxProvider, useAcpxProvider } from "../src/provider.ts";
 import type {
   AcpxProviderDependencies,
   AcpxSessionIdentity,
@@ -42,7 +42,12 @@ import type {
 import { useNormalizedOutput } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { installControlledLauncher } from "@executablemd/runtime";
-import { agentIdentityComponents, installAgentComponents } from "@executablemd/agent/host";
+import {
+  agentIdentityComponents,
+  installAgentComponents,
+  parsePromptRecord,
+} from "@executablemd/agent/host";
+import type { PromptRecord } from "@executablemd/agent/host";
 
 import { world } from "./released-peer.ts";
 import { makeCoordinator } from "./helpers.ts";
@@ -495,6 +500,8 @@ interface ProviderRun {
   readonly ok: boolean;
   readonly output: string;
   readonly history: string;
+  /** Every Prompt record the run retained, read back as a cold reader reads it. */
+  readonly prompts: PromptRecord[];
 }
 
 /**
@@ -583,44 +590,46 @@ function* recoveryWorld(plan: Plan = {}, dependencies: Partial<AcpxProviderDepen
     });
   };
 
+  const providerDependencies: AcpxProviderDependencies = {
+    sessionStore: store,
+    createRuntime,
+    nativeAdapters: {
+      scribe: {
+        launcher: "scribe",
+        identity: "provider-returned",
+        acceptance: "first-turn-acceptance",
+        resume: () => [],
+      },
+    },
+    agentRegistry: current.registry,
+    advertiseNativeLaunch: [],
+    advertiseClientNativeAttachment: [],
+    *agentCwd() {
+      return current.dir;
+    },
+    sessions: {
+      *requestSession() {
+        return {
+          sessionKey,
+          cwd: current.dir,
+          state: mappings.length > 0 ? "existing" : "new",
+        };
+      },
+      *recordSessionIdentity(_details, identity) {
+        mappedAgainst.push(yield* until(current.store.load(sessionKey)));
+        mappings.push(identity);
+      },
+    },
+    ...dependencies,
+  };
+
   function* run(source: string): Operation<ProviderRun> {
     return yield* scoped(function* () {
       yield* installAgentComponents({
         defaultAgent: "scribe",
         rootProvider: {
           options: { defaultAgent: "scribe", permissionMode: "deny-all" },
-          factory: createAcpxProvider({
-            sessionStore: store,
-            createRuntime,
-            nativeAdapters: {
-              scribe: {
-                launcher: "scribe",
-                identity: "provider-returned",
-                acceptance: "first-turn-acceptance",
-                resume: () => [],
-              },
-            },
-            agentRegistry: current.registry,
-            advertiseNativeLaunch: [],
-            advertiseClientNativeAttachment: [],
-            *agentCwd() {
-              return current.dir;
-            },
-            sessions: {
-              *requestSession() {
-                return {
-                  sessionKey,
-                  cwd: current.dir,
-                  state: mappings.length > 0 ? "existing" : "new",
-                };
-              },
-              *recordSessionIdentity(_details, identity) {
-                mappedAgainst.push(yield* until(current.store.load(sessionKey)));
-                mappings.push(identity);
-              },
-            },
-            ...dependencies,
-          }),
+          factory: createAcpxProvider(providerDependencies),
         },
       });
       const doc = join(current.dir, "provisional.md");
@@ -640,6 +649,17 @@ function* recoveryWorld(plan: Plan = {}, dependencies: Partial<AcpxProviderDepen
         ok: result.ok,
         output: String(next.value),
         history: JSON.stringify(journal.snapshot()),
+        prompts: journal.snapshot().flatMap((event) => {
+          if (
+            event.type !== "yield" ||
+            event.description.type !== "agent_prompt" ||
+            event.result.status !== "ok"
+          ) {
+            return [];
+          }
+          const record = parsePromptRecord(event.result.value);
+          return record === undefined ? [] : [record];
+        }),
       };
     });
   }
@@ -649,6 +669,7 @@ function* recoveryWorld(plan: Plan = {}, dependencies: Partial<AcpxProviderDepen
     store,
     sessionKey,
     createRuntime,
+    providerDependencies,
     counts,
     mappings,
     mappedAgainst,
@@ -723,6 +744,12 @@ describe(
         ),
       ).toEqual([]);
       expect(f.observed()?.launches.filter((entry) => entry.refused)).toHaveLength(1);
+      // One record per Prompt: the recovered one keeps its observation, the next
+      // keeps none, and nothing else was retained.
+      expect(ran.prompts.map((record) => [record.status, record.recovery])).toEqual([
+        ["completed", { kind: "acp-provisional-owner-lost", abandonedAcpSessionId: created[0] }],
+        ["completed", undefined],
+      ]);
     });
 
     it("PR2: a second loss ends the Prompt with no prompt sent and no third preparation", function* () {
@@ -730,6 +757,12 @@ describe(
       const ran = yield* f.run(ONE_PROMPT);
       expect(ran.ok).toBe(false);
       expect(ran.history).toContain("lost the one fresh preparation made to replace it");
+      // The failed Prompt keeps the one recovery it authorized, naming the
+      // first abandoned loading target.
+      const abandoned = `session-${f.observed()?.spawned[0]?.pid}`;
+      expect(ran.prompts.map((record) => [record.status, record.recovery])).toEqual([
+        ["failed", { kind: "acp-provisional-owner-lost", abandonedAcpSessionId: abandoned }],
+      ]);
       expect(f.counts.ensures).toBe(2);
       const all = yield* f.reports();
       expect(sessionIdsOf(all, "session/new")).toHaveLength(2);
@@ -921,6 +954,38 @@ describe(
       expect(prompted[1]?.sessionId).toBe(prompted[0]?.sessionId);
       expect(all.some((report) => report.method === "session/load")).toBe(true);
       expect(f.observed()?.launches.some((entry) => entry.refused)).toBe(false);
+      expect(reopened.prompts.map((record) => record.recovery)).toEqual([undefined]);
+    });
+
+    it("PR13: a direct caller with no recovery receiver or journal still recovers", function* () {
+      const f = yield* recoveryWorld({ killAfterEnsure: (n) => n === 1 });
+      yield* Agent.around(
+        {
+          // deno-lint-ignore require-yield
+          *agent([name]) {
+            return name ?? "scribe";
+          },
+        },
+        { at: "min" },
+      );
+      const provider = yield* useAcpxProvider(
+        { defaultAgent: "scribe", permissionMode: "deny-all" },
+        f.providerDependencies,
+      );
+      const reply = yield* scoped(function* () {
+        const subscription = yield* provider.promptStream("hello", { session: "review" });
+        let next = yield* subscription.next();
+        while (!next.done) {
+          next = yield* subscription.next();
+        }
+        return next.value;
+      });
+      expect(reply).toContain("answer:hello");
+      expect(f.counts.ensures).toBe(2);
+      const replacement = `session-${f.observed()?.spawned.at(-1)?.pid}`;
+      expect((yield* f.reports()).filter((report) => report.method === "session/prompt")).toEqual([
+        expect.objectContaining({ sessionId: replacement, text: "hello" }),
+      ]);
     });
   },
 );

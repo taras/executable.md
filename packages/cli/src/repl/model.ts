@@ -43,6 +43,7 @@ import { validateBindingName } from "@executablemd/core";
 import { readElicitationSchema } from "@executablemd/core/host";
 import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
 import type { PromptRecord } from "@executablemd/agent/host";
+import type { PromptRecovery } from "@executablemd/agent/api";
 import { parseReplLocalRecord, REPL_REPOSITORY_LOCAL } from "./repositories/records.ts";
 import { projectUsage, type ReplUsage } from "./usage.ts";
 import type { Close, DurableEvent, Json, Yield } from "@executablemd/durable-streams";
@@ -217,6 +218,8 @@ export interface ReplAgentTurn {
   readonly error: PromptRecord["error"];
   readonly usage?: ReplUsage;
   readonly configuration: ReplAgentConfiguration | undefined;
+  /** The saved recovery observation, detached from its record, when one was retained. */
+  readonly recovery?: PromptRecovery;
   readonly permissions: readonly ReplAgentPermission[];
 }
 
@@ -1495,6 +1498,7 @@ function agentTurn(
     status: record.status,
     usage: projectUsage(record.usage),
     stopReason: record.stopReason,
+    ...(record.recovery === undefined ? {} : { recovery: freeze({ ...record.recovery }) }),
     text: record.text,
     failure: record.error === undefined ? undefined : readablePromptFailure(record.error),
     error:
