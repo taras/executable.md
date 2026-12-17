@@ -1468,7 +1468,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
   // though an agent had been told something it may never have been sent, and
   // dropping it would lose the fact that a turn may already have been accepted
   // — which is exactly the state a blind resend must not be argued from.
-  const uncertainFeedbackAt = [];
+  const uncertainFeedbackAt: number[] = [];
   for (const retained of retainedFeedback) {
     const held = conversations.get(retained.conversation)!;
     const bounded = retained.request?.turn;
