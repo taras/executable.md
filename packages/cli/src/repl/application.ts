@@ -12165,6 +12165,8 @@ export interface ReplPresentationContext {
    * room this is fitted to and fits nothing itself.
    */
   readonly selector?: ReplFittedLabel | undefined;
+  readonly configure?: ReplFittedLabel | undefined;
+  readonly jumpToLatest?: boolean | undefined;
   /**
    * The drawer's notices, each fitted onto the rows this frame's measured
    * interior has room for. None before the frame has measured one.
@@ -15613,7 +15615,7 @@ function workspaceControls(
   items.push(
     row(
       "sidekick:configure",
-      configurationButtonLabel(state.configuring, reading),
+      context.configure?.text ?? configurationButtonLabel(state.configuring, reading),
       {
         select: "configure",
         ...(reading.conversation === undefined ? {} : { conversation: reading.conversation }),
@@ -15681,7 +15683,10 @@ function workspaceControls(
       ),
     );
   }
-  if (context.admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+  if (
+    context.jumpToLatest === true ||
+    context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
+  ) {
     items.push(
       row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate"), {
         here: view.focused,
@@ -16467,9 +16472,14 @@ function trayAllocation(
   if (workspace === undefined || workspace.queued.length === 0) {
     return undefined;
   }
+  const showLatest =
+    context.jumpToLatest === true || context.admission.windows.get(SIDEKICK_WINDOW)?.more === true;
   const wrapped = (id: string): number =>
     id === "tray" && context.headers?.has("header:tray-actions") === true
-      ? 2 + (workspace.follow === undefined ? 0 : 1) + (workspace.queueHeld === undefined ? 0 : 1)
+      ? 2 +
+        (workspace.follow === undefined ? 0 : 1) +
+        (workspace.queueHeld === undefined ? 0 : 1) +
+        (showLatest ? 1 : 0)
       : context.headers?.has(`header:${id}`) === true
         ? 2
         : 1;
@@ -16532,6 +16542,17 @@ function queueSequence(
     }
   }
   return Object.freeze(rows);
+}
+
+const TRAY_BUTTON_KEYS: readonly string[] = Object.freeze([
+  "sidekick:stop",
+  "follow",
+  "sidekick:send",
+]);
+
+function horizontalPaddingOf(props: ReplBoxProps): number {
+  const padding = props.layout?.padding;
+  return (padding?.left ?? 0) + (padding?.right ?? 0);
 }
 
 const WORKSPACE_HEADERS: readonly {
@@ -16627,6 +16648,20 @@ export function selectorRoomOf(widths: ReplMeasuredWidths | undefined): number |
     : Math.max(0, headerRoomOf("transcript", widths) - TAB_GAP);
 }
 
+export function configureLabelOf(view: ReplView): string | undefined {
+  const reading = view.live.sidekick;
+  if (reading === undefined || reading.refusal !== undefined || !reading.current) {
+    return undefined;
+  }
+  return configurationButtonLabel(view.state.configuring, reading);
+}
+
+export function configureRoomOf(widths: ReplMeasuredWidths | undefined): number | undefined {
+  return widths === undefined
+    ? undefined
+    : Math.max(0, headerRoomOf("tray", widths) - TAB_GAP - 1 - horizontalPaddingOf(BUTTON_PROPS));
+}
+
 /**
  * Every key one header group names, with a trailing `*` standing for a run.
  *
@@ -16672,13 +16707,21 @@ function headerRoomOf(id: string, widths: ReplMeasuredWidths): number {
  *
  * The texts are the ones the descriptions carry, read from a pass that has
  * described them — never spelled a second time here, which is how the row that
- * is measured and the row that is drawn stay the same row.
+ * is measured and the row that is drawn stay the same row. When the described
+ * tray includes `sidekick:latest`, both variants are returned — the baseline
+ * row without it, and a `withLatest: true` variant with it — so preparation
+ * measures both in one batch.
  */
 export function workspaceHeaderLines(
   view: ReplView,
   context: ReplPresentationContext,
   widths: ReplMeasuredWidths,
-): readonly { readonly key: string; readonly text: string; readonly room: number }[] {
+): readonly {
+  readonly key: string;
+  readonly text: string;
+  readonly room: number;
+  readonly withLatest?: true;
+}[] {
   if (staged(view) === undefined) {
     return [];
   }
@@ -16692,23 +16735,78 @@ export function workspaceHeaderLines(
       return [one.key, measurementTextOf(read.component, read.input)];
     }),
   );
+  const present = (keys: readonly string[]): readonly string[] =>
+    keys.filter((key) => {
+      const value = text.get(key);
+      return value !== undefined && value !== "";
+    });
   const said = (keys: readonly string[], gap: number): string =>
-    keys
-      .map((key) => text.get(key))
-      .filter((one): one is string => one !== undefined && one !== "")
-      .join(" ".repeat(gap));
+    keys.map((key) => text.get(key) ?? "").join(" ".repeat(gap));
 
-  const lines: { key: string; text: string; room: number }[] = [];
+  const lines: { key: string; text: string; room: number; withLatest?: true }[] = [];
   for (const header of WORKSPACE_HEADERS) {
-    const left = said(headerKeysOf(header.left, screen.rows), header.gap);
-    const right = said(headerKeysOf(header.right, screen.rows), header.gap);
-    if (left === "" || right === "") {
+    const leftKeys = present(headerKeysOf(header.left, screen.rows));
+    const rightKeys = present(headerKeysOf(header.right, screen.rows));
+    if (leftKeys.length === 0 || rightKeys.length === 0) {
       continue;
     }
     const room = headerRoomOf(header.id, widths);
-    if (header.id === "tray" && room > 0) {
-      lines.push({ key: "header:tray-actions", text: right, room });
+    if (header.id === "tray") {
+      if (room < 1) {
+        continue;
+      }
+      const left = said(leftKeys, header.gap);
+      const leftPad = leftKeys.reduce(
+        (sum, key) => sum + (key === "sidekick:configure" ? horizontalPaddingOf(BUTTON_PROPS) : 0),
+        0,
+      );
+      const pushTray = (trayRight: readonly string[], withLatest?: true): void => {
+        if (trayRight.length === 0) {
+          return;
+        }
+        const actionKeys = TRAY_BUTTON_KEYS.filter((key) => trayRight.includes(key));
+        const restKeys = trayRight.filter((key) => !TRAY_BUTTON_KEYS.includes(key));
+        const rightOrdered = [...actionKeys, ...restKeys];
+        const rightText = said(rightOrdered, 1);
+        const actionPad = actionKeys.reduce(
+          (sum, key) => sum + horizontalPaddingOf(key === "follow" ? LOOP_PROPS : BUTTON_PROPS),
+          0,
+        );
+        const actionGap = actionKeys.includes("follow") ? 0 : BUTTON_GAP;
+        const rightGroups = (actionKeys.length > 0 ? 1 : 0) + restKeys.length;
+        const rightExtra =
+          actionPad +
+          Math.max(0, actionKeys.length - 1) * actionGap +
+          Math.max(0, rightGroups - 1) * header.gap -
+          Math.max(0, rightOrdered.length - 1);
+        const variant = withLatest ? { withLatest } : {};
+        // The wrapped actions row keeps a leading spacer and its gap.
+        lines.push({
+          key: "header:tray-actions",
+          text: rightText,
+          room: room - header.gap - rightExtra,
+          ...variant,
+        });
+        lines.push({
+          key: "header:tray",
+          // Two gaps, not one: the drawn row is the left group, the spacer that
+          // takes what is over, and the right group, and the engine puts its gap
+          // on both sides of that spacer.
+          text: `${left}${" ".repeat(header.gap * 2)}${rightText}`,
+          room: room - leftPad - rightExtra,
+          ...variant,
+        });
+      };
+      if (rightKeys.includes("sidekick:latest")) {
+        pushTray(rightKeys.filter((key) => key !== "sidekick:latest"));
+        pushTray(rightKeys, true);
+      } else {
+        pushTray(rightKeys);
+      }
+      continue;
     }
+    const left = said(leftKeys, header.gap);
+    const right = said(rightKeys, header.gap);
     if (room < 1) {
       continue;
     }
@@ -16877,9 +16975,7 @@ function workspacePresentation(input: {
     // Without it, the buttons sit one cell apart.
     const actions =
       id === "tray"
-        ? ["sidekick:stop", "follow", "sidekick:send"].flatMap((key) =>
-            grouped.filter((one) => one.key === key),
-          )
+        ? TRAY_BUTTON_KEYS.flatMap((key) => grouped.filter((one) => one.key === key))
         : [];
     const right =
       actions.length === 0
@@ -16908,8 +17004,14 @@ function workspacePresentation(input: {
         : id === "tray"
           ? "box:tray:controls"
           : `box:${region}:header`;
+    const trayRoom =
+      context.widths === undefined || headerRoomOf("tray", context.widths) < 1
+        ? undefined
+        : headerRoomOf("tray", context.widths);
     const props = () =>
-      id === "tray" ? partsRowProps(1, spec.gap) : workspaceHeaderProps(surface, spec.gap);
+      id === "tray"
+        ? partsRowProps(1, spec.gap, trayRoom)
+        : workspaceHeaderProps(surface, spec.gap);
     if (
       !(context.headers?.has(`header:${id}`) ?? false) ||
       left.length === 0 ||
@@ -16931,7 +17033,11 @@ function workspacePresentation(input: {
         ["sidekick:resume"],
         ["sidekick:latest"],
       ]
-        .map((keys) => parts(headerKeysOf(keys, candidates), region, surface))
+        .map((keys) =>
+          parts(headerKeysOf(keys, candidates), region, surface).map((one) =>
+            one.key === "follow" ? box({ ...one, props: LOOP_PROPS }) : one,
+          ),
+        )
         .filter((group) => group.length > 0);
       return [
         box({

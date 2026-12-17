@@ -123,8 +123,10 @@ import {
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
   CONFIGURE_LABEL_WIDTH,
+  configureLabelOf,
   drawerNoticesOf,
   configurePanelHeight,
+  configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -6495,29 +6497,52 @@ export function* prepareFrame(
     selector = fitted.value;
   }
   // Which staged headers need two rows, asked of the engine rather than
-  // counted: each header's one-row text is fitted to the width the engine
-  // measured for it, and a header whose text needs more than one row is drawn
-  // as two rows of its own pane's body.
-  const headerLines = workspaceHeaderLines(
-    view,
-    { ...measuringAt(widths, false, undefined), ...(selector === undefined ? {} : { selector }) },
-    widths,
-  );
+  // counted: each header's one-row width is measured against the room the
+  // engine gave it, and a header that overflows draws as two rows of its own
+  // pane's body.
+  const configureLabel = workspace ? configureLabelOf(view) : undefined;
+  const configureRoom = workspace ? configureRoomOf(widths) : undefined;
+  let configure: ReplFittedLabel | undefined;
+  const headerContext: ReplPresentationContext = {
+    ...measuringAt(widths, false, undefined),
+    ...(selector === undefined ? {} : { selector }),
+    jumpToLatest: true,
+  };
   const wrapped = new Set<string>();
-  for (const line of headerLines) {
-    const fitted = yield* fitPlain(
-      renderer,
-      view.size,
-      [{ key: line.key, text: line.text }],
-      line.room,
-    );
-    if (!fitted.ok) {
-      return fitted;
+  const lateWrapped = new Set<string>();
+  const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
+  const measureConfigure =
+    configureLabel !== undefined &&
+    configureRoom !== undefined &&
+    initialHeaders.some((line) => line.key === "header:tray");
+  const headerBatch = [
+    ...initialHeaders.map((line) => line.text),
+    ...(measureConfigure ? [configureLabel] : []),
+  ];
+  if (headerBatch.length > 0) {
+    const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
+    if (!measuredHeaders.ok) {
+      return measuredHeaders;
     }
-    if (fitted.value.length > 1) {
-      wrapped.add(line.key);
+    for (const [index, line] of initialHeaders.entries()) {
+      if (measuredHeaders.value[index] > line.room) {
+        if (line.withLatest) {
+          lateWrapped.add(line.key);
+        } else {
+          wrapped.add(line.key);
+        }
+      }
+    }
+    if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
+      const fitted = yield* fitCells(renderer, view.size, configureLabel, "", configureRoom);
+      if (!fitted.ok) {
+        return fitted;
+      }
+      configure = fitted.value;
+      wrapped.add("header:tray");
     }
   }
+  let showJumpToLatest = false;
   let messageText: number | undefined;
   let historyRoom: number | undefined;
   let historySpace: number | undefined;
@@ -6552,6 +6577,8 @@ export function* prepareFrame(
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(selector === undefined ? {} : { selector }),
+    ...(configure === undefined ? {} : { configure }),
+    ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -6715,34 +6742,70 @@ export function* prepareFrame(
         ...(configureDrawer === undefined ? {} : { configureDrawer }),
       }),
     );
-  // A waiting queue can change its own height as the composer grows.
-  let measuredRows = (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS;
-  let measured = measuringComposerAt(measuredRows);
-  let third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
-  if (!third.ok) {
-    return third;
-  }
   const inspection = profileFor(view.size) === "narrow" ? "content" : "inspection";
   const messageBox = `box:${inspection}:sidekick:message`;
-  const hasMessage = third.value.boundsOf(messageBox) !== undefined;
-  const readingViewport = measured.manifest.viewports.find(
-    (slot) => slot.window === SIDEKICK_WINDOW || slot.window === SIDEKICK_TAB_WINDOW,
-  );
-  const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
-  const room = third.value.boundsOf(messageRoom);
-  let capacity = capacityOf(room);
-  // A collapsed viewport loses the overflow amount. Measure with one editor
-  // row to distinguish a screen that can keep two editable rows from one
-  // that only has room for one.
-  if (measuredRows > 1 && room !== undefined && capacity === 0 && hasMessage) {
-    measuredRows = 1;
-    measured = measuringComposerAt(measuredRows);
-    third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
-    if (!third.ok) {
-      return third;
+  // The measured viewport can spare all but one row for composer growth.
+  const maxComposerRows = (rows: number, roomCapacity: number): number =>
+    roomCapacity === 0 ? 1 : rows + roomCapacity - 1;
+  const measureComposer = function* (rows: number): Operation<
+    Result<{
+      readonly rows: number;
+      readonly presentation: ReplPresentation;
+      readonly measured: ReplMeasured;
+      readonly capacity: number;
+      readonly hasMessage: boolean;
+      readonly readingViewport: ReplLayoutManifest["viewports"][number] | undefined;
+    }>
+  > {
+    let nextRows = rows;
+    let presentation = measuringComposerAt(nextRows);
+    let measured = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+    if (!measured.ok) {
+      return measured;
     }
-    capacity = capacityOf(third.value.boundsOf(messageRoom));
+    const hasMessage = measured.value.boundsOf(messageBox) !== undefined;
+    const readingViewport = presentation.manifest.viewports.find(
+      (slot) => slot.window === SIDEKICK_WINDOW || slot.window === SIDEKICK_TAB_WINDOW,
+    );
+    const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
+    const room = measured.value.boundsOf(messageRoom);
+    let capacity = capacityOf(room);
+    // A collapsed viewport loses the overflow amount. Measure with one editor
+    // row to distinguish a screen that can keep two editable rows from one
+    // that only has room for one.
+    if (nextRows > 1 && room !== undefined && capacity === 0 && hasMessage) {
+      nextRows = 1;
+      presentation = measuringComposerAt(nextRows);
+      measured = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+      if (!measured.ok) {
+        return measured;
+      }
+      capacity = capacityOf(measured.value.boundsOf(messageRoom));
+    }
+    return Ok({
+      rows: nextRows,
+      presentation,
+      measured: measured.value,
+      capacity,
+      hasMessage,
+      readingViewport,
+    });
+  };
+  // A waiting queue can change its own height as the composer grows.
+  const initialComposer = yield* measureComposer(
+    (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS,
+  );
+  if (!initialComposer.ok) {
+    return initialComposer;
   }
+  const {
+    rows: measuredRows,
+    presentation: measured,
+    measured: third,
+    capacity,
+    hasMessage,
+    readingViewport,
+  } = initialComposer.value;
   // The entry reading, fitted to the transcript's measured inner width. It
   // happens here — after the widths are known and before anything is admitted —
   // because the rows it produces are what the window has to admit and what the
@@ -6823,7 +6886,7 @@ export function* prepareFrame(
   // Soft wrapping is display only: the string below is the one the person is
   // editing, and the cuts put no newline into it.
   // A Sidekick tab shares this composer with the conversation.
-  const messageWidth = widthOf(third.value, messageBox);
+  const messageWidth = widthOf(third, messageBox);
   const editors = new Map<string, ReplEditor>();
   const message =
     chatRoom < 1 || messageWidth < 1
@@ -6842,62 +6905,105 @@ export function* prepareFrame(
   if (message.value !== undefined) {
     editors.set("sidekick:message", message.value);
   }
-  // The measured viewport can spare all but one row for composer growth.
-  const maxRows = capacity === 0 ? 1 : measuredRows + capacity - 1;
+  const maxRows = maxComposerRows(measuredRows, capacity);
   const fittedRows = message.value?.display.length ?? 0;
   const height =
     message.value === undefined
       ? 1
       : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
   // The newest rows, because the end is where somebody is typing.
-  const shown =
+  const messageSlice = (rows: number): readonly string[] | undefined =>
     message.value === undefined
       ? undefined
       : Object.freeze(
           message.value.display
             .slice(
-              Math.max(0, Math.min(message.value.active, fittedRows - height)),
-              Math.max(0, Math.min(message.value.active, fittedRows - height)) + height,
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)),
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)) + rows,
             )
             .map((own) => own.text)
-            .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
+            .concat(Array.from({ length: Math.max(0, rows - fittedRows) }, () => "")),
         );
-  let placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
-
-  let geometry =
-    placed === measured
-      ? third
-      : yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
-  if (!geometry.ok) {
-    return geometry;
-  }
   const notices = yield* prepareNotices(renderer, view, widths.drawer);
   if (!notices.ok) {
     return notices;
   }
-  let configureDrawer: ReplBounds | undefined;
-  if (workspace && presentedDrawer(view)?.kind === "configure") {
-    const trigger = geometry.value.boundsOf(`box:${inspection}:sidekick:configure`);
-    const layer = geometry.value.boundsOf("box:drawer:layer");
-    if (trigger !== undefined && layer !== undefined) {
-      const bottom = Math.floor(trigger.y);
-      const top = Math.max(
-        Math.floor(layer.y),
-        bottom - configurePanelHeight(view, widths.drawer, notices.value),
-      );
-      configureDrawer = {
-        x: Math.floor(trigger.x),
-        y: top,
-        width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
-        height: Math.max(0, bottom - top),
-      };
-      placed = measuringComposerAt(height, configureDrawer);
-      geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
-      if (!geometry.ok) {
-        return geometry;
+  const placeAt = function* (
+    rows: number,
+    reused?: { readonly presentation: ReplPresentation; readonly measured: ReplMeasured },
+  ): Operation<
+    Result<{
+      readonly rows: number;
+      readonly presentation: ReplPresentation;
+      readonly measured: ReplMeasured;
+      readonly configureDrawer: ReplBounds | undefined;
+    }>
+  > {
+    let nextRows = rows;
+    let presentation: ReplPresentation;
+    let layout: ReplMeasured;
+    if (reused !== undefined) {
+      presentation = reused.presentation;
+      layout = reused.measured;
+    } else {
+      const probed = yield* measureComposer(rows);
+      if (!probed.ok) {
+        return probed;
+      }
+      nextRows = probed.value.hasMessage
+        ? Math.min(rows, maxComposerRows(probed.value.rows, probed.value.capacity))
+        : rows;
+      if (nextRows === probed.value.rows) {
+        presentation = probed.value.presentation;
+        layout = probed.value.measured;
+      } else {
+        presentation = measuringComposerAt(nextRows);
+        const next = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+        if (!next.ok) {
+          return next;
+        }
+        layout = next.value;
       }
     }
+    let drawer: ReplBounds | undefined;
+    if (workspace && presentedDrawer(view)?.kind === "configure") {
+      const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
+      const layer = layout.boundsOf("box:drawer:layer");
+      if (trigger !== undefined && layer !== undefined) {
+        const bottom = Math.floor(trigger.y);
+        const top = Math.max(
+          Math.floor(layer.y),
+          bottom - configurePanelHeight(view, widths.drawer, notices.value),
+        );
+        drawer = {
+          x: Math.floor(trigger.x),
+          y: top,
+          width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+          height: Math.max(0, bottom - top),
+        };
+        presentation = measuringComposerAt(nextRows, drawer);
+        const next = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+        if (!next.ok) {
+          return next;
+        }
+        layout = next.value;
+      }
+    }
+    return Ok({ rows: nextRows, presentation, measured: layout, configureDrawer: drawer });
+  };
+  const initialPlacement = yield* placeAt(
+    height,
+    !hasMessage || height === measuredRows
+      ? { presentation: measured, measured: third }
+      : undefined,
+  );
+  if (!initialPlacement.ok) {
+    return initialPlacement;
   }
+  let placed = initialPlacement.value.presentation;
+  let geometry = initialPlacement.value.measured;
+  let configureDrawer = initialPlacement.value.configureDrawer;
+  let shown = messageSlice(initialPlacement.value.rows);
   // The History band, measured against the terminal's own width. Prepared
   // beside the reading: where a mark lands is a proportion of the rail's
   // measured columns, so the pass that asks how wide the band is cannot
@@ -6924,7 +7030,7 @@ export function* prepareFrame(
   if (!rail.ok) {
     return rail;
   }
-  const editorBounds = third.value.boundsOf(ROUND_EDITOR_BODY);
+  const editorBounds = third.boundsOf(ROUND_EDITOR_BODY);
   const editorWidth = Math.floor(editorBounds?.width ?? 0);
   const drafted =
     !roundEditorVisible(view) || editorWidth < 1
@@ -7007,21 +7113,49 @@ export function* prepareFrame(
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
   const sessionSequence = sessions.prepare(view, widths.listBody);
-  const admission = admissionFor({
-    sessions: sessionSequence,
-    view,
-    manifest: placed.manifest,
-    widths,
-    reading: reading.value,
-    preview: preview.value,
-    chatSequence: chat.value,
-    queue: queued.value,
-    ...(tabList === undefined ? {} : { tabList }),
-    notices: notices.value,
-    details: details.value,
-    headerRefusalWindow,
-    boundsOf: (id: string) => geometry.value.boundsOf(id),
-  });
+  const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
+    admissionFor({
+      sessions: sessionSequence,
+      view,
+      manifest,
+      widths,
+      reading: reading.value,
+      preview: preview.value,
+      chatSequence: chat.value,
+      queue: queued.value,
+      ...(tabList === undefined ? {} : { tabList }),
+      notices: notices.value,
+      details: details.value,
+      headerRefusalWindow,
+      boundsOf: (id: string) => measured.boundsOf(id),
+    });
+  let admission = admitFrom(placed.manifest, geometry);
+  // `sidekick:latest` joins the tray only after chat admission proves newer
+  // rows lie below the viewport. Apply its precomputed wrap decision and
+  // re-measure viewport room so neither the tray nor the chat overflows.
+  if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+    showJumpToLatest = true;
+    let trayChanged = false;
+    for (const key of lateWrapped) {
+      if (!wrapped.has(key)) {
+        wrapped.add(key);
+        trayChanged = true;
+      }
+    }
+    if (trayChanged || wrapped.has("header:tray-actions")) {
+      const nextPlacement = yield* placeAt(height);
+      if (!nextPlacement.ok) {
+        return nextPlacement;
+      }
+      placed = nextPlacement.value.presentation;
+      geometry = nextPlacement.value.measured;
+      configureDrawer = nextPlacement.value.configureDrawer;
+      if (nextPlacement.value.rows !== initialPlacement.value.rows) {
+        shown = messageSlice(nextPlacement.value.rows);
+      }
+      admission = admitFrom(placed.manifest, geometry);
+    }
+  }
   const context: ReplPresentationContext = {
     historyRuns,
     widths,
@@ -7052,6 +7186,7 @@ export function* prepareFrame(
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
     selector,
+    ...(configure === undefined ? {} : { configure }),
     draft: draftRows,
     draftFrom,
     editors,
@@ -7132,7 +7267,7 @@ export function* prepareFrame(
   };
   if (placed.inlineFields !== undefined) {
     for (const { id, field } of placed.inlineFields) {
-      const edited = yield* prepareField(field, widthOf(geometry.value, id));
+      const edited = yield* prepareField(field, widthOf(geometry, id));
       if (!edited.ok) {
         return edited;
       }
