@@ -4116,21 +4116,22 @@ describe("Retained Sidekick token usage", () => {
 
 describe("1141: a failed Sidekick turn reads the agent's structured reason", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("leads with a structured reason and leaves identical streamed prose as reply text", function* () {
+  it("shows a safe reason instead of the generic message, and the generic message without one", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const reason = "You've hit your usage limit. Try again later.";
+    const feedbackReason = "The provider is over capacity. Try again shortly.";
     const facts = (data?: { message?: string; details?: string }) => ({
       code: "RUNTIME",
       origin: "runtime" as const,
       acp: { code: -32603, message: "Internal error", ...(data === undefined ? {} : { data }) },
     });
-    // The failure notice's first line is the failure text's first line.
-    const noticeLead = (one: ScreenReading) => {
+    // The failure notice's own two rows below its title, cut to its column.
+    const notice = (one: ScreenReading) => {
       const at = one.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
       const column = (one.rows[at] ?? "").indexOf("× Sidekick reply failed");
       return at < 0
         ? undefined
-        : [one.rows[at + 1], one.rows[at + 2]].map((row) => row?.slice(column)).join("\n");
+        : [one.rows[at + 1], one.rows[at + 2]].map((row) => row?.slice(column) ?? "");
     };
     page.repl.fake.script({
       reply: "",
@@ -4138,38 +4139,62 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: reason, details: "" }),
     });
     yield* sendMessage(page, "Summarize the entry.");
-    const first = yield* page.until("the structured reason above the generic message", (one) => {
-      const lead = noticeLead(one);
-      return lead !== undefined && /\n.*Internal error/.test(lead) && lead.includes(reason);
-    });
-    expect(first.shows(reason)).toBe(true);
+    const first = yield* page.until(
+      "the structured reason",
+      (one) => notice(one)?.[0]?.includes(reason) === true,
+    );
+    expect(notice(first)?.[1]).not.toContain("Internal error");
+    expect(first.shows("Internal error")).toBe(false);
     yield* page.key("Escape");
-    yield* page.until("the notice dismissed", (one) => noticeLead(one) === undefined);
-    // The same sentence streamed as reply text is not a failure fact: the
-    // failure stays the generic message.
+    yield* page.until("the notice dismissed", (one) => notice(one) === undefined);
+    // Automatic feedback reads its own turn's reason the same way.
+    page.repl.fake.script({ reply: "<REPL.Bindings />" });
+    page.repl.fake.script({
+      reply: "",
+      failure: "Internal error",
+      failureFacts: facts({ message: feedbackReason }),
+    });
+    yield* sendMessage(page, "Inspect the bindings.");
+    // It is reported in the chat item and the banner, not the reply notice.
+    const feedback = yield* page.until("the automatic feedback's reason", (one) =>
+      one.shows("(unfinished): The provider is over capacity."),
+    );
+    expect(feedback.shows("Internal error")).toBe(false);
+    // The same sentence streamed as reply text is not a failure fact: without a
+    // structured reason the generic message remains.
     page.repl.fake.script({ reply: reason, failure: "Internal error", failureFacts: facts() });
     yield* sendMessage(page, "Try once more.");
-    const second = yield* page.until(
+    const generic = yield* page.until(
       "the generic failure",
-      (one) => noticeLead(one)?.split("\n")[0]?.includes("Internal error") === true,
+      (one) => notice(one)?.[0]?.includes("Internal error") === true,
     );
-    expect(noticeLead(second)).not.toContain("usage limit");
-    expect(page.repl.fake.prompts).toHaveLength(2);
-    const turns = (yield* settledReading(page.repl)).chat.flatMap((one) =>
+    expect(notice(generic)?.join("\n")).not.toContain("usage limit");
+    expect(page.repl.fake.prompts).toHaveLength(4);
+    const failed = (yield* settledReading(page.repl)).chat.flatMap((one) =>
       one.kind === "event"
-        ? parseEntryRecords(one.event).flatMap((event) =>
-            event.type === "yield" &&
-            event.description.type === AGENT_PROMPT &&
-            event.result.status === "ok"
-              ? [parsePromptRecord(event.result.value)?.error]
-              : [],
-          )
+        ? parseEntryRecords(one.event).flatMap((event) => {
+            if (
+              event.type !== "yield" ||
+              event.description.type !== AGENT_PROMPT ||
+              event.result.status !== "ok"
+            ) {
+              return [];
+            }
+            const error = parsePromptRecord(event.result.value)?.error;
+            return error === undefined ? [] : [error];
+          })
         : [],
     );
-    expect(turns.map((error) => error?.diagnostic?.acp)).toEqual([
+    // The saved facts keep the protocol's own message for debugging.
+    expect(failed.map((error) => error.diagnostic?.acp)).toEqual([
       { code: -32603, message: "Internal error", reason, details: "" },
+      { code: -32603, message: "Internal error", reason: feedbackReason },
       { code: -32603, message: "Internal error" },
     ]);
-    expect(turns.map((error) => error?.message)).toEqual(["Internal error", "Internal error"]);
+    expect(failed.map((error) => error.message)).toEqual([
+      "Internal error",
+      "Internal error",
+      "Internal error",
+    ]);
   });
 });

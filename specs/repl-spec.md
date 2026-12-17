@@ -1149,7 +1149,8 @@ instruction and the Start new chat action. Queue release and recovery ownership
 remain explicit.
 
 A failed turn whose saved diagnostic retained the agent's screened reason
-displays that reason as literal text followed by the saved message, as
+displays it as literal text: alone in place of the generic `Internal error`, or
+followed by any other saved message, as
 [Saved Prompt failure details](acp-client-spec.md#saved-prompt-failure-details)
 describes. Without a reason, a classified resume refusal displays the screened
 ACP details as literal text followed by the saved recovery message. A missing or

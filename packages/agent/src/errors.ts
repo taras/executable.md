@@ -67,17 +67,24 @@ type PromptDiagnostic = z.infer<typeof Diagnostic>;
 
 export const SESSION_RESUME_REQUIRED_ERROR = "SessionResumeRequiredError";
 
+/** JSON-RPC's own message for an internal error, which says nothing more. */
+const GENERIC_PROTOCOL_MESSAGE = "Internal error";
+
 /**
  * A saved Prompt failure as a person reads it: the agent's own selected reason,
- * when its screened diagnostic kept one, above the saved message. The message
- * always stays, because it may describe a wrapper the reason does not.
+ * when its screened diagnostic kept one, in place of a saved message that is
+ * only the generic protocol message, or above any other saved message, which
+ * may describe a wrapper the reason does not. The saved record is unchanged.
  */
 export function readablePromptFailure(failure: {
   message: string;
   diagnostic?: PromptDiagnostic;
 }): string {
   const reason = failure.diagnostic?.acp?.reason;
-  return reason === undefined ? failure.message : `${reason}\n${failure.message}`;
+  if (reason === undefined) {
+    return failure.message;
+  }
+  return failure.message === GENERIC_PROTOCOL_MESSAGE ? reason : `${reason}\n${failure.message}`;
 }
 
 export function readPromptDiagnostic(error: unknown): PromptDiagnostic | undefined {

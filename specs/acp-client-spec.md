@@ -1217,10 +1217,14 @@ record:
 | `origin` | The supplied normalization layer: `cli`, `runtime`, `queue` or `acp`, not a proven root cause. |
 | `acp` | Optional selected protocol facts: finite numeric `code`, optional nonempty `message`, optional `reason` and optional string `details`. `message` is the protocol error's own message. `reason` is the agent's readable explanation, taken only from a nonblank string `data.message`, unchanged. `details` comes only from `data.details`; an explicit empty details string remains empty. No other `data` member is retained. |
 
-A Prompt failure with a retained `reason` reads with that reason first, on its
-own line above the saved message. The saved `message` stays the runtime's
-message, so a generic protocol message such as `Internal error` remains beside
-the reason. The reconstructed `AgentPromptError` carries that readable text as
+A Prompt failure with a retained `reason` reads as that reason alone when the
+saved message is exactly the generic protocol message `Internal error`. Any
+other saved message, such as a refusal or a message carrying its own detail,
+stays on its own line below the reason. A Prompt failure without a retained
+reason, including one whose reason screening omitted, reads as its saved
+message. The saved `message` and the protocol `acp.message` are unchanged, so
+the Journal keeps `Internal error` beside the reason for debugging. The
+reconstructed `AgentPromptError` carries that readable text as
 its message, so a thrown Prompt's root failure, an aggregate's Prompt member,
 the REPL's failed entry and its Prompt failure reads, a Submit receipt and
 Sidekick chat all show the reason. An aggregate or another wrapping failure

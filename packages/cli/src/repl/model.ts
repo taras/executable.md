@@ -207,10 +207,11 @@ export interface ReplAgentTurn {
   /**
    * What went wrong, as one line a reader can act on.
    *
-   * The saved message, below the agent's own reason when the screened
-   * diagnostic kept one, for the reason the entry's own outcome keeps only the
-   * message: a serialized failure names host paths and engine frames, and a
-   * transcript is a reader's view of their own entry.
+   * The saved message as `readablePromptFailure` reads it with the agent's own
+   * reason when the screened diagnostic kept one. Never the serialized failure,
+   * for the reason the entry's own outcome keeps only the message: it names
+   * host paths and engine frames, and a transcript is a reader's view of their
+   * own entry.
    */
   readonly failure: string | undefined;
   readonly error: PromptRecord["error"];

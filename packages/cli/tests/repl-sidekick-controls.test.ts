@@ -3062,7 +3062,9 @@ function respond(request) {
       "sensitive-reason",
       "structured-reason",
     ];
-    const readable = READABLE_REASON + "\nInternal error";
+    // A safe reason replaces the generic protocol message in what a person
+    // reads; the Journal below keeps the raw facts.
+    const readable = READABLE_REASON;
     yield* scoped(function* () {
       const execution = yield* createExecutionFile(current.dir, "readable");
       yield* useNormalizedOutput();
