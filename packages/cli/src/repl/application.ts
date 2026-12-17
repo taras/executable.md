@@ -15297,9 +15297,7 @@ function workspaceHeadings(
       row(
         "work:follow",
         completed ? "Completed" : "● running",
-        completed
-          ? { select: "read-round", entry: entry.key, tab: "output" }
-          : { select: "live", name: "Follow running component" },
+        completed ? { select: "read-round", entry: entry.key, tab: "output" } : { select: "live" },
         state.style,
         { here: view.focused, button: true },
       ),

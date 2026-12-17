@@ -133,8 +133,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
       );
       const control =
         matches("● running", headerBox).next().value ??
-        matches("Completed", headerBox).next().value ??
-        matches("completed", headerBox).next().value;
+        matches("Completed", headerBox).next().value;
       return {
         heading: lines
           .slice(0, headingHeight)

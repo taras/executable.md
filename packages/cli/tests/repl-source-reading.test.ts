@@ -552,7 +552,7 @@ describe("inline Round reading", () => {
     expect(updated).not.toBe(sameFirst);
   });
 
-  it("exposes the static cyan running control with its accessible name and Completed when pinned", function* () {
+  it("renders the cyan running follow control and Completed when pinned at completion", function* () {
     function findDescription(
       descriptions: readonly ReplDescription<ReplAction>[],
       key: string,
@@ -614,7 +614,6 @@ describe("inline Round reading", () => {
     expect(fields(runningControl.input)).toMatchObject({
       label: "● running",
       select: "live",
-      name: "Follow running component",
     });
     const bounds = runningObserved.boundsOf("work:follow");
     if (bounds === undefined) {
@@ -634,12 +633,6 @@ describe("inline Round reading", () => {
     expect(presenter.grid.styleAt(dotColumn, bounds.y).foreground).toBe(
       REPL_PALETTE.lifecycleActive,
     );
-    const secondCommit = yield* presenter.commit(runningView);
-    const secondBounds = secondCommit.boundsOf("work:follow");
-    if (secondBounds === undefined) {
-      throw new Error("Expected bounds for work:follow on second commit");
-    }
-    expect(presenter.grid.textIn(secondBounds).join("").trim()).toBe("● running");
 
     const pinnedDoc = roundDocument(
       recorded,

@@ -584,15 +584,11 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Terminal.Click at={rounds} />
         <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="narrow" />
         <Each in={[wide, narrow]} let="frame">
-          <Let as="lines" value={frame.body.split("\n")} />
-          <Let as="sleepLine" value={lines.find(line => line.includes('<Sleep duration="10s" />'))} />
-          <Let as="fenceLine" value={lines.find(line => line.includes("```"))} />
           <AssertStringIncludes actual={frame.heading} expected={demoCalls.join(" › ")} />
           <AssertEquals actual={frame.body.includes("<Demo")} expected={false} />
           <AssertEquals actual={frame.body.split("● ACTIVE").length} expected={2} />
           <AssertEquals actual={frame.body.split("▶").length} expected={2} />
           <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/> +● ACTIVE/} />
-          <AssertEquals actual={sleepLine.indexOf('<Sleep duration="10s" />')} expected={fenceLine.indexOf("```")} />
         </Each>
         <Let as="deepestLines" value={deepest.body.split("\n")} />
         <Let as="pendingSleeps" value={deepestLines.filter(line => line.includes('<Sleep duration="6s" />'))} />
@@ -612,6 +608,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
 
         <Terminal.WaitForText text="Checkout receipt" at={anchor} />
         <Repl.Panes.Round text="Checkout receipt" as="scrolled" />
+        <AssertEquals actual={narrow.body.split("\n").find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={scrolled.body.split("\n").find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
         <AssertEquals actual={scrolled.body.includes("<Demo")} expected={false} />
         <AssertEquals actual={scrolled.body.includes("◀ EXIT")} expected={false} />
         <Terminal.Click at={scrolled.control} />

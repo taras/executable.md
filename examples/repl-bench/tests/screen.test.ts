@@ -134,7 +134,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     " XMD REPL",
     "    Sessions    * Rounds      Sidekick",
     "   › DemoTotals " + ink(REPL_PALETTE.focus, "> ") + "› DemoSalesTax",
-    "                                                   " + ink(REPL_PALETTE.focus, "completed"),
+    "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
     "",
     "  │  Sales tax: $1.60",
     "  + New Round",
@@ -144,7 +144,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     const pane = screen.readRoundPane();
     assert.equal(
       pane?.heading,
-      "› DemoTotals › DemoSalesTax                                                    completed",
+      "› DemoTotals › DemoSalesTax                                                    Completed",
     );
     assert.equal(pane.body, "\n  │  Sales tax: $1.60");
     assert.deepEqual(pane.focus, { row: 2, column: 16 });
