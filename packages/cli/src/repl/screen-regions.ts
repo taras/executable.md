@@ -350,7 +350,7 @@ function screenPlacement(
   if (
     key === "follow" ||
     key === "sidekick:configure" ||
-    key === "sidekick:recovery" ||
+    key.startsWith("sidekick:recovery:") ||
     key === "sidekick:answer" ||
     key === "sidekick:send" ||
     key === "sidekick:stop" ||

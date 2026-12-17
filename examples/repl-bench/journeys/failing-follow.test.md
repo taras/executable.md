@@ -40,5 +40,38 @@
       <Terminal.WaitForText text="Click X or press Esc" present={false} />
       <Terminal.Screenshot name="reopened-follow-origin" />
     </XMD.Repl>
+    ```sh exec
+    cd "{checkout}/examples/repl-bench/fixtures"
+    deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" save-parcel-decision.ts "{closed.resume.home}" "{closed.location}"
+    ```
+
+    <XMD.Repl columns={72} rows={20} resume={closed.resume} waitTimeout="8s">
+      <Each in={[[72,20],[160,36],[120,30]]} let="size">
+        <Terminal.Resize columns={size[0]} rows={size[1]} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="[S] Saved instruction:" as="marker" />
+        <Terminal.WaitForText text="Confirm the parcel inventory." at={{row:marker.row+1,column:marker.column+4}} />
+        <Terminal.WaitForText text="A saved recovery decision" as="cue" />
+        <Terminal.Screenshot name={"saved-decision-"+size[0]} />
+        <AssertEquals actual={cue.column} expected={marker.column+4} />
+        <If condition={size[0] === 120}>
+          <Terminal.WaitForText text="confirmation." at={{row:cue.row+1,column:marker.column+4}} />
+        </If>
+        <Terminal.WaitForText text="[Use saved instruction]" as="use" />
+        <AssertEquals actual={use.column} expected={marker.column+4} />
+        <Terminal.WaitForText text="Clean ownership" as="refusal" />
+        <AssertEquals actual={refusal.column} expected={marker.column+4} />
+        <Terminal.WaitForText text="[Start new chat]" as="start" />
+        <AssertEquals actual={start.column} expected={marker.column+4} />
+      </Each>
+      <Repl.Focus.Message />
+      <Each in={[1,2,3,4,5]} let="step">
+        <Terminal.Key key="Alt+ArrowUp" />
+      </Each>
+      <Terminal.WaitForText text=">     [Use saved instruction]" />
+      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text="Confirm the parcel inventory." count={2} />
+      <Terminal.WaitForText text="A saved recovery decision" count={1} />
+    </XMD.Repl>
   </TempDir>
 </Test>

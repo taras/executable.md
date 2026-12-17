@@ -3773,7 +3773,9 @@ outcomes. When the owner cannot be established, the recovery records and
 actions remain available without an attributed chat notice. A failure recorded for a specific turn appears with that turn. Completing the same dispatch does not repeat it in the workspace status line. The chat shows the full instruction
 from an unused recovery decision. Beside the saved instruction or reference confirmation controls, the active
 conversation shows “A saved recovery decision needs your confirmation.” once
-for that decision. Using or withdrawing the decision clears the cue.
+for that decision. The cue, recovery details and action labels start in the
+conversation text column, four cells after the opening marker bracket. Wrapped
+lines keep that column. Using or withdrawing the decision clears the cue.
 **Use saved instruction** loads the text into an
 empty Message composer. Send requires a separate action and checks the exact
 saved text again. The chat and

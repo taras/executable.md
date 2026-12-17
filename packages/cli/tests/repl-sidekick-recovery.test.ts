@@ -5444,8 +5444,12 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(next).toContain(attemptText.split("\n")[1]?.slice(0, 12) ?? "");
     expect(next).not.toContain("usage limit");
     const action = failed.rows.findIndex((row) => row.includes("[Start new chat]"));
-    expect(failed.rows[action - 1]).toContain(reason);
-    expect(failed.rows[action - 2]).not.toContain("usage limit");
+    const textColumn = failed.rows[action]!.indexOf("[Start new chat]");
+    const report = failed.rows.slice(0, action).map((row) => row.slice(textColumn).trimEnd());
+    const first = report.findLastIndex((row) => row.startsWith(reason));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(report.slice(first).join(" ")).toBe(attemptText.replaceAll("\n", " "));
+    expect(report[first - 1]).not.toContain("usage limit");
   });
 
   it("refuses Retry when the resumed native identity differs", function* () {
