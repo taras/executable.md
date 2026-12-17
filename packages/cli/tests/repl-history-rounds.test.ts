@@ -14,6 +14,12 @@ import { decodeLocation } from "../src/repl/route.ts";
 function hasRound(row: string, round: number): boolean {
   return new RegExp(`(?:^|\\s)in +${round}(?:\\s|$)`).test(row);
 }
+
+function showsRoundState(rows: readonly string[], round: number, state: string): boolean {
+  const heading = new RegExp(`Round ${round}(?: ·)? +${state}\\b`);
+  return rows.some((row) => heading.test(row));
+}
+
 const OWNER = "packages/cli/tests/repl-history-rounds.test.ts";
 describe("History round controls", () => {
   beforeEach(journalBeforeEach(OWNER));
@@ -36,7 +42,7 @@ describe("History round controls", () => {
           expect(input.row).toBe(output.row);
           expect(page.screen().rows[input.row]).toContain("✓");
           expect(page.screen().rows[input.row]).not.toMatch(
-            /COMPLETED|ACTIVE|FAILED|INTERRUPTED|UNFINISHED/,
+            /completed|active|running|failed|interrupted|unfinished/i,
           );
           const glyph = page.screen().locate("✓", { onRow: "in 3 " });
           expect(page.repl.terminal.screen?.styleAt(glyph.column, glyph.row).foreground).toBe(
@@ -81,7 +87,7 @@ describe("History round controls", () => {
             "selected retained position",
             (one) =>
               one.shows("[live]") &&
-              one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
+              showsRoundState(one.rows, 3, destination === "Input" ? "unfinished" : "✓ completed"),
           );
           yield* page.key("Escape");
           yield* page.until("launcher restored", (one) => one.shows(">History"));
@@ -111,7 +117,8 @@ describe("History round controls", () => {
       yield* page.until(
         "single edge selects intended position",
         (one) =>
-          one.shows("[live]") && one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
+          one.shows("[live]") &&
+          showsRoundState(one.rows, 1, destination === "Input" ? "unfinished" : "✓ completed"),
       );
       yield* page.key("Escape");
       yield* page.until("single edge launcher", (one) => one.shows(">History"));
@@ -191,7 +198,8 @@ describe("History round controls", () => {
       yield* page.until(
         "oldest position selected",
         (one) =>
-          one.shows("[live]") && one.shows(destination === "Input" ? "UNFINISHED" : "COMPLETED"),
+          one.shows("[live]") &&
+          showsRoundState(one.rows, 1, destination === "Input" ? "unfinished" : "✓ completed"),
       );
       yield* page.key("Escape");
       yield* page.until("oldest drawer dismissed", (one) => one.shows(">History"));
@@ -240,7 +248,7 @@ describe("History round controls", () => {
     yield* page.type('```js eval\nthrow new Error("glyph failure");\n```');
     yield* page.until("failure source", (one) => one.shows("glyph failure"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("failed round", (one) => one.shows("FAILED"));
+    yield* page.until("failed round", (one) => showsRoundState(one.rows, 1, "× failed"));
     yield* page.resize({ columns: 72, rows: 20 });
     yield* openHistoryRounds(page);
     yield* page.until("failure glyph", (one) =>
@@ -252,7 +260,7 @@ describe("History round controls", () => {
       expect(page.repl.terminal.screen?.styleAt(glyph.column, glyph.row).foreground).toBe(
         REPL_PALETTE.failure,
       );
-      expect(page.screen().rows[glyph.row]).not.toContain("FAILED");
+      expect(page.screen().rows[glyph.row]).not.toMatch(/failed/i);
     }
   });
 
@@ -275,7 +283,7 @@ describe("History round controls", () => {
     expect(page.repl.terminal.screen?.styleAt(active.column, active.row).foreground).toBe(
       REPL_PALETTE.lifecycleActive,
     );
-    expect(page.screen().rows[active.row]).not.toContain("ACTIVE");
+    expect(page.screen().rows[active.row]).not.toMatch(/running|active/i);
     expect(page.screen().found("out", { onRow: "in 3 " })).toBe(0);
     expect(page.screen().found("out", { onRow: "in 2 " })).toBe(1);
     yield* page.until("pending Input focus", (one) =>
@@ -299,7 +307,7 @@ describe("History round controls", () => {
     yield* page.press("in", { onRow: "in 3 " });
     yield* page.until(
       "pending input selected",
-      (one) => one.shows("[live]") && one.shows("UNFINISHED"),
+      (one) => one.shows("[live]") && showsRoundState(one.rows, 3, "unfinished"),
     );
     yield* page.key("Escape");
     yield* page.until("pending input drawer closed", (one) => one.shows(">History"));
