@@ -21,6 +21,7 @@ function runTriage(
   journal: string,
   fail: boolean,
   control?: { mode: string; credential: boolean; attempt?: number },
+  attempt = control?.attempt ?? (control ? 1 : 3),
 ) {
   return exec("deno", {
     cwd: path("."),
@@ -54,7 +55,7 @@ function runTriage(
       "--props-run",
       "42",
       "--props-attempt",
-      String(control?.attempt ?? (control ? 1 : 3)),
+      String(attempt),
       "--props-sha",
       sha,
       "--props-incident",
@@ -83,8 +84,9 @@ if (args.join(" ") === "api --help") {
     process.exitCode = 17;
   }
 } else if (args.length === 3 && args[0] === "api" && args[1] === "--allow-escape-sequences") {
-  if (args[2] === ${JSON.stringify(prefix + "/artifacts/501/zip")}) {
-    process.stdout.write(fs.readFileSync(path.join(directory, "artifact.zip")));
+  const archive = new RegExp("^" + ${JSON.stringify(prefix)} + "/artifacts/([0-9]+)/zip$").exec(args[2]);
+  if (archive && fs.existsSync(path.join(directory, "artifact-" + archive[1] + ".zip"))) {
+    process.stdout.write(fs.readFileSync(path.join(directory, "artifact-" + archive[1] + ".zip")));
   } else {
     const route = JSON.parse(fs.readFileSync(path.join(directory, "routes.json"), "utf8"))[args[2]];
     if (route === undefined) {
@@ -308,7 +310,7 @@ describe("production CI triage", () => {
     );
     yield* exec("zip", {
       cwd,
-      arguments: ["-q", "artifact.zip", ".bench/product-specs.log"],
+      arguments: ["-q", "artifact-501.zip", ".bench/product-specs.log"],
     }).expect();
 
     const result = yield* runTriage(cwd, "triage.jsonl", false).expect();
@@ -350,6 +352,73 @@ describe("production CI triage", () => {
     expect(journal).toContain("CI job and artifact listings");
     expect(journal).toContain("Triage report written");
     assertPrivateJournal(journal);
+  });
+
+  it("reads a failed lane's own artifact beside another lane's on the same host", function* () {
+    const cwd = yield* useTempDirectory("ci-triage-lanes-");
+    yield* configureGh(cwd);
+    const step = "Run product acceptance through a host terminal";
+    const lanes = [
+      { id: 201, lane: "sidekick", artifact: 601, scenario: "Sidekick lane only" },
+      { id: 202, lane: "product", artifact: 602, scenario: "Product lane only" },
+    ];
+    const jobs = lanes.map(({ id, lane }) => ({
+      ...job(id, 1, step, "failure", [
+        "##[group]Run mkdir -p .bench",
+        "[xmd test] 0 passed | 1 failed",
+      ]),
+      name: `REPL bench (ubuntu-latest, ${lane})`,
+    }));
+    const records = jobs.map(({ log: _log, ...record }) => ({
+      ...record,
+      run_id: 42,
+      head_sha: sha,
+    }));
+    yield* writeTextFile(
+      join(cwd, "routes.json"),
+      JSON.stringify({
+        [prefix + "/runs/42"]: { id: 42, head_sha: sha, run_attempt: 1 },
+        [prefix + "/runs/42/attempts/1/jobs?per_page=100&page=1"]: { jobs: records },
+        [prefix + "/runs/42/artifacts?per_page=100&page=1"]: {
+          artifacts: [
+            { id: 600, name: "repl-bench-ubuntu-latest-attempt-1", expired: false },
+            ...lanes.map(({ lane, artifact }) => ({
+              id: artifact,
+              name: `repl-bench-ubuntu-latest-${lane}-attempt-1`,
+              expired: false,
+            })),
+          ],
+        },
+        ...Object.fromEntries(jobs.map((job) => [`${prefix}/jobs/${job.id}/logs`, job.log])),
+      }),
+    );
+    for (const { lane, artifact, scenario } of lanes) {
+      const directory = join(cwd, lane);
+      yield* ensureDir(join(directory, ".bench"));
+      yield* writeTextFile(
+        join(directory, ".bench/product-specs.log"),
+        `[xmd test] fail test "${scenario}" at lane.test.md:8:1 (error)\n`,
+      );
+      yield* exec("zip", {
+        cwd: directory,
+        arguments: ["-q", join(cwd, `artifact-${artifact}.zip`), ".bench/product-specs.log"],
+      }).expect();
+    }
+
+    const result = yield* runTriage(cwd, "lanes.jsonl", false, undefined, 1).expect();
+    const findings = result.stdout.split("\n");
+
+    for (const { id, lane, artifact, scenario } of lanes) {
+      const cited = findings.filter((line) => line.includes(scenario));
+      expect(cited.length).toBeGreaterThan(0);
+      for (const line of cited) {
+        expect(line).toContain(`REPL bench &#40;ubuntu&#45;latest&#44; ${lane}&#41;`);
+        expect(line).toContain(`job ${id}`);
+        expect(line).toContain(`/artifacts/${artifact})`);
+      }
+    }
+    expect(result.stdout).not.toContain("/artifacts/600");
+    expect(result.stdout).not.toContain("Bench logs and case manifests unavailable");
   });
 
   it("keeps source attribution and a safe receipt when collection cannot start", function* () {

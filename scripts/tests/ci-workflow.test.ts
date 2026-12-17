@@ -3,13 +3,16 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped } from "effection";
 import type { Operation } from "effection";
-import { readTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { exec, Stdio } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { glob } from "@executablemd/runtime";
+import { useTempDirectory } from "@executablemd/test-support/temp";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+import { resolveTestTarget } from "../../packages/cli/src/test-target.ts";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { parseTestWeights, weightsFile } from "../lib/test-weights.ts";
@@ -37,6 +40,7 @@ interface Strategy {
   failFast: unknown;
   shards: unknown;
   hosts: unknown;
+  lanes: unknown;
 }
 
 interface Job {
@@ -97,7 +101,12 @@ function steps(value: unknown, label: string): Step[] {
 function strategy(value: unknown, label: string): Strategy {
   const record = object(value, label);
   const matrix = object(record.matrix, `${label}.matrix`);
-  return { failFast: record["fail-fast"], shards: matrix.shard, hosts: matrix.host };
+  return {
+    failFast: record["fail-fast"],
+    shards: matrix.shard,
+    hosts: matrix.host,
+    lanes: matrix.lane,
+  };
 }
 
 function job(value: unknown, label: string): Job {
@@ -753,88 +762,286 @@ describe("the conditional CI jobs", () => {
   });
 });
 
+/** The acceptance documents `xmd test specs` discovers today, by relative path. */
+const ACCEPTANCE = [
+  "repl-permission.test.md",
+  "round-editor.test.md",
+  "round-expansion.test.md",
+  "sidekick.test.md",
+];
+
+const ACCEPTANCE_STEP = "Run product acceptance through a host terminal";
+
+/** One matrix dimension, as the event-dependent expression the workflow declares it. */
+function matrixValues(expression: unknown, event: "push" | "pull_request"): string[] {
+  const match =
+    /^\$\{\{ fromJSON\(github\.event_name == 'push' && '(\[[^']*\])' \|\| '(\[[^']*\])'\) \}\}$/.exec(
+      string(expression, "matrix dimension"),
+    );
+  if (!match) {
+    throw new Error(`unrecognized matrix dimension: ${String(expression)}`);
+  }
+  return strings(JSON.parse(event === "push" ? match[1] : match[2]), "matrix dimension values");
+}
+
+function combinations(bench: Job, event: "push" | "pull_request") {
+  return matrixValues(bench.strategy?.hosts, event).flatMap((host) =>
+    matrixValues(bench.strategy?.lanes, event).map((lane) => ({ host, lane })),
+  );
+}
+
+/**
+ * Whether a step runs in a lane when every earlier step succeeded. Each term
+ * the bench job's conditions use is decided here; any other term is refused,
+ * so a condition this cannot read fails the test instead of passing it.
+ */
+function appliesTo(step: Step, event: "push" | "pull_request", lane: string): boolean {
+  const condition = (step.if ?? "").replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
+  return condition === ""
+    ? true
+    : condition.split(" && ").every((term) => {
+        const compared = /^(github\.event_name|matrix\.lane) (==|!=) '([a-z_]+)'$/.exec(term);
+        if (compared) {
+          const actual = compared[1] === "matrix.lane" ? lane : event;
+          return compared[2] === "==" ? actual === compared[3] : actual !== compared[3];
+        }
+        if (["!cancelled()", "always()", "steps.prepare.outcome == 'success'"].includes(term)) {
+          return true;
+        }
+        throw new Error(`unrecognized condition term: ${term}`);
+      });
+}
+
+function acceptanceStep(bench: Job): Step & { run: string } {
+  const step = bench.steps.find((candidate) => candidate.name === ACCEPTANCE_STEP);
+  if (step?.run === undefined) {
+    throw new Error(`the bench job has no ${ACCEPTANCE_STEP} step`);
+  }
+  return { ...step, run: step.run };
+}
+
+/**
+ * Runs the acceptance step's own shell text in `directory`, the way a hosted
+ * `shell: bash` step does, with a `deno` that only records its arguments.
+ */
+function select(
+  run: string,
+  directory: string,
+  lane: string,
+): Operation<{ result: ProcessResult; args?: string[] }> {
+  return scoped(function* () {
+    const bin = join(directory, ".stub-bin");
+    const record = join(directory, ".deno-args");
+    yield* ensureDir(bin);
+    yield* writeTextFile(join(bin, "deno"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$DENO_ARGS"\n`);
+    yield* exec("chmod", { arguments: ["+x", join(bin, "deno")] }).expect();
+    yield* Stdio.around({ *stdout() {}, *stderr() {} });
+    const result = yield* exec("/bin/bash", {
+      cwd: directory,
+      arguments: ["--noprofile", "--norc", "-eo", "pipefail", "-c", run],
+      env: { PATH: `${bin}:/usr/bin:/bin`, LANE: lane, DENO_ARGS: record },
+    }).join();
+    const args = (yield* exists(record))
+      ? (yield* readTextFile(record)).replace(/\n$/, "").split("\n")
+      : undefined;
+    return { result, args };
+  });
+}
+
+/** The documents a recorded `xmd test` invocation runs, through the CLI's own discovery. */
+function* documents(args: string[], directory: string): Operation<string[]> {
+  const entry = args.indexOf("packages/cli/src/deno.ts");
+  expect(args.slice(entry, entry + 3)).toEqual(["packages/cli/src/deno.ts", "test", "specs"]);
+  expect(args.at(-1)).toBe("--reporter=failures");
+  const patterns = args.flatMap((arg, index) => (args[index - 1] === "--pattern" ? [arg] : []));
+  expect(args.filter((arg) => arg === "--pattern")).toHaveLength(patterns.length);
+  const target = yield* resolveTestTarget(join(directory, "specs"), patterns);
+  if (target.kind !== "directory") {
+    throw new Error("the acceptance step no longer runs a directory target");
+  }
+  return target.documents.map((document) => document.relativePath);
+}
+
+function* laneSelections(directory: string): Operation<Record<string, string[]>> {
+  const { run } = acceptanceStep(matrixJob(yield* workflow(), "repl-bench"));
+  const selected: Record<string, string[]> = {};
+  for (const lane of ["sidekick", "product"]) {
+    const { result, args } = yield* select(run, directory, lane);
+    expect(result.code).toBe(0);
+    expect(yield* exists(join(directory, ".bench/product-specs.log"))).toBe(true);
+    selected[lane] = yield* documents(args ?? [], directory);
+  }
+  return selected;
+}
+
+function* discovered(directory: string): Operation<string[]> {
+  const target = yield* resolveTestTarget(join(directory, "specs"), ["**/*.test.md"]);
+  return target.kind === "directory" ? target.documents.map((d) => d.relativePath) : [];
+}
+
+function* copyOfSpecs(): Operation<string> {
+  const directory = yield* useTempDirectory("repl-bench-lanes-");
+  yield* exec("cp", {
+    arguments: ["-R", fileURLToPath(new URL("specs", ROOT)), join(directory, "specs")],
+  }).expect();
+  return directory;
+}
+
 describe("the dedicated ReplBench job", () => {
-  it("requires the bench tools on each event and runs both hosts on main", function* () {
-    const bench = (yield* workflow())["repl-bench"];
-    const tools = bench?.steps.find((step) => step.name === "Check REPL bench tools");
+  it("runs Sidekick, product and main's journey lanes on each applicable host", function* () {
+    const bench = matrixJob(yield* workflow(), "repl-bench");
 
     expect(bench?.if).toBeUndefined();
-    expect(bench?.strategy?.hosts).toBe(
-      "${{ fromJSON(github.event_name == 'push' && '[\"macos-latest\",\"ubuntu-latest\"]' || '[\"ubuntu-latest\"]') }}",
-    );
-    expect(tools?.if).toBeUndefined();
-    expect(tools?.run).toContain("deno test ");
-    expect(tools?.run?.trim().endsWith("examples/repl-bench/tests")).toBe(true);
+    expect(bench?.strategy?.failFast).toBe(false);
+    expect(bench?.name).toBe("REPL bench (${{ matrix.host }}, ${{ matrix.lane }})");
+    expect(combinations(bench, "pull_request")).toEqual([
+      { host: "ubuntu-latest", lane: "sidekick" },
+      { host: "ubuntu-latest", lane: "product" },
+    ]);
+    expect(combinations(bench, "push")).toEqual([
+      { host: "macos-latest", lane: "sidekick" },
+      { host: "macos-latest", lane: "product" },
+      { host: "macos-latest", lane: "journeys" },
+      { host: "ubuntu-latest", lane: "sidekick" },
+      { host: "ubuntu-latest", lane: "product" },
+      { host: "ubuntu-latest", lane: "journeys" },
+    ]);
   });
 
-  it("runs product acceptance on each event and the additional host journeys on main", function* () {
-    const bench = (yield* workflow())["repl-bench"];
-    const tools = bench?.steps.find((step) => step.name === "Check REPL bench tools");
-    const terminal = bench?.steps.find((step) =>
-      step.run?.includes("test examples/repl-bench/journeys"),
-    );
+  it("gives each lane its own steps on each event", function* () {
+    const bench = matrixJob(yield* workflow(), "repl-bench");
+    const named = (event: "push" | "pull_request", lane: string) =>
+      bench.steps
+        .filter((step) => step.name !== undefined && appliesTo(step, event, lane))
+        .map((step) => step.name);
+    const prepare = "Prepare the worktree";
+    const tools = ["Check REPL bench tools", "Check XMD Profile tools"];
+    const focused = "Exercise focused REPL journeys on pull requests";
+    const journeys = "Exercise the REPL through a host terminal";
+
+    expect(named("pull_request", "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
+    expect(named("pull_request", "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP, focused]);
+    expect(named("push", "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
+    expect(named("push", "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP]);
+    expect(named("push", "journeys")).toEqual([prepare, journeys]);
+
+    for (const step of bench.steps.filter((candidate) => candidate.uses !== undefined)) {
+      for (const { lane } of combinations(bench, "push")) {
+        expect(appliesTo(step, "push", lane)).toBe(true);
+      }
+    }
+  });
+
+  it("keeps each lane's acceptance, tool and journey commands", function* () {
+    const bench = matrixJob(yield* workflow(), "repl-bench");
+    const step = (name: string) => bench.steps.find((candidate) => candidate.name === name);
+    const tools = step("Check REPL bench tools");
+    const profile = step("Check XMD Profile tools");
+    const product = acceptanceStep(bench);
+    const focused = step("Exercise focused REPL journeys on pull requests");
+    const terminal = step("Exercise the REPL through a host terminal");
     const nativeTests = [
       "examples/repl-bench/tests/driver-exit.test.ts",
       "examples/repl-bench/tests/teardown.test.ts",
     ];
 
-    const product = bench?.steps.find((step) =>
-      step.run?.includes("test specs --reporter=failures"),
-    );
-    expect(product?.shell).toBe("bash");
-    expect(terminal?.shell).toBe("bash");
-    expect(product?.run).toContain("packages/cli/src/deno.ts test specs");
-    expect(product?.if).toBe("${{ !cancelled() && steps.prepare.outcome == 'success' }}");
-    const bun = bench?.steps.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
-    expect(bun?.with?.["bun-version"]).toBeDefined();
-    expect(bun?.if).toBeUndefined();
-    expect(terminal?.if).toBe(
-      "github.event_name == 'push' && !cancelled() && steps.prepare.outcome == 'success'",
-    );
-    expect(terminal?.run).toContain("deno test ");
+    expect(tools?.run).toContain("deno test ");
+    expect(tools?.run?.trim().endsWith("examples/repl-bench/tests")).toBe(true);
     expect(tools?.run).toContain(`--ignore=${nativeTests.join(",")}`);
+    expect(profile?.run).toContain("deno test ");
+    expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
+    expect(product.shell).toBe("bash");
+    expect(product.env?.LANE).toBe("${{ matrix.lane }}");
+    expect(product.run).toContain("| tee .bench/product-specs.log");
+    expect(focused?.shell).toBe("bash");
+    expect(focused?.run).toContain(
+      "for journey in repl-saved-recovery repl-wheel-permission history-admissions; do",
+    );
+    expect(focused?.run).toContain(
+      'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
+    );
+    expect(focused?.run).toContain('tee ".bench/pr-${journey}.log"');
+    expect(terminal?.shell).toBe("bash");
+    expect(terminal?.run).toContain("deno test ");
     for (const file of nativeTests) {
       expect(terminal?.run).toContain(file);
     }
+    expect(terminal?.run).toContain(
+      "packages/cli/src/deno.ts test examples/repl-bench/journeys --reporter=failures",
+    );
+    const bun = bench.steps.find((candidate) => candidate.uses?.startsWith("oven-sh/setup-bun@"));
+    expect(bun?.with?.["bun-version"]).toBeDefined();
+    expect(bun?.if).toBeUndefined();
   });
 
-  it("runs recovery, permission scrolling and History admissions on Ubuntu pull requests", function* () {
-    const bench = (yield* workflow())["repl-bench"];
-    const name = "Exercise focused REPL journeys on pull requests";
-    const step = bench?.steps.find((step) => step.name === name);
-    expect(step?.if).toBe(
-      "github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'",
-    );
-    expect(step?.shell).toBe("bash");
-    expect(step?.run).toContain(
-      "for journey in repl-saved-recovery repl-wheel-permission history-admissions; do",
-    );
-    expect(step?.run).toContain(
-      'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
-    );
-    expect(step?.run).toContain('tee ".bench/pr-${journey}.log"');
+  it("runs every acceptance document once across its two lanes", function* () {
+    expect(yield* discovered(fileURLToPath(ROOT))).toEqual(ACCEPTANCE);
+    const directory = yield* copyOfSpecs();
+    expect(yield* discovered(directory)).toEqual(ACCEPTANCE);
+
+    const selected = yield* laneSelections(directory);
+
+    expect(selected.sidekick).toEqual(["sidekick.test.md"]);
+    expect(selected.product).toEqual(ACCEPTANCE.filter((file) => file !== "sidekick.test.md"));
   });
 
-  it("runs the XMD Profile unit tests on each event", function* () {
-    const bench = (yield* workflow())["repl-bench"];
-    const profile = bench?.steps.find((step) => step.name === "Check XMD Profile tools");
+  it("gives a future acceptance document to the product lane alone", function* () {
+    const directory = yield* copyOfSpecs();
+    yield* writeTextFile(join(directory, "specs/future.test.md"), "# Future\n");
+    yield* ensureDir(join(directory, "specs/nested"));
+    yield* writeTextFile(join(directory, "specs/nested/later.test.md"), "# Later\n");
 
-    expect(profile?.if).toBeUndefined();
-    expect(profile?.run).toContain("deno test ");
-    expect(profile?.run?.trim().endsWith("examples/xmd-profile/tests")).toBe(true);
+    const selected = yield* laneSelections(directory);
+
+    expect(selected.sidekick).toEqual(["sidekick.test.md"]);
+    expect(selected.product).toEqual([
+      "future.test.md",
+      "nested/later.test.md",
+      "repl-permission.test.md",
+      "round-editor.test.md",
+      "round-expansion.test.md",
+    ]);
+    expect([...selected.sidekick, ...selected.product].sort()).toEqual(
+      yield* discovered(directory),
+    );
   });
 
-  it("uploads each host's acceptance captures and available diagnostics on success and failure", function* () {
-    const bench = (yield* workflow())["repl-bench"];
-    const upload = bench?.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  it("refuses an empty product lane rather than running the default discovery", function* () {
+    const directory = yield* useTempDirectory("repl-bench-empty-lane-");
+    yield* ensureDir(join(directory, "specs"));
+    yield* writeTextFile(join(directory, "specs/sidekick.test.md"), "# Sidekick\n");
+    const { run } = acceptanceStep(matrixJob(yield* workflow(), "repl-bench"));
 
-    expect(bench?.env?.XMD_TEST_ARTIFACTS).toBe(
+    const { result, args } = yield* select(run, directory, "product");
+
+    expect(result.code).not.toBe(0);
+    expect(args).toBeUndefined();
+    expect(result.stdout).toContain("No acceptance document selected for the product lane");
+  });
+
+  it("uploads each lane's captures and diagnostics under its own name on success and failure", function* () {
+    const bench = matrixJob(yield* workflow(), "repl-bench");
+    const upload = bench.steps.find((candidate) =>
+      candidate.uses?.startsWith("actions/upload-artifact@"),
+    );
+
+    expect(bench.env?.XMD_TEST_ARTIFACTS).toBe(
       "${{ github.workspace }}/repl bench checkout/.xmd/test-artifacts",
     );
     expect(upload?.if).toBe("always()");
     expect(upload?.with?.name).toBe(
-      "repl-bench-${{ matrix.host }}-attempt-${{ github.run_attempt }}",
+      "repl-bench-${{ matrix.host }}-${{ matrix.lane }}-attempt-${{ github.run_attempt }}",
     );
+    for (const event of ["push", "pull_request"] as const) {
+      const names = combinations(bench, event).map(({ host, lane }) =>
+        (upload?.with?.name ?? "")
+          .replace("${{ matrix.host }}", host)
+          .replace("${{ matrix.lane }}", lane)
+          .replace("${{ github.run_attempt }}", "1"),
+      );
+      expect(names.every((name) => !name.includes("${{"))).toBe(true);
+      expect(new Set(names).size).toBe(names.length);
+    }
     expect(upload?.with?.["include-hidden-files"]).toBe("true");
     expect(upload?.with?.path?.trim().split("\n")).toEqual([
       "repl bench checkout/.bench/product-specs.log",

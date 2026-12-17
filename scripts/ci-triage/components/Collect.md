@@ -241,11 +241,13 @@ function* readBytes(path, limit) {
 }
 
 function* bench(job) {
-  const host = /^REPL bench \(([a-z0-9-]+)\)$/.exec(job.name)?.[1];
+  // A lane job uploads under its host and lane; a run from before lanes
+  // existed names its one job, and its artifact, by host alone.
+  const [, host, lane] = /^REPL bench \(([a-z0-9-]+)(?:, ([a-z0-9-]+))?\)$/.exec(job.name) ?? [];
   if (!host) {
     return;
   }
-  const name = `repl-bench-${host}-attempt-${job.run_attempt}`;
+  const name = `repl-bench-${lane ? `${host}-${lane}` : host}-attempt-${job.run_attempt}`;
   const ids = (artifacts ?? []).filter((item) =>
     item.name === name && item.expired === false && Number.isSafeInteger(item.id) && item.id > 0
   ).map((item) => item.id);
