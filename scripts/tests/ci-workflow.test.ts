@@ -762,14 +762,6 @@ describe("the conditional CI jobs", () => {
   });
 });
 
-/** The acceptance documents `xmd test specs` discovers today, by relative path. */
-const ACCEPTANCE = [
-  "repl-permission.test.md",
-  "round-editor.test.md",
-  "round-expansion.test.md",
-  "sidekick.test.md",
-];
-
 const ACCEPTANCE_STEP = "Run product acceptance through a host terminal";
 
 /** One matrix dimension, as the event-dependent expression the workflow declares it. */
@@ -821,62 +813,92 @@ function acceptanceStep(bench: Job): Step & { run: string } {
 }
 
 /**
- * Runs the acceptance step's own shell text in `directory`, the way a hosted
- * `shell: bash` step does, with a `deno` that only records its arguments.
+ * Runs a bench step's own shell text in `directory`, the way a hosted
+ * `shell: bash` step does, with a `deno` that only records its arguments
+ * (NUL-separated, so no argument can split) and any further stub commands.
  */
-function select(
+function runStep(
   run: string,
   directory: string,
-  lane: string,
+  env: Record<string, string>,
+  stubs: Record<string, string> = {},
 ): Operation<{ result: ProcessResult; args?: string[] }> {
   return scoped(function* () {
     const bin = join(directory, ".stub-bin");
     const record = join(directory, ".deno-args");
     yield* ensureDir(bin);
-    yield* writeTextFile(join(bin, "deno"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$DENO_ARGS"\n`);
-    yield* exec("chmod", { arguments: ["+x", join(bin, "deno")] }).expect();
+    const commands = { deno: `printf '%s\\0' "$@" >> "$DENO_ARGS"`, ...stubs };
+    for (const [name, body] of Object.entries(commands)) {
+      yield* writeTextFile(join(bin, name), `#!/bin/sh\n${body}\n`);
+      yield* exec("chmod", { arguments: ["+x", join(bin, name)] }).expect();
+    }
     yield* Stdio.around({ *stdout() {}, *stderr() {} });
     const result = yield* exec("/bin/bash", {
       cwd: directory,
       arguments: ["--noprofile", "--norc", "-eo", "pipefail", "-c", run],
-      env: { PATH: `${bin}:/usr/bin:/bin`, LANE: lane, DENO_ARGS: record },
+      env: { PATH: `${bin}:/usr/bin:/bin`, DENO_ARGS: record, ...env },
     }).join();
     const args = (yield* exists(record))
-      ? (yield* readTextFile(record)).replace(/\n$/, "").split("\n")
+      ? (yield* readTextFile(record)).split("\0").slice(0, -1)
       : undefined;
     return { result, args };
   });
 }
 
-/** The documents a recorded `xmd test` invocation runs, through the CLI's own discovery. */
+/**
+ * The documents a recorded `xmd test` invocation runs, one entry per pattern
+ * through the CLI's own discovery. Each pattern must name exactly one
+ * document, so a pattern that matches another document or none cannot hide
+ * behind the de-duplicated union the CLI runs.
+ */
 function* documents(args: string[], directory: string): Operation<string[]> {
   const entry = args.indexOf("packages/cli/src/deno.ts");
   expect(args.slice(entry, entry + 3)).toEqual(["packages/cli/src/deno.ts", "test", "specs"]);
   expect(args.at(-1)).toBe("--reporter=failures");
   const patterns = args.flatMap((arg, index) => (args[index - 1] === "--pattern" ? [arg] : []));
   expect(args.filter((arg) => arg === "--pattern")).toHaveLength(patterns.length);
-  const target = yield* resolveTestTarget(join(directory, "specs"), patterns);
-  if (target.kind !== "directory") {
-    throw new Error("the acceptance step no longer runs a directory target");
+  const selected: string[] = [];
+  for (const pattern of patterns) {
+    const target = yield* resolveTestTarget(join(directory, "specs"), [pattern]);
+    if (target.kind !== "directory") {
+      throw new Error("the acceptance step no longer runs a directory target");
+    }
+    expect({ pattern, matches: target.documents.length }).toEqual({ pattern, matches: 1 });
+    selected.push(...target.documents.map((document) => document.relativePath));
   }
-  return target.documents.map((document) => document.relativePath);
+  return [...selected].sort();
 }
 
 function* laneSelections(directory: string): Operation<Record<string, string[]>> {
   const { run } = acceptanceStep(matrixJob(yield* workflow(), "repl-bench"));
   const selected: Record<string, string[]> = {};
   for (const lane of ["sidekick", "product"]) {
-    const { result, args } = yield* select(run, directory, lane);
+    const { result, args } = yield* runStep(run, directory, { LANE: lane });
     expect(result.code).toBe(0);
     expect(yield* exists(join(directory, ".bench/product-specs.log"))).toBe(true);
+    yield* exec("rm", { arguments: ["-f", join(directory, ".deno-args")] }).expect();
     selected[lane] = yield* documents(args ?? [], directory);
   }
   return selected;
 }
 
+/** What `xmd test specs` runs with its default pattern, in its own order. */
 function* discovered(directory: string): Operation<string[]> {
   const target = yield* resolveTestTarget(join(directory, "specs"), ["**/*.test.md"]);
-  return target.kind === "directory" ? target.documents.map((d) => d.relativePath) : [];
+  if (target.kind !== "directory") {
+    throw new Error(`${directory}/specs is not a directory`);
+  }
+  return target.documents.map((document) => document.relativePath);
+}
+
+/** Each lane must partition default discovery: Sidekick alone, everything else once. */
+function* expectPartition(directory: string): Operation<string[]> {
+  const all = yield* discovered(directory);
+  const selected = yield* laneSelections(directory);
+  expect(all).toContain("sidekick.test.md");
+  expect(selected.sidekick).toEqual(["sidekick.test.md"]);
+  expect(selected.product).toEqual(all.filter((file) => file !== "sidekick.test.md").sort());
+  return selected.product;
 }
 
 function* copyOfSpecs(): Operation<string> {
@@ -974,36 +996,36 @@ describe("the dedicated ReplBench job", () => {
     expect(bun?.if).toBeUndefined();
   });
 
-  it("runs every acceptance document once across its two lanes", function* () {
-    expect(yield* discovered(fileURLToPath(ROOT))).toEqual(ACCEPTANCE);
+  it("runs every acceptance document the checkout discovers once across its two lanes", function* () {
     const directory = yield* copyOfSpecs();
-    expect(yield* discovered(directory)).toEqual(ACCEPTANCE);
+    const actual = yield* discovered(fileURLToPath(ROOT));
+    expect(actual.length).toBeGreaterThan(1);
+    expect(yield* discovered(directory)).toEqual(actual);
 
-    const selected = yield* laneSelections(directory);
-
-    expect(selected.sidekick).toEqual(["sidekick.test.md"]);
-    expect(selected.product).toEqual(ACCEPTANCE.filter((file) => file !== "sidekick.test.md"));
+    yield* expectPartition(directory);
   });
 
-  it("gives a future acceptance document to the product lane alone", function* () {
+  it("gives future acceptance documents, including glob-character names, to the product lane once", function* () {
     const directory = yield* copyOfSpecs();
-    yield* writeTextFile(join(directory, "specs/future.test.md"), "# Future\n");
-    yield* ensureDir(join(directory, "specs/nested"));
-    yield* writeTextFile(join(directory, "specs/nested/later.test.md"), "# Later\n");
-
-    const selected = yield* laneSelections(directory);
-
-    expect(selected.sidekick).toEqual(["sidekick.test.md"]);
-    expect(selected.product).toEqual([
-      "future.test.md",
+    // `we[i]rd` unescaped would match `weird` instead of itself.
+    const added = [
+      "weird.test.md",
+      "we[i]rd.test.md",
+      "a*b{c,d}?.test.md",
+      "back\\slash.test.md",
       "nested/later.test.md",
-      "repl-permission.test.md",
-      "round-editor.test.md",
-      "round-expansion.test.md",
-    ]);
-    expect([...selected.sidekick, ...selected.product].sort()).toEqual(
-      yield* discovered(directory),
-    );
+      "nested/sidekick.test.md",
+    ];
+    yield* ensureDir(join(directory, "specs/nested"));
+    for (const file of added) {
+      yield* writeTextFile(join(directory, "specs", file), "# Future\n");
+    }
+
+    const product = yield* expectPartition(directory);
+
+    for (const file of added) {
+      expect(product).toContain(file);
+    }
   });
 
   it("refuses an empty product lane rather than running the default discovery", function* () {
@@ -1012,11 +1034,40 @@ describe("the dedicated ReplBench job", () => {
     yield* writeTextFile(join(directory, "specs/sidekick.test.md"), "# Sidekick\n");
     const { run } = acceptanceStep(matrixJob(yield* workflow(), "repl-bench"));
 
-    const { result, args } = yield* select(run, directory, "product");
+    const { result, args } = yield* runStep(run, directory, { LANE: "product" });
 
     expect(result.code).not.toBe(0);
     expect(args).toBeUndefined();
     expect(result.stdout).toContain("No acceptance document selected for the product lane");
+  });
+
+  it("stops the product lane when discovery fails after a partial listing", function* () {
+    const directory = yield* copyOfSpecs();
+    const { run } = acceptanceStep(matrixJob(yield* workflow(), "repl-bench"));
+
+    const { result, args } = yield* runStep(
+      run,
+      directory,
+      { LANE: "product" },
+      { find: "printf 'specs/round-editor.test.md\\0'\nexit 1" },
+    );
+
+    expect(result.code).not.toBe(0);
+    expect(args).toBeUndefined();
+  });
+
+  it("creates the journeys lane's log directory itself", function* () {
+    const directory = yield* useTempDirectory("repl-bench-journeys-");
+    const bench = matrixJob(yield* workflow(), "repl-bench");
+    const journeys = bench.steps.find(
+      (candidate) => candidate.name === "Exercise the REPL through a host terminal",
+    );
+
+    const { result, args } = yield* runStep(journeys?.run ?? "", directory, {});
+
+    expect(result.code).toBe(0);
+    expect(args).toContain("examples/repl-bench/journeys");
+    expect(yield* exists(join(directory, ".bench/example-journeys.log"))).toBe(true);
   });
 
   it("uploads each lane's captures and diagnostics under its own name on success and failure", function* () {
