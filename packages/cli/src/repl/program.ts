@@ -117,6 +117,7 @@ import {
   SIDEBAR_BODY,
   SIDEKICK_BODY,
   SESSIONS_WINDOW,
+  READING_WINDOW,
   SIDEKICK_WINDOW,
   DRAFT_WINDOW,
   wheelDestination,
@@ -1743,11 +1744,15 @@ function* drive(
       }
     });
 
-    let activityShown = false;
+    let visibleWindows: ReplAdmission["windows"] | undefined;
     yield* watch(
       current,
       wakes,
-      () => activityShown,
+      () => visibleWindows?.has(SIDEKICK_WINDOW) === true,
+      () =>
+        visibleWindows?.has(READING_WINDOW) === true &&
+        state.route.at === undefined &&
+        state.pinnedDocument === undefined,
       () => follow,
     );
 
@@ -3772,7 +3777,7 @@ function* drive(
     let formQuestion = current.overlay.question;
     /** The pending permission requests already presented, or offered while occupied. */
     const presentedRequests = new Set<string>();
-    activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
+    visibleWindows = first?.admission.windows;
     let activitySecond =
       first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
     while (true) {
@@ -4022,7 +4027,7 @@ function* drive(
 
       if (departing && liveScreen !== undefined) {
         liveScreen.detach();
-        activityShown = false;
+        visibleWindows = undefined;
         activitySecond = undefined;
         yield* releaseRenderer();
         rendered = undefined;
@@ -4132,7 +4137,7 @@ function* drive(
         yield* releaseRenderer();
         rendered = undefined;
         presenting = undefined;
-        activityShown = false;
+        visibleWindows = undefined;
         activitySecond = undefined;
         continue;
       }
@@ -4252,7 +4257,7 @@ function* drive(
         committed = again;
       }
       keepCommitted(committed);
-      activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
+      visibleWindows = committed.admission.windows;
       activitySecond = nextChatActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
@@ -5126,8 +5131,17 @@ function* watch(
   session: ReplSession,
   wakes: Wakes,
   activityVisible: () => boolean,
+  roundVisible: () => boolean,
   follow: () => boolean,
 ): Operation<void> {
+  const lifecycle = yield* session.lifecycleChanges;
+  yield* spawn(function* () {
+    while (!(yield* lifecycle.next()).done) {
+      if (roundVisible()) {
+        wakes.send({ kind: "session" });
+      }
+    }
+  });
   if (session.activity !== undefined) {
     const changes = yield* session.activity.activityChanges;
     yield* spawn(function* () {

@@ -32,7 +32,9 @@ function document(sources: ReturnType<typeof roundSources>, scope: ReplScope): R
     source: scope.source,
     elements: new Map(read.ok ? read.value.map((element) => [element.opening.start, element]) : []),
     start: 0,
-    end: scope.source.length,
+    end:
+      scope.source.length -
+      (scope.kind === "component" ? (scope.source.match(/\r?\n$/)?.[0].length ?? 0) : 0),
     scope,
   };
   sources.set(scope, region);
@@ -70,10 +72,24 @@ export function scopeOccurrence(scope: ReplScope, reading: ReplLifecycleReading)
   return matches.length === 1 ? matches[0].key : undefined;
 }
 
+function indentation(source: string, offset: number): string {
+  const prefix = source.slice(source.lastIndexOf("\n", offset - 1) + 1, offset);
+  return /^[ \t]*$/.test(prefix) ? prefix : "";
+}
+
+function pairedContent(region: Region, afterOpen: number, beforeClose: number): Region {
+  const { source } = region;
+  const start =
+    afterOpen + (source.startsWith("\r\n", afterOpen) ? 2 : Number(source[afterOpen] === "\n"));
+  const last = beforeClose - indentation(source, beforeClose).length;
+  const end = last - (source.endsWith("\r\n", last) ? 2 : Number(source[last - 1] === "\n"));
+  return { ...region, start, end: Math.max(start, end) };
+}
+
 export interface RoundPassage {
   readonly key: string;
   readonly text: string;
-  readonly depth: number;
+  readonly indent: string;
   readonly lineKeys?: readonly string[];
   readonly invocation?: ReplOccurrence;
   readonly instruction?: boolean;
@@ -165,19 +181,20 @@ export function roundDocument(
           call.position?.offset === opening.start,
       )
       .indexOf(current);
-    const imported = matches[ordinal];
+    const admitted = matches[ordinal];
+    const imported = admitted?.path.endsWith(".md") ? admitted : undefined;
     const scopes = crumbs[crumbs.length - 1].scopes;
     crumbs.push({
       key: current.key,
       name: current.name,
-      scopes: imported ? [...scopes, imported.key] : scopes,
+      scopes: admitted ? [...scopes, admitted.key] : scopes,
       source: imported?.source ?? body.source.slice(opening.start, end),
       inspection: imported ? "Markdown definition" : "Invocation",
     });
     if (imported) {
       body = document(sources, imported);
     } else if (closing) {
-      body = { ...body, start: opening.end, end: closing.start };
+      body = pairedContent(body, opening.end, closing.start);
     } else {
       body = undefined;
     }
@@ -191,7 +208,7 @@ export function roundDocument(
   }
   const innermost = body;
 
-  function expand(depth: number): void {
+  function expand(depth: number, indent: string): void {
     const frame = entered[depth];
     const region = frame?.region ?? innermost;
     if (!region) {
@@ -207,7 +224,10 @@ export function roundDocument(
       if (element !== undefined) {
         replacements.set(element.opening.start, {
           end: (element.closing ?? element.opening).end,
-          text: call.rendered ?? "",
+          text: (call.rendered ?? "").replaceAll(
+            "\n",
+            "\n" + indentation(region.source, element.opening.start),
+          ),
         });
       }
     }
@@ -250,7 +270,7 @@ export function roundDocument(
         text = text.replace(/\r?\n$/, "");
       }
       if (text.length > 0) {
-        passages.push({ key: owner + ":body:" + start, text, depth, lineKeys: keys });
+        passages.push({ key: owner + ":body:" + start, text, indent, lineKeys: keys });
       }
     }
 
@@ -263,28 +283,33 @@ export function roundDocument(
       call: current,
     } = frame;
     const end = (closing ?? opening).end;
-    prose(region.start, opening.start, false, true);
-    passages.push({
-      key: "instruction:" + current.key,
-      instruction: current === leaf,
-      text: region.source.slice(opening.start, opening.end),
-      depth,
-      invocation: current,
-    });
-    expand(depth + 1);
+    const prefix = indentation(region.source, opening.start);
+    prose(region.start, opening.start - prefix.length, false, true);
+    const slot = indent + prefix;
+    const inner = entered[depth + 1]?.region ?? innermost;
+    if (closing || !inner) {
+      passages.push({
+        key: "instruction:" + current.key,
+        instruction: current === leaf,
+        text: region.source.slice(opening.start, opening.end),
+        indent: slot,
+        invocation: current,
+      });
+    }
+    expand(depth + 1, inner?.scope === region.scope ? indent : slot);
     if (current === leaf && current.name === "Prompt") {
-      passages.push({ key: current.key + ":reply", text: "", depth: depth + 1, reply: true });
+      passages.push({ key: current.key + ":reply", text: "", indent: slot, reply: true });
     }
     if (closing) {
       passages.push({
         key: current.key + ":close",
         text: region.source.slice(closing.start, closing.end),
-        depth,
+        indent: indent + indentation(region.source, closing.start),
       });
     }
     prose(end, region.end, true, false);
   }
 
-  expand(0);
+  expand(0, "");
   return { crumbs, source: last.source, leaf, inspection: undefined, passages };
 }

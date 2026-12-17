@@ -354,7 +354,14 @@ export function documentLines(
     return lines.map((one, i) => ({
       ...one,
       key: part.lineKeys?.[i] ?? (i === 0 ? part.key : one.key),
-      depth: part.depth,
+      ...(part.indent &&
+        one.text && {
+          text: part.indent + one.text,
+          ...(one.table && {
+            table: { ...one.table, prefix: part.indent.length + one.table.prefix },
+          }),
+          runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...one.runs]),
+        }),
       instruction: i === 0 && part.instruction,
       badge: i === 0 && badge.length ? badge : undefined,
       rail: observed.rail,
