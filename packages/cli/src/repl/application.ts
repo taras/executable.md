@@ -4643,6 +4643,7 @@ function drafting(state: ReplState, draft: string, by: Submitter = "person"): Re
 type ReplChatComposed =
   | {
       readonly kind: "text";
+      /** Fit this row to one terminal line when present, keeping the suffix visible. */
       readonly tail?: string;
       readonly key: string;
       readonly text: string;
@@ -5369,6 +5370,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       entry?.key,
       entry?.order,
       entry?.terminal?.status,
+      entry?.terminal?.output,
       staging?.follow,
       reading?.followSkipped?.has(one.entry),
       entry === undefined || staging === undefined
@@ -14690,6 +14692,18 @@ function workComposed(
         }),
       );
     }
+    const output = chatBlockBody(entry.terminal?.output ?? "");
+    if (output !== "") {
+      const end = output.indexOf("\n");
+      const first = end < 0 ? output : output.slice(0, end);
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:output`,
+        text: `${CONTROL_ROOM}${MARKER_ROOM}${inertCommandText(first)}${end < 0 ? "" : "…"}`,
+        tail: "",
+        style: styleOf("output"),
+      });
+    }
     if (delivered) {
       const packet = delivery.packet;
       found.push({
@@ -14824,6 +14838,16 @@ function componentActivityRow(key: string, detail: ReplChatComponentActivity): R
   };
 }
 
+function chatBlockBody(text: string): string {
+  const body = trimLeadingBlankLines(text);
+  const end = body.trimEnd().length;
+  if (end === 0) {
+    return "";
+  }
+  const newline = body.indexOf("\n", end);
+  return newline < 0 ? body : body.slice(0, newline);
+}
+
 /**
  * The staged chat: each message marked with who it came from, and the work a
  * message submitted shown after it as work rather than as something said.
@@ -14906,9 +14930,6 @@ function workspaceChatComposed(
   for (const item of shownChat) {
     const key = `sidekick:${item.key}`;
     if (item.kind === "person") {
-      if (items.length > 0) {
-        items.push({ kind: "text", key: `${key}:gap`, text: "", style: ORDINARY });
-      }
       const round = messageRounds.get(item.key);
       const origin = messageOrigin(item.origin);
       const mark = origin === PERSON_MARK ? PERSON_CHAT_MARK : origin;
@@ -14917,7 +14938,7 @@ function workspaceChatComposed(
           formatted,
           key,
           "",
-          item.text,
+          chatBlockBody(item.text),
           styleOf(mark === PERSON_CHAT_MARK ? "output" : "source", {
             selected: staging.inspection?.kind === "person" && staging.inspection.key === item.key,
           }),
@@ -14941,7 +14962,7 @@ function workspaceChatComposed(
           item.incomplete === true
             ? `${reading.agent} (unfinished): `
             : `${reading.agent} (preview): `,
-          trimLeadingBlankLines(item.text),
+          chatBlockBody(item.text),
           item.incomplete === true ? styleOf("failed-outcome") : styleOf("waiting"),
           `${CONTROL_ROOM}${MARKER_ROOM}`,
           { mark: SIDEKICK_MARK, streamKey: item.incomplete === true ? undefined : item.key },
@@ -15000,7 +15021,7 @@ function workspaceChatComposed(
           formatted,
           key,
           "",
-          trimLeadingBlankLines(item.text),
+          chatBlockBody(item.text),
           styleOf("output", {
             selected:
               staging.inspection?.kind === "exchange" && staging.inspection.key === saved?.key,
@@ -15096,7 +15117,14 @@ function workspaceChatComposed(
         : text("sidekick:status", staging.pendingStatus, styleOf("waiting"), SIDEKICK_MARK),
     );
   }
-  return items;
+  const spaced: ReplChatComposed[] = [];
+  for (const row of items) {
+    if (row.kind === "text" && row.mark !== undefined && spaced.length > 0) {
+      spaced.push({ kind: "text", key: `${row.key}:gap`, text: "", style: ORDINARY });
+    }
+    spaced.push(row);
+  }
+  return spaced;
 }
 
 function workspaceEntry(view: ReplView): ReplEntry | undefined {

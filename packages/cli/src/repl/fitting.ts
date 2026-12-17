@@ -566,7 +566,9 @@ export function* fitCells(
   if (room < 1) {
     return Ok(Object.freeze({ text: "", cells: 0 }));
   }
-  const whole = `${name}${keep}`;
+  // A Round's first Output line can exceed the renderer's word budget.
+  const prefix = room + 2 <= WORDS_PER_RENDER ? name.slice(0, windowOf(name, room)) : name;
+  const whole = `${prefix}${keep}`;
   const measured = yield* widths(renderer, size, [whole, keep, ELISION]);
   if (!measured.ok) {
     return measured;
@@ -587,12 +589,12 @@ export function* fitCells(
   }
   // Narrow by halves over grapheme boundaries, asking the engine for one batch
   // of candidates per round rather than one render per candidate.
-  const stops = graphemeStops(name);
+  const stops = graphemeStops(prefix);
   let low = 0;
   let high = stops.length - 1;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    const answer = yield* widths(renderer, size, [name.slice(0, stops[middle])]);
+    const answer = yield* widths(renderer, size, [prefix.slice(0, stops[middle])]);
     if (!answer.ok) {
       return answer;
     }
@@ -602,7 +604,7 @@ export function* fitCells(
       high = middle - 1;
     }
   }
-  const text = `${name.slice(0, stops[low])}${ELISION}${keep}`;
+  const text = `${prefix.slice(0, stops[low])}${ELISION}${keep}`;
   const final = yield* widths(renderer, size, [text]);
   if (!final.ok) {
     return final;

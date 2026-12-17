@@ -164,8 +164,6 @@
         <Repl.Focus.RightReading />
         <Terminal.WaitForText text="* Sidekick" row={1} />
         <Terminal.Key key="Alt+ArrowDown" />
-        <Terminal.WaitForText text=">│[U] Review checkout." />
-        <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.WaitForText text="> [R] Round 1 · ● running" />
         <Terminal.Key key="Enter" />
@@ -706,7 +704,8 @@
         <Terminal.Click at={linkedPerson} />
         <Terminal.WaitForText text="You · Message" />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
+        <Terminal.WaitForText text="You · Message" present={false} />
+        <Terminal.WaitForText text="↳ [X] Round 1 result sent to Sidekick with 1 waiting message" as="savedReceipt" />
         <Terminal.Click at={savedReceipt} />
         <Terminal.WaitForText text="Show recorded feedback" />
       </XMD.Repl>

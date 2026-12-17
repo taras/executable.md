@@ -2445,7 +2445,9 @@ Replacing what is displayed rewrites no submitted source and no record.
 Each round appears beside the Sidekick message that submitted it. An active
 round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 14% green tint. A settled Round keeps its number and shows its outcome,
-for example `Round N · ✓ completed ›`.
+for example `Round N · ✓ completed ›`. A Round with recorded Output shows
+its first nonblank line after its activity and before its receipts. The preview
+fits one terminal row and ends in an ellipsis if further lines or cells remain.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
@@ -2529,8 +2531,11 @@ after the opening bracket. Paths, Round activity, waiting text, receipts and
 wrapped continuations start in that text column. Receipts immediately follow
 the last child or heading. The arrow, `[X]`, label and continuations use muted
 grey. Clicking any fitted row of a receipt opens its saved feedback. Each receipt
-has one keyboard stop, on its first row. Independent person
-exchanges have one blank row between them. Round headings use “completed”
+has one keyboard stop, on its first row. Adjacent top-level messages, including
+Round headings and replies within one exchange, have exactly one blank terminal row between blocks. A block ends
+after its last child. Consecutive receipts occupy adjacent rows. Blank lines
+at a message boundary collapse into that spacing. Paragraphs, lists, tables
+and code retain their internal Markdown spacing. Round headings use “completed”
 and “running”. The workspace readiness line, Round breadcrumb, compact Round heading and waiting text use the same Round terminology. A populated queue has a
 “Queue” heading and a separate removal control at the right of each message.
 
