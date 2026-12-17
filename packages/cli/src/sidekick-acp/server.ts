@@ -18,13 +18,13 @@ import {
   readEntrySource,
   statusOf,
 } from "../repl/sidekick/entry-inspection.ts";
-import type { SidekickOwner } from "../repl/sidekick/owner.ts";
+import { type SidekickOwner, WaitingAttachmentCancelled } from "../repl/sidekick/owner.ts";
 import type {
   SidekickDispatch,
   SidekickDispatchSnapshot,
   SidekickExchange,
 } from "../repl/sidekick/dispatch.ts";
-import { SidekickOrigin, WaitingAttachmentCancelled } from "../repl/sidekick/dispatch.ts";
+import { SidekickOrigin } from "../repl/sidekick/dispatch.ts";
 import {
   Cursor,
   Envelope,
