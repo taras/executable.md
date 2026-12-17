@@ -466,7 +466,7 @@ test releases its return.
 
             <Repl.Panes.Round text={"<B />"} phase="● ACTIVE" as="held" />
             <AssertStringIncludes actual={held.heading} expected={"Round 1 › " + parent + " › B"} />
-            <Terminal.Screenshot name={fixture + "-held-" + size.join("x")} format="png" />
+            <Terminal.Screenshot name={fixture + "-held-" + size.join("x")} />
 
             <File path="release-b">return the parcel count</File>
             <Repl.Panes.Round text="Parcel counted." as="returned" />
@@ -484,7 +484,7 @@ test releases its return.
               <AssertEquals actual={lines[at - (invoice ? 1 : 2)].indexOf(first)} expected={margin} />
               <AssertEquals actual={lines[at + (invoice ? 1 : 2)].indexOf(last)} expected={margin} />
             </Each>
-            <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} format="png" />
+            <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} />
             <File path="return-parent">finish the Round</File>
             <Terminal.WaitForText text="1 ✓" />
           </XMD.Repl>
@@ -562,7 +562,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <File path="hold-exit">pause before the call folds</File>
         <File path="release-tax-rate">start the ten-second timer</File>
         <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="deepest" />
-        <Terminal.Screenshot name="active-path" format="png" />
+        <Terminal.Screenshot name="active-path" />
         <Repl.Focus.SelectedWork />
         <Terminal.Key key="Enter" />
         <Repl.Panes.Round text="Invocation" as="timer" />
@@ -572,7 +572,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="resumedTimer" />
         <Terminal.Resize columns={160} rows={36} />
         <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="wide" />
-        <Terminal.Screenshot name="taxrate-160x36" format="png" />
+        <Terminal.Screenshot name="taxrate-160x36" />
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Rounds" as="rounds" />
         <Terminal.Click at={rounds} />
@@ -584,7 +584,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
           <AssertEquals actual={frame.body.split("▶").length} expected={2} />
           <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/> +● ACTIVE/} />
         </Each>
-        <Terminal.Screenshot name="taxrate-72x20" format="png" />
+        <Terminal.Screenshot name="taxrate-72x20" />
         <Terminal.WaitForText text="▶" as="timerRow" />
         <Terminal.Scroll at={timerRow} delta={-20} />
         <Terminal.WaitForText text="Checkout receipt" as="anchor" />
@@ -614,7 +614,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text={'<Sleep duration="6s" />'} phase="● ACTIVE" as="returned" />
         <AssertEquals actual={returned.body.includes("<DemoTaxRate />")} expected={false} />
         <AssertMatch actual={returned.body} expected={/Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>[^\n]*● ACTIVE[\s\S]*Sales tax: \$1\.60/} />
-        <Terminal.Screenshot name="salestax-return" format="png" />
+        <Terminal.Screenshot name="salestax-return" />
         <Terminal.WaitForText text="1 ✓" timeout="45s" />
         <Repl.Panes.Round text="Receipt ready." as="completed" />
         <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
@@ -655,7 +655,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text="Sales tax: $1.60" as="selected" />
         <AssertEquals actual={selected.body.includes("Markdown definition")} expected={false} />
         <AssertEquals actual={selected.focus !== undefined} expected={true} />
-        <Terminal.Screenshot name="salestax-source" format="png" />
+        <Terminal.Screenshot name="salestax-source" />
         <File path="release-tax-rate">let the selected caller return</File>
 
         ```sh exec silent
@@ -665,7 +665,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text="Sales tax: $1.60" as="childReturned" />
         <AssertEquals actual={childReturned.body} expected={selected.body} />
         <AssertEquals actual={childReturned.focus} expected={selected.focus} />
-        <Terminal.Screenshot name="salestax-childReturned" format="png" />
+        <Terminal.Screenshot name="salestax-childReturned" />
 
         ```sh exec silent
         while [ ! -f sales-tax-returned ]; do sleep 0.05; done
@@ -674,19 +674,19 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text="Sales tax: $1.60" as="callerReturned" />
         <AssertEquals actual={callerReturned.body} expected={selected.body} />
         <AssertEquals actual={callerReturned.focus} expected={selected.focus} />
-        <Terminal.Screenshot name="salestax-callerReturned" format="png" />
+        <Terminal.Screenshot name="salestax-callerReturned" />
         <Terminal.WaitForText text="1 ✓" timeout="45s" />
         <Repl.Panes.Round text="Sales tax: $1.60" as="finished" />
         <AssertEquals actual={finished.body} expected={selected.body} />
         <AssertEquals actual={finished.focus} expected={selected.focus} />
         <AssertStringIncludes actual={finished.heading} expected="Completed" />
-        <Terminal.Screenshot name="salestax-pinned-completed" format="png" />
+        <Terminal.Screenshot name="salestax-pinned-completed" />
         <Terminal.Click at={finished.control} />
         <Terminal.Resize columns={160} rows={36} />
         <Repl.Panes.Round text="Receipt ready." as="completed" />
         <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
         <AssertEquals actual={output.slice(output.indexOf("Output") + 1)} expected={receiptLines} />
-        <Terminal.Screenshot name="taxrate-receipt" format="png" />
+        <Terminal.Screenshot name="taxrate-receipt" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
