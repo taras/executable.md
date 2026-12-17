@@ -2239,7 +2239,11 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   a new privately held native identity. Settings are applied and read back on
   the replacement before its turn. A second positively classified loss fails
   the operation with an owner-loss error naming the spent recovery, with no
-  third preparation and nothing sent. Before mapping, the promoted record must
+  third preparation and nothing sent. Whenever a preparation that is still
+  provisional ends its operation without recovery, including an exhausted one,
+  its handle is given up through its runtime first, so a later authorized
+  Prompt prepares fresh; a close that fails keeps it owned and its session
+  sealed until teardown. Before mapping, the promoted record must
   be established and agree with the acceptance and the current handle on its
   record, loading target and native assertion; a disagreement gives up the
   handle and fails without mapping, events or another preparation. The

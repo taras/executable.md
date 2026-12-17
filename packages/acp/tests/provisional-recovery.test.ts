@@ -49,7 +49,7 @@ import {
 } from "@executablemd/agent/host";
 import type { PromptRecord } from "@executablemd/agent/host";
 
-import { world } from "./released-peer.ts";
+import { STANDARD_AGENT_SOURCE, world } from "./released-peer.ts";
 import { makeCoordinator } from "./helpers.ts";
 import { Agent } from "@executablemd/agent/api";
 import type {
@@ -294,16 +294,31 @@ function* drained(turn: AcpRuntimeTurn) {
 }
 
 /** Every save the store saw, so a pending record asserting an identity cannot pass unseen. */
-function recordingStore(store: AcpSessionStore): AcpSessionStore & { saved: AcpSessionRecord[] } {
+interface RecordingStore extends AcpSessionStore {
+  readonly saved: AcpSessionRecord[];
+  /** Rewrite what the next load answers, once. */
+  tamperNextLoad?: (record: AcpSessionRecord) => AcpSessionRecord;
+}
+
+function recordingStore(store: AcpSessionStore): RecordingStore {
   const saved: AcpSessionRecord[] = [];
-  return {
+  const recording: RecordingStore = {
     saved,
-    load: (key) => store.load(key),
+    load: (key) =>
+      store.load(key).then((record) => {
+        const tamper = recording.tamperNextLoad;
+        if (record === undefined || tamper === undefined) {
+          return record;
+        }
+        recording.tamperNextLoad = undefined;
+        return tamper(structuredClone(record));
+      }),
     save: (record) => {
       saved.push(structuredClone(record));
       return store.save(record);
     },
   };
+  return recording;
 }
 
 describe(
@@ -494,6 +509,13 @@ interface Plan {
   killOnSubmission?: boolean;
   /** Hold the nth ensure until the returned promise settles. */
   holdEnsure?: (n: number) => Promise<void> | undefined;
+  /**
+   * Replace every turn with one that reports its prompt as handed to the
+   * transport, then asks for a cold launch, then fails.
+   */
+  handoffThenRefuse?: boolean;
+  /** Rewrite the saved record the first load after acceptance answers with. */
+  tamperPromotion?: (record: AcpSessionRecord) => AcpSessionRecord;
 }
 
 interface ProviderRun {
@@ -513,7 +535,7 @@ function* recoveryWorld(plan: Plan = {}, dependencies: Partial<AcpxProviderDepen
   yield* writeTextFile(join(current.dir, "methods.jsonl"), "");
   yield* writeTextFile(join(current.dir, "unique-sessions"), "enabled");
   const store = recordingStore(current.store);
-  const counts = { ensures: 0, writes: 0, closes: 0 };
+  const counts = { ensures: 0, writes: 0, closes: 0, turns: 0 };
   const mappings: AcpxSessionIdentity[] = [];
   const mappedAgainst: (AcpSessionRecord | undefined)[] = [];
   let observed: Observed | undefined;
@@ -568,6 +590,70 @@ function* recoveryWorld(plan: Plan = {}, dependencies: Partial<AcpxProviderDepen
               ? killOwner(watched.observed, sessionKey).then(() => response)
               : response,
           );
+      },
+      startTurn(input) {
+        counts.turns++;
+        if (plan.handoffThenRefuse === true) {
+          // The order a later runtime could use: the prompt reaches the
+          // transport, then turn cleanup asks for a cold launch of the same
+          // session, then the turn fails. Through the hooks the provider
+          // composed, exactly as the runtime would call them.
+          given.onAcpMessage?.("outbound", {
+            jsonrpc: "2.0",
+            id: counts.turns,
+            method: "session/prompt",
+            params: { sessionId: input.handle.backendSessionId, prompt: [] },
+          });
+          try {
+            const decided = watched.options.processLifecycle?.onBeforeSpawn?.({
+              launchId: `cold-${counts.turns}`,
+              scope: { kind: "runtime-session", sessionKey: input.handle.sessionKey },
+              command: "agent",
+              args: [],
+              cwd: current.dir,
+            });
+            decided?.catch(() => {});
+          } catch {
+            // Refused, as a sealed preparation refuses any cold launch.
+          }
+          const failure = new Error("the transport failed after the prompt was handed to it");
+          const rejected = Promise.reject(failure);
+          rejected.catch(() => {});
+          const turn: AcpRuntimeTurn = {
+            requestId: input.requestId,
+            materialized: rejected,
+            promptStarted: rejected,
+            events: {
+              [Symbol.asyncIterator]: () => ({
+                next: () => Promise.resolve({ done: true as const, value: undefined }),
+              }),
+            },
+            result: Promise.resolve({ status: "failed", error: { message: failure.message } }),
+            cancel: () => Promise.resolve(),
+            closeStream: () => Promise.resolve(),
+          };
+          return turn;
+        }
+        const turn = runtime.startTurn(input);
+        const tamper = plan.tamperPromotion;
+        if (tamper === undefined) {
+          return turn;
+        }
+        // Accepted for real; what the provider then reads back is rewritten.
+        const materialized = turn.materialized.then((value) => {
+          store.tamperNextLoad = tamper;
+          return value;
+        });
+        materialized.catch(() => {});
+        return new Proxy(turn, {
+          get(target, property) {
+            if (property === "materialized") {
+              return materialized;
+            }
+            const value = Reflect.get(target, property);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
       },
       close(input) {
         const n = ++counts.closes;
@@ -1088,3 +1174,119 @@ describe(
 
 const CONFIGURED_TWICE =
   '<Agent name="scribe"><Session name="review" model="selected" effort="xhigh"><Prompt text="hello" /><Prompt text="again" /></Session></Agent>';
+
+describe("Tier PF — review corrections", { sanitizeOps: false, sanitizeResources: false }, () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("PF1: after an exhausted recovery lost during configuration, a later Prompt prepares fresh and succeeds", function* () {
+    const f = yield* recoveryWorld({ killAfterEnsure: (n) => n <= 2 });
+    const ran = yield* f.run(CONFIGURED_TWICE);
+    expect(ran.prompts.map((record) => [record.status, record.recovery?.kind])).toEqual([
+      ["failed", "acp-provisional-owner-lost"],
+      ["completed", undefined],
+    ]);
+    expect(ran.prompts[0]?.error?.message).toContain("lost the one fresh preparation");
+    // Two preparations for the first Prompt and its own one for the second;
+    // never a third within the first Prompt's operation.
+    expect(f.counts.ensures).toBe(3);
+    const third = `session-${f.observed()?.spawned.at(-1)?.pid}`;
+    expect((yield* f.reports()).filter((report) => report.method === "session/prompt")).toEqual([
+      expect.objectContaining({ sessionId: third, text: "again" }),
+    ]);
+  });
+
+  it("PF2: when the exhausted preparation's close fails, it stays owned and sealed and nothing fresh starts", function* () {
+    const f = yield* recoveryWorld({
+      killAfterEnsure: (n) => n <= 2,
+      failClose: (n) => n === 2,
+    });
+    const ran = yield* f.run(CONFIGURED_TWICE);
+    expect(ran.ok).toBe(false);
+    expect(ran.prompts.map((record) => record.status)).toEqual(["failed", "failed"]);
+    expect(ran.prompts[1]?.error?.message).toContain("cannot be reopened");
+    expect(f.counts.ensures).toBe(2);
+    expect((yield* f.reports()).some((report) => report.method === "session/prompt")).toBe(false);
+    expect(f.mappings).toEqual([]);
+  });
+
+  it("PF3: a failed first Prompt whose owner is lost afterwards does not strand its session", function* () {
+    const f = yield* recoveryWorld({ killAfterEnsure: (n) => n === 1 });
+    const ran = yield* f.run(
+      '<Agent name="scribe"><Session name="review" model="no-such-model"><Prompt text="hello" /></Session>' +
+        '<Session name="review"><Prompt text="again" /></Session></Agent>',
+    );
+    expect(ran.prompts.map((record) => [record.status, record.recovery])).toEqual([
+      ["failed", undefined],
+      ["completed", undefined],
+    ]);
+    expect(f.counts.ensures).toBe(2);
+    const second = `session-${f.observed()?.spawned.at(-1)?.pid}`;
+    expect((yield* f.reports()).filter((report) => report.method === "session/prompt")).toEqual([
+      expect.objectContaining({ sessionId: second, text: "again" }),
+    ]);
+  });
+
+  it("PF4: a prompt handed to the transport forbids a fresh preparation even when a cold launch is then refused", function* () {
+    const f = yield* recoveryWorld({ handoffThenRefuse: true });
+    const ran = yield* f.run(ONE_PROMPT);
+    expect(ran.ok).toBe(false);
+    // The refusal was recorded during the turn, so only the handoff witness
+    // keeps this from reading as a provisional owner loss.
+    expect(f.observed()?.launches.filter((entry) => entry.refused)).toHaveLength(1);
+    expect(f.counts.ensures).toBe(1);
+    expect(f.counts.turns).toBe(1);
+    expect(ran.prompts).toHaveLength(1);
+    expect(ran.prompts[0]?.recovery).toBe(undefined);
+    expect(ran.prompts[0]?.error?.message).toContain(
+      "the transport failed after the prompt was handed to it",
+    );
+    expect(f.mappings).toEqual([]);
+  });
+
+  const tampered: [string, (record: AcpSessionRecord) => AcpSessionRecord][] = [
+    [
+      "is still pending",
+      (record) => ({
+        ...record,
+        sessionMaterialization: {
+          state: "pending",
+          contract: "executablemd.session-materialization/v1",
+        },
+      }),
+    ],
+    ["names another loading target", (record) => ({ ...record, acpSessionId: "another-target" })],
+    [
+      "asserts another native identity",
+      (record) => ({ ...record, agentSessionId: "another-native" }),
+    ],
+  ];
+  for (const [name, tamper] of tampered) {
+    it(`PF5: an accepted turn whose saved record ${name} is not mapped and exposes nothing`, function* () {
+      const f = yield* recoveryWorld({ tamperPromotion: tamper });
+      const ran = yield* f.run(ONE_PROMPT);
+      expect(ran.ok).toBe(false);
+      expect(f.mappings).toEqual([]);
+      expect(ran.output).not.toContain("answer:hello");
+      expect(ran.prompts).toHaveLength(1);
+      expect(ran.prompts[0]?.status).toBe("failed");
+      expect(ran.prompts[0]?.agentSessionId).toBe(undefined);
+      expect(ran.prompts[0]?.error?.message).toContain("saved record does not name");
+      // Given up through its runtime, and nothing prepared in its place.
+      expect(f.counts.closes).toBe(1);
+      expect(f.counts.ensures).toBe(1);
+    });
+  }
+
+  it("PF6: an adapter that asserts no native identity is mapped once accepted", function* () {
+    const f = yield* recoveryWorld();
+    yield* writeTextFile(f.agent, STANDARD_AGENT_SOURCE);
+    const ran = yield* f.run(ONE_PROMPT);
+    expect(ran.ok).toBe(true);
+    expect(ran.output).toContain("answer:hello");
+    const record = yield* until(f.store.load(f.sessionKey));
+    expect(record?.agentSessionId).toBe(undefined);
+    expect(f.mappings).toEqual([
+      { acpxRecordId: f.sessionKey, acpSessionId: record?.acpSessionId },
+    ]);
+  });
+});
