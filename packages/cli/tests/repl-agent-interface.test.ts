@@ -4275,7 +4275,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // window has nowhere to go. The row that says the next entry may start is
         // the one that means the teardown finished too (#870 UI11).
         yield* page.until("the next entry becoming startable", (one) =>
-          one.shows("Ready for Entry 2"),
+          one.shows("Ready for Round 2"),
         );
         // And what the first entry came to, read where this screen states it.
         // `1. [ok] entry-1` is a row of the Entries catalog, and the catalog is

@@ -398,7 +398,7 @@
             <Terminal.WaitForText text="> New round draft" />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="› Entry 1" />
+            <Terminal.WaitForText text="› Round 1" />
             <Terminal.WaitForText text="│  Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="│  match." row={items.row + 1} />
             <Terminal.Screenshot name="observed" />
@@ -617,7 +617,7 @@
             <Terminal.WaitForText text="> Keep editing" as="keep" />
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
-            <Terminal.WaitForText text="› Entry 1" />
+            <Terminal.WaitForText text="› Round 1" />
             <Terminal.WaitForText text="│  Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="│  match." row={items.row + 1} />
             <Terminal.Screenshot name="observed" />
@@ -629,7 +629,7 @@
   <Then description="The prior receipt is restored without admitting a Round.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="› Entry 1" />
+    <AssertStringIncludes actual={screen} expected="› Round 1" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="│  match." />
     <AssertStringIncludes actual={screen} expected="1 ✓  ── HEAD" />
@@ -674,7 +674,7 @@
             <Terminal.WaitForText text="> Keep editing" as="keep" />
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
-            <Terminal.WaitForText text="› Entry 1" />
+            <Terminal.WaitForText text="› Round 1" />
             <Terminal.WaitForText text="+ New Round" as="again" />
             <Terminal.Click at={again} />
             <Terminal.WaitForText text="Executable Markdown" />
@@ -738,14 +738,14 @@
             <Terminal.Screenshot name="held-before-output" />
             <File path="release-tax">release</File>
             <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
-            <Terminal.WaitForText text="› Entry 2" />
+            <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="│  Output" as="tax" />
             <Terminal.WaitForText text="│  Tax check B42: the calculated tax is $4.20." row={tax.row+1} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
-            <Terminal.WaitForText text="› Entry 2" as="entries" />
+            <Terminal.WaitForText text="› Round 2" as="entries" />
             <Terminal.Click at={entries} />
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />
@@ -816,14 +816,14 @@
             <Terminal.Screenshot name="held-before-output" />
             <File path="release-tax">release</File>
             <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
-            <Terminal.WaitForText text="› Entry 2" />
+            <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="│  Output" as="tax" />
             <Terminal.WaitForText text="│  Tax check B42: the calculated tax is $4.20." row={tax.row+1} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
-            <Terminal.WaitForText text="› Entry 2" as="entries" />
+            <Terminal.WaitForText text="› Round 2" as="entries" />
             <Terminal.Click at={entries} />
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />

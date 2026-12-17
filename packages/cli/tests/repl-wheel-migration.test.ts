@@ -132,7 +132,7 @@ describe("wheel remaining migration journeys", () => {
       );
       yield* page.until("source ready", (one) => one.shows(`steps={${at}}`));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("settled entry", (one) => one.shows(`Ready for Entry ${at + 1}`));
+      yield* page.until("settled entry", (one) => one.shows(`Ready for Round ${at + 1}`));
     }
     yield* intoDraft(page);
     yield* page.type("draft-held");
@@ -233,7 +233,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
     yield* page.press("[submit]");
-    yield* page.until("settled", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
     yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
@@ -282,7 +282,7 @@ describe("wheel remaining migration journeys", () => {
     );
     yield* page.until("source", (one) => one.shows("Resize work 89"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("settled", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
     yield* intoDraft(page);
     yield* page.type("draft-retained");
     yield* page.until("Draft", (one) => one.shows("draft-retained"));

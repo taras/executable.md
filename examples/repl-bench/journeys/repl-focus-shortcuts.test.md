@@ -107,7 +107,7 @@
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="> All sessions" />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="> › No entry yet" row={1} />
+      <Terminal.WaitForText text="> › No Round yet" row={1} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="> + New Round" />
       <Repl.Focus.Tabs />

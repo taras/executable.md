@@ -374,7 +374,7 @@ export function drawerOpen(reading: ScreenReading): boolean {
 
 export function* openEntryCatalog(page: ReplPage): Operation<void> {
   const breadcrumb = (one: ScreenReading) =>
-    one.rows.find((line) => /› (Entry \d+|Round \d+|No entry yet)/.test(line));
+    one.rows.find((line) => /› (Round \d+|No Round yet)/.test(line));
   if (!breadcrumb(page.screen())) {
     yield* page.type("\x073");
     yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);

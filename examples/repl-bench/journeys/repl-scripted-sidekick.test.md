@@ -36,7 +36,7 @@
       <ReplBench.Key key="Tab" />
       <ReplBench.WaitForText text=">Submit" />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text={"Ready for Entry "+(index+2)} />
+      <ReplBench.WaitForText text={"Ready for Round "+(index+2)} />
     </Each>
 
     <ReplBench.Focus target="sidekick-composer" />

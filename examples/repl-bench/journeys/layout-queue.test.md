@@ -5,7 +5,7 @@
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
       <Terminal.WaitForText text="TRANSCRIPT" row={1} />
-      <Terminal.WaitForText text="› No entry yet" row={1} />
+      <Terminal.WaitForText text="› No Round yet" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
       <Terminal.WaitForText text="BINDINGS" row={1} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />
@@ -23,7 +23,7 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
-      <Terminal.WaitForText text="No entry yet" as="round" />
+      <Terminal.WaitForText text="No Round yet" as="round" />
       <AssertEquals actual={round.row > composer.row} expected={true} />
       <Terminal.WaitForText text="TRANSCRIPT" row={1} present={false} />
       <Terminal.WaitForText text="History" row={19} />

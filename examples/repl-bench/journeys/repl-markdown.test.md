@@ -45,7 +45,7 @@
       <ReplBench.WaitForText text="Rounds" row={1} as="roundsTab" />
       <ReplBench.Click at={roundsTab} />
       <ReplBench.WaitForText text="* Rounds" row={1} />
-      <ReplBench.WaitForText text="› Entry 1" row={2} as="catalog" />
+      <ReplBench.WaitForText text="› Round 1" row={2} as="catalog" />
       <ReplBench.Click at={catalog} />
       <ReplBench.WaitForText text="1. [ok] entry-1" as="retainedEntry" />
       <ReplBench.Click at={retainedEntry} />

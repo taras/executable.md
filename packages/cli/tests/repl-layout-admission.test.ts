@@ -656,7 +656,7 @@ describe("REPL layout: what a shrinking reading leaves behind", () => {
     for (const key of drawn) {
       expect((observed.cells.get(key) ?? "").trim()).not.toBe("");
     }
-    expect(observed.cells.get("work:crumbs")?.trim()).toContain("› Entry");
+    expect(observed.cells.get("work:crumbs")?.trim()).toContain("› Round");
     expect(observed.cells.get("footer:history")?.trim()).toBe("History");
     expect(readingRows(presenter, observed).some((line) => line.includes("Short."))).toBe(true);
   });
@@ -1600,7 +1600,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       yield* presenter.commit(viewOf(model, NARROW, { state, focused: focusedKey(presenter) }));
       expect(focusedKey(presenter)).toBe(key);
       const rows = presenter.grid.rows();
-      expect(rows[0]).toContain("Ready for Entry 1");
+      expect(rows[0]).toContain("Ready for Round 1");
       expect(rows.at(-1)).toContain("History");
     }
   });
@@ -1672,7 +1672,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(help).not.toContain(`Enter ${action}`);
       expect(help).not.toContain("Esc closes");
       expect(help).not.toContain("Tab regions");
-      expect(presenter.grid.rows()[0]).toContain("Entry 1 question");
+      expect(presenter.grid.rows()[0]).toContain("Round 1 question");
     }
   });
 
@@ -1721,7 +1721,7 @@ describe("Owned footer, History and single-field inventory", () => {
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
     );
-    expect(refusal.rows[0]).toContain("Ready for Entry 1");
+    expect(refusal.rows[0]).toContain("Ready for Round 1");
     expect(refusal.rows[0]).toContain("[ ] Show token usage");
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
@@ -1784,7 +1784,7 @@ describe("Owned footer, History and single-field inventory", () => {
     for (const word of ["History", "─", "[exit]"]) {
       expect(rows[exit.y]).toContain(word);
     }
-    expect(rows[guidance.y]).toContain("Ready for Entry 2");
+    expect(rows[guidance.y]).toContain("Ready for Round 2");
     expect(rows.join(" ")).not.toContain("Tab regions");
     for (const checkpoint of model.checkpoints) {
       expect(rows[0]).not.toContain(checkpoint.label);

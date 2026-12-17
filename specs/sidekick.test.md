@@ -1114,7 +1114,7 @@ before allowing their replies to stream.
           <File path="provider-records.json" as="before" />
           <AssertEquals actual={before} expected={'["Hold the active request."]'} />
           <If condition={mode === "resume"}>
-            <Terminal.WaitForText text="Entry 1 running" row={0} />
+            <Terminal.WaitForText text="Round 1 running" row={0} />
             <Terminal.WaitForText text="[Resume queue]" row={controls.row} as="resume" />
             <Terminal.Click at={resume} />
           </If>
@@ -1136,7 +1136,7 @@ before allowing their replies to stream.
           <File path="provider-records.json" as="after" />
           <AssertEquals actual={after} expected={'["Hold the active request.","' + witness + '"]'} />
           <If condition={mode === "resume"}>
-            <Terminal.WaitForText text="Entry 1 running" row={0} />
+            <Terminal.WaitForText text="Round 1 running" row={0} />
             <File path="round-release">release</File>
             <Terminal.WaitForText text="Round finished." />
           </If>
@@ -1789,8 +1789,8 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
-          <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
-          <Terminal.WaitForText text=" Retry " row={failedReply.row + 2} as="retry" />
+          <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 1} />
+          <Terminal.WaitForText text=" Retry " row={failedReply.row + 1} as="retry" />
           <Terminal.Screenshot name="failed-entry-after-shipping" />
 
           <ReplBench.SidekickProvider.Requests method="session/prompt" as="shippedTurns" />
@@ -2055,7 +2055,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Dispatch complete." />
         <Terminal.WaitForText text="1 ✓" />
-        <Terminal.WaitForText text="1 · ✓ COMPLETED" as="settled" />
+        <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="settled" />
         <Terminal.Click at={settled} />
         <Terminal.WaitForText text="Source" as="sourceTab" />
         <Terminal.Click at={sourceTab} />
@@ -2069,7 +2069,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Key key="Enter" />
         <Terminal.Type text="Check the parcel count." />
         <Terminal.WaitForText text="Check the parcel count." />
-        <Terminal.WaitForText text="1 · ✓ COMPLETED" as="round" />
+        <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
         <Terminal.Click at={round} />
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
@@ -2165,7 +2165,7 @@ waiting in Submit.
       <ReplBench.WaitForText text=">Allow" present={false} />
       <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 1} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <ReplBench.WaitForText text="Read the current Git revision and working-tree status?" />
@@ -2216,7 +2216,7 @@ waiting in Submit.
       <ReplBench.WaitForText text=">Allow" present={false} />
       <ReplBench.WaitForText text="Answer permission" as="pending" />
       <AssertEquals actual={pending.column >= pane.column} expected={true} msg="The pending request is named in the chat column" />
-      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 2} />
+      <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" row={pending.row - 1} />
       <File path="permission-peer.log" as="early" />
       <AssertEquals actual={early} expected="" msg="Presenting the request decided nothing" />
       <File path="sidekick-prompts.jsonl" as="manual" />
@@ -2252,7 +2252,7 @@ waiting in Submit.
       <File path="release-1">{unknownChoice}</File>
       <ReplBench.WaitForText text="option this request did not offer." as="reason" />
       <AssertEquals actual={reason.column >= pane.column} expected={true} />
-      <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={reason.row + 2} />
+      <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={reason.row + 1} />
       <ReplBench.WaitForText text="could not decide: Sidekick chose an option this" as="drawerReason" />
       <AssertEquals actual={drawerReason.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="Deny once" as="retryDeny" />
@@ -2484,14 +2484,13 @@ waiting in Submit.
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <If condition={size.columns === 72}>
           <ReplBench.WaitForText text="git log -1 --oneline" as="lastCommand" />
-          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={lastCommand.row + 2} />
-          <ReplBench.Scroll delta={-1} at={lastCommand} />
+          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={lastCommand.row + 1} />
         </If>
         <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="first" />
-        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 2} />
-        <ReplBench.WaitForText text="git log -1 --oneline" row={first.row + 4} as="second" />
+        <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={first.row + 1} />
+        <ReplBench.WaitForText text="git log -1 --oneline" row={first.row + 2} as="second" />
         <If condition={size.columns !== 72}>
-          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 2} />
+          <ReplBench.WaitForText text=" Answer permission   Let Sidekick decide " row={second.row + 1} />
         </If>
         <ReplBench.WaitForText text="permission requested:" present={false} />
         <ReplBench.Screenshot name={"chat-permission-" + size.columns} />
@@ -2503,8 +2502,8 @@ waiting in Submit.
       <ReplBench.Resize columns={160} rows={36} />
       <ReplBench.WaitForText text="TRANSCRIPT" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="firstChat" />
-      <ReplBench.WaitForText text="git log -1 --oneline" row={firstChat.row + 4} as="commandB" />
-      <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 2} as="delegateB" />
+      <ReplBench.WaitForText text="git log -1 --oneline" row={firstChat.row + 2} as="commandB" />
+      <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 1} as="delegateB" />
       <Repl.Focus.RightReading />
       <ReplBench.Key key="Alt+ArrowDown" />
       <ReplBench.Key key="ArrowDown" />
@@ -2532,7 +2531,7 @@ waiting in Submit.
       <AssertEquals actual={byB.column >= pane.column} expected={true} />
 
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="commandA" />
-      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={commandA.row + 2} as="actions" />
+      <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" row={commandA.row + 1} as="actions" />
       <File path="permission-peer.log" as="pending" />
       <AssertEquals actual={pending.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-B",optionId:"deny-B"}]} />
       <ReplBench.Click at={{row:actions.row,column:actions.column + "Answer permission".length}} />

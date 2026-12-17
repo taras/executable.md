@@ -291,7 +291,7 @@ describe("Paged REPL history", () => {
     yield* waiting.operation;
     yield* page.until(
       "the running third entry with its submitted Draft cleared",
-      (screen) => screen.shows("Entry 3 running") && !screen.shows("New round draft"),
+      (screen) => screen.shows("Round 3 running") && !screen.shows("New round draft"),
     );
     yield* page.press("1 ✓", { onRow: "HEAD" });
     yield* page.until("the first entry selected", (screen) =>
@@ -312,7 +312,7 @@ describe("Paged REPL history", () => {
     terminal.holdPresent?.release();
     yield* page.until(
       "the third entry settled with the first entry Output still shown",
-      (screen) => screen.shows("Ready for Entry 4") && screen.shows("older value"),
+      (screen) => screen.shows("Ready for Round 4") && screen.shows("older value"),
     );
     expect(page.repl.outcome()).toBe(undefined);
   });

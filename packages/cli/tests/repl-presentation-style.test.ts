@@ -726,9 +726,9 @@ function* exchange(page: ReplPage, order: number, one: Exchange): Operation<void
   yield* sendMessage(page, one.asked);
   if (one.outcome === "cancelled") {
     yield* page.until(
-      `Entry ${order} waiting for an answer with its Draft Stop`,
+      `Round ${order} waiting for an answer with its Draft Stop`,
       (reading) =>
-        reading.shows(`Entry ${order} waiting for an answer`) &&
+        reading.shows(`Round ${order} waiting for an answer`) &&
         reading.found("Stop", ROUND_RUNNING) === 1,
     );
     yield* page.press("Stop", ROUND_RUNNING);
@@ -755,7 +755,7 @@ function* reachWorkspace(size: ReplTerminalSize): Operation<ReplPage> {
   page.repl.fake.script({ reply: submitting(`${RUNNING_SOURCE}\n${AGENT_TAIL}`) });
   page.repl.fake.script(HELD_AGENT);
   yield* sendMessage(page, "second request");
-  yield* page.until("Entry 2 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
+  yield* page.until("Round 2 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
   yield* page.repl.fake.holdingTurns(1);
   return page;
 }
@@ -778,7 +778,7 @@ function* reachOutcomes(size: ReplTerminalSize): Operation<ReplPage> {
   yield* page.key("Tab");
   yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
-  yield* page.until("Entry 4 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
+  yield* page.until("Round 4 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
   yield* page.repl.fake.holdingTurns(1);
   page.repl.fake.script({ reply: `${ROUNDING_QUESTION}\n` });
   yield* sendMessage(page, "fifth request");
@@ -936,7 +936,7 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
     where,
     identity: shown("box:identity").includes("XMD REPL"),
     history: shown("box:history").includes("History"),
-    status: /Entry \d+ running/.test(shown("box:identity")),
+    status: /Round \d+ running/.test(shown("box:identity")),
     controls: [
       within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
       within(placed(observed, "footer:exit"), regionOf(observed, "box:history")),
@@ -2260,7 +2260,7 @@ describe("REPL presentation: the one guidance row", () => {
       // And the block still says everything it exists to say, each whole: the
       // state, what the focused control does, the way back to the draft and how
       // to move. No ellipsis, because nothing was cut to get here.
-      expect([size.columns, said.startsWith("Ready for Entry ")]).toEqual([size.columns, true]);
+      expect([size.columns, said.startsWith("Ready for Round ")]).toEqual([size.columns, true]);
       expect([size.columns, said.includes("Enter")]).toEqual([size.columns, true]);
       expect([size.columns, /Tab to (the )?draft/.test(said)]).toEqual([size.columns, true]);
       expect([size.columns, said.includes("Tab regions Alt↑↓")]).toEqual([size.columns, true]);
@@ -5297,7 +5297,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ COMPLETED", "× FAILED", "- INTERRUPTED", "● running"] as const;
+const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● running"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -5404,7 +5404,7 @@ function* walkChat(page: ReplPage, inks: Map<string, CellStyle>): Operation<Chat
       }
     }
     for (const row of reading.rows) {
-      for (const match of row.matchAll(/\[R\] Entry (\d+) · /g)) {
+      for (const match of row.matchAll(/\[R\] Round (\d+) · /g)) {
         works.add(Number(match[1]));
       }
     }
@@ -5566,7 +5566,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     const ancestors = observed.keys.filter((key) => key.startsWith("work:crumb:"));
     expect(ancestors).toHaveLength(1);
     const outer = placed(observed, ancestors[0]);
-    expect(textOf(grid, outer)).toContain(`Entry ${entry.order}`);
+    expect(textOf(grid, outer)).toContain(`Round ${entry.order}`);
     expect(outer.y).toBe(current.y);
     expect(outer.x).toBeLessThan(current.x);
 
@@ -5816,7 +5816,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     ).toEqual([]);
 
     // The chat row goes where it always did: the Sidekick reads that turn.
-    yield* page.press("first request");
+    yield* page.press("first request", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
     yield* page.until(
       "the chat reading that turn",
       (reading) => reading.shows("[U] first request") && reading.shows("[Back to current chat]"),
@@ -6444,8 +6444,8 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       expect({
         where,
         roles: [
-          inks.get("✓ COMPLETED")?.foreground,
-          inks.get("× FAILED")?.foreground,
+          inks.get("✓ completed")?.foreground,
+          inks.get("× failed")?.foreground,
           inks.get("● running")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
