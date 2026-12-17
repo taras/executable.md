@@ -429,7 +429,7 @@ The selected path is live only. It exists only in the operation that selected
 it. Native creation and resume replace the adapter command's first argv member
 with it, and the matching ACP child receives it through its adapter's variable
 — `CLAUDE_CODE_EXECUTABLE` or `CODEX_PATH` — in a transient child-process
-environment. The integrity-pinned ACPX 0.22.0 source closure supplies the
+environment. The integrity-pinned ACPX 0.27.0 source closure supplies the
 child-only environment seam. Its local first-turn materialization barrier
 remains required independently of that released capability. The path enters no
 route, journal, ACPX session option or record, public result, diagnostic,

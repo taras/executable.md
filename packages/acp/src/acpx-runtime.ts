@@ -1,7 +1,7 @@
 /**
  * The ACP runtime this package executes.
  *
- * XMD patches the ACPX 0.22.0 source closure with the backend-acceptance barrier
+ * XMD patches the ACPX 0.27.0 source closure with the backend-acceptance barrier
  * used by strong-declared session creation. See `../vendor/acpx/PROVENANCE.md`.
  */
 // @ts-types="../vendor/acpx/generated/runtime.d.ts"

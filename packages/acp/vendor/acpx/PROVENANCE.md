@@ -1,30 +1,34 @@
 # ACPX vendor provenance
 
 `generated/` is the ACP runtime XMD executes: the runtime closure from npm
-`acpx@0.22.0`, with the existing first-turn materialization contract ported to
-the released session owner. Strict explicit resume, the environment and the
-metadata behavior are supplied by the released base.
+`acpx@0.27.0`, with the existing first-turn materialization contract ported to
+the released session owner. Strict explicit resume, the environment and
+metadata behavior, the atomic session writer and the workflow-role tool deny
+list are supplied by the released base.
 
 - Repository: https://github.com/openclaw/acpx
-- Release commit: `1ed28f2842182fdc0526927b8fbe2f5ba906ab2e`
-- Tag: `v0.22.0`
-- npm tarball SHA-256: `655cb70895c3401a592ff6dda16c00891d5c1115ababef7be3044273400d115e`
-- npm integrity: `sha512-dD+xgRwLFOfwL7/VEdn3zrVNFleFoIA0EUETK35w/e+MeYB5FN5+vKERoV60d4SUirTqX610yb/wN+2OFcjpMQ==`
-- Retrieved: 2026-11-12
+- Release commit: `4799452d51257f6dc1a7cd9ef4e47f3a532735ff`
+- Tag: `v0.27.0`
+- npm tarball SHA-256: `7d2b21552fe1e23fe291b991d3ef43b9148791bbcd52f72505e025b7599b239a`
+- npm integrity: `sha512-CSvn4bXyBrG5YF5ktX5e0uH+eV4n/qZYXv3v67xVkn9EEFkzPFUQcsYkGy5T4BKQxP8jC24J3+VQG75cNW1Yfw==`
+- Retrieved: 2026-12-17
 - License: MIT, copied as `LICENSE` and in `THIRD_PARTY_NOTICES.md`.
 
 The npm provenance and publish attestation subjects match the tarball SHA-512.
 Sigstore verifies the provenance certificate identity as
-`https://github.com/openclaw/acpx/.github/workflows/release.yml@refs/tags/v0.22.0`,
-issued by `https://token.actions.githubusercontent.com`, and verifies both
-transparency proofs. The certificate and SLSA statement name the release commit
-above, which the annotated tag resolves to. The release locks
-`@openclaw/fs-safe@0.27.0`, which `packages/acp` pins for this closure.
+`https://github.com/openclaw/acpx/.github/workflows/release.yml@refs/tags/v0.27.0`,
+issued by `https://token.actions.githubusercontent.com`, verifies the publish
+attestation with the registry key, and both npm registry signatures verify. The
+SLSA statement names the release commit above, which the tag resolves to. The
+release locks `@agentclientprotocol/sdk@2.15.0` and `@openclaw/fs-safe@0.29.0`,
+which `packages/acp` pins for this closure. The closure imports the SDK's
+`/unstable` entry, the full ACP v1 schema; the wire protocol is ACP v1.
 
-`upstream/` holds the exact published bytes of the nine-file runtime closure:
-five JavaScript modules and four declarations. No CLI, flows, source maps or
-nested package are carried. `MANIFEST.json` pins every byte and declares every
-behavioral difference. `scripts/tests/acpx-vendor.test.ts` verifies it offline.
+`upstream/` holds the exact published bytes of the thirteen-file runtime
+closure: nine JavaScript modules and four declarations. No CLI, flows, source
+maps or nested package are carried. `MANIFEST.json` pins every byte and declares
+every behavioral difference. `scripts/tests/acpx-vendor.test.ts` verifies it
+offline.
 
 ## Why the source closure remains
 
@@ -38,6 +42,21 @@ The relative runtime import also resolves under the repository's cached-only,
 no-node-modules build and release compile. dnt includes it in the npm artifact.
 Only `src/acpx-runtime.ts` reaches the closure; its types come from that same
 closure. The ordinary published dependency supports independent client probes.
+
+## Retained changes
+
+Seven behavioral changes remain. #1709 tracks each with its counterpart and the
+condition for removing it; the sections below state the behavior.
+
+| Seam | Counterpart or owner | Remove when |
+| --- | --- | --- |
+| Materialization | #1709 (#648, #1073); no upstream API | A released API preserves explicit backend acceptance, non-asserting occupancy and the joined asserting-save barrier. |
+| `XMD prompt diagnostic:` | openclaw/acpx#1136, proposed in openclaw/acpx#1141 | A release retains the same selected facts on terminal results. |
+| `XMD prompt usage:` | #1159; openclaw/acpx#1092 released requestId lookup only | A release exposes the same per-turn identities and selected readings on every ending. |
+| `XMD exact-model replay:` | #1709 (#1177) | A release skips an identical resumed model and passes the reconnect regressions. |
+| `XMD verified resume:` | openclaw/acpx#1137 | A release enforces a live native identity assertion on exact loads and later reconnects. |
+| `XMD retained command:` | #1709, downstream only | XMD finds and reopens retained sessions across command spelling and range changes. |
+| `XMD tool activity identity:` | openclaw/acpx#1138, proposed in openclaw/acpx#1139 | A release forwards exact nonempty tool-call IDs. |
 
 ## Materialization patch (#648)
 
@@ -74,30 +93,38 @@ accepted promotion's save and finalization; no identity publishes after it ends.
 | Module | Materialization change |
 | --- | --- |
 | `runtime.js` | Deferred ensure, owner-private provisional identity, consumed acceptance, joined promotion and waitable turn barrier. |
-| `queue-owner-runtime-ucHvXJ33.js` | `LiveSessionCheckpoint.runMaterializationExclusive()` excludes checkpoint saves during promotion. |
-| `ipc-CQUNQ8QQ.js` | Read and write the existing `session_materialization` disk marker. |
-| `runtime.d.ts`, `session-options-D9KL7-d8.d.ts` | Declare the ensure input, barrier and pending record. |
+| `queue-owner-runtime-376e499c.js` | `LiveSessionCheckpoint.runMaterializationExclusive()` excludes checkpoint saves during promotion. |
+| `persistence-082ee9f8.js` | Read and write the existing `session_materialization` disk marker. |
+| `runtime.d.ts`, `session-options-05e7f712.d.ts` | Declare the ensure input, barrier and pending record. |
 
 ## Released strict explicit resume (#925)
 
-0.22.0 ships the strictness XMD previously backported from
-[upstream PR #925](https://github.com/openclaw/acpx/pull/925): the in-process
-manager's `exactSessionRecordIds` constraint, its idle admission check, and the
-`strictResume` flag that both cold reconnect paths pass through and that
-excludes fresh recovery, including the unprompted-record `-32603` fallback.
-The strict-resume cases in `tests/released-runtime.test.ts` exercise the
-released implementation. They cover cold prompt and control refusal through
-aliases, replay of saved settings, independent untargeted fallback, explicit
-fresh preparation and admission during active work.
+The released in-process manager's `exactSessionRecordIds` constraint, its idle
+admission check, and the `strictResume` flag that both cold reconnect paths
+pass through exclude fresh recovery. 0.27.0 extends the unprompted-record
+fallback of a same-session load from `-32603` to `-32002`; a strict resume
+refuses both, before any `session/new`, settings write or prompt. The
+strict-resume cases in `tests/released-runtime.test.ts` exercise the released
+implementation. They cover cold prompt and control refusal through aliases and
+verified resume after either code, replay of saved settings, the independent
+untargeted fallback, a reply-bearing record's refusal, explicit fresh
+preparation and admission during active work.
 
 ## Built-in session command keys
 
 XMD derives session keys and checks retained workflow placement using the
 registry's command string. The `XMD retained command:` patch keeps the ACPX
-0.21.1 command spellings for Pi, Codex, Claude, Kilo Code, Mux and OpenCode in
-the embedded registry. The separately installed ACPX CLI uses its 0.22.0
+0.21.1 command spellings and the 0.22.0 adapter ranges for Pi, Codex, Claude,
+Kilo Code, Mux and OpenCode in the embedded registry: `npx pi-acp@^0.0.33`,
+`npx -y @agentclientprotocol/codex-acp@^1.1.5`,
+`npx -y @agentclientprotocol/claude-agent-acp@^0.95.0`,
+`npx -y @kilocode/cli acp`, `npx -y mux@^0.28.0 acp` and
+`npx -y opencode-ai acp`. The ranges stay in the package metadata as well as the
+argv, so installed-package discovery and package-exec fallback name the same
+adapter as the retained command, and Codex and Claude still recognize the 0.22.0
+stock spelling. The separately installed ACPX CLI uses its own release
 defaults. Remove this patch when XMD can find and reopen retained sessions
-across changes to those command spellings.
+across changes to those command spellings and ranges.
 
 ## Selected Prompt failure facts (#1039)
 
@@ -129,19 +156,20 @@ translation together.
 ## Selected Prompt usage (#1159)
 
 The released runtime records a response's `usage` into the session's saved
-conversation and returns only its stop reason and `_meta`; a failed or
-finalization-failed result keeps neither. Its turn exposes the host request ID,
-but not the user-message ID `recordPromptSubmission` generated for that turn.
+conversation and files it under the turn's `requestId`, which is also the
+user-message ID `recordPromptSubmission` saves. It returns only the stop reason
+and `_meta`; a failed or finalization-failed result keeps neither, and no result
+carries quota counters or a source `null`.
 
 The generated correction, bounded by the uniquely named `XMD prompt usage:` seam,
-attaches one `usage` member to every terminal result: the generated
+attaches one `usage` member to every terminal result: the recorded
 `promptMessageId`, its owning `acpxRecordId`, the ACP `sessionId` the turn was
 prompted in, the response's selected token counters and the selected
 `_meta.quota` `token_count`/`model_usage` counters. Only finite nonnegative
 numbers under their original names cross; `null` stays `null`, and a missing or
 malformed value stays absent. Timeout-drain recovery carries the recovered
 response's own usage, and a failed finalization keeps the readings already
-observed. `runPromptTurn` in `queue-owner-runtime-ucHvXJ33.js` hands the
+observed. `runPromptTurn` in `queue-owner-runtime-376e499c.js` hands the
 response's `usage` to the runtime for that selection; `runtime.d.ts` declares
 the member. Persisted session state, reducer behavior and the user-message
 identity ACPX saves are unchanged.
@@ -174,9 +202,11 @@ When a held Codex conversation uses a different executable, XMD supplies the
 expected native identity alongside its existing exact ACP loading target. The
 in-process runtime loads the saved record through the current client and checks
 the live response before replaying preferences or exposing a handle. It keeps
-that check for any cold reconnect by the same runtime. The expected identity is
-never written to the record as a new field. The shared runtime refuses this
-input before work because its ensure cannot make that guarantee.
+that check for any cold reconnect by the same runtime. The check precedes the
+released identity reconciliation, so the identity the released reconnect
+assigns after replaying preferences is always the validated one. The expected
+identity is never written to the record as a new field. The shared runtime
+refuses this input before work because its ensure cannot make that guarantee.
 
 The `XMD verified resume:` seam stays until ACPX can enforce a live native
 identity assertion on an exact retained load, including later reconnects.
@@ -218,7 +248,20 @@ parser. The ACP provider validates the exact ID when it produces live Prompt
 activity or remembers an XMD notice presentation. Permission callbacks keep
 their existing path. The wire regression in `prompt-usage.test.ts` covers
 same-call updates, distinct IDs that trim alike, and an ordinary call whose
-trimmed ID collides with an XMD notice.
+trimmed ID collides with an XMD notice. The released parser still trims, as
+proposed upstream in [openclaw/acpx#1139](https://github.com/openclaw/acpx/pull/1139)
+for [openclaw/acpx#1138](https://github.com/openclaw/acpx/issues/1138).
+
+## Released workflow-role tool controls (#1243)
+
+Released ACPX ([openclaw/acpx#1012](https://github.com/openclaw/acpx/pull/1012),
+since 0.25.0) forwards `sessionOptions.disallowedTools` to Claude's SDK option
+on new, loaded and resumed sessions and retains it as `disallowed_tools` beside
+the session environment. Normalization, record readback, queue requests and
+queue-owner startup keep that field, so a cold reconnect reapplies it without
+the caller supplying it again. No local deny-list patch remains. The
+`claude-workflow-role` CLI profile selects these options for workflow roles.
+Ordinary interactive sessions retain their original defaults.
 
 ## Packaging adaptations and maintenance
 
@@ -229,17 +272,7 @@ adaptations reproduces every otherwise unpatched upstream file exactly.
 Refresh only from an exact integrity-verified npm artifact. Copy its transitive
 runtime closure into `upstream/`, apply the declared local changes to
 `generated/`, refresh the manifest and run Tier AV plus the behavioral tiers.
-The environment and metadata adaptations are retired independently.
 Keep the materialization patch and packaging exceptions until a released API
 preserves explicit backend acceptance, non-asserting occupancy and the joined
-asserting-save barrier. Two released seams never authorize deleting that third
-contract or the complete vendor directory.
-
-### Claude workflow-role tool controls
-
-The carried session-option path forwards `disallowedTools` to Claude's existing
-SDK option and retains it as `disallowed_tools` beside the session environment.
-Normalization, record readback and IPC keep that field. This changes launch-option
-plumbing only; the Claude adapter and SDK producer inputs are unchanged. The
-`claude-workflow-role` CLI profile selects these options for workflow roles.
-Ordinary interactive sessions retain their original defaults.
+asserting-save barrier. Released seams never authorize deleting that contract
+or the complete vendor directory.
