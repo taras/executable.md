@@ -301,6 +301,31 @@ describe("inline Round reading", () => {
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
   });
 
+  it("preserves the authored columns of a multiline delimiter at both sizes", () =>
+    withRenderer(function* (renderer) {
+      const text = '  <Sleep\n    duration="10s"\n  />';
+      const document = roundDocument(
+        entryOf(text),
+        observing([{ name: "Sleep", position: at(text.indexOf("<")) }]),
+        undefined,
+        undefined,
+        roundSources(),
+      );
+      const lines = documentLines(document?.passages ?? []);
+      expect(lines.map((line) => line.text)).toEqual(text.split("\n"));
+      expect(lines.filter((line) => line.badge).map((line) => line.text)).toEqual(["  <Sleep"]);
+      for (const size of [WIDE, NARROW_SIZE]) {
+        const prepared = yield* prepareReading(renderer, size, lines, size === WIDE ? 53 : 72);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+        expect(rows.map((row, i) => row.indexOf(["<Sleep", "duration", "/>"][i]))).toEqual([
+          5, 7, 5,
+        ]);
+      }
+    }));
+
   it("keeps the marker and badge on the first display line of a wrapped invocation", () =>
     withRenderer(function* (renderer) {
       const lines = projection([first, second, timer]).lines;

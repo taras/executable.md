@@ -291,8 +291,8 @@ export function roundDocument(
       passages.push({
         key: "instruction:" + current.key,
         instruction: current === leaf,
-        text: region.source.slice(opening.start, opening.end),
-        indent: slot,
+        text: prefix + region.source.slice(opening.start, opening.end),
+        indent,
         invocation: current,
       });
     }
@@ -303,8 +303,10 @@ export function roundDocument(
     if (closing) {
       passages.push({
         key: current.key + ":close",
-        text: region.source.slice(closing.start, closing.end),
-        indent: indent + indentation(region.source, closing.start),
+        text:
+          indentation(region.source, closing.start) +
+          region.source.slice(closing.start, closing.end),
+        indent,
       });
     }
     prose(end, region.end, true, false);
