@@ -516,9 +516,7 @@ export interface SidekickOwner {
   readonly configurationRefusal: string | undefined;
   readonly followSkipped: ReadonlySet<string>;
   reviewRecovery(): Operation<Result<RecoveryReview>>;
-  uncertainFeedback(
-    conversation: string,
-  ): readonly { readonly response: string; readonly turn: number | undefined }[];
+  uncertainFeedback(conversation: string): readonly string[];
   inspectContinuation(): Operation<Result<void>>;
   prepareLocalReplacement(conversation: string, current: () => boolean): Operation<Result<void>>;
   /**
@@ -1537,10 +1535,10 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
         return [];
       }
       const { records, history } = projected;
-      return history.uncertainFeedback.flatMap(({ at, turn }) => {
+      return history.uncertainFeedbackAt.flatMap((at) => {
         const record = records[at];
         return at !== live && record?.kind === "feedback" && record.conversation === conversation
-          ? [{ response: record.response, turn }]
+          ? [record.response]
           : [];
       });
     }

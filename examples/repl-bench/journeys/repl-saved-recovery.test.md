@@ -4,6 +4,10 @@
     <Repl.Sidekick.Activate />
     <ReplBench.Type text="Inspect output." />
     <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="× Sidekick reply failed" count={1} />
+    <Terminal.Screenshot name="visible-follow-failure" />
+    <ReplBench.Key key="Escape" />
+    <ReplBench.WaitForText text="Click X or press Esc" present={false} />
     <ReplBench.WaitForText text="scripted (unfinished): Failed to import component" />
     <ReplBench.WaitForText text="! Failed to import component" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." />

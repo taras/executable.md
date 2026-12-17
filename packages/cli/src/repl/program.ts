@@ -2211,12 +2211,8 @@ function* drive(
       return {
         conversation: latest.conversation,
         turn: latest.turn,
-        failed:
-          (latest.status === "failed" || latest.reply?.failure !== undefined) &&
-          (latest.asked !== "automatic" ||
-            !sidekick
-              .uncertainFeedback(latest.conversation)
-              .some((request) => request.turn === latest.turn)),
+        failure: latest.reply?.failure ?? latest.incomplete?.failure,
+        failed: latest.status === "failed" || latest.reply?.failure !== undefined,
       };
     }
     let lastSidekickOutcome = latestSidekickOutcome();
@@ -4014,7 +4010,11 @@ function* drive(
         state = {
           ...state,
           sidekickNotice: sidekickOutcome?.failed
-            ? { conversation: sidekickOutcome.conversation, turn: sidekickOutcome.turn }
+            ? {
+                conversation: sidekickOutcome.conversation,
+                turn: sidekickOutcome.turn,
+                failure: sidekickOutcome.failure,
+              }
             : undefined,
         };
       }
@@ -4485,10 +4485,7 @@ function sidekickReadingOf(
     savedRecovery:
       saved === undefined ? undefined : Object.freeze({ id: saved.id, text: saved.text }),
     recovery: owner.recoveryPending,
-    uncertainFeedback:
-      reading === undefined
-        ? undefined
-        : owner.uncertainFeedback(reading).map((request) => request.response),
+    uncertainFeedback: reading === undefined ? undefined : owner.uncertainFeedback(reading),
     ...projectRows(read.value, owner.previewing, live),
     feedback: read.value.feedback,
     followSkipped: owner.followSkipped,

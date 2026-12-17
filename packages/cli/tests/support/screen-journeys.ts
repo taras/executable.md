@@ -283,6 +283,17 @@ export function* sendMessage(page: ReplPage, text: string): Operation<void> {
   yield* page.press(trayFound(reading, ENQUEUE) === 1 ? ENQUEUE : SEND, TRAY_CONTROLS);
 }
 
+export function* dismissFailureNotice(page: ReplPage): Operation<void> {
+  yield* page.until("the provider failure notification", (one) =>
+    one.shows("× Sidekick reply failed"),
+  );
+  yield* page.key("Escape");
+  yield* page.until(
+    "the dismissed failure notification",
+    (one) => !one.shows("× Sidekick reply failed"),
+  );
+}
+
 /** Ask the Sidekick something and wait for a reply that shows this. */
 export function* asked(page: ReplPage, text: string, shown: string): Operation<void> {
   yield* sendMessage(page, text);

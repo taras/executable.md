@@ -130,8 +130,10 @@
           <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
-        <Terminal.WaitForText text="X" row={last.row} as="lastRemove" />
-        <Terminal.Click at={lastRemove} />
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text="> X" row={last.row} />
+        <Terminal.Screenshot name="keyboard-queue-removal" />
+        <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Compare the parcel image." present={false} />
         <Terminal.WaitForText text="Queue" at={{row:last.row-1,column:last.column}} present={false} />
         <Terminal.Screenshot name="queue-empty-narrow" />
