@@ -869,7 +869,7 @@
           <Terminal.WaitForText text="↓ more" as="cue" />
           <Terminal.WaitForText text="Queue witness 1" row={cue.row + 1} as="first" />
           <Terminal.WaitForText text="Send sidekick a message" as="composer" />
-          <Terminal.WaitForText text="Round 1 · ● running" as="conversation" />
+          <Terminal.WaitForText text="[R] Round 1 · ● running" as="conversation" />
           <AssertEquals actual={conversation.row < cue.row} expected={true} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number <= size[2]}>
@@ -908,7 +908,7 @@
             </If>
           </Each>
           <Terminal.WaitForText text="Send sidekick a message" row={composer.row} />
-          <Terminal.WaitForText text="Round 1 · ● running" row={conversation.row} />
+          <Terminal.WaitForText text="[R] Round 1 · ● running" row={conversation.row} />
           <Terminal.Type text="Still drafting" />
           <Terminal.Region name="sidekick-composer" focused={true}>
             <Terminal.WaitForText text="Still drafting" />

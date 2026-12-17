@@ -67,7 +67,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <ReplBench.WaitForText text="Sidekick is deciding" count={2} />
       <ReplBench.WaitForText text="Answer permission" as="answer" />
-      <ReplBench.WaitForText text="Sidekick is deciding" row={answer.row+2} as="inChat" />
+      <ReplBench.WaitForText text="Sidekick is deciding" row={answer.row+1} as="inChat" />
       <AssertEquals actual={inChat.column >= pane.column} expected={true} />
       <ReplBench.WaitForText text="Deny once" as="deny" />
       <ReplBench.WaitForText text="Sidekick is deciding" row={deny.row+1} as="inDrawer" />
