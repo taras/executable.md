@@ -563,7 +563,13 @@ that turn is accepted:
     the prompt says the turn was spent and the phase says the launch may go on.
     Only the backend's explicit acceptance of that turn promotes the provider
     record and asserts the native identity. A turn that fails stops the launch
-    here, before any detach and before any native process exists.
+    here, before any detach and before any native process exists. From the
+    preparation's ensure until that acceptance, the provisional session is
+    sealed against cold access (specs/acp-client-spec.md §Creation): if its
+    owner is lost, the turn's cold launch is refused before any load, new
+    session or prompt, and the launch fails with no detach or native UI.
+    Launch materialization is never prepared again automatically; retained
+    request ids, phase order, quiescence and replay are unchanged.
 12. Only after a successful materialization — or immediately, where none was
     owed — the provider closes or detaches the ACP session and waits for that
     owner to terminate, and XMD commits `detached`.

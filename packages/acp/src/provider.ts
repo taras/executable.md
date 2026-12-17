@@ -31,10 +31,11 @@ import {
   stream,
   suspend,
   until,
+  resource,
   useScope,
   withResolvers,
 } from "effection";
-import type { Operation, Result, Scope, Stream } from "effection";
+import type { Operation, Result, Scope, Stream, Subscription } from "effection";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -51,6 +52,8 @@ import { AgentConversationProvider } from "@executablemd/agent/api";
 import type { JsonObject } from "@executablemd/core";
 import type {
   ExecutableBuildBindingV1,
+  PromptUsage,
+  PromptUsageReporter,
   AgentOptions,
   ProviderSessionConfiguration,
   AgentOptionsRequest,
@@ -83,7 +86,7 @@ import {
   applySessionConfiguration,
   sessionUnusable,
 } from "./session-configuration.ts";
-import type { ConfigurationTarget } from "./session-configuration.ts";
+import type { AgentOptionSelectors, ConfigurationTarget } from "./session-configuration.ts";
 import { allocatesIdentity, bindsBuild } from "./native-launch.ts";
 import type {
   BoundProviderReturnedAdapter,
@@ -129,6 +132,12 @@ import type { PromptUsageHost, TurnUsage } from "./usage.ts";
 import { checkpointFromResult } from "./checkpoint.ts";
 import { resolveSessionDetails } from "./session-key.ts";
 import { useSerialQueues } from "./serial-queue.ts";
+import {
+  composeLifecycle,
+  createAdmissionGate,
+  lostBeforeHandoff,
+} from "./provisional-admission.ts";
+import type { AdmissionGate, Preparation } from "./provisional-admission.ts";
 import {
   AgentSessionBusy,
   AgentSessionRecoveryRequired,
@@ -435,6 +444,67 @@ interface RuntimeEntry {
    * build a second child for the same build while the first is still talking.
    */
   active: number;
+  /** This runtime's process admission for its provisional sessions. */
+  gate: AdmissionGate;
+}
+
+/**
+ * Where an ensure that owes a first-turn acceptance reports the preparation its
+ * runtime registered. Filled during the ensure, so a caller can still read it
+ * when the ensure itself fails.
+ */
+interface ProvisionalSlot {
+  preparation?: Preparation;
+  /** The ACPX record the answered handle names. */
+  recordKey?: string;
+}
+
+/**
+ * A usage receiver whose reports wait until their attempt is decided.
+ *
+ * A kept attempt forwards what it held and everything after; an abandoned one
+ * forwards nothing, because a preparation that sent no prompt took no turn.
+ */
+function deferredUsage(report: PromptUsageReporter | undefined): {
+  readonly report: PromptUsageReporter;
+  decide(kept: boolean): void;
+} {
+  let decided: boolean | undefined;
+  let held: PromptUsage | undefined;
+  return {
+    report(usage) {
+      if (decided === undefined) {
+        held = usage;
+      } else if (decided) {
+        report?.(usage);
+      }
+    },
+    decide(kept) {
+      if (decided !== undefined) {
+        return;
+      }
+      decided = kept;
+      if (kept && held !== undefined) {
+        report?.(held);
+      }
+      held = undefined;
+    },
+  };
+}
+
+/**
+ * The failure an operation ends with when its fresh preparation was lost too.
+ *
+ * Both preparations' own failures are kept. Nothing was sent to either, and no
+ * remote code is invented for the outcome.
+ */
+function exhaustedRecovery(sessionKey: string, first: unknown, second: unknown): AggregateError {
+  return new AggregateError(
+    [toError(first), toError(second)],
+    `session "${sessionKey}" lost the agent process that prepared it before its first turn ` +
+      `was sent, and lost the one fresh preparation made to replace it as well. Nothing was ` +
+      `sent to either; a later Prompt may try again.`,
+  );
 }
 
 /**
@@ -483,6 +553,12 @@ interface ManagedSession extends DetachedSession {
    * close, detach and teardown goes through the one that made the handle.
    */
   runtime: RuntimeEntry;
+  /**
+   * The provisional preparation this handle was created under, if it owes a
+   * first-turn acceptance. Its gate refuses cold launches for the session until
+   * the turn is accepted or the handle's close settles.
+   */
+  preparation?: Preparation;
   /**
    * True once a turn has started against this session.
    *
@@ -1374,11 +1450,22 @@ function* useAcpxProviderState(
     if (options === undefined) {
       throw new Error("the selected ACP runtime was released during preparation");
     }
+    // One gate per runtime, so a preparation's admission is decided by the
+    // runtime that made its handle and by nothing another partition does.
+    const gate = createAdmissionGate();
     const entry: RuntimeEntry = {
-      runtime: createRuntime(options),
+      runtime: createRuntime({
+        ...options,
+        processLifecycle: composeLifecycle(options.processLifecycle, gate.lifecycle),
+        onAcpMessage: (direction, message) => {
+          gate.observe(direction, message);
+          options.onAcpMessage?.(direction, message);
+        },
+      }),
       partition,
       handles: 0,
       active: 1,
+      gate,
     };
     if (partition === undefined) {
       unbound = entry;
@@ -1476,6 +1563,9 @@ function* useAcpxProviderState(
     if (!owned.delete(session)) {
       return;
     }
+    // Only a settled close stops guarding: a provisional owner whose close
+    // failed keeps its session sealed against cold launches until teardown.
+    session.preparation?.retire();
     session.runtime.handles = Math.max(0, session.runtime.handles - 1);
     evictIfIdle(session.runtime);
   }
@@ -1503,11 +1593,30 @@ function* useAcpxProviderState(
     input: AcpRuntimeEnsureInput,
     toSession: (handle: AcpRuntimeHandle, entry: RuntimeEntry) => ManagedSession,
     acquired?: (session: ManagedSession) => void,
+    provisional?: ProvisionalSlot,
   ): Operation<ManagedSession> {
     return scoped(function* (): Operation<ManagedSession> {
       let claimed: RuntimeEntry | undefined;
       let pending: Promise<AcpRuntimeHandle> | undefined;
       let settled = false;
+      /**
+       * The answered handle as a ledger entry under this ensure's preparation.
+       * The preparation is sealed in the same step, so no later launch for this
+       * session on this runtime starts beneath the provisional handle.
+       */
+      const adopt = (handle: AcpRuntimeHandle, entry: RuntimeEntry): ManagedSession => {
+        const session = toSession(handle, entry);
+        const preparation = provisional?.preparation;
+        if (provisional !== undefined) {
+          provisional.recordKey = handle.acpxRecordId ?? input.sessionKey;
+        }
+        if (preparation !== undefined) {
+          preparation.seal(handle.backendSessionId);
+          session.preparation = preparation;
+        }
+        adoptHandle(session);
+        return session;
+      };
 
       // Registered before anything is claimed or published, and before the
       // ensure is started, because all of those are synchronous and this is
@@ -1540,6 +1649,7 @@ function* useAcpxProviderState(
           ),
         );
         if (answered === undefined) {
+          provisional?.preparation?.retire();
           releaseReservation(entry);
           return;
         }
@@ -1547,8 +1657,7 @@ function* useAcpxProviderState(
         // ledger before it is given up — a close that fails then leaves it
         // owned, the session unquiesced and the partition standing, exactly as
         // a close that fails anywhere else does.
-        const late = toSession(answered, entry);
-        adoptHandle(late);
+        const late = adopt(answered, entry);
         yield* abandonHandle(late, "cancelled before the session was established");
       });
 
@@ -1568,6 +1677,11 @@ function* useAcpxProviderState(
       // publication and the claim that keeps it alive.
       const entry = electRuntime(partition, options);
       claimed = entry;
+      // Registered with the runtime that will run the ensure, before it starts,
+      // so the ensure's own startup and command probes are this preparation's.
+      if (provisional !== undefined) {
+        provisional.preparation = entry.gate.admit(input.sessionKey);
+      }
       pending = entry.runtime.ensureSession(input);
 
       let handle: AcpRuntimeHandle;
@@ -1578,11 +1692,11 @@ function* useAcpxProviderState(
         // partition this one is no longer standing on. The cleanup above would
         // reach the same answer; this reaches it now.
         settled = true;
+        provisional?.preparation?.retire();
         releaseReservation(entry);
         throw error;
       }
-      const session = toSession(handle, entry);
-      adoptHandle(session);
+      const session = adopt(handle, entry);
       settled = true;
       acquired?.(session);
       return session;
@@ -1928,6 +2042,8 @@ function* useAcpxProviderState(
      * acceptance rather than after this ensure.
      */
     deferEstablished?: boolean;
+    /** Register this ensure's provisional preparation with its runtime's gate. */
+    provisional?: ProvisionalSlot;
     resumeFailureStage?: "held-session-ensure" | "prompt-ensure" | "session-ensure";
   }
 
@@ -2062,6 +2178,8 @@ function* useAcpxProviderState(
             ...(prepared.continuation === undefined ? {} : { continuation: prepared.continuation }),
           };
         },
+        undefined,
+        intent.provisional,
       );
     } catch (error) {
       // A held reopening loads this provider's own record, so its failure is
@@ -2863,6 +2981,10 @@ function* useAcpxProviderState(
       }
       throw accepted.error;
     }
+    // Accepted: whatever happens next, this preparation is no longer one a
+    // fresh preparation may replace.
+    entry.preparation?.accept();
+    yield* verifyPromotion(entry, accepted.value);
     const identity: AcpxSessionIdentity = {
       acpxRecordId: accepted.value.acpxRecordId,
       ...(entry.handle.backendSessionId === undefined
@@ -2893,6 +3015,43 @@ function* useAcpxProviderState(
     }
     publishSessionIdentity(entry.session, identity);
     entry.state = "existing";
+    // Established now: the ordinary rules for an established session govern
+    // any later launch, and this provisional guard has nothing left to refuse.
+    entry.preparation?.retire();
+  }
+
+  /**
+   * Hold the promoted record to the acceptance before anything is mapped.
+   *
+   * The record must be established, and its record id, loading target and
+   * native assertion must be the ones the acceptance and this handle name. A
+   * disagreement is an invariant failure: the handle is given up, nothing is
+   * mapped or published, and no fresh preparation follows.
+   */
+  function* verifyPromotion(
+    entry: ManagedSession,
+    accepted: AcpRuntimeMaterialization,
+  ): Operation<void> {
+    // A persistent ACPX record is kept under its session key.
+    const record = yield* until(store.load(entry.session.sessionKey));
+    const agrees =
+      record !== undefined &&
+      record.sessionMaterialization?.state !== "pending" &&
+      accepted.acpxRecordId === (entry.handle.acpxRecordId ?? accepted.acpxRecordId) &&
+      (entry.handle.backendSessionId === undefined ||
+        record.acpSessionId === entry.handle.backendSessionId) &&
+      record.agentSessionId === accepted.agentSessionId;
+    if (agrees) {
+      return;
+    }
+    yield* abandonHandle(entry, "promoted identity mismatch");
+    if (!holding(entry.session.sessionKey)) {
+      detachSessionHandle(entry.session.sessionKey, entry);
+    }
+    throw new Error(
+      `session "${entry.session.sessionKey}" was accepted, but its saved record does not ` +
+        `name the conversation this turn was prompted in, so it is not retained`,
+    );
   }
 
   /**
@@ -2981,6 +3140,11 @@ function* useAcpxProviderState(
           current.unusable = true;
         }
       },
+      restoring: () => {
+        if (entry.preparation !== undefined) {
+          entry.preparation.call = "restore";
+        }
+      },
     };
   }
 
@@ -3030,10 +3194,21 @@ function* useAcpxProviderState(
     entry: ManagedSession,
     configuration: SessionConfiguration,
   ): Operation<SessionConfiguration> {
-    const selectors = yield* applySessionConfiguration(
-      configurationTarget(agentName, entry, true),
-      configuration,
-    );
+    const preparation = entry.preparation;
+    if (preparation !== undefined) {
+      preparation.call = "configure";
+    }
+    let selectors: AgentOptionSelectors;
+    try {
+      selectors = yield* applySessionConfiguration(
+        configurationTarget(agentName, entry, true),
+        configuration,
+      );
+    } finally {
+      if (preparation !== undefined) {
+        preparation.call = "settle";
+      }
+    }
     return {
       ...(configuration.model === undefined ? {} : { model: selectors.model?.set.selected ?? "" }),
       ...(configuration.effort === undefined
@@ -3218,191 +3393,278 @@ function* useAcpxProviderState(
           const resumeSessionId = construction?.resumeSessionId;
           const constructing =
             state === "new" && resumeSessionId === undefined && prepared.kind === "details";
-          const entry = yield* ensureFromPrepared(agentName, prepared, {
-            ...(construction === undefined ? {} : { build: construction.build }),
-            ...(resumeSessionId === undefined ? {} : { attachment: { resumeSessionId } }),
-            state,
-            resumeFailureStage: "prompt-ensure",
-            materialization:
-              constructing && adapterFor(agentName)?.acceptance === "first-turn-acceptance",
-            deferEstablished:
-              constructing && adapterFor(agentName)?.acceptance === "first-turn-acceptance",
-          });
-          // From here this session has been spoken to, whatever the cache
-          // later says, so nothing may discard it to install a new layer.
-
-          // Before the turn, and after the conversation exists: a prompt sent
-          // under the wrong model is a turn that cannot be taken back, so the
-          // values are applied and verified first and the turn only follows a
-          // configuration this provider put into force.
-          if (desired !== undefined) {
-            yield* configureSession(agentName, entry, desired);
-          }
-
-          const scope = yield* useScope();
-          const recordKey = entry.handle.acpxRecordId ?? entry.session.sessionKey;
-          // Route by the record's ACP session id, refreshed on demand so
-          // a reconnect that updates the record mid-turn (ACPX
-          // checkpoints it before the prompt runs) still routes to this
-          // scope's policy.
-          const refresh = () =>
-            (function* () {
-              const record = yield* until(store.load(recordKey));
-              if (!record) {
-                return undefined;
-              }
-              return { acpSessionId: record.acpSessionId, agentSessionId: record.agentSessionId };
-            })();
-          const initial = yield* refresh();
-          if (initial?.agentSessionId !== undefined) {
-            entry.session.agentSessionId = initial.agentSessionId;
-          }
-          const activeSessionId = initial?.acpSessionId ?? entry.handle.backendSessionId;
-          let registration: import("./permission-bridge.ts").Registration | undefined;
-          if (activeSessionId !== undefined) {
-            registration = bridge.register(activeSessionId, scope, entry.session, refresh);
-            yield* ensure(() => {
-              registration?.unregister();
-            });
-          }
-
-          const callbacks = agentName === "xmd" ? registration : undefined;
-          const timeoutMs = options?.timeout;
-          const requestId = randomUUID();
-          // The runtime that made this handle, never "the" runtime: a turn
-          // started through another partition would be a second child in a
-          // conversation the first already owns.
-          const turn = entry.runtime.runtime.startTurn({
-            handle: entry.handle,
-            text: content,
-            ...(options?.images === undefined ? {} : { attachments: [...options.images] }),
-            mode: "prompt",
-            requestId,
-            timeoutMs,
-            ...(callbacks === undefined
-              ? {}
-              : {
-                  onElicitation: (request, context) =>
-                    scope
-                      .run(function* (): Operation<
-                        Result<import("./acpx-runtime.ts").AcpElicitationResponse>
-                      > {
-                        try {
-                          return Ok(yield* callbacks.elicitation(request, context.signal));
-                        } catch (error) {
-                          return Err(toError(error));
-                        }
-                      })
-                      .then((result) => {
-                        if (!result.ok) {
-                          throw result.error;
-                        }
-                        return result.value;
-                      }),
-                }),
-          });
-          activeTurns.add(turn);
-          const usage: TurnUsage | undefined =
-            reportUsage === undefined || promptUsageHost === undefined
-              ? undefined
-              : turnUsage(reportUsage, {
-                  agent: agentName,
-                  requestId,
-                  host: promptUsageHost,
-                  ...adapterUsageBuild(agentName, agentCommandOf(prepared)),
-                });
-          let completed = false;
-          yield* ensure(function* () {
-            activeTurns.delete(turn);
-            if (!completed) {
-              try {
-                yield* until(turn.cancel());
-              } catch (error) {
-                cleanupErrors.push(toError(error));
-              }
-            }
-          });
-
-          // Registered after the turn exists and before its events are
-          // consumed, so a permission request arriving mid-turn reaches the
-          // turn it belongs to and nothing else.
-          const denials = { denied: false };
-          if (strict) {
-            const sessionKey = entry.session.sessionKey;
-            inFlight.set(sessionKey, denials);
-            yield* ensure(() => {
-              if (inFlight.get(sessionKey) === denials) {
-                inFlight.delete(sessionKey);
-              }
-            });
-          }
-
-          if (
-            constructing &&
-            adapterFor(agentName)?.acceptance === "first-turn-acceptance" &&
-            prepared.kind === "details"
-          ) {
-            yield* materialize(entry, prepared.details, turn, usage);
-          } else {
+          // Only an ordinary first Prompt constructing a strong-declared session
+          // holds a provisional preparation, and only it may prepare fresh once.
+          const provisional =
+            constructing && adapterFor(agentName)?.acceptance === "first-turn-acceptance";
+          let lost: unknown;
+          for (;;) {
+            const slot: ProvisionalSlot = {};
+            const cleanupBefore = cleanupErrors.length;
+            const poisonedBefore = managed.get(prepared.sessionKey)?.unusable === true;
+            // Held until this attempt is decided: an abandoned preparation sent
+            // nothing, so what it would report is not this Prompt's turn.
+            const attemptUsage = deferredUsage(reportUsage);
             try {
-              yield* until(turn.promptStarted);
-            } catch (error) {
-              throw sessionResumeFailure(error, entry.session.sessionKey, {
-                stage: "runtime-turn",
-                requestId: turn.requestId,
+              // One preparation's work, owned as a resource: a successful one
+              // stays alive with the subscription it provides, and a failed one
+              // has retired its registrations and settled its turn before the
+              // error reaches the decision below.
+              return yield* resource<Subscription<AgentPromptEvent, string>>(function* (provide) {
+                const entry = yield* ensureFromPrepared(agentName, prepared, {
+                  ...(construction === undefined ? {} : { build: construction.build }),
+                  ...(resumeSessionId === undefined ? {} : { attachment: { resumeSessionId } }),
+                  state,
+                  resumeFailureStage: "prompt-ensure",
+                  materialization: provisional,
+                  deferEstablished: provisional,
+                  ...(provisional ? { provisional: slot } : {}),
+                });
+                // From here this session has been spoken to, whatever the cache
+                // later says, so nothing may discard it to install a new layer.
+
+                // Before the turn, and after the conversation exists: a prompt sent
+                // under the wrong model is a turn that cannot be taken back, so the
+                // values are applied and verified first and the turn only follows a
+                // configuration this provider put into force.
+                if (desired !== undefined) {
+                  yield* configureSession(agentName, entry, desired);
+                }
+
+                const scope = yield* useScope();
+                const recordKey = entry.handle.acpxRecordId ?? entry.session.sessionKey;
+                // Route by the record's ACP session id, refreshed on demand so
+                // a reconnect that updates the record mid-turn (ACPX
+                // checkpoints it before the prompt runs) still routes to this
+                // scope's policy.
+                const refresh = () =>
+                  (function* () {
+                    const record = yield* until(store.load(recordKey));
+                    if (!record) {
+                      return undefined;
+                    }
+                    return {
+                      acpSessionId: record.acpSessionId,
+                      agentSessionId: record.agentSessionId,
+                    };
+                  })();
+                const initial = yield* refresh();
+                if (initial?.agentSessionId !== undefined) {
+                  entry.session.agentSessionId = initial.agentSessionId;
+                }
+                const activeSessionId = initial?.acpSessionId ?? entry.handle.backendSessionId;
+                let registration: import("./permission-bridge.ts").Registration | undefined;
+                if (activeSessionId !== undefined) {
+                  registration = bridge.register(activeSessionId, scope, entry.session, refresh);
+                  yield* ensure(() => {
+                    registration?.unregister();
+                  });
+                }
+
+                const callbacks = agentName === "xmd" ? registration : undefined;
+                const timeoutMs = options?.timeout;
+                const requestId = randomUUID();
+                if (entry.preparation !== undefined) {
+                  entry.preparation.call = "turn";
+                }
+                // The runtime that made this handle, never "the" runtime: a turn
+                // started through another partition would be a second child in a
+                // conversation the first already owns.
+                const turn = entry.runtime.runtime.startTurn({
+                  handle: entry.handle,
+                  text: content,
+                  ...(options?.images === undefined ? {} : { attachments: [...options.images] }),
+                  mode: "prompt",
+                  requestId,
+                  timeoutMs,
+                  ...(callbacks === undefined
+                    ? {}
+                    : {
+                        onElicitation: (request, context) =>
+                          scope
+                            .run(function* (): Operation<
+                              Result<import("./acpx-runtime.ts").AcpElicitationResponse>
+                            > {
+                              try {
+                                return Ok(yield* callbacks.elicitation(request, context.signal));
+                              } catch (error) {
+                                return Err(toError(error));
+                              }
+                            })
+                            .then((result) => {
+                              if (!result.ok) {
+                                throw result.error;
+                              }
+                              return result.value;
+                            }),
+                      }),
+                });
+                activeTurns.add(turn);
+                const usage: TurnUsage | undefined =
+                  reportUsage === undefined || promptUsageHost === undefined
+                    ? undefined
+                    : turnUsage(attemptUsage.report, {
+                        agent: agentName,
+                        requestId,
+                        host: promptUsageHost,
+                        ...adapterUsageBuild(agentName, agentCommandOf(prepared)),
+                      });
+                let completed = false;
+                yield* ensure(function* () {
+                  activeTurns.delete(turn);
+                  if (!completed) {
+                    try {
+                      yield* until(turn.cancel());
+                    } catch (error) {
+                      cleanupErrors.push(toError(error));
+                    }
+                  }
+                });
+
+                // Registered after the turn exists and before its events are
+                // consumed, so a permission request arriving mid-turn reaches the
+                // turn it belongs to and nothing else.
+                const denials = { denied: false };
+                if (strict) {
+                  const sessionKey = entry.session.sessionKey;
+                  inFlight.set(sessionKey, denials);
+                  yield* ensure(() => {
+                    if (inFlight.get(sessionKey) === denials) {
+                      inFlight.delete(sessionKey);
+                    }
+                  });
+                }
+
+                if (
+                  constructing &&
+                  adapterFor(agentName)?.acceptance === "first-turn-acceptance" &&
+                  prepared.kind === "details"
+                ) {
+                  yield* materialize(entry, prepared.details, turn, usage);
+                } else {
+                  try {
+                    yield* until(turn.promptStarted);
+                  } catch (error) {
+                    throw sessionResumeFailure(error, entry.session.sessionKey, {
+                      stage: "runtime-turn",
+                      requestId: turn.requestId,
+                    });
+                  }
+                }
+
+                const name = asName(context.session);
+                if (name !== undefined) {
+                  sessionNames.set(entry.session, name);
+                }
+                const sessionName = sessionNames.get(entry.session);
+                const channel = createChannel<AgentPromptEvent, string>();
+                const subscription = yield* channel;
+                yield* spawn(() =>
+                  consumeTurn(
+                    turn,
+                    // The value this turn ran in, as the caller named it: for a
+                    // configured turn that is the authentic use, which is the exact
+                    // session and also the only thing that can say what it was put
+                    // under. A record is written from this, so it has to be what
+                    // actually ran rather than what an element once held. A name
+                    // resolves to the session it named, which carries no settings.
+                    {
+                      agent: agentName,
+                      session: ranIn ?? entry.session,
+                      ...(sessionName === undefined ? {} : { sessionName }),
+                    },
+                    channel,
+                    () => {
+                      completed = true;
+                    },
+                    () => (denials.denied ? new AgentToolPermissionRefused() : undefined),
+                    launchCoordinator === undefined
+                      ? undefined
+                      : (terminal, token) => launchCoordinator.checkpoint(terminal, token),
+                    callbacks,
+                    callbacks === undefined
+                      ? undefined
+                      : function* () {
+                          yield* until(
+                            entry.runtime.runtime.close({
+                              handle: entry.handle,
+                              reason: "XMD callback or response stream failed",
+                            }),
+                          );
+                          releasedHandle(entry);
+                          detachSessionHandle(entry.session.sessionKey, entry);
+                        },
+                    usage,
+                  ),
+                );
+                attemptUsage.decide(true);
+                yield* provide(subscription);
               });
+            } catch (error) {
+              const preparation = slot.preparation;
+              if (preparation === undefined || !lostBeforeHandoff(preparation)) {
+                attemptUsage.decide(true);
+                throw error;
+              }
+              if (lost !== undefined) {
+                attemptUsage.decide(true);
+                throw exhaustedRecovery(prepared.sessionKey, lost, error);
+              }
+              if (
+                !(yield* disposedForRecovery(preparation, slot, prepared.sessionKey, cleanupBefore))
+              ) {
+                attemptUsage.decide(true);
+                throw error;
+              }
+              // The one fresh preparation this operation may make. Its settings
+              // are applied again from the same request, so poisoning that only
+              // restoring the abandoned, never-prompted conversation produced is
+              // not this session's; poisoning it already had stays.
+              attemptUsage.decide(false);
+              lost = error;
+              if (!poisonedBefore) {
+                const detached = managed.get(prepared.sessionKey);
+                if (detached !== undefined && !isLive(detached)) {
+                  delete detached.unusable;
+                }
+              }
             }
           }
-
-          const name = asName(context.session);
-          if (name !== undefined) {
-            sessionNames.set(entry.session, name);
-          }
-          const sessionName = sessionNames.get(entry.session);
-          const channel = createChannel<AgentPromptEvent, string>();
-          const subscription = yield* channel;
-          yield* spawn(() =>
-            consumeTurn(
-              turn,
-              // The value this turn ran in, as the caller named it: for a
-              // configured turn that is the authentic use, which is the exact
-              // session and also the only thing that can say what it was put
-              // under. A record is written from this, so it has to be what
-              // actually ran rather than what an element once held. A name
-              // resolves to the session it named, which carries no settings.
-              {
-                agent: agentName,
-                session: ranIn ?? entry.session,
-                ...(sessionName === undefined ? {} : { sessionName }),
-              },
-              channel,
-              () => {
-                completed = true;
-              },
-              () => (denials.denied ? new AgentToolPermissionRefused() : undefined),
-              launchCoordinator === undefined
-                ? undefined
-                : (terminal, token) => launchCoordinator.checkpoint(terminal, token),
-              callbacks,
-              callbacks === undefined
-                ? undefined
-                : function* () {
-                    yield* until(
-                      entry.runtime.runtime.close({
-                        handle: entry.handle,
-                        reason: "XMD callback or response stream failed",
-                      }),
-                    );
-                    releasedHandle(entry);
-                    detachSessionHandle(entry.session.sessionKey, entry);
-                  },
-              usage,
-            ),
-          );
-          return subscription;
         });
       },
     };
+  }
+
+  /**
+   * Give up a lost preparation, and say whether a fresh one may replace it.
+   *
+   * The attempt's own registrations and turn have already joined. The handle
+   * must close through its runtime with no cleanup failure captured, leaving
+   * nothing in the ledger, and the saved record must still be the pending
+   * occupancy this preparation created, asserting nothing.
+   */
+  function* disposedForRecovery(
+    preparation: Preparation,
+    slot: ProvisionalSlot,
+    sessionKey: string,
+    cleanupBefore: number,
+  ): Operation<boolean> {
+    yield* releaseHandle(sessionKey);
+    if (holding(sessionKey) || cleanupErrors.length !== cleanupBefore) {
+      return false;
+    }
+    let record: AcpSessionRecord | undefined;
+    try {
+      record = yield* until(store.load(slot.recordKey ?? sessionKey));
+    } catch {
+      return false;
+    }
+    return (
+      record !== undefined &&
+      record.sessionMaterialization?.state === "pending" &&
+      record.agentSessionId === undefined &&
+      record.acpSessionId === preparation.acpSessionId
+    );
   }
 
   function refusal(
@@ -3880,27 +4142,37 @@ function* useAcpxProviderState(
     // could not close through its creator.
     let managedEntry: ManagedSession;
     try {
-      managedEntry = yield* ensureThrough(build, ensureInput, (handle, entry) => {
-        const session: Session = { sessionKey, cwd: sessionCwd };
-        if (handle.agentSessionId !== undefined) {
-          session.agentSessionId = handle.agentSessionId;
-        }
-        if (plan === undefined) {
-          publishSessionIdentity(session, { agentSessionId: handle.agentSessionId });
-        }
-        // Established by construction when nothing is owed: this adapter's
-        // provider returns the identity, so the session exists the moment the
-        // ensure answers. A launch that owes a turn holds pending details instead,
-        // and the accepted turn is what establishes it.
-        return {
-          handle,
-          runtime: entry,
-          agentCommand,
-          cwd: sessionCwd,
-          session,
-          state: plan === undefined ? "existing" : "new",
-        };
-      });
+      managedEntry = yield* ensureThrough(
+        build,
+        ensureInput,
+        (handle, entry) => {
+          const session: Session = { sessionKey, cwd: sessionCwd };
+          if (handle.agentSessionId !== undefined) {
+            session.agentSessionId = handle.agentSessionId;
+          }
+          if (plan === undefined) {
+            publishSessionIdentity(session, { agentSessionId: handle.agentSessionId });
+          }
+          // Established by construction when nothing is owed: this adapter's
+          // provider returns the identity, so the session exists the moment the
+          // ensure answers. A launch that owes a turn holds pending details instead,
+          // and the accepted turn is what establishes it.
+          return {
+            handle,
+            runtime: entry,
+            agentCommand,
+            cwd: sessionCwd,
+            session,
+            state: plan === undefined ? "existing" : "new",
+          };
+        },
+        undefined,
+        // A launch that owes a materialization turn holds provisional occupancy
+        // from here until that turn is accepted, so a lost owner refuses cold
+        // access rather than reconnecting. It is never prepared again
+        // automatically.
+        plan === undefined ? undefined : {},
+      );
     } catch (error) {
       if (existing === undefined) {
         throw error;
@@ -4494,6 +4766,7 @@ function* useAcpxProviderState(
       if (!accepted.ok) {
         return stopped(accepted.error.message, stopReason);
       }
+      entry.preparation?.accept();
       const nativeSessionId = accepted.value.agentSessionId;
       if (nativeSessionId === undefined || nativeSessionId.length === 0) {
         // The turn itself reached the backend and was accepted; what is absent
@@ -4552,6 +4825,8 @@ function* useAcpxProviderState(
       entry.session.agentSessionId = nativeSessionId;
       publishSessionIdentity(entry.session, identity);
       entry.state = "existing";
+      // Established: its provisional guard has nothing left to refuse.
+      entry.preparation?.retire();
       // The backend's own acceptance named this conversation, which is the
       // positive assertion the handoff that follows needs.
       invocation.confirmed.add(prepared.sessionKey);

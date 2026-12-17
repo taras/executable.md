@@ -474,6 +474,8 @@ export function createFakeRuntime(): FakeRuntimeHarness {
           acpxRecordId: `record:${input.sessionKey}`,
           backendSessionId: `backend:${input.sessionKey}`,
         };
+        // ACPX saves the loading target its handle reports.
+        record.acpSessionId = handle.backendSessionId!;
         if (deferred) {
           record.sessionMaterialization = {
             state: "pending",

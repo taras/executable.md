@@ -479,6 +479,16 @@ verified leaves a conversation whose configuration nobody can state: that exact
 session is refused for the rest of the run, before any later status read,
 write, prompt, detach or native process.
 
+The request's own failure is classified before restoration begins. One narrow
+exception applies to a provisional first-Prompt preparation whose own write or
+read was refused because its owner was lost (see Creation): once its handle's
+close has settled and a fresh preparation is authorized, unusability that only
+restoring that abandoned, never-prompted conversation produced is discarded,
+and the replacement applies and reads back the same request itself. Unusability
+the session already had is kept, and a primary validation, mismatch,
+permission or other failure followed by a restoration that met the lost owner
+remains that failure and refuses. Established sessions are unchanged.
+
 Reconfiguring an existing session preserves its exact provider identity and its
 history. A provider that cannot reconfigure that conversation in place refuses.
 
@@ -2126,8 +2136,60 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   the turn produced. If materialization fails the provider removes no route,
   publishes no identity, calls no host mapping, gives up the handle so the next
   attempt creates rather than resumes, and leaves the exact `Session` value
-  pending for a retry. If it succeeds and the turn then fails, the session
-  stays established: acceptance, not successful terminal text, is the boundary.
+  pending. A positively classified loss of an ordinary first Prompt's
+  provisional owner may prepare fresh once within that still-active operation,
+  after joined cleanup, only before transport handoff. Recovery evidence is
+  retained with its acknowledged Prompt outcome. All other failed
+  materializations require a later authorized action. If it succeeds and the
+  turn then fails, the session stays established: acceptance, not successful
+  terminal text, is the boundary.
+
+  A provisional handle is never reconnected cold. Each ACP runtime the
+  provider creates carries an admission gate on the released `processLifecycle`
+  and `onAcpMessage` options. Before a strong first Prompt's ensure starts, the
+  provider registers a preparation for that runtime and session key; the
+  ensure's own startup, including its command probes, is admitted, and the
+  answered handle seals it. While sealed, every later process launch for that
+  session on that runtime is refused before it starts, so no `initialize`,
+  load, released `-32603`/`-32002` fallback, settings write or prompt can run
+  beneath the provisional handle. Other sessions, runtimes, probes and tool
+  processes are unaffected; a host lifecycle callback is composed, never
+  replaced, and its refusals are its own. The gate is retired once the turn is
+  accepted and the identity published, or once the handle's close settles; a
+  close that failed keeps the session sealed until teardown.
+
+  The one fresh preparation is permitted only when all of these hold: the
+  operation is an ordinary first Prompt constructing a strong session, not an
+  attachment, established reopen or native launch; its ensure completed and
+  the record is still pending and asserts nothing; no outbound `session/prompt`
+  for it was handed to a transport and nothing was accepted; the gate's first
+  refusal interrupted the preparation's own configuration or turn; its turn,
+  configuration, restoration and registrations have settled, its handle's
+  close settled with no cleanup failure, and no handle for it remains owned;
+  and the operation is still active with its queue slot, ownership, authority,
+  settings and restrictions unchanged and its single recovery unspent. The
+  handoff witness is set synchronously when the runtime reports the outbound
+  prompt, before it is written, and never clears: a rejected or uncertain
+  write, a rejected `promptStarted`, an empty transcript or missing usage is
+  not evidence that nothing was sent. A refusal that only restoration met, an
+  untyped failure after the turn selected its owner, a configuration,
+  authentication, permission, policy, persistence or validation failure,
+  cancellation and an initial ensure failure never qualify.
+
+  Fresh preparation is an ordinary fresh ensure, not a reconnect or a resend:
+  the same queue slot, ownership, `Session` value, construction route, session
+  key, record id, input, configuration and restrictions, with a new handle and
+  a new privately held native identity. Settings are applied and read back on
+  the replacement before its turn. A second positively classified loss fails
+  the operation with an owner-loss error naming the spent recovery, with no
+  third preparation and nothing sent. Before mapping, the promoted record must
+  be established and agree with the acceptance and the current handle on its
+  record, loading target and native assertion; a disagreement gives up the
+  handle and fails without mapping, events or another preparation. The
+  successful Prompt has one ordinary started/delta/terminal sequence and one
+  outcome; the abandoned preparation adds no event, failure, usage report,
+  record or conversation text, and its local submission never supplies replay
+  input.
   Standard construction saves the ordinary ACP record, then calls the host
   identity callback with optional `acpSessionId` and asserted `agentSessionId`.
   The ACP id is a loading target, never `Session.agentSessionId`. Configuration
@@ -2256,6 +2318,9 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   `CLAUDE_CODE_EXECUTABLE` or `CODEX_PATH` outranks a session value of the same
   name. Protected authentication values outrank both overlays. No local
   environment patch remains.
+  Each partition's runtime is created with its own provisional admission
+  gate, so a preparation is registered with, refused by and retired through the
+  runtime that made its handle and no other.
 - **Host-owned dependencies.** `AcpxProviderDependencies` carries what a host,
   rather than a document, decides: `advertiseNativeLaunch` and
   `advertiseClientNativeAttachment` are two separate lists, and a profile whose
@@ -2297,6 +2362,11 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   promotion and turn cleanup before giving up ownership. The join precedes the
   manager lock needed by finalization; accepted identity and history remain
   saved.
+  A preparation's permission registration, turn, in-flight bookkeeping and
+  configuration work are owned by that preparation and joined before a fresh
+  preparation starts; a successful one stays alive with the subscription it
+  provides. Its admission guard outlives a failed close and is dropped only with
+  its runtime.
 
 ## The CLI Sidekick attachment as an ACP backend
 
