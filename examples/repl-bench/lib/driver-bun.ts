@@ -328,15 +328,49 @@ export function useDriver(options: Launch) {
                 })(),
               ]);
             }
-            case "read-round-pane":
-              return yield* wait(
-                `Round pane containing ${JSON.stringify(command.text)}`,
-                (frame) => {
-                  const reading = frame.readRoundPane();
+            case "read-round-pane": {
+              const read = (frame: ReturnType<typeof viewport>) => {
+                const reading = frame.readRoundPane();
+                const phase = command.phase;
+                if (phase === undefined) {
                   return reading?.body.includes(command.text) ? reading : undefined;
-                },
-                command.timeout ?? ACTION_TIMEOUT,
-              );
+                }
+                return reading?.body
+                  .split("\n")
+                  .some((line) => line.includes(command.text) && line.trimEnd().endsWith(phase))
+                  ? reading
+                  : undefined;
+              };
+              return yield* race([
+                (function* () {
+                  while (true) {
+                    const found = yield* wait(
+                      "Round pane",
+                      read,
+                      command.timeout ?? ACTION_TIMEOUT,
+                    );
+                    // One paint can span several PTY reads. Sample the pane again
+                    // after a frame interval so its new title and old tail never mix.
+                    yield* sleep(25);
+                    const settled = read(lastFrame());
+                    if (
+                      settled &&
+                      found.heading === settled.heading &&
+                      found.body === settled.body &&
+                      found.bar === settled.bar
+                    ) {
+                      return settled;
+                    }
+                  }
+                })(),
+                (function* () {
+                  yield* sleep(command.timeout ?? ACTION_TIMEOUT);
+                  throw new Error(
+                    `Timed out waiting for Round pane containing ${JSON.stringify(command.text)}`,
+                  );
+                })(),
+              ]);
+            }
             case "read-composer": {
               const reading = lastFrame().readComposer();
               if (reading === undefined) {

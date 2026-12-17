@@ -131,3 +131,29 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
     backend.destroy();
   }
 });
+
+Deno.test("reads a narrow pinned definition beneath a wrapped heading and above the settled toolbar", () => {
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    "    Sessions    * Rounds      Sidekick",
+    "   › DemoTotals " + ink(REPL_PALETTE.focus, "> ") + "› DemoSalesTax",
+    "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
+    "",
+    "  │  Sales tax: $1.60",
+    "  + New Round",
+    " History   1 ✓",
+  ]);
+  try {
+    const pane = screen.readRoundPane();
+    assert.equal(
+      pane?.heading,
+      "› DemoTotals › DemoSalesTax                                                    Completed",
+    );
+    assert.equal(pane.body, "\n  │  Sales tax: $1.60");
+    assert.deepEqual(pane.focus, { row: 2, column: 16 });
+    assert.deepEqual(pane.control, { row: 3, column: 51 });
+    assert.equal(pane.controlForeground, REPL_PALETTE.focus);
+  } finally {
+    backend.destroy();
+  }
+});
