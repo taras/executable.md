@@ -1,8 +1,8 @@
+import { InitializeResponse, SetSessionConfigOptionResponse, ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk/unstable";
 import { AcpAgentInspection, AcpAgentInspectionOptions, AcpAgentRegistry, AcpInspectableAgentRegistry, DEFAULT_AGENT_NAME, createAgentRegistry } from "./agent-registry.js";
-import { C as PermissionMode, D as PromptInput, E as SessionRecord, S as NonInteractivePermissionPolicy, _ as AcpProcessLifecycle, a as AcpElicitationHandler, b as AuthPolicy, c as AcpElicitationResponse, d as AcpPermissionDecision, f as AcpPermissionHandler, g as AcpProcessLaunchScope, h as AcpProcessLaunch, i as AcpElicitationContext, l as AcpJsonRpcMessage, m as AcpProcessExit, n as SystemPromptOption, o as AcpElicitationMode, p as AcpPermissionRequest, s as AcpElicitationRequest, t as SessionAgentOptions, u as AcpMessageDirection, v as AcpProcessSpawnFailure, w as PermissionPolicy, x as McpServer$1, y as AcpProcessStarted } from "./session-options-D9KL7-d8.js";
-import { n as AcpControlAuthority, t as AcpClient } from "./client-BqZW_W14.js";
-import { z } from "zod";
-import { SetSessionConfigOptionResponse, ToolCallContent, ToolCallLocation, ToolKind } from "@agentclientprotocol/sdk";
+import { n as AcpControlAuthority, t as AcpClient } from "./client-c6dc5b8b.js";
+import { C as NonInteractivePermissionPolicy, D as SessionRecord, O as PromptInput, S as McpServer$1, T as PermissionPolicy, _ as AcpProcessLifecycle, a as AcpElicitationHandler, c as AcpElicitationResponse, d as AcpPermissionDecision, f as AcpPermissionHandler, g as AcpProcessLaunchScope, h as AcpProcessLaunch, i as AcpElicitationContext, l as AcpJsonRpcMessage, m as AcpProcessExit, n as SystemPromptOption, o as AcpElicitationMode, p as AcpPermissionRequest, r as AcpClientOptions, s as AcpElicitationRequest, t as SessionAgentOptions, u as AcpMessageDirection, v as AcpProcessSpawnFailure, w as PermissionMode, x as AuthPolicy, y as AcpProcessStarted } from "./session-options-05e7f712.js";
+import "zod";
 export declare const REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE: "ACP_MODEL_UNSUPPORTED";
 type RequestedModelUnsupportedErrorCode = typeof REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE;
 export declare const REQUESTED_MODEL_UNSUPPORTED_REASONS: readonly ["missing-capability", "unadvertised-model"];
@@ -44,13 +44,13 @@ type SessionWatchEvent = {
   result: SessionWatchResult;
 });
 /**
- * ACP has no mid-turn steering request. In-process runtimes admit a "steer"
- * turn like "prompt": it waits behind any active turn on the same session and
- * does not change that turn. Shared runtimes reject "steer".
+ * A "steer" turn is admitted like "prompt": it waits behind any active turn on
+ * the same session and does not change that turn. Shared runtimes reject
+ * "steer". Use `AcpRuntime.steerTurn` to add input to the active turn instead.
  */
 type AcpRuntimePromptMode = "prompt" | "steer";
 type AcpRuntimeSessionMode = "persistent" | "oneshot";
-type AcpSessionUpdateTag = "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "usage_update" | "available_commands_update" | "current_mode_update" | "config_option_update" | "session_info_update" | "plan" | (string & {});
+type AcpSessionUpdateTag = "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" | "usage_update" | "available_commands_update" | "current_mode_update" | "config_option_update" | "session_info_update" | "plan" | "compaction_update" | "compaction_summary_chunk" | (string & {});
 type AcpRuntimeControl = "session/set_mode" | "session/set_model" | "session/set_config_option" | "session/status";
 type AcpRuntimeHandle = {
   sessionKey: string;
@@ -82,6 +82,8 @@ type AcpRuntimeEnsureInput = {
    * record. Ignored when an existing persistent session is reused — system
    * prompts are fixed at `newSession` time, so changing them requires a
    * different sessionKey or prepareFreshSession on the prior record first.
+   * Saved options, including `disallowedTools`, are reapplied from the
+   * record whenever the reused session reconnects.
    */
   sessionOptions?: SessionAgentOptions;
 };
@@ -92,6 +94,8 @@ type AcpRuntimeTurnAttachment = {
    */
   mediaType: string;
   data: string;
+  /** Omit this image when the live peer lacks image support. Other media stays required. */
+  optional?: boolean;
 };
 /**
  * In-process turns check synchronous host authority before prompt dispatch.
@@ -113,10 +117,32 @@ type AcpRuntimeTurnInput = AcpControlAuthority & {
   /** Handles ACP elicitation requests owned by this prompt turn. */
   onElicitation?: AcpElicitationHandler;
 };
+/**
+ * Input added to the turn running on `handle`. The runtime sends it as a
+ * concurrent `session/prompt` to agents that steer with the next prompt, or as
+ * `_session/steering` to agents advertising `InitializeResponse._meta.steering.supported`.
+ */
+type AcpRuntimeSteerInput = AcpControlAuthority & {
+  handle: AcpRuntimeHandle;
+  text: string;
+  attachments?: AcpRuntimeTurnAttachment[];
+  requestId: string;
+};
+/** Agent identity from ACP `initialize`, as last recorded for the session. */
+type AcpRuntimeAgentInfo = {
+  name: string;
+  version: string;
+  title?: string;
+};
 /** Caller-owned snapshot; local mutations do not change runtime capabilities. */
 type AcpRuntimeCapabilities = {
   controls: AcpRuntimeControl[];
   configOptionKeys?: string[];
+  /** True when `steerTurn` can add input to an active turn on this session. */
+  steer?: boolean;
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** `InitializeResponse._meta` as last recorded for the session. */
+  initializeMeta?: Record<string, unknown>;
 };
 type AcpRuntimeSessionModels = {
   currentModelId?: string;
@@ -162,6 +188,30 @@ type AcpRuntimeAvailableCommand = {
   hasInput?: boolean;
 };
 /**
+ * One ACP session-compaction notification. It mirrors a single wire update;
+ * consumers that track a compaction across updates key on `compactionId`.
+ */
+type AcpRuntimeCompaction = {
+  compactionId: string;
+  /**
+   * Status from `compaction_update`, verbatim (in_progress, completed, failed,
+   * cancelled, or a future value). Absent on `compaction_summary_chunk`.
+   */
+  status?: string;
+  /**
+   * Summary text in this update. On `compaction_update` it replaces the
+   * summary text; an empty string means the new summary has no text (cleared,
+   * or only non-text blocks). On `compaction_summary_chunk` it is appended to
+   * the summary.
+   */
+  summary?: string;
+  /**
+   * Error details from `compaction_update`, typically on failure. An empty
+   * string means the agent cleared a previous error.
+   */
+  error?: string;
+};
+/**
  * An entry in an ACP plan snapshot. Each update replaces the previous list.
  * Priority is omitted unless the agent advertises a valid value.
  */
@@ -185,6 +235,16 @@ type AcpRuntimeSessionUsage = {
 type AcpRuntimeStatus = {
   /** Most recent host request id admitted for a prompt on this session. */
   lastRequestId?: string;
+  /**
+   * Origin of the record's current agent session: `resume` when `ensureSession` first
+   * attached it through `resumeSessionId`, `new` when acpx created it. Reusing a record
+   * whose session already matches `resumeSessionId` keeps its origin, and a reconnect
+   * that has to replace the session reports `new`; re-read it when `backendSessionId`
+   * changes. `new` says acpx created the session, not that it has no history. Absent
+   * (unknown) when the record has no stored origin, for example one written by an older
+   * acpx.
+   */
+  sessionOrigin?: "new" | "resume";
   summary?: string;
   acpxRecordId?: string;
   backendSessionId?: string;
@@ -207,6 +267,10 @@ type AcpRuntimeDoctorReport = {
   message: string;
   installCommand?: string;
   details?: string[];
+  /** Agent identity advertised during the diagnostic handshake. */
+  agentInfo?: AcpRuntimeAgentInfo;
+  /** Capabilities advertised during the diagnostic handshake, not verified support. */
+  agentCapabilities?: InitializeResponse["agentCapabilities"];
 };
 /**
  * Fail-closed origin metadata on `text_delta` events.
@@ -267,12 +331,18 @@ type AcpRuntimeEvent = {
    * Replace the displayed plan when present, including clearing it for [].
    */
   entries?: AcpRuntimePlanEntry[];
+  /** Present on `compaction_update` and `compaction_summary_chunk` events. */
+  compaction?: AcpRuntimeCompaction;
 } | {
   type: "tool_call";
   text: string;
   tag?: AcpSessionUpdateTag;
   toolCallId?: string;
   status?: string;
+  /**
+   * Omitted on `tool_call_update` events when the agent did not include a
+   * new title, so hosts can preserve the title from the initial `tool_call`.
+   */
   title?: string;
   kind?: ToolKind;
   locations?: ToolCallLocation[];
@@ -352,6 +422,14 @@ interface AcpRuntime {
   }): Promise<AcpRuntimeHandle | undefined>;
   ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle>;
   startTurn(input: AcpRuntimeTurnInput): AcpRuntimeTurn;
+  /**
+   * Adds input to the turn active on the handle without cancelling it. Resolves
+   * once the agent accepted the input; its output streams through the active
+   * turn, whose result settles after every steered prompt. Rejects with
+   * `ACP_TURN_NOT_ACTIVE` when no turn is running and with
+   * `ACP_STEERING_UNSUPPORTED`, before anything is sent, when the agent cannot steer.
+   */
+  steerTurn?(input: AcpRuntimeSteerInput): Promise<void>;
   /**
    * Compatibility adapter for consumers that expect terminal status in the
    * event stream. Prefer startTurn(...), which separates live events from the
@@ -448,13 +526,20 @@ type AcpRuntimeOptions = {
   elicitationModes?: readonly AcpElicitationMode[];
   /**
    * Best-effort wire observation for owned session clients, including setup and
-   * reconnects. Elicitation payloads and suppressed replay updates are omitted.
+   * reconnects. Inventory responses, elicitation payloads and suppressed replay updates are omitted.
    * Outbound observations precede transport writes; they are not delivery receipts.
    * Callback failures are ignored. Treat observed messages as read-only.
    */
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   /** Optional lifecycle observer for ACP agent processes owned by this runtime. */
   processLifecycle?: AcpProcessLifecycle;
+  /**
+   * Trusted in-process launcher. Return before emitting spawn or error and bound any
+   * preparation: even on cancellation, acpx awaits that event to retire a late child.
+   * The PID and requested pipes must be available at spawn. Apply the spawn options as given
+   * (including `detached` and `stdio`) and report the host-visible PID of the launched process.
+   */
+  launchProcess?: AcpClientOptions["launchProcess"];
   onPermissionRequest?: AcpPermissionHandler;
   /**
    * ACP filesystem callback capability for new and reconnected session clients.
@@ -476,12 +561,25 @@ type AcpRuntimeOptions = {
 type AcpFileSessionStoreOptions = {
   stateDir: string;
 };
-type RuntimeHealthReport = {
+type AcpFileSessionStorePruneOptions = {
+  before?: Date;
+  olderThanMs?: number;
+  dryRun?: boolean;
+};
+type AcpFileSessionStorePruneResult = {
+  pruned: AcpSessionRecord[];
+  bytesFreed: number;
+  dryRun: boolean;
+};
+interface AcpFileSessionStore extends AcpSessionStore {
+  prune(options?: AcpFileSessionStorePruneOptions): Promise<AcpFileSessionStorePruneResult>;
+}
+type RuntimeHealthReport = Pick<AcpRuntimeDoctorReport, "agentInfo" | "agentCapabilities"> & {
   ok: boolean;
   message: string;
   details?: string[];
 };
-type InspectAgentModelsOptions = {
+type InspectAgentModelsOptions = Pick<AcpRuntimeOptions, "launchProcess"> & {
   agentCommand: string[];
   cwd: string;
   signal?: AbortSignal;
@@ -494,11 +592,45 @@ type InspectAgentModelsOptions = {
   /** Parent environment names the inspected agent does not inherit. */
   agentProcessEnvBlock?: readonly string[];
 };
+type ListAgentSessionsOptions = InspectAgentModelsOptions & {
+  /** Opaque cursor from a previous page's `nextCursor`. */
+  cursor?: string;
+};
+type ForkAgentSessionOptions = InspectAgentModelsOptions & {
+  /** Native ACP session to fork. */
+  sessionId: string;
+};
+type AcpAgentSessionInfo = {
+  sessionId: string;
+  cwd: string;
+  title?: string;
+  updatedAt?: string;
+  additionalDirectories?: string[];
+};
+type AcpAgentSessionPage = {
+  sessions: AcpAgentSessionInfo[];
+  nextCursor?: string;
+};
 /**
  * Inspect session model metadata without a runtime store or prompt. The agent
  * may create native session history; only its owned transport is closed.
  */
 export declare function inspectAgentModels(options: InspectAgentModelsOptions): Promise<AcpRuntimeSessionModels | undefined>;
+/**
+ * List one page of the agent's own native sessions for `cwd` with `session/list`,
+ * without a runtime store. Rejects with `ACP_BACKEND_UNSUPPORTED_CONTROL` before
+ * any request when the agent does not advertise `sessionCapabilities.list`.
+ */
+export declare function listAgentSessions(options: ListAgentSessionsOptions): Promise<AcpAgentSessionPage>;
+/**
+ * Fork a native session with `session/fork` and return the new session id. Attach
+ * the fork with `ensureSession({ resumeSessionId })`. Rejects with
+ * `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request when the agent does not
+ * advertise `sessionCapabilities.fork`.
+ */
+export declare function forkAgentSession(options: ForkAgentSessionOptions): Promise<{
+  sessionId: string;
+}>;
 type Deferred<T> = {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -516,9 +648,11 @@ declare class AsyncEventQueue {
 }
 type AcpRuntimeManagerDeps = {
   clientFactory?: (options: ConstructorParameters<typeof AcpClient>[0]) => AcpClient;
+  cancelDeadlineMs?: number;
 };
 type ActiveSessionController = {
   hasActivePrompt: () => boolean;
+  steer: (input: AcpRuntimeSteerInput) => Promise<void>;
   requestCancelActivePrompt: () => Promise<boolean>;
   setSessionMode: (modeId: string, authority?: AcpControlAuthority) => Promise<void>;
   setSessionModel: (modelId: string, authority?: AcpControlAuthority) => ReturnType<AcpClient["setSessionModel"]>;
@@ -540,6 +674,8 @@ type RuntimeTurnTaskState = {
   pendingCancel: boolean;
   turnActive: boolean;
   activeController: ActiveSessionController | null;
+  cancelDeadline?: NodeJS.Timeout;
+  cancelDeadlineExpired?: boolean;
 };
 type RuntimeTurnTask = {
   input: AcpRuntimeTurnInput & {
@@ -622,6 +758,11 @@ declare class AcpRuntimeManager {
   startTurn(input: RuntimeTurnTask["input"]): AcpRuntimeTurn;
   private closeRetainedOneShotHandle;
   private runRuntimeTurnTask;
+  private settleSteeredPrompts;
+  private releaseAfterSteeredPrompts;
+  steerTurn(input: AcpRuntimeSteerInput): Promise<void>;
+  private steerRuntimeTurn;
+  private recordSteerSubmission;
   private runRuntimePrompt;
   private prepareRuntimeTurn;
   private prepareRuntimeTurnWithOwnership;
@@ -635,6 +776,7 @@ declare class AcpRuntimeManager {
   private buildRuntimeTurnController;
   private waitForRuntimeControlSession;
   private requestRuntimeTurnCancel;
+  private armRuntimeTurnCancelDeadline;
   private setRuntimeResolvedSessionConfigOption;
   private emitRuntimeTurnEvent;
   private connectRuntimeTurn;
@@ -643,6 +785,7 @@ declare class AcpRuntimeManager {
   private resolveRuntimeTurnReady;
   private cancelRuntimeTurnBeforePrompt;
   private updateCompletedRuntimeTurn;
+  private fillMissingFirstTurnTitle;
   private handleRuntimeTurnFailure;
   private failRuntimeTurn;
   private finalizeRuntimeTurn;
@@ -658,7 +801,9 @@ declare class AcpRuntimeManager {
   private setModeWithOwnership;
   setModel(handle: AcpRuntimeHandle, model: string, sessionMode?: "persistent" | "oneshot", authority?: AcpControlAuthority): Promise<void>;
   private setModelWithOwnership;
-  setConfigOption(handle: AcpRuntimeHandle, key: string, value: string, sessionMode?: "persistent" | "oneshot", authority?: AcpControlAuthority): Promise<SetSessionConfigOptionResponse>;
+  setConfigOption(handle: AcpRuntimeHandle, key: string, value: string, sessionMode?: "persistent" | "oneshot", authority?: AcpControlAuthority & {
+    retainConnection?: boolean;
+  }): Promise<SetSessionConfigOptionResponse>;
   private setConfigOptionWithOwnership;
   cancel(handle: AcpRuntimeHandle): Promise<void>;
   prepareFreshSession(handle: AcpRuntimeHandle): Promise<void>;
@@ -677,8 +822,8 @@ declare class AcpRuntimeManager {
   private handleBackendSessionCloseError;
   private requireRecord;
 }
-export declare function createFileSessionStore(options: AcpFileSessionStoreOptions): AcpSessionStore;
-declare const ACP_ERROR_CODES: readonly ["ACP_BACKEND_MISSING", "ACP_BACKEND_UNAVAILABLE", "ACP_BACKEND_UNSUPPORTED_CONTROL", "ACP_DISPATCH_DISABLED", "ACP_INVALID_RUNTIME_OPTION", "ACP_SESSION_INIT_FAILED", "ACP_TURN_FAILED"];
+export declare function createFileSessionStore(options: AcpFileSessionStoreOptions): AcpFileSessionStore;
+declare const ACP_ERROR_CODES: readonly ["ACP_BACKEND_MISSING", "ACP_BACKEND_UNAVAILABLE", "ACP_BACKEND_UNSUPPORTED_CONTROL", "ACP_DISPATCH_DISABLED", "ACP_INVALID_RUNTIME_OPTION", "ACP_SESSION_INIT_FAILED", "ACP_STEERING_UNSUPPORTED", "ACP_TURN_FAILED", "ACP_TURN_NOT_ACTIVE"];
 type AcpRuntimeErrorCode = (typeof ACP_ERROR_CODES)[number];
 export declare class AcpRuntimeError extends Error {
   readonly code: AcpRuntimeErrorCode;
@@ -732,6 +877,7 @@ export declare class SharedAcpRuntime {
   getStatus(input: {
     handle: AcpRuntimeHandle;
   }): Promise<AcpRuntimeStatus>;
+  steerTurn(_input: AcpRuntimeSteerInput): Promise<void>;
   getCapabilities(input?: {
     handle?: AcpRuntimeHandle;
   }): Promise<AcpRuntimeCapabilities>;
@@ -793,7 +939,7 @@ export declare class AcpxRuntime implements AcpxRuntimeLike {
   private managerPromise;
   constructor(options: AcpRuntimeOptions, testOptions?: {
     managerFactory?: (options: AcpRuntimeOptions) => AcpRuntimeManager;
-    probeRunner?: (options: AcpRuntimeOptions) => Promise<{
+    probeRunner?: (options: AcpRuntimeOptions) => Promise<Pick<AcpRuntimeDoctorReport, "agentInfo" | "agentCapabilities"> & {
       ok: boolean;
       message: string;
       details?: unknown[];
@@ -823,6 +969,7 @@ export declare class AcpxRuntime implements AcpxRuntimeLike {
       reason?: string;
     }): Promise<void>;
   };
+  steerTurn(input: AcpRuntimeSteerInput): Promise<void>;
   runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent>;
   getCapabilities(input?: {
     handle?: AcpRuntimeHandle;
@@ -843,6 +990,8 @@ export declare class AcpxRuntime implements AcpxRuntimeLike {
     handle: AcpRuntimeHandle;
     key: string;
     value: string;
+    /** Keeps the agent connected after a cold write so it can publish follow-up option updates. */
+    retainConnection?: boolean;
   }): Promise<SetSessionConfigOptionResponse>;
   cancel(input: {
     handle: AcpRuntimeHandle;
@@ -865,6 +1014,6 @@ export declare class AcpxRuntime implements AcpxRuntimeLike {
 export declare function createAcpRuntime(options: AcpRuntimeOptions): AcpxRuntime;
 export declare function createRuntimeStore(options: {
   stateDir: string;
-}): AcpSessionStore;
-export { type AcpAgentInspection, type AcpAgentInspectionOptions, type AcpAgentRegistry, type AcpElicitationContext, type AcpElicitationHandler, type AcpElicitationMode, type AcpElicitationRequest, type AcpElicitationResponse, type AcpFileSessionStoreOptions, type AcpInspectableAgentRegistry, type AcpJsonRpcMessage, type AcpMessageDirection, type AcpPermissionDecision, type AcpPermissionHandler, type AcpPermissionRequest, type AcpProcessExit, type AcpProcessLaunch, type AcpProcessLaunchScope, type AcpProcessLifecycle, type AcpProcessSpawnFailure, type AcpProcessStarted, type AcpRuntime, type AcpRuntimeAvailableCommand, type AcpRuntimeCapabilities, type AcpRuntimeDoctorReport, type AcpRuntimeEnsureInput, type AcpRuntimeErrorCode, type AcpRuntimeEvent, type AcpRuntimeHandle, type AcpRuntimeOptions, type AcpRuntimePlanEntry, type AcpRuntimePromptMode, type AcpRuntimeSessionContext, type AcpRuntimeSessionMode, type AcpRuntimeSessionModels, type AcpRuntimeSessionPermissions, type AcpRuntimeSessionUsage, type AcpRuntimeStatus, type AcpRuntimeTurn, type AcpRuntimeTurnAttachment, type AcpRuntimeTurnInput, type AcpRuntimeTurnResult, type AcpRuntimeTurnResultError, type AcpRuntimeUsageBreakdown, type AcpRuntimeUsageCost, type AcpSessionRecord, type AcpSessionStore, type AcpSessionUpdateTag, type AcpTextDeltaOriginMeta, DEFAULT_AGENT_NAME, type InspectAgentModelsOptions, type PermissionPolicy, type RequestedModelUnsupportedErrorCode, type RequestedModelUnsupportedReason, type SessionAgentOptions, type SessionWatchEvent, type SessionWatchResult, type SharedAcpRuntimeOptions, type SystemPromptOption, createAgentRegistry };
+}): AcpFileSessionStore;
+export { type AcpAgentInspection, type AcpAgentInspectionOptions, type AcpAgentRegistry, type AcpAgentSessionInfo, type AcpAgentSessionPage, type AcpElicitationContext, type AcpElicitationHandler, type AcpElicitationMode, type AcpElicitationRequest, type AcpElicitationResponse, type AcpFileSessionStore, type AcpFileSessionStoreOptions, type AcpFileSessionStorePruneOptions, type AcpFileSessionStorePruneResult, type AcpInspectableAgentRegistry, type AcpJsonRpcMessage, type AcpMessageDirection, type AcpPermissionDecision, type AcpPermissionHandler, type AcpPermissionRequest, type AcpProcessExit, type AcpProcessLaunch, type AcpProcessLaunchScope, type AcpProcessLifecycle, type AcpProcessSpawnFailure, type AcpProcessStarted, type AcpRuntime, type AcpRuntimeAgentInfo, type AcpRuntimeAvailableCommand, type AcpRuntimeCapabilities, type AcpRuntimeCompaction, type AcpRuntimeDoctorReport, type AcpRuntimeEnsureInput, type AcpRuntimeErrorCode, type AcpRuntimeEvent, type AcpRuntimeHandle, type AcpRuntimeOptions, type AcpRuntimePlanEntry, type AcpRuntimePromptMode, type AcpRuntimeSessionContext, type AcpRuntimeSessionMode, type AcpRuntimeSessionModels, type AcpRuntimeSessionPermissions, type AcpRuntimeSessionUsage, type AcpRuntimeStatus, type AcpRuntimeSteerInput, type AcpRuntimeTurn, type AcpRuntimeTurnAttachment, type AcpRuntimeTurnInput, type AcpRuntimeTurnResult, type AcpRuntimeTurnResultError, type AcpRuntimeUsageBreakdown, type AcpRuntimeUsageCost, type AcpSessionRecord, type AcpSessionStore, type AcpSessionUpdateTag, type AcpTextDeltaOriginMeta, DEFAULT_AGENT_NAME, type ForkAgentSessionOptions, type InspectAgentModelsOptions, type ListAgentSessionsOptions, type PermissionPolicy, type RequestedModelUnsupportedErrorCode, type RequestedModelUnsupportedReason, type SessionAgentOptions, type SessionWatchEvent, type SessionWatchResult, type SharedAcpRuntimeOptions, type SystemPromptOption, createAgentRegistry };
 //# sourceMappingURL=runtime.d.ts.map

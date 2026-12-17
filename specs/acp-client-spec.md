@@ -777,9 +777,9 @@ configuration is unchanged.
 
 The profile sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` in the child session
 environment and supplies `disallowedTools: ["ScheduleWakeup", "Monitor"]`
-through ACPX to Claude's supported SDK option. ACPX retains the deny list with
-the session's creation options, restores it on reconnect and carries it through
-IPC. These settings remove the native shell/subagent background parameter,
+through ACPX to Claude's supported SDK option. The released ACPX runtime
+retains the deny list with the session's creation options, restores it on
+reconnect and carries it through IPC; no local vendor patch supplies it. These settings remove the native shell/subagent background parameter,
 disable automatic shell backgrounding and deny both tools. Other background
 services and MCP tasks can still be available. The role still owns every process
 it starts and must join it before returning its result. A foreground timeout
@@ -2019,7 +2019,7 @@ records why Codex runs the host CLI.
 
 ## ACPX provider
 
-`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.22.0 runtime source closure (the explicit first-turn materialization
+`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.27.0 runtime source closure (the explicit first-turn materialization
 barrier remains a local patch, recorded with what removes it in
 `packages/acp/vendor/acpx/PROVENANCE.md`). The released `promptStarted`
 transport acknowledgement is not backend acceptance. `createAcpxProvider()`
@@ -2171,7 +2171,7 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   record's own. The conversation stays usable for a later explicit action. Once reopened, the
   record names today's command and later turns reuse it in place. No
   load/resume capability refuses even an unused record. Failed loading never replaces a used or
-  uncertain record; the released `-32603` fallback remains only for a provably
+  uncertain record; the released `-32603` and `-32002` fallback remains only for a provably
   never-prompted record. Supported resume-required errors become
   `SessionResumeRequiredError`, naming a later attempt with the same Session as
   the available remedy when the caller permits it, before `started`. An ordinary Session's failure

@@ -88,7 +88,7 @@ process.stdin.on("data", chunk => {
 });
 function handle(request) {
   if (!controlDirectory || !request.method.startsWith("session/")) return respond(request);
-  fs.appendFile(path.join(controlDirectory, "methods.jsonl"), JSON.stringify({method: request.method, value: request.params?.value, sessionId: request.params?.sessionId, text: request.params?.prompt?.map(block => block.text ?? "").join("")}) + "\\n", error => {
+  fs.appendFile(path.join(controlDirectory, "methods.jsonl"), JSON.stringify({method: request.method, value: request.params?.value, sessionId: request.params?.sessionId, text: request.params?.prompt?.map(block => block.text ?? "").join(""), disallowedTools: request.params?._meta?.claudeCode?.options?.disallowedTools}) + "\\n", error => {
     if (error) throw error;
     const name = request.method === "session/load" ? "load" : request.method === "session/prompt" ? "prompt" : undefined;
     if (!name) return respond(request);

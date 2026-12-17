@@ -1,17 +1,22 @@
-import { A as waitForSpawn, D as runTimedExecFile, E as resolveAgentSessionCwd, F as readWindowsEnvValue, L as resolveWindowsExecutablePath, M as buildSpawnCommandOptions, N as buildTerminalShellSpawnCommand, O as splitCommandLine, P as buildTerminalSpawnCommand, T as resolveAgentCommandParts, _ as PROCESS_HELPER_TIMEOUT_MS, b as isChildProcessRunning, f as resolveBuiltInAgentLaunch, j as buildAgentSpawnCommand, k as waitForChildExit, v as asAbsoluteCwd, w as requireAgentStdio, x as isoNow$1, y as basenameToken } from "./agent-registry-CxpAF3nI.js";
-import { $ as measurePerf, Bt as AuthPolicyError, C as textPrompt, Dt as extractAcpError, Et as normalizeOutputError, F as normalizeName, G as normalizeAgentSessionId, Gt as PermissionPromptUnavailableError, H as canonicalAgentCommand, Ht as CopilotAcpUnsupportedError, It as AcpxOperationalError, Jt as SessionModeReplayError, K as SESSION_JOURNAL_SCHEMA, Kt as QueueConnectionError, L as readSessionRecord, Lt as AgentDisconnectedError, M as isoNow$2, O as absolutePath, Ot as isAcpResourceNotFoundError, Q as incrementPerfCounter, Qt as UnsupportedPromptContentError, R as resolveSessionRecord, Rt as AgentSpawnError, S as promptToDisplayText, St as isProcessAlive, T as lockOwnerPid, Tt as isRetryablePromptError, Ut as GeminiAcpStartupTimeoutError, Vt as ClaudeAcpSessionCreateTimeoutError, W as extractAgentSessionId, Wt as PermissionDeniedError, X as formatPerfMetric, Yt as SessionModelReplayError, Z as getPerfMetricsSnapshot, Zt as SessionResumeRequiredError, _ as ProcessDescendants, _t as sessionEventLockPath, a as trySetModelOnRunningOwner, at as isAcpMessageObject, d as releaseQueueOwnerLease, et as resetPerfMetrics, f as terminateProcess, ft as defaultSessionEventLog, g as QueueLeaseGuardSettlementError, gt as sessionEventActivePath, h as waitMs$1, ht as sessionBaseDir, i as trySetModeOnRunningOwner, it as isAcpJsonRpcMessage, j as findSessionByDirectoryWalk, k as findGitRepositoryRoot, m as tryAcquireQueueOwnerLease, mt as retainedEventMaxSegments, n as tryCloseSessionOnRunningOwner, nt as startPerfTimer, o as trySubmitToRunningOwner, ot as isSessionUpdateNotification, p as terminateQueueOwnerForSession, pt as existingEventSegmentIndices, q as SessionJournalReader, qt as SessionConfigOptionReplayError, r as trySetConfigOptionOnRunningOwner, s as SessionQueueOwner, t as tryCancelOnRunningOwner, tt as setPerfGauge, u as refreshQueueOwnerLease, vt as sessionEventSegmentPath, w as createLockOwner, wt as formatErrorMessage, y as getUnsupportedPromptContentMessage, z as writeSessionRecord, zt as AgentStartupError } from "./ipc-CQUNQ8QQ.js";
+import { a as trySetModeOnRunningOwner, c as SessionQueueOwner, d as formatErrorMessage, f as isRetryablePromptError, h as isAcpResourceNotFoundError, i as trySetConfigOptionOnRunningOwner, m as extractAcpError, n as tryCancelOnRunningOwner, o as trySetModelOnRunningOwner, p as normalizeOutputError, r as tryCloseSessionOnRunningOwner, s as trySubmitToRunningOwner } from "./ipc-c789e01d.js";
+import { A as splitCommandLine, C as launchLocalProcess, D as resolveAgentCommandParts, E as requireAgentStdio, F as buildTerminalShellSpawnCommand, I as buildTerminalSpawnCommand, L as readWindowsEnvValue, M as waitForSpawn, N as buildAgentSpawnCommand, O as resolveAgentSessionCwd, P as buildSpawnCommandOptions, R as resolveInstalledExecutable, S as isoNow$1, b as basenameToken, f as resolveBuiltInAgentLaunch, g as resolvePreferredInstalledAgentCommand, j as waitForChildExit, k as runTimedExecFile, v as PROCESS_HELPER_TIMEOUT_MS, x as isChildProcessRunning, y as asAbsoluteCwd, z as resolveWindowsExecutablePath } from "./agent-registry-a37d3da6.js";
+import { B as GeminiAcpStartupTimeoutError, C as isProcessAlive, F as AgentSpawnError, G as SessionConfigOptionReplayError, H as PermissionPromptUnavailableError, I as AgentStartupError, K as SessionModeReplayError, L as AuthPolicyError, N as AcpxOperationalError, P as AgentDisconnectedError, Q as describeSpawnEnoent, R as ClaudeAcpSessionCreateTimeoutError, S as startPerfTimer, U as QueueConnectionError, V as PermissionDeniedError, X as SessionResumeRequiredError, Z as UnsupportedPromptContentError, _ as incrementPerfCounter, a as terminateProcess, b as resetPerfMetrics, c as waitMs$1, d as ProcessDescendants, f as createLockOwner, g as getPerfMetricsSnapshot, h as formatPerfMetric, l as QueueLeaseGuardSettlementError, n as refreshQueueOwnerLease, o as terminateQueueOwnerForSession, p as lockOwnerPid, q as SessionModelReplayError, r as releaseQueueOwnerLease, s as tryAcquireQueueOwnerLease, v as measurePerf, x as setPerfGauge, z as CopilotAcpUnsupportedError } from "./lease-store-ae8fe9bc.js";
+import { A as sessionEventSegmentPath, D as sessionBaseDir, E as retainedEventMaxSegments, O as sessionEventActivePath, T as existingEventSegmentIndices, a as findSessionByDirectoryWalk, d as readSessionRecord, f as resolveSessionRecord, g as canonicalAgentCommand, k as sessionEventLockPath, l as normalizeName, n as absolutePath, o as isoNow$2, p as writeSessionRecord, r as findGitRepositoryRoot, v as SESSION_JOURNAL_SCHEMA, w as defaultSessionEventLog, y as SessionJournalReader } from "./persistence-082ee9f8.js";
+import { c as textPrompt, d as isAcpMessageObject, f as isSessionUpdateNotification, r as getUnsupportedPromptContentMessage, s as promptToDisplayText, u as isAcpJsonRpcMessage } from "./prompt-content-e7639c14.js";
+import { n as normalizeAgentSessionId, t as extractAgentSessionId } from "./agent-session-id-7a98b9c3.js";
 import fs, { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import fs$1 from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { appendRegularFile, appendRegularFileSync, withTempFile } from "@openclaw/fs-safe/advanced";
 import { setTimeout as setTimeout$1 } from "node:timers/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { isHardlinkFallbackError } from "@openclaw/fs-safe/durability";
 import { acquireFileLock } from "@openclaw/fs-safe/file-lock";
 import { Readable, Writable } from "node:stream";
-import { PROTOCOL_VERSION, RequestError, client, methods } from "@agentclientprotocol/sdk";
+import { PROTOCOL_VERSION, RequestError, client, methods } from "@agentclientprotocol/sdk/unstable";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
 import { isPathInside } from "@openclaw/fs-safe/path";
 import { root } from "@openclaw/fs-safe/root";
@@ -50,6 +55,7 @@ async function withTimeout(promise, timeoutMs) {
 async function withInterrupt(run, onInterrupt) {
 	return await new Promise((resolve, reject) => {
 		let settled = false;
+		let interrupting = false;
 		const finish = (cb) => {
 			if (settled) return;
 			settled = true;
@@ -59,6 +65,8 @@ async function withInterrupt(run, onInterrupt) {
 			cb();
 		};
 		const rejectInterrupted = (signal) => {
+			if (settled || interrupting) return;
+			interrupting = true;
 			onInterrupt(signal).then(() => finish(() => reject(new InterruptedError())), (error) => finish(() => reject(error)));
 		};
 		const onSigint = () => {
@@ -73,7 +81,11 @@ async function withInterrupt(run, onInterrupt) {
 		process.once("SIGINT", onSigint);
 		process.once("SIGTERM", onSigterm);
 		process.once("SIGHUP", onSighup);
-		run().then((result) => finish(() => resolve(result)), (error) => finish(() => reject(error)));
+		run().then((result) => {
+			if (!interrupting) finish(() => resolve(result));
+		}, (error) => {
+			if (!interrupting) finish(() => reject(error));
+		});
 	});
 }
 // src/acp/codex-compat.ts
@@ -93,6 +105,352 @@ function codexPermissionNotice(request, response, agentName) {
 	if (response.outcome.outcome === "cancelled") return "No matching permission option was available. The request was safely cancelled; Codex may end the current turn.";
 	const selectedId = response.outcome.optionId;
 	return request.options.find((option) => option.optionId === selectedId)?.kind === "reject_once" && selectedId === "cancel" ? "Permission refused using Codex's cancellation option; this can end the current turn. The operation was not approved." : void 0;
+}
+// src/acp/agent-command.ts
+const DEFAULT_AGENT_CLOSE_AFTER_STDIN_END_MS = 100;
+const QODER_AGENT_CLOSE_AFTER_STDIN_END_MS = 750;
+const GEMINI_ACP_STARTUP_TIMEOUT_MS = 15e3;
+const CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS = 6e4;
+const GEMINI_VERSION_TIMEOUT_MS = 2e3;
+const GEMINI_ACP_FLAG_VERSION = [
+	0,
+	33,
+	0
+];
+const COPILOT_HELP_TIMEOUT_MS = 2e3;
+const CLAUDE_CODE_DEFAULT_SETTING_SOURCES = ["project", "local"];
+const QODER_BENIGN_STDOUT_LINES = /* @__PURE__ */ new Set(["Received interrupt signal. Cleaning up resources...", "Cleanup completed. Exiting..."]);
+function isQoderCommand(command) {
+	const name = basenameToken(command);
+	return name === "qoder" || name === "qodercli";
+}
+function resolveAgentCloseAfterStdinEndMs(agentCommand) {
+	const { command } = splitCommandLine(agentCommand);
+	return isQoderCommand(command) ? QODER_AGENT_CLOSE_AFTER_STDIN_END_MS : DEFAULT_AGENT_CLOSE_AFTER_STDIN_END_MS;
+}
+function shouldIgnoreNonJsonAgentOutputLine(agentCommand, trimmedLine) {
+	const { command } = splitCommandLine(agentCommand);
+	return isQoderCommand(command) && QODER_BENIGN_STDOUT_LINES.has(trimmedLine);
+}
+function isGeminiAcpCommand(command, args) {
+	return basenameToken(command) === "gemini" && (args.includes("--acp") || args.includes("--experimental-acp"));
+}
+function isClaudeAcpCommand(command, args) {
+	if (basenameToken(command) === "claude-agent-acp") return true;
+	return args.some((arg) => arg.includes("claude-agent-acp"));
+}
+function isCopilotAcpCommand(command, args) {
+	return basenameToken(command) === "copilot" && args.includes("--acp");
+}
+function isQoderAcpCommand(command, args) {
+	return isQoderCommand(command) && args.includes("--acp");
+}
+function isCursorAcpCommand(command, args) {
+	const commandToken = basenameToken(command);
+	return commandToken === "cursor-agent" || commandToken === "agent" && args.includes("acp");
+}
+function isDevinAcpCommand(command, args) {
+	return basenameToken(command) === "devin" && (args.includes("acp") || args.includes("--acp") || args.includes("--experimental-acp"));
+}
+function hasCommandFlag(args, flagName) {
+	return args.some((arg) => arg === flagName || arg.startsWith(`${flagName}=`));
+}
+function normalizeQoderAllowedToolName(tool) {
+	switch (tool.trim().toLowerCase()) {
+		case "bash":
+		case "glob":
+		case "grep":
+		case "ls":
+		case "read":
+		case "write": return tool.trim().toUpperCase();
+		default: return tool.trim();
+	}
+}
+function buildQoderAcpCommandArgs(initialArgs, options) {
+	const args = [...initialArgs];
+	const sessionOptions = options.sessionOptions;
+	if (typeof sessionOptions?.maxTurns === "number" && !hasCommandFlag(args, "--max-turns")) args.push(`--max-turns=${sessionOptions.maxTurns}`);
+	if (Array.isArray(sessionOptions?.allowedTools) && !hasCommandFlag(args, "--allowed-tools") && !hasCommandFlag(args, "--disallowed-tools")) {
+		const encodedTools = sessionOptions.allowedTools.map(normalizeQoderAllowedToolName).join(",");
+		args.push(`--allowed-tools=${encodedTools}`);
+	}
+	return args;
+}
+function resolveGeminiAcpStartupTimeoutMs() {
+	const raw = process.env.ACPX_GEMINI_ACP_STARTUP_TIMEOUT_MS;
+	if (typeof raw === "string" && raw.trim().length > 0) {
+		const parsed = Number(raw);
+		if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed);
+	}
+	return GEMINI_ACP_STARTUP_TIMEOUT_MS;
+}
+function resolveClaudeAcpSessionCreateTimeoutMs() {
+	const raw = process.env.ACPX_CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS;
+	if (typeof raw === "string" && raw.trim().length > 0) {
+		const parsed = Number(raw);
+		if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed);
+	}
+	return CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS;
+}
+function parseGeminiVersion(value) {
+	if (typeof value !== "string") return;
+	const normalized = value.trim();
+	const match = normalized.match(/(\d+)\.(\d+)\.(\d+)/);
+	if (!match) return;
+	return {
+		raw: normalized,
+		parts: [
+			Number(match[1]),
+			Number(match[2]),
+			Number(match[3])
+		]
+	};
+}
+function compareVersionParts(left, right) {
+	for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+		const leftPart = left[index] ?? 0;
+		const rightPart = right[index] ?? 0;
+		if (leftPart !== rightPart) return leftPart - rightPart;
+	}
+	return 0;
+}
+async function detectGeminiVersion(command, context, diagnostic = false) {
+	return parseGeminiVersion((await context.readOutput(command, ["--version"], GEMINI_VERSION_TIMEOUT_MS, diagnostic))?.split(/\r?\n/).map((line) => line.trim()).find((line) => /\d+\.\d+\.\d+/.test(line)));
+}
+async function resolveGeminiCommandArgs(command, args, context) {
+	if (basenameToken(command) !== "gemini" || !args.includes("--acp")) return [...args];
+	const version = await detectGeminiVersion(command, context);
+	if (version && compareVersionParts(version.parts, GEMINI_ACP_FLAG_VERSION) < 0) return args.map((arg) => arg === "--acp" ? "--experimental-acp" : arg);
+	return [...args];
+}
+async function buildGeminiAcpStartupTimeoutMessage(command, context) {
+	const parts = ["Gemini CLI ACP startup timed out before initialize completed.", "This usually means the local Gemini CLI is waiting on interactive OAuth or has incompatible ACP subprocess behavior."];
+	const version = await detectGeminiVersion(command, context, true);
+	if (version) parts.push(`Detected Gemini CLI version: ${version.raw}.`);
+	const env = context.env;
+	if (!env.GEMINI_API_KEY && !env.GOOGLE_API_KEY) parts.push("No GEMINI_API_KEY or GOOGLE_API_KEY was set for non-interactive auth.");
+	parts.push("Try upgrading Gemini CLI and using API-key-based auth for non-interactive ACP runs.");
+	return parts.join(" ");
+}
+function buildClaudeAcpSessionCreateTimeoutMessage() {
+	return [
+		"Claude ACP session creation timed out before session/new completed.",
+		"This matches the known persistent-session stall seen with some Claude Code and @agentclientprotocol/claude-agent-acp combinations.",
+		"In harnessed or non-interactive runs, prefer --approve-all with nonInteractivePermissions=deny, upgrade Claude Code and the Claude ACP adapter, or use acpx claude exec as a one-shot fallback."
+	].join(" ");
+}
+function buildCopilotAcpUnsupportedMessage() {
+	return [
+		"GitHub Copilot CLI ACP stdio mode is not available in the installed copilot binary.",
+		"acpx copilot expects a Copilot CLI release that supports --acp --stdio.",
+		"Detected copilot --help output without --acp support.",
+		"Upgrade GitHub Copilot CLI to a release with ACP stdio support, or use --agent with another ACP-compatible adapter in the meantime."
+	].join(" ");
+}
+async function ensureCopilotAcpSupport(command, context) {
+	const helpOutput = await context.readOutput(command, ["--help"], COPILOT_HELP_TIMEOUT_MS);
+	if (typeof helpOutput === "string" && !helpOutput.includes("--acp")) throw new CopilotAcpUnsupportedError(buildCopilotAcpUnsupportedMessage(), { retryable: false });
+}
+function buildClaudeCodeOptionsMeta(options, claudeAcp = false) {
+	const claudeCodeOptions = {};
+	if (claudeAcp) claudeCodeOptions.settingSources = resolveClaudeCodeSettingSources();
+	if (options) assignClaudeCodeOptions(claudeCodeOptions, options, claudeAcp);
+	const meta = {};
+	if (Object.keys(claudeCodeOptions).length > 0) meta.claudeCode = { options: claudeCodeOptions };
+	assignClaudeCodeSystemPrompt(meta, options?.systemPrompt);
+	if (Object.keys(meta).length === 0) return;
+	return meta;
+}
+function resolveClaudeCodeSettingSources(env = process.env) {
+	if (env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS?.trim() === "1") return ["user", ...CLAUDE_CODE_DEFAULT_SETTING_SOURCES];
+	return [...CLAUDE_CODE_DEFAULT_SETTING_SOURCES];
+}
+function assignClaudeCodeOptions(target, options, claudeAcp) {
+	if (typeof options.model === "string" && options.model.trim().length > 0 && (!claudeAcp || options.model.trim() !== "default")) target.model = options.model;
+	if (Array.isArray(options.allowedTools)) target.allowedTools = [...options.allowedTools];
+	if (Array.isArray(options.disallowedTools)) target.disallowedTools = [...options.disallowedTools];
+	if (typeof options.maxTurns === "number") target.maxTurns = options.maxTurns;
+}
+function assignClaudeCodeSystemPrompt(target, systemPrompt) {
+	if (typeof systemPrompt === "string" && systemPrompt.length > 0) {
+		target.systemPrompt = systemPrompt;
+		return;
+	}
+	if (isAppendSystemPrompt(systemPrompt)) target.systemPrompt = { append: systemPrompt.append };
+}
+function isAppendSystemPrompt(value) {
+	return !!value && typeof value === "object" && typeof value.append === "string" && value.append.length > 0;
+}
+/** Antigravity advertises its own append-only system prompt slot at initialize. */
+function advertisesAntigravitySystemPromptAppend(capabilityMeta) {
+	return (capabilityMeta?.antigravity)?.systemPrompt?.append === true;
+}
+function acceptsMcpTransport(agentCapabilities, type) {
+	const { mcpCapabilities, _meta } = agentCapabilities ?? {};
+	const advertised = mcpCapabilities?.[type];
+	if (advertised !== void 0 || type !== "http") return advertised === true;
+	const antigravity = _meta?.antigravity;
+	return typeof antigravity === "object" && antigravity !== null;
+}
+function withAntigravitySystemPrompt(meta, systemPrompt) {
+	if (!isAppendSystemPrompt(systemPrompt)) return meta;
+	return {
+		...meta,
+		antigravity: { systemPrompt: { append: systemPrompt.append } }
+	};
+}
+function resolveClaudeCodeExecutable(platform = process.platform, env = process.env, cwd) {
+	if (platform !== "win32") return;
+	if (readWindowsEnvValue(env, "CLAUDE_CODE_EXECUTABLE")) return;
+	return resolveWindowsExecutablePath("claude", env, cwd);
+}
+// src/acp/model-config-state.ts
+function asRecord$2(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return;
+	return value;
+}
+function parseAvailableModel(value) {
+	const option = asRecord$2(value);
+	if (!option || typeof option.value !== "string" || typeof option.name !== "string") return;
+	return {
+		modelId: option.value,
+		name: option.name
+	};
+}
+function parseAvailableModelGroup(value) {
+	const group = asRecord$2(value);
+	if (!group || typeof group.group !== "string" || typeof group.name !== "string" || !Array.isArray(group.options)) return;
+	const models = group.options.map((option) => parseAvailableModel(option));
+	return models.every((model) => model !== void 0) ? models : void 0;
+}
+function parseAvailableModels(value) {
+	if (!Array.isArray(value)) return;
+	const directModels = value.map((option) => parseAvailableModel(option));
+	if (directModels.every((model) => model !== void 0)) return directModels;
+	const groupedModels = value.map((group) => parseAvailableModelGroup(group));
+	return groupedModels.every((models) => models !== void 0) ? groupedModels.flat() : void 0;
+}
+function isModelSelectOption(option) {
+	return option.type === "select" && (option.category === "model" || option.id === "model");
+}
+function parseModelConfigOption(option) {
+	if (!isModelSelectOption(option) || typeof option.id !== "string" || typeof option.currentValue !== "string") return;
+	const availableModels = parseAvailableModels(option.options);
+	return availableModels ? {
+		configId: option.id,
+		currentModelId: option.currentValue,
+		availableModels
+	} : void 0;
+}
+function modelConfigPriority(option) {
+	if (option.category !== "model") return 0;
+	return option.id === "model" ? 2 : 1;
+}
+function modelStateFromConfigOptions(configOptions) {
+	if (!Array.isArray(configOptions)) return;
+	let selected;
+	let selectedPriority = -1;
+	for (const value of configOptions) {
+		const option = asRecord$2(value);
+		if (!option) continue;
+		const models = parseModelConfigOption(option);
+		if (!models) continue;
+		const priority = modelConfigPriority(option);
+		if (priority > selectedPriority) {
+			selected = models;
+			selectedPriority = priority;
+		}
+	}
+	return selected;
+}
+// src/acp/model-support.ts
+const REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE = "ACP_MODEL_UNSUPPORTED";
+const REQUESTED_MODEL_UNSUPPORTED_REASONS = ["missing-capability", "unadvertised-model"];
+var RequestedModelUnsupportedError = class extends Error {
+	code = REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE;
+	reason;
+	ambiguous;
+	constructor(message, reason, details) {
+		super(message);
+		this.name = "RequestedModelUnsupportedError";
+		this.reason = reason;
+		if (details?.ambiguous) this.ambiguous = true;
+	}
+};
+function isRequestedModelUnsupportedReason(value) {
+	return typeof value === "string" && REQUESTED_MODEL_UNSUPPORTED_REASONS.includes(value);
+}
+function isRequestedModelUnsupportedError(value) {
+	if (value instanceof RequestedModelUnsupportedError) return true;
+	if (!value || typeof value !== "object") return false;
+	const candidate = value;
+	return candidate.name === "RequestedModelUnsupportedError" && candidate.code === "ACP_MODEL_UNSUPPORTED" && isRequestedModelUnsupportedReason(candidate.reason);
+}
+function supportsLegacyClaudeCodeModelMetadata(agentCommand) {
+	if (!agentCommand) return false;
+	const { command, args } = splitCommandLine(agentCommand);
+	return isClaudeAcpCommand(command, args);
+}
+function modelStateFromLegacyResponse(response) {
+	if (!response || typeof response !== "object") return;
+	const models = response.models;
+	if (!models || typeof models.currentModelId !== "string" || !Array.isArray(models.availableModels)) return;
+	const availableModels = models.availableModels.flatMap((entry) => {
+		if (!entry || typeof entry !== "object") return [];
+		const candidate = entry;
+		return typeof candidate.modelId === "string" && typeof candidate.name === "string" ? [{
+			modelId: candidate.modelId,
+			name: candidate.name
+		}] : [];
+	});
+	return {
+		currentModelId: models.currentModelId,
+		availableModels
+	};
+}
+function modelStateFromSessionResponse(params) {
+	return modelStateFromConfigOptions(params.configOptions) ?? modelStateFromLegacyResponse(params.response);
+}
+function formatAvailableModelIds(models) {
+	const ids = models?.availableModels.map((model) => model.modelId.trim()).filter((modelId) => modelId.length > 0) ?? [];
+	return ids.length > 0 ? ids.join(", ") : "none advertised";
+}
+function resolveRequestedModelId(params) {
+	if (!params.models || !isCursorAcpCommandForModelAlias(params.agentCommand)) return params.requestedModel;
+	if (params.models.availableModels.some((model) => model.modelId === params.requestedModel)) return params.requestedModel;
+	const candidates = params.models.availableModels.map((model) => model.modelId).filter((modelId) => modelId.startsWith(`${params.requestedModel}[`));
+	if (candidates.length > 1) throw new RequestedModelUnsupportedError(`Cannot select model "${params.requestedModel}": multiple advertised Cursor models match (${candidates.join(", ")}). Use an exact advertised model ID.`, "unadvertised-model", { ambiguous: true });
+	return candidates.length === 1 ? candidates[0] : params.requestedModel;
+}
+function resolveRequestedConfigOption(params) {
+	const modelConfigId = params.models?.configId;
+	return {
+		modelConfigId,
+		resolvedValue: modelConfigId === params.configId ? resolveRequestedModelId({
+			...params,
+			requestedModel: params.value
+		}) : params.value
+	};
+}
+function modelSelectorValue(params) {
+	return params.normalizeModelSelector && params.modelConfigId === params.configId ? params.value.trim() : params.value;
+}
+function isCursorAcpCommandForModelAlias(agentCommand) {
+	if (!agentCommand) return false;
+	const { command, args } = splitCommandLine(agentCommand);
+	return isCursorAcpCommand(command, args);
+}
+function assertRequestedModelSupported(params) {
+	if (!params.models) {
+		if (supportsLegacyClaudeCodeModelMetadata(params.agentCommand)) return;
+		throw new RequestedModelUnsupportedError(`Cannot ${params.context === "replay" ? "replay saved model" : "apply --model"} "${params.requestedModel}": the ACP agent did not advertise model support through a session config option or legacy models metadata, and the adapter does not support a startup model flag.`, "missing-capability");
+	}
+	if (!new Set(params.models.availableModels.map((model) => model.modelId)).has(params.requestedModel)) {
+		const resolvedModel = resolveRequestedModelId(params);
+		if (resolvedModel !== params.requestedModel) return `Cursor ACP advertised "${resolvedModel}" for requested model "${params.requestedModel}"; using the advertised id.`;
+		if (supportsLegacyClaudeCodeModelMetadata(params.agentCommand)) return `requested model "${params.requestedModel}" was not in the Claude ACP advertised model list (${formatAvailableModelIds(params.models)}); forwarding it to Claude Code so the adapter can accept or reject it.`;
+		throw new RequestedModelUnsupportedError(`Cannot ${params.context === "replay" ? "replay saved model" : "apply --model"} "${params.requestedModel}": the ACP agent did not advertise that model. Available models: ${formatAvailableModelIds(params.models)}.`, "unadvertised-model");
+	}
 }
 // src/session/events.ts
 async function ensureSessionDir() {
@@ -387,7 +745,7 @@ async function tryAcquireGuard(filePath, owner, signal) {
 		return await acquireFileLock(filePath, {
 			managerKey: "acpx.session-turn",
 			lockPath: `${filePath}.guard`,
-			staleMs: Infinity,
+			staleMs: 1e400,
 			timeoutMs: LOCK_RETRY_MS,
 			retry: {
 				retries: 8,
@@ -595,6 +953,53 @@ async function acquireSessionOwnership(requestedPath, signal) {
 		if (turn) return turn;
 		await setTimeout$1(LOCK_RETRY_MS, void 0, { signal });
 	}
+}
+// src/session/model-state.ts
+function configOptionsAreAuthoritative(state) {
+	return state.model_control === "config_option";
+}
+function legacyModelState(state) {
+	if (!Array.isArray(state.available_models)) return;
+	return {
+		currentModelId: state.current_model_id ?? "",
+		availableModels: state.available_models.map((modelId) => ({
+			modelId,
+			name: state.available_model_names && Object.hasOwn(state.available_model_names, modelId) ? state.available_model_names[modelId] : modelId
+		}))
+	};
+}
+function advertisedModelState(state) {
+	if (!state) return;
+	const configModels = modelStateFromConfigOptions(state?.config_options);
+	if (configModels) return configModels;
+	if (configOptionsAreAuthoritative(state)) return;
+	return legacyModelState(state);
+}
+function applyAdvertisedModelState(state, models) {
+	state.current_model_id = models.currentModelId;
+	state.available_models = models.availableModels.map((model) => model.modelId);
+	state.available_model_names = Object.fromEntries(models.availableModels.map((model) => [model.modelId, model.name]));
+	state.model_control = models.configId ? "config_option" : "legacy_set_model";
+}
+function clearAdvertisedModelState(state) {
+	delete state.current_model_id;
+	delete state.available_models;
+	delete state.available_model_names;
+	delete state.model_control;
+}
+function removeModelConfigOptions(state) {
+	if (!state.config_options) return;
+	state.config_options = state.config_options.filter((option) => option.category !== "model" && option.id !== "model");
+}
+function applyConfigOptionsModelState(state, configOptions) {
+	if (!Array.isArray(configOptions)) return;
+	const previousConfigModels = modelStateFromConfigOptions(state.config_options);
+	const preservesLegacyControl = state.model_control === "legacy_set_model" || state.model_control === void 0 && previousConfigModels === void 0 && legacyModelState(state) !== void 0;
+	state.config_options = structuredClone(configOptions);
+	const models = modelStateFromConfigOptions(configOptions);
+	if (models) applyAdvertisedModelState(state, models);
+	else if (preservesLegacyControl) state.model_control = "legacy_set_model";
+	else clearAdvertisedModelState(state);
 }
 // src/session/execution/contracts.ts
 const DEFAULT_QUEUE_OWNER_TTL_MS = 3e5;
@@ -826,7 +1231,7 @@ var FileSystemHandlers = class {
 		return this.workspace ??= root(this.rootDir, {
 			symlinks: "follow-within-root",
 			hardlinks: "allow",
-			maxBytes: Infinity
+			maxBytes: 1e400
 		});
 	}
 	readWindowDetails(line, limit) {
@@ -1107,186 +1512,6 @@ function classifyPermissionDecision(params, response) {
 	if (selectedOption.kind === "allow_once" || selectedOption.kind === "allow_always") return "approved";
 	return "denied";
 }
-// src/acp/agent-command.ts
-const DEFAULT_AGENT_CLOSE_AFTER_STDIN_END_MS = 100;
-const QODER_AGENT_CLOSE_AFTER_STDIN_END_MS = 750;
-const GEMINI_ACP_STARTUP_TIMEOUT_MS = 15e3;
-const CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS = 6e4;
-const GEMINI_VERSION_TIMEOUT_MS = 2e3;
-const GEMINI_ACP_FLAG_VERSION = [
-	0,
-	33,
-	0
-];
-const COPILOT_HELP_TIMEOUT_MS = 2e3;
-const CLAUDE_CODE_DEFAULT_SETTING_SOURCES = ["project", "local"];
-const QODER_BENIGN_STDOUT_LINES = /* @__PURE__ */ new Set(["Received interrupt signal. Cleaning up resources...", "Cleanup completed. Exiting..."]);
-function isQoderCommand(command) {
-	const name = basenameToken(command);
-	return name === "qoder" || name === "qodercli";
-}
-function resolveAgentCloseAfterStdinEndMs(agentCommand) {
-	const { command } = splitCommandLine(agentCommand);
-	return isQoderCommand(command) ? QODER_AGENT_CLOSE_AFTER_STDIN_END_MS : DEFAULT_AGENT_CLOSE_AFTER_STDIN_END_MS;
-}
-function shouldIgnoreNonJsonAgentOutputLine(agentCommand, trimmedLine) {
-	const { command } = splitCommandLine(agentCommand);
-	return isQoderCommand(command) && QODER_BENIGN_STDOUT_LINES.has(trimmedLine);
-}
-function isGeminiAcpCommand(command, args) {
-	return basenameToken(command) === "gemini" && (args.includes("--acp") || args.includes("--experimental-acp"));
-}
-function isClaudeAcpCommand(command, args) {
-	if (basenameToken(command) === "claude-agent-acp") return true;
-	return args.some((arg) => arg.includes("claude-agent-acp"));
-}
-function isCopilotAcpCommand(command, args) {
-	return basenameToken(command) === "copilot" && args.includes("--acp");
-}
-function isQoderAcpCommand(command, args) {
-	return isQoderCommand(command) && args.includes("--acp");
-}
-function isCursorAcpCommand(command, args) {
-	const commandToken = basenameToken(command);
-	return commandToken === "cursor-agent" || commandToken === "agent" && args.includes("acp");
-}
-function isDevinAcpCommand(command, args) {
-	return basenameToken(command) === "devin" && (args.includes("acp") || args.includes("--acp") || args.includes("--experimental-acp"));
-}
-function hasCommandFlag(args, flagName) {
-	return args.some((arg) => arg === flagName || arg.startsWith(`${flagName}=`));
-}
-function normalizeQoderAllowedToolName(tool) {
-	switch (tool.trim().toLowerCase()) {
-		case "bash":
-		case "glob":
-		case "grep":
-		case "ls":
-		case "read":
-		case "write": return tool.trim().toUpperCase();
-		default: return tool.trim();
-	}
-}
-function buildQoderAcpCommandArgs(initialArgs, options) {
-	const args = [...initialArgs];
-	const sessionOptions = options.sessionOptions;
-	if (typeof sessionOptions?.maxTurns === "number" && !hasCommandFlag(args, "--max-turns")) args.push(`--max-turns=${sessionOptions.maxTurns}`);
-	if (Array.isArray(sessionOptions?.allowedTools) && !hasCommandFlag(args, "--allowed-tools") && !hasCommandFlag(args, "--disallowed-tools")) {
-		const encodedTools = sessionOptions.allowedTools.map(normalizeQoderAllowedToolName).join(",");
-		args.push(`--allowed-tools=${encodedTools}`);
-	}
-	return args;
-}
-function resolveGeminiAcpStartupTimeoutMs() {
-	const raw = process.env.ACPX_GEMINI_ACP_STARTUP_TIMEOUT_MS;
-	if (typeof raw === "string" && raw.trim().length > 0) {
-		const parsed = Number(raw);
-		if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed);
-	}
-	return GEMINI_ACP_STARTUP_TIMEOUT_MS;
-}
-function resolveClaudeAcpSessionCreateTimeoutMs() {
-	const raw = process.env.ACPX_CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS;
-	if (typeof raw === "string" && raw.trim().length > 0) {
-		const parsed = Number(raw);
-		if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed);
-	}
-	return CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS;
-}
-function parseGeminiVersion(value) {
-	if (typeof value !== "string") return;
-	const normalized = value.trim();
-	const match = normalized.match(/(\d+)\.(\d+)\.(\d+)/);
-	if (!match) return;
-	return {
-		raw: normalized,
-		parts: [
-			Number(match[1]),
-			Number(match[2]),
-			Number(match[3])
-		]
-	};
-}
-function compareVersionParts(left, right) {
-	for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-		const leftPart = left[index] ?? 0;
-		const rightPart = right[index] ?? 0;
-		if (leftPart !== rightPart) return leftPart - rightPart;
-	}
-	return 0;
-}
-async function detectGeminiVersion(command, context, diagnostic = false) {
-	const versionLine = (await context.readOutput(command, ["--version"], GEMINI_VERSION_TIMEOUT_MS, diagnostic))?.split(/\r?\n/).map((line) => line.trim()).find((line) => /\d+\.\d+\.\d+/.test(line));
-	return parseGeminiVersion(versionLine);
-}
-async function resolveGeminiCommandArgs(command, args, context) {
-	if (basenameToken(command) !== "gemini" || !args.includes("--acp")) return [...args];
-	const version = await detectGeminiVersion(command, context);
-	if (version && compareVersionParts(version.parts, GEMINI_ACP_FLAG_VERSION) < 0) return args.map((arg) => arg === "--acp" ? "--experimental-acp" : arg);
-	return [...args];
-}
-async function buildGeminiAcpStartupTimeoutMessage(command, context) {
-	const parts = ["Gemini CLI ACP startup timed out before initialize completed.", "This usually means the local Gemini CLI is waiting on interactive OAuth or has incompatible ACP subprocess behavior."];
-	const version = await detectGeminiVersion(command, context, true);
-	if (version) parts.push(`Detected Gemini CLI version: ${version.raw}.`);
-	const env = context.env;
-	if (!env.GEMINI_API_KEY && !env.GOOGLE_API_KEY) parts.push("No GEMINI_API_KEY or GOOGLE_API_KEY was set for non-interactive auth.");
-	parts.push("Try upgrading Gemini CLI and using API-key-based auth for non-interactive ACP runs.");
-	return parts.join(" ");
-}
-function buildClaudeAcpSessionCreateTimeoutMessage() {
-	return [
-		"Claude ACP session creation timed out before session/new completed.",
-		"This matches the known persistent-session stall seen with some Claude Code and @agentclientprotocol/claude-agent-acp combinations.",
-		"In harnessed or non-interactive runs, prefer --approve-all with nonInteractivePermissions=deny, upgrade Claude Code and the Claude ACP adapter, or use acpx claude exec as a one-shot fallback."
-	].join(" ");
-}
-function buildCopilotAcpUnsupportedMessage() {
-	return [
-		"GitHub Copilot CLI ACP stdio mode is not available in the installed copilot binary.",
-		"acpx copilot expects a Copilot CLI release that supports --acp --stdio.",
-		"Detected copilot --help output without --acp support.",
-		"Upgrade GitHub Copilot CLI to a release with ACP stdio support, or use --agent with another ACP-compatible adapter in the meantime."
-	].join(" ");
-}
-async function ensureCopilotAcpSupport(command, context) {
-	const helpOutput = await context.readOutput(command, ["--help"], COPILOT_HELP_TIMEOUT_MS);
-	if (typeof helpOutput === "string" && !helpOutput.includes("--acp")) throw new CopilotAcpUnsupportedError(buildCopilotAcpUnsupportedMessage(), { retryable: false });
-}
-function buildClaudeCodeOptionsMeta(options, isolateUserSettings = false) {
-	const claudeCodeOptions = {};
-	if (isolateUserSettings) claudeCodeOptions.settingSources = resolveClaudeCodeSettingSources();
-	if (options) assignClaudeCodeOptions(claudeCodeOptions, options);
-	const meta = {};
-	if (Object.keys(claudeCodeOptions).length > 0) meta.claudeCode = { options: claudeCodeOptions };
-	assignClaudeCodeSystemPrompt(meta, options?.systemPrompt);
-	if (Object.keys(meta).length === 0) return;
-	return meta;
-}
-function resolveClaudeCodeSettingSources(env = process.env) {
-	if (env.ACPX_CLAUDE_INCLUDE_USER_SETTINGS?.trim() === "1") return ["user", ...CLAUDE_CODE_DEFAULT_SETTING_SOURCES];
-	return [...CLAUDE_CODE_DEFAULT_SETTING_SOURCES];
-}
-function assignClaudeCodeOptions(target, options) {
-	if (typeof options.model === "string" && options.model.trim().length > 0) target.model = options.model;
-	if (Array.isArray(options.allowedTools)) target.allowedTools = [...options.allowedTools];
-	if (typeof options.maxTurns === "number") target.maxTurns = options.maxTurns;
-}
-function assignClaudeCodeSystemPrompt(target, systemPrompt) {
-	if (typeof systemPrompt === "string" && systemPrompt.length > 0) {
-		target.systemPrompt = systemPrompt;
-		return;
-	}
-	if (isAppendSystemPrompt(systemPrompt)) target.systemPrompt = { append: systemPrompt.append };
-}
-function isAppendSystemPrompt(value) {
-	return !!value && typeof value === "object" && typeof value.append === "string" && value.append.length > 0;
-}
-function resolveClaudeCodeExecutable(platform = process.platform, env = process.env, cwd) {
-	if (platform !== "win32") return;
-	if (readWindowsEnvValue(env, "CLAUDE_CODE_EXECUTABLE")) return;
-	return resolveWindowsExecutablePath("claude", env, cwd);
-}
 // src/acp/inherited-env.ts
 const AUTH_GRANT_PREFIX = "ACPX_AUTH_";
 const POSIX_ESSENTIAL_NAMES = [
@@ -1332,6 +1557,7 @@ function envNameKey(name) {
 function essentialNames() {
 	return process.platform === "win32" ? [...POSIX_ESSENTIAL_NAMES, ...WINDOWS_ESSENTIAL_NAMES] : POSIX_ESSENTIAL_NAMES;
 }
+/** Whether a name is accepted in an allow or block list: non-empty, without NUL or '='. */
 function isEnvName(name) {
 	return typeof name === "string" && name.length > 0 && !name.includes("=") && !name.includes("\0");
 }
@@ -1370,6 +1596,24 @@ function inheritParentEnvironment(policy) {
 	const inherits = inheritedNameFilter(policy);
 	for (const name of Object.keys(env)) if (!inherits(name)) delete env[name];
 	return env;
+}
+/**
+* Comparable identity of an agent environment policy as configured, not of the
+* values it takes from the current process: the allow and block lists as sets
+* of names, and the overlay as the environment it produces (a later entry wins).
+* An omitted allow list (inherit everything) differs from an empty one (inherit
+* only essentials); an empty block list removes nothing, like an omitted one.
+*/
+function agentEnvironmentIdentity(environment) {
+	const names = (list) => list === void 0 ? null : [...new Set(list.map(envNameKey))].toSorted();
+	const blocked = environment?.agentProcessEnvBlock;
+	const overlay = /* @__PURE__ */ new Map();
+	for (const [key, value] of Object.entries(environment?.agentProcessEnv ?? {})) overlay.set(envNameKey(key), value);
+	return JSON.stringify([
+		names(environment?.agentProcessEnvAllow),
+		names(blocked?.length ? blocked : void 0),
+		[...overlay].toSorted(([a], [b]) => a < b ? -1 : 1)
+	]);
 }
 // src/acp/auth-env.ts
 const AUTH_ENV_PREFIX = "ACPX_AUTH_";
@@ -1419,8 +1663,12 @@ function promotePrefixedAuthEnvironment(env) {
 	}
 	return protectedKeys;
 }
+/** Whether an overlay entry is accepted: a string value, no NUL anywhere, no '=' in the name. */
+function isAgentProcessEnvEntry(key, value) {
+	return typeof value === "string" && !key.includes("=") && !key.includes("\0") && !value.includes("\0");
+}
 function validateAgentProcessEnv(agentProcessEnv) {
-	for (const [key, value] of Object.entries(agentProcessEnv ?? {})) if (typeof value !== "string" || key.includes("=") || key.includes("\0") || value.includes("\0")) throw new Error("Invalid agentProcessEnv: environment entries cannot contain NUL or names with '='");
+	for (const [key, value] of Object.entries(agentProcessEnv ?? {})) if (!isAgentProcessEnvEntry(key, value)) throw new Error("Invalid agentProcessEnv: environment entries cannot contain NUL or names with '='");
 }
 function buildAgentEnvironment(authCredentials, sessionEnv, agentProcessEnv, inheritedEnv) {
 	validateAgentProcessEnv(agentProcessEnv);
@@ -1549,6 +1797,7 @@ function resolveClientCapabilities(params) {
 			writeTextFile: params.fs
 		},
 		terminal: params.terminal,
+		session: { compaction: {} },
 		...params.elicitationModes.length > 0 ? { elicitation: {
 			...params.elicitationModes.includes("form") ? { form: {} } : {},
 			...params.elicitationModes.includes("url") ? { url: {} } : {}
@@ -1558,6 +1807,39 @@ function resolveClientCapabilities(params) {
 	return {
 		...baseCapabilities,
 		_meta: DEVIN_COMPATIBILITY_CLIENT_CAPABILITIES_META
+	};
+}
+// src/acp/codebuddy-compat.ts
+const LEGACY_PERMISSION_KINDS = /* @__PURE__ */ new Map([
+	["allow:allow_once", "allow_once"],
+	["allow:allow_session", "allow_always"],
+	["reject:deny", "reject_once"]
+]);
+function isCodeBuddy(command, agentName) {
+	return command.replace(/\\/g, "/").split("/").pop()?.replace(/\.(cmd|exe|ps1)$/iu, "").toLowerCase() === "codebuddy" || agentName?.toLowerCase() === "codebuddy";
+}
+function normalizeOption(option) {
+	if (!option || typeof option !== "object" || !("kind" in option) || !("optionId" in option)) return option;
+	if (typeof option.kind !== "string" || typeof option.optionId !== "string") return option;
+	const kind = LEGACY_PERMISSION_KINDS.get(`${option.kind}:${option.optionId}`);
+	return kind ? {
+		...option,
+		kind
+	} : option;
+}
+/** Repair known CodeBuddy legacy kinds before ACP schema validation. */
+function normalizeCodeBuddyPermissionRequest(message, command, agentName) {
+	if (!isCodeBuddy(command, agentName)) return message;
+	if (!("method" in message) || message.method !== methods.client.session.requestPermission) return message;
+	const params = message.params;
+	if (!params || typeof params !== "object" || !("options" in params)) return message;
+	if (!Array.isArray(params.options)) return message;
+	return {
+		...message,
+		params: {
+			...params,
+			options: params.options.map(normalizeOption)
+		}
 	};
 }
 // src/acp/command-probe.ts
@@ -1605,13 +1887,18 @@ function captureCommandProbeOutput(child, timeoutMs, retire) {
 		if (!settled) stderr += chunk;
 	};
 	const onClose = () => finish(`${stdout}\n${stderr}`);
-	child.stdout?.setEncoding("utf8");
-	child.stderr?.setEncoding("utf8");
-	child.stdout?.on("data", onStdout);
-	child.stderr?.on("data", onStderr);
+	const attach = (pipe, onData) => {
+		pipe?.setEncoding("utf8").on("data", onData).on("error", fail);
+	};
+	const { stdout: initialOut, stderr: initialErr } = child;
+	attach(initialOut, onStdout);
+	attach(initialErr, onStderr);
+	const onSpawn = () => {
+		if (child.stdout !== initialOut) attach(child.stdout, onStdout);
+		if (child.stderr !== initialErr) attach(child.stderr, onStderr);
+	};
+	child.once("spawn", onSpawn);
 	child.on("error", fail);
-	child.stdout?.on("error", fail);
-	child.stderr?.on("error", fail);
 	child.once("close", onClose);
 	timer = setTimeout(fail, timeoutMs);
 	return {
@@ -1622,154 +1909,10 @@ function captureCommandProbeOutput(child, timeoutMs, retire) {
 			clearTimeout(timer);
 			child.stdout?.off("data", onStdout);
 			child.stderr?.off("data", onStderr);
+			child.off("spawn", onSpawn);
 			child.off("close", onClose);
 		}
 	};
-}
-// src/acp/model-config-state.ts
-function asRecord$2(value) {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return;
-	return value;
-}
-function parseAvailableModel(value) {
-	const option = asRecord$2(value);
-	if (!option || typeof option.value !== "string" || typeof option.name !== "string") return;
-	return {
-		modelId: option.value,
-		name: option.name
-	};
-}
-function parseAvailableModelGroup(value) {
-	const group = asRecord$2(value);
-	if (!group || typeof group.group !== "string" || typeof group.name !== "string" || !Array.isArray(group.options)) return;
-	const models = group.options.map((option) => parseAvailableModel(option));
-	return models.every((model) => model !== void 0) ? models : void 0;
-}
-function parseAvailableModels(value) {
-	if (!Array.isArray(value)) return;
-	const directModels = value.map((option) => parseAvailableModel(option));
-	if (directModels.every((model) => model !== void 0)) return directModels;
-	const groupedModels = value.map((group) => parseAvailableModelGroup(group));
-	return groupedModels.every((models) => models !== void 0) ? groupedModels.flat() : void 0;
-}
-function isModelSelectOption(option) {
-	return option.type === "select" && (option.category === "model" || option.id === "model");
-}
-function parseModelConfigOption(option) {
-	if (!isModelSelectOption(option) || typeof option.id !== "string" || typeof option.currentValue !== "string") return;
-	const availableModels = parseAvailableModels(option.options);
-	return availableModels ? {
-		configId: option.id,
-		currentModelId: option.currentValue,
-		availableModels
-	} : void 0;
-}
-function modelConfigPriority(option) {
-	if (option.category !== "model") return 0;
-	return option.id === "model" ? 2 : 1;
-}
-function modelStateFromConfigOptions(configOptions) {
-	if (!Array.isArray(configOptions)) return;
-	let selected;
-	let selectedPriority = -1;
-	for (const value of configOptions) {
-		const option = asRecord$2(value);
-		if (!option) continue;
-		const models = parseModelConfigOption(option);
-		if (!models) continue;
-		const priority = modelConfigPriority(option);
-		if (priority > selectedPriority) {
-			selected = models;
-			selectedPriority = priority;
-		}
-	}
-	return selected;
-}
-// src/acp/model-support.ts
-const REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE = "ACP_MODEL_UNSUPPORTED";
-const REQUESTED_MODEL_UNSUPPORTED_REASONS = ["missing-capability", "unadvertised-model"];
-var RequestedModelUnsupportedError = class extends Error {
-	code = REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE;
-	reason;
-	ambiguous;
-	constructor(message, reason, details) {
-		super(message);
-		this.name = "RequestedModelUnsupportedError";
-		this.reason = reason;
-		if (details?.ambiguous) this.ambiguous = true;
-	}
-};
-function isRequestedModelUnsupportedReason(value) {
-	return typeof value === "string" && REQUESTED_MODEL_UNSUPPORTED_REASONS.includes(value);
-}
-function isRequestedModelUnsupportedError(value) {
-	if (value instanceof RequestedModelUnsupportedError) return true;
-	if (!value || typeof value !== "object") return false;
-	const candidate = value;
-	return candidate.name === "RequestedModelUnsupportedError" && candidate.code === "ACP_MODEL_UNSUPPORTED" && isRequestedModelUnsupportedReason(candidate.reason);
-}
-function supportsLegacyClaudeCodeModelMetadata(agentCommand) {
-	if (!agentCommand) return false;
-	const { command, args } = splitCommandLine(agentCommand);
-	return isClaudeAcpCommand(command, args);
-}
-function modelStateFromLegacyResponse(response) {
-	if (!response || typeof response !== "object") return;
-	const models = response.models;
-	if (!models || typeof models.currentModelId !== "string" || !Array.isArray(models.availableModels)) return;
-	const availableModels = models.availableModels.flatMap((entry) => {
-		if (!entry || typeof entry !== "object") return [];
-		const candidate = entry;
-		return typeof candidate.modelId === "string" && typeof candidate.name === "string" ? [{
-			modelId: candidate.modelId,
-			name: candidate.name
-		}] : [];
-	});
-	return {
-		currentModelId: models.currentModelId,
-		availableModels
-	};
-}
-function modelStateFromSessionResponse(params) {
-	return modelStateFromConfigOptions(params.configOptions) ?? modelStateFromLegacyResponse(params.response);
-}
-function formatAvailableModelIds(models) {
-	const ids = models?.availableModels.map((model) => model.modelId.trim()).filter((modelId) => modelId.length > 0) ?? [];
-	return ids.length > 0 ? ids.join(", ") : "none advertised";
-}
-function resolveRequestedModelId(params) {
-	if (!params.models || !isCursorAcpCommandForModelAlias(params.agentCommand)) return params.requestedModel;
-	if (params.models.availableModels.some((model) => model.modelId === params.requestedModel)) return params.requestedModel;
-	const candidates = params.models.availableModels.map((model) => model.modelId).filter((modelId) => modelId.startsWith(`${params.requestedModel}[`));
-	if (candidates.length > 1) throw new RequestedModelUnsupportedError(`Cannot select model "${params.requestedModel}": multiple advertised Cursor models match (${candidates.join(", ")}). Use an exact advertised model ID.`, "unadvertised-model", { ambiguous: true });
-	return candidates.length === 1 ? candidates[0] : params.requestedModel;
-}
-function resolveRequestedConfigOption(params) {
-	const modelConfigId = params.models?.configId;
-	return {
-		modelConfigId,
-		resolvedValue: modelConfigId === params.configId ? resolveRequestedModelId({
-			...params,
-			requestedModel: params.value
-		}) : params.value
-	};
-}
-function isCursorAcpCommandForModelAlias(agentCommand) {
-	if (!agentCommand) return false;
-	const { command, args } = splitCommandLine(agentCommand);
-	return isCursorAcpCommand(command, args);
-}
-function assertRequestedModelSupported(params) {
-	if (!params.models) {
-		if (supportsLegacyClaudeCodeModelMetadata(params.agentCommand)) return;
-		throw new RequestedModelUnsupportedError(`Cannot ${params.context === "replay" ? "replay saved model" : "apply --model"} "${params.requestedModel}": the ACP agent did not advertise model support through a session config option or legacy models metadata, and the adapter does not support a startup model flag.`, "missing-capability");
-	}
-	if (!new Set(params.models.availableModels.map((model) => model.modelId)).has(params.requestedModel)) {
-		const resolvedModel = resolveRequestedModelId(params);
-		if (resolvedModel !== params.requestedModel) return `Cursor ACP advertised "${resolvedModel}" for requested model "${params.requestedModel}"; using the advertised id.`;
-		if (supportsLegacyClaudeCodeModelMetadata(params.agentCommand)) return `requested model "${params.requestedModel}" was not in the Claude ACP advertised model list (${formatAvailableModelIds(params.models)}); forwarding it to Claude Code so the adapter can accept or reject it.`;
-		throw new RequestedModelUnsupportedError(`Cannot ${params.context === "replay" ? "replay saved model" : "apply --model"} "${params.requestedModel}": the ACP agent did not advertise that model. Available models: ${formatAvailableModelIds(params.models)}.`, "unadvertised-model");
-	}
 }
 // src/acp/ndjson-stream.ts
 const DEFAULT_MAX_ACP_MESSAGE_BYTES = 67108864;
@@ -1807,27 +1950,27 @@ function parseAcpJsonMessageLine(line) {
 	const message = JSON.parse(line);
 	return isAcpMessageObject(message) ? message : void 0;
 }
-function enqueueNdJsonLine(agentCommand, line, controller) {
+function enqueueNdJsonLine(agentCommand, line, controller, quietInvalidLines) {
 	const trimmedLine = line.trim();
 	if (!trimmedLine || shouldIgnoreNonJsonAgentOutputLine(agentCommand, trimmedLine)) return;
 	try {
 		const message = parseAcpJsonMessageLine(trimmedLine);
 		if (message) controller.enqueue(message);
 	} catch (err) {
-		console.error("Failed to parse JSON message:", trimmedLine, err);
+		if (!quietInvalidLines?.()) console.error("Failed to parse JSON message:", trimmedLine, err);
 	}
 }
-function enqueueNdJsonChunk(agentCommand, chunk, fragments, controller) {
+function enqueueNdJsonChunk(agentCommand, chunk, fragments, controller, quietInvalidLines) {
 	const lines = chunk.split("\n");
 	const suffix = lines.pop() || "";
 	if (lines.length > 0 && fragments.length > 0) {
 		lines[0] = fragments.join("") + lines[0];
 		fragments.length = 0;
 	}
-	for (const line of lines) enqueueNdJsonLine(agentCommand, line, controller);
+	for (const line of lines) enqueueNdJsonLine(agentCommand, line, controller, quietInvalidLines);
 	if (suffix) fragments.push(suffix);
 }
-function createNdJsonMessageStream(agentCommand, output, input, maxMessageBytes, onReadError) {
+function createNdJsonMessageStream(agentCommand, output, input, maxMessageBytes, onReadError, quietInvalidLines) {
 	const textEncoder = new TextEncoder();
 	const textDecoder = new TextDecoder();
 	return {
@@ -1840,7 +1983,7 @@ function createNdJsonMessageStream(agentCommand, output, input, maxMessageBytes,
 					const { value, done } = await reader.read();
 					if (done) break;
 					if (maxMessageBytes !== void 0) retainedBytes = countLineBytes(value, retainedBytes, maxMessageBytes);
-					enqueueNdJsonChunk(agentCommand, textDecoder.decode(value, { stream: true }), fragments, controller);
+					enqueueNdJsonChunk(agentCommand, textDecoder.decode(value, { stream: true }), fragments, controller, quietInvalidLines);
 				}
 				controller.close();
 			} catch (err) {
@@ -1865,15 +2008,18 @@ function createNdJsonMessageStream(agentCommand, output, input, maxMessageBytes,
 // src/acp/observed-stream.ts
 function observeAcpStream(base, options) {
 	const elicitationRequestIds = /* @__PURE__ */ new Set();
+	const inventoryRequestIds = /* @__PURE__ */ new Set();
 	const shouldSuppressInboundReplaySessionUpdate = (message) => {
 		return options.suppressReplaySessionUpdates() && isSessionUpdateNotification(message);
 	};
 	const observeInbound = (message) => {
-		const requestId = elicitationRequestId(message);
+		const requestId = requestIdFor(message, methods.client.elicitation.create);
 		if (requestId !== void 0) {
 			elicitationRequestIds.add(requestId);
 			return;
 		}
+		const id = responseId(message);
+		if (id !== void 0 && inventoryRequestIds.delete(id)) return;
 		if (!shouldSuppressInboundReplaySessionUpdate(message)) options.onMessage("inbound", message);
 	};
 	return {
@@ -1886,7 +2032,7 @@ function observeAcpStream(base, options) {
 					if (!value) continue;
 					observeInbound(value);
 					if (isExtensionNotification(value)) continue;
-					controller.enqueue(value);
+					controller.enqueue(options.normalizeInbound?.(value) ?? value);
 				}
 			} finally {
 				reader.releaseLock();
@@ -1894,6 +2040,8 @@ function observeAcpStream(base, options) {
 			}
 		} }),
 		writable: new WritableStream({ async write(message) {
+			const inventoryId = requestIdFor(message, methods.agent.session.list);
+			if (inventoryId !== void 0) inventoryRequestIds.add(inventoryId);
 			const promptOwner = promptRequestOwner(message);
 			const activePrompt = promptOwner ? options.bindPromptOwner(promptOwner) : void 0;
 			const id = responseId(message);
@@ -1913,8 +2061,8 @@ function isExtensionNotification(message) {
 	if (!("method" in message) || "id" in message || typeof message.method !== "string") return false;
 	return message.method !== methods.client.session.update && message.method !== methods.client.elicitation.complete && message.method !== methods.protocol.cancelRequest;
 }
-function elicitationRequestId(message) {
-	if (!("method" in message) || message.method !== methods.client.elicitation.create || !("id" in message)) return;
+function requestIdFor(message, method) {
+	if (!("method" in message) || message.method !== method || !("id" in message)) return;
 	return message.id;
 }
 function responseId(message) {
@@ -1928,6 +2076,21 @@ function promptRequestOwner(message) {
 		requestId: message.id,
 		sessionId
 	} : void 0;
+}
+// src/acp/openclaw-session.ts
+function isOpenClawAcpAgent(agentCommand, agentArgv, agentName) {
+	if (agentName === "openclaw-acp") return true;
+	const { command, args } = resolveAgentCommandParts(agentCommand, agentArgv);
+	return basenameToken(command) === "openclaw" && args.includes("acp");
+}
+function openClawResumeMeta(sessionId, agentCommand, agentArgv) {
+	const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
+	const { args } = resolveAgentCommandParts(agentCommand, agentArgv);
+	const explicitRouting = args.some((arg) => /^--session(?:-label)?(?:=|$)/u.test(arg));
+	return {
+		...!(isUuid && explicitRouting) ? { sessionKey: isUuid ? `acp-bridge:${sessionId}` : sessionId } : {},
+		requireExisting: true
+	};
 }
 // src/acp/session-control-errors.ts
 const SESSION_CONTROL_UNSUPPORTED_ACP_CODES = /* @__PURE__ */ new Set([-32601, -32602]);
@@ -1954,6 +2117,44 @@ function maybeWrapSessionControlError(method, error, context) {
 	const wrapped = new Error(message, { cause: error instanceof Error ? error : void 0 });
 	wrapped.acp = acp;
 	return wrapped;
+}
+// src/acp/steering.ts
+const SESSION_STEERING_METHOD = "_session/steering";
+const PROMPT_STEERING_RELEASE = [
+	1,
+	5,
+	0
+];
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parseAntigravityVersion(version) {
+	const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
+	return match ? [
+		Number(match[1]),
+		Number(match[2]),
+		Number(match[3])
+	] : void 0;
+}
+function isAtLeast(version, release) {
+	const index = version.findIndex((part, position) => part !== release[position]);
+	return index === -1 || version[index] > release[index];
+}
+function isAntigravityAgent(facts) {
+	return isRecord(facts.agentCapabilities?._meta?.antigravity) || (facts.agentInfo?.version?.trim().startsWith("agy_acp_server_") ?? false);
+}
+function advertisesSteeringRequest(facts) {
+	const steering = facts._meta?.steering;
+	return isRecord(steering) && steering.supported === true;
+}
+function steersWithPrompt(facts) {
+	const version = parseAntigravityVersion(facts.agentInfo?.version);
+	return version !== void 0 && isAntigravityAgent(facts) && isAtLeast(version, PROMPT_STEERING_RELEASE);
+}
+function resolveSteeringMethod(facts) {
+	if (!facts) return;
+	if (advertisesSteeringRequest(facts)) return SESSION_STEERING_METHOD;
+	return steersWithPrompt(facts) ? "session/prompt" : void 0;
 }
 // src/acp/terminal-manager.ts
 const DEFAULT_TERMINAL_OUTPUT_LIMIT_BYTES = 65536;
@@ -2018,8 +2219,17 @@ function waitMs(ms) {
 		setTimeout(resolve, Math.max(0, ms));
 	});
 }
+function attachTerminalOutput(proc, appendOutput) {
+	if (!proc.stdout || !proc.stderr) throw new Error("ACP terminal must be spawned with piped stdout/stderr");
+	proc.stdout.on("data", appendOutput).on("error", onStreamError);
+	proc.stderr.on("data", appendOutput).on("error", onStreamError);
+}
+function assertCreationActive(creation) {
+	if (creation.abandoned) throw new Error("ACP terminal shutdown finished before this terminal started");
+}
 function onStreamError() {}
 var TerminalManager = class {
+	launchProcess;
 	cwd;
 	inheritedEnv;
 	permissionMode;
@@ -2032,7 +2242,8 @@ var TerminalManager = class {
 	outputCeilingBytes;
 	terminals = /* @__PURE__ */ new Map();
 	creations = /* @__PURE__ */ new Map();
-	constructor(options) {
+	constructor(options, launchProcess = launchLocalProcess) {
+		this.launchProcess = launchProcess;
 		this.outputCeilingBytes = readTerminalOutputCeiling();
 		this.cwd = options.cwd;
 		this.inheritedEnv = options.inheritedEnv;
@@ -2042,7 +2253,7 @@ var TerminalManager = class {
 		this.usesDefaultConfirmExecute = options.confirmExecute == null;
 		this.confirmExecute = options.confirmExecute ?? defaultConfirmExecute;
 		const killGraceMs = Math.max(0, Math.round(options.killGraceMs ?? DEFAULT_KILL_GRACE_MS));
-		this.killGraceMs = Number.isFinite(killGraceMs) && killGraceMs <= 2147483647 ? killGraceMs : 1;
+		this.killGraceMs = Number.isFinite(killGraceMs) && killGraceMs <= 0x7fffffff ? killGraceMs : 1;
 		this.processHelperTimeoutMs = Math.max(1, Math.round(options.processHelperTimeoutMs ?? 8e3));
 	}
 	updatePermissionPolicy(permissionMode, nonInteractivePermissions) {
@@ -2074,7 +2285,8 @@ var TerminalManager = class {
 			const outputByteLimit = resolveTerminalOutputLimit(params.outputByteLimit, this.outputCeilingBytes);
 			const { proc, spawnCommand } = await spawnTerminalProcess(params, {
 				cwd: this.cwd,
-				inheritedEnv: this.inheritedEnv
+				inheritedEnv: this.inheritedEnv,
+				launchProcess: this.launchProcess
 			}, authority);
 			let resolveExit = () => {};
 			const exitPromise = new Promise((resolve) => {
@@ -2101,10 +2313,6 @@ var TerminalManager = class {
 				terminal.truncated ||= terminal.output.length > terminal.outputByteLimit;
 				if (terminal.truncated) terminal.output = trimToUtf8Boundary(terminal.output, terminal.outputByteLimit);
 			};
-			proc.stdout.on("data", appendOutput);
-			proc.stderr.on("data", appendOutput);
-			proc.stdout.on("error", onStreamError);
-			proc.stderr.on("error", onStreamError);
 			proc.once("exit", (exitCode, signal) => {
 				terminal.exitCode = exitCode;
 				terminal.signal = signal;
@@ -2121,8 +2329,10 @@ var TerminalManager = class {
 			const terminalId = randomUUID();
 			this.terminals.set(terminalId, terminal);
 			try {
+				attachTerminalOutput(proc, appendOutput);
 				await terminal.descendants?.capture(terminal.processHelperTimeoutMs);
 				assertControlAuthority(authority);
+				assertCreationActive(creation);
 			} catch (error) {
 				try {
 					await this.releaseTerminal({
@@ -2241,8 +2451,8 @@ var TerminalManager = class {
 			await this.killProcess(terminal);
 			await terminal.exitPromise.catch(() => {});
 			terminal.descendants?.retire();
-			terminal.process.stdout.destroy();
-			terminal.process.stderr.destroy();
+			terminal.process.stdout?.destroy();
+			terminal.process.stderr?.destroy();
 			terminal.output = Buffer.alloc(0);
 			this.terminals.delete(params.terminalId);
 			this.emitOperation({
@@ -2266,7 +2476,8 @@ var TerminalManager = class {
 	}
 	async shutdown() {
 		const creations = [...this.creations];
-		await Promise.allSettled(creations.map(([pending]) => pending));
+		const budget = new AbortController();
+		if (!await Promise.race([Promise.allSettled(creations.map(([pending]) => pending)).then(() => true), setTimeout$1(8e3, false, { signal: budget.signal })]).finally(() => budget.abort())) for (const [, creation] of creations) creation.abandoned = true;
 		const results = await Promise.allSettled(Array.from(this.terminals.keys(), (terminalId) => this.releaseTerminal({
 			terminalId,
 			sessionId: "shutdown"
@@ -2350,7 +2561,7 @@ async function spawnTerminalProcess(params, context, authority) {
 			spawnCommand: directCommand
 		};
 	} catch (error) {
-		const fallbackCommand = params.args === void 0 && isNotFoundSpawnError(error) ? buildTerminalFallbackSpawnCommand(params.command, params.cwd ?? context.cwd) : void 0;
+		const fallbackCommand = params.args === void 0 && isShellFallbackSpawnError(error) ? buildTerminalFallbackSpawnCommand(params.command, params.cwd ?? context.cwd) : void 0;
 		if (!fallbackCommand) throw error;
 		return {
 			proc: await spawnAndWait(fallbackCommand, params, context, authority),
@@ -2362,12 +2573,27 @@ async function spawnAndWait(spawnCommand, params, context, authority) {
 	const spawnOptions = buildTerminalSpawnOptions(spawnCommand.command, params.cwd ?? context.cwd, params.env, process.platform, context.inheritedEnv);
 	if (process.platform !== "win32") spawnOptions.detached = true;
 	assertControlAuthority(authority);
-	const proc = spawn(spawnCommand.command, spawnCommand.args, spawnOptions);
-	await waitForSpawn(proc);
+	let proc;
+	try {
+		proc = context.launchProcess(spawnCommand.command, spawnCommand.args, spawnOptions);
+		await waitForSpawn(proc);
+	} catch (error) {
+		throw describeSpawnEnoent(error, "", {
+			command: spawnCommand.command,
+			cwd: spawnOptions.cwd,
+			env: spawnOptions.env ?? process.env
+		});
+	}
 	return proc;
 }
-function isNotFoundSpawnError(error) {
-	return error instanceof Error && error.code === "ENOENT";
+const SHELL_FALLBACK_SPAWN_ERROR_CODES = /* @__PURE__ */ new Set([
+	"ENOENT",
+	"ENAMETOOLONG",
+	"ENOTDIR"
+]);
+function isShellFallbackSpawnError(error) {
+	const code = error instanceof Error ? error.code : void 0;
+	return typeof code === "string" && SHELL_FALLBACK_SPAWN_ERROR_CODES.has(code);
 }
 function buildTerminalFallbackSpawnCommand(command, cwd, platform = process.platform) {
 	if (commandPathExists(command, cwd)) return;
@@ -2542,8 +2768,13 @@ function toReconnectedSessionResult(response) {
 			response
 		}),
 		configOptionsPresent: configOptions !== void 0,
-		legacyModelMetadataPresent: hasResponseField(response, "models")
+		legacyModelMetadataPresent: hasResponseField(response, "models"),
+		currentModeId: readReportedModeId(response)
 	};
+}
+function readReportedModeId(response) {
+	const modeId = response?.modes?.currentModeId;
+	return typeof modeId === "string" && modeId.trim() ? modeId.trim() : void 0;
 }
 function snapshotPermissionPolicy(policy) {
 	if (!policy) return;
@@ -2565,6 +2796,10 @@ function snapshotProcessLaunchScope(scope) {
 		agent: scope.agent
 	});
 }
+function hasCommandSearchPath(env) {
+	const searchPath = process.platform === "win32" ? readWindowsEnvValue(env, "PATH") : env.PATH;
+	return Boolean(searchPath);
+}
 function childProcessIsRunning(agent) {
 	if (!agent) return false;
 	return agent.exitCode == null && agent.signalCode == null && !agent.killed;
@@ -2573,14 +2808,18 @@ function cancelledPermissionResponse() {
 	return { outcome: { outcome: "cancelled" } };
 }
 var AcpClient = class {
+	launchProcess;
 	options;
 	connection;
 	agent;
 	agentDescendants = /* @__PURE__ */ new WeakMap();
 	agentCleanups = /* @__PURE__ */ new WeakMap();
+	pendingSpawns = /* @__PURE__ */ new WeakMap();
 	commandProbes = /* @__PURE__ */ new Set();
 	initResult;
+	mcpSkipWarnedFor;
 	loadedSessionId;
+	loadedModelControl;
 	eventHandlers;
 	permissionStats = {
 		requested: 0,
@@ -2607,6 +2846,7 @@ var AcpClient = class {
 	promptPermissionFailures = /* @__PURE__ */ new Map();
 	pendingConnectionRequests = /* @__PURE__ */ new Set();
 	constructor(options) {
+		this.launchProcess = options.launchProcess ?? launchLocalProcess;
 		this.options = {
 			...options,
 			cwd: asAbsoluteCwd(options.cwd),
@@ -2640,7 +2880,7 @@ var AcpClient = class {
 			onOperation: (operation) => {
 				this.eventHandlers.onClientOperation?.(operation);
 			}
-		});
+		}, this.launchProcess);
 	}
 	get initializeResult() {
 		return this.initResult;
@@ -2673,6 +2913,9 @@ var AcpClient = class {
 	supportsListSessions() {
 		return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.list);
 	}
+	supportsForkSession() {
+		return Boolean(this.initResult?.agentCapabilities?.sessionCapabilities?.fork);
+	}
 	setEventHandlers(handlers) {
 		this.eventHandlers = { ...handlers };
 	}
@@ -2703,6 +2946,9 @@ var AcpClient = class {
 	}
 	hasReusableSession(sessionId) {
 		return this.hasLiveConnection() && this.loadedSessionId === sessionId;
+	}
+	liveModelConfigId(sessionId) {
+		return this.hasReusableSession(sessionId) && this.loadedModelControl?.sessionId === sessionId ? this.loadedModelControl.configId : void 0;
 	}
 	hasActivePrompt(sessionId) {
 		if (!this.activePrompt) return false;
@@ -2749,7 +2995,7 @@ var AcpClient = class {
 		});
 		const startupFailure = this.createStartupFailureWatcher(child, startupStderr);
 		try {
-			await this.admitAndObserveSpawnedProcess(child, startedProcess);
+			await this.admitAndObserveSpawnedProcess(child, startedProcess, authority);
 			const admissionExit = startupFailure.getError();
 			if (admissionExit) throw admissionExit;
 		} catch (error) {
@@ -2763,7 +3009,7 @@ var AcpClient = class {
 		const stream = this.createTappedStream(createNdJsonMessageStream(this.options.agentCommand, input, output, maxMessageBytes, (error) => {
 			this.rejectPendingConnectionRequests(error);
 			connection?.close(error);
-		}));
+		}, () => this.options.suppressSdkConsoleErrors === true));
 		const capabilities = resolveClientCapabilities({
 			devinAcp: launch.devinAcp,
 			fs: this.options.fs !== false,
@@ -2795,8 +3041,9 @@ var AcpClient = class {
 	async resolveAgentLaunchPlan(epoch, authority) {
 		const configuredCommand = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
 		const resolvedBuiltInLaunch = resolveBuiltInAgentLaunch(this.options.agentCommand);
-		const spawnCommand = resolvedBuiltInLaunch?.command ?? configuredCommand.command;
 		const spawnOptions = buildAgentSpawnOptions(this.options.cwd, this.options.authCredentials, this.options.sessionOptions?.env, this.options.agentProcessEnv, this.inheritedEnvPolicy());
+		const launchCommand = resolvedBuiltInLaunch ?? resolvePreferredInstalledAgentCommand(configuredCommand, (command) => hasCommandSearchPath(spawnOptions.env) ? resolveInstalledExecutable(command, spawnOptions) : void 0) ?? configuredCommand;
+		const spawnCommand = launchCommand.command;
 		const commandContext = {
 			env: spawnOptions.env,
 			readOutput: async (command, args, timeoutMs, diagnostic = false) => {
@@ -2813,7 +3060,7 @@ var AcpClient = class {
 				}
 			}
 		};
-		let args = resolvedBuiltInLaunch?.args ?? configuredCommand.args;
+		let args = [...launchCommand.args];
 		args = await resolveGeminiCommandArgs(spawnCommand, args, commandContext);
 		if (isQoderAcpCommand(spawnCommand, args)) args = buildQoderAcpCommandArgs(args, this.options);
 		return {
@@ -2876,11 +3123,18 @@ var AcpClient = class {
 		assertControlAuthority(authority);
 		let spawnedChild;
 		try {
-			spawnedChild = spawn(launch.command, [...launch.args], {
+			spawnedChild = this.launchProcess(launch.command, [...launch.args], {
 				...plan.spawnOptions,
 				windowsVerbatimArguments: prepared.windowsVerbatimArguments
 			});
 			await waitForSpawn(spawnedChild);
+			this.agentDescendants.set(spawnedChild, new ProcessDescendants(spawnedChild));
+			const child = requireAgentStdio(spawnedChild);
+			if (child.pid === void 0) throw new Error("spawned agent process did not expose a PID");
+			return {
+				child,
+				process: this.startedProcess(launch, child.pid)
+			};
 		} catch (error) {
 			const spawnError = new AgentSpawnError(this.options.agentCommand, error, {
 				command: launch.command,
@@ -2888,21 +3142,9 @@ var AcpClient = class {
 				env: plan.spawnOptions.env
 			});
 			this.notifyProcessSpawnFailure(launch, spawnError);
+			if (spawnedChild) await this.terminateAgentProcess(spawnedChild);
 			throw spawnError;
 		}
-		const child = requireAgentStdio(spawnedChild);
-		this.agentDescendants.set(child, new ProcessDescendants(child));
-		const pid = child.pid;
-		if (pid === void 0) {
-			const spawnError = new AgentSpawnError(this.options.agentCommand, /* @__PURE__ */ new Error("spawned agent process did not expose a PID"));
-			this.notifyProcessSpawnFailure(launch, spawnError);
-			await this.terminateAgentProcess(child);
-			throw spawnError;
-		}
-		return {
-			child,
-			process: this.startedProcess(launch, pid)
-		};
 	}
 	assertCommandProbeActive(epoch, authority) {
 		assertControlAuthority(authority);
@@ -2922,7 +3164,7 @@ var AcpClient = class {
 		}
 		let child;
 		try {
-			child = spawn(launch.command, [...launch.args], {
+			child = this.launchProcess(launch.command, [...launch.args], {
 				cwd: options.cwd,
 				env: options.env,
 				stdio: [
@@ -2944,10 +3186,12 @@ var AcpClient = class {
 		}
 		this.commandProbes.add(child);
 		this.agentDescendants.set(child, new ProcessDescendants(child, { ownProcessGroup: true }));
+		const spawned = waitForSpawn(child);
+		this.pendingSpawns.set(child, spawned.catch(() => {}));
 		const capture = captureCommandProbeOutput(child, timeoutMs, () => this.terminateAgentProcess(child));
 		try {
 			try {
-				await waitForSpawn(child);
+				await spawned;
 			} catch (error) {
 				this.notifyProcessSpawnFailure(launch, new AgentSpawnError(command, error, {
 					command: launch.command,
@@ -2977,9 +3221,10 @@ var AcpClient = class {
 			}
 		}
 	}
-	async admitAndObserveSpawnedProcess(child, process) {
+	async admitAndObserveSpawnedProcess(child, process, authority) {
 		await this.admitSpawnedProcess(child, (barrier) => this.attachAgentLifecycleObservers(child, process, barrier), async () => {
 			await this.options.processLifecycle?.onSpawned?.(process);
+			assertControlAuthority(authority);
 		});
 	}
 	async admitSpawnedProcess(child, observe, admit) {
@@ -3061,7 +3306,9 @@ var AcpClient = class {
 		throw normalizedError;
 	}
 	createTappedStream(base) {
+		const { command } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
 		return observeAcpStream(base, {
+			normalizeInbound: (message) => normalizeCodeBuddyPermissionRequest(message, command, this.initResult?.agentInfo?.name),
 			onMessage: (direction, message) => {
 				this.eventHandlers.onAcpOutputMessage?.(direction, message);
 				this.eventHandlers.onAcpMessage?.(direction, message);
@@ -3072,9 +3319,24 @@ var AcpClient = class {
 			onPromptRequestWritten: (active, owner) => this.onPromptRequestWritten(active, owner)
 		});
 	}
+	isOpenClawAgent() {
+		return isOpenClawAcpAgent(this.options.agentCommand, this.options.agentArgv, this.initResult?.agentInfo?.name);
+	}
+	sessionMcpServers() {
+		const agentCapabilities = this.initResult?.agentCapabilities;
+		const servers = this.options.mcpServers ?? [];
+		const supported = servers.filter((server) => !("type" in server) || acceptsMcpTransport(agentCapabilities, server.type));
+		const skipped = servers.flatMap((server) => "type" in server && !supported.includes(server) ? [`${server.name} (${server.type})`] : []);
+		if (skipped.length > 0 && this.mcpSkipWarnedFor !== this.initResult) {
+			this.mcpSkipWarnedFor = this.initResult;
+			if (!this.options.suppressSdkConsoleErrors) process.stderr.write(`[acpx] Skipped MCP servers whose transport the agent did not advertise: ${skipped.join(", ")}\n`);
+		}
+		return supported;
+	}
 	sessionMeta() {
 		const { command, args } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
-		return buildClaudeCodeOptionsMeta(this.options.sessionOptions, isClaudeAcpCommand(command, args));
+		const meta = buildClaudeCodeOptionsMeta(this.options.sessionOptions, isClaudeAcpCommand(command, args));
+		return advertisesAntigravitySystemPromptAppend(this.initResult?.agentCapabilities?._meta) ? withAntigravitySystemPrompt(meta, this.options.sessionOptions?.systemPrompt) : meta;
 	}
 	async createSession(cwd = this.options.cwd, authority) {
 		assertControlAuthority(authority);
@@ -3086,7 +3348,7 @@ var AcpClient = class {
 		try {
 			const createPromise = this.runConnectionRequest(() => connection.agent.request(methods.agent.session.new, {
 				cwd: sessionCwd,
-				mcpServers: this.options.mcpServers ?? [],
+				mcpServers: this.sessionMcpServers(),
 				_meta: this.sessionMeta()
 			}), authority);
 			result = claudeAcp ? await withTimeout(createPromise, resolveClaudeAcpSessionCreateTimeoutMs()) : await createPromise;
@@ -3103,6 +3365,10 @@ var AcpClient = class {
 			configOptions,
 			response: result
 		});
+		this.loadedModelControl = {
+			sessionId: result.sessionId,
+			configId: models?.configId
+		};
 		await this.captureAgentDescendants(this.agent);
 		return {
 			sessionId: result.sessionId,
@@ -3118,6 +3384,7 @@ var AcpClient = class {
 		return await this.loadSessionWithOptions(sessionId, cwd, {});
 	}
 	async loadSessionWithOptions(sessionId, cwd = this.options.cwd, options = {}) {
+		if (this.isOpenClawAgent()) return await this.resumeSession(sessionId, cwd, options.authority);
 		const connection = this.getConnection();
 		const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
 		assertControlAuthority(options.authority);
@@ -3128,7 +3395,7 @@ var AcpClient = class {
 			response = await this.runConnectionRequest(() => connection.agent.request(methods.agent.session.load, {
 				sessionId,
 				cwd: sessionCwd,
-				mcpServers: this.options.mcpServers ?? [],
+				mcpServers: this.sessionMcpServers(),
 				_meta: this.sessionMeta()
 			}), options.authority);
 			await this.waitForSessionUpdateDrain(options.replayIdleMs ?? REPLAY_IDLE_MS, options.replayDrainTimeoutMs ?? REPLAY_DRAIN_TIMEOUT_MS);
@@ -3137,30 +3404,42 @@ var AcpClient = class {
 		}
 		this.loadedSessionId = sessionId;
 		const result = toReconnectedSessionResult(response);
+		this.loadedModelControl = {
+			sessionId,
+			configId: result.models?.configId
+		};
 		await this.captureAgentDescendants(this.agent);
 		return result;
 	}
 	async resumeSession(sessionId, cwd = this.options.cwd, authority) {
 		assertControlAuthority(authority);
+		const openClaw = this.isOpenClawAgent();
+		if (openClaw && !this.supportsResumeSession()) throw new Error("OpenClaw recovery requires session/resume support; update OpenClaw before resuming this session.");
 		const connection = this.getConnection();
 		const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
 		const response = await this.runConnectionRequest(() => connection.agent.request(methods.agent.session.resume, {
 			sessionId,
 			cwd: sessionCwd,
-			mcpServers: this.options.mcpServers ?? [],
-			_meta: this.sessionMeta()
+			mcpServers: this.sessionMcpServers(),
+			_meta: openClaw ? {
+				...this.sessionMeta(),
+				...openClawResumeMeta(sessionId, this.options.agentCommand, this.options.agentArgv)
+			} : this.sessionMeta()
 		}), authority);
 		this.loadedSessionId = sessionId;
 		const result = toReconnectedSessionResult(response);
+		this.loadedModelControl = {
+			sessionId,
+			configId: result.models?.configId
+		};
 		await this.captureAgentDescendants(this.agent);
 		return result;
 	}
-	async prompt(sessionId, prompt, onRequestWritten, onElicitation, onPermissionRequest, authority) {
+	async prompt(sessionId, prompt, onRequestWritten, onElicitation, onPermissionRequest, authority, options) {
 		const connection = this.getConnection();
 		const normalizedPrompt = this.normalizePromptForAgent(prompt);
-		const previousActivePrompt = this.activePrompt;
-		const replacedOwners = this.pendingPromptOwners.filter((owner) => owner.sessionId === sessionId);
-		const activePrompt = this.beginActivePrompt(sessionId, onRequestWritten, onElicitation, onPermissionRequest, authority);
+		const { steered, previousActivePrompt, replacedOwners } = this.resolvePromptSuccession(sessionId, options?.steer === true);
+		const activePrompt = this.beginActivePrompt(sessionId, onRequestWritten, onElicitation, onPermissionRequest, authority, steered);
 		try {
 			const promptPromise = this.runConnectionRequest(() => connection.agent.request(methods.agent.session.prompt, {
 				sessionId,
@@ -3178,16 +3457,27 @@ var AcpClient = class {
 			this.clearActivePrompt(activePrompt);
 		}
 	}
-	beginActivePrompt(sessionId, onRequestWritten, elicitationHandler, permissionHandler, authority) {
-		this.cancellingSessionIds.delete(sessionId);
+	resolvePromptSuccession(sessionId, steer) {
+		const sessionOwners = this.pendingPromptOwners.filter((owner) => owner.sessionId === sessionId);
+		if (steer) return {
+			steered: sessionOwners.at(-1),
+			replacedOwners: []
+		};
+		return {
+			previousActivePrompt: this.activePrompt,
+			replacedOwners: sessionOwners
+		};
+	}
+	beginActivePrompt(sessionId, onRequestWritten, elicitationHandler, permissionHandler, authority, steered) {
+		if (!steered) this.cancellingSessionIds.delete(sessionId);
 		const active = {
 			sessionId,
 			onRequestWritten,
 			authority,
 			elicitationHandler,
 			permissionHandler,
-			elicitationController: new AbortController(),
-			requestController: new AbortController()
+			elicitationController: steered?.elicitationController ?? new AbortController(),
+			requestController: steered?.requestController ?? new AbortController()
 		};
 		this.activePrompt = active;
 		this.pendingPromptOwners.push(active);
@@ -3217,21 +3507,25 @@ var AcpClient = class {
 	clearActivePrompt(active) {
 		const pendingIndex = this.pendingPromptOwners.indexOf(active);
 		const clearSession = !this.pendingPromptOwners.some((candidate, index) => index > pendingIndex && candidate.sessionId === active.sessionId);
-		if (this.activePrompt === active) this.activePrompt = void 0;
 		if (pendingIndex >= 0) this.pendingPromptOwners.splice(pendingIndex, 1);
+		const continuation = this.pendingPromptOwners.findLast((candidate) => candidate.requestController === active.requestController);
+		if (this.activePrompt === active) this.activePrompt = continuation;
 		let permissionController;
 		if (clearSession) {
 			this.cancellingSessionIds.delete(active.sessionId);
 			permissionController = this.takePermissionAbortController(active.sessionId);
 			this.promptPermissionFailures.delete(active.sessionId);
 		}
-		active.elicitationController.abort();
-		active.requestController.abort();
+		if (!continuation) {
+			active.elicitationController.abort();
+			active.requestController.abort();
+		}
 		permissionController?.abort();
 	}
 	normalizePromptForAgent(prompt) {
-		const normalizedPrompt = typeof prompt === "string" ? textPrompt(prompt) : prompt;
-		const unsupportedPromptContent = getUnsupportedPromptContentMessage(normalizedPrompt, this.initResult?.agentCapabilities);
+		const agentCapabilities = this.initResult?.agentCapabilities;
+		const normalizedPrompt = (typeof prompt === "string" ? textPrompt(prompt) : prompt).filter((block) => block.type !== "image" || block._meta?.["ai.openclaw/optional"] !== true || agentCapabilities?.promptCapabilities?.image === true);
+		const unsupportedPromptContent = getUnsupportedPromptContentMessage(normalizedPrompt, agentCapabilities);
 		if (unsupportedPromptContent) throw new UnsupportedPromptContentError(unsupportedPromptContent);
 		return normalizedPrompt;
 	}
@@ -3320,6 +3614,15 @@ var AcpClient = class {
 		permissionController?.abort();
 		await cancellation;
 	}
+	async steer(sessionId, prompt, authority) {
+		const connection = this.getConnection();
+		const response = await this.runConnectionRequest(() => connection.agent.request(SESSION_STEERING_METHOD, {
+			sessionId,
+			prompt: this.normalizePromptForAgent(prompt),
+			_meta: { steering: { idleBehavior: "promptRequired" } }
+		}), authority);
+		return typeof response?.outcome === "string" ? response.outcome : void 0;
+	}
 	async closeSession(sessionId) {
 		const connection = this.getConnection();
 		this.cancellingSessionIds.add(sessionId);
@@ -3330,6 +3633,18 @@ var AcpClient = class {
 	async listSessions(params = {}) {
 		const connection = this.getConnection();
 		return await this.runConnectionRequest(() => connection.agent.request(methods.agent.session.list, params));
+	}
+	async forkSession(sessionId, cwd = this.options.cwd) {
+		const connection = this.getConnection();
+		const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+		const response = await this.runConnectionRequest(() => connection.agent.request(methods.agent.session.fork, {
+			sessionId,
+			cwd: sessionCwd,
+			mcpServers: this.sessionMcpServers(),
+			_meta: this.sessionMeta()
+		}));
+		this.loadedSessionId = response.sessionId;
+		return response;
 	}
 	async requestCancelActivePrompt() {
 		const active = this.activePrompt;
@@ -3399,7 +3714,8 @@ var AcpClient = class {
 		} catch (error) {
 			failures.push(error);
 		}
-		const retired = await Promise.allSettled(owned.map((child) => this.terminateAgentProcess(child)));
+		const budget = new AbortController();
+		const retired = await Promise.allSettled(owned.map((child) => child.pid === void 0 ? Promise.race([this.terminateAgentProcess(child), setTimeout$1(AGENT_CLEANUP_BUDGET_MS, void 0, { signal: budget.signal })]) : this.terminateAgentProcess(child))).finally(() => budget.abort());
 		for (const result of retired) if (result.status === "rejected") failures.push(result.reason);
 		try {
 			this.closeConnection();
@@ -3426,14 +3742,16 @@ var AcpClient = class {
 		if (descendants && !await descendants.capture()) this.log("could not verify agent descendants; skipping unverified process cleanup");
 	}
 	terminateAgentProcess(child) {
-		if (child.pid === void 0) {
-			this.agentDescendants.get(child)?.retire();
-			this.detachAgentHandles(child, true);
-			return Promise.resolve();
-		}
 		let cleanup = this.agentCleanups.get(child);
 		if (!cleanup) {
-			cleanup = Promise.resolve().then(() => this.cleanupAgentProcess(child));
+			cleanup = (this.pendingSpawns.get(child) ?? Promise.resolve()).then(async () => {
+				if (child.pid === void 0) {
+					this.agentDescendants.get(child)?.retire();
+					this.detachAgentHandles(child, true);
+					return;
+				}
+				await this.cleanupAgentProcess(child);
+			});
 			this.agentCleanups.set(child, cleanup);
 		}
 		return cleanup;
@@ -3617,7 +3935,9 @@ var AcpClient = class {
 	}
 	isGrokBuildAcpCommand() {
 		const { command, args } = resolveAgentCommandParts(this.options.agentCommand, this.options.agentArgv);
-		return command.replace(/\\/g, "/").split("/").pop()?.replace(/\.(cmd|exe|ps1)$/iu, "").toLowerCase() === "grok" && args[0] === "agent" && args[1] === "stdio";
+		const executable = command.replace(/\\/g, "/").split("/").pop()?.replace(/\.(cmd|exe|ps1)$/iu, "").toLowerCase();
+		const transport = args[1] === "--no-leader" ? args[2] : args[1];
+		return executable === "grok" && args[0] === "agent" && transport === "stdio";
 	}
 	async authenticateIfRequired(connection, authMethods) {
 		if (authMethods.length === 0) return;
@@ -3634,7 +3954,7 @@ var AcpClient = class {
 		const owner = this.captureDelegatedRequestOwner(params.sessionId, requestSignal);
 		if (!this.isDelegatedRequestActive(owner)) return cancelledPermissionResponse();
 		if (!this.hasPermissionOwner(params.sessionId)) return this.finishPermissionRequest(params, owner, cancelledPermissionResponse());
-		if (this.initResult?.agentInfo?.name === "antigravity-acp" && params.toolCall.toolCallId.startsWith("interaction_")) {
+		if (params.toolCall.toolCallId.startsWith("interaction_")) {
 			const response = this.handleModePermissionError(params.sessionId, new PermissionPromptUnavailableError("Antigravity requested a user answer. acpx cannot answer Antigravity interaction questions; continue in an interactive client."));
 			return this.finishPermissionRequest(params, owner, response);
 		}
@@ -3671,10 +3991,13 @@ var AcpClient = class {
 			kind: "error",
 			error
 		})));
-		if (this.activePrompt !== active) return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.inactive);
+		if (!this.isCurrentElicitationOwner(active)) return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.inactive);
 		if (!outcome || signal.aborted) return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.cancelled);
 		if (outcome.kind === "error" || !isKnownElicitationResponse(outcome.response)) return cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.unavailable);
 		return outcome.response;
+	}
+	isCurrentElicitationOwner(active) {
+		return this.activePrompt?.elicitationController === active.elicitationController;
 	}
 	resolveElicitationOwner(request) {
 		if (!this.options.elicitationModes?.includes(request.mode)) return { response: cancelledElicitationResponse(ELICITATION_CANCEL_MESSAGES.unsupported) };
@@ -3851,7 +4174,16 @@ var AcpClient = class {
 		this.log(`process lifecycle ${hook} hook failed: ${message}`);
 	}
 	recordAgentExit(child, reason, exitCode, signal) {
-		if (this.agent !== child || this.lastAgentExit) return;
+		if (this.agent !== child) return;
+		const recorded = this.lastAgentExit;
+		if (recorded) {
+			if (recorded.unexpectedDuringPrompt && recorded.exitCode === null && recorded.signal === null) this.lastAgentExit = {
+				...recorded,
+				exitCode,
+				signal
+			};
+			return;
+		}
 		this.lastAgentExit = {
 			exitCode,
 			signal,
@@ -4017,53 +4349,6 @@ var AcpClient = class {
 		await this.waitForSessionUpdateDrain(options?.idleMs ?? 0, options?.timeoutMs ?? 0);
 	}
 };
-// src/session/model-state.ts
-function configOptionsAreAuthoritative(state) {
-	return state.model_control === "config_option";
-}
-function legacyModelState(state) {
-	if (!Array.isArray(state.available_models)) return;
-	return {
-		currentModelId: state.current_model_id ?? "",
-		availableModels: state.available_models.map((modelId) => ({
-			modelId,
-			name: state.available_model_names && Object.hasOwn(state.available_model_names, modelId) ? state.available_model_names[modelId] : modelId
-		}))
-	};
-}
-function advertisedModelState(state) {
-	if (!state) return;
-	const configModels = modelStateFromConfigOptions(state?.config_options);
-	if (configModels) return configModels;
-	if (configOptionsAreAuthoritative(state)) return;
-	return legacyModelState(state);
-}
-function applyAdvertisedModelState(state, models) {
-	state.current_model_id = models.currentModelId;
-	state.available_models = models.availableModels.map((model) => model.modelId);
-	state.available_model_names = Object.fromEntries(models.availableModels.map((model) => [model.modelId, model.name]));
-	state.model_control = models.configId ? "config_option" : "legacy_set_model";
-}
-function clearAdvertisedModelState(state) {
-	delete state.current_model_id;
-	delete state.available_models;
-	delete state.available_model_names;
-	delete state.model_control;
-}
-function removeModelConfigOptions(state) {
-	if (!state.config_options) return;
-	state.config_options = state.config_options.filter((option) => option.category !== "model" && option.id !== "model");
-}
-function applyConfigOptionsModelState(state, configOptions) {
-	if (!Array.isArray(configOptions)) return;
-	const previousConfigModels = modelStateFromConfigOptions(state.config_options);
-	const preservesLegacyControl = state.model_control === "legacy_set_model" || state.model_control === void 0 && previousConfigModels === void 0 && legacyModelState(state) !== void 0;
-	state.config_options = structuredClone(configOptions);
-	const models = modelStateFromConfigOptions(configOptions);
-	if (models) applyAdvertisedModelState(state, models);
-	else if (preservesLegacyControl) state.model_control = "legacy_set_model";
-	else clearAdvertisedModelState(state);
-}
 // src/session/conversation-reducer.ts
 function resolveUserMessageId(value) {
 	return typeof value === "string" ? value : value();
@@ -4280,17 +4565,27 @@ function applyToolStatusUpdate(tool, update) {
 function applyToolResultUpdate(agent, tool, update) {
 	if (!hasToolResultPatch(update)) return;
 	const status = update.status;
-	const output = hasOwn(update, "rawOutput") ? deepClone(update.rawOutput) : void 0;
+	const output = hasOwn(update, "rawOutput") ? deepClone(update.rawOutput) ?? void 0 : void 0;
 	upsertToolResult(agent, update.toolCallId, {
 		tool_name: tool.name,
 		is_error: status === void 0 ? void 0 : statusIndicatesError(status),
-		content: output === void 0 ? void 0 : toToolResultContent(output),
+		content: output === void 0 ? toolContentText(agent, update) : toToolResultContent(output),
 		output
 	});
+}
+function toolContentText(agent, update) {
+	const content = update.content;
+	if (!Array.isArray(content) || agent.tool_results[update.toolCallId]?.output != null) return;
+	return { Text: content.flatMap((item) => {
+		const block = item;
+		const text = block?.type === "content" && block.content?.type === "text" && block.content.text;
+		return typeof text === "string" ? [text] : [];
+	}).join("\n") };
 }
 function hasToolResultPatch(update) {
 	return [
 		"rawOutput",
+		"content",
 		"status",
 		"title",
 		"kind"
@@ -4330,8 +4625,7 @@ function sourceToTokenUsage(source) {
 }
 function usageToTokenUsage(update) {
 	const updateRecord = asRecord(update);
-	const usageMeta = asRecord(updateRecord?._meta)?.usage;
-	const source = asRecord(usageMeta) ?? updateRecord;
+	const source = asRecord(asRecord(updateRecord?._meta)?.usage) ?? updateRecord;
 	if (!source) return;
 	return sourceToTokenUsage(source);
 }
@@ -4406,6 +4700,7 @@ function cloneSessionOptions(options) {
 	return {
 		model: options.model,
 		allowed_tools: options.allowed_tools ? [...options.allowed_tools] : void 0,
+		...options.disallowed_tools !== void 0 ? { disallowed_tools: [...options.disallowed_tools] } : {},
 		max_turns: options.max_turns,
 		...options.system_prompt !== void 0 ? { system_prompt: cloneSystemPromptOption(options.system_prompt) } : {},
 		...options.env !== void 0 ? { env: { ...options.env } } : {}
@@ -4528,7 +4823,14 @@ function trimConversationForRuntime(conversation) {
 	if (conversation.messages.length > MAX_RUNTIME_MESSAGES) conversation.messages = conversation.messages.slice(-200);
 	for (const message of conversation.messages) trimRuntimeMessage(message);
 	const requestUsageEntries = Object.entries(conversation.request_token_usage);
-	if (requestUsageEntries.length > MAX_RUNTIME_REQUEST_TOKEN_USAGE) conversation.request_token_usage = Object.fromEntries(requestUsageEntries.slice(-100));
+	if (requestUsageEntries.length > MAX_RUNTIME_REQUEST_TOKEN_USAGE) conversation.request_token_usage = Object.fromEntries(sortByPromptOrder(conversation, requestUsageEntries).slice(-100));
+}
+function sortByPromptOrder(conversation, entries) {
+	const promptIndex = /* @__PURE__ */ new Map();
+	conversation.messages.forEach((message, index) => {
+		if (isUserMessage(message)) promptIndex.set(message.User.id, index);
+	});
+	return entries.toSorted(([left], [right]) => (promptIndex.get(left) ?? -1) - (promptIndex.get(right) ?? -1));
 }
 function trimRuntimeMessage(message) {
 	if (isUserMessage(message)) {
@@ -4610,6 +4912,17 @@ function createInitialSessionRecord(params) {
 		acpx: params.sessionOrigin ? { session_origin: params.sessionOrigin } : {}
 	};
 }
+function applyInitializeResultToRecord(record, result) {
+	record.protocolVersion = result?.protocolVersion;
+	record.agentCapabilities = result?.agentCapabilities;
+	const info = result?.agentInfo;
+	record.agentInfo = info ? {
+		name: info.name,
+		version: info.version,
+		...info.title == null ? {} : { title: info.title }
+	} : void 0;
+	record.initializeMeta = result?._meta ?? void 0;
+}
 function applyLifecycleSnapshotToRecord(record, snapshot) {
 	if (!snapshot) return;
 	record.pid = snapshot.running ? snapshot.pid : void 0;
@@ -4656,11 +4969,13 @@ function applyConversation(record, conversation) {
 // src/runtime/engine/session-options.ts
 function mergeSessionOptions(preferred, fallback) {
 	const merged = { ...fallback };
-	assignDefinedOption(merged, "model", preferred?.model);
-	assignDefinedOption(merged, "allowedTools", preferred?.allowedTools);
-	assignDefinedOption(merged, "maxTurns", preferred?.maxTurns);
-	assignDefinedOption(merged, "systemPrompt", preferred?.systemPrompt);
-	assignDefinedOption(merged, "env", mergeEnvRecords(fallback?.env, preferred?.env));
+	const overrides = preferred ?? {};
+	assignDefinedOption(merged, "model", overrides.model);
+	assignDefinedOption(merged, "allowedTools", overrides.allowedTools);
+	assignDefinedOption(merged, "disallowedTools", overrides.disallowedTools);
+	assignDefinedOption(merged, "maxTurns", overrides.maxTurns);
+	assignDefinedOption(merged, "systemPrompt", overrides.systemPrompt);
+	assignDefinedOption(merged, "env", mergeEnvRecords(fallback?.env, overrides.env));
 	return Object.keys(merged).length > 0 ? merged : void 0;
 }
 function normalizeSessionOptionShape(options) {
@@ -4695,7 +5010,8 @@ function sessionOptionsFromRecord(record) {
 	if (!stored) return;
 	const sessionOptions = {};
 	assignDefinedOption(sessionOptions, "model", nonEmptyString(stored.model));
-	assignDefinedOption(sessionOptions, "allowedTools", storedAllowedTools(stored.allowed_tools));
+	assignDefinedOption(sessionOptions, "allowedTools", storedToolList(stored.allowed_tools));
+	assignDefinedOption(sessionOptions, "disallowedTools", storedToolList(stored.disallowed_tools));
 	assignDefinedOption(sessionOptions, "maxTurns", storedMaxTurns(stored.max_turns));
 	assignDefinedOption(sessionOptions, "systemPrompt", normalizeSystemPromptOption(stored.system_prompt));
 	assignDefinedOption(sessionOptions, "env", storedEnvRecord(stored.env));
@@ -4705,6 +5021,7 @@ function persistedSessionOptions(options) {
 	const next = {
 		model: nonEmptyString(options.model),
 		allowed_tools: Array.isArray(options.allowedTools) ? [...options.allowedTools] : void 0,
+		...Array.isArray(options.disallowedTools) ? { disallowed_tools: [...options.disallowedTools] } : {},
 		max_turns: typeof options.maxTurns === "number" ? options.maxTurns : void 0,
 		system_prompt: normalizeSystemPromptOption(options.systemPrompt),
 		env: storedEnvRecord(options.env)
@@ -4712,7 +5029,7 @@ function persistedSessionOptions(options) {
 	return hasPersistedSessionOptions(next) ? next : void 0;
 }
 function hasPersistedSessionOptions(options) {
-	return options.model !== void 0 || options.allowed_tools !== void 0 || options.max_turns !== void 0 || options.system_prompt !== void 0 || options.env !== void 0;
+	return options.model !== void 0 || options.allowed_tools !== void 0 || options.disallowed_tools !== void 0 || options.max_turns !== void 0 || options.system_prompt !== void 0 || options.env !== void 0;
 }
 function storedEnvRecord(value) {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) return;
@@ -4742,7 +5059,7 @@ function appendedSystemPrompt(value) {
 function nonEmptyPromptText(value) {
 	return typeof value === "string" && value.length > 0 ? value : void 0;
 }
-function storedAllowedTools(value) {
+function storedToolList(value) {
 	return Array.isArray(value) && value.every((item) => typeof item === "string") ? [...value] : void 0;
 }
 function storedMaxTurns(value) {
@@ -4773,11 +5090,17 @@ function getDesiredConfigOptions(state) {
 	if (!desired) return {};
 	return Object.fromEntries(Object.entries(desired).filter(([, value]) => typeof value === "string"));
 }
+/**
+* Saves a mode the agent accepted as the explicit preference. Acceptance also
+* makes it the current mode until the agent reports another one.
+*/
 function setDesiredModeId(record, modeId) {
 	const acpx = ensureAcpxState(record.acpx);
 	const normalized = normalizeModeId(modeId);
-	if (normalized) acpx.desired_mode_id = normalized;
-	else delete acpx.desired_mode_id;
+	if (normalized) {
+		acpx.desired_mode_id = normalized;
+		acpx.current_mode_id = normalized;
+	} else delete acpx.desired_mode_id;
 	record.acpx = acpx;
 }
 function clearDesiredConfigOption(state, configId) {
@@ -4990,19 +5313,45 @@ function requiresSameSession(options) {
 function makeSessionResumeRequiredError(params) {
 	return new SessionResumeRequiredError(`Persistent ACP session ${params.record.acpSessionId} could not be resumed: ${params.reason}`, { cause: params.cause instanceof Error ? params.cause : void 0 });
 }
+/**
+* A fresh session always receives the saved mode. A loaded or resumed session
+* keeps the mode it reports unless it dropped the explicit choice: it reports
+* another mode while the last mode seen before reconnect was that choice, or
+* no mode was seen. A mode the agent switched to on its own is kept.
+*/
+function resolveModeToReplay(params) {
+	const { desiredModeId, reportedModeId } = params;
+	if (!desiredModeId || params.createdFreshSession) return desiredModeId;
+	if (reportedModeId === void 0 || reportedModeId === desiredModeId) return;
+	const observedModeId = normalizeModeId(params.originalAcpx?.current_mode_id);
+	return observedModeId === void 0 || observedModeId === desiredModeId ? desiredModeId : void 0;
+}
+function modeReplayMetadataSnapshot(record) {
+	return {
+		models: advertisedModelState(record.acpx),
+		configOptions: record.acpx?.config_options
+	};
+}
 async function replayDesiredMode(params) {
 	if (!params.desiredModeId) return;
+	const before = modeReplayMetadataSnapshot(params.record);
 	try {
 		await withTimeout(params.client.setSessionMode(params.sessionId, params.desiredModeId, params.replay.authority), params.timeoutMs);
 		params.replay.acknowledged = true;
-		if (params.verbose) process.stderr.write(`[acpx] replayed desired mode ${params.desiredModeId} on fresh ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`);
+		params.record.acpx = {
+			...params.record.acpx,
+			current_mode_id: params.desiredModeId
+		};
+		if (params.verbose) process.stderr.write(`[acpx] replayed desired mode ${params.desiredModeId} on ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`);
+		const after = modeReplayMetadataSnapshot(params.record);
+		if (!params.createdFreshSession && isDeepStrictEqual(before, after)) return;
 		return {
-			models: advertisedModelState(params.record.acpx),
-			configOptionsPresent: params.record.acpx?.config_options !== void 0
+			models: after.models,
+			configOptionsPresent: after.configOptions !== void 0
 		};
 	} catch (error) {
 		rethrowAuthorityFailure(params.replay, error);
-		throw new SessionModeReplayError(`Failed to replay saved session mode ${params.desiredModeId} on fresh ACP session ${params.sessionId}: ${formatErrorMessage(error)}`, {
+		throw new SessionModeReplayError(`Failed to replay saved session mode ${params.desiredModeId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)}`, {
 			cause: error instanceof Error ? error : void 0,
 			retryable: true
 		});
@@ -5026,6 +5375,8 @@ async function replayDesiredModel(params) {
 			models: params.models,
 			agentCommand: params.record.agentCommand
 		});
+		// XMD exact-model replay: a resumed session already reporting the identical saved id needs no write.
+		if (!params.createdFreshSession && params.models.currentModelId === params.desiredModelId) return { replayed: false };
 		const response = await withTimeout(params.client.setSessionModel(params.sessionId, params.desiredModelId, params.models, params.replay.authority), params.timeoutMs);
 		params.replay.acknowledged = true;
 		params.record.acpx = applyModelSelection(params.record.acpx, params.desiredModelId, response, resolvedModelId);
@@ -5046,6 +5397,10 @@ async function replayDesiredModel(params) {
 }
 function emitModelSupportWarning(warning, suppressWarnings) {
 	if (warning && !suppressWarnings) process.stderr.write(`[acpx] warning: ${warning}\n`);
+}
+function configReplayFailureMessage(configId, value, sessionId, error) {
+	const reason = formatErrorMessage(error).trimEnd();
+	return `Failed to replay saved session config option ${configId} = ${JSON.stringify(value)} on ACP session ${sessionId}: ${reason.endsWith(".") ? reason.slice(0, -1) : reason}. If the agent no longer accepts this saved value, every reconnect fails the same way until you replace it: set ${configId} to a value the agent advertises, or start a new session.`;
 }
 async function replayDesiredConfigOptions(params) {
 	let result = { replayed: false };
@@ -5072,7 +5427,7 @@ async function replayDesiredConfigOptions(params) {
 			if (params.verbose) process.stderr.write(`[acpx] replayed desired config option ${configId} on ACP session ${params.sessionId} (previous ${params.previousSessionId})\n`);
 		} catch (error) {
 			rethrowAuthorityFailure(params.replay, error);
-			throw new SessionConfigOptionReplayError(`Failed to replay saved session config option ${configId} on ACP session ${params.sessionId}: ${formatErrorMessage(error)}`, {
+			throw new SessionConfigOptionReplayError(configReplayFailureMessage(configId, value, params.sessionId, error), {
 				cause: error instanceof Error ? error : void 0,
 				retryable: true
 			});
@@ -5088,7 +5443,9 @@ async function connectAndLoadSession(options) {
 	const record = options.record;
 	const client = options.client;
 	assertControlAuthority(options.authority);
-	const sameSessionOnly = requiresSameSession(options);
+	// XMD verified resume: an identity-bearing load never permits replacement.
+	const strictResume = options.strictResume || options.expectedAgentSessionId !== void 0;
+	const sameSessionOnly = strictResume || requiresSameSession(options);
 	const originalSessionId = record.acpSessionId;
 	const originalAgentSessionId = record.agentSessionId;
 	const originalAcpx = cloneSessionAcpxState(record.acpx);
@@ -5114,7 +5471,9 @@ async function connectAndLoadSession(options) {
 		timeoutMs: options.timeoutMs,
 		authority: options.authority,
 		promptRecorded: options.promptRecorded,
-		strictResume: options.strictResume
+		strictResume,
+		// XMD verified resume: read the live response, not the stored assertion.
+		expectedAgentSessionId: options.expectedAgentSessionId
 	});
 	const { resumed, loadError, sessionId, createdFreshSession, pendingAgentSessionId, sessionModels } = loadState;
 	applyReconnectedModelState(record, sessionModels, loadState.configOptionsPresent, loadState.legacyModelMetadataPresent, createdFreshSession);
@@ -5130,6 +5489,7 @@ async function connectAndLoadSession(options) {
 		originalAgentSessionId,
 		originalAcpx,
 		desiredModeId,
+		reportedModeId: loadState.reportedModeId,
 		desiredModelId,
 		desiredConfigOptions,
 		sessionModels,
@@ -5141,6 +5501,7 @@ async function connectAndLoadSession(options) {
 	applyReconnectedModelState(record, resolveModelsAfterReplay(preferenceReplay, sessionModels), resolveConfigOptionsPresenceAfterReplay(preferenceReplay, loadState.configOptionsPresent), loadState.legacyModelMetadataPresent, createdFreshSession);
 	options.onSessionIdResolved?.(sessionId);
 	return {
+		reusingLoadedSession,
 		sessionId,
 		agentSessionId: record.agentSessionId,
 		resumed,
@@ -5208,7 +5569,8 @@ async function replaySessionPreferences(params) {
 			client: params.client,
 			record: params.record,
 			sessionId: params.sessionId,
-			desiredModeId: params.createdFreshSession ? params.desiredModeId : void 0,
+			desiredModeId: resolveModeToReplay(params),
+			createdFreshSession: params.createdFreshSession,
 			replay,
 			previousSessionId: params.originalSessionId,
 			timeoutMs: params.timeoutMs,
@@ -5247,7 +5609,7 @@ async function replaySessionPreferences(params) {
 		throw error;
 	}
 	params.record.acpSessionId = params.sessionId;
-	reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+	params.record.agentSessionId = params.pendingAgentSessionId;
 	return {
 		modelReplay,
 		configReplay,
@@ -5257,7 +5619,7 @@ async function replaySessionPreferences(params) {
 function settleFailedReplay(params, replay, error) {
 	if (replay.isAuthorityFailure(error) && replay.acknowledged) {
 		params.record.acpSessionId = params.sessionId;
-		reconcileAgentSessionId(params.record, params.pendingAgentSessionId);
+		params.record.agentSessionId = params.pendingAgentSessionId;
 	} else {
 		restoreOriginalSessionState({
 			record: params.record,
@@ -5277,6 +5639,11 @@ async function loadOrCreateRuntimeSession(params) {
 		resumed: true,
 		createdFreshSession: false
 	};
+	if (isOpenClawAcpAgent(params.record.agentCommand, params.record.agentArgv, params.client.initializeResult?.agentInfo?.name)) return await loadRuntimeSession({
+		...params,
+		sameSessionOnly: true,
+		strictResume: true
+	}, true);
 	if (params.client.supportsResumeSession()) return await loadRuntimeSession(params, true);
 	if (params.client.supportsLoadSession()) return await loadRuntimeSession(params, false);
 	if (params.sameSessionOnly) throw makeSessionResumeRequiredError({
@@ -5286,26 +5653,33 @@ async function loadOrCreateRuntimeSession(params) {
 	return await createFreshRuntimeSession(params.client, params.record, params.timeoutMs, params.authority);
 }
 async function loadRuntimeSession(params, resume) {
+	// XMD verified resume: separate the protocol failure from the identity refusal.
+	let loadResult;
 	try {
-		const loadResult = await withTimeout(resume ? params.client.resumeSession(params.record.acpSessionId, params.record.cwd, params.authority) : params.client.loadSessionWithOptions(params.record.acpSessionId, params.record.cwd, {
+		loadResult = await withTimeout(resume ? params.client.resumeSession(params.record.acpSessionId, params.record.cwd, params.authority) : params.client.loadSessionWithOptions(params.record.acpSessionId, params.record.cwd, {
 			suppressReplayUpdates: true,
 			...params.authority ? { authority: params.authority } : {}
 		}), params.timeoutMs);
-		reconcileAgentSessionId(params.record, loadResult.agentSessionId);
-		applyConfigOptionsToRecord(params.record, loadResult);
-		return {
-			sessionId: params.record.acpSessionId,
-			pendingAgentSessionId: params.record.agentSessionId,
-			sessionModels: loadResult.models,
-			configOptionsPresent: loadResult.configOptionsPresent,
-			legacyModelMetadataPresent: loadResult.legacyModelMetadataPresent,
-			resumed: true,
-			createdFreshSession: false
-		};
 	} catch (error) {
 		rethrowCancelledLoad(error, params.authority);
 		return await recoverRuntimeSessionLoadFailure(params, error);
 	}
+	// XMD verified resume: omission must not inherit the record's old identity.
+	if (params.expectedAgentSessionId !== void 0 && loadResult.agentSessionId !== params.expectedAgentSessionId) {
+		throw Object.assign(new Error(loadResult.agentSessionId === void 0 ? "The provider did not confirm the retained native conversation." : "The provider reopened a different native conversation."), { detailCode: "NATIVE_SESSION_IDENTITY_UNAVAILABLE" });
+	}
+	reconcileAgentSessionId(params.record, loadResult.agentSessionId);
+	applyConfigOptionsToRecord(params.record, loadResult);
+	return {
+		sessionId: params.record.acpSessionId,
+		pendingAgentSessionId: params.record.agentSessionId,
+		sessionModels: loadResult.models,
+		configOptionsPresent: loadResult.configOptionsPresent,
+		legacyModelMetadataPresent: loadResult.legacyModelMetadataPresent,
+		reportedModeId: loadResult.currentModeId,
+		resumed: true,
+		createdFreshSession: false
+	};
 }
 function rethrowCancelledLoad(error, authority) {
 	const signal = authority?.signal;
@@ -5329,7 +5703,8 @@ async function recoverRuntimeSessionLoadFailure(params, error) {
 function canRecoverLoadWithFreshSession(params, error) {
 	if (params.strictResume) return false;
 	if (!params.sameSessionOnly) return shouldFallbackToNewSession(error, params.record);
-	return isUnpromptedNewSession(params.record, params.promptRecorded) && extractAcpError(error)?.code === -32603;
+	const code = extractAcpError(error)?.code;
+	return isUnpromptedNewSession(params.record, params.promptRecorded) && (code === -32603 || code === -32002);
 }
 function isUnpromptedNewSession(record, promptRecorded = false) {
 	return record.acpx?.session_origin === "new" && !record.importedFrom && !sessionHasAgentMessages(record) && !record.messages.includes("Resume") && (promptRecorded ? sessionHasAtMostOneUserMessage(record) : !sessionHasUserMessages(record));
@@ -5383,6 +5758,7 @@ async function withConnectedSession(options) {
 		nonInteractivePermissions: options.nonInteractivePermissions,
 		permissionPolicy: options.permissionPolicy,
 		onPermissionRequest: options.onPermissionRequest,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -5394,18 +5770,21 @@ async function withConnectedSession(options) {
 	const client = options.createClient?.(clientOptions) ?? new AcpClient(clientOptions);
 	let activeSessionIdForControl = record.acpSessionId;
 	let notifiedClientAvailable = false;
+	let retained = false;
 	const activeController = createActiveSessionController({
 		client,
 		record,
 		getActiveSessionId: () => activeSessionIdForControl
 	});
 	try {
-		return await withInterrupt(async () => {
+		const result = await withInterrupt(async () => {
 			const { sessionId, resumed, loadError } = await connectAndLoadSession({
 				client,
 				record,
 				resumePolicy: options.resumePolicy,
 				strictResume: options.strictResume,
+				// XMD verified resume: apply the same check on cold configuration.
+				expectedAgentSessionId: options.expectedAgentSessionId,
 				replacingMode: options.replacingMode,
 				replacingConfigOption: options.replacingConfigOption,
 				authority: options.authority,
@@ -5434,8 +5813,7 @@ async function withConnectedSession(options) {
 			record.lastUsedAt = now;
 			record.closed = false;
 			record.closedAt = void 0;
-			record.protocolVersion = client.initializeResult?.protocolVersion;
-			record.agentCapabilities = client.initializeResult?.agentCapabilities;
+			applyInitializeResultToRecord(record, client.initializeResult);
 			applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
 			await options.saveRecord(record);
 			return {
@@ -5455,11 +5833,15 @@ async function withConnectedSession(options) {
 			await options.saveRecord(record).catch(() => {});
 			await client.close();
 		});
+		retained = await options.retainConnection?.() === true;
+		return result;
 	} finally {
 		if (notifiedClientAvailable) options.onClientClosed?.();
-		await client.close();
-		applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
-		await options.saveRecord(record).catch(() => {});
+		if (!retained) {
+			await client.close();
+			applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
+			await options.saveRecord(record).catch(() => {});
+		}
 	}
 }
 // src/session/execution/prompt-runner.ts
@@ -5472,6 +5854,7 @@ function buildDirectConnectedSessionOptions(options, run) {
 		saveRecord: writeSessionRecord,
 		mcpServers: options.mcpServers,
 		nonInteractivePermissions: options.nonInteractivePermissions,
+		agentProcessEnvironment: options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -5549,14 +5932,20 @@ async function runSessionSetConfigOptionDirect(options) {
 		replacingConfigOption: { key: options.configId }
 	}, async ({ client, sessionId, record }) => {
 		const models = advertisedModelState(record.acpx);
-		const { modelConfigId, resolvedValue } = resolveRequestedConfigOption({
+		const value = modelSelectorValue({
 			configId: options.configId,
 			value: options.value,
+			modelConfigId: models?.configId,
+			normalizeModelSelector: options.normalizeModelSelector
+		});
+		const { modelConfigId, resolvedValue } = resolveRequestedConfigOption({
+			configId: options.configId,
+			value,
 			models,
 			agentCommand: record.agentCommand
 		});
-		const response = await withTimeout(client.setSessionConfigOption(sessionId, options.configId, options.value, models), options.timeoutMs);
-		record.acpx = applyConfigOptionSelection(record.acpx, options.configId, options.value, response, modelConfigId, resolvedValue);
+		const response = await withTimeout(client.setSessionConfigOption(sessionId, options.configId, value, models), options.timeoutMs);
+		record.acpx = applyConfigOptionSelection(record.acpx, options.configId, value, response, modelConfigId, resolvedValue);
 		return response;
 	}));
 	return {
@@ -5715,7 +6104,7 @@ async function setSessionModel(options) {
 }
 /** Owner-only counterpart of {@link setSessionMode} for the config option control. */
 async function setSessionConfigOptionOnOwner(options) {
-	const ownerResponse = await trySetConfigOptionOnRunningOwner(options.sessionId, options.configId, options.value, options.timeoutMs, options.verbose, options.assertDispatch);
+	const ownerResponse = await trySetConfigOptionOnRunningOwner(options.sessionId, options.configId, options.value, options.timeoutMs, options.verbose, options.assertDispatch, options.normalizeModelSelector);
 	if (!ownerResponse) return;
 	const record = await resolveSessionRecord(options.sessionId);
 	if (!ownerResponse.persistsControlState) {
@@ -5961,6 +6350,7 @@ async function createSessionWithClient(options) {
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
 		permissionPolicy: options.permissionPolicy,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -6008,6 +6398,7 @@ async function listAgentSessions(options) {
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
 		permissionPolicy: options.permissionPolicy,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -6063,12 +6454,13 @@ async function ensureSessionWithOwnership(options, cwd) {
 	});
 	if (existing) {
 		const requestedModel = options.sessionOptions?.model;
-		if (requestedModel) return {
+		if (requestedModel && options.applyModelOnReuse !== false) return {
 			record: (await setSessionModel({
 				sessionId: existing.acpxRecordId,
 				modelId: requestedModel,
 				mcpServers: options.mcpServers,
 				nonInteractivePermissions: options.nonInteractivePermissions,
+				agentProcessEnvironment: options.agentProcessEnvironment,
 				authCredentials: options.authCredentials,
 				authPolicy: options.authPolicy,
 				fs: options.fs,
@@ -6096,6 +6488,7 @@ async function ensureSessionWithOwnership(options, cwd) {
 			permissionMode: options.permissionMode,
 			nonInteractivePermissions: options.nonInteractivePermissions,
 			permissionPolicy: options.permissionPolicy,
+			agentProcessEnvironment: options.agentProcessEnvironment,
 			authCredentials: options.authCredentials,
 			authPolicy: options.authPolicy,
 			fs: options.fs,
@@ -6361,6 +6754,14 @@ var QueueOwnerControlAdmission = class {
 	}
 };
 // src/session/queue/owner-turn-controller.ts
+function steeringRefusedError(detailCode, message) {
+	return new AcpxOperationalError(message, {
+		outputCode: "RUNTIME",
+		detailCode,
+		origin: "queue",
+		retryable: false
+	});
+}
 var QueueOwnerTurnController = class {
 	pendingCancel = false;
 	activeController;
@@ -6393,6 +6794,11 @@ var QueueOwnerTurnController = class {
 			return true;
 		}
 		return false;
+	}
+	async requestSteer(prompt, requestId) {
+		const activeController = this.activeController;
+		if (this.pendingCancel || this.waitingTurn?.signal.aborted !== false || !activeController?.hasActivePrompt()) throw steeringRefusedError("ACP_TURN_NOT_ACTIVE", "No running turn to steer; nothing was sent. Send a prompt instead.");
+		await activeController.steerActivePrompt(prompt, requestId);
 	}
 	async applyPendingCancel() {
 		const activeController = this.activeController;
@@ -6446,8 +6852,14 @@ function createOwnedSessionControls(options) {
 				options.record.acpx = applyModelSelection(options.record.acpx, modelId, response, resolvedModelId);
 			}, deadline);
 		},
-		setSessionConfigOption: async (configId, value, deadline) => {
+		setSessionConfigOption: async (configId, requestedValue, deadline, normalizeModelSelector) => {
 			const models = advertisedModelState(options.record.acpx);
+			const value = modelSelectorValue({
+				configId,
+				value: requestedValue,
+				modelConfigId: models ? models.configId : options.client.liveModelConfigId(options.sessionId()),
+				normalizeModelSelector
+			});
 			const { modelConfigId, resolvedValue } = resolveRequestedConfigOption({
 				configId,
 				value,
@@ -6619,6 +7031,7 @@ function queueOwnerRuntimeOptionsFromSend(options) {
 		...options.mcpConfigFingerprint ? { mcpConfigFingerprint: options.mcpConfigFingerprint } : {},
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
+		agentProcessEnvironment: options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -6722,7 +7135,9 @@ function recoveredSessionResult(response, conversation, promptMessageId) {
 	return {
 		stopReason: response.stopReason,
 		source: "session",
-		...responseMetaField(response._meta)
+		...responseMetaField(response._meta),
+		// XMD prompt usage: the recovered response's own usage, for the runtime to select.
+		...response.usage === void 0 ? {} : { usage: response.usage }
 	};
 }
 function abortTimedOutRequests(error, lifetime) {
@@ -6734,11 +7149,17 @@ function promptRequestAuthority(lifetime, authority) {
 		assertActive: () => assertControlAuthority(authority)
 	};
 }
+function releasePromptRequests(lifetime, releaseAfter) {
+	const release = () => lifetime.abort();
+	const pending = releaseAfter?.();
+	if (pending) pending.then(release, release);
+	else release();
+}
 async function runPromptTurn(params) {
 	let settledResponse;
 	const lifetime = new AbortController();
 	try {
-		const promptPromise = params.client.prompt(params.sessionId, params.prompt, params.onPromptRequestWritten, params.onElicitation, params.onPermissionRequest, promptRequestAuthority(lifetime, params.authority));
+		const promptPromise = params.client.prompt(params.sessionId, params.prompt, params.onPromptRequestWritten, params.onElicitation, params.onPermissionRequest, promptRequestAuthority(lifetime, params.authority), { steer: params.steer === true });
 		promptPromise.then((response) => {
 			settledResponse = response;
 		}, () => {});
@@ -6752,7 +7173,9 @@ async function runPromptTurn(params) {
 		return {
 			stopReason: response.stopReason,
 			source: "rpc",
-			...responseMetaField(response._meta)
+			...responseMetaField(response._meta),
+			// XMD prompt usage: the response's own usage, for the runtime to select.
+			...response.usage === void 0 ? {} : { usage: response.usage }
 		};
 	} catch (error) {
 		abortTimedOutRequests(error, lifetime);
@@ -6764,7 +7187,7 @@ async function runPromptTurn(params) {
 		if (settledResponse) return recoveredSessionResult(settledResponse, params.conversation, params.promptMessageId);
 		throw error;
 	} finally {
-		lifetime.abort();
+		releasePromptRequests(lifetime, params.releaseRequestsAfter);
 	}
 }
 // src/session/live-checkpoint.ts
@@ -6801,13 +7224,24 @@ var LiveSessionCheckpoint = class {
 			clearTimeout(this.timer);
 			this.timer = void 0;
 		}
-		if (this.flushing) {
+		// A materialization waiter can acquire the writer before a flush resumes.
+		while (this.flushing) {
 			await this.flushing;
 			if (!this.dirty) return;
 		}
 		this.flushing = this.flushDirty();
 		try {
 			await this.flushing;
+		} finally {
+			this.flushing = void 0;
+		}
+	}
+	async runMaterializationExclusive(operation) {
+		while (this.flushing) await this.flushing.catch(() => {});
+		const running = operation();
+		this.flushing = running.then(() => {}, () => {});
+		try {
+			return await running;
 		} finally {
 			this.flushing = void 0;
 		}
@@ -6873,7 +7307,7 @@ var QueueTaskOutputFormatter = class {
 };
 function markOutputAlreadyEmitted(error, outputAlreadyEmitted) {
 	if (!error || typeof error !== "object") return;
-	error.outputAlreadyEmitted = outputAlreadyEmitted;
+	error.outputAlreadyEmitted = outputAlreadyEmitted && error.detailCode !== "SESSION_CONFIG_OPTION_REPLAY_FAILED";
 }
 async function runWithOptionalInterrupt(options) {
 	if (options.handleProcessInterrupts === false) return await options.run();
@@ -7065,6 +7499,7 @@ function buildQueuedTaskRunOptions(sessionRecordId, task, options, outputFormatt
 		resumePolicy: task.resumePolicy,
 		nonInteractivePermissions: task.nonInteractivePermissions ?? options.nonInteractivePermissions,
 		permissionPolicy: task.permissionPolicy,
+		agentProcessEnvironment: options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		outputFormatter,
@@ -7193,7 +7628,7 @@ function preparePromptConversation(record, options) {
 	const conversation = cloneSessionConversation(record);
 	record.acpx = cloneSessionAcpxState(record.acpx);
 	const promptStartedAt = isoNow$2();
-	const promptMessageId = recordPromptSubmission(conversation, options.prompt, promptStartedAt);
+	const promptMessageId = recordPromptSubmission(conversation, options.prompt, promptStartedAt, options.requestId);
 	record.lastPromptAt = promptStartedAt;
 	record.lastUsedAt = promptStartedAt;
 	if (options.requestId !== void 0) record.lastRequestId = options.requestId;
@@ -7337,6 +7772,7 @@ async function runOwnedSessionPrompt(options) {
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
 		permissionPolicy: options.permissionPolicy,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -7394,6 +7830,12 @@ async function runOwnedSessionPrompt(options) {
 	const activeController = {
 		hasActivePrompt: () => client.hasActivePrompt(),
 		requestCancelActivePrompt: async () => await client.requestCancelActivePrompt(),
+		steerActivePrompt: async (prompt, requestId) => {
+			if (resolveSteeringMethod(client.initializeResult) !== "_session/steering") throw steeringRefusedError("ACP_STEERING_UNSUPPORTED", `Agent does not advertise ${SESSION_STEERING_METHOD}; nothing was sent.`);
+			if (await client.steer(activeSessionIdForControl, prompt) !== "injected") throw steeringRefusedError("ACP_TURN_NOT_ACTIVE", "The turn ended before the agent accepted the input; nothing was delivered.");
+			recordPromptSubmission(conversation, prompt, isoNow$2(), requestId);
+			liveCheckpoint.request();
+		},
 		...createOwnedSessionControls({
 			client,
 			record,
@@ -7430,8 +7872,8 @@ async function runOwnedSessionPrompt(options) {
 					promptRecorded: true,
 					activeController,
 					authority: { signal: options.ownedSignal },
-					onClientAvailable: (controller) => {
-						options.onClientAvailable?.(controller);
+					onClientAvailable: () => {
+						options.onClientAvailable?.(activeController);
 						notifiedClientAvailable = true;
 					},
 					onConnectedRecord: (connectedRecord) => {
@@ -7528,10 +7970,7 @@ async function runOwnedSessionPrompt(options) {
 		record.lastUsedAt = now;
 		record.closed = false;
 		record.closedAt = void 0;
-		if (client.initializeResult) {
-			record.protocolVersion = client.initializeResult.protocolVersion;
-			record.agentCapabilities = client.initializeResult.agentCapabilities;
-		}
+		if (client.initializeResult) applyInitializeResultToRecord(record, client.initializeResult);
 		applyConversation(record, conversation);
 		applyLifecycleSnapshotToRecord(record, client.getAgentLifecycleSnapshot());
 		stopTotalTimer();
@@ -7539,10 +7978,10 @@ async function runOwnedSessionPrompt(options) {
 	};
 	const runPrompt = async () => {
 		options.ownedSignal?.throwIfAborted();
-		const { sessionId: activeSessionId, resumed, loadError } = await connectForPrompt();
+		const { sessionId: activeSessionId, resumed, loadError, reusingLoadedSession } = await connectForPrompt();
 		options.ownedSignal?.throwIfAborted();
 		try {
-			await applyPromptConfiguration(client, activeSessionId, record, options);
+			if (!options.skipConfigurationForLoadedSession || !reusingLoadedSession) await applyPromptConfiguration(client, activeSessionId, record, options);
 		} catch (error) {
 			if (error instanceof TimeoutError) closeClientOnExit = true;
 			throw error;
@@ -7649,6 +8088,7 @@ async function runOnce(options, control) {
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
 		permissionPolicy: options.permissionPolicy,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -7791,6 +8231,7 @@ async function sendSessionDirect(options, control) {
 			resumePolicy: options.resumePolicy,
 			nonInteractivePermissions: options.nonInteractivePermissions,
 			permissionPolicy: options.permissionPolicy,
+			agentProcessEnvironment: options.agentProcessEnvironment,
 			authCredentials: options.authCredentials,
 			authPolicy: options.authPolicy,
 			fs: options.fs,
@@ -7805,6 +8246,7 @@ async function sendSessionDirect(options, control) {
 			suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
 			verbose: options.verbose,
 			client: options.client,
+			skipConfigurationForLoadedSession: options.skipConfigurationForLoadedSession,
 			sessionOptions: options.sessionOptions,
 			configOptions: options.configOptions,
 			onSessionConfigured: options.onSessionConfigured
@@ -7814,7 +8256,7 @@ async function sendSessionDirect(options, control) {
 	}
 }
 // src/session/execution/queue-owner-runtime.ts
-const QUEUE_OWNER_STARTUP_MAX_ATTEMPTS = 120;
+const QUEUE_OWNER_STARTUP_TIMEOUT_MS = 6e4;
 const QUEUE_OWNER_HEARTBEAT_INTERVAL_MS = 5e3;
 const QUEUE_OWNER_ACTIVE_TURN_CANCEL_GRACE_MS = 750;
 async function submitToRunningOwner(options, waitForCompletion, extras) {
@@ -7854,6 +8296,7 @@ function createQueueOwnerSharedClient(options, sessionRecord) {
 		mcpServers: options.mcpServers,
 		permissionMode: options.permissionMode,
 		nonInteractivePermissions: options.nonInteractivePermissions,
+		...options.agentProcessEnvironment,
 		authCredentials: options.authCredentials,
 		authPolicy: options.authPolicy,
 		fs: options.fs,
@@ -8106,13 +8549,14 @@ async function runQueueOwnerRuntime(options, lease, bindStopRequest) {
 				await applyPendingCancel();
 				return true;
 			},
+			steerPrompt: async (prompt, requestId) => await turnController.requestSteer(prompt, requestId),
 			closeSession: async (timeoutMs) => await closeActiveBackendSession(timeoutMs),
 			setSessionMode: async (modeId, timeoutMs) => {
 				await controls.run((context, deadline) => context.setSessionMode(modeId, deadline), timeoutMs);
 			},
 			setSessionModel: async (modelId, timeoutMs) => await controls.run((context, deadline) => context.setSessionModel(modelId, deadline), timeoutMs, { key: "model" }),
-			setSessionConfigOption: async (configId, value, timeoutMs) => {
-				return await controls.run((context, deadline) => context.setSessionConfigOption(configId, value, deadline), timeoutMs, { key: configId });
+			setSessionConfigOption: async (configId, value, timeoutMs, normalizeModelSelector) => {
+				return await controls.run((context, deadline) => context.setSessionConfigOption(configId, value, deadline, normalizeModelSelector), timeoutMs, { key: configId });
 			}
 		}, {
 			maxQueueDepth,
@@ -8150,6 +8594,7 @@ async function runQueueOwnerRuntime(options, lease, bindStopRequest) {
 						verbose: options.verbose,
 						mcpServers: options.mcpServers,
 						nonInteractivePermissions: options.nonInteractivePermissions,
+						agentProcessEnvironment: options.agentProcessEnvironment,
 						authCredentials: options.authCredentials,
 						authPolicy: options.authPolicy,
 						suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
@@ -8195,7 +8640,8 @@ async function sendSession(options) {
 		owner.stopStartupCapture();
 	};
 	try {
-		for (let attempt = 0; attempt < QUEUE_OWNER_STARTUP_MAX_ATTEMPTS; attempt += 1) {
+		const startupDeadline = Date.now() + QUEUE_OWNER_STARTUP_TIMEOUT_MS;
+		while (Date.now() < startupDeadline) {
 			options.signal?.throwIfAborted();
 			const queued = await submitToRunningOwner(options, waitForCompletion, { onQueueAccepted });
 			if (queued) return queued;
@@ -8221,6 +8667,4 @@ async function sendSession(options) {
 	}
 }
 const queueOwnerRuntimeTestInternals = { queueOwnerExitIsFatal };
-export { resolveRequestedConfigOption as $, applyInitialModelSelection as A, reconcileAgentSessionId as B, setSessionModeOnOwner as C, connectAndLoadSession as D, withConnectedSession as E, persistSessionOptions as F, recordSessionUpdate as G, createSessionConversation as H, sessionOptionsFromRecord as I, AcpClient as J, cloneSessionAcpxState as K, applyConversation as L, applyRequestedModelIfAdvertised as M, setDesiredModeId as N, applyConfigOptionSelection as O, normalizeSessionOptionShape as P, isRequestedModelUnsupportedError as Q, applyLifecycleSnapshotToRecord as R, setSessionMode as S, setSessionModelOnOwner as T, recordClientOperation as U, cloneSessionConversation as V, recordPromptSubmission as W, REQUESTED_MODEL_UNSUPPORTED_REASONS as X, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE as Y, RequestedModelUnsupportedError as Z, cancelSessionPrompt as _, runQueuedTask as a, normalizeQueueOwnerTtlMs as at, setSessionConfigOption as b, LiveSessionCheckpoint as c, listSessionEvents as ct, flushPerfMetricsCapture as d, TimeoutError as dt, resolveRequestedModelId as et, installPerfMetricsCapture as f, assertControlAuthority as ft, listAgentSessions as g, ensureSession as h, runOnce as i, DEFAULT_QUEUE_OWNER_TTL_MS as it, applyModelSelection as j, applyConfigOptionsToRecord as k, runPromptTurn as l, isLegacyZedCodexAcpInvocation as lt, createSessionWithClient as m, withTimeout as mt, runSessionQueueOwner as n, snapshotEnvNames as nt, sendSessionDirect as o, acquireSessionImport as ot, createSession as p, withInterrupt as pt, advertisedModelState as q, sendSession as r, permissionModeSatisfies as rt, DISCARD_OUTPUT_FORMATTER as s, acquireSessionScope as st, queueOwnerRuntimeTestInternals as t, getAcpxVersion as tt, buildQueueOwnerArgOverride as u, InterruptedError as ut, closeSession as v, setSessionModel as w, setSessionConfigOptionOnOwner as x, sessionControlTestInternals as y, createInitialSessionRecord as z };
-
-//# sourceMappingURL=queue-owner-runtime-ucHvXJ33.js.map
+export { agentEnvironmentIdentity as $, applyInitialModelSelection as A, createInitialSessionRecord as B, setSessionModeOnOwner as C, connectAndLoadSession as D, withConnectedSession as E, persistSessionOptions as F, recordPromptSubmission as G, cloneSessionConversation as H, sessionOptionsFromRecord as I, AcpClient as J, recordSessionUpdate as K, applyConversation as L, applyRequestedModelIfAdvertised as M, setDesiredModeId as N, applyConfigOptionSelection as O, normalizeSessionOptionShape as P, isAgentProcessEnvEntry as Q, applyInitializeResultToRecord as R, setSessionMode as S, setSessionModelOnOwner as T, createSessionConversation as U, reconcileAgentSessionId as V, recordClientOperation as W, resolveSteeringMethod as X, SESSION_STEERING_METHOD as Y, getAcpxVersion as Z, cancelSessionPrompt as _, InterruptedError as _t, runQueuedTask as a, advertisedModelState as at, setSessionConfigOption as b, withInterrupt as bt, LiveSessionCheckpoint as c, listSessionEvents as ct, flushPerfMetricsCapture as d, RequestedModelUnsupportedError as dt, isEnvName as et, installPerfMetricsCapture as f, isRequestedModelUnsupportedError as ft, listAgentSessions as g, isLegacyZedCodexAcpInvocation as gt, ensureSession as h, modelStateFromConfigOptions as ht, runOnce as i, normalizeQueueOwnerTtlMs as it, applyModelSelection as j, applyConfigOptionsToRecord as k, runPromptTurn as l, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE as lt, createSessionWithClient as m, resolveRequestedModelId as mt, runSessionQueueOwner as n, permissionModeSatisfies as nt, sendSessionDirect as o, acquireSessionImport as ot, createSession as p, resolveRequestedConfigOption as pt, cloneSessionAcpxState as q, sendSession as r, DEFAULT_QUEUE_OWNER_TTL_MS as rt, DISCARD_OUTPUT_FORMATTER as s, acquireSessionScope as st, queueOwnerRuntimeTestInternals as t, snapshotEnvNames as tt, buildQueueOwnerArgOverride as u, REQUESTED_MODEL_UNSUPPORTED_REASONS as ut, closeSession as v, TimeoutError as vt, setSessionModel as w, setSessionConfigOptionOnOwner as x, withTimeout as xt, sessionControlTestInternals as y, assertControlAuthority as yt, applyLifecycleSnapshotToRecord as z };

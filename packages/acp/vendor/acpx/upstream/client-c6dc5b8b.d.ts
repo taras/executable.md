@@ -1,5 +1,5 @@
-import { C as PermissionMode, D as PromptInput, S as NonInteractivePermissionPolicy, T as PermissionStats, a as AcpElicitationHandler, f as AcpPermissionHandler, r as AcpClientOptions } from "./session-options-D9KL7-d8.d.ts";
-import { AnyMessage, InitializeResponse, ListSessionsRequest, ListSessionsResponse, PromptResponse, SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import { ForkSessionResponse, InitializeResponse, ListSessionsRequest, ListSessionsResponse, PromptResponse, SessionConfigOption, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
+import { C as NonInteractivePermissionPolicy, E as PermissionStats, O as PromptInput, a as AcpElicitationHandler, f as AcpPermissionHandler, r as AcpClientOptions, w as PermissionMode } from "./session-options-05e7f712.js";
 type AcpControlAuthority = {
   signal?: AbortSignal;
   assertActive?: () => void;
@@ -32,6 +32,8 @@ type SessionLoadResult = {
   models?: SessionModelState;
   configOptionsPresent: boolean;
   legacyModelMetadataPresent: boolean;
+  /** Legacy mode the agent reports for the reconnected session, when it reports one. */
+  currentModeId?: string;
 };
 type SessionResumeResult = SessionLoadResult;
 type AgentDisconnectReason = "process_exit" | "process_close" | "pipe_close" | "connection_close";
@@ -49,14 +51,18 @@ type AgentLifecycleSnapshot = {
   lastExit?: AgentExitInfo;
 };
 declare class AcpClient {
+  private readonly launchProcess;
   private options;
   private connection?;
   private agent?;
   private readonly agentDescendants;
   private readonly agentCleanups;
+  private readonly pendingSpawns;
   private readonly commandProbes;
   private initResult?;
+  private mcpSkipWarnedFor?;
   private loadedSessionId?;
+  private loadedModelControl?;
   private eventHandlers;
   private readonly permissionStats;
   private readonly filesystem;
@@ -86,6 +92,7 @@ declare class AcpClient {
   supportsResumeSession(): boolean;
   supportsCloseSession(): boolean;
   supportsListSessions(): boolean;
+  supportsForkSession(): boolean;
   setEventHandlers(handlers: Pick<AcpClientOptions, "onAcpMessage" | "onAcpOutputMessage" | "onSessionUpdate" | "onClientOperation" | "onPermissionEscalation">): void;
   clearEventHandlers(): void;
   updateRuntimeOptions(options: {
@@ -101,6 +108,7 @@ declare class AcpClient {
   private refreshRuntimePermissionPolicy;
   private hasLiveConnection;
   hasReusableSession(sessionId: string): boolean;
+  liveModelConfigId(sessionId: string): string | undefined;
   hasActivePrompt(sessionId?: string): boolean;
   hasUnresolvedPrompt(): boolean;
   private abortSessionRequests;
@@ -121,12 +129,17 @@ declare class AcpClient {
   private initializeProtocolConnection;
   private handleInitializeFailure;
   private createTappedStream;
+  private isOpenClawAgent;
+  private sessionMcpServers;
   private sessionMeta;
   createSession(cwd?: string, authority?: AcpControlAuthority): Promise<SessionCreateResult>;
   loadSession(sessionId: string, cwd?: string): Promise<SessionLoadResult>;
   loadSessionWithOptions(sessionId: string, cwd?: string, options?: LoadSessionOptions): Promise<SessionLoadResult>;
   resumeSession(sessionId: string, cwd?: string, authority?: AcpControlAuthority): Promise<SessionResumeResult>;
-  prompt(sessionId: string, prompt: PromptInput | string, onRequestWritten?: () => Promise<void> | void, onElicitation?: AcpElicitationHandler, onPermissionRequest?: AcpPermissionHandler, authority?: AcpControlAuthority): Promise<PromptResponse>;
+  prompt(sessionId: string, prompt: PromptInput | string, onRequestWritten?: () => Promise<void> | void, onElicitation?: AcpElicitationHandler, onPermissionRequest?: AcpPermissionHandler, authority?: AcpControlAuthority, options?: {
+    steer?: boolean;
+  }): Promise<PromptResponse>;
+  private resolvePromptSuccession;
   private beginActivePrompt;
   private bindPromptOwner;
   private assertPromptActive;
@@ -143,8 +156,10 @@ declare class AcpClient {
   private setSessionModelThroughLegacyMethod;
   private throwSessionModelError;
   cancel(sessionId: string): Promise<void>;
+  steer(sessionId: string, prompt: PromptInput | string, authority?: AcpControlAuthority): Promise<string | undefined>;
   closeSession(sessionId: string): Promise<void>;
   listSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse>;
+  forkSession(sessionId: string, cwd?: string): Promise<ForkSessionResponse>;
   requestCancelActivePrompt(): Promise<boolean>;
   cancelActivePrompt(waitMs?: number): Promise<PromptResponse | undefined>;
   close(): Promise<void>;
@@ -175,6 +190,7 @@ declare class AcpClient {
   private finishPermissionRequest;
   private hasPermissionOwner;
   private handleElicitationRequest;
+  private isCurrentElicitationOwner;
   private resolveElicitationOwner;
   private resolveElicitationScope;
   private isElicitationSessionCancelling;
@@ -214,3 +230,4 @@ declare class AcpClient {
   }): Promise<void>;
 }
 export { AcpControlAuthority as n, AcpClient as t };
+//# sourceMappingURL=client-c6dc5b8b.d.ts.map

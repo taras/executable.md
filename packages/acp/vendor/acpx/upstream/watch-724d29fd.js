@@ -1,4 +1,5 @@
-import { E as observeProcessIncarnation, J as SessionWatchError, L as readSessionRecord, Xt as SessionNotFoundError, Y as watchSession$1, l as readQueueOwnerRecord } from "./ipc-CQUNQ8QQ.js";
+import { J as SessionNotFoundError, m as observeProcessIncarnation, t as readQueueOwnerRecord } from "./lease-store-ae8fe9bc.js";
+import { b as SessionWatchError, d as readSessionRecord, x as watchSession$1 } from "./persistence-082ee9f8.js";
 // src/session/watch.ts
 const OWNER_OBSERVATION_REUSE_MS = 1e3;
 function reuseObservation(cached) {
@@ -81,4 +82,4 @@ function watchSession(options) {
 }
 export { watchSession as t };
 
-//# sourceMappingURL=watch-CXy2A5VY.js.map
+//# sourceMappingURL=watch-724d29fd.js.map

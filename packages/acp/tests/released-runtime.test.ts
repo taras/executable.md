@@ -51,7 +51,7 @@ import { makeRecord } from "./helpers.ts";
 import {
   c as LiveSessionCheckpoint,
   l as runPromptTurn,
-} from "../vendor/acpx/generated/queue-owner-runtime-ucHvXJ33.js";
+} from "../vendor/acpx/generated/queue-owner-runtime-376e499c.js";
 
 import {
   AGENT_SOURCE,
@@ -361,45 +361,71 @@ describe(
   () => {
     beforeEach(journalBeforeEach(OWNER));
 
-    it("workflow role deny lists and environment survive a cold session reopen", function* () {
-      const current = yield* world();
-      const controls = {
-        disallowedTools: ["ScheduleWakeup"],
-        env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
-      };
-      for (const reopened of [false, true]) {
-        yield* scoped(function* () {
-          const runtime = createAcpRuntime({
-            cwd: current.dir,
-            sessionStore: current.store,
-            agentRegistry: current.registry,
-            permissionMode: "deny-all",
+    const roleControls = [
+      {
+        name: "workflow role deny lists and environment",
+        sessionOptions: {
+          disallowedTools: ["ScheduleWakeup", "Monitor"],
+          env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+        },
+      },
+      { name: "an explicitly empty deny list", sessionOptions: { disallowedTools: [] } },
+      { name: "an ordinary session's absent deny list", sessionOptions: undefined },
+    ];
+    for (const controls of roleControls) {
+      it(`${controls.name}: retained across a cold reopen without being resupplied`, function* () {
+        const current = yield* world(true);
+        yield* writeTextFile(join(current.dir, "methods.jsonl"), "");
+        const expected = controls.sessionOptions?.disallowedTools;
+        for (const reopened of [false, true]) {
+          yield* scoped(function* () {
+            const runtime = createAcpRuntime({
+              cwd: current.dir,
+              sessionStore: current.store,
+              agentRegistry: current.registry,
+              permissionMode: "deny-all",
+            });
+            yield* ensure(() => until(runtime.shutdown()));
+            const handle = yield* until(
+              runtime.ensureSession({
+                sessionKey: "controlled-role",
+                agent: "scribe",
+                mode: "persistent",
+                ...(reopened || controls.sessionOptions === undefined
+                  ? {}
+                  : { sessionOptions: controls.sessionOptions }),
+              }),
+            );
+            const turn = runtime.startTurn({
+              handle,
+              text: "hello",
+              mode: "prompt",
+              requestId: reopened ? "continued" : "initial",
+            });
+            for (const _event of yield* each(stream(turn.events))) {
+              yield* each.next();
+            }
+            expect((yield* until(turn.result)).status).toBe("completed");
+            const record = yield* until(current.store.load("controlled-role"));
+            expect(record?.acpx?.session_options?.disallowed_tools).toEqual(expected);
+            expect(record?.acpx?.session_options?.env).toEqual(controls.sessionOptions?.env);
           });
-          yield* ensure(() => until(runtime.shutdown()));
-          const handle = yield* until(
-            runtime.ensureSession({
-              sessionKey: "controlled-role",
-              agent: "scribe",
-              mode: "persistent",
-              ...(reopened ? {} : { sessionOptions: controls }),
-            }),
-          );
-          const turn = runtime.startTurn({
-            handle,
-            text: "hello",
-            mode: "prompt",
-            requestId: reopened ? "continued" : "initial",
-          });
-          for (const _event of yield* each(stream(turn.events))) {
-            yield* each.next();
-          }
-          yield* until(turn.result);
-          const record = yield* until(current.store.load("controlled-role"));
-          expect(record?.acpx?.session_options?.disallowed_tools).toEqual(controls.disallowedTools);
-          expect(record?.acpx?.session_options?.env).toEqual(controls.env);
-        });
-      }
-    });
+        }
+        // What the adapter was told: the deny list on creation, and the same
+        // list on the cold load that nobody resupplied it to.
+        const text = yield* readTextFile(join(current.dir, "methods.jsonl"));
+        const lifecycle = text
+          .trim()
+          .split("\n")
+          .map((line) => methodReport.parse(JSON.parse(line)))
+          .filter((report) => ["session/new", "session/load"].includes(report.method))
+          .map((report) => ({ method: report.method, disallowedTools: report.disallowedTools }));
+        expect(lifecycle).toEqual([
+          { method: "session/new", disallowedTools: expected },
+          { method: "session/load", disallowedTools: expected },
+        ]);
+      });
+    }
 
     it("released child environments are snapshots, isolated and absent from retained state", function* () {
       const current = yield* world();
@@ -812,6 +838,7 @@ const methodReport = z.object({
   value: z.string().optional(),
   sessionId: z.string().optional(),
   text: z.string().optional(),
+  disallowedTools: z.array(z.string()).optional(),
 });
 
 function* explicitResumeWorld() {
@@ -1126,22 +1153,83 @@ describe(
       ).toEqual(["gpt-5.6-luna", "xhigh", "gpt-5.6-luna", "xhigh"]);
     });
 
-    it("an independent untargeted record retains its empty-record fallback", function* () {
-      const f = yield* explicitResumeWorld();
-      yield* f.attach();
-      const other = yield* until(f.runtime.ensureSession({ ...f.input, sessionKey: "other" }));
-      yield* until(f.runtime.close({ handle: other, reason: "cold reconnect" }));
-      yield* f.mark("fail-load");
-      yield* until(
-        f.runtime.setConfigOption({ handle: other, key: "model", value: "gpt-5.6-luna" }),
-      );
-      expect(yield* f.lifecycle()).toEqual([
-        "session/new",
-        "session/new",
-        "session/load",
-        "session/new",
-      ]);
-    });
+    for (const failure of UNUSED_SESSION_LOAD_FAILURES) {
+      it(`an independent untargeted record retains its empty-record fallback after ${failure.code}`, function* () {
+        const f = yield* explicitResumeWorld();
+        yield* f.attach();
+        const other = yield* until(f.runtime.ensureSession({ ...f.input, sessionKey: "other" }));
+        yield* until(f.runtime.close({ handle: other, reason: "cold reconnect" }));
+        yield* writeTextFile(join(f.dir, "fail-load"), JSON.stringify(failure));
+        yield* until(
+          f.runtime.setConfigOption({ handle: other, key: "model", value: "gpt-5.6-luna" }),
+        );
+        expect(yield* f.lifecycle()).toEqual([
+          "session/new",
+          "session/new",
+          "session/load",
+          "session/new",
+        ]);
+      });
+
+      it(`an unused untargeted record sends its first prompt once to a replacement after ${failure.code}`, function* () {
+        const f = yield* explicitResumeWorld();
+        yield* f.attach();
+        const other = yield* until(f.runtime.ensureSession({ ...f.input, sessionKey: "other" }));
+        yield* until(f.runtime.close({ handle: other, reason: "cold reconnect" }));
+        yield* writeTextFile(join(f.dir, "fail-load"), JSON.stringify(failure));
+        const result = yield* drainedResult(
+          f.runtime.startTurn({ handle: other, text: "first", requestId: "first", mode: "prompt" }),
+        );
+        expect(result.status).toBe("completed");
+        expect(yield* f.lifecycle()).toEqual([
+          "session/new",
+          "session/new",
+          "session/load",
+          "session/new",
+        ]);
+        expect(
+          (yield* f.reports())
+            .filter((report) => report.method === "session/prompt")
+            .map((report) => report.text),
+        ).toEqual(["first"]);
+      });
+
+      it(`an untargeted record with a reply refuses replacement after ${failure.code}`, function* () {
+        const f = yield* explicitResumeWorld();
+        yield* f.attach();
+        const other = yield* until(f.runtime.ensureSession({ ...f.input, sessionKey: "other" }));
+        expect(
+          (yield* drainedResult(
+            f.runtime.startTurn({
+              handle: other,
+              text: "earlier",
+              requestId: "earlier",
+              mode: "prompt",
+            }),
+          )).status,
+        ).toBe("completed");
+        yield* until(f.runtime.close({ handle: other, reason: "cold reconnect" }));
+        yield* writeTextFile(join(f.dir, "fail-load"), JSON.stringify(failure));
+        const result = yield* drainedResult(
+          f.runtime.startTurn({
+            handle: other,
+            text: "must not send",
+            requestId: "later",
+            mode: "prompt",
+          }),
+        );
+        expect(result.status).toBe("failed");
+        if (result.status === "failed") {
+          expect(result.error.message).toContain("could not be resumed");
+        }
+        expect(yield* f.lifecycle()).toEqual(["session/new", "session/new", "session/load"]);
+        expect(
+          (yield* f.reports())
+            .filter((report) => report.method === "session/prompt")
+            .map((report) => report.text),
+        ).toEqual(["earlier"]);
+      });
+    }
 
     it("explicit preparation permits a fresh untargeted arrangement", function* () {
       const f = yield* explicitResumeWorld();

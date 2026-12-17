@@ -1,12 +1,14 @@
-import { S as normalizeAgentCommandInput, a as createAgentRegistry, i as DEFAULT_AGENT_NAME } from "./agent-registry-CxpAF3nI.js";
-import { A as findSession, B as assertPersistedKeyPolicy, C as textPrompt, Dt as extractAcpError, Et as normalizeOutputError, L as readSessionRecord, Ot as isAcpResourceNotFoundError, R as resolveSessionRecord, U as serializeSessionRecordForDisk, V as parseSessionRecord, bt as writePrivateJsonFile, t as tryCancelOnRunningOwner } from "./ipc-CQUNQ8QQ.js";
-import { $ as resolveRequestedConfigOption, A as applyInitialModelSelection, B as reconcileAgentSessionId, C as setSessionModeOnOwner, D as connectAndLoadSession, E as withConnectedSession, F as persistSessionOptions, G as recordSessionUpdate, I as sessionOptionsFromRecord, J as AcpClient, K as cloneSessionAcpxState, L as applyConversation, M as applyRequestedModelIfAdvertised, N as setDesiredModeId, O as applyConfigOptionSelection, P as normalizeSessionOptionShape, Q as isRequestedModelUnsupportedError, R as applyLifecycleSnapshotToRecord, T as setSessionModelOnOwner, U as recordClientOperation, V as cloneSessionConversation, W as recordPromptSubmission, X as REQUESTED_MODEL_UNSUPPORTED_REASONS, Y as REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, Z as RequestedModelUnsupportedError, _ as cancelSessionPrompt, c as LiveSessionCheckpoint, dt as TimeoutError, et as resolveRequestedModelId, ft as assertControlAuthority, h as ensureSession, j as applyModelSelection, k as applyConfigOptionsToRecord, l as runPromptTurn, mt as withTimeout, nt as snapshotEnvNames, q as advertisedModelState, r as sendSession, s as DISCARD_OUTPUT_FORMATTER, v as closeSession, x as setSessionConfigOptionOnOwner, z as createInitialSessionRecord } from "./queue-owner-runtime-ucHvXJ33.js";
-import { t as watchSession } from "./watch-CXy2A5VY.js";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-import fs from "node:fs/promises";
+import { A as applyInitialModelSelection, B as createInitialSessionRecord, C as setSessionModeOnOwner, D as connectAndLoadSession, E as withConnectedSession, F as persistSessionOptions, G as recordPromptSubmission, H as cloneSessionConversation, I as sessionOptionsFromRecord, J as AcpClient, K as recordSessionUpdate, L as applyConversation, M as applyRequestedModelIfAdvertised, N as setDesiredModeId, O as applyConfigOptionSelection, P as normalizeSessionOptionShape, R as applyInitializeResultToRecord, T as setSessionModelOnOwner, V as reconcileAgentSessionId, W as recordClientOperation, X as resolveSteeringMethod, _ as cancelSessionPrompt, at as advertisedModelState, c as LiveSessionCheckpoint, dt as RequestedModelUnsupportedError, ft as isRequestedModelUnsupportedError, h as ensureSession, j as applyModelSelection, k as applyConfigOptionsToRecord, l as runPromptTurn, lt as REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, mt as resolveRequestedModelId, pt as resolveRequestedConfigOption, q as cloneSessionAcpxState, r as sendSession, s as DISCARD_OUTPUT_FORMATTER, tt as snapshotEnvNames, ut as REQUESTED_MODEL_UNSUPPORTED_REASONS, v as closeSession, vt as TimeoutError, x as setSessionConfigOptionOnOwner, xt as withTimeout, yt as assertControlAuthority, z as applyLifecycleSnapshotToRecord } from "./queue-owner-runtime-376e499c.js";
+import { O as resolveAgentSessionCwd, a as createAgentRegistry, i as DEFAULT_AGENT_NAME, w as normalizeAgentCommandInput } from "./agent-registry-a37d3da6.js";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { h as isAcpResourceNotFoundError, m as extractAcpError, n as tryCancelOnRunningOwner, p as normalizeOutputError } from "./ipc-c789e01d.js";
+import { c as textPrompt, g as sessionUpdateHasRequiredFields, n as compactionSummaryText } from "./prompt-content-e7639c14.js";
+import fs from "node:fs/promises";
+import { M as writePrivateJsonFile, _ as serializeSessionRecordForDisk, d as readSessionRecord, f as resolveSessionRecord, h as parseSessionRecord, i as findSession, m as assertPersistedKeyPolicy, u as pruneSessions } from "./persistence-082ee9f8.js";
+import { fileURLToPath } from "node:url";
+import { t as watchSession } from "./watch-724d29fd.js";
 // src/runtime/public/errors.ts
 var AcpRuntimeError = class extends Error {
 	code;
@@ -28,7 +30,7 @@ function advertisedConfigOptionIds(record) {
 	return new Set(configOptions.map((option) => option.id).filter((id) => typeof id === "string" && id.trim().length > 0));
 }
 /** Caller-owned controls and the config option keys the session last advertised. */
-function capabilitiesFromRecord(record) {
+function capabilitiesFromRecord(record, options) {
 	const advertisedIds = advertisedConfigOptionIds(record);
 	return {
 		controls: [
@@ -37,7 +39,22 @@ function capabilitiesFromRecord(record) {
 			"session/set_config_option",
 			"session/status"
 		],
-		...advertisedIds?.size ? { configOptionKeys: [...advertisedIds] } : {}
+		...advertisedIds?.size ? { configOptionKeys: [...advertisedIds] } : {},
+		steer: options.steering && recordSupportsSteering(record),
+		...agentIdentityFromRecord(record)
+	};
+}
+function recordSupportsSteering(record) {
+	return record !== void 0 && resolveSteeringMethod({
+		agentInfo: record.agentInfo,
+		agentCapabilities: record.agentCapabilities,
+		_meta: record.initializeMeta
+	}) !== void 0;
+}
+function agentIdentityFromRecord(record) {
+	return {
+		...record?.agentInfo ? { agentInfo: structuredClone(record.agentInfo) } : {},
+		...record?.initializeMeta ? { initializeMeta: structuredClone(record.initializeMeta) } : {}
 	};
 }
 function resolveSupportedConfigOptionId(record, configId) {
@@ -97,6 +114,10 @@ function configOptionStatusText(payload) {
 }
 function sessionInfoStatusText(payload) {
 	return asTrimmedString(payload.summary) || asTrimmedString(payload.message) || "session updated";
+}
+function compactionStatusText(compaction) {
+	const status = compaction.status?.trim();
+	return status ? `compaction ${status}` : "compaction summary";
 }
 function planStatusText(payload) {
 	const content = asTrimmedString((Array.isArray(payload.entries) ? payload.entries : []).find((entry) => isRecord(entry))?.content);
@@ -315,22 +336,30 @@ const TOOL_KINDS = /* @__PURE__ */ new Set([
 	"switch_mode",
 	"other"
 ]);
+function resolveToolCallTitle(payload, tag) {
+	const explicitTitle = asTrimmedString(payload.title);
+	const displayTitle = explicitTitle || "tool call";
+	return {
+		title: tag === "tool_call_update" ? explicitTitle : displayTitle,
+		displayTitle
+	};
+}
 function createToolCallEvent(params) {
-	const title = asTrimmedString(params.payload.title) || "tool call";
+	const { title, displayTitle } = resolveToolCallTitle(params.payload, params.tag);
 	const status = asTrimmedString(params.payload.status);
 	const inputSummary = summarizeToolInput(params.payload.rawInput);
 	const outputSummary = summarizeToolContent(params.payload.content) ?? summarizeToolOutput(params.payload.rawOutput);
 	const toolCallId = asOptionalString(params.payload.toolCallId);
 	const kind = readToolKind(params.payload.kind);
-	const summaryText = status ? `${title} (${status})` : title;
+	const summaryText = status ? `${displayTitle} (${status})` : displayTitle;
 	const detailSummary = params.tag === "tool_call_update" ? outputSummary ?? inputSummary : inputSummary ?? outputSummary;
 	const event = {
 		type: "tool_call",
 		text: detailSummary ? `${summaryText}: ${detailSummary}` : summaryText,
-		tag: params.tag,
-		title
+		tag: params.tag
 	};
 	assignToolCallEventMetadata(event, params.payload, {
+		title,
 		toolCallId,
 		status,
 		kind
@@ -341,6 +370,7 @@ function assignToolCallEventMetadata(event, payload, values) {
 	if (event.type !== "tool_call") return;
 	if (values.toolCallId) event.toolCallId = values.toolCallId;
 	if (values.status) event.status = values.status;
+	if (values.title) event.title = values.title;
 	if (values.kind) event.kind = values.kind;
 	assignForwardedToolPayload(event, payload);
 }
@@ -384,7 +414,9 @@ const PROMPT_EVENT_PARSERS = {
 	current_mode_update: (payload) => statusUpdateEvent("current_mode_update", payload),
 	config_option_update: (payload) => statusUpdateEvent("config_option_update", payload),
 	session_info_update: (payload) => statusUpdateEvent("session_info_update", payload),
-	plan: planUpdateEvent
+	plan: planUpdateEvent,
+	compaction_update: (payload) => compactionUpdateEvent("compaction_update", payload),
+	compaction_summary_chunk: (payload) => compactionUpdateEvent("compaction_summary_chunk", payload)
 };
 function promptEventParser(type) {
 	return Object.hasOwn(PROMPT_EVENT_PARSERS, type) ? PROMPT_EVENT_PARSERS[type] : void 0;
@@ -486,6 +518,55 @@ function statusUpdateEvent(tag, payload) {
 		tag
 	};
 }
+function compactionUpdateEvent(tag, payload) {
+	const compaction = normalizeCompactionPayload(tag, payload);
+	if (!compaction) return null;
+	return {
+		type: "status",
+		text: compactionStatusText(compaction),
+		tag,
+		compaction
+	};
+}
+function normalizeCompactionPayload(tag, payload) {
+	const { compactionId, status } = payload;
+	if (typeof compactionId !== "string" || !sessionUpdateHasRequiredFields({
+		...payload,
+		sessionUpdate: tag
+	})) return;
+	if (tag === "compaction_summary_chunk") {
+		const summary = compactionSummaryText([payload.content]);
+		return {
+			compactionId,
+			...summary ? { summary } : {}
+		};
+	}
+	return typeof status === "string" ? compactionUpdate(compactionId, status, payload) : void 0;
+}
+/**
+* A summary on `compaction_update` replaces the previous text: its text blocks,
+* or an empty string when it has none or is null. An omitted summary is left
+* out. Block shapes are validated before this point.
+*/
+function replacementSummary(value) {
+	if (value === null) return "";
+	return Array.isArray(value) ? compactionSummaryText(value) ?? "" : void 0;
+}
+/** An explicit null or empty error clears the previous one, reported as "". */
+function replacementError(value) {
+	if (value === null) return "";
+	return typeof value === "string" ? value : void 0;
+}
+function compactionUpdate(compactionId, status, payload) {
+	const summary = replacementSummary(payload.summary);
+	const error = replacementError(payload.error);
+	return {
+		compactionId,
+		status,
+		...summary !== void 0 ? { summary } : {},
+		...error !== void 0 ? { error } : {}
+	};
+}
 function clientOperationEvent(payload) {
 	return {
 		type: "status",
@@ -502,14 +583,66 @@ function clientOperationEvent(payload) {
 * may create native session history; only its owned transport is closed.
 */
 async function inspectAgentModels(options) {
+	return await withInspectionClient(options, async (client) => {
+		const { models } = await client.createSession();
+		return models ? {
+			currentModelId: models.currentModelId,
+			availableModelIds: models.availableModels.map((model) => model.modelId),
+			availableModels: models.availableModels
+		} : void 0;
+	});
+}
+/**
+* List one page of the agent's own native sessions for `cwd` with `session/list`,
+* without a runtime store. Rejects with `ACP_BACKEND_UNSUPPORTED_CONTROL` before
+* any request when the agent does not advertise `sessionCapabilities.list`.
+*/
+async function listAgentSessions(options) {
+	return await withInspectionClient(options, async (client) => {
+		assertSessionControl(client.supportsListSessions(), "session/list");
+		const { agentCommand } = normalizeAgentCommandInput(options.agentCommand);
+		const response = await client.listSessions({
+			cwd: await resolveAgentSessionCwd(options.cwd, agentCommand),
+			...options.cursor ? { cursor: options.cursor } : {}
+		});
+		return {
+			sessions: response.sessions.map((session) => ({
+				sessionId: session.sessionId,
+				cwd: session.cwd,
+				...session.title ? { title: session.title } : {},
+				...session.updatedAt ? { updatedAt: session.updatedAt } : {},
+				...session.additionalDirectories?.length ? { additionalDirectories: session.additionalDirectories } : {}
+			})),
+			...response.nextCursor ? { nextCursor: response.nextCursor } : {}
+		};
+	});
+}
+/**
+* Fork a native session with `session/fork` and return the new session id. Attach
+* the fork with `ensureSession({ resumeSessionId })`. Rejects with
+* `ACP_BACKEND_UNSUPPORTED_CONTROL` before any request when the agent does not
+* advertise `sessionCapabilities.fork`.
+*/
+async function forkAgentSession(options) {
+	return await withInspectionClient(options, async (client) => {
+		assertSessionControl(client.supportsForkSession(), "session/fork");
+		const { sessionId } = await client.forkSession(options.sessionId);
+		return { sessionId };
+	});
+}
+function assertSessionControl(supported, method) {
+	if (!supported) throw new AcpRuntimeError("ACP_BACKEND_UNSUPPORTED_CONTROL", `Agent does not advertise ${method}.`);
+}
+async function withInspectionClient(options, run) {
 	options.signal?.throwIfAborted();
 	const timeoutMs = options.timeoutMs ?? 12e4;
-	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) throw new RangeError("Model inspection timeoutMs must be positive and at most 2147483647");
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 0x7fffffff) throw new RangeError("Agent inspection timeoutMs must be positive and at most 2147483647");
 	const deadline = new AbortController();
 	const signal = options.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
 	const assertActive = () => signal.throwIfAborted();
 	const client = new AcpClient({
 		...normalizeAgentCommandInput(options.agentCommand),
+		launchProcess: options.launchProcess,
 		cwd: options.cwd,
 		agentProcessEnv: options.agentProcessEnv,
 		agentProcessEnvAllow: options.agentProcessEnvAllow,
@@ -533,13 +666,9 @@ async function inspectAgentModels(options) {
 		assertActive();
 		await client.start();
 		assertActive();
-		const { models } = await client.createSession();
+		const result = await run(client);
 		assertActive();
-		return models ? {
-			currentModelId: models.currentModelId,
-			availableModelIds: models.availableModels.map((model) => model.modelId),
-			availableModels: models.availableModels
-		} : void 0;
+		return result;
 	})();
 	try {
 		return await Promise.race([inspection, aborted]);
@@ -594,6 +723,7 @@ async function probeRuntime(options, deps = {}) {
 		return {
 			ok: true,
 			message: "embedded ACP runtime ready",
+			...handshakeSnapshot(client),
 			details: [
 				`agent=${agentName}`,
 				`command=${agentCommand.agentCommand}`,
@@ -616,9 +746,22 @@ async function probeRuntime(options, deps = {}) {
 		await client.close().catch(() => {});
 	}
 }
+function handshakeSnapshot(client) {
+	const result = client.initializeResult;
+	const info = result?.agentInfo;
+	return {
+		...info ? { agentInfo: {
+			name: info.name,
+			version: info.version,
+			...info.title == null ? {} : { title: info.title }
+		} } : {},
+		...result?.agentCapabilities ? { agentCapabilities: structuredClone(result.agentCapabilities) } : {}
+	};
+}
 function createProbeClient(options, agentName, agentCommand, deps) {
 	const clientOptions = {
 		...agentCommand,
+		launchProcess: options.launchProcess,
 		cwd: options.cwd,
 		agentProcessEnv: options.agentProcessEnv,
 		agentProcessEnvAllow: options.agentProcessEnvAllow,
@@ -656,6 +799,7 @@ function sameArgv(left, right) {
 function runtimeStatusFromRecord(record) {
 	return {
 		...record.lastRequestId ? { lastRequestId: record.lastRequestId } : {},
+		...record.acpx?.session_origin ? { sessionOrigin: record.acpx.session_origin } : {},
 		summary: statusSummary(record),
 		acpxRecordId: record.acpxRecordId,
 		backendSessionId: record.acpSessionId,
@@ -665,6 +809,7 @@ function runtimeStatusFromRecord(record) {
 		...buildAvailableCommandsField(record),
 		details: {
 			cwd: record.cwd,
+			...record.title ? { title: record.title } : {},
 			lastUsedAt: record.lastUsedAt,
 			closed: record.closed === true,
 			...record.acpx?.config_options !== void 0 ? { configOptions: structuredClone(record.acpx.config_options) } : {}
@@ -810,7 +955,8 @@ function toPromptInput(text, attachments) {
 			blocks.push({
 				type: "image",
 				mimeType: attachment.mediaType,
-				data: attachment.data
+				data: attachment.data,
+				...attachment.optional === true ? { _meta: { "ai.openclaw/optional": true } } : {}
 			});
 			continue;
 		}
@@ -824,7 +970,7 @@ function toPromptInput(text, attachments) {
 		}
 		throw new AcpRuntimeError("ACP_TURN_FAILED", `Unsupported ACP runtime attachment media type: ${attachment.mediaType}`);
 	}
-	return blocks.length > 0 ? blocks : textPrompt(text);
+	return blocks;
 }
 function legacyTerminalEventFromTurnResult(result) {
 	if (result.status === "failed") return {
@@ -841,6 +987,7 @@ function legacyTerminalEventFromTurnResult(result) {
 	};
 }
 // src/runtime/engine/manager.ts
+const RUNTIME_CANCEL_DEADLINE_MS = 1e4;
 async function settleAttempt(run) {
 	try {
 		return {
@@ -856,6 +1003,9 @@ async function settleAttempt(run) {
 }
 function firstFailedAttempt(attempts) {
 	return attempts.find((attempt) => !attempt.ok);
+}
+function turnNotActiveError(recordId, cause) {
+	return new AcpRuntimeError("ACP_TURN_NOT_ACTIVE", `ACP session ${recordId} has no active turn to steer. Start a turn instead.`, cause === void 0 ? void 0 : { cause });
 }
 function isoNow() {
 	return (/* @__PURE__ */ new Date()).toISOString();
@@ -947,6 +1097,7 @@ var AcpRuntimeManager = class {
 		const clientOptions = {
 			...options,
 			onAcpMessage: options.processLaunchScope?.kind === "runtime-session" ? this.observeAcpMessage : void 0,
+			launchProcess: this.options.launchProcess,
 			agentProcessEnv: this.options.agentProcessEnv,
 			agentProcessEnvAllow: this.options.agentProcessEnvAllow,
 			agentProcessEnvBlock: this.options.agentProcessEnvBlock,
@@ -1154,7 +1305,7 @@ var AcpRuntimeManager = class {
 		const owner = this.retainedSessionOwners.get(recordId);
 		if (!owner) return;
 		this.removeRetainedSessionOwner(owner);
-		await this.stopSessionOwner(owner);
+		return await this.stopSessionOwner(owner);
 	}
 	async stopSessionOwner(owner) {
 		const flushAttempt = await settleAttempt(async () => this.flushSessionOwner(owner));
@@ -1265,6 +1416,8 @@ var AcpRuntimeManager = class {
 			}
 		}
 		let controlClient;
+		let controlOwner;
+		let retained = false;
 		let controlledRecord = record;
 		const checkpoint = new LiveSessionCheckpoint({ save: async () => this.options.sessionStore.save(controlledRecord) });
 		try {
@@ -1304,7 +1457,23 @@ var AcpRuntimeManager = class {
 				replacingMode: replayOptions?.replacingMode,
 				replacingConfigOption: replayOptions?.replacingConfigOption,
 				authority,
-				run
+				run: async (context) => {
+					if (replayOptions?.retainConnection) {
+						controlOwner = this.createSessionOwner({
+							client: context.client,
+							sessionKey: context.record.name ?? context.record.acpxRecordId,
+							mode: sessionMode
+						});
+						this.attachIdleProjection(controlOwner, context.record);
+					}
+					return await run(context);
+				},
+				retainConnection: async () => {
+					if (!controlOwner || !controlOwner.client.hasReusableSession(controlledRecord.acpSessionId)) return false;
+					await this.retainInitializedSessionOwner(controlOwner, controlledRecord);
+					retained = true;
+					return true;
+				}
 			}));
 			this.controlSessionRecords.delete(record.acpxRecordId);
 			const flushed = await settleAttempt(async () => checkpoint.flush());
@@ -1313,15 +1482,14 @@ var AcpRuntimeManager = class {
 			return result.value.value;
 		} finally {
 			this.controlSessionRecords.delete(record.acpxRecordId);
-			if (controlClient) this.liveClients.delete(controlClient);
+			if (controlClient && !retained) this.liveClients.delete(controlClient);
 		}
 	}
 	refreshOwnedRecordLifecycle(owner, record) {
 		record.lastUsedAt = isoNow();
 		record.closed = false;
 		record.closedAt = void 0;
-		record.protocolVersion = owner.client.initializeResult?.protocolVersion;
-		record.agentCapabilities = owner.client.initializeResult?.agentCapabilities;
+		applyInitializeResultToRecord(record, owner.client.initializeResult);
 		applyLifecycleSnapshotToRecord(record, owner.client.getAgentLifecycleSnapshot());
 	}
 	async ensureSession(input) {
@@ -1526,8 +1694,7 @@ var AcpRuntimeManager = class {
 			agentSessionId: session.agentSessionId
 		});
 		this.closingActiveRecords.delete(record.acpxRecordId);
-		record.protocolVersion = client.initializeResult?.protocolVersion;
-		record.agentCapabilities = client.initializeResult?.agentCapabilities;
+		applyInitializeResultToRecord(record, client.initializeResult);
 		this.attachIdleProjection(owner, record);
 		applyConfigOptionsToRecord(record, session.sessionResult);
 		const modelApplication = await applyRequestedModelIfAdvertised({
@@ -1641,14 +1808,15 @@ var AcpRuntimeManager = class {
 				turn = await this.prepareRuntimeTurn(task);
 				const { sessionId } = await this.connectRuntimeTurn(task, turn);
 				this.assertOpen();
+				const firstTurn = turn.record.lastRequestId === void 0;
 				await this.resolveRuntimeTurnReady(task, turn);
 				if (this.cancelRuntimeTurnBeforePrompt(task)) terminalResult = {
 					status: "cancelled",
 					stopReason: "cancelled"
 				};
 				else {
-					const response = await this.runRuntimePrompt(task, turn, sessionId);
-					this.updateCompletedRuntimeTurn(turn);
+					const response = await this.settleSteeredPrompts(turn, await this.runRuntimePrompt(task, turn, sessionId));
+					await this.updateCompletedRuntimeTurn(turn, firstTurn, response.stopReason, task.input.signal);
 					terminalResult = {
 						status: response.stopReason === "cancelled" ? "cancelled" : "completed",
 						...response.stopReason ? { stopReason: response.stopReason } : {},
@@ -1666,6 +1834,77 @@ var AcpRuntimeManager = class {
 		}
 		task.settleResult(terminalResult);
 	}
+	async settleSteeredPrompts(turn, response) {
+		turn.lastPromptResult = response;
+		while (turn.steeredPrompts.size > 0) await Promise.all(turn.steeredPrompts);
+		turn.acceptingSteers = false;
+		return turn.lastPromptResult;
+	}
+	releaseAfterSteeredPrompts(turn) {
+		if (turn.steeredPrompts.size === 0) return;
+		return (async () => {
+			while (turn.steeredPrompts.size > 0) await Promise.allSettled(turn.steeredPrompts);
+		})();
+	}
+	steerTurn(input) {
+		this.assertOpen();
+		const recordId = input.handle.acpxRecordId ?? input.handle.sessionKey;
+		const controller = this.activeControllers.get(recordId);
+		if (!controller) return Promise.reject(turnNotActiveError(recordId));
+		return this.trackTask(controller.steer(input));
+	}
+	async steerRuntimeTurn(task, turn, input) {
+		const recordId = turn.record.acpxRecordId;
+		await task.promptStarted.promise.catch((error) => {
+			throw turnNotActiveError(recordId, error);
+		});
+		assertControlAuthority(input);
+		if (!turn.acceptingSteers || !task.state.turnActive) throw turnNotActiveError(recordId);
+		const method = resolveSteeringMethod(turn.client.initializeResult);
+		if (!method) throw new AcpRuntimeError("ACP_STEERING_UNSUPPORTED", `ACP agent for session ${recordId} does not support steering an active turn.`);
+		const prompt = toPromptInput(input.text, input.attachments);
+		if (method === "_session/steering") {
+			if (await turn.client.steer(turn.activeSessionId, prompt, task.input) !== "injected") throw turnNotActiveError(recordId);
+			this.recordSteerSubmission(turn, prompt, input.requestId);
+			return;
+		}
+		const written = createDeferred();
+		let delivered = false;
+		const promptMessageId = this.recordSteerSubmission(turn, prompt, input.requestId);
+		const steered = runPromptTurn({
+			client: turn.client,
+			sessionId: turn.activeSessionId,
+			prompt,
+			timeoutMs: task.input.timeoutMs ?? this.options.timeoutMs,
+			conversation: turn.conversation,
+			promptMessageId,
+			onPromptRequestWritten: () => {
+				delivered = true;
+				written.resolve();
+			},
+			onElicitation: task.input.onElicitation,
+			onPermissionRequest: task.input.onPermissionRequest,
+			authority: task.input,
+			steer: true,
+			releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn)
+		}).then((result) => {
+			turn.lastPromptResult = result;
+			return result;
+		});
+		const tracked = steered.catch((error) => {
+			if (delivered) throw error;
+		});
+		turn.steeredPrompts.add(tracked);
+		const remove = () => turn.steeredPrompts.delete(tracked);
+		tracked.then(remove, remove);
+		await Promise.race([written.promise, steered]);
+	}
+	recordSteerSubmission(turn, prompt, requestId) {
+		const promptMessageId = recordPromptSubmission(turn.conversation, prompt, isoNow(), requestId);
+		turn.record.lastRequestId = requestId;
+		turn.owner.checkpoint.request();
+		return promptMessageId;
+	}
 	async runRuntimePrompt(task, turn, sessionId) {
 		return await runPromptTurn({
 			client: turn.client,
@@ -1677,7 +1916,8 @@ var AcpRuntimeManager = class {
 			onPromptRequestWritten: () => task.promptStarted.resolve(),
 			onElicitation: task.input.onElicitation,
 			onPermissionRequest: task.input.onPermissionRequest,
-			authority: task.input
+			authority: task.input,
+			releaseRequestsAfter: () => this.releaseAfterSteeredPrompts(turn)
 		});
 	}
 	async prepareRuntimeTurn(task) {
@@ -1714,7 +1954,7 @@ var AcpRuntimeManager = class {
 		const acpxState = cloneSessionAcpxState(record.acpx);
 		try {
 			const promptStartedAt = isoNow();
-			const promptMessageId = recordPromptSubmission(conversation, task.promptInput, promptStartedAt);
+			const promptMessageId = recordPromptSubmission(conversation, task.promptInput, promptStartedAt, task.input.requestId);
 			record.lastPromptAt = promptStartedAt;
 			record.lastUsedAt = promptStartedAt;
 			record.acpx = acpxState;
@@ -1773,7 +2013,9 @@ var AcpRuntimeManager = class {
 			owner,
 			connected,
 			promptMessageId,
-			activeSessionId: record.acpSessionId
+			activeSessionId: record.acpSessionId,
+			acceptingSteers: true,
+			steeredPrompts: /* @__PURE__ */ new Set()
 		};
 	}
 	activateRuntimeTurn(task, turn) {
@@ -1817,12 +2059,14 @@ var AcpRuntimeManager = class {
 	buildRuntimeTurnController(task, turn) {
 		return {
 			hasActivePrompt: () => turn.client.hasActivePrompt(),
+			steer: async (input) => await this.steerRuntimeTurn(task, turn, input),
 			requestCancelActivePrompt: async () => await this.requestRuntimeTurnCancel(task, turn),
 			setSessionMode: async (modeId, authority) => {
 				await this.waitForRuntimeControlSession(task, turn);
 				await turn.client.setSessionMode(turn.activeSessionId, modeId, authority);
 				const nextState = cloneSessionAcpxState(turn.acpxState) ?? {};
 				nextState.desired_mode_id = modeId;
+				nextState.current_mode_id = modeId;
 				turn.acpxState = nextState;
 				await turn.owner.checkpoint.checkpoint();
 			},
@@ -1850,10 +2094,20 @@ var AcpRuntimeManager = class {
 		await task.sessionReady.promise;
 	}
 	async requestRuntimeTurnCancel(task, turn) {
-		if (turn.client.hasActivePrompt()) return await turn.client.requestCancelActivePrompt();
 		if (!task.state.turnActive) return false;
+		if (turn.client.hasActivePrompt()) {
+			this.armRuntimeTurnCancelDeadline(task, turn);
+			return await turn.client.requestCancelActivePrompt();
+		}
 		task.state.pendingCancel = true;
 		return true;
+	}
+	armRuntimeTurnCancelDeadline(task, turn) {
+		task.state.cancelDeadline ??= setTimeout(() => {
+			if (!task.state.turnActive || !turn.client.hasActivePrompt()) return;
+			task.state.cancelDeadlineExpired = true;
+			this.closeClient(turn.client).catch(() => {});
+		}, this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS);
 	}
 	async setRuntimeResolvedSessionConfigOption(task, turn, configId, value, authority) {
 		await this.waitForRuntimeControlSession(task, turn);
@@ -1885,7 +2139,8 @@ var AcpRuntimeManager = class {
 		if (turn.connected) return {
 			sessionId: turn.record.acpSessionId,
 			resumed: false,
-			loadError: void 0
+			loadError: void 0,
+			reusingLoadedSession: true
 		};
 		const loaded = await this.connectRuntimeTurnClient(task, turn);
 		turn.acpxState = cloneSessionAcpxState(turn.record.acpx);
@@ -1929,13 +2184,22 @@ var AcpRuntimeManager = class {
 		task.promptStarted.reject(/* @__PURE__ */ new Error("ACP turn cancelled before prompt submission."));
 		return true;
 	}
-	updateCompletedRuntimeTurn(turn) {
+	async updateCompletedRuntimeTurn(turn, firstTurn, stopReason, signal) {
 		turn.record.acpSessionId = turn.activeSessionId;
 		reconcileAgentSessionId(turn.record, turn.record.agentSessionId);
-		turn.record.protocolVersion = turn.client.initializeResult?.protocolVersion;
-		turn.record.agentCapabilities = turn.client.initializeResult?.agentCapabilities;
+		applyInitializeResultToRecord(turn.record, turn.client.initializeResult);
+		if (firstTurn && stopReason === "end_turn" && !signal?.aborted) await this.fillMissingFirstTurnTitle(turn);
+	}
+	async fillMissingFirstTurnTitle({ client, conversation, record }) {
+		if (conversation.title != null || !record.agentCapabilities?.sessionCapabilities?.list) return;
+		const title = await withTimeout(client.listSessions({ cwd: record.cwd }), 500).then(({ sessions }) => sessions.find((session) => session.sessionId === record.acpSessionId && session.cwd === record.cwd)?.title?.trim()).catch(() => void 0);
+		if (title) conversation.title ??= title;
 	}
 	handleRuntimeTurnFailure(task, error) {
+		if (task.state.cancelDeadlineExpired) {
+			const deadlineMs = this.deps.cancelDeadlineMs ?? RUNTIME_CANCEL_DEADLINE_MS;
+			return this.failRuntimeTurn(task, new AcpRuntimeError("ACP_TURN_FAILED", `ACP agent did not answer session/cancel within ${deadlineMs}ms; stopped the agent process.`, { cause: error }));
+		}
 		if (!task.input.signal?.aborted || error !== task.input.signal.reason) return this.failRuntimeTurn(task, error);
 		task.promptStarted.reject(error);
 		task.sessionReady.reject(error);
@@ -1960,6 +2224,7 @@ var AcpRuntimeManager = class {
 	}
 	async finalizeRuntimeTurn(task, turn) {
 		task.state.turnActive = false;
+		clearTimeout(task.state.cancelDeadline);
 		const abortHandlerAttempt = await settleAttempt(() => task.input.signal?.removeEventListener("abort", task.abortHandler));
 		const recordAttempt = await settleAttempt(async () => turn ? await this.finalizeRuntimeTurnRecord(turn) : false);
 		let failure = firstFailedAttempt([abortHandlerAttempt, recordAttempt]);
@@ -2095,10 +2360,13 @@ var AcpRuntimeManager = class {
 			const response = await client.setSessionConfigOption(sessionId, configId, value, models, authority);
 			connectedRecord.acpx = applyConfigOptionSelection(connectedRecord.acpx, configId, value, response, modelConfigId, resolvedValue);
 			return response;
-		}, { replacingConfigOption: {
-			key,
-			resolve: (connectedRecord) => resolveSupportedConfigOptionId(connectedRecord, key)
-		} }, authority);
+		}, {
+			retainConnection: authority?.retainConnection,
+			replacingConfigOption: {
+				key,
+				resolve: (connectedRecord) => resolveSupportedConfigOptionId(connectedRecord, key)
+			}
+		}, authority);
 	}
 	async cancel(handle) {
 		await this.activeControllers.get(handle.acpxRecordId ?? handle.sessionKey)?.requestCancelActivePrompt();
@@ -2162,7 +2430,7 @@ var AcpRuntimeManager = class {
 				this.retiringSessionOwners.add(owner);
 			}
 			await this.retrySessionCleanup(record.acpxRecordId);
-		} else await this.closeRetainedSessionOwner(record.acpxRecordId);
+		} else return await this.closeRetainedSessionOwner(record.acpxRecordId);
 	}
 	async closeBackendSession(record) {
 		const connection = await this.acquireBackendCloseConnection(record);
@@ -2266,6 +2534,16 @@ var FileSessionStore = class {
 		assertPersistedKeyPolicy(persisted);
 		await writePrivateJsonFile(this.filePath(record.acpxRecordId), persisted);
 	}
+	async prune(options = {}) {
+		const { before, olderThanMs } = options;
+		if (olderThanMs !== void 0 && !(Number.isFinite(olderThanMs) && olderThanMs >= 0) || before !== void 0 && Number.isNaN(before.getTime())) throw new AcpRuntimeError("ACP_INVALID_RUNTIME_OPTION", "prune requires a valid before date or a finite, non-negative olderThanMs");
+		return await pruneSessions({
+			before,
+			olderThanMs,
+			dryRun: options.dryRun,
+			sessionDir: this.sessionDir
+		});
+	}
 };
 function createFileSessionStore(options) {
 	return new FileSessionStore(path.resolve(options.stateDir));
@@ -2364,6 +2642,7 @@ var SharedAcpRuntime = class {
 	pending = /* @__PURE__ */ new Set();
 	controlChains = /* @__PURE__ */ new Map();
 	constructor(options) {
+		if (options.ttlMs !== void 0 && Number.isFinite(options.ttlMs) && Math.round(options.ttlMs) > 0x7fffffff) invalidOption("ttlMs exceeds the maximum supported timer delay");
 		for (const name of [
 			"sessionStore",
 			"agentProcessEnv",
@@ -2372,6 +2651,7 @@ var SharedAcpRuntime = class {
 			"mcpServers",
 			"sessionPermissions",
 			"processLifecycle",
+			"launchProcess",
 			"onPermissionRequest",
 			"onAcpMessage",
 			"elicitationModes",
@@ -2415,6 +2695,7 @@ var SharedAcpRuntime = class {
 			...session,
 			walkBoundary: session.cwd,
 			sessionOptions: input.sessionOptions,
+			applyModelOnReuse: false,
 			resumeSessionId: input.resumeSessionId,
 			handleProcessInterrupts: false,
 			signal: this.disconnect.signal
@@ -2426,7 +2707,8 @@ var SharedAcpRuntime = class {
 	startTurn(input) {
 		this.assertOpen();
 		if (input.mode !== "prompt" || input.assertActive || input.onPermissionRequest || input.onElicitation) invalidOption("Shared turns support prompt mode and the client's static permission policy; in-process callbacks and steering are unsupported.");
-		if (!input.requestId.trim()) invalidOption("A shared turn requires a requestId.");
+		const requestId = input.requestId;
+		if (!requestId.trim()) invalidOption("A shared turn requires a requestId.");
 		const sessionId = sharedRecordId(input.handle);
 		const prompt = toPromptInput(input.text, input.attachments);
 		const events = new AsyncEventQueue();
@@ -2441,7 +2723,7 @@ var SharedAcpRuntime = class {
 			if (!accepted || settled) return;
 			cancellation ??= tryCancelOnRunningOwner({
 				sessionId,
-				targetRequestId: input.requestId
+				targetRequestId: requestId
 			}).then(() => {});
 			await cancellation;
 		};
@@ -2462,7 +2744,7 @@ var SharedAcpRuntime = class {
 			const result = await sendSession({
 				...this.options,
 				sessionId,
-				requestId: input.requestId,
+				requestId,
 				prompt: typeof prompt === "string" ? textPrompt(prompt) : prompt,
 				resumePolicy: "same-session-only",
 				requireSharedRuntime: true,
@@ -2498,7 +2780,7 @@ var SharedAcpRuntime = class {
 			events.close();
 		}));
 		return {
-			requestId: input.requestId,
+			requestId,
 			promptStarted: promptStarted.promise,
 			events: events.iterate(),
 			result,
@@ -2518,10 +2800,14 @@ var SharedAcpRuntime = class {
 		this.assertOpen();
 		return runtimeStatusFromRecord(await resolveSessionRecord(sharedRecordId(input.handle)));
 	}
+	async steerTurn(_input) {
+		this.assertOpen();
+		throw new AcpRuntimeError("ACP_STEERING_UNSUPPORTED", "Shared runtimes do not support steering an active turn.");
+	}
 	async getCapabilities(input) {
 		this.assertOpen();
-		if (!input?.handle) return capabilitiesFromRecord(void 0);
-		return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)));
+		if (!input?.handle) return capabilitiesFromRecord(void 0, { steering: false });
+		return capabilitiesFromRecord(await readSessionRecord(sharedRecordId(input.handle)), { steering: false });
 	}
 	/**
 	* Preserves this client's control order, including caller-side persistence
@@ -2617,6 +2903,9 @@ function createSharedAcpRuntime(options) {
 }
 // src/runtime.ts
 const ACPX_BACKEND_ID = "acpx";
+function validateRuntimeTimeoutMs(timeoutMs) {
+	if (timeoutMs !== void 0 && Number.isFinite(timeoutMs) && timeoutMs > 0x7fffffff) throw new AcpRuntimeError("ACP_INVALID_RUNTIME_OPTION", "timeoutMs exceeds the maximum supported timer delay. Set timeoutMs to 2147483647 or less.");
+}
 var AcpxRuntime = class {
 	options;
 	testOptions;
@@ -2628,6 +2917,7 @@ var AcpxRuntime = class {
 	constructor(options, testOptions) {
 		this.options = options;
 		this.testOptions = testOptions;
+		validateRuntimeTimeoutMs(options.timeoutMs);
 		if (options.agentProcessEnv || options.agentProcessEnvAllow !== void 0 || options.agentProcessEnvBlock !== void 0) this.options = {
 			...options,
 			agentProcessEnv: options.agentProcessEnv ? { ...options.agentProcessEnv } : void 0,
@@ -2649,7 +2939,9 @@ var AcpxRuntime = class {
 			ok: report.ok,
 			code: report.ok ? void 0 : "ACP_BACKEND_UNAVAILABLE",
 			message: report.message,
-			details: normalizeRuntimeDetails(report.details)
+			details: normalizeRuntimeDetails(report.details),
+			...report.agentInfo ? { agentInfo: report.agentInfo } : {},
+			...report.agentCapabilities ? { agentCapabilities: report.agentCapabilities } : {}
 		};
 	}
 	resolveSessionIdentity(input) {
@@ -2708,6 +3000,8 @@ var AcpxRuntime = class {
 		return handle;
 	}
 	startTurn(input) {
+		const timeoutMs = input.timeoutMs;
+		validateRuntimeTimeoutMs(timeoutMs);
 		const { handle, state } = this.resolveManagerHandle(input.handle);
 		const turnPromise = this.getManager().then((manager) => manager.startTurn({
 			handle,
@@ -2716,7 +3010,7 @@ var AcpxRuntime = class {
 			mode: input.mode,
 			sessionMode: state.mode,
 			requestId: input.requestId,
-			timeoutMs: input.timeoutMs,
+			timeoutMs,
 			signal: input.signal,
 			assertActive: input.assertActive,
 			onElicitation: input.onElicitation,
@@ -2742,7 +3036,16 @@ var AcpxRuntime = class {
 			}
 		};
 	}
+	async steerTurn(input) {
+		const { handle } = this.resolveManagerHandle(input.handle);
+		await (await this.getManager()).steerTurn({
+			...input,
+			handle
+		});
+	}
 	async *runTurn(input) {
+		const timeoutMs = input.timeoutMs;
+		validateRuntimeTimeoutMs(timeoutMs);
 		const { handle, state } = this.resolveManagerHandle(input.handle);
 		yield* (await this.getManager()).runTurn({
 			handle,
@@ -2751,7 +3054,7 @@ var AcpxRuntime = class {
 			mode: input.mode,
 			sessionMode: state.mode,
 			requestId: input.requestId,
-			timeoutMs: input.timeoutMs,
+			timeoutMs,
 			signal: input.signal,
 			assertActive: input.assertActive,
 			onElicitation: input.onElicitation,
@@ -2759,9 +3062,9 @@ var AcpxRuntime = class {
 		});
 	}
 	async getCapabilities(input) {
-		if (!input?.handle) return capabilitiesFromRecord(void 0);
+		if (!input?.handle) return capabilitiesFromRecord(void 0, { steering: false });
 		const { handle } = this.resolveManagerHandle(input.handle);
-		return capabilitiesFromRecord(await this.options.sessionStore.load(handle.acpxRecordId ?? handle.sessionKey));
+		return capabilitiesFromRecord(await this.options.sessionStore.load(handle.acpxRecordId ?? handle.sessionKey), { steering: true });
 	}
 	async getStatus(input) {
 		const { handle } = this.resolveManagerHandle(input.handle);
@@ -2859,6 +3162,6 @@ function createAcpRuntime(options) {
 function createRuntimeStore(options) {
 	return createFileSessionStore(options);
 }
-export { ACPX_BACKEND_ID, AcpRuntimeError, AcpxRuntime, DEFAULT_AGENT_NAME, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, REQUESTED_MODEL_UNSUPPORTED_REASONS, RequestedModelUnsupportedError, SharedAcpRuntime, createAcpRuntime, createAgentRegistry, createFileSessionStore, createRuntimeStore, createSharedAcpRuntime, decodeAcpxRuntimeHandleState, encodeAcpxRuntimeHandleState, inspectAgentModels, isAcpRuntimeError, isRequestedModelUnsupportedError };
+export { ACPX_BACKEND_ID, AcpRuntimeError, AcpxRuntime, DEFAULT_AGENT_NAME, REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE, REQUESTED_MODEL_UNSUPPORTED_REASONS, RequestedModelUnsupportedError, SharedAcpRuntime, createAcpRuntime, createAgentRegistry, createFileSessionStore, createRuntimeStore, createSharedAcpRuntime, decodeAcpxRuntimeHandleState, encodeAcpxRuntimeHandleState, forkAgentSession, inspectAgentModels, isAcpRuntimeError, isRequestedModelUnsupportedError, listAgentSessions };
 
 //# sourceMappingURL=runtime.js.map

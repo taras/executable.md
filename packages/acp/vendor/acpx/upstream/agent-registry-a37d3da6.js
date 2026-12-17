@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { execFile, spawn } from "node:child_process";
 // src/spawn-command-options.ts
 function readWindowsEnvValue(env, key) {
 	const matchedKey = Object.keys(env).find((entry) => entry.toUpperCase() === key);
@@ -167,6 +167,7 @@ function resolveInstalledExecutable(command, { env, cwd } = {
 	});
 }
 // src/acp/client-process.ts
+const launchLocalProcess = (...args) => spawn(...args);
 const PROCESS_HELPER_TIMEOUT_MS = 8e3;
 const PROCESS_HELPER_MAX_BUFFER_BYTES = 33554432;
 async function runTimedExecFile(command, args, options = {}) {
@@ -365,10 +366,10 @@ function basenameToken(value) {
 }
 // src/agent-registry.ts
 const ACP_ADAPTER_PACKAGE_RANGES = {
-	pi: "^0.0.33",
-	codex: "^1.1.5",
-	claude: "^0.95.0",
-	mux: "^0.28.0"
+	pi: "^0.0.36",
+	codex: "^2.14.1",
+	claude: "^0.100.0",
+	mux: "^0.32.5"
 };
 const AGENT_DEFINITIONS = {
 	pi: {
@@ -558,7 +559,8 @@ const AGENT_DEFINITIONS = {
 			"opencode",
 			"acp"
 		],
-		installedArgv: ["opencode", "acp"]
+		installedArgv: ["opencode", "acp"],
+		preferInstalled: true
 	},
 	pool: {
 		name: "Poolside",
@@ -579,6 +581,10 @@ const AGENT_DEFINITIONS = {
 			"acp",
 			"serve"
 		]
+	},
+	vibe: {
+		name: "Mistral Vibe",
+		argv: ["vibe-acp"]
 	},
 	zeroclaw: {
 		name: "ZeroClaw",
@@ -808,6 +814,24 @@ function resolvePackageExecBuiltInAgentLaunch(agentCommand, options = {}) {
 function resolveBuiltInAgentLaunch(agentCommand, options = {}) {
 	return resolveInstalledBuiltInAgentLaunch(agentCommand, options) ?? resolvePackageExecBuiltInAgentLaunch(agentCommand, options);
 }
+/**
+* Returns the installed entrypoint for a built-in agent that prefers it over its
+* package-exec default, when the effective argv is exactly that default and the
+* installed executable resolves. Saved sessions identify built-ins by command
+* text, so a command spelled exactly like the default is the built-in; any other
+* argv, including a different package-exec form, is launched unchanged.
+*/
+function resolvePreferredInstalledAgentCommand(configured, resolveExecutable) {
+	const configuredArgv = [configured.command, ...configured.args].join("\0");
+	const definition = Object.values(AGENT_DEFINITIONS).find((candidate) => candidate.preferInstalled && candidate.argv.join("\0") === configuredArgv);
+	if (!definition?.installedArgv) return;
+	const [command, ...args] = definition.installedArgv;
+	const executable = resolveExecutable(command);
+	return executable ? {
+		command: executable,
+		args
+	} : void 0;
+}
 function listBuiltInAgents(overrides) {
 	return [.../* @__PURE__ */ new Set([...Object.keys(AGENT_REGISTRY), ...Object.keys(overrides ?? {})])];
 }
@@ -839,6 +863,6 @@ function normalizeRegistryOverride(value) {
 	if (typeof value === "string") return value.trim() || void 0;
 	return value.length > 0 && value[0]?.length ? [...value] : void 0;
 }
-export { waitForSpawn as A, renderArgvIdentity as C, runTimedExecFile as D, resolveAgentSessionCwd as E, readWindowsEnvValue as F, resolveInstalledExecutable as I, resolveWindowsExecutablePath as L, buildSpawnCommandOptions as M, buildTerminalShellSpawnCommand as N, splitCommandLine as O, buildTerminalSpawnCommand as P, normalizeAgentCommandInput as S, resolveAgentCommandParts as T, PROCESS_HELPER_TIMEOUT_MS as _, createAgentRegistry as a, isChildProcessRunning as b, mergeAgentRegistry as c, resolveAgentCommand as d, resolveBuiltInAgentLaunch as f, PROCESS_HELPER_MAX_BUFFER_BYTES as g, resolvePackageExecBuiltInAgentLaunch as h, DEFAULT_AGENT_NAME as i, buildAgentSpawnCommand as j, waitForChildExit as k, normalizeAgentName as l, resolveInstalledBuiltInAgentLaunch as m, AGENT_REGISTRY as n, findBuiltInAgentPackage as o, resolveCanonicalAgentName as p, BUILT_IN_AGENT_PACKAGES as r, listBuiltInAgents as s, AGENT_ARGV_REGISTRY as t, resolveAgentArgv as u, asAbsoluteCwd as v, requireAgentStdio as w, isoNow as x, basenameToken as y };
+export { splitCommandLine as A, launchLocalProcess as C, resolveAgentCommandParts as D, requireAgentStdio as E, buildTerminalShellSpawnCommand as F, buildTerminalSpawnCommand as I, readWindowsEnvValue as L, waitForSpawn as M, buildAgentSpawnCommand as N, resolveAgentSessionCwd as O, buildSpawnCommandOptions as P, resolveInstalledExecutable as R, isoNow as S, renderArgvIdentity as T, PROCESS_HELPER_MAX_BUFFER_BYTES as _, createAgentRegistry as a, basenameToken as b, mergeAgentRegistry as c, resolveAgentCommand as d, resolveBuiltInAgentLaunch as f, resolvePreferredInstalledAgentCommand as g, resolvePackageExecBuiltInAgentLaunch as h, DEFAULT_AGENT_NAME as i, waitForChildExit as j, runTimedExecFile as k, normalizeAgentName as l, resolveInstalledBuiltInAgentLaunch as m, AGENT_REGISTRY as n, findBuiltInAgentPackage as o, resolveCanonicalAgentName as p, BUILT_IN_AGENT_PACKAGES as r, listBuiltInAgents as s, AGENT_ARGV_REGISTRY as t, resolveAgentArgv as u, PROCESS_HELPER_TIMEOUT_MS as v, normalizeAgentCommandInput as w, isChildProcessRunning as x, asAbsoluteCwd as y, resolveWindowsExecutablePath as z };
 
-//# sourceMappingURL=agent-registry-CxpAF3nI.js.map
+//# sourceMappingURL=agent-registry-a37d3da6.js.map
