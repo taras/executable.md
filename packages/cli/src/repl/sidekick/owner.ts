@@ -185,6 +185,8 @@ export class SidekickOwnerError extends Error {
   }
 }
 
+export class WaitingAttachmentCancelled extends SidekickOwnerError {}
+
 export class SidekickContinuationUnavailable extends Error {
   override name = "SidekickContinuationUnavailable";
 }

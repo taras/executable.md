@@ -13,7 +13,7 @@ import type { Operation, Result, Subscription, Task } from "effection";
 import { API } from "@executablemd/runtime";
 import type { Instruction } from "./gate.ts";
 import type { MessageOrigin } from "./history.ts";
-import { SidekickOwnerError } from "./owner.ts";
+import { SidekickOwnerError, WaitingAttachmentCancelled } from "./owner.ts";
 import type { SidekickMessageOptions, SidekickOwner, SidekickTurn } from "./owner.ts";
 import { SIDEKICK_QUEUE_CAPACITY, SIDEKICK_MESSAGE_BYTES } from "./repository.ts";
 import type { SavedSidekickQueue } from "./repository.ts";
@@ -123,7 +123,6 @@ export interface SidekickDispatchSnapshot {
   readonly preview: SidekickOwner["previewing"];
   readonly terminal: Result<SidekickTurn> | undefined;
 }
-export class WaitingAttachmentCancelled extends SidekickOwnerError {}
 
 export interface SidekickExchange {
   readonly snapshot: SidekickDispatchSnapshot;
