@@ -75,7 +75,12 @@ import type {
 import { readConfiguration, serializeConfiguration } from "./configuration-record.ts";
 import { readCheckpoint } from "./checkpoint.ts";
 import type { AgentPromptCheckpoint } from "./checkpoint.ts";
-import { AgentPromptError, parsePromptFailure, SESSION_RESUME_REQUIRED_ERROR } from "./errors.ts";
+import {
+  AgentPromptError,
+  parsePromptFailure,
+  readablePromptFailure,
+  SESSION_RESUME_REQUIRED_ERROR,
+} from "./errors.ts";
 import type { SerializedPromptFailure } from "./errors.ts";
 import { AgentInternal } from "./internal.ts";
 import { HostObservationFailure } from "./publication.ts";
@@ -688,7 +693,7 @@ export function promptFailureFromRecord(record: PromptRecord): AgentPromptError 
     return undefined;
   }
   const message =
-    record.error?.message ??
+    (record.error === undefined ? undefined : readablePromptFailure(record.error)) ??
     (record.stopReason
       ? `agent prompt failed with stop reason "${record.stopReason}"`
       : `agent prompt ${record.status}`);

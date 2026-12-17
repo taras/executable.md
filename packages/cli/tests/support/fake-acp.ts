@@ -161,7 +161,11 @@ export interface ScriptedTurn {
   readonly failureFacts?: {
     readonly code?: string;
     readonly origin?: "cli" | "runtime" | "queue" | "acp";
-    readonly acp?: { readonly code: number; readonly message: string };
+    readonly acp?: {
+      readonly code: number;
+      readonly message: string;
+      readonly data?: { readonly message?: string; readonly details?: string };
+    };
   };
   /**
    * The pieces this turn streams, in order, instead of one whole `reply`.

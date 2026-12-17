@@ -103,9 +103,15 @@ across changes to those command spellings.
 
 The released normalizer extracts protocol error code/message and `data.details`,
 but the in-process `failRuntimeTurn` projection drops them and normalized origin.
-The generated `runtime.js` correction retains origin and selected numeric
-code/message/details, and `runtime.d.ts` declares those same fields. It preserves
-an explicit empty details string and excludes arbitrary raw `acp.data`.
+The generated `runtime.js` correction retains origin, numeric code and message,
+and an `acp.data` holding only a nonblank string `message` and a string
+`details`; `runtime.d.ts` declares those same fields. It preserves an explicit
+empty details string and excludes arbitrary raw `acp.data`, including nested
+members. The selection and its nested shape are ported from
+[upstream PR #1141](https://github.com/openclaw/acpx/pull/1141) at
+`4eda2864b9529b8be3073164adf44255fef22bff`, which is under review. The provider,
+not the runtime, flattens `data.message` into the saved diagnostic's `reason`
+beside `details`.
 
 The uniquely named `XMD prompt diagnostic:` seam bounds this correction in Tier AV.
 Real adapter-child failures pass through this runtime into production Prompt
@@ -114,8 +120,11 @@ publication and cold REPL Journal queries of `promptError`.
 Other arbitrary adapter data remains unavailable through this selected result.
 This correction establishes no cause for the historical `Internal error` incident,
 and neither origin nor a retryable hint establishes acceptance or permits resend.
-Remove the correction only when a published runtime retains the same selected facts
-and passes those deterministic consumers and offline vendor verification.
+Remove the correction only when a published runtime retains the same selected facts,
+including the #1141 `acp.data` selection or an equivalent agreed upstream contract,
+and passes those deterministic consumers and offline vendor verification. If
+upstream settles a different shape, revise this correction and the provider
+translation together.
 
 ## Selected Prompt usage (#1159)
 

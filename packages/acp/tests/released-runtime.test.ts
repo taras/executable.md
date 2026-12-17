@@ -53,7 +53,13 @@ import {
   l as runPromptTurn,
 } from "../vendor/acpx/generated/queue-owner-runtime-ucHvXJ33.js";
 
-import { AGENT_SOURCE, STANDARD_AGENT_SOURCE, world } from "./released-peer.ts";
+import {
+  AGENT_SOURCE,
+  READABLE_REASON,
+  STANDARD_AGENT_SOURCE,
+  SYNTHETIC_CREDENTIAL,
+  world,
+} from "./released-peer.ts";
 import Capture, {
   props as captureProps,
 } from "../../../examples/adversarial-implementation/components/Ticket/Capture.ts";
@@ -666,7 +672,7 @@ describe(
         status: "failed",
         error: {
           origin: "runtime",
-          acp: { code: -32041, details: "/work/project: adapter unavailable" },
+          acp: { code: -32041, data: { details: "/work/project: adapter unavailable" } },
         },
       });
       expect(JSON.stringify(result)).not.toContain("<redacted>");
@@ -687,6 +693,72 @@ describe(
         },
       });
     });
+
+    for (const [text, selected] of [
+      ["structured-reason", { data: { message: READABLE_REASON, details: "" } }],
+      ["streamed-reason", {}],
+      ["blank-reason", {}],
+      ["malformed-reason", {}],
+    ] as const) {
+      it(`1141: ${text} keeps only a nonblank string reason beside the protocol facts`, function* () {
+        const current = yield* runtimeWorld();
+        const turn = current.runtime.startTurn({
+          handle: current.handle,
+          text,
+          mode: "prompt",
+          requestId: "readable-" + text,
+        });
+        const channel = createChannel<AgentPromptEvent, string>();
+        const subscription = yield* channel;
+        const consumer = yield* spawn(() =>
+          consumeTurn(
+            turn,
+            { agent: "scribe", session: { sessionKey: "released", cwd: current.dir } },
+            channel,
+            () => {},
+          ),
+        );
+        const events: AgentPromptEvent[] = [];
+        let next = yield* subscription.next();
+        while (!next.done) {
+          events.push(next.value);
+          next = yield* subscription.next();
+        }
+        yield* consumer;
+        const result = yield* until(turn.result);
+        expect(result.status === "failed" ? result.error : result).toEqual({
+          message: "Internal error",
+          code: "RUNTIME",
+          origin: "runtime",
+          acp: { code: -32603, message: "Internal error", ...selected },
+        });
+        const terminal = events.find((event) => event.type === "terminal");
+        expect(terminal?.error?.message).toBe("Internal error");
+        const diagnostic =
+          terminal?.error && Reflect.get(terminal.error, "executablemd.agent.prompt-diagnostic");
+        expect(diagnostic).toEqual({
+          provider: "acp",
+          operation: "session/prompt",
+          stage: "runtime-turn",
+          requestId: "readable-" + text,
+          code: "RUNTIME",
+          origin: "runtime",
+          acp: {
+            code: -32603,
+            message: "Internal error",
+            ...(text === "structured-reason" ? { reason: READABLE_REASON, details: "" } : {}),
+          },
+        });
+        // The reply streamed the same sentence; it stays reply text and never
+        // becomes a failure fact.
+        expect(next.value).toBe(
+          "answer:" + text + (text === "streamed-reason" ? READABLE_REASON : ""),
+        );
+        for (const unselected of [SYNTHETIC_CREDENTIAL, "codexErrorInfo", "usageLimitExceeded"]) {
+          expect(JSON.stringify({ result, diagnostic })).not.toContain(unselected);
+        }
+      });
+    }
 
     it("a final save failure keeps the returned reply inspectable and does not reprompt", function* () {
       const current = yield* world();

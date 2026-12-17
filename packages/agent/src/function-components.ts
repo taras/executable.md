@@ -819,7 +819,7 @@ function* selectPromptDiagnostic(error: Error): Operation<SerializedPromptFailur
       }
     }
     if (selected.acp !== undefined) {
-      const fields: ("message" | "details")[] = ["message", "details"];
+      const fields: ("message" | "reason" | "details")[] = ["message", "reason", "details"];
       for (const field of fields) {
         if (
           selected.acp[field] !== undefined &&
@@ -876,6 +876,9 @@ function* describedSessionRefusal(error: unknown): Operation<unknown> {
     lines.push(`ACP code: ${diagnostic.acp.code}`);
     if (diagnostic.acp.message !== undefined) {
       lines.push(`ACP message: ${JSON.stringify(diagnostic.acp.message)}`);
+    }
+    if (diagnostic.acp.reason !== undefined) {
+      lines.push(`ACP reason: ${JSON.stringify(diagnostic.acp.reason)}`);
     }
     if (diagnostic.acp.details !== undefined) {
       lines.push(`ACP details: ${JSON.stringify(diagnostic.acp.details)}`);

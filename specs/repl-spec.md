@@ -1148,9 +1148,12 @@ no Retry. Failed continuation of a saved recovery instruction retains that
 instruction and the Start new chat action. Queue release and recovery ownership
 remain explicit.
 
-For a classified resume refusal, chat displays the screened ACP details as
-literal text followed by the saved recovery message. A missing or blank detail
-leaves the recovery message alone. The message describes the refusal. The Retry
+A failed turn whose saved diagnostic retained the agent's screened reason
+displays that reason as literal text followed by the saved message, as
+[Saved Prompt failure details](acp-client-spec.md#saved-prompt-failure-details)
+describes. Without a reason, a classified resume refusal displays the screened
+ACP details as literal text followed by the saved recovery message. A missing or
+blank detail leaves the recovery message alone. The message describes the refusal. The Retry
 control belongs to the individual request that is eligible for it. The live exchange, including an original
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.

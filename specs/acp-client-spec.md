@@ -1215,7 +1215,20 @@ record:
 | `code`, `detailCode` | Supplied nonempty runtime classifications. `RUNTIME` is the normalizer's fallback, not a backend diagnosis. |
 | `retryable` | A supplied boolean hint, including false; it grants no resend. |
 | `origin` | The supplied normalization layer: `cli`, `runtime`, `queue` or `acp`, not a proven root cause. |
-| `acp` | Optional selected protocol facts: finite numeric `code`, optional nonempty `message`, and optional string `details` extracted only from `data.details`. An explicit empty details string remains empty. |
+| `acp` | Optional selected protocol facts: finite numeric `code`, optional nonempty `message`, optional `reason` and optional string `details`. `message` is the protocol error's own message. `reason` is the agent's readable explanation, taken only from a nonblank string `data.message`, unchanged. `details` comes only from `data.details`; an explicit empty details string remains empty. No other `data` member is retained. |
+
+A Prompt failure with a retained `reason` reads with that reason first, on its
+own line above the saved message. The saved `message` stays the runtime's
+message, so a generic protocol message such as `Internal error` remains beside
+the reason. The reconstructed `AgentPromptError` carries that readable text as
+its message, so a thrown Prompt's root failure, an aggregate's Prompt member,
+the REPL's failed entry and its Prompt failure reads, a Submit receipt and
+Sidekick chat all show the reason. An aggregate or another wrapping failure
+keeps its own message: only the Prompt whose own diagnostic retained a reason
+reads it. Reply text is never read as a reason, even when it repeats the same
+sentence. The reason is agent-authored text: it decides no classification,
+retry or recovery, and it is displayed only as literal text after the screening
+below.
 
 Conversation correlation stays in the existing `agent`, `sessionKey` and
 `agentSessionId` fields. No raw protocol payload, prompt, environment or
@@ -1311,6 +1324,7 @@ Runtime code: "RUNTIME" (normalizer fallback)
 Runtime detail code: "SESSION_RESUME_REQUIRED"
 ACP code: -32041
 ACP message: "Internal error"
+ACP reason: "Another writer holds this session."
 ACP details: "Release the active writer before reconnecting."
 ```
 
@@ -2178,9 +2192,12 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   terminal in `checkpoint.ts` and `events.ts`. Cancellation and failure never
   acquire one, and no local runtime metadata patch remains. The pinned
   in-process runtime preserves normalized origin and selected protocol
-  code/message/details at `failRuntimeTurn`. XMD selects the same fields from
-  pre-prompt resume errors and their causes. Arbitrary `acp.data` remains
-  excluded. The shared/queue result projection is unchanged. The generated correction and its matching declaration are recorded in vendor provenance and offline Tier AV.
+  code and message at `failRuntimeTurn`, with `acp.data` holding only a nonblank
+  string `message` and a string `details`, as
+  [ACPX #1141](https://github.com/openclaw/acpx/pull/1141) proposes. The provider
+  saves `data.message` as the flat diagnostic `reason` beside `details`. XMD
+  selects the same fields from pre-prompt resume errors and their causes.
+  Arbitrary `acp.data` remains excluded. The shared/queue result projection is unchanged. The generated correction and its matching declaration are recorded in vendor provenance and offline Tier AV.
 - **Serialization.** Prompts for one session run FIFO on that session's queue;
   different sessions run concurrently. A subscription enters that queue before
   any route, ensure or runtime creation for its session, and re-reads the

@@ -2132,6 +2132,89 @@ describe("1039 saved Prompt diagnostics", () => {
     });
   }
 
+  for (const raised of [false, true]) {
+    it(`1141: a selected reason leads the ${raised ? "thrown" : "aggregated"} failure and the saved message stays generic`, function* () {
+      const reason = "You've hit your usage limit. Try again later.";
+      const diagnostic = { ...DIAGNOSTIC, acp: { ...DIAGNOSTIC.acp, reason } };
+      const error = Object.assign(new Error("Internal error"), { [DIAGNOSTIC_KEY]: diagnostic });
+      const run = yield* runDoc(`<Prompt text="once" throwOnError={${raised}} />`, {
+        handler: () => diagnosticPrompt(error),
+      });
+      const record = diagnosticRecord(run.events);
+      expect(record.error).toEqual({ message: "Internal error", diagnostic });
+      expect(record.text).toBe("partial reply");
+      expect(promptFailureFromRecord(record)?.message).toBe(`${reason}\nInternal error`);
+      if (run.result.ok) {
+        throw new Error("the failed Prompt completed");
+      }
+      // An aggregate keeps its own message; only its Prompt member reads the
+      // reason that Prompt's own diagnostic kept.
+      expect(run.result.error.message).toBe(
+        raised ? `${reason}\nInternal error` : "1 agent prompt(s) failed",
+      );
+      const member =
+        run.result.error instanceof AggregateError ? run.result.error.errors[0] : run.result.error;
+      expect(member.message).toBe(`${reason}\nInternal error`);
+      expect(Reflect.get(member, DIAGNOSTIC_KEY)).toEqual(diagnostic);
+    });
+  }
+
+  it("1141: a saved diagnostic without a reason reads and reconstructs unchanged; a blank one refuses", function* () {
+    const legacy = { message: "Internal error", diagnostic: DIAGNOSTIC };
+    expect(parsePromptFailure(legacy)).toEqual(legacy);
+    expect(
+      parsePromptFailure({
+        ...legacy,
+        diagnostic: { ...DIAGNOSTIC, acp: { code: -32041, details: "" } },
+      }),
+    ).toEqual({ ...legacy, diagnostic: { ...DIAGNOSTIC, acp: { code: -32041, details: "" } } });
+    for (const reason of ["", " \n\t ", 7, { text: "nested" }]) {
+      expect(
+        parsePromptFailure({
+          ...legacy,
+          diagnostic: { ...DIAGNOSTIC, acp: { ...DIAGNOSTIC.acp, reason } },
+        }),
+      ).toBe(undefined);
+    }
+    const run = yield* runDoc('<Prompt text="once" />', {
+      handler: () =>
+        diagnosticPrompt(
+          Object.assign(new Error("Internal error"), { [DIAGNOSTIC_KEY]: DIAGNOSTIC }),
+        ),
+    });
+    const record = diagnosticRecord(run.events);
+    expect(record.error).toEqual(legacy);
+    expect(promptFailureFromRecord(record)?.message).toBe("Internal error");
+  });
+
+  it("1141: an unsafe reason is omitted while safe details and the protocol code remain", function* () {
+    const credential = ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("");
+    const reason = `Rejected token ${credential}`;
+    const diagnostic = { ...DIAGNOSTIC, acp: { ...DIAGNOSTIC.acp, reason } };
+    const scans: string[] = [];
+    const run = yield* runDoc('<Prompt text="once" />', {
+      *handler() {
+        yield* useSecretScannerFactory(() => {
+          const ordinary = createSecretScanner();
+          return {
+            *scan(content) {
+              scans.push(content);
+              return yield* ordinary.scan(content);
+            },
+          };
+        });
+        yield* diagnosticPrompt(
+          Object.assign(new Error("Internal error"), { [DIAGNOSTIC_KEY]: diagnostic }),
+        );
+      },
+    });
+    const record = diagnosticRecord(run.events);
+    expect(record.error).toEqual({ message: "Internal error", diagnostic: DIAGNOSTIC });
+    expect(scans).toContain(JSON.stringify(reason));
+    expect(promptFailureFromRecord(record)?.message).toBe("Internal error");
+    expect(JSON.stringify(run.events)).not.toContain(credential);
+  });
+
   it("A5: a document Prompt's flagged completed reply is refused, never withheld", function* () {
     const reply = ["[", "probe", "-marker", "]"].join("");
     const run = yield* runDoc('<Prompt text="probe-marker" />', {
@@ -2253,6 +2336,19 @@ describe("ordinary Session resume diagnostics", () => {
       expect(refused.message).not.toContain("Resume diagnostic");
       expect(refused.events).not.toContain("Resume diagnostic");
     }
+  });
+
+  it("1141: a selected reason is stated on its own line between the protocol message and details", function* () {
+    const reason = "The writer is still active.";
+    const described = yield* refusedSession(
+      resumeRefusal({ ...ORDINARY, acp: { ...ORDINARY.acp, reason } }),
+    );
+    expect(described.message).toContain(
+      ORDINARY_FACTS.replace(
+        'ACP message: "Internal error"',
+        `ACP message: "Internal error"\nACP reason: ${JSON.stringify(reason)}`,
+      ),
+    );
   });
 
   it("A2: a scanner failure keeps only the opening sentence", function* () {

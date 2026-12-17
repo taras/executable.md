@@ -306,7 +306,8 @@ type AcpRuntimeEvent = {
 type AcpRuntimeTurnResultError = {
   /** XMD prompt diagnostic: selected normalized facts, without raw protocol data. */
   origin?: "cli" | "runtime" | "queue" | "acp";
-  acp?: { code: number; message: string; details?: string };
+  /** XMD prompt diagnostic: `data` holds only a nonblank string `message` and a string `details` (openclaw/acpx#1141). */
+  acp?: { code: number; message: string; data?: { message?: string; details?: string } };
   message: string;
   code?: string;
   detailCode?: string;
