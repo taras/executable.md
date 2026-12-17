@@ -33,7 +33,7 @@ import type { ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
-import { boundaries, caretFor, eraseAt, insertAt } from "./caret.ts";
+import { boundaries, caretFor, eraseAt, insertAt, selectedText } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
@@ -1309,6 +1309,7 @@ export interface ReplState {
 export type ReplIntent =
   | { readonly kind: "start-new-chat"; readonly conversation: string; readonly decision: string }
   | { readonly kind: "recovery-reference"; readonly accept: boolean; readonly reference: string }
+  | { readonly kind: "copy-text"; readonly text: string }
   | { readonly kind: "none" }
   /**
    * Admit this exact source as the next entry.
@@ -2608,6 +2609,8 @@ export function reduceRepl(
     case "erase":
     case "move-caret":
       return editCaret(state, live, action, configuring, asking, answering, presented);
+    case "copy-selection":
+      return copyCaretSelection(state, live, action, configuring, asking, answering, presented);
     case "reveal":
       return settled({ ...state, restore: Object.freeze({ kind: "reveal", key: action.key }) });
     case "open-round-draft": {
@@ -4091,6 +4094,56 @@ function editCaret(
   return settled({ ...next, draftCaret: caret });
 }
 
+function copyCaretSelection(
+  state: ReplState,
+  live: ReplLive,
+  action: Extract<ReplAction, { readonly kind: "copy-selection" }>,
+  configuring: boolean,
+  asking: ReturnType<typeof openAsking>,
+  answering: boolean,
+  presented: ReplPresented | undefined,
+): ReplTransition {
+  const top = state.route.drawers.at(-1);
+  const available =
+    !state.heldHistory &&
+    !state.catalog &&
+    (action.purpose === "sidekick-answer"
+      ? top === undefined &&
+        asking !== undefined &&
+        action.question === asking.key &&
+        live.sidekick?.current !== false
+      : action.purpose === "answer"
+        ? top?.kind === "live-elicit" &&
+          live.question !== undefined &&
+          presented?.kind === "entry-question" &&
+          presented.question === live.question
+        : action.purpose === "configure-agent"
+          ? top === undefined && configuring
+          : top === undefined && presented === undefined && asking === undefined && !configuring);
+  if (!available) {
+    return settled(state);
+  }
+  let text = "";
+  if (configuring) {
+    text = selectedText(caretFor(state.configuring.agent, state.configuring.caret));
+  } else if (asking !== undefined || answering) {
+    const form = asking?.held.form ?? state.form;
+    const declared = asking?.question.form.fields ?? live.question?.form.fields ?? [];
+    const field =
+      action.field === undefined
+        ? (declared.find((one) => one.name === form.field) ?? declared[0])
+        : declared.find((one) => one.name === action.field);
+    if (field !== undefined && field.secret !== true) {
+      text = selectedText(caretFor(form.values[field.name] ?? "", form.carets?.[field.name]));
+    }
+  } else if (action.field === MESSAGE_FIELD) {
+    text = selectedText(caretFor(state.message, state.messageCaret));
+  } else {
+    text = selectedText(caretFor(state.draft, state.draftCaret));
+  }
+  return text.length === 0 ? settled(state) : { state, intent: { kind: "copy-text", text } };
+}
+
 /**
  * The same state with the Sidekick's form hidden, keeping everything in it.
  *
@@ -5060,6 +5113,8 @@ type ReplChatPreparedRow =
       readonly runs: readonly ReplTokenRun[];
       readonly item: Extract<ReplChatComposed, { kind: "text" }>;
       readonly first: boolean;
+      readonly continuation?: boolean;
+      readonly indent?: number;
     };
 
 interface SettledChatPrefix {
@@ -5170,6 +5225,8 @@ function chatSequence(
             runs: tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
             item: one,
             first: own.key === one.key && !piece.continuation,
+            continuation: piece.continuation,
+            indent: piece.indent,
           });
         }
       }

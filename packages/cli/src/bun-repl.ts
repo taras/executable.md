@@ -21,6 +21,7 @@ import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembl
 import { readSourceCheckout, requiredRuntimeDirectory } from "./node-repl-build.ts";
 import { XMD_VERSION } from "./cli.ts";
 import { useBunReplTerminal } from "./bun-repl-terminal.ts";
+import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
 export function* useBunRepl(command: readonly string[], interactive = true): Operation<void> {
   yield* useNodeReplAssetImport();
@@ -51,4 +52,5 @@ export function* useBunRepl(command: readonly string[], interactive = true): Ope
     appendRecord: (path, record) => appendFile(path, record),
   });
   yield* useBunReplTerminal();
+  yield* useNodeReplClipboard();
 }

@@ -1848,6 +1848,40 @@ history, so a location naming one is a location nobody could reopen. The
 location keeps the history position, the surface, the selected entry, the
 conversation filter and the Round draft.
 
+## Copying readable text
+
+Dragging with the primary pointer across readable text within a single pane
+highlights only that pane's logical text while the pointer is held and requests
+one clipboard write on release. Readable panes cover Round Source, Round Output,
+receipt and inspection details, person and Sidekick chat messages, and visible
+Transcript message text. Selection stays clamped to the originating pane when
+the pointer crosses a pane edge, joins visual soft wraps, preserves source
+indentation, spaces and hard line feeds (`\n`), and excludes chrome, origin
+chips, gutters, guide lines and truncated hidden suffixes.
+
+Pressing and releasing without movement on a linked row opens its destination
+without requesting a clipboard write. Once dragging selects text, releasing
+copies once and leaves the selected reading unchanged. On a truncated Transcript
+row, dragging copies only the visible text; clicking opens the underlying event
+details with its full text. Buttons, tabs and History chips keep their
+existing click activation with no copy write.
+
+Dragging inside Round Draft or Sidekick Message selects text for editing
+without requesting a drag-to-copy write; typing replaces the selection and
+Backspace removes it. Explicit copy uses `Ctrl+Shift+C` or `Ctrl+Insert` to
+write the focused editor's selected substring to the clipboard, leaving plain
+`Control-C` with its existing clear-Message or exit contract.
+
+After the host confirms a clipboard write, one transient **Copied N characters**
+receipt (singular **Copied 1 character** for one cluster) appears at the
+lower-right edge of the terminal immediately above the footer, with Sidekick
+open or closed and at wide and narrow sizes. The count measures the exact
+written payload in extended grapheme clusters, including one cluster for each
+logical LF. Refused writes and request-only terminal transports such as OSC 52
+show no success receipt. Receipt expiry removes only the overlay and leaves
+content bounds, scroll position, focus, unsent drafts and footer controls
+unchanged.
+
 ## What the screen does at each size
 
 | terminal | what it shows |

@@ -108,6 +108,8 @@ export type PageKey =
   | "Tab"
   | "Backtab"
   | "Backspace"
+  | "Copy"
+  | "Ctrl+Insert"
   | "ArrowUp"
   | "ArrowDown"
   | "ArrowLeft"
@@ -129,6 +131,8 @@ const KEYS: Readonly<Record<PageKey, string>> = Object.freeze({
   Tab: "\t",
   Backtab: "\x1b[Z",
   Backspace: "\x7f",
+  Copy: "\x1b[99;6u",
+  "Ctrl+Insert": "\x1b[2;5~",
   ArrowUp: "\x1b[A",
   ArrowDown: "\x1b[B",
   ArrowLeft: "\x1b[D",
@@ -155,8 +159,18 @@ export interface ReplPage {
   until(what: string, holds: (reading: ScreenReading) => boolean): Operation<ScreenReading>;
   /** Wait for the next captured reading after this index, or fail if the command ends. */
   after(index: number): Operation<void>;
-  /** Press the pointer at the first cell of this label. Waits for nothing. */
+  /** Press and release the pointer at the first cell of this label. Waits for nothing. */
   press(label: string, scope?: ScreenScope): Operation<void>;
+  /** Press the left mouse button at one cell without releasing. Waits for nothing. */
+  pointerDown(at: ScreenCell): Operation<void>;
+  /** Move the pointer while holding the left mouse button. Waits for nothing. */
+  pointerMove(at: ScreenCell): Operation<void>;
+  /** Release the left mouse button at one cell. Waits for nothing. */
+  pointerUp(at: ScreenCell): Operation<void>;
+  /** Press and release the left mouse button at one cell. Waits for nothing. */
+  click(at: ScreenCell): Operation<void>;
+  /** Drag the left mouse button from `from` to `to` and release. Waits for nothing. */
+  drag(from: ScreenCell, to: ScreenCell, steps?: readonly ScreenCell[]): Operation<void>;
   /** Send one named key. Waits for nothing. */
   key(name: PageKey): Operation<void>;
   /**
@@ -345,7 +359,8 @@ export function* useReplPage(
         count += 1;
         const cells = screen.cells();
         const ink = (row: number, column: number) => screen.styleAt(column, row).foreground;
-        const composer = composerInput(cells, ink);
+        const surface = (row: number, column: number) => screen.styleAt(column, row).background;
+        const composer = composerInput(cells, ink, cells.length, surface);
         latest = reading(count, screen.size, cells, composer, loopState(cells, ink, composer));
         for (const wake of Array.from(wakers)) {
           wake();
@@ -427,7 +442,40 @@ export function* useReplPage(
 
   function* press(label: string, scope?: ScreenScope): Operation<void> {
     const at = screen().locate(label, scope);
+    repl.terminal.feed(
+      `\x1b[<0;${at.column + 1};${at.row + 1}M\x1b[<0;${at.column + 1};${at.row + 1}m`,
+    );
+  }
+
+  function* pointerDown(at: ScreenCell): Operation<void> {
     repl.terminal.feed(`\x1b[<0;${at.column + 1};${at.row + 1}M`);
+  }
+
+  function* pointerMove(at: ScreenCell): Operation<void> {
+    repl.terminal.feed(`\x1b[<32;${at.column + 1};${at.row + 1}M`);
+  }
+
+  function* pointerUp(at: ScreenCell): Operation<void> {
+    repl.terminal.feed(`\x1b[<0;${at.column + 1};${at.row + 1}m`);
+  }
+
+  function* click(at: ScreenCell): Operation<void> {
+    repl.terminal.feed(
+      `\x1b[<0;${at.column + 1};${at.row + 1}M\x1b[<0;${at.column + 1};${at.row + 1}m`,
+    );
+  }
+
+  function* drag(
+    from: ScreenCell,
+    to: ScreenCell,
+    steps: readonly ScreenCell[] = [to],
+  ): Operation<void> {
+    let bytes = `\x1b[<0;${from.column + 1};${from.row + 1}M`;
+    for (const step of steps) {
+      bytes += `\x1b[<32;${step.column + 1};${step.row + 1}M`;
+    }
+    bytes += `\x1b[<0;${to.column + 1};${to.row + 1}m`;
+    repl.terminal.feed(bytes);
   }
 
   function* sendKey(name: PageKey): Operation<void> {
@@ -462,5 +510,21 @@ export function* useReplPage(
     (one) => one.shows("[exit]") || one.shows("needs at least"),
   );
 
-  return { repl, screen, until, after, press, key: sendKey, wheel, type, resize, describe };
+  return {
+    repl,
+    screen,
+    until,
+    after,
+    press,
+    pointerDown,
+    pointerMove,
+    pointerUp,
+    click,
+    drag,
+    key: sendKey,
+    wheel,
+    type,
+    resize,
+    describe,
+  };
 }

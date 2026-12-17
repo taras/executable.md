@@ -64,12 +64,16 @@ export interface ReplPointerAt {
 export interface ReplNormalized {
   readonly event: ReplInputEvent | undefined;
   readonly at: ReplPointerAt | undefined;
+  readonly move?: ReplPointerAt;
+  readonly release?: ReplPointerAt;
   readonly wheel?: { readonly direction: "up" | "down"; readonly at: ReplPointerAt };
 }
 
 export type ReplPhysicalInput =
   | { readonly kind: "input"; readonly event: ReplInputEvent }
   | { readonly kind: "pointer"; readonly at: ReplPointerAt }
+  | { readonly kind: "pointer-move"; readonly at: ReplPointerAt }
+  | { readonly kind: "pointer-up"; readonly at: ReplPointerAt }
   | { readonly kind: "wheel"; readonly direction: "up" | "down"; readonly at: ReplPointerAt };
 
 /**
@@ -196,7 +200,20 @@ export function normalize(event: InputEvent): ReplNormalized {
     ) {
       return { event: Object.freeze({ kind: "text", text: "\n" }), at: undefined };
     }
-    if (event.ctrl === true && event.alt !== true && event.code === INTERRUPT_CHORD) {
+    if (
+      event.ctrl === true &&
+      event.alt !== true &&
+      ((event.shift === true && event.code === INTERRUPT_CHORD) ||
+        (event.shift !== true && event.code === "Insert"))
+    ) {
+      return { event: Object.freeze({ kind: "key", key: "Copy" }), at: undefined };
+    }
+    if (
+      event.ctrl === true &&
+      event.alt !== true &&
+      event.shift !== true &&
+      event.code === INTERRUPT_CHORD
+    ) {
       return { event: Object.freeze({ kind: "key", key: "Interrupt" }), at: undefined };
     }
     if (event.ctrl === true && event.alt !== true && event.shift !== true && event.code === "g") {
@@ -233,6 +250,12 @@ export function normalize(event: InputEvent): ReplNormalized {
     // The target is filled in by whoever holds the current frame; until then
     // this is a position and nothing more.
     return { event: undefined, at: { column: event.x, row: event.y } };
+  }
+  if (event.type === "mousemove" && event.button === "left") {
+    return { event: undefined, at: undefined, move: { column: event.x, row: event.y } };
+  }
+  if (event.type === "mouseup" && (event.button === "left" || event.button === "release")) {
+    return { event: undefined, at: undefined, release: { column: event.x, row: event.y } };
   }
   return { event: undefined, at: undefined };
 }
@@ -278,6 +301,12 @@ export function scanInput(input: Input, bytes?: Uint8Array): ReplInputScan {
     if (normalized.at !== undefined) {
       pointers.push(normalized.at);
       ordered.push({ kind: "pointer", at: normalized.at });
+    }
+    if (normalized.move !== undefined) {
+      ordered.push({ kind: "pointer-move", at: normalized.move });
+    }
+    if (normalized.release !== undefined) {
+      ordered.push({ kind: "pointer-up", at: normalized.release });
     }
     if (normalized.wheel !== undefined) {
       ordered.push({ kind: "wheel", ...normalized.wheel });
