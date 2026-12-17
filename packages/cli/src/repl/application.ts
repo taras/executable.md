@@ -2610,7 +2610,7 @@ export function reduceRepl(
     case "move-caret":
       return editCaret(state, live, action, configuring, asking, answering, presented);
     case "copy-selection":
-      return copyCaretSelection(state, live, action, configuring, asking, answering, presented);
+      return copyCaretSelection(state, action, configuring, asking, presented);
     case "reveal":
       return settled({ ...state, restore: Object.freeze({ kind: "reveal", key: action.key }) });
     case "open-round-draft": {
@@ -4096,51 +4096,27 @@ function editCaret(
 
 function copyCaretSelection(
   state: ReplState,
-  live: ReplLive,
   action: Extract<ReplAction, { readonly kind: "copy-selection" }>,
   configuring: boolean,
   asking: ReturnType<typeof openAsking>,
-  answering: boolean,
   presented: ReplPresented | undefined,
 ): ReplTransition {
-  const top = state.route.drawers.at(-1);
-  const available =
-    !state.heldHistory &&
-    !state.catalog &&
-    (action.purpose === "sidekick-answer"
-      ? top === undefined &&
-        asking !== undefined &&
-        action.question === asking.key &&
-        live.sidekick?.current !== false
-      : action.purpose === "answer"
-        ? top?.kind === "live-elicit" &&
-          live.question !== undefined &&
-          presented?.kind === "entry-question" &&
-          presented.question === live.question
-        : action.purpose === "configure-agent"
-          ? top === undefined && configuring
-          : top === undefined && presented === undefined && asking === undefined && !configuring);
-  if (!available) {
+  if (
+    state.heldHistory ||
+    state.catalog ||
+    state.route.drawers.length > 0 ||
+    presented !== undefined ||
+    asking !== undefined ||
+    configuring
+  ) {
     return settled(state);
   }
-  let text = "";
-  if (configuring) {
-    text = selectedText(caretFor(state.configuring.agent, state.configuring.caret));
-  } else if (asking !== undefined || answering) {
-    const form = asking?.held.form ?? state.form;
-    const declared = asking?.question.form.fields ?? live.question?.form.fields ?? [];
-    const field =
-      action.field === undefined
-        ? (declared.find((one) => one.name === form.field) ?? declared[0])
-        : declared.find((one) => one.name === action.field);
-    if (field !== undefined && field.secret !== true) {
-      text = selectedText(caretFor(form.values[field.name] ?? "", form.carets?.[field.name]));
-    }
-  } else if (action.field === MESSAGE_FIELD) {
-    text = selectedText(caretFor(state.message, state.messageCaret));
-  } else {
-    text = selectedText(caretFor(state.draft, state.draftCaret));
-  }
+  const text =
+    action.purpose === "message"
+      ? selectedText(caretFor(state.message, state.messageCaret))
+      : action.purpose === "draft"
+        ? selectedText(caretFor(state.draft, state.draftCaret))
+        : "";
   return text.length === 0 ? settled(state) : { state, intent: { kind: "copy-text", text } };
 }
 
@@ -8502,6 +8478,11 @@ function livesHere(model: ReplModel, selection: ReplSelection): boolean {
  * beneath it as lines. A turn's control is keyed by its slot, so a turn that
  * publishes keeps the node — and the focus — it already had.
  */
+interface ReplSessionMessage {
+  readonly prefix: number;
+  readonly text: string;
+}
+
 interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
@@ -8509,6 +8490,7 @@ interface ReplSessionRow {
   readonly action?: Readonly<Record<string, Json>>;
   readonly claim?: boolean;
   readonly runs?: readonly ReplTokenRun[];
+  readonly message?: ReplSessionMessage;
 }
 
 interface ReplSessionSequence {
@@ -8521,8 +8503,15 @@ function sessionLine(
   label: string,
   style: ReplRowStyle,
   runs?: readonly ReplTokenRun[],
+  message?: ReplSessionMessage,
 ): ReplSessionRow {
-  return Object.freeze({ key, label, style, runs });
+  return Object.freeze({
+    key,
+    label,
+    style,
+    runs,
+    ...(message === undefined ? {} : { message }),
+  });
 }
 
 function usageSessionRows(
@@ -8552,7 +8541,11 @@ function sessionControl(
   label: string,
   action: Readonly<Record<string, Json>>,
   style: ReplRowStyle,
-  options: { readonly claim?: boolean; readonly runs?: readonly ReplTokenRun[] } = {},
+  options: {
+    readonly claim?: boolean;
+    readonly runs?: readonly ReplTokenRun[];
+    readonly message?: ReplSessionMessage;
+  } = {},
 ): ReplSessionRow {
   return Object.freeze({ key, label, action: Object.freeze({ ...action }), style, ...options });
 }
@@ -8839,20 +8832,19 @@ function sessionRows(
       entries.push(...compactTurn(turn, width));
       continue;
     }
+    const entryPrompt = fittedMessage(
+      [{ text: "  " }],
+      turn.prompt,
+      [{ text: " · " }, { text: stateOf(turn), keep: true }],
+      width,
+      FOCUS_MARKER,
+    );
     entries.push(
       sessionControl(
         `sessions:turn:${turn.key}`,
         // The state comes last and stays: it is why this row is on the screen,
         // and a prompt nobody bounded must not be what takes it off.
-        fitControl(
-          [
-            { text: "  " },
-            { text: headline(turn.prompt), elide: true },
-            { text: " · " },
-            { text: stateOf(turn), keep: true },
-          ],
-          width,
-        ),
+        entryPrompt.label,
         // A turn is read at the position its record holds; a live one has none
         // to go to yet, so it selects the surface it is already on.
         turn.marker === undefined
@@ -8864,7 +8856,7 @@ function sessionRows(
         turnStyle(turn),
         // A settled permission sends focus back to the turn that was waiting, so
         // this is the row that may be claimed.
-        { claim: true },
+        { claim: true, message: entryPrompt.message },
       ),
     );
     if (turn.agent !== undefined || turn.sessionKey !== undefined) {
@@ -8879,11 +8871,14 @@ function sessionRows(
     }
     entries.push(...inputResultRows(turn, width));
     if (turn.text.length > 0) {
+      const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
       entries.push(
         sessionLine(
           `sessions:turn:${turn.key}:text`,
-          fitLine([{ text: "    " }, { text: headline(turn.text), elide: true }], width),
+          entryText.label,
           styleOf("output"),
+          undefined,
+          entryText.message,
         ),
       );
     }
@@ -9086,18 +9081,17 @@ function sessionRows(
     return items;
   }
   for (const turn of chat) {
+    const sidekickTitle = fittedMessage(
+      [{ text: "    " }],
+      turn.title,
+      [{ text: " \u00b7 " }, { text: turn.state, keep: true }],
+      width,
+      FOCUS_MARKER,
+    );
     items.push(
       sessionControl(
         `sessions:${turn.key}`,
-        fitControl(
-          [
-            { text: "    " },
-            { text: headline(turn.title), elide: true },
-            { text: " \u00b7 " },
-            { text: turn.state, keep: true },
-          ],
-          width,
-        ),
+        sidekickTitle.label,
         // Activating it opens the chat that contains it and brings it into
         // view. Never a History marker: a Sidekick turn is in no entry
         // position, and navigating to a guessed one would freeze the entry
@@ -9115,7 +9109,7 @@ function sessionRows(
           : turn.failed
             ? styleOf("failed-outcome")
             : styleOf("output"),
-        {},
+        { message: sidekickTitle.message },
       ),
     );
     if (state.showUsage === true && turn.usageLine !== undefined) {
@@ -9137,11 +9131,14 @@ function sessionRows(
       ),
     );
     if (turn.text.length > 0) {
+      const sidekickText = fittedMessage([{ text: "      " }], turn.text, [], width, 0);
       items.push(
         sessionLine(
           `sessions:${turn.key}:text`,
-          fitLine([{ text: "      " }, { text: headline(turn.text), elide: true }], width),
+          sidekickText.label,
           styleOf("output"),
+          undefined,
+          sidekickText.message,
         ),
       );
     }
@@ -11609,6 +11606,60 @@ function elided(text: string, room: number): string {
     return text;
   }
   return room < 1 ? "" : `${text.slice(0, room - 1)}\u2026`;
+}
+
+/**
+ * Fit one Transcript or Sessions message row and record the exact visible
+ * message substring (excluding origin/indent chrome, any synthetic `…` cut
+ * mark, and any trailing ` · <state>` status suffix).
+ */
+function fittedMessage(
+  prefixParts: readonly ReplLabelPart[],
+  rawMessage: string,
+  suffixParts: readonly ReplLabelPart[],
+  width: number | undefined,
+  reserved: number,
+): { readonly label: string; readonly message: ReplSessionMessage | undefined } {
+  const fullFirstLine = rawMessage.split("\n")[0] ?? "";
+  const displayMessage = headline(rawMessage);
+  const parts: readonly ReplLabelPart[] = [
+    ...prefixParts,
+    { text: displayMessage, elide: true },
+    ...suffixParts,
+  ];
+  const label = fitLabel(parts, width, reserved);
+  const stripCut = (shown: string): string =>
+    shown.endsWith("\u2026") && !fullFirstLine.startsWith(shown) ? shown.slice(0, -1) : shown;
+  const prefixText = prefixParts.map((part) => part.text).join("");
+  const suffixText = suffixParts.map((part) => part.text).join("");
+  const room = width === undefined || width < 1 ? Infinity : width - reserved;
+  const bounded = prefixText.length + suffixText.length;
+  if (bounded < room) {
+    const end = suffixText.length === 0 ? label.length : label.length - suffixText.length;
+    const text = stripCut(label.slice(prefixText.length, Math.max(prefixText.length, end)));
+    return {
+      label,
+      message: text.length === 0 ? undefined : { prefix: reserved + prefixText.length, text },
+    };
+  }
+  const kept = suffixParts
+    .filter((part) => part.keep === true)
+    .map((part) => part.text)
+    .join("");
+  if (kept !== "" && kept.length < room && label.endsWith(` ${kept}`)) {
+    const text = stripCut(label.slice(0, label.length - kept.length - 1));
+    return { label, message: text.length === 0 ? undefined : { prefix: reserved, text } };
+  }
+  const text = stripCut(
+    label.slice(
+      prefixText.length,
+      Math.min(label.length, prefixText.length + displayMessage.length),
+    ),
+  );
+  return {
+    label,
+    message: text.length === 0 ? undefined : { prefix: reserved + prefixText.length, text },
+  };
 }
 
 /** A selectable row's label, fitted to its measured row behind the marker. */
@@ -14400,10 +14451,10 @@ function totalOf(
  * them, so the text is measured and wrapped at exactly the width it is drawn
  * at, and its continuation rows are set in to the same column as its first.
  */
-const MARKER_ROOM = "    ";
+export const MARKER_ROOM = "    ";
 
 /** The two cells in front of a control's label that its focus marker takes. */
-const CONTROL_ROOM = "  ";
+export const CONTROL_ROOM = "  ";
 
 /** Who one marked row came from: the marker it shows and the colour it takes. */
 interface ReplOriginMark {
@@ -15409,34 +15460,44 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     turn.state === "retained" && turn.status === "completed" && turn.failure === undefined
       ? []
       : [{ text: " · " }, { text: stateOf(turn), keep: true }];
-  const label = fitControl(
-    [{ text: AGENT_MARK.text }, { text: headline(turn.prompt), elide: true }, ...status],
+  const prompt = fittedMessage(
+    [{ text: AGENT_MARK.text }],
+    turn.prompt,
+    status,
     width,
+    FOCUS_MARKER,
   );
   rows.push(
     sessionControl(
       `sessions:turn:${turn.key}`,
-      label,
+      prompt.label,
       turn.marker === undefined
         ? { select: "surface", surface: "sessions" }
         : { select: "marker", marker: turn.marker },
       style,
-      { claim: true, runs: markedRuns(AGENT_MARK, label, style.role) },
+      {
+        claim: true,
+        runs: markedRuns(AGENT_MARK, prompt.label, style.role),
+        message: prompt.message,
+      },
     ),
   );
   rows.push(...inputResultRows(turn, width));
   if (turn.text.length > 0) {
+    const reply = fittedMessage(
+      [{ text: `${CONTROL_ROOM}${MARKER_ROOM}` }],
+      trimLeadingBlankLines(turn.text),
+      [],
+      width,
+      0,
+    );
     rows.push(
       sessionLine(
         `sessions:turn:${turn.key}:text`,
-        fitLine(
-          [
-            { text: `${CONTROL_ROOM}${MARKER_ROOM}` },
-            { text: headline(trimLeadingBlankLines(turn.text)), elide: true },
-          ],
-          width,
-        ),
+        reply.label,
         styleOf("output"),
+        undefined,
+        reply.message,
       ),
     );
   }
@@ -15528,22 +15589,19 @@ function compactSidekickTurn(
       : styleOf("source");
   const status: readonly ReplLabelPart[] =
     turn.state === "completed" ? [] : [{ text: " · " }, { text: turn.state, keep: true }];
-  const label = fitControl(
-    [{ text: mark.text }, { text: headline(turn.title), elide: true }, ...status],
-    width,
-  );
+  const title = fittedMessage([{ text: mark.text }], turn.title, status, width, FOCUS_MARKER);
   if (showRequest) {
     rows.push(
       sessionControl(
         `sessions:${turn.key}`,
-        label,
+        title.label,
         {
           select: "sidekick-turn",
           conversation: turn.conversation,
           ...(turn.turn === null ? {} : { turn: turn.turn }),
         },
         style,
-        { runs: markedRuns(mark, label, style.role) },
+        { runs: markedRuns(mark, title.label, style.role), message: title.message },
       ),
     );
   }
@@ -15551,33 +15609,36 @@ function compactSidekickTurn(
     rows.push(...usageSessionRows(`sessions:${turn.key}:usage`, turn.usageLine, width));
   }
   if (turn.text.length > 0) {
-    const value = headline(trimLeadingBlankLines(turn.text));
-    const parts: readonly ReplLabelPart[] = [
-      { text: SIDEKICK_MARK.text },
-      { text: value, elide: true },
-    ];
+    const raw = trimLeadingBlankLines(turn.text);
     if (turn.answer !== undefined && !turn.running && !turn.failed) {
-      const label = fitControl(parts, width);
+      const reply = fittedMessage([{ text: SIDEKICK_MARK.text }], raw, [], width, FOCUS_MARKER);
       rows.push(
         sessionControl(
           `sessions:${turn.key}:text`,
-          label,
+          reply.label,
           inspectionAction("exchange", turn.key),
           styleOf("output", { selected }),
-          { runs: markedRuns(SIDEKICK_MARK, label, "output") },
+          { runs: markedRuns(SIDEKICK_MARK, reply.label, "output"), message: reply.message },
         ),
       );
     } else {
-      const label = fitLine([{ text: CONTROL_ROOM }, ...parts], width);
+      const reply = fittedMessage(
+        [{ text: CONTROL_ROOM }, { text: SIDEKICK_MARK.text }],
+        raw,
+        [],
+        width,
+        0,
+      );
       rows.push(
         sessionLine(
           `sessions:${turn.key}:text`,
-          label,
+          reply.label,
           styleOf("output"),
           tokenRuns([
             { text: CONTROL_ROOM, token: "output" },
-            ...markedRuns(SIDEKICK_MARK, label.slice(CONTROL_ROOM.length), "output"),
+            ...markedRuns(SIDEKICK_MARK, reply.label.slice(CONTROL_ROOM.length), "output"),
           ]),
+          reply.message,
         ),
       );
     }

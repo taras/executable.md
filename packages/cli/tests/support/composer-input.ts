@@ -28,6 +28,7 @@ export function composerInput(
   cells: readonly (readonly string[])[],
   edge: (row: number, column: number) => number | undefined,
   bottom = cells.length,
+  surface?: (row: number, column: number) => number | undefined,
 ): ComposerInput | undefined {
   for (let last = bottom - 1; last > 0; last -= 1) {
     const line = cells[last] ?? [];
@@ -38,7 +39,7 @@ export function composerInput(
       if (colour !== REPL_PALETTE.focus && colour !== REPL_PALETTE.muted) {
         continue;
       }
-      const found = closedBox(cells, edge, colour, last, left);
+      const found = closedBox(cells, edge, colour, last, left, surface);
       if (found !== undefined) {
         return { ...found, focused: colour === REPL_PALETTE.focus };
       }
@@ -53,27 +54,38 @@ function closedBox(
   colour: number,
   last: number,
   left: number,
+  surface?: (row: number, column: number) => number | undefined,
 ): Omit<ComposerInput, "focused"> | undefined {
   const drawn = (row: number, column: number, glyph: string): boolean =>
     cells[row]?.[column] === glyph && edge(row, column) === colour;
-  let right = left + 1;
-  while (drawn(last, right, "─")) {
-    right += 1;
-  }
-  if (!drawn(last, right, "┘")) {
-    return undefined;
-  }
   let first = last - 1;
-  while (first > 0 && drawn(first, left, "│") && drawn(first, right, "│")) {
+  while (first > 0 && drawn(first, left, "│")) {
     first -= 1;
   }
-  if (first === last - 1 || !drawn(first, left, "┌") || !drawn(first, right, "┐")) {
+  if (first === last - 1 || !drawn(first, left, "┌")) {
     return undefined;
   }
-  for (let column = left + 1; column < right; column += 1) {
-    if (!drawn(first, column, "─")) {
+  let right = left + 1;
+  while (drawn(first, right, "─")) {
+    right += 1;
+  }
+  if (right === left + 1 || !drawn(first, right, "┐")) {
+    return undefined;
+  }
+  for (let row = first + 1; row < last; row += 1) {
+    if (!drawn(row, right, "│")) {
       return undefined;
     }
+  }
+  const receiptCovered = (column: number): boolean =>
+    surface?.(last, column) === REPL_PALETTE.copyReceiptSurface;
+  for (let column = left + 1; column < right; column += 1) {
+    if (!drawn(last, column, "─") && !receiptCovered(column)) {
+      return undefined;
+    }
+  }
+  if (!drawn(last, right, "┘") && !receiptCovered(right)) {
+    return undefined;
   }
   return { top: first + 1, bottom: last, left: left + 1, right };
 }
@@ -81,14 +93,22 @@ function closedBox(
 /** An emulated screen that can say what each cell holds and what colour drew it. */
 interface ColouredScreen {
   cells(): readonly (readonly string[])[];
-  styleAt(column: number, row: number): { readonly foreground: number | undefined };
+  styleAt(
+    column: number,
+    row: number,
+  ): { readonly foreground: number | undefined; readonly background?: number | undefined };
 }
 
 /** The composer on a screen, or none where no screen or no composer is drawn. */
 export function composerOnScreen(screen: ColouredScreen | undefined): ComposerInput | undefined {
   return screen === undefined
     ? undefined
-    : composerInput(screen.cells(), (row, column) => screen.styleAt(column, row).foreground);
+    : composerInput(
+        screen.cells(),
+        (row, column) => screen.styleAt(column, row).foreground,
+        undefined,
+        (row, column) => screen.styleAt(column, row).background,
+      );
 }
 
 /** Whether the Sidekick's loop toggle is on, read from the ink of its glyph. */

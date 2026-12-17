@@ -11,6 +11,7 @@
 import { type Api, createApi } from "@effectionx/context-api";
 import { Err, Ok, type Operation, type Result } from "effection";
 
+import { boundaries } from "./caret.ts";
 import { ReplTerminal } from "./terminal.ts";
 
 /** Outcome of an accepted clipboard write. */
@@ -28,18 +29,12 @@ export interface ReplClipboardApi {
 /** How long a confirmed-copy receipt stays visible, in seconds. */
 export const COPY_RECEIPT_SECONDS = 2;
 
-const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
 /**
  * Count the written string in extended grapheme clusters, including one for
  * each logical line feed (`\n`).
  */
 export function countGraphemes(text: string): number {
-  let count = 0;
-  for (const _segment of GRAPHEME_SEGMENTER.segment(text)) {
-    count += 1;
-  }
-  return count;
+  return boundaries(text).length - 1;
 }
 
 /** Label for one confirmed clipboard write receipt. */

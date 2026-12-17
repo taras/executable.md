@@ -12,11 +12,14 @@ import { Ok, type Operation, type Result } from "effection";
 import { close, fixed, open, text, type Op } from "../../generated/tty/mod.js";
 
 import {
+  CONTROL_ROOM,
   DRAWER_WINDOW,
+  MARKER_ROOM,
   READING_WINDOW,
   SESSIONS_WINDOW,
   SIDEKICK_WINDOW,
   modalOpen,
+  stagedWorkspace,
   type ReplPresentationContext,
   type ReplView,
 } from "./application.ts";
@@ -37,12 +40,10 @@ export interface ReplCommittedFrame {
   readonly nodeByKey: ReadonlyMap<string, string>;
 }
 
-/** A readable pane that supports drag-to-copy. */
-export type ReplReadablePane = "reading" | "chat" | "transcript" | "inspection";
+type ReadablePane = "reading" | "chat" | "transcript" | "inspection";
 
 /** One visible selectable row inside a readable pane. */
 export interface ReplSelectableRow {
-  readonly pane: ReplReadablePane;
   readonly key: string;
   readonly row: number;
   readonly startColumn: number;
@@ -62,7 +63,6 @@ export interface ReplSelectionPoint {
 
 /** Result of starting a drag inside a readable pane. */
 export interface ReplReadableHit {
-  readonly pane: ReplReadablePane;
   readonly rows: readonly ReplSelectableRow[];
   readonly anchor: ReplSelectionPoint;
 }
@@ -79,7 +79,6 @@ export interface ReplEditorHit {
 }
 
 interface RawSelectableRow {
-  readonly pane: ReplReadablePane;
   readonly key: string;
   readonly row: number;
   readonly startColumn: number;
@@ -89,9 +88,8 @@ interface RawSelectableRow {
 }
 
 const ASCII_PRINTABLE = /^[ -~]*$/;
-const CHAT_STAGED_PREFIX = 6;
-const CHAT_PLAIN_PREFIX = 2;
-const TRANSCRIPT_PREFIX = 6;
+const CHAT_STAGED_PREFIX = CONTROL_ROOM.length + MARKER_ROOM.length;
+const CHAT_PLAIN_PREFIX = CONTROL_ROOM.length;
 
 function containsPoint(bounds: ReplBounds, at: ReplPointerAt): boolean {
   return (
@@ -155,10 +153,7 @@ export function editorCellAt(
 }
 
 /** Check whether a pointer press lands inside Draft or Sidekick Message. */
-export function hitEditor(
-  frame: ReplCommittedFrame,
-  at: ReplPointerAt,
-): ReplEditorHit | undefined {
+export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEditorHit | undefined {
   if (modalOpen(frame.view)) {
     return undefined;
   }
@@ -168,8 +163,7 @@ export function hitEditor(
   }
   const draftEditor = frame.context.editors?.get("footer:input");
   const draftNode = frame.nodeByKey.get("footer:input");
-  const draftBounds =
-    draftNode === undefined ? undefined : frame.rendered.map.regionOf(draftNode);
+  const draftBounds = draftNode === undefined ? undefined : frame.rendered.map.regionOf(draftNode);
   if (draftEditor !== undefined && draftBounds !== undefined && containsPoint(draftBounds, at)) {
     const firstRow = frame.context.draftFrom ?? 0;
     const left = draftEditor.left ?? 0;
@@ -220,33 +214,6 @@ function isReadableChatKey(key: string): boolean {
   );
 }
 
-function isReadableTranscriptKey(key: string): boolean {
-  if (
-    key === "sessions:all" ||
-    key === "sessions:none" ||
-    key === "sessions:empty" ||
-    key === "sessions:entries:none" ||
-    key === "sessions:sidekick:none" ||
-    key === "sessions:sidekick:refusal" ||
-    key.startsWith("sessions:conversation:") ||
-    key.startsWith("sessions:round:") ||
-    key.startsWith("sessions:section:") ||
-    key.startsWith("sessions:request:") ||
-    key.startsWith("sessions:audit:") ||
-    key.startsWith("sessions:decision:") ||
-    key.startsWith("sessions:sidekick:usage-total")
-  ) {
-    return false;
-  }
-  return (
-    !key.endsWith(":whose") &&
-    !key.endsWith(":stop") &&
-    !key.endsWith(":failed") &&
-    !key.includes(":usage") &&
-    !key.includes(":input:")
-  );
-}
-
 function isReadableDrawer(view: ReplView): boolean {
   if (view.state.inspection !== undefined) {
     return true;
@@ -294,7 +261,6 @@ function rawReadingRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] 
     const prefixCells = reservation.rail + reservation.separator + indent;
     const prefixChars = 3 + indent;
     found.push({
-      pane: "reading",
       key: child.key,
       row: Math.floor(bounds.y),
       startColumn: Math.floor(bounds.x) + prefixCells,
@@ -313,6 +279,7 @@ function rawChatRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] {
   if (sequence === undefined || win === undefined || viewport === undefined) {
     return [];
   }
+  const staged = stagedWorkspace(frame.view) !== undefined;
   const visible = sequence.rows.slice(win.from, win.from + win.count);
   const found: RawSelectableRow[] = [];
   for (let index = 0; index < visible.length; index += 1) {
@@ -326,10 +293,7 @@ function rawChatRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] {
     ) {
       continue;
     }
-    if (
-      prepared.item.style.role === "feedback-receipt" ||
-      !isReadableChatKey(prepared.item.key)
-    ) {
+    if (prepared.item.style.role === "feedback-receipt" || !isReadableChatKey(prepared.item.key)) {
       continue;
     }
     const bounds = boxBounds(frame, child);
@@ -338,14 +302,11 @@ function rawChatRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] {
     }
     const continuation = prepared.continuation === true;
     const gutter =
-      prepared.item.mark !== undefined || prepared.label.startsWith("      ")
-        ? CHAT_STAGED_PREFIX
-        : CHAT_PLAIN_PREFIX;
+      staged || prepared.item.mark !== undefined ? CHAT_STAGED_PREFIX : CHAT_PLAIN_PREFIX;
     const prefix = continuation ? (prepared.indent ?? gutter) : gutter;
     const content = child.text ?? "";
     const textSlice = content.length >= prefix ? content.slice(prefix) : "";
     found.push({
-      pane: "chat",
       key: child.key,
       row: Math.floor(bounds.y),
       startColumn: Math.floor(bounds.x) + prefix,
@@ -369,27 +330,24 @@ function rawTranscriptRows(frame: ReplCommittedFrame): readonly RawSelectableRow
   for (let index = 0; index < visible.length; index += 1) {
     const prepared = visible[index];
     const child = viewport.children[index];
-    if (prepared === undefined || child === undefined || child.key === undefined) {
-      continue;
-    }
-    if (!isReadableTranscriptKey(prepared.key)) {
+    if (
+      prepared === undefined ||
+      prepared.message === undefined ||
+      child === undefined ||
+      child.key === undefined
+    ) {
       continue;
     }
     const bounds = boxBounds(frame, child);
     if (bounds === undefined) {
       continue;
     }
-    const content = child.text ?? "";
-    if (content.length <= TRANSCRIPT_PREFIX) {
-      continue;
-    }
     found.push({
-      pane: "transcript",
       key: child.key,
       row: Math.floor(bounds.y),
-      startColumn: Math.floor(bounds.x) + TRANSCRIPT_PREFIX,
-      prefixChars: TRANSCRIPT_PREFIX,
-      text: content.slice(TRANSCRIPT_PREFIX),
+      startColumn: Math.floor(bounds.x) + prepared.message.prefix,
+      prefixChars: prepared.message.prefix,
+      text: prepared.message.text,
       continuation: false,
     });
   }
@@ -437,7 +395,6 @@ function rawInspectionRows(frame: ReplCommittedFrame): readonly RawSelectableRow
     const prefix = piece === undefined ? 0 : piece.indent;
     const textSlice = piece === undefined ? raw : piece.text;
     found.push({
-      pane: "inspection",
       key: child.key,
       row: Math.floor(bounds.y),
       startColumn: Math.floor(bounds.x) + prefix,
@@ -531,10 +488,7 @@ function graphemeAt(
   return { start: row.stops[last].offset, end: row.stops[last + 1].offset };
 }
 
-function paneContaining(
-  frame: ReplCommittedFrame,
-  at: ReplPointerAt,
-): ReplReadablePane | undefined {
+function paneContaining(frame: ReplCommittedFrame, at: ReplPointerAt): ReadablePane | undefined {
   const drawerViewport = viewportBox(frame, DRAWER_WINDOW);
   if (drawerViewport !== undefined && isReadableDrawer(frame.view)) {
     const bounds = boxBounds(frame, drawerViewport);
@@ -553,7 +507,7 @@ function paneContaining(
     [READING_WINDOW, "reading"],
     [SIDEKICK_WINDOW, "chat"],
     [SESSIONS_WINDOW, "transcript"],
-  ] satisfies readonly (readonly [string, ReplReadablePane])[]) {
+  ] satisfies readonly (readonly [string, ReadablePane])[]) {
     const viewport = viewportBox(frame, windowName);
     if (viewport === undefined) {
       continue;
@@ -599,7 +553,6 @@ export function* hitReadablePane(
     return Ok(undefined);
   }
   return Ok({
-    pane,
     rows,
     anchor: { rowIndex, ...graphemeAt(rows[rowIndex], at.column) },
   });

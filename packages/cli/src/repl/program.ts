@@ -3676,6 +3676,23 @@ function* drive(
         }
       });
     }
+    function updateEditorSelection(hit: ReplEditorHit, at: ReplPointerAt): void {
+      const currentCell = editorCellAt(hit.editor, hit.firstRow, hit.left, hit.bounds, at);
+      const forward = currentCell.start >= hit.cell.start;
+      const anchor = forward ? hit.cell.start : hit.cell.end;
+      const offset = forward ? currentCell.end : currentCell.start;
+      if (hit.purpose === "draft") {
+        state = Object.freeze({
+          ...state,
+          draftCaret: caretFor(state.draft, { value: state.draft, offset, anchor }),
+        });
+      } else {
+        state = Object.freeze({
+          ...state,
+          messageCaret: caretFor(state.message, { value: state.message, offset, anchor }),
+        });
+      }
+    }
     function currentOverlay(): ReplFrameOverlay | undefined {
       const highlights =
         activeDrag?.kind === "readable" && activeDrag.moved
@@ -3913,7 +3930,10 @@ function* drive(
         return Ok({ location: exitLocation(state), refusal: undefined });
       }
       let expiredReceipt = false;
-      if (copyReceipt !== undefined && (yield* ReplClock.operations.now()) >= copyReceipt.expiresAt) {
+      if (
+        copyReceipt !== undefined &&
+        (yield* ReplClock.operations.now()) >= copyReceipt.expiresAt
+      ) {
         copyReceipt = undefined;
         expiredReceipt = true;
       }
@@ -3945,7 +3965,7 @@ function* drive(
       let ended = false;
       /** Whether the person asked to leave, as opposed to input having ended. */
       let departing = false;
-      let handled = taken === undefined || expiredReceipt;
+      let skipFrame = taken !== undefined && !expiredReceipt;
       for (const wake of taken ?? []) {
         // Leaving was decided earlier in this batch, and everything after it is
         // input that arrived before the decision. A wake reader hands over
@@ -3967,11 +3987,13 @@ function* drive(
             observedEvents.push({ event: wake.event, accepted });
           }
           if (!accepted) {
+            // An unsourced disconnect resize must still reach liveScreen cleanup.
+            skipFrame = false;
             continue;
           }
         }
         if (wake.kind === "session") {
-          handled = true;
+          skipFrame = false;
           if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
             yield* consultArrivals(wake.arrivals);
           }
@@ -3984,11 +4006,11 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "eof") {
-          handled = true;
+          skipFrame = false;
           activeDrag = undefined;
           ended = true;
         } else if (wake.event.kind === "resize") {
-          handled = true;
+          skipFrame = false;
           activeDrag = undefined;
           renderer?.resize(wake.event.size);
           // The new drawer width can place the same option on a different row.
@@ -3996,7 +4018,7 @@ function* drive(
             state = { ...state, restore: { kind: "reveal", key: focused } };
           }
         } else if (wake.event.kind === "wheel") {
-          handled = true;
+          skipFrame = false;
           activeDrag = undefined;
           restorationNotice = undefined;
           focusPrefix = false;
@@ -4015,7 +4037,7 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "pointer") {
-          handled = true;
+          skipFrame = false;
           restorationNotice = undefined;
           focusPrefix = false;
           // Resolved only against the frame that produced these coordinates. A
@@ -4028,9 +4050,7 @@ function* drive(
             size.columns === rendered.size.columns &&
             size.rows === rendered.size.rows;
           const aimed =
-            !valid || rendered === undefined
-              ? undefined
-              : resolvePointer(rendered, wake.event.at);
+            !valid || rendered === undefined ? undefined : resolvePointer(rendered, wake.event.at);
           const editorHit =
             !valid || committedFrame === undefined
               ? undefined
@@ -4074,7 +4094,7 @@ function* drive(
           if (activeDrag === undefined) {
             continue;
           }
-          handled = true;
+          skipFrame = false;
           restorationNotice = undefined;
           focusPrefix = false;
           if (
@@ -4089,33 +4109,13 @@ function* drive(
           if (activeDrag.kind === "readable") {
             activeDrag.current = clampReadablePoint(activeDrag.hit.rows, wake.event.at);
           } else {
-            const currentCell = editorCellAt(
-              activeDrag.hit.editor,
-              activeDrag.hit.firstRow,
-              activeDrag.hit.left,
-              activeDrag.hit.bounds,
-              wake.event.at,
-            );
-            const forward = currentCell.start >= activeDrag.hit.cell.start;
-            const anchor = forward ? activeDrag.hit.cell.start : activeDrag.hit.cell.end;
-            const offset = forward ? currentCell.end : currentCell.start;
-            if (activeDrag.hit.purpose === "draft") {
-              state = Object.freeze({
-                ...state,
-                draftCaret: caretFor(state.draft, { value: state.draft, offset, anchor }),
-              });
-            } else {
-              state = Object.freeze({
-                ...state,
-                messageCaret: caretFor(state.message, { value: state.message, offset, anchor }),
-              });
-            }
+            updateEditorSelection(activeDrag.hit, wake.event.at);
           }
         } else if (wake.event.kind === "pointer-up") {
           if (activeDrag === undefined) {
             continue;
           }
-          handled = true;
+          skipFrame = false;
           const drag = activeDrag;
           activeDrag = undefined;
           if (
@@ -4156,30 +4156,10 @@ function* drive(
               });
             }
           } else {
-            const currentCell = editorCellAt(
-              drag.hit.editor,
-              drag.hit.firstRow,
-              drag.hit.left,
-              drag.hit.bounds,
-              wake.event.at,
-            );
-            const forward = currentCell.start >= drag.hit.cell.start;
-            const anchor = forward ? drag.hit.cell.start : drag.hit.cell.end;
-            const offset = forward ? currentCell.end : currentCell.start;
-            if (drag.hit.purpose === "draft") {
-              state = Object.freeze({
-                ...state,
-                draftCaret: caretFor(state.draft, { value: state.draft, offset, anchor }),
-              });
-            } else {
-              state = Object.freeze({
-                ...state,
-                messageCaret: caretFor(state.message, { value: state.message, offset, anchor }),
-              });
-            }
+            updateEditorSelection(drag.hit, wake.event.at);
           }
         } else if (wake.event.kind === "input") {
-          handled = true;
+          skipFrame = false;
           activeDrag = undefined;
           const delivered = wake.event.event;
           if (delivered === undefined) {
@@ -4245,7 +4225,7 @@ function* drive(
         }
       }
 
-      if (!handled && !ended && !departing) {
+      if (skipFrame && !ended && !departing) {
         continue;
       }
 
@@ -6570,23 +6550,12 @@ export function* commitReplFrame(
   // tree owns focus, and decoration is the one thing that needs to know where it
   // ended up. A row's own `>` cue is the view's and is therefore a frame behind;
   // this is the frame's own answer.
-  const ops = committedOps(
-    root,
-    nodeByKey,
-    mounted,
-    cells,
-    tree.focused(),
-    overlay?.highlights,
-  );
+  const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused(), overlay?.highlights);
   if (hintGeometry !== undefined) {
     ops.splice(-1, 0, ...focusHintOps(root, hintGeometry.value, view.size, offered));
   }
   if (overlay?.copyReceipt !== undefined) {
-    ops.splice(
-      -1,
-      0,
-      ...copyReceiptOps(view.size, prepared.value.footerTop, overlay.copyReceipt),
-    );
+    ops.splice(-1, 0, ...copyReceiptOps(view.size, prepared.value.footerTop, overlay.copyReceipt));
   }
   const drawn = yield* renderer.draw({
     ops,
