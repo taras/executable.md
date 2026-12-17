@@ -2927,7 +2927,7 @@ export function reduceRepl(
       if (chosen.state.refusal !== undefined) {
         return chosen;
       }
-      const entry = model.entries[action.order - 1];
+      const entry = model.entries.find((one) => one.order === action.order);
       const first = entry && roundSteps(entry)[0];
       return settled({
         ...chosen.state,
@@ -16426,17 +16426,19 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       used + size + (index < items.length - 1 ? 4 : 0) > width
     ) {
       const last = end - (index - 1) * 10;
-      visible.push({
-        key: "rail:older",
-        label: "‹",
-        style: styleOf("action"),
-        action: {
-          select: "history-level",
-          level: "ranges",
-          end: last,
-          focus: "rail:range:" + last,
-        },
-      });
+      if (used + 3 <= width) {
+        visible.push({
+          key: "rail:older",
+          label: "‹",
+          style: styleOf("action"),
+          action: {
+            select: "history-level",
+            level: "ranges",
+            end: last,
+            focus: "rail:range:" + last,
+          },
+        });
+      }
       break;
     }
     if (used + size > width) {
@@ -16449,13 +16451,13 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
 }
 
 /**
- * The compact History map: one mark per entry, in admission order, then the head.
+ * The compact History map: inline Round controls on live readings, or inert
+ * entry marks and head status when reading a frozen prefix or modal screen.
  *
- * Built from the whole-file navigation, so it shows positions after the
- * selection too — but only that they exist. An entry inside the selected prefix
- * carries the outcome that prefix holds; a later one carries its number alone.
- * Every exact position, an entry's and every minor one, is reached through the
- * History drawer, which is what the action beside this map opens.
+ * Built from the whole-file navigation, so frozen readings still show positions
+ * after the selection without revealing their later outcomes. On live screens,
+ * activating History opens inline ranges and the Positions control that opens
+ * the History drawer; on frozen prefixes, History opens that drawer directly.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (
