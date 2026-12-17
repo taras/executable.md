@@ -160,6 +160,7 @@ const wait = z.object({
   count: z.int().nonnegative().optional(),
   present: z.boolean().optional(),
   bold: z.boolean().optional(),
+  endOfLine: z.boolean().optional(),
 });
 const bench = size.partial().extend({
   expectExit: z.boolean().default(false),

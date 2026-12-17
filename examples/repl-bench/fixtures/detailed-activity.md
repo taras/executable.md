@@ -7,6 +7,15 @@
 </Let>
 {ready}
 
+<WhenPrompt template={"{?context}The person says:\n\nFirst question."} />
+
+<Let as="earlier" select="code">
+  ```xmd
+  <Output>Earlier reply</Output>
+  ```
+</Let>
+{earlier}
+
 <WhenPrompt as="request" template={"{?context}The person says:\n\nInspect active work: {?mode}."} />
 
 <Let as="named" value={request.mode === "named" || request.mode === "multiline"} />
