@@ -2998,9 +2998,21 @@ function* useAcpxProviderState(
     if (known !== undefined) {
       return known;
     }
-    const configure: ConfigureAgentSession = (configuration) =>
-      configureSession(agentName, entry, configuration);
-    configuring.set(entry.session, configure);
+    const session = entry.session;
+    // The entry is read when the operation runs: a reattachment keeps this
+    // Session but gets a new handle and runtime, and the old runtime would
+    // open a second child for the conversation the new one already holds.
+    const configure: ConfigureAgentSession = function* (configuration) {
+      const current = managed.get(session.sessionKey);
+      if (current === undefined || current.session !== session || !isLive(current)) {
+        throw new AcpConfigurationError(
+          `agent "${agentName}" holds no live handle for session "${session.sessionKey}", so ` +
+            `it cannot be configured in place`,
+        );
+      }
+      return yield* configureSession(agentName, current, configuration);
+    };
+    configuring.set(session, configure);
     return configure;
   }
 
@@ -5463,10 +5475,17 @@ function resumeProtocolFacts(error: unknown, depth = 0): AcpRuntimeTurnResultErr
     typeof message === "string" &&
     message.length > 0
   ) {
+    // The runtime turn result's own selection, so both producers retain the
+    // same facts: a nonblank string reason and string details, nothing else.
     const data = Reflect.get(error, "data");
-    const details =
-      typeof data === "object" && data !== null ? Reflect.get(data, "details") : undefined;
-    return { code, message, ...(typeof details === "string" ? { details } : {}) };
+    const record = typeof data === "object" && data !== null && !Array.isArray(data);
+    const reason = record ? Reflect.get(data, "message") : undefined;
+    const details = record ? Reflect.get(data, "details") : undefined;
+    const selected = {
+      ...(typeof reason === "string" && reason.trim() !== "" ? { message: reason } : {}),
+      ...(typeof details === "string" ? { details } : {}),
+    };
+    return { code, message, ...(Object.keys(selected).length > 0 ? { data: selected } : {}) };
   }
   for (const key of ["acp", "error", "cause"]) {
     const facts = resumeProtocolFacts(Reflect.get(error, key), depth + 1);

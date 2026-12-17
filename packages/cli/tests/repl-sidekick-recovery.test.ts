@@ -42,7 +42,26 @@ import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
+import { spawn as spawnProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import {
+  ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
+  ADVERTISED_NATIVE_LAUNCH,
+  createAcpRuntime,
+  createAcpxSessionStore,
+  createDenoSessionRouteStore,
+  createMemorySessionRouteStore,
+} from "@executablemd/acp";
+import { makeCoordinator } from "../../acp/tests/helpers.ts";
+import { createDenoAgentSessionHost } from "@executablemd/runtime";
+import type { MachineSessionAssembly } from "../src/session-coordinator.ts";
+import type { AcpRuntimeOptions, ProbeCapableRuntime } from "@executablemd/acp";
+import {
+  createEmbeddedAdapters,
+  embeddedAdapterDependencies,
+} from "@executablemd/acp/embedded-adapters";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -97,6 +116,7 @@ import {
   recoveryRequired,
   retryable,
   REPLY_WITHHELD,
+  sidekickFailureText,
 } from "../src/repl/sidekick/model.ts";
 import { sidekickChatRows } from "../src/repl/program.ts";
 import type { ReplSidekickChatRow } from "../src/repl/application.ts";
@@ -2939,11 +2959,9 @@ describe("Tier HI — a reopening reconciles against the acknowledged history", 
  * — the record shape that writer wrote — each on its own `generated_root:N`
  * sequence.
  *
- * Three things have to hold for such a chat to stay usable, and they are the
- * three rows below: opening it changes nothing and asks nobody anything; what
- * it already said is still readable; and a new message continues the same
- * native conversation and writes this build's marker rather than resuming a
- * grant whose rules this build does not have.
+ * A cold read preserves the chat without changing its bytes or reaching the
+ * provider. A new message continues the original native conversation and
+ * records this build's marker.
  */
 describe("Tier IN5 — a chat saved by the build before this one", () => {
   /** Where the checked-in fixture lives. */
@@ -3060,7 +3078,7 @@ describe("Tier IN5 — a chat saved by the build before this one", () => {
     return found;
   }
 
-  it("IN5: opening it cold changes no byte, sends no prompt and replays no suffix", function* () {
+  it("IN5: a cold read preserves the chat without writes, prompts or suffix replay", function* () {
     const root = yield* createRepositoryRoot();
     yield* ensure(() => root.discard());
     const before = yield* seedOldChat(root, "chat");
@@ -3082,14 +3100,6 @@ describe("Tier IN5 — a chat saved by the build before this one", () => {
       { response: "response:2", order: 0, component: "REPL.EntryInput", status: "ok" },
     ]);
     expect(reopened.unfinished).toEqual([["Elicit", "unfinished"]]);
-  });
-
-  it("IN5: what it already said is still what it says", function* () {
-    const root = yield* createRepositoryRoot();
-    yield* ensure(() => root.discard());
-    yield* seedOldChat(root, "chat");
-
-    const reopened = yield* runPhase("chat-read", root, "chat");
 
     // The completed turn reads as a reply; the interrupted one reads as a turn
     // saved with no evaluated reply, which is what it is. Neither is invented
@@ -5025,6 +5035,14 @@ describe("1183 — the exact live feedback request is the only exception", () =>
   });
 });
 
+/** Astra with the given effort selected, as an adapter advertises it. */
+function astraEffort(selected: string) {
+  return {
+    model: { selected: "astra", choices: [{ id: "astra" }] },
+    effort: { astra: { selected, choices: [{ id: "low" }, { id: "high" }] } },
+  };
+}
+
 describe("automatic feedback after a settings reconnect refusal", () => {
   for (const sensitive of [false, true]) {
     it(`retains the failed attempt with a ${sensitive ? "screened" : "readable"} reason`, function* () {
@@ -5065,6 +5083,55 @@ describe("automatic feedback after a settings reconnect refusal", () => {
       expect(effects()).toBe(1);
     });
   }
+
+  it("1141 F1: states a structured reason once, live as saved", function* () {
+    const reason = "You've hit your usage limit. Try again later.";
+    const { held, chat } = yield* counted(undefined, ({ fake }) => {
+      const key = fake.ensured.at(-1)?.sessionKey;
+      if (key === undefined) {
+        throw new Error("Expected the established session.");
+      }
+      fake.configuration(astraEffort("high"));
+      fake.refuseSessionResume(
+        key,
+        "The thread already has an active writer.",
+        true,
+        "configure",
+        reason,
+      );
+    });
+    held.fake.configuration(astraEffort("low"));
+    expect((yield* held.owner.configure({ model: "astra", effort: "low" })).ok).toBe(true);
+    const result = yield* held.owner.message("Run the counted effect.");
+    const records = yield* chat.writer.readAll();
+    const reading = project(records);
+    // The automatic feedback's own request: a held refusal before begin is
+    // never attributed to it, so the live text comes from the raised failure.
+    expect(reading.requests.map((request) => request.kind)).toEqual(["message"]);
+    const saved = records.flatMap((record) =>
+      record.kind === "event"
+        ? parseEntryRecords(record.event).flatMap((event) =>
+            event.type === "yield" &&
+            event.description.type === AGENT_PROMPT &&
+            event.result.status === "ok"
+              ? [parsePromptRecord(event.result.value)?.error]
+              : [],
+          )
+        : [],
+    );
+    const refusal = saved.at(-1);
+    if (refusal === undefined) {
+      throw new Error("Expected the saved held refusal.");
+    }
+    expect(refusal.diagnostic?.stage).toBe("held-session-ensure");
+    expect(refusal.diagnostic?.acp?.reason).toBe(reason);
+    const savedText = reading.turns.at(-1)?.incomplete?.failure;
+    expect(savedText).toBe(sidekickFailureText(refusal));
+    expect(savedText).toBe(`${reason}\n${refusal.message}`);
+    const live = result.ok ? "" : result.error.message;
+    expect(live.split(reason).length - 1).toBe(1);
+    expect(live).toContain(`${reason}\n${refusal.message}`);
+  });
 });
 
 describe("resume retention and mounted retained recovery corrections", () => {
@@ -5332,6 +5399,49 @@ describe("resume retention and mounted retained recovery corrections", () => {
     );
     expect(held.host.fake.prompts).toHaveLength(prompts);
     expect(composerHolds(failed, savedText)).toBe(true);
+  });
+
+  it("1141 F1: a continuation refusal states a structured reason as its saved attempt does", function* () {
+    const reason = "You've hit your usage limit. Try again later.";
+    const held = yield* retained();
+    yield* decision(held, false);
+    const prompts = held.host.fake.prompts.length;
+    held.host.fake.refuseSessionResume(
+      held.session,
+      "unknown recovery fault",
+      true,
+      "ensure",
+      reason,
+    );
+    const page = yield* useReplPage({
+      host: { ...held.host, profile: held.profile },
+      location: held.location,
+    });
+    yield* page.press("[Use saved instruction]");
+    yield* intoComposer(page);
+    yield* page.key("Enter");
+    const failed = yield* page.until(
+      "the saved recovery failure with local fallback",
+      (one) => one.shows(reason) && one.shows("[Start new chat]"),
+    );
+    expect(held.host.fake.prompts).toHaveLength(prompts);
+    const reading = project(yield* readSidekickRecords(held.chat.location.sidekick));
+    const attemptText = reading.turns.at(-1)?.incomplete?.failure ?? "";
+    expect(attemptText.startsWith(`${reason}\n`)).toBe(true);
+    expect(attemptText.split(reason).length - 1).toBe(1);
+    // The failure notice and the continuation's recovery report each lead with
+    // the reason once, followed by the saved message rather than the reason.
+    const notice = failed.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
+    const column = (failed.rows[notice] ?? "").indexOf("× Sidekick reply failed");
+    const [lead, next] = [failed.rows[notice + 1], failed.rows[notice + 2]].map((row) =>
+      (row ?? "").slice(column),
+    );
+    expect(lead).toContain(reason);
+    expect(next).toContain(attemptText.split("\n")[1]?.slice(0, 12) ?? "");
+    expect(next).not.toContain("usage limit");
+    const action = failed.rows.findIndex((row) => row.includes("[Start new chat]"));
+    expect(failed.rows[action - 1]).toContain(reason);
+    expect(failed.rows[action - 2]).not.toContain("usage limit");
   });
 
   it("refuses Retry when the resumed native identity differs", function* () {
@@ -5692,4 +5802,659 @@ describe("1311 — a withheld reply from another native conversation", () => {
     expect(required(saved, undefined)).toBe(true);
     expect(completed.ok).toBe(false);
   });
+});
+
+/** One step of the shared writer table, or of the host's own runtime, in the order it happened. */
+interface WriterEvent {
+  readonly event: string;
+  readonly connection?: string;
+  readonly writer?: string;
+  readonly pid?: number;
+  readonly thread?: string;
+  readonly holder?: string;
+  readonly reason?: string;
+  readonly turn?: string;
+  readonly model?: string | null;
+  readonly effort?: string | null;
+  readonly sessionKey?: string;
+  readonly resumeSessionId?: string;
+  /** Which of the host's runtimes received an observed call. */
+  readonly runtime?: string;
+  /** The case's request markers a native `turn/start` carried. */
+  readonly markers?: readonly string[];
+  /** An observed ACP session method, its target session, and how its response settled. */
+  readonly method?: string;
+  readonly target?: string;
+  readonly outcome?: "ok" | "error";
+}
+
+/**
+ * The real Codex adapter and runtime over a fake App Server whose writers share
+ * one per-thread table (#1710). The table is the native writer this case holds
+ * and releases; the host's runtime is observed, never replaced.
+ */
+function* nativeWriters(): Operation<{
+  acp: NonNullable<Parameters<typeof useHarness>[1]>["acp"];
+  sessions: MachineSessionAssembly;
+  events(): Operation<WriterEvent[]>;
+  release(thread: string, writer: string): Operation<void>;
+  retain(ordinal: number): Operation<void>;
+  competitor(thread: string): Operation<string>;
+  reply(ordinal: number, text: string): Operation<void>;
+  markers(markers: readonly string[]): Operation<void>;
+}> {
+  const root = yield* useTemporary("xmd-1710-writers-");
+  const directory = join(root, "writers");
+  yield* until(mkdir(join(directory, "holders"), { recursive: true }));
+  yield* until(mkdir(join(directory, "replies"), { recursive: true }));
+  const log = join(directory, "events.jsonl");
+  yield* until(writeFile(log, ""));
+  const fixture = fileURLToPath(
+    new URL("../../acp/tests/fixtures/fake-codex-app-server.cjs", import.meta.url),
+  );
+  const body = (yield* until(readFile(fixture, "utf8"))).replace(/^#!.*\n/, "");
+  const host = join(root, "codex");
+  yield* until(
+    writeFile(
+      host,
+      [
+        "#!/usr/bin/env node",
+        `process.env.FAKE_CODEX_WRITERS = ${JSON.stringify(directory)};`,
+        `process.env.FAKE_CODEX_CATALOG = "sol";`,
+        body,
+      ].join("\n"),
+      { mode: 0o755 },
+    ),
+  );
+  const adapters = createEmbeddedAdapters(join(root, "adapters"));
+  yield* adapters.materialize("codex");
+  const embedded = embeddedAdapterDependencies(adapters);
+  let runtimes = 0;
+  function record(entry: WriterEvent): Promise<void> {
+    return appendFile(log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+  }
+  /**
+   * The ACP session methods one runtime's clients exchange, by method and
+   * target only. The observer runs before the transport write, and the log's
+   * line order is the causal order across the host and the native peers, so
+   * the line is appended before the observer returns.
+   */
+  function observeAcp(
+    instance: string,
+    direction: "inbound" | "outbound",
+    message: unknown,
+    pending: Map<unknown, string>,
+  ): void {
+    if (typeof message !== "object" || message === null) {
+      return;
+    }
+    const method = Reflect.get(message, "method");
+    const id = Reflect.get(message, "id");
+    let entry: WriterEvent | undefined;
+    if (
+      direction === "outbound" &&
+      typeof method === "string" &&
+      method.startsWith("session/") &&
+      id !== undefined
+    ) {
+      const params = Reflect.get(message, "params");
+      const target =
+        typeof params === "object" && params !== null
+          ? Reflect.get(params, "sessionId")
+          : undefined;
+      pending.set(id, method);
+      entry = {
+        event: "acp request",
+        runtime: instance,
+        method,
+        ...(typeof target === "string" ? { target } : {}),
+      };
+    } else if (direction === "inbound" && method === undefined && pending.has(id)) {
+      entry = {
+        event: "acp response",
+        runtime: instance,
+        method: pending.get(id),
+        outcome: Reflect.get(message, "error") === undefined ? "ok" : "error",
+      };
+      pending.delete(id);
+    }
+    if (entry !== undefined) {
+      // Synchronous because the log's line order is the causal order this case asserts.
+      // oxlint-disable-next-line local/no-sync-filesystem
+      appendFileSync(log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+    }
+  }
+  const acp = {
+    ...embedded,
+    sessionStore: createAcpxSessionStore(join(root, "store")),
+    // deno-lint-ignore require-yield
+    *agentProcessEnv(agentName: string): Operation<Record<string, string> | undefined> {
+      return agentName === "codex" ? { CODEX_PATH: host } : undefined;
+    },
+    // Observed, never replaced: each call is recorded with the runtime that
+    // received it and then forwarded unchanged.
+    createRuntime(options: AcpRuntimeOptions): ProbeCapableRuntime {
+      const instance = `runtime-${++runtimes}`;
+      const prior = options.onAcpMessage;
+      const pending = new Map<unknown, string>();
+      const runtime = createAcpRuntime({
+        ...options,
+        onAcpMessage(direction, message) {
+          observeAcp(instance, direction, message, pending);
+          prior?.(direction, message);
+        },
+      });
+      return new Proxy(runtime, {
+        get(target, key) {
+          if (key === "ensureSession") {
+            return (input: Parameters<ProbeCapableRuntime["ensureSession"]>[0]) =>
+              record({
+                event: "host ensure",
+                runtime: instance,
+                sessionKey: input.sessionKey,
+                ...(input.resumeSessionId === undefined
+                  ? {}
+                  : { resumeSessionId: input.resumeSessionId }),
+              }).then(() => target.ensureSession(input));
+          }
+          if (key === "setConfigOption") {
+            return (input: Parameters<NonNullable<ProbeCapableRuntime["setConfigOption"]>>[0]) =>
+              record({
+                event: "host setConfigOption",
+                runtime: instance,
+                sessionKey: input.handle.sessionKey,
+                reason: `${input.key}=${input.value}`,
+              }).then(() => target.setConfigOption?.(input));
+          }
+          if (key === "close") {
+            return (input: Parameters<ProbeCapableRuntime["close"]>[0]) =>
+              record({
+                event: "host close",
+                runtime: instance,
+                sessionKey: input.handle.sessionKey,
+                reason: input.reason,
+              })
+                .then(() => target.close(input))
+                .then(() =>
+                  record({
+                    event: "host closed",
+                    runtime: instance,
+                    sessionKey: input.handle.sessionKey,
+                  }),
+                );
+          }
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    },
+  };
+  // This machine's own session host where the runtime can build one, and the
+  // ACP doubles where it cannot.
+  const machine = createDenoAgentSessionHost(join(root, "sessions"));
+  return {
+    acp,
+    sessions: {
+      ...(machine === undefined
+        ? { coordinator: makeCoordinator().coordinator }
+        : {
+            coordinator: machine.coordinator,
+            ownershipAdministration: machine.ownershipAdministration,
+          }),
+      routeStore:
+        createDenoSessionRouteStore(join(root, "sessions")) ?? createMemorySessionRouteStore(),
+      advertiseNativeLaunch: ADVERTISED_NATIVE_LAUNCH,
+      advertiseClientNativeAttachment: ADVERTISED_CLIENT_NATIVE_ATTACHMENT,
+    },
+    *events() {
+      return (yield* until(readFile(log, "utf8")))
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line));
+    },
+    *release(thread, writer) {
+      const path = join(directory, "holders", `${thread}.json`);
+      const holder = JSON.parse(yield* until(readFile(path, "utf8")));
+      expect(holder.writer).toBe(writer);
+      yield* until(rm(path));
+      yield* until(record({ event: "release-ack", thread, holder: writer, reason: "case" }));
+    },
+    *retain(ordinal) {
+      yield* until(mkdir(join(directory, "retain"), { recursive: true }));
+      yield* until(writeFile(join(directory, "retain", String(ordinal)), ""));
+    },
+    *competitor(thread) {
+      return yield* competingWriter(host, thread, log);
+    },
+    *markers(markers) {
+      yield* until(writeFile(join(directory, "markers.json"), JSON.stringify(markers)));
+    },
+    *reply(ordinal, text) {
+      yield* until(writeFile(join(directory, "replies", `${ordinal}.txt`), text));
+    },
+  };
+}
+
+/**
+ * A distinct native writer on its own connection, holding `thread` until the
+ * case ends. Answers the writer it acquired as.
+ */
+function* competingWriter(host: string, thread: string, log: string): Operation<string> {
+  const answered = withResolvers<void>();
+  const closed = withResolvers<void>();
+  let output = "";
+  const onData = (chunk: Uint8Array): void => {
+    output += new TextDecoder().decode(chunk);
+    if (output.includes("\n")) {
+      answered.resolve();
+    }
+  };
+  const onClose = (): void => closed.resolve();
+  let child: ChildProcess | undefined;
+  yield* ensure(function* () {
+    if (child !== undefined) {
+      try {
+        child.stdin?.end();
+        yield* closed.operation;
+      } finally {
+        child.stdout?.off("data", onData);
+        child.off("close", onClose);
+      }
+    }
+  });
+  child = spawnProcess(host, ["app-server"], { stdio: ["pipe", "pipe", "inherit"] });
+  child.on("close", onClose);
+  child.stdout?.on("data", onData);
+  child.stdin?.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "thread/resume", params: { threadId: thread } })}\n`,
+  );
+  yield* answered.operation;
+  expect(JSON.parse(output.split("\n")[0] ?? "{}").error).toBeUndefined();
+  const acquired = (yield* until(readFile(log, "utf8")))
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line): WriterEvent => JSON.parse(line))
+    .findLast((one) => one.event === "acquire" && one.thread === thread);
+  if (acquired?.writer === undefined) {
+    throw new Error("The competing writer did not acquire the thread.");
+  }
+  return acquired.writer;
+}
+
+/** Every record this case's chat history holds. */
+function chatRecords(held: Harness): Operation<readonly SidekickRecord[]> {
+  if (held.execution.chat.form !== "paired") {
+    throw new Error("Expected paired history.");
+  }
+  return held.execution.chat.writer.readAll();
+}
+
+/** Every native `turn/start` that arrived, whether or not its writer held the thread. */
+function turns(events: readonly WriterEvent[]): WriterEvent[] {
+  return events.filter((one) => one.event === "turn/start");
+}
+
+/** Where the first event matching `match` sits in `events`, which it must contain. */
+function position(
+  events: readonly WriterEvent[],
+  match: (one: WriterEvent) => boolean,
+  after = -1,
+): number {
+  const found = events.findIndex((one, index) => index > after && match(one));
+  if (found < 0) {
+    throw new Error(`Expected a matching event after position ${after}.`);
+  }
+  return found;
+}
+
+/** Every saved canonical Prompt in this chat, read through Core's own Prompt reader. */
+function savedPrompts(all: readonly SidekickRecord[]): { name: string; saved: PromptRecord }[] {
+  const prompts: { name: string; saved: PromptRecord }[] = [];
+  for (const record of all) {
+    if (record.kind !== "event") {
+      continue;
+    }
+    for (const event of parseEntryRecords(record.event)) {
+      if (
+        event.type !== "yield" ||
+        event.description.type !== AGENT_PROMPT ||
+        event.result.status !== "ok"
+      ) {
+        continue;
+      }
+      const saved = parsePromptRecord(event.result.value);
+      if (saved !== undefined) {
+        prompts.push({ name: event.description.name, saved });
+      }
+    }
+  }
+  return prompts;
+}
+
+describe("same-host native writer recovery", () => {
+  for (const holder of ["delayed", "competitor"] as const) {
+    it(`W${holder === "delayed" ? 1 : 2}: an explicit new message continues the original thread after the ${holder === "delayed" ? "old writer" : "competing writer"} is released`, function* () {
+      const writers = yield* nativeWriters();
+      let effects = 0;
+      const held = yield* useHarness(undefined, {
+        agent: "codex",
+        acp: writers.acp,
+        sessions: writers.sessions,
+        entryInstallation: {
+          components: [
+            {
+              name: "CountedEffect",
+              origin: "test",
+              props: { type: "object", additionalProperties: false },
+              factory: () =>
+                function* () {
+                  effects++;
+                  return "counted once";
+                },
+            },
+          ],
+        },
+      });
+      const owner = held.owner;
+      const execution = held.execution.id;
+      // Two distinct requests, each carrying a marker the native peer reports
+      // when a turn/start arrives with it.
+      const markerA = "XMD-1710-REQUEST-A";
+      const markerB = "XMD-1710-REQUEST-B";
+      const textA = `Summarize the counted result. (${markerA})`;
+      const textB = `Continue from the counted result. (${markerB})`;
+      yield* writers.markers([markerA, markerB]);
+      yield* writers.reply(
+        1,
+        '<Let as="code" select="code">\n```xmd\n<CountedEffect />\n```\n</Let>\n' +
+          "<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />\n<Output>Working.</Output>",
+      );
+      yield* writers.reply(2, "<Output>Counted.</Output>");
+      yield* writers.reply(3, "<Output>Recovered.</Output>");
+      // W1: the writer serving the establishing exchange's last turn keeps the
+      // thread after its transport ends, until this case releases it.
+      if (holder === "delayed") {
+        yield* writers.retain(2);
+      }
+
+      expect((yield* owner.configure({ model: "gpt-6.1-sol", effort: "medium" })).ok).toBe(true);
+      const first = yield* owner.message("Run the counted effect.");
+      if (!first.ok) {
+        throw first.error;
+      }
+      expect(first.value.failure).toBeUndefined();
+      expect(first.value.output).toBe("Counted.");
+      const established = yield* writers.events();
+      const thread = established.find((one) => one.event === "thread/start")?.thread;
+      if (thread === undefined) {
+        throw new Error("Expected the established native thread.");
+      }
+      expect(turns(established).map((one) => [one.thread, one.effort, one.markers])).toEqual([
+        [thread, "medium", []],
+        [thread, "medium", []],
+      ]);
+      // W: the writer that accepted the establishing exchange's last turn.
+      const accepted = established.findLast(
+        (one) => one.event === "turn/accepted" && one.thread === thread,
+      );
+      const original = accepted?.writer;
+      if (original === undefined) {
+        throw new Error("Expected the writer of the establishing exchange's last turn.");
+      }
+      const baseline = project(yield* chatRecords(held));
+      expect(baseline.turns.map((one) => [one.status, one.asked])).toEqual([
+        ["completed", "person"],
+        ["completed", "automatic"],
+      ]);
+      expect(effects).toBe(1);
+      const sessionKey = baseline.turns[0]?.sessionKey;
+      const conversation = baseline.active;
+
+      // Saving the preference sends nothing.
+      expect((yield* owner.configure({ model: "gpt-6.1-sol", effort: "low" })).ok).toBe(true);
+      expect(yield* writers.events()).toEqual(established);
+
+      // W's own transport closes after the host closes its runtime handle.
+      const acceptedAt = position(established, (one) => one === accepted);
+      const closedAt = position(established, (one) => one.event === "host close", acceptedAt);
+      const eofAt = position(
+        established,
+        (one) => one.event === "eof" && one.writer === original,
+        closedAt,
+      );
+      let occupant = original;
+      if (holder === "competitor") {
+        // W released at its EOF, before X takes the thread on its own connection.
+        position(
+          established,
+          (one) =>
+            one.event === "release-ack" &&
+            one.thread === thread &&
+            one.holder === original &&
+            one.reason === "eof",
+          eofAt,
+        );
+        occupant = yield* writers.competitor(thread);
+        expect(occupant).not.toBe(original);
+      } else {
+        // W kept the thread through its EOF.
+        position(established, (one) => one.event === "retained" && one.writer === original, eofAt);
+        expect(
+          established.filter((one) => one.event === "release-ack" && one.holder === original),
+        ).toEqual([]);
+      }
+      const armed = (yield* writers.events()).length;
+
+      // A: an explicit message, refused before any prompt reaches the thread.
+      const refused = yield* owner.message(textA);
+      if (!refused.ok) {
+        throw refused.error;
+      }
+      expect(refused.value.failure).toContain(`Thread ${thread} already has an active writer.`);
+      expect(refused.value.failure).toContain("could not be resumed");
+      const order = yield* writers.events();
+      const attempted = order.slice(armed);
+      expect(turns(attempted)).toEqual([]);
+      expect(attempted.filter((one) => one.event === "thread/start")).toEqual([]);
+      expect(
+        attempted.filter((one) => one.event === "acp request" && one.method === "session/prompt"),
+      ).toEqual([]);
+      // The reconnect ACP selected for T, the native resume it became, the
+      // holder's refusal and the refused ACP answer, in that order.
+      const reconnectA = position(
+        order,
+        (one) =>
+          one.event === "acp request" &&
+          (one.method === "session/resume" || one.method === "session/load") &&
+          one.target === thread,
+        armed - 1,
+      );
+      const resumedA = position(
+        order,
+        (one) => one.event === "thread/resume" && one.thread === thread,
+        reconnectA,
+      );
+      const refusedAt = position(
+        order,
+        (one) => one.event === "refused" && one.thread === thread && one.holder === occupant,
+        resumedA,
+      );
+      position(
+        order,
+        (one) =>
+          one.event === "acp response" &&
+          one.runtime === order[reconnectA]?.runtime &&
+          one.method === order[reconnectA]?.method &&
+          one.outcome === "error",
+        refusedAt,
+      );
+      expect(
+        attempted.filter((one) => one.event === "refused").map((one) => [one.thread, one.holder]),
+      ).toEqual([[thread, occupant]]);
+      if (holder === "delayed") {
+        // EOF(W) < refused(T, W): W still held T after its transport ended.
+        expect(eofAt).toBeLessThan(refusedAt);
+      } else {
+        // releaseAck(T, W) < acquire(T, X) < refused(T, X).
+        const released = position(
+          order,
+          (one) => one.event === "release-ack" && one.thread === thread && one.holder === original,
+        );
+        const acquired = position(
+          order,
+          (one) => one.event === "acquire" && one.thread === thread && one.writer === occupant,
+          released,
+        );
+        expect(acquired).toBeLessThan(refusedAt);
+      }
+      const afterA = yield* chatRecords(held);
+      const readingA = project(afterA);
+      expect(readingA.turns.map((one) => one.status)).toEqual(["completed", "completed", "failed"]);
+      expect(readingA.turns.at(-1)?.incomplete?.failure).toBe(refused.value.failure);
+      expect(readingA.feedback).toHaveLength(1);
+      const promptA = savedPrompts(afterA).at(-1)?.saved;
+      expect(promptA).toMatchObject({ status: "failed", text: "", sessionKey: "" });
+      expect(promptA?.configuration).toBeUndefined();
+      expect(promptA?.agentSessionId).toBeUndefined();
+      expect(promptA?.error?.diagnostic).toMatchObject({
+        operation: "session/prompt",
+        stage: "held-session-ensure",
+      });
+      expect(promptA?.error?.diagnostic?.requestId).toBeUndefined();
+      expect(effects).toBe(1);
+
+      // Release only the recorded holder of T, and the host stays idle.
+      yield* writers.release(thread, occupant);
+      const released = yield* writers.events();
+      const acknowledged = position(
+        released,
+        (one) =>
+          one.event === "release-ack" &&
+          one.thread === thread &&
+          one.holder === occupant &&
+          one.reason === "case",
+        refusedAt,
+      );
+      expect(acknowledged).toBe(released.length - 1);
+      expect(owner.busy).toBe(false);
+      expect(yield* writers.events()).toEqual(released);
+
+      // B: a distinct, explicitly submitted message in the same host.
+      const next = yield* owner.message(textB);
+      if (!next.ok) {
+        throw next.error;
+      }
+      expect(next.value.failure).toBeUndefined();
+      expect(next.value.output).toBe("Recovered.");
+      const all = yield* writers.events();
+      const recovered = all.slice(released.length);
+      // Exactly one native turn arrived after the release, on T, at low, and
+      // its input carried B and not A.
+      expect(
+        turns(recovered).map((one) => [one.thread, one.model, one.effort, one.markers]),
+      ).toEqual([[thread, "gpt-6.1-sol", "low", [markerB]]]);
+      const startedB = position(
+        all,
+        (one) => one.event === "turn/start" && one.markers?.includes(markerB) === true,
+        acknowledged,
+      );
+      const acceptedB = all[position(all, (one) => one.event === "turn/accepted", startedB)];
+      expect(acceptedB?.thread).toBe(thread);
+      // The writer that accepted B took T after the release.
+      position(
+        all,
+        (one) =>
+          one.event === "acquire" && one.thread === thread && one.writer === acceptedB?.writer,
+        acknowledged,
+      );
+      // A reconnect to T that ACP answered, before B's prompt and its turn.
+      const reconnectB = position(
+        all,
+        (one) =>
+          one.event === "acp request" &&
+          (one.method === "session/resume" || one.method === "session/load") &&
+          one.target === thread,
+        acknowledged,
+      );
+      position(
+        all,
+        (one) =>
+          one.event === "acp response" &&
+          one.runtime === all[reconnectB]?.runtime &&
+          one.method === all[reconnectB]?.method &&
+          one.outcome === "ok",
+        reconnectB,
+      );
+      const promptedB = position(
+        all,
+        (one) =>
+          one.event === "acp request" && one.method === "session/prompt" && one.target === thread,
+        acknowledged,
+      );
+      expect(promptedB).toBeLessThan(startedB);
+      expect(recovered.filter((one) => one.event === "thread/start")).toEqual([]);
+      expect(recovered.filter((one) => one.event === "refused")).toEqual([]);
+      // The setting is written through the runtime whose handle the held
+      // ensure took, not through one an earlier request left behind.
+      const write = position(
+        all,
+        (one) => one.event === "host setConfigOption" && one.reason === "reasoning_effort=low",
+        acknowledged,
+      );
+      expect(all[write]?.runtime).toBe(
+        all.slice(0, write).findLast((one) => one.event === "host ensure")?.runtime,
+      );
+
+      // Across the whole case: one native thread, no start ever carried A,
+      // one carried B, every start addressed T, and nothing closed the
+      // session at ACP or native level.
+      expect(all.filter((one) => one.event === "thread/start")).toHaveLength(1);
+      expect(turns(all).filter((one) => one.markers?.includes(markerA))).toEqual([]);
+      expect(turns(all).filter((one) => one.markers?.includes(markerB))).toHaveLength(1);
+      expect(turns(all).filter((one) => one.thread !== thread)).toEqual([]);
+      expect(
+        all.filter((one) => one.event === "acp request" && one.method === "session/close"),
+      ).toEqual([]);
+      expect(all.filter((one) => one.event === "thread/unsubscribe")).toEqual([]);
+      const hosted = all.filter(
+        (one) => one.event.startsWith("host ") || one.event.startsWith("acp "),
+      );
+      expect(new Set(hosted.map((one) => one.pid))).toEqual(new Set([process.pid]));
+      expect(
+        new Set(hosted.filter((one) => one.sessionKey !== undefined).map((one) => one.sessionKey)),
+      ).toEqual(new Set([sessionKey]));
+      expect(
+        new Set(
+          hosted
+            .filter((one) => one.event === "host ensure" && one.resumeSessionId !== undefined)
+            .map((one) => one.resumeSessionId),
+        ),
+      ).toEqual(new Set([thread]));
+
+      expect(held.owner).toBe(owner);
+      expect(held.execution.id).toBe(execution);
+      const final = yield* chatRecords(held);
+      const reading = project(final);
+      expect(reading.active).toBe(conversation);
+      expect(reading.turns.map((one) => [one.status, one.asked, one.title ?? null])).toEqual([
+        ["completed", "person", "Run the counted effect."],
+        ["completed", "automatic", null],
+        ["failed", "person", textA],
+        ["completed", "person", textB],
+      ]);
+      expect(reading.turns.at(-1)?.sessionKey).toBe(sessionKey);
+      expect(reading.feedback).toHaveLength(1);
+      const promptB = savedPrompts(final).at(-1)?.saved;
+      expect(promptB).toMatchObject({
+        status: "completed",
+        sessionKey,
+        agentSessionId: thread,
+        configuration: { effort: "low" },
+      });
+      expect(savedPrompts(final).filter(({ saved }) => saved.status === "completed")).toHaveLength(
+        3,
+      );
+      expect(effects).toBe(1);
+    });
+  }
 });

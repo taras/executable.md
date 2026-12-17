@@ -44,7 +44,7 @@ export default Plugin({
       },
     });
     yield* spawn(function* () {
-      for (const second of [1, 2, 5]) {
+      for (const second of [1, 2, 5, 8]) {
         while (!(yield* stat(join(directory, "clock-" + second))).exists) {
           yield* sleep(10);
         }

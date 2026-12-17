@@ -356,7 +356,7 @@ describe("REPL layout: what an empty measurement describes", () => {
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(viewOf(model, size));
       for (const [key, label] of [
-        ["footer:history", "[History]"],
+        ["footer:history", "History"],
         ["footer:exit", "[exit]"],
         ["draft:new", "+ New Round"],
       ]) {
@@ -656,8 +656,8 @@ describe("REPL layout: what a shrinking reading leaves behind", () => {
     for (const key of drawn) {
       expect((observed.cells.get(key) ?? "").trim()).not.toBe("");
     }
-    expect(observed.cells.get("entries:heading")?.trim()).toBe("Entries");
-    expect(observed.cells.get("footer:history")?.trim()).toBe("[History]");
+    expect(observed.cells.get("work:crumbs")?.trim()).toContain("› Entry");
+    expect(observed.cells.get("footer:history")?.trim()).toBe("History");
     expect(readingRows(presenter, observed).some((line) => line.includes("Short."))).toBe(true);
   });
 
@@ -706,7 +706,7 @@ describe("REPL layout: the profiles this product supports", () => {
         width: size.columns,
         height: 1,
       });
-      expect(presenter.grid.rows()[size.rows - 1]).toContain("[History]");
+      expect(presenter.grid.rows()[size.rows - 1]).toContain("History");
       expect(within(bounds("box:history"), observed.boundsOf("footer:history"))).toBe(true);
       expect(bounds("box:round-bar")?.y).toBe(size.rows - 2);
       expect(observed.boundsOf("footer:input")).toBeUndefined();
@@ -1018,7 +1018,7 @@ describe("REPL layout: what the application admits at each size", () => {
         // being measured rather than appended after the fact — and each is
         // drawn whole, inside the row, with its own complete label.
         const labels: Readonly<Record<string, string>> = {
-          "footer:history": "[History]",
+          "footer:history": "History",
           "footer:exit": "[exit]",
           "footer:pause": "[pause]",
           "footer:continue": "[continue]",
@@ -1115,12 +1115,13 @@ describe("REPL layout: what the application admits at each size", () => {
             throw new Error("History row missing");
           }
           if (count === 40) {
-            expect([size.columns, map.width + launcher.width + actions.width]).toEqual([
+            const gap = shown.regionOf("box:history:space")?.width ?? 0;
+            expect([size.columns, map.width + launcher.width + gap + actions.width]).toEqual([
               size.columns,
               row.width,
             ]);
             expect(map.x).toBe(launcher.x + launcher.width);
-            expect(actions.x).toBe(map.x + map.width);
+            expect(actions.x).toBe(map.x + map.width + gap);
           }
           if (size === WIDE && count === 40) {
             const opener = shown.boundsOf("draft:new")!;
@@ -1210,7 +1211,7 @@ describe("REPL layout: what the application admits at each size", () => {
     if (history === undefined) {
       throw new Error("the History control was not drawn");
     }
-    expect(presenter.grid.textIn(history).join(" ")).toContain("[History]");
+    expect(presenter.grid.textIn(history).join(" ")).toContain("History");
     // And focus is the mounted tree's own answer, read back rather than set.
     expect({ focused: focused !== undefined }).toEqual({ focused: true });
   });
@@ -1243,10 +1244,10 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     const presenter = yield* usePresenter(WIDE);
     yield* presenter.commit(
       viewOf(model, WIDE, {
-        state: { ...selected, restore: { kind: "reveal", key: "entries:heading" } },
+        state: { ...selected, restore: { kind: "reveal", key: "work:crumbs" } },
       }),
     );
-    yield* presenter.tree.dispatch({ kind: "key", key: "ArrowRight" });
+    yield* presenter.tree.dispatch({ kind: "key", key: "ArrowLeft" });
     expect(focusedKey(presenter)).toBe("work:crumb:0");
     const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
     if (!entered.ok) {
@@ -1600,11 +1601,11 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(focusedKey(presenter)).toBe(key);
       const rows = presenter.grid.rows();
       expect(rows[0]).toContain("Ready for Entry 1");
-      expect(rows.at(-1)).toContain("[History]");
+      expect(rows.at(-1)).toContain("History");
     }
   });
 
-  it("UI10: a narrow question field, Submit and scroll each keep all four guidance facts", function* () {
+  it("UI10: a narrow entry question carries no key-instruction block on its field or Submit", function* () {
     yield* useTempFileCompiler();
     const events = yield* referenceEvents();
     const at = events.findIndex(
@@ -1666,7 +1667,11 @@ describe("Owned narrow guidance and pane navigation routes", () => {
         .textIn(layer)
         .map((row) => row.trim())
         .join(" ");
-      expect(help).toContain(`Enter ${action} · Esc closes · Tab regions Alt↑↓`);
+      // The question and its controls, without a block of key instructions.
+      expect(help).toContain("Go?");
+      expect(help).not.toContain(`Enter ${action}`);
+      expect(help).not.toContain("Esc closes");
+      expect(help).not.toContain("Tab regions");
       expect(presenter.grid.rows()[0]).toContain("Entry 1 question");
     }
   });
@@ -1721,14 +1726,14 @@ describe("Owned footer, History and single-field inventory", () => {
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
     expect(refusal.rows.at(-1)).toContain(">Submit");
-    expect(refusal.shows("[History]")).toBe(false);
+    expect(refusal.shows("History")).toBe(false);
 
     yield* page.wheel("down", refusal.locate("Cannot resolve component:"));
     const tail = yield* page.until("the tail of the diagnostic", (one) => one.shows(recovery));
     const from = Number(/· (\d+)–/.exec(tail.rows[5])?.[1]);
     expect(tail.rows[6 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
     expect(tail.rows.at(-1)).toContain(">Submit");
-    expect(tail.shows("[History]")).toBe(false);
+    expect(tail.shows("History")).toBe(false);
     yield* page.wheel("up", tail.locate(scroll));
     yield* page.until("the start of the refusal again", (one) =>
       one.shows("Cannot resolve component:"),
@@ -1737,7 +1742,7 @@ describe("Owned footer, History and single-field inventory", () => {
     const resized = yield* page.resize(MEDIUM);
     expect(resized.shows(recovery)).toBe(true);
     expect(resized.rows.at(-1)).toContain(">Submit");
-    expect(resized.shows("[History]")).toBe(false);
+    expect(resized.shows("History")).toBe(false);
     yield* page.press("Show token usage");
     yield* page.until("the usage toggle responding", (one) => one.shows("[x] Show token usage"));
 
@@ -1776,7 +1781,7 @@ describe("Owned footer, History and single-field inventory", () => {
     expect(guidance.y).toBeLessThan(exit.y);
     expect(exit.y).toBe(NARROW.rows - 1);
     const rows = presenter.grid.rows();
-    for (const word of ["[History]", "─", "[History]", "[exit]"]) {
+    for (const word of ["History", "─", "[exit]"]) {
       expect(rows[exit.y]).toContain(word);
     }
     expect(rows[guidance.y]).toContain("Ready for Entry 2");
@@ -1909,10 +1914,10 @@ describe("Owned Transcript control geometry", () => {
   });
 });
 
-describe("accepted rendered scrolling guidance", () => {
+describe("the entry question keeps its keys without a help block", () => {
   beforeEach(journalBeforeEach(OWNER));
   for (const size of [MEDIUM, NARROW]) {
-    it(`Content and reading help fit whole at ${size.columns}x${size.rows}`, function* () {
+    it(`an entry question reads, edits and scrolls without key instructions at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage({ size });
       const schema = {
         type: "object",
@@ -1935,10 +1940,7 @@ describe("accepted rendered scrolling guidance", () => {
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until(
-        "Content help",
-        (one) => one.shows("[submit]") && one.shows("PageUp/PageDown reads"),
-      );
+      yield* page.until("the question form", (one) => one.shows("[submit]"));
       yield* sleep(30);
       const words = () => {
         const { rows } = page.screen();
@@ -1951,13 +1953,10 @@ describe("accepted rendered scrolling guidance", () => {
           .join(" ")
           .replace(/\s+/g, " ");
       };
-      const wheelHelp =
-        "Wheel scrolls the reading under your pointer, three displayed rows per tick. It stops before hiding the focused control.";
-      expect(words()).toContain(
-        "PageUp/PageDown reads more content. Arrows and Home/End keep editing a field.",
-      );
-      expect(words()).toContain(wheelHelp);
-      expect(words()).toContain("Esc closes");
+      const instructions = ["PageUp/PageDown", "Wheel scrolls", "Esc closes", "Tab regions"];
+      for (const words_ of instructions) {
+        expect(words()).not.toContain(words_);
+      }
       expect(page.screen().shows("[close]")).toBe(true);
       yield* page.type("saved-value");
       yield* page.until("typed value", (one) => one.shows("saved-value"));
@@ -1974,16 +1973,13 @@ describe("accepted rendered scrolling guidance", () => {
         yield* sleep(30);
       }
       expect(page.screen().shows("Help preview 00")).toBe(true);
-      expect(words()).toContain("Enter does nothing");
-      expect(words()).toContain(
-        "Up/Down reads one row; PageUp/PageDown reads a page; Home/End reaches the bounds.",
-      );
-      expect(words()).toContain(wheelHelp);
-      expect(words()).not.toContain("Enter or click activates");
-      expect(words()).not.toContain("Enter activates");
+      expect(words()).not.toContain("Enter does nothing");
+      expect(words()).not.toContain("Up/Down reads one row");
+      for (const words_ of instructions) {
+        expect(words()).not.toContain(words_);
+      }
       expect(page.screen().shows("[submit]")).toBe(true);
       expect(page.screen().shows("[close]")).toBe(true);
-      expect(words()).toContain("Esc closes");
       const shown = [...page.screen().rows];
       const before = page.screen().index;
       yield* page.key("Enter");
@@ -2009,7 +2005,7 @@ describe("accepted rendered scrolling guidance", () => {
       yield* page.press("scribe");
       yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      for (const label of ["[refresh]", "Close", "[History]", "[exit]"]) {
+      for (const label of ["[refresh]", "Close", "History", "[exit]"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       yield* page.key("ArrowLeft");

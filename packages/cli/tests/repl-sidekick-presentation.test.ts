@@ -32,6 +32,8 @@ import { projectRepl } from "../src/repl/model.ts";
 import { sidekickChatRows, sidekickTurnRows } from "../src/repl/program.ts";
 import type { MountedHost } from "./support/mounted-repl.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
+import { parseEntryRecords } from "../src/repl/sidekick/history.ts";
+import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
 import { awaitedFact } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
@@ -42,6 +44,7 @@ import { expect } from "@executablemd/test-support/expect";
 
 import { useReplPage } from "./support/repl-page.ts";
 import {
+  openEntryCatalog,
   composerAt,
   composerFocused,
   composerShown,
@@ -412,7 +415,7 @@ function chatLines(reading: ScreenReading, anchor: string): string[] {
   const column = anchors[0].indexOf(anchor);
   const end = composerShown(reading)
     ? composerAt(reading).row - 2
-    : reading.locate("[History]").row;
+    : reading.locate("History", { onRow: "[exit]" }).row;
 
   const start = reading.locate(SIDEKICK).row;
   return pane.slice(start + 1, end).map((row) => {
@@ -1073,11 +1076,6 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
 const PROFILES = [WIDE, { columns: 120, rows: 30 }, NARROW];
 const TOO_SMALL = { columns: 60, rows: 15 };
 
-function* openEntryCatalog(page: ReplPage): Operation<void> {
-  yield* page.press("Entries", { onRow: "Entries" });
-  yield* page.until("the entry catalog", (one) => one.shows("[close]"));
-}
-
 function* chooseEntry(page: ReplPage, name: string): Operation<void> {
   yield* openEntryCatalog(page);
   yield* page.press(name, { rightOf: "[close]" });
@@ -1085,7 +1083,7 @@ function* chooseEntry(page: ReplPage, name: string): Operation<void> {
 }
 
 function entryTrail(reading: ScreenReading): string {
-  return reading.rows.find((row) => row.includes("› Entry")) ?? "";
+  return reading.rows.find((row) => row.includes("› Entry") || row.includes("› Round")) ?? "";
 }
 
 describe("Sidekick texts and reading across every profile", () => {
@@ -1108,8 +1106,8 @@ describe("Sidekick texts and reading across every profile", () => {
         expect(draftHolds(drawn, "note")).toBe(true);
       } else {
         expect(draftOpen(drawn)).toBe(false);
-        yield* openEntryCatalog(page);
-        yield* closeDrawer(page);
+        yield* page.press("Rounds", { onRow: "Sessions" });
+        yield* page.until("the Round draft", draftOpen);
         expect(draftShows(page.screen(), "note")).toBe(true);
         yield* page.resize(WIDE);
         expect(composerHolds(page.screen(), "ask")).toBe(true);
@@ -1138,7 +1136,7 @@ describe("Sidekick texts and reading across every profile", () => {
     expect(composerShown(page.screen())).toBe(true);
     yield* tab(page);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("* Entries")).toBe(true);
+    expect(narrow.shows("* Rounds")).toBe(true);
     yield* page.resize(WIDE);
     yield* compose(page, "kept");
     yield* tab(page);
@@ -1161,7 +1159,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* chooseEntry(page, "entry-1");
-    expect(entryTrail(page.screen())).toContain("Entry 1");
+    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
     page.repl.fake.script({
       reply: [
         '<Let as="code" select="code">',
@@ -1181,11 +1179,11 @@ describe("Sidekick texts and reading across every profile", () => {
     page.repl.fake.script({ reply: "<Output>Both ran.</Output>\n" });
     yield* sendMessage(page, "run two");
     yield* page.until("the second entry reported", (one) => one.shows("[S] Both ran."));
-    expect(entryTrail(page.screen())).toContain("Entry 1");
+    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(page.screen().shows("step-two")).toBe(true);
     yield* selectPane(page, "bindings");
-    expect(entryTrail(page.screen())).toContain("Entry 1");
+    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
     expect(page.screen().shows("step-two")).toBe(true);
     expect(composerShown(page.screen())).toBe(false);
     yield* intoComposer(page);
@@ -1382,8 +1380,8 @@ describe("Sidekick question announcement and modal ownership", () => {
       );
       yield* page.key("Ctrl+G");
       yield* page.type("3");
-      yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));
-      expect(entryTrail(page.screen())).toContain("Entry 1");
+      yield* page.until("the selected entry", (one) => entryTrail(one).includes("› Round 1 ·"));
+      expect(entryTrail(page.screen())).toContain("› Round 1 ·");
       yield* intoDraft(page);
       expect(draftShows(page.screen(), "mine-still-draft")).toBe(true);
       yield* selectPane(page, "sidekick");
@@ -2851,7 +2849,7 @@ describe("Sidekick original multiline composer ownership", () => {
     expect(pasted.join(" ")).toContain("い");
     expect(chatHas(page.screen(), "SAID-10")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    for (const label of ["[History]", "[exit]"]) {
+    for (const label of ["History", "[exit]"]) {
       expect(page.screen().shows(label)).toBe(true);
     }
     expect(trayFound(page.screen(), SEND)).toBe(1);
@@ -3789,9 +3787,8 @@ describe("Sidekick original independent body controls", () => {
       expect(draftShows(page.screen(), "kept entry")).toBe(true);
     }
     yield* page.resize(NARROW);
-    yield* page.press("Entries");
-    yield* page.until("the narrow Entries catalog", (one) => one.shows("[close]"));
-    yield* closeDrawer(page);
+    yield* page.press("Rounds", { onRow: "Sessions" });
+    yield* page.until("the Round draft", draftOpen);
     expect(draftOpen(page.screen())).toBe(true);
     expect(page.screen().found("kept entry", DRAFT_VALUE)).toBe(1);
     yield* page.resize(WIDE);
@@ -3835,7 +3832,7 @@ describe("Follow: the running command owns the mounted control", () => {
       expect(page.repl.fake.prompts).toHaveLength(0);
       expect(page.screen().shows("TODO")).toBe(true);
       if (size.columns === 72) {
-        yield* page.press("Entries");
+        yield* page.press("Rounds", { onRow: "Sessions" });
         yield* page.until("inactive Sidekick outlet", (one) => !composerShown(one));
         expect(page.screen().loop).toBeUndefined();
       }
@@ -3985,9 +3982,9 @@ describe("Retained Sidekick token usage", () => {
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
     yield* page.type("\x072");
-    yield* page.until("Transcript visible", (one) => one.shows("[History]"));
+    yield* page.until("Transcript visible", (one) => one.shows("History"));
     yield* page.type("\x078");
-    yield* page.until("History focused", (one) => one.shows("> [History]"));
+    yield* page.until("History focused", (one) => one.shows(">History"));
     yield* page.key("ArrowRight");
     yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
     yield* page.key("ArrowRight");
@@ -4114,5 +4111,90 @@ describe("Retained Sidekick token usage", () => {
     expect(cold.fake.ensured).toHaveLength(0);
     expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);
     expect(yield* pairBytes(cold.root, read.execution)).toEqual(before);
+  });
+});
+
+describe("1141: a failed Sidekick turn reads the agent's structured reason", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("shows a safe reason instead of the generic message, and the generic message without one", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const reason = "You've hit your usage limit. Try again later.";
+    const feedbackReason = "The provider is over capacity. Try again shortly.";
+    const facts = (data?: { message?: string; details?: string }) => ({
+      code: "RUNTIME",
+      origin: "runtime" as const,
+      acp: { code: -32603, message: "Internal error", ...(data === undefined ? {} : { data }) },
+    });
+    // The failure notice's own two rows below its title, cut to its column.
+    const notice = (one: ScreenReading) => {
+      const at = one.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
+      const column = (one.rows[at] ?? "").indexOf("× Sidekick reply failed");
+      return at < 0
+        ? undefined
+        : [one.rows[at + 1], one.rows[at + 2]].map((row) => row?.slice(column) ?? "");
+    };
+    page.repl.fake.script({
+      reply: "",
+      failure: "Internal error",
+      failureFacts: facts({ message: reason, details: "" }),
+    });
+    yield* sendMessage(page, "Summarize the entry.");
+    const first = yield* page.until(
+      "the structured reason",
+      (one) => notice(one)?.[0]?.includes(reason) === true,
+    );
+    expect(notice(first)?.[1]).not.toContain("Internal error");
+    expect(first.shows("Internal error")).toBe(false);
+    yield* page.key("Escape");
+    yield* page.until("the notice dismissed", (one) => notice(one) === undefined);
+    // Automatic feedback reads its own turn's reason the same way.
+    page.repl.fake.script({ reply: "<REPL.Bindings />" });
+    page.repl.fake.script({
+      reply: "",
+      failure: "Internal error",
+      failureFacts: facts({ message: feedbackReason }),
+    });
+    yield* sendMessage(page, "Inspect the bindings.");
+    // It is reported in the chat item and the banner, not the reply notice.
+    const feedback = yield* page.until("the automatic feedback's reason", (one) =>
+      one.shows("(unfinished): The provider is over capacity."),
+    );
+    expect(feedback.shows("Internal error")).toBe(false);
+    // The same sentence streamed as reply text is not a failure fact: without a
+    // structured reason the generic message remains.
+    page.repl.fake.script({ reply: reason, failure: "Internal error", failureFacts: facts() });
+    yield* sendMessage(page, "Try once more.");
+    const generic = yield* page.until(
+      "the generic failure",
+      (one) => notice(one)?.[0]?.includes("Internal error") === true,
+    );
+    expect(notice(generic)?.join("\n")).not.toContain("usage limit");
+    expect(page.repl.fake.prompts).toHaveLength(4);
+    const failed = (yield* settledReading(page.repl)).chat.flatMap((one) =>
+      one.kind === "event"
+        ? parseEntryRecords(one.event).flatMap((event) => {
+            if (
+              event.type !== "yield" ||
+              event.description.type !== AGENT_PROMPT ||
+              event.result.status !== "ok"
+            ) {
+              return [];
+            }
+            const error = parsePromptRecord(event.result.value)?.error;
+            return error === undefined ? [] : [error];
+          })
+        : [],
+    );
+    // The saved facts keep the protocol's own message for debugging.
+    expect(failed.map((error) => error.diagnostic?.acp)).toEqual([
+      { code: -32603, message: "Internal error", reason, details: "" },
+      { code: -32603, message: "Internal error", reason: feedbackReason },
+      { code: -32603, message: "Internal error" },
+    ]);
+    expect(failed.map((error) => error.message)).toEqual([
+      "Internal error",
+      "Internal error",
+      "Internal error",
+    ]);
   });
 });

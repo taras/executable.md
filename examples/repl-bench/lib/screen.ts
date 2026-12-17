@@ -86,6 +86,66 @@ export function viewport(backend: TerminalBackend, size: Size) {
     /** A cell inside the composer's input, for a pointer that wants to reach it. */
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
+    readRoundPane() {
+      const surfaces = rows.findIndex(
+        (line, index) =>
+          index < 4 && /Sessions\s+(?:>\s*)?\* Rounds\s+(?:>\s*)?Sidekick/.test(line),
+      );
+      const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 1) : transcriptTitle;
+      const right =
+        transcriptDivider < 0 ? size.columns : cells[title]?.indexOf("│", transcriptDivider + 1);
+      if (title < 0 || right === undefined || right < 0) {
+        return undefined;
+      }
+      const lines = cells.slice(title, bodyBottom).map((row) =>
+        row
+          .slice(transcriptDivider + 1, right)
+          .join("")
+          .trimEnd(),
+      );
+      const bar = lines.findLastIndex((line) =>
+        /^\s*● running(?: · user)?\s+.*Stop\s*$/.test(line),
+      );
+      const end = rows.findIndex((line) => /^\s*History\s/.test(line));
+      if (bar < 0 && end < 0) {
+        return undefined;
+      }
+      const channels = lines.findIndex((line) =>
+        /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
+      );
+      const settledBar = lines.findLastIndex((line) => /^\s*(?:>\s*)?\+ New Round\s*$/.test(line));
+      const bodyEnd =
+        channels >= 0 ? channels : bar >= 0 ? bar : settledBar >= 0 ? settledBar : end - title;
+      let headingHeight = 1;
+      while (/^\s*(?:>\s*)?(?:› |● running\s*$|Completed\s*$)/.test(lines[headingHeight] ?? "")) {
+        headingHeight++;
+      }
+      const headerBox = {
+        left: transcriptDivider + 1,
+        right,
+        top: title,
+        bottom: title + headingHeight,
+      };
+      const focus = [...matches("> ", headerBox)].find(
+        (point) => foreground(point) === REPL_PALETTE.focus,
+      );
+      const control =
+        matches("● running", headerBox).next().value ??
+        matches("Completed", headerBox).next().value;
+      return {
+        heading: lines
+          .slice(0, headingHeight)
+          .join(" ")
+          .trim()
+          .replace(/(?:^|\s)>\s*(?=›)/, " ")
+          .trim()
+          .replace(/\s+›\s+/g, " › "),
+        body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
+        bar: bar < 0 ? "" : lines[bar].trim(),
+        ...(focus && { focus }),
+        ...(control && { control, controlForeground: foreground(control) }),
+      };
+    },
     readComposer() {
       if (input === undefined) {
         return undefined;

@@ -109,3 +109,51 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
     backend.destroy();
   }
 });
+
+Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
+  const divider = (left: string, middle: string, right: string) =>
+    left.padEnd(14) + "│" + middle.padEnd(35) + "│" + right;
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    divider(" TRANSCRIPT", "Round 1 › Totals", " SIDEKICK"),
+    divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
+    divider("", "Sales tax: $1.60", ""),
+    divider("", " ● running · user  Stop", ""),
+    " [History]",
+  ]);
+  try {
+    assert.deepEqual(screen.readRoundPane(), {
+      heading: "Round 1 › Totals",
+      body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
+      bar: "● running · user  Stop",
+    });
+  } finally {
+    backend.destroy();
+  }
+});
+
+Deno.test("reads a narrow pinned definition beneath a wrapped heading and above the settled toolbar", () => {
+  const { backend, screen } = screenOf([
+    " XMD REPL",
+    "    Sessions    * Rounds      Sidekick",
+    "   › DemoTotals " + ink(REPL_PALETTE.focus, "> ") + "› DemoSalesTax",
+    "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
+    "",
+    "  │  Sales tax: $1.60",
+    "  + New Round",
+    " History   1 ✓",
+  ]);
+  try {
+    const pane = screen.readRoundPane();
+    assert.equal(
+      pane?.heading,
+      "› DemoTotals › DemoSalesTax                                                    Completed",
+    );
+    assert.equal(pane.body, "\n  │  Sales tax: $1.60");
+    assert.deepEqual(pane.focus, { row: 2, column: 16 });
+    assert.deepEqual(pane.control, { row: 3, column: 51 });
+    assert.equal(pane.controlForeground, REPL_PALETTE.focus);
+  } finally {
+    backend.destroy();
+  }
+});

@@ -5,6 +5,58 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAcpxSessionStore } from "../src/session-store.ts";
 
+/** A readable adapter reason, as a usage limit reports one. */
+export const READABLE_REASON = "You've hit your usage limit. Try again later.";
+/** Credential-shaped, assembled so no scanner reads it as a committed secret. */
+export const SYNTHETIC_CREDENTIAL = ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("");
+
+/**
+ * Named Prompt failures: the exact JSON-RPC error a prompt with that text
+ * receives, after any `stream` text arrives as an ordinary reply chunk.
+ */
+export const PROMPT_FAILURES: Readonly<
+  Record<string, { stream?: string; error: { code: number; message: string; data?: unknown } }>
+> = {
+  "structured-reason": {
+    error: {
+      code: -32603,
+      message: "Internal error",
+      data: {
+        message: READABLE_REASON,
+        details: "",
+        codexErrorInfo: "usageLimitExceeded",
+        apiKey: SYNTHETIC_CREDENTIAL,
+        nested: {
+          authorization: SYNTHETIC_CREDENTIAL,
+          message: SYNTHETIC_CREDENTIAL,
+          details: SYNTHETIC_CREDENTIAL,
+        },
+      },
+    },
+  },
+  "streamed-reason": {
+    stream: READABLE_REASON,
+    error: { code: -32603, message: "Internal error" },
+  },
+  "blank-reason": {
+    error: { code: -32603, message: "Internal error", data: { message: " \n\t " } },
+  },
+  "malformed-reason": {
+    error: {
+      code: -32603,
+      message: "Internal error",
+      data: { message: { text: READABLE_REASON }, details: 7, token: SYNTHETIC_CREDENTIAL },
+    },
+  },
+  "sensitive-reason": {
+    error: {
+      code: -32603,
+      message: "Internal error",
+      data: { message: `Rejected token ${SYNTHETIC_CREDENTIAL}`, details: "quota window closed" },
+    },
+  },
+};
+
 function agentSource(assertIdentity: boolean): string {
   return `
 const fs = require("node:fs");
@@ -14,6 +66,7 @@ let sessionId;
 let model = "initial";
 let effort = "high";
 let remembered = "";
+const failures = ${JSON.stringify(PROMPT_FAILURES)};
 const options = () => [
   { id: "model", name: "Model", category: "model", type: "select", currentValue: model,
     options: ["initial", "selected", "gpt-5.6-luna"].map(value => ({value, name: value})) },
@@ -91,7 +144,10 @@ function respond(request) {
     const answer = () => {
     if (text !== "no-accept") update({sessionUpdate: "session_info_update", _meta: {"executablemd.session-materialization/v1": {state: "accepted"}}});
     update({sessionUpdate: "agent_message_chunk", content: {type: "text", text: "answer:" + text + (text === "recall-fail" || text === "recall" ? ":" + remembered : "")}});
-    if (text === "diagnostic") {
+    if (Object.hasOwn(failures, text)) {
+      if (failures[text].stream) update({sessionUpdate: "agent_message_chunk", content: {type: "text", text: failures[text].stream}});
+      send({jsonrpc: "2.0", id: request.id, error: failures[text].error});
+    } else if (text === "diagnostic") {
       send({jsonrpc: "2.0", id: request.id, error: {code: -32041, message: "Internal error", data: {details: "/work/project: adapter unavailable", authorization: "<redacted>"}}});
     } else if (text === "fail" || text === "recall-fail") {
       send({jsonrpc: "2.0", id: request.id, error: {code: -32000, message: "backend refusal"}});

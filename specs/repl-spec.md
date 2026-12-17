@@ -630,6 +630,32 @@ the body keep their count throughout.
 When the root settles, its recorded output is what the transcript shows, and the
 screen stops asking for frames.
 
+## Choosing a Round from History
+
+The live History footer shows admitted Rounds. Click a Round or focus it and
+press Enter to open its saved Output. The reading pane names the Round and its
+status, the Transcript divider identifies the same Round, and the position
+shows its number out of the current total. A newer Round can finish while an
+older one is selected. The older reading keeps its address, scroll and focus.
+
+Activate History to replace its marks with ranges of ten, counting back from
+the newest Round. A range opens its numbered chips on that same row.
+The newest chip range advances as Rounds are admitted and shows their current
+outcomes. An explicitly browsed older range or step list stays in place. Moving
+between ranges and chips changes only which control has focus. Positions opens
+the retained checkpoint controls.
+
+The leading filled button reads `History`. Opening a chip relabels that same
+button with the selected number (for example, `Round 145`) and replaces the
+chips beside it with the Round’s recorded steps. A recorded File read shows its
+path and line count between the source and return steps. Activating a step
+opens its own reading at the Round address with the occurrence marker in
+`step`. Clicking the Round button or pressing Enter on it restores the
+numbered chips with focus on that Round and leaves the step open. A Round
+without steps opens its Output and shows “No recorded steps” beside the button.
+
+Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
+
 ## Entries: a catalog you come back to
 
 The Entries surface lists every entry this execution has admitted, numbered in
@@ -1122,9 +1148,13 @@ no Retry. Failed continuation of a saved recovery instruction retains that
 instruction and the Start new chat action. Queue release and recovery ownership
 remain explicit.
 
-For a classified resume refusal, chat displays the screened ACP details as
-literal text followed by the saved recovery message. A missing or blank detail
-leaves the recovery message alone. The message describes the refusal. The Retry
+A failed turn whose saved diagnostic retained the agent's screened reason
+displays it as literal text: alone in place of the generic `Internal error`, or
+followed by any other saved message, as
+[Saved Prompt failure details](acp-client-spec.md#saved-prompt-failure-details)
+describes. Without a reason, a classified resume refusal displays the screened
+ACP details as literal text followed by the saved recovery message. A missing or
+blank detail leaves the recovery message alone. The message describes the refusal. The Retry
 control belongs to the individual request that is eligible for it. The live exchange, including an original
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.
@@ -1200,10 +1230,81 @@ a denial. Correlated response outcomes are transient live-turn notices outside
 reply text and retained Prompt records; accepted means original-owner acceptance,
 not journal publication or completed work.
 
-A turn waiting for permission says so on its own row, and that is all arriving
-does: nothing moves, nothing takes focus, and nothing else stops. Activate it and
-a drawer shows what is being asked — its kind, the call, whose turn is waiting,
-and every choice the provider offered in the provider's order. A choice that
+A turn waiting for permission says so on its own row. A live request that needs
+a person's decision opens the Sessions drawer by itself when no other modal holds
+focus at the live head. The drawer shows the provider's title and tool-input description when supplied,
+the literal command when present, the tool kind and the waiting turn. A command
+without explanatory text is introduced by “Run this command?” Other requests
+without an explanation ask “Allow this tool request?” The provider's named
+choices appear in provider order, followed by **Let Sidekick decide** when available.
+The drawer renders them as one group of filled buttons with plain labels. They
+flow from left to right and wrap when the next button exceeds the available
+width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: a drawer that opened by itself puts focus on
+the request's reading rather than on a choice, so a key already in flight
+decides nothing and a person moves to a choice before Enter can select it.
+Escape and `[close]` keep their meaning and deny it. While another modal holds
+focus, or while a person is typing unfinished text in the Draft or the
+Sidekick's message, that input keeps focus and the request is offered as a
+`Permission requested` action — inside the modal, or in the footer. If a request arrives while the
+person is typing in either editor and its Round offers delegation, the chat
+buttons and footer action remain available after typing ends. The drawer
+opens when the person asks to answer. A request without delegation can open
+automatically once the screen is free. Activating the action opens the live request without answering it;
+settling or withdrawing that request returns to the interrupted modal — a route
+drawer, Configure, the Sidekick's question, the catalog or an inspection — with
+its input and the control that held focus. A request that arrived under a modal opens by itself once the
+screen is free again. A frozen position presents no live request.
+
+The drawer shows remaining time only for an effective deadline the host knows,
+never an estimated one. An ACP Prompt's timeout is counted inside its provider
+runtime from a moment the host does not observe, so no current provider gives
+the REPL a known deadline and the drawer shows no countdown; an unbounded
+Prompt shows none either. Presenting a request never changes its deadline. A
+request that expires or is withdrawn retires its drawer, its `Permission
+requested` action and its Sidekick actions, including while its turn is still
+cleaning up. A late activation, choice or delegated reply addressed to it
+settles nothing, including any later request.
+
+While the Sidekick reply that submitted the Round is still waiting in its
+Submit, the drawer and the submitting exchange offer **Let Sidekick decide**
+for that one request. The control is bound to the exact live request, the Round
+entry whose turn asked, and that Sidekick reply. With Follow on at arrival, the
+REPL starts this decision once, even while another request is open. With Follow
+off, the person may activate it explicitly. A request from a person-submitted
+Round waits for the person. Redraws and later changes to Follow do not start a
+consultation for a pending request. Each activation sends one prompt
+to the Sidekick's agent in a separate one-prompt conversation: a fresh identity,
+an in-memory history, the active conversation's agent, model and effort, and the
+Sidekick's restricted installation with no native tools, MCP servers, native
+permissions, response evaluation or controls. The held conversation, its
+dispatcher and the waiting Submit are untouched, so the decision cannot queue
+behind the Submit it is unblocking. The prompt carries the originating message,
+Round, asking turn, command, title, tool-input description and every offered option's `optionId`, name
+and kind as untrusted JSON data, and asks for exactly one JSON object naming one
+offered `optionId`.
+
+One attempt runs per request; a second activation while it runs does nothing,
+and the drawer and chat say Sidekick is deciding. A reply that is not one such
+object, names an option not offered, or arrives after the request changed
+settles nothing; the reason is shown and the person may answer directly or
+use **Let Sidekick decide** again. Immediately before delivery the reply is checked against the same live
+request and attempt. The first accepted choice, direct or delegated, settles the
+request and records who made it in the same step. For a person-submitted Round,
+the transcript shows that decision under its Round heading. An answered, withdrawn or
+expired request invalidates its attempt before anything else runs; the
+attempt's cancellation is then joined by a task the screen owns, off its frame
+loop, so a provider slow to acknowledge it holds nothing the person is using.
+Sidekick Stop invalidates and cancels it the same way, and command teardown
+joins it. A consultation that fails or throws fails only that attempt. Each
+consultation keeps its provider session record in memory and leaves none in the
+machine session store. Sidekick Stop leaves the admitted Round and its request directly
+answerable.
+
+When the tool call carries a string `rawInput.command`, the drawer shows that
+command whole, wrapped to the drawer, even where the provider's title is
+generic. While the Sidekick's chat is drawn, the drawer covers only the
+Transcript and selected work, so the chat that submitted the Round stays
+readable beside it. A choice that
 lasts says it lasts *for this Agent session*, because nothing here can make a
 rule that outlives the conversation asking. The drawer is windowed like the list
 behind it, so however many options a provider offers, each one can be reached and
@@ -1394,7 +1495,8 @@ editable value. Escape closes the top drawer, including the catalog.
 
 History over a held form or Configure contains input in its own modal and closes
 to the exact surviving opener. Form values and carets remain held underneath.
-Permission close settles its denial before restoring its waiting turn; entry
+Permission close settles its denial before restoring its waiting turn, or the
+modal it interrupted; entry
 question close discards its values, Sidekick question close keeps them, and
 Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
@@ -1407,7 +1509,7 @@ guidance. Above Content, show what Enter does for the focused control, Esc to
 close, Tab to move, and PageUp/PageDown to read more. Keep reading and editing
 directions appropriate to the focused control. Fit this guidance to the measured
 drawer width in as many rows as it takes. Its rows reduce the scrolling Content
-window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size) omits these guidance rows.
+window, and the fixed controls stay reachable. The [draft discard confirmation](#what-the-screen-does-at-each-size), the live permission drawer and the entry's own question drawer omit these guidance rows: those show what is asked and the controls that answer it, and their keys behave as described above.
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
@@ -1804,13 +1906,43 @@ leaves only that conversation's rows, whichever owner did them. **All sessions**
 brings them all back. The choices are put away again by choosing one or by
 activating the selector a second time, and putting them away chooses nothing.
 
-The **Round reading** in the centre names the entry and the scopes you are
-reading as breadcrumbs, with the way to the Entries catalog in front of them, and
-shows that entry's exact source, its execution state and its results. Every name
-in that trail except the last one is a way back out to it: the reading is already
-at the last, and choosing an outer name leaves the reading there with the scopes
-beneath it no longer selected — the same thing choosing that scope's row in the
-catalog does. **+ New Round** replaces that reading with an inset, outlined Executable
+The **Round pane** in the centre names the entry and the scopes you are
+reading as breadcrumbs and
+shows that entry's source, execution state and results. At the live head of a
+successful sequential Round, the reading starts with the admitted document.
+A self-closing call gives its authored slot to the recorded definition. Each
+line of the definition starts at the slot’s column plus its own indentation.
+An authored pair keeps its opening and closing delimiters around its content.
+The breadcrumb retains the complete entered path. Each caller keeps its
+surrounding text and pending instructions in document order.
+
+A visible entered delimiter carries its phase badge at the pane’s right inner
+edge on its first display line. Only the deepest current instruction carries
+the instruction marker. A running timer is active. A reported wait shows
+waiting. An exiting delimiter carries exit while it remains visible. On return
+the occurrence’s rendered contribution takes its slot. Pending instructions
+and returned values carry no badge.
+
+A running Prompt shows its authored question and the cleared reply prefix for
+that invocation. Public tool activity is a separate status. An uncaptured
+Prompt contributes its accepted final return, even when it differs from the
+streamed text. A captured Prompt publishes its binding under the usual
+expansion rules. Reading a Round performs no component or provider work.
+
+Following moves the viewport only far enough to reveal the current instruction.
+Manually scrolling holds the older visible line at its screen row as execution
+advances below it. Activating a live breadcrumb name with the pointer or
+keyboard opens the recorded Markdown in the same pane. When only the call
+was recorded, the pane labels its verbatim source **Invocation**. The reader
+keeps the source, focus, text selection and scroll through child return,
+selected component return and Round completion.
+
+The standard button at the top right shows a static cyan (`#7fd3e8`)
+**● running**. Activating it follows the instruction executing at that moment
+and resumes automatic following. On successful completion the button reads
+**Completed**. When a source is pinned, activating **Completed** opens the
+final Output. The selected innermost breadcrumb opens the Entries catalog and
+regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
@@ -1819,14 +1951,14 @@ conversation and unsent Message remain available.
 Immediately below the editor, the secondary **Discard** and filled primary
 **Submit** actions align right with one cell between them. Empty Submit is
 disabled and skipped by Tab. Discarding an empty editor restores the prior
-selected work immediately. With any text, **Discard this draft?** opens with
+selection in the Round pane immediately. With any text, **Discard this draft?** opens with
 **Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
 immediately below the question. Keep editing or Escape restores editor focus, text
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
 At 160×36, History marks the open draft with a pencil and places the single
-**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Resizing
+**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
@@ -1906,7 +2038,7 @@ not support shows the refusal above and recovers when the window grows.
 
 At narrow, the outlets the route did not select remain in the model and
 are not on the screen: it is in no cell, in no target map, and no pointer reaches
-it. What stays is the way between them: Sessions, Entries and Sidekick are on the narrow surface bar, because a screen you cannot leave is not one this route may put
+it. What stays is the way between them: Sessions, Rounds and Sidekick are on the narrow workspace surface bar, because a screen you cannot leave is not one this route may put
 you on.
 
 The narrow Tab cycle is Surface bar -> routed content -> composer when present
@@ -1954,7 +2086,7 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-When visible, History occupies one compact row with one leading `[History]` button,
+When visible, History occupies one compact row with one leading `History` button,
 one mark for each entry in
 admission order, the head's own state, and the controls that are available now.
 It is a map of the whole recorded order, which is the one thing on this screen
@@ -2090,11 +2222,12 @@ whatever the thing that failed said, and what failed may be a compiler; the
 unbounded text stays in the file, which is where something unbounded belongs. An
 entry that did not fail is given no failure text.
 
-**A waiting permission is announced, not taken.** Permission belongs to Sessions.
-A request arriving while another surface is being read says that it is waiting and
-where it is answered; it moves no route, opens no drawer, takes no focus, and
-changes neither the selected entry, the conversation filter, the draft nor the
-history position. The control that answers it is the one Sessions already had.
+**A waiting permission is presented, not decided.** Permission belongs to
+Sessions. A live request that needs a person opens the Sessions permission drawer
+on a free screen and changes neither the draft nor the history position. Under
+another modal it is offered as `Permission requested`, and that modal keeps focus
+and its input. Neither presentation answers the request. The control that answers
+it is the one Sessions already had.
 
 **A frozen position says what it cannot do.** It begins by naming itself, states
 that submitting is unavailable there, and offers the way back to the head as a
@@ -2242,8 +2375,9 @@ The canonical addresses use the Round's entry path with `view=source` or
 Round and tab. The next-entry draft stays available when the reader returns to
 the editor. Opening a completed Round performs no evaluation.
 
-An unfinished entry or a nested execution scope keeps its annotated reading
-with Output followed by Source. With no explicit entry, the reading follows
+At the live head, the active component document keeps the entry's already-emitted
+Output and command channels in the same reading. A frozen unfinished entry or a
+nested scope without a live occurrence keeps its annotated Output and Source. With no explicit entry, the reading follows
 the last entry the prefix admitted.
 
 Output says which of four things is true, and never two of them. Text still
@@ -2312,6 +2446,16 @@ round has one teal `Round N · ● running` heading with a green `[R]` chip on a
 keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›`.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
+
+Each pending native permission request stays under the Round that submitted it,
+including when another message arrives. The request shows the command the agent
+wants to run (or the prompt headline when there is no command). Its filled
+**Answer permission** button appears directly below and opens the live request.
+When delegation is available, **Let Sidekick decide** sits beside it on the same
+row. If delegation fails, the reason appears between the command or prompt and
+its buttons. Once this process settles the request, the submitting exchange shows which
+choice was made and whether the person or Sidekick decided it. None of these
+lines is retained.
 
 While a Sidekick Round runs with Follow off, its status ends with the gold
 suffix `· Follow off, won’t continue`. When the Round completes and the Sidekick
@@ -2482,7 +2626,10 @@ depth; that indent is display, and no source byte or offset moves with it. The r
 status column are reserved first, from measurements rather than character
 counts, and the column is wide enough for every reading a badge can hold —
 including a cleanup wait, which says two things at once — so an element
-settling cannot reflow the document beside it.
+settling cannot reflow the document beside it. A completed Round's Output tab
+is the exception: it carries no lifecycle badges, so it reserves only the rail
+and the gap after it and gives the remaining body width to its text, while
+Source and live readings keep the status column reserved.
 
 The Round editor keeps each source line on one row and scrolls it sideways to
 reveal the caret. Measure the outline and inset as part of the pane. Fit the
@@ -4672,6 +4819,12 @@ in the control outcome and adds the corresponding PNG to the next live
 feedback prompt, in control order. Image bytes remain in the session assets
 and the live request. Recovered feedback gives the retained references and
 asks the agent to request the assets again if it needs to see them.
+
+A Round permission delegated to Sidekick is not a Sidekick message. It never
+enters the dispatch service, reserves no active cycle, appends no message and
+waits behind nothing: it runs as one prompt in its own short-lived conversation
+while the exchange that submitted the Round stays in its Submit. See
+[Permission: a live request, and a retained audit](#permission-a-live-request-and-a-retained-audit).
 
 One shared dispatch service owns a Sidekick message exchange through generation,
 control evaluation, automatic feedback and joined cleanup. UI Send and Retry

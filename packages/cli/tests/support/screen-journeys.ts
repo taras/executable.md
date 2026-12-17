@@ -64,7 +64,7 @@ export const SIDEKICK_PANE: ScreenScope = {
       top: 0,
       left: 0,
       right: reading.size.columns,
-      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("[History]") ? 1 : 0),
+      bottom: reading.size.rows - (reading.rows.at(-1)?.includes("History") ? 1 : 0),
     }),
   },
 };
@@ -358,7 +358,7 @@ export function entrySettles(
  * an outcome.
  */
 export function railMark(reading: ScreenReading, order: number): string | undefined {
-  const band = reading.rows.find((row) => row.includes("[History]")) ?? "";
+  const band = reading.rows.at(-1) ?? "";
   const rail = band.split("\u2500\u2500")[0] ?? "";
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
@@ -372,18 +372,49 @@ export function drawerOpen(reading: ScreenReading): boolean {
   return reading.shows("[close]");
 }
 
+export function* openEntryCatalog(page: ReplPage): Operation<void> {
+  const breadcrumb = (one: ScreenReading) =>
+    one.rows.find((line) => /› (Entry \d+|Round \d+|No entry yet)/.test(line));
+  if (!breadcrumb(page.screen())) {
+    yield* page.type("\x073");
+    yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
+  }
+  const heading = breadcrumb(page.screen())!;
+  const offset = heading.lastIndexOf("›");
+  yield* page.press("›", {
+    onRow: heading,
+    within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
+  });
+  const opened = yield* page.until(
+    "the selected source or Entries catalog",
+    (one) => one.shows("[close]") || one.shows("Markdown definition") || one.shows("Invocation"),
+  );
+  if (!opened.shows("[close]")) {
+    yield* page.key("Enter");
+  }
+  yield* page.until(
+    "the Entries catalog owning its controls",
+    (one) =>
+      one.shows("[close]") &&
+      one.shows(one.size.columns <= 72 ? "Enter activates" : "Enter or click activates"),
+  );
+}
+
+/** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
+export function* openHistoryRounds(page: ReplPage): Operation<void> {
+  yield* page.press("History", { onRow: "[exit]" });
+  const opened = yield* page.until("History opens", (one) => one.shows("Positions"));
+  if (!opened.shows("[Positions]")) {
+    yield* page.press("Positions", { onRow: "[exit]" });
+  }
+}
+
 /** Open the History drawer and wait for the positions it offers. */
 export function* openHistoryPositions(page: ReplPage): Operation<void> {
-  yield* page.press("[History]");
+  yield* openHistoryRounds(page);
   yield* page.until(
     "the History drawer owning its keys",
-    (one) =>
-      drawerOpen(one) &&
-      one.rows.some(
-        (row) =>
-          row.includes("History") && !row.includes("[History]") && !row.includes("opens History"),
-      ) &&
-      !one.shows("Enter opens"),
+    (one) => drawerOpen(one) && one.shows("[Positions]") && !one.shows("Enter opens"),
   );
   yield* page.press("[Positions]");
   yield* page.until("all retained positions", (one) => one.shows("[Rounds]"));

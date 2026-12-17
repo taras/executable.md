@@ -235,14 +235,9 @@ export function* scanSecrets(content: string): Operation<SecretFinding[]> {
  * answer `false`. Only an execution whose host explicitly disabled detection
  * clears everything, without a scanner existing to invoke.
  *
- * It has two callers, both of them bridges out of an execution's own source:
- * the output bridge `execute()` owns, and the live observation a canonical
- * prompt offers an observing host. Each asks the same question — may this
- * leave — about the execution it is running in, which is why neither may
- * answer for the other. It crosses `./host` only, beside
- * {@link retainsOptionalText}, so the Agent package's prompt bridge asks it;
- * the root and `./api` omit it, because outside those bridges its answer is
- * worth nothing.
+ * The document output bridge projects protected inputs before this scanner
+ * decision. Whole Prompt previews use {@link retainsOptionalText} to check
+ * protected values and detection together.
  */
 export function* clearsLiveOutput(content: string): Operation<boolean> {
   let detection: ExecutionDetection;

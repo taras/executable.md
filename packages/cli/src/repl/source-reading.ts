@@ -41,6 +41,7 @@
 
 import { inspectSource } from "@executablemd/core";
 import type { SourceElement } from "@executablemd/core";
+import type { RoundPassage } from "./round-document.ts";
 import type { ReplEntry, ReplGenerated, ReplScope } from "./model.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
 import { styleOf } from "./presentation-style.ts";
@@ -91,6 +92,7 @@ export const READING_STATUSES: readonly string[] = Object.freeze([
 export interface ReplReadingLine extends ReplMarkdownLine {
   /** Stable within one reading, so a window and a target agree on a row. */
   readonly key: string;
+  readonly instruction?: boolean;
   /** Which region this line is in, as a rail role. */
   readonly rail: ReplPresentationRole;
   /** How deeply nested the region is, counted from the entry's own source. */
@@ -332,11 +334,41 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
   });
 }
 
-/**
- * Rendered Output as the Markdown it was written in, in lines nothing has been
- * observed in. The live text and the retained result take the same path, so a
- * settled reading draws what its last live frame drew.
- */
+/** Fit-ready lines for the caller text, entered invocations and their bodies. */
+export function documentLines(
+  passages: readonly RoundPassage[],
+  formatted?: ReplMarkdownStore,
+  reply?: string,
+): readonly ReplReadingLine[] {
+  return passages.flatMap((part) => {
+    if (part.reply && reply === undefined) {
+      return [];
+    }
+    const text = part.reply ? "Reply\n\n" + (reply ?? "") + "▍" : part.text;
+    const call = part.invocation;
+    const observed = observation(call);
+    const badge = observed.closing ?? observed.opening;
+    const lines = call
+      ? plain(text, part.key, styleOf("source"))
+      : written(text, part.key, styleOf("output"), formatted);
+    return lines.map((one, i) => ({
+      ...one,
+      key: part.lineKeys?.[i] ?? (i === 0 ? part.key : one.key),
+      ...(part.indent &&
+        one.text && {
+          text: part.indent + one.text,
+          ...(one.table && {
+            table: { ...one.table, prefix: part.indent.length + one.table.prefix },
+          }),
+          runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...one.runs]),
+        }),
+      instruction: i === 0 && part.instruction,
+      badge: i === 0 && badge.length ? badge : undefined,
+      rail: observed.rail,
+    }));
+  });
+}
+
 function written(
   text: string,
   prefix: string,
@@ -356,6 +388,19 @@ function written(
         }),
     ),
   );
+}
+
+/** Show the retained occurrence identified by a step location. */
+export function stepReading(label: string, text: string): ReplReading {
+  return {
+    tab: "output",
+    output: {
+      caption: label,
+      captionStyle: styleOf("pane-heading"),
+      lines: plain(text, "step", styleOf("source")),
+    },
+    source: NO_READING.source,
+  };
 }
 
 /** Text as lines nothing has been observed in. */
@@ -554,7 +599,7 @@ class Build {
     prefix: string,
     call: ReplOccurrence | undefined,
   ): void {
-    const observed = this.#observed(call);
+    const observed = observation(call);
     // A self-closing element has one delimiter, so whatever would have been
     // said beside its closing tag is said beside the only tag it has. Dropping
     // it would leave an element that plainly settled reading as unobserved.
@@ -683,48 +728,6 @@ class Build {
   }
 
   /**
-   * What has actually been observed of this element, or nothing.
-   *
-   * Matched on the entry's own lifecycle reading, the recorded source position
-   * and the fragment that position belongs to. A retained prefix has no
-   * observations at all, so every element in it reads as unobserved — which is
-   * the truth: static syntax does not prove execution.
-   */
-  #observed(one: ReplOccurrence | undefined): Observation {
-    if (one === undefined) {
-      return UNOBSERVED;
-    }
-    const waiting = one.waiting.length > 0;
-    switch (one.phase) {
-      case "enter":
-        return reading(waiting ? "rail-waiting" : "rail-active", waiting ? ["waiting"] : ["enter"]);
-      case "active":
-        return reading(
-          waiting ? "rail-waiting" : "rail-active",
-          waiting ? ["waiting"] : ["active"],
-        );
-      // An element whose body returned is releasing what it acquired. The wait
-      // is said as well as the exit, and the rail stays the exit's: a cleanup
-      // wait is a thing happening *during* exit, not instead of it.
-      case "exit":
-        return reading("rail-exit", [], waiting ? ["exit", "waiting"] : ["exit"]);
-      case "settled":
-        return reading("rail-settled", [], ["settled"]);
-      case "failed":
-        return reading("rail-settled", [], ["failed"]);
-      // This terminal's existing word for a reading that stopped. The archive
-      // gave cancellation no glyph, and inventing one would make it a seventh
-      // phase nobody specified.
-      case "cancelled":
-        return Object.freeze({
-          rail: "rail-settled" as const,
-          opening: Object.freeze([]),
-          closing: tokenRuns([{ text: "cancelled", token: "waiting" }]),
-        });
-    }
-  }
-
-  /**
    * Every call of this element, in the order they were observed.
    *
    * A document that writes one element inside a `<Loop>`, or writes the same
@@ -821,6 +824,45 @@ function admittedAt(
     return false;
   }
   return position.offset === element.opening.start && position.generatedSource === generated;
+}
+
+/**
+ * What has actually been observed of this element, or nothing.
+ *
+ * Matched on the entry's own lifecycle reading, the recorded source position
+ * and the fragment that position belongs to. A retained prefix has no
+ * observations at all, so every element in it reads as unobserved — which is
+ * the truth: static syntax does not prove execution.
+ */
+function observation(one: ReplOccurrence | undefined): Observation {
+  if (one === undefined) {
+    return UNOBSERVED;
+  }
+  const waiting = one.waiting.length > 0;
+  switch (one.phase) {
+    case "enter":
+      return reading(waiting ? "rail-waiting" : "rail-active", waiting ? ["waiting"] : ["enter"]);
+    case "active":
+      return reading(waiting ? "rail-waiting" : "rail-active", waiting ? ["waiting"] : ["active"]);
+    // An element whose body returned is releasing what it acquired. The wait
+    // is said as well as the exit, and the rail stays the exit's: a cleanup
+    // wait is a thing happening *during* exit, not instead of it.
+    case "exit":
+      return reading("rail-exit", [], waiting ? ["exit", "waiting"] : ["exit"]);
+    case "settled":
+      return reading("rail-settled", [], ["settled"]);
+    case "failed":
+      return reading("rail-settled", [], ["failed"]);
+    // This terminal's existing word for a reading that stopped. The archive
+    // gave cancellation no glyph, and inventing one would make it a seventh
+    // phase nobody specified.
+    case "cancelled":
+      return Object.freeze({
+        rail: "rail-settled" as const,
+        opening: Object.freeze([]),
+        closing: tokenRuns([{ text: "cancelled", token: "waiting" }]),
+      });
+  }
 }
 
 function reading(

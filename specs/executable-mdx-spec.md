@@ -6290,6 +6290,20 @@ that is slow or absent delays nothing: execution never waits for an observer.
 A consumer that must see the terminal phase belongs to an owner that outlives
 the dispatch.
 
+A trusted host can call `wantComponentContribution(request)` before delegating
+an issued request. After delegation returns, `takeComponentContribution(request)`
+consumes the rendered text that this Markdown or function component contributed
+at its caller's invocation. This reading is available while the caller is still
+running. Identical invocations have distinct requests. The text comprises the
+selected output of this call, excluding surrounding caller output.
+
+A capture, empty render, error segment, or text withheld by the producing
+execution's optional-text clearance yields `undefined`. This clearance checks
+protected inputs even when secret detection is disabled. Taking an unrequested
+or already consumed contribution also yields `undefined`. Only an interested
+host incurs the additional rendering and clearance work. The public expansion
+phases carry no contribution.
+
 Every path that expands authored work crosses this once: Markdown, function
 and value or captured component bodies, and the structural constructs `<If>`,
 `<Each>`, `<Loop>`, `<All>` and `<Switch>`, together with the selected

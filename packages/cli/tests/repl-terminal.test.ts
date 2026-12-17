@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 /**
  * The terminal platform (#848 F1, H1, H2).
  *
@@ -339,7 +340,7 @@ describe("REPL terminal: responsive semantic frames", () => {
 
     // Each pane holds its own controls and no other pane's.
     expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:selector"))).toBe(true);
-    expect(within(bounds("box:transcript"), frame.boundsOf("entries:heading"))).toBe(true);
+    expect(within(bounds("box:transcript"), frame.boundsOf("work:crumbs"))).toBe(true);
     expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
@@ -588,8 +589,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       // surface, for the full width of the footer: the controls it carries sit
       // inside it.
       const rows = app.presenter.grid.rows();
-      expect(rows[history.y]).toContain("[History]");
-      expect(rows[0]).not.toContain("[History]");
+      expect(rows[history.y]).toContain("History");
+      expect(rows[0]).not.toContain("History");
       for (const key of ["footer:history", "footer:exit"]) {
         expect([key, within(history, frame.boundsOf(key))]).toEqual([key, true]);
       }
@@ -642,14 +643,16 @@ describe("REPL terminal: responsive semantic frames", () => {
       expect(sorted[at].bounds.x).toBeGreaterThanOrEqual(left.x + left.width);
     }
 
-    // The band is not a control: it is read, and the positions it labels are
-    // selected in the History drawer. So no column of its map answers a pointer.
+    // Each live chip owns its cells. Unused map space has no pointer target.
     const band = frame.regionOf("box:history:map");
     if (band === undefined) {
       throw new Error("the History row draws no map");
     }
     for (let x = band.x; x < band.x + band.width; x += 1) {
-      expect([x, map.at(x, band.y)]).toEqual([x, undefined]);
+      const chip = placed.find(
+        (target) => target.bounds.x <= x && x < target.bounds.x + target.bounds.width,
+      );
+      expect([x, map.at(x, band.y)]).toEqual([x, chip?.node]);
     }
   });
 
@@ -2513,7 +2516,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     // Focus is walked to the control the way a person walks it: with Tab.
     for (let press = 0; press < 40; press += 1) {
       const held = tree.focused();
-      if (held !== undefined && tree.keyOf(held) === "entries:heading") {
+      if (held !== undefined && tree.keyOf(held) === "work:crumbs") {
         break;
       }
       acted(yield* tree.dispatch({ kind: "key", key: "Tab" }));
@@ -2522,10 +2525,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     expect(byKey.outcome).toBe("action");
 
     const control = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "entries:heading",
+      (target) => tree.keyOf(target.node) === "work:crumbs",
     );
     if (control === undefined) {
-      throw new Error("the Entries heading is drawn and targetable");
+      throw new Error("the Entries breadcrumb is drawn and targetable");
     }
     const pointer = resolvePointer(rendered, {
       column: control.bounds.x,
@@ -2578,10 +2581,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const rendered = frame.committed.rendered;
 
     const control = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "entries:heading",
+      (target) => tree.keyOf(target.node) === "work:crumbs",
     );
     if (control === undefined) {
-      throw new Error("the Entries heading is drawn and targetable");
+      throw new Error("the current breadcrumb is drawn and targetable");
     }
     const pointer = resolvePointer(rendered, {
       column: control.bounds.x,
@@ -2645,21 +2648,21 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
   beforeEach(journalBeforeEach(OWNER));
   it("TL6: a drawer is visible with its way out while the footer remains readable", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     const opened = yield* page.until("the History drawer", (one) => one.shows("[close]"));
     expect(opened.shows("History")).toBe(true);
-    expect(opened.shows("[History]")).toBe(true);
+    expect(opened.rows.at(-1)).toContain("History");
     expect(opened.shows("[exit]")).toBe(true);
   });
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
 
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("[close]")).toBe(true);
-    expect(narrow.shows("[History]")).toBe(true);
+    expect(narrow.rows.at(-1)).toContain("History");
     expect(narrow.shows("[exit]")).toBe(true);
 
     const wide = yield* page.resize(WIDE);
@@ -2716,7 +2719,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
     yield* draftText(page, "kept in the Draft");
-    yield* page.press("[History]");
+    yield* openHistoryRounds(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
     yield* page.type("stray");
     yield* page.press("[close]");
@@ -3097,12 +3100,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     const total = 24;
     for (let order = 1; order <= total; order += 1) {
       yield* submitPast(page, order);
-      const row = page.screen().rows.find((one) => one.includes("[History]")) ?? "";
-      expect([order, row.includes("[History]"), row.includes("[exit]")]).toEqual([
-        order,
-        true,
-        true,
-      ]);
+      const row = page.screen().rows.at(-1) ?? "";
+      expect([order, row.includes("History"), row.includes("[exit]")]).toEqual([order, true, true]);
     }
     // The earliest entry's own result is still the rail's reading, not only
     // the latest one.
@@ -3139,8 +3138,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     for (let order = 1; order <= 30; order += 1) {
       yield* submitPast(page, order);
     }
-    const row = page.screen().rows.find((one) => one.includes("[History]")) ?? "";
-    expect(row.includes("[History]")).toBe(true);
+    const row = page.screen().rows.at(-1) ?? "";
+    expect(row.includes("History")).toBe(true);
     expect(row.includes("[exit]")).toBe(true);
   });
 });

@@ -1265,7 +1265,6 @@ interface RuntimeBoundary {
     readonly sessionKey?: string;
     readonly cwd?: string;
     readonly resumeSessionId?: string;
-    readonly requestedModel?: string;
   }[];
   create(options: AcpRuntimeOptions): ProbeCapableRuntime;
 }
@@ -1290,9 +1289,6 @@ function runtimeBoundary(): RuntimeBoundary {
                 ...(input.resumeSessionId === undefined
                   ? {}
                   : { resumeSessionId: input.resumeSessionId }),
-                ...(input.requestedModel === undefined
-                  ? {}
-                  : { requestedModel: input.requestedModel }),
               });
               return target.ensureSession(input);
             };

@@ -1,3 +1,4 @@
+import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { todoPlugin } from "../src/repl/todo/plugin.ts";
 import { Plugin } from "@executablemd/core/api";
 import { defineReplTab, type ReplPluginInstallation } from "../api.ts";
@@ -92,7 +93,7 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
       yield* visible(terminal.terminal, "Sessions", frames);
-      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Entries"))) {
+      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Rounds"))) {
         yield* click(terminal.terminal, "Sidekick");
       }
       yield* visible(terminal.terminal, "[Start new chat]", frames);
@@ -898,7 +899,7 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    yield* click("Entries");
+    yield* click("› Entry 1");
     yield* visible(terminal.terminal, ">   1. [ok]");
     yield* click("1. [ok]");
     yield* visible(terminal.terminal, "Entry 1");
@@ -978,6 +979,7 @@ describe("headless live UI", () => {
     });
     held.host.fake.script({ requestsTool: "Write", reply: "Synthetic native work completed." });
     held.host.fake.script({ reply: "<Output>Permission round completed.</Output>" });
+    yield* click("∞");
     const working = yield* held.root.session.submit(promptChild("Run the permission entry."));
     if (!working.ok) {
       throw working.error;
@@ -993,11 +995,23 @@ describe("headless live UI", () => {
         }),
       );
     expect(stalePermission.presentationId).not.toBe(permission.presentationId);
-    yield* visible(terminal.terminal, "asks: Write");
-    yield* click("asks: Write");
-    yield* visible(terminal.terminal, "[Allow]");
-    yield* visible(terminal.terminal, "Enter decides");
-    yield* held.input.input(terminal.terminal, "\r");
+    // The live request opened its own drawer on the attached screen.
+    const actionRow = " Allow   Reject   Let Sidekick decide ";
+    yield* visible(terminal.terminal, actionRow);
+    const buttons = yield* locate(terminal.terminal, actionRow);
+    let column = buttons.column;
+    for (const label of ["Allow", "Reject", "Let Sidekick decide"]) {
+      for (let offset = 0; offset < label.length + 2; offset += 1) {
+        expect(terminal.terminal.screen?.styleAt(column + offset, buttons.row).background).toBe(
+          REPL_PALETTE.buttonSurface,
+        );
+      }
+      column += label.length + 3;
+    }
+    // Arrival focuses the request's reading, where Enter decides nothing; the
+    // person chooses on purpose. The drawer carries no key instructions.
+    expect(shownOn(terminal.terminal, "Tab regions")).toBe(false);
+    yield* click("Allow");
     const completed = yield* working.value.join();
     if (!completed.ok) {
       throw completed.error;

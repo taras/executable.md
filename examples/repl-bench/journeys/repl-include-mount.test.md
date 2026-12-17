@@ -70,7 +70,8 @@
       <ReplBench.WaitForText text="Ready for Entry 2" />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
-      <ReplBench.WaitForText text="Source" />
+      <ReplBench.WaitForText text="Source" row={2} as="source" />
+      <ReplBench.Click at={source} />
       <ReplBench.WaitForText text="<Greeting />" />
       <ReplBench.WaitForText text="<ExternalOnly />" />
       <ReplBench.Key key="Ctrl+C" />
@@ -216,7 +217,7 @@
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="Ready for Entry 3" />
-        <ReplBench.WaitForText text="Entries" row={1} as="catalog" />
+        <ReplBench.WaitForText text="› Entry 2" row={1} as="catalog" />
         <ReplBench.Click at={catalog} />
         <ReplBench.WaitForText text="2. [ok]" as="entry" />
         <ReplBench.Click at={entry} />

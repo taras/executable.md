@@ -75,7 +75,7 @@
 
       <Repl.Focus.Transcript />
       <Repl.Focus.History />
-      <Terminal.WaitForText text="> [History]" bold={true} />
+      <Terminal.WaitForText text=">History" bold={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[close]" />
       <Terminal.Key key="Ctrl+G" />
@@ -107,7 +107,7 @@
       <Repl.Focus.Transcript />
       <Terminal.WaitForText text="> All sessions" />
       <Repl.Focus.SelectedWork />
-      <Terminal.WaitForText text="> Entries" />
+      <Terminal.WaitForText text="> › No entry yet" row={1} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="> + New Round" />
       <Repl.Focus.Tabs />
@@ -117,7 +117,7 @@
       <Repl.Focus.Todo />
       <Terminal.WaitForText text="> TODO" />
       <Repl.Focus.History />
-      <Terminal.WaitForText text="> [History]" />
+      <Terminal.WaitForText text=">History" />
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />

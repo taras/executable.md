@@ -41,6 +41,7 @@ jobs:
       issues: write
     outputs:
       source: ${{ steps.reconcile.outputs.triage }}
+      retry: ${{ steps.reconcile.outputs.retry }}
     steps:
       # `main`, never the ref that woke this job: it holds `issues: write`, so
       # everything it executes has to be trusted code.
@@ -61,19 +62,101 @@ jobs:
           deno run --frozen --allow-env --allow-run=gh \
             --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
 
-  triage:
+  # A first attempt that failed only because Deno lost an npm download is rerun
+  # instead of reported. A rerun this token starts need not deliver its own
+  # `workflow_run` event, so this job also waits for the rerun to complete —
+  # outside the report lane, which stays free meanwhile. Only this job may rerun
+  # a workflow, and that is all it may do.
+  retry:
     needs: report
-    if: needs.report.outputs.source != ''
+    if: needs.report.outputs.retry != ''
+    # Wake-ups that classify the same attempt queue here, and the later one
+    # finds the run already rerun and waits for the same attempt.
+    concurrency:
+      group: main-health-retry-${{ fromJSON(needs.report.outputs.retry || '{}').run }}
+    runs-on: ubuntu-latest
+    # Rerun jobs can queue for most of an hour and take hours to complete, so
+    # the wait spends nearly all of a hosted job's 360 minutes.
+    timeout-minutes: 350
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Rerun the failed jobs of the classified CI attempt and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RETRY: ${{ needs.report.outputs.retry }}
+        run: deno run --frozen --allow-env --allow-run=gh scripts/retry-main-health.ts
+
+  # Whatever the retry job ended with — a completed rerun, a refused or failed
+  # request, a wait that timed out, or cancellation — this reconciles main again
+  # in the report job's lane with recovery disabled. A green rerun writes
+  # nothing, and a red one opens an ordinary incident with triage. It reconciles
+  # whatever is authoritative now: queued in this lane, it can displace a newer
+  # pending report job whose red would otherwise be lost. A completion event
+  # the rerun does deliver reconciles in the same lane, and the incident's
+  # marker keeps the second one from writing again. When the retry job did not
+  # see the rerun complete and that rerun is still authoritative and pending,
+  # no event is promised to report it, so the first attempt's known failure is
+  # reported with the retry's outcome unknown.
+  after-retry:
+    needs: [report, retry]
+    if: always() && needs.report.outputs.retry != ''
+    concurrency:
+      group: main-health
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    outputs:
+      source: ${{ steps.reconcile.outputs.triage }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: main
+
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.9.5
+
+      - name: Reconcile main without recovery
+        id: reconcile
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RECOVERY: disabled
+          UNOBSERVED_RETRY: ${{ needs.retry.result != 'success' && needs.report.outputs.retry || '' }}
+        run: |
+          deno run --frozen --allow-env --allow-run=gh \
+            --allow-read="$GITHUB_OUTPUT" --allow-write="$GITHUB_OUTPUT" scripts/main-health.ts
+
+  # At most one of `report` and `after-retry` hands over a source.
+  triage:
+    needs: [report, after-retry]
+    if: >-
+      !cancelled() && (needs.report.outputs.source != '' || needs['after-retry'].outputs.source != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read
       contents: read
     outputs:
+      source: ${{ needs.report.outputs.source || needs['after-retry'].outputs.source }}
       receipt: ${{ steps.receipt.outputs.judgments }}
       artifact: ${{ steps.diagnostics.outputs.artifact-id }}
     env:
-      SOURCE: ${{ needs.report.outputs.source }}
+      SOURCE: ${{ needs.report.outputs.source || needs['after-retry'].outputs.source }}
     steps:
       - name: Record the selected CI attempt
         id: source
@@ -180,10 +263,14 @@ jobs:
           retention-days: 7
 
   publish-triage:
-    needs: [report, triage]
-    if: needs.triage.outputs.receipt != '' && needs.triage.outputs.artifact != ''
+    needs: triage
+    # A status function, because `after-retry` is usually skipped and a skipped
+    # ancestor would otherwise skip this job too.
+    if: >-
+      !cancelled() && needs.triage.result == 'success' &&
+      needs.triage.outputs.receipt != '' && needs.triage.outputs.artifact != ''
     concurrency:
-      group: main-health-triage-${{ fromJSON(needs.report.outputs.source || '{}').incident }}-${{ fromJSON(needs.report.outputs.source || '{}').run }}-${{ fromJSON(needs.report.outputs.source || '{}').first }}
+      group: main-health-triage-${{ fromJSON(needs.triage.outputs.source || '{}').incident }}-${{ fromJSON(needs.triage.outputs.source || '{}').run }}-${{ fromJSON(needs.triage.outputs.source || '{}').first }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -202,7 +289,7 @@ jobs:
       - name: Publish the validated judgment to its incident
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE: ${{ needs.report.outputs.source }}
+          SOURCE: ${{ needs.triage.outputs.source }}
           RECEIPT: ${{ needs.triage.outputs.receipt }}
           ARTIFACT: ${{ needs.triage.outputs.artifact }}
         run: deno run --frozen --allow-env --allow-run=gh scripts/publish-main-health-triage.ts

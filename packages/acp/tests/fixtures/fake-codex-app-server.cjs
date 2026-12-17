@@ -17,6 +17,110 @@ const fs = require("node:fs");
 const LOG = process.env.FAKE_CODEX_LOG;
 const ACTIVITY = process.env.FAKE_CODEX_ACTIVITY;
 const { join } = require("node:path");
+const { randomBytes } = require("node:crypto");
+
+/**
+ * A per-thread writer table shared by every App Server a case starts, when
+ * `FAKE_CODEX_WRITERS` names its directory (#1710).
+ *
+ * Each process is one connection and one native writer. Starting or resuming a
+ * thread takes that thread's holder file exclusively, and a thread another
+ * writer holds is refused. A writer leaves its threads when its transport ends,
+ * unless it served a turn `n` for which `retain/<n>` exists: then only the
+ * case's own release clears them. Every step is appended to `events.jsonl`,
+ * whose order is the order the steps happened in across processes. Thread names
+ * are random so two connections never mint the same one, and turn `n`'s reply
+ * is the text of `replies/<n>.txt`, `n` counting turns across the whole table.
+ * Each arriving `turn/start` names the `markers.json` strings its input
+ * carries, and `turn/accepted` follows only for a start the holder made.
+ */
+const WRITERS = process.env.FAKE_CODEX_WRITERS;
+const CONNECTION = `connection-${randomBytes(4).toString("hex")}`;
+const WRITER = `writer-${randomBytes(4).toString("hex")}`;
+let retaining = false;
+
+function event(entry) {
+  if (WRITERS) {
+    fs.appendFileSync(
+      join(WRITERS, "events.jsonl"),
+      JSON.stringify({ ...entry, connection: CONNECTION, writer: WRITER, pid: process.pid }) + "\n",
+    );
+  }
+}
+
+function holderPath(threadId) {
+  return join(WRITERS, "holders", `${threadId}.json`);
+}
+
+/** Take `threadId` for this writer, or answer the writer that already holds it. */
+function acquire(threadId) {
+  try {
+    fs.writeFileSync(
+      holderPath(threadId),
+      JSON.stringify({ thread: threadId, writer: WRITER, connection: CONNECTION }),
+      { flag: "wx" },
+    );
+    event({ event: "acquire", thread: threadId });
+    return undefined;
+  } catch (error) {
+    if (error.code !== "EEXIST") {
+      throw error;
+    }
+    const holder = JSON.parse(fs.readFileSync(holderPath(threadId), "utf8"));
+    return holder.writer === WRITER ? undefined : holder;
+  }
+}
+
+function holds(threadId) {
+  try {
+    return JSON.parse(fs.readFileSync(holderPath(threadId), "utf8")).writer === WRITER;
+  } catch {
+    return false;
+  }
+}
+
+/** Leave every thread this writer holds, unless a turn it served retains them. */
+function leave(reason) {
+  if (retaining) {
+    event({ event: "retained", reason });
+    return;
+  }
+  for (const name of fs.readdirSync(join(WRITERS, "holders"))) {
+    const path = join(WRITERS, "holders", name);
+    const holder = JSON.parse(fs.readFileSync(path, "utf8"));
+    if (holder.writer === WRITER) {
+      fs.rmSync(path);
+      event({ event: "release-ack", thread: holder.thread, holder: WRITER, reason });
+    }
+  }
+}
+
+/** Which of the case's request markers, listed in `markers.json`, a turn's input carries. */
+function markersIn(params) {
+  const path = join(WRITERS, "markers.json");
+  if (!fs.existsSync(path)) {
+    return [];
+  }
+  const input = JSON.stringify(params?.input ?? null);
+  return JSON.parse(fs.readFileSync(path, "utf8")).filter((marker) => input.includes(marker));
+}
+
+/** The table's next turn ordinal, and the reply scripted for it. */
+function nextReply() {
+  const count = join(WRITERS, "turn-count");
+  fs.appendFileSync(count, ".");
+  const ordinal = fs.readFileSync(count, "utf8").length;
+  const path = join(WRITERS, "replies", `${ordinal}.txt`);
+  return { ordinal, text: fs.existsSync(path) ? fs.readFileSync(path, "utf8") : "" };
+}
+
+if (WRITERS) {
+  event({ event: "connected" });
+  process.stdin.on("end", () => {
+    event({ event: "eof" });
+    leave("eof");
+  });
+}
 
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.120.0");
@@ -135,6 +239,9 @@ process.stdin.on("data", (chunk) => {
 function handle(message) {
   log({ direction: "in", method: message.method, id: message.id, params: message.params });
   if (message.id === undefined) {
+    return;
+  }
+  if (WRITERS && writerTable(message)) {
     return;
   }
 
@@ -366,5 +473,103 @@ function handle(message) {
     default:
       reply(message.id, {});
       return;
+  }
+}
+
+function threadReply(threadId) {
+  return {
+    thread: { id: threadId },
+    model: CATALOG.thread.model,
+    modelProvider: "fake",
+    serviceTier: null,
+    cwd: process.cwd(),
+    instructionSources: [],
+    approvalPolicy: "never",
+    approvalsReviewer: "user",
+    sandboxPolicy: { mode: "danger-full-access" },
+    reasoningEffort: CATALOG.thread.reasoningEffort,
+    skills: [],
+  };
+}
+
+/** The writer table's own answers, or false for a method it leaves to `handle`. */
+function writerTable(message) {
+  const threadId = message.params?.threadId;
+  switch (message.method) {
+    case "thread/start": {
+      const started = `thread-${randomBytes(4).toString("hex")}`;
+      acquire(started);
+      event({ event: "thread/start", thread: started });
+      reply(message.id, threadReply(started));
+      return true;
+    }
+    case "thread/resume": {
+      event({ event: "thread/resume", thread: threadId });
+      const holder = acquire(threadId);
+      if (holder !== undefined) {
+        event({ event: "refused", thread: threadId, holder: holder.writer });
+        send({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: {
+            code: -32600,
+            message: `Thread ${threadId} already has an active writer.`,
+          },
+        });
+        return true;
+      }
+      reply(message.id, threadReply(threadId));
+      return true;
+    }
+    case "thread/unsubscribe": {
+      event({ event: "thread/unsubscribe", thread: threadId });
+      reply(message.id, {});
+      return true;
+    }
+    case "turn/start": {
+      // Recorded on arrival, before the holder check, so a start the table
+      // refuses is still counted with the request markers its input carried.
+      event({
+        event: "turn/start",
+        thread: threadId,
+        markers: markersIn(message.params),
+        model: message.params?.model ?? null,
+        effort: message.params?.effort ?? null,
+      });
+      if (!holds(threadId)) {
+        event({ event: "turn/start refused", thread: threadId });
+        send({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32600, message: `Thread ${threadId} has another writer.` },
+        });
+        return true;
+      }
+      const { ordinal, text } = nextReply();
+      const turnId = `turn:${threadId}:${ordinal}`;
+      retaining ||= fs.existsSync(join(WRITERS, "retain", String(ordinal)));
+      event({ event: "turn/accepted", thread: threadId, turn: turnId });
+      send({
+        jsonrpc: "2.0",
+        method: "turn/started",
+        params: { threadId, turn: { id: turnId, status: "inProgress" } },
+      });
+      reply(message.id, { turn: { id: turnId, items: [], status: "inProgress", error: null } });
+      if (text.length > 0) {
+        send({
+          jsonrpc: "2.0",
+          method: "item/agentMessage/delta",
+          params: { threadId, turnId, itemId: `message-${turnId}`, delta: text },
+        });
+      }
+      send({
+        jsonrpc: "2.0",
+        method: "turn/completed",
+        params: { threadId, turn: { id: turnId, items: [], status: "completed", error: null } },
+      });
+      return true;
+    }
+    default:
+      return false;
   }
 }

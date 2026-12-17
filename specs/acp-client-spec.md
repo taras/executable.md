@@ -487,12 +487,11 @@ history. A provider that cannot reconfigure that conversation in place refuses.
 A provider that releases its handle after each owned operation reconnects for
 the next one, and a reconnect initializes the resumed conversation before the
 steps above run. A reconnect whose use names a model resumes exactly as an
-unconfigured one does: the provider hands the in-process runtime no requested
-model, so no Claude `session/load` or `session/resume` carries
+unconfigured one does: the in-process runtime has no per-call model input, so
+no Claude `session/load` or `session/resume` carries
 `_meta["executablemd.has-explicit-model/v1"]`, and the prepared adapter keeps
 its existing resume initialization, including the environment or settings
-model it reasserts. The runtime's `requestedModel` input and the marker it
-derives remain in ACPX and the prepared adapter; XMD supplies neither.
+model it reasserts.
 
 After the resume, ACPX's reconnect replay writes the conversation's saved model
 selection when the resumed session reports another current value. The steps
@@ -1216,7 +1215,24 @@ record:
 | `code`, `detailCode` | Supplied nonempty runtime classifications. `RUNTIME` is the normalizer's fallback, not a backend diagnosis. |
 | `retryable` | A supplied boolean hint, including false; it grants no resend. |
 | `origin` | The supplied normalization layer: `cli`, `runtime`, `queue` or `acp`, not a proven root cause. |
-| `acp` | Optional selected protocol facts: finite numeric `code`, optional nonempty `message`, and optional string `details` extracted only from `data.details`. An explicit empty details string remains empty. |
+| `acp` | Optional selected protocol facts: finite numeric `code`, optional nonempty `message`, optional `reason` and optional string `details`. `message` is the protocol error's own message. `reason` is the agent's readable explanation, taken only from a nonblank string `data.message`, unchanged. `details` comes only from `data.details`; an explicit empty details string remains empty. No other `data` member is retained. |
+
+A Prompt failure with a retained `reason` reads as that reason alone when the
+saved message is exactly the generic protocol message `Internal error`. Any
+other saved message, such as a refusal or a message carrying its own detail,
+stays on its own line below the reason. A Prompt failure without a retained
+reason, including one whose reason screening omitted, reads as its saved
+message. The saved `message` and the protocol `acp.message` are unchanged, so
+the Journal keeps `Internal error` beside the reason for debugging. The
+reconstructed `AgentPromptError` carries that readable text as
+its message, so a thrown Prompt's root failure, an aggregate's Prompt member,
+the REPL's failed entry and its Prompt failure reads, a Submit receipt and
+Sidekick chat all show the reason. An aggregate or another wrapping failure
+keeps its own message: only the Prompt whose own diagnostic retained a reason
+reads it. Reply text is never read as a reason, even when it repeats the same
+sentence. The reason is agent-authored text: it decides no classification,
+retry or recovery, and it is displayed only as literal text after the screening
+below.
 
 Conversation correlation stays in the existing `agent`, `sessionKey` and
 `agentSessionId` fields. No raw protocol payload, prompt, environment or
@@ -1312,6 +1328,7 @@ Runtime code: "RUNTIME" (normalizer fallback)
 Runtime detail code: "SESSION_RESUME_REQUIRED"
 ACP code: -32041
 ACP message: "Internal error"
+ACP reason: "Another writer holds this session."
 ACP details: "Release the active writer before reconnecting."
 ```
 
@@ -1589,6 +1606,13 @@ no allow option is offered, there is no TTY, or no valid option is selected —
 it denies with the base semantics rather than deferring outward, so a policy
 nested inside a more permissive one can never be overruled by it. Every
 permission request therefore receives a concrete decision.
+
+A selected option reaches the agent as that exact option. The bridge answers
+ACPX with `{ outcome: "selected", optionId }` for an offered option, so the
+agent's `session/request_permission` response carries the same `optionId` even
+when it offered several options of one kind. An unoffered option and a
+cancellation answer `cancelled`, and the strict profile's refusal still selects
+a reject option by kind.
 
 ### The workflow Agent profile
 
@@ -2172,9 +2196,12 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   terminal in `checkpoint.ts` and `events.ts`. Cancellation and failure never
   acquire one, and no local runtime metadata patch remains. The pinned
   in-process runtime preserves normalized origin and selected protocol
-  code/message/details at `failRuntimeTurn`. XMD selects the same fields from
-  pre-prompt resume errors and their causes. Arbitrary `acp.data` remains
-  excluded. The shared/queue result projection is unchanged. The generated correction and its matching declaration are recorded in vendor provenance and offline Tier AV.
+  code and message at `failRuntimeTurn`, with `acp.data` holding only a nonblank
+  string `message` and a string `details`, as
+  [ACPX #1141](https://github.com/openclaw/acpx/pull/1141) proposes. The provider
+  saves `data.message` as the flat diagnostic `reason` beside `details`. XMD
+  selects the same fields from pre-prompt resume errors and their causes.
+  Arbitrary `acp.data` remains excluded. The shared/queue result projection is unchanged. The generated correction and its matching declaration are recorded in vendor provenance and offline Tier AV.
 - **Serialization.** Prompts for one session run FIFO on that session's queue;
   different sessions run concurrently. A subscription enters that queue before
   any route, ensure or runtime creation for its session, and re-reads the

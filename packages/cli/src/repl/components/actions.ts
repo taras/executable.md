@@ -141,6 +141,20 @@ export type ReplAction =
    * retains is the root's to write, through the journal that root owns.
    */
   | { readonly kind: "stop-entry"; readonly entry: string }
+  | {
+      readonly kind: "history-level";
+      readonly level: "ranges" | "rounds";
+      readonly end: number;
+      readonly focus?: string;
+    }
+  | { readonly kind: "history-page"; readonly first: string }
+  | { readonly kind: "history-step"; readonly marker: string }
+  | {
+      readonly kind: "history-round";
+      readonly entry: string;
+      readonly order: number;
+      readonly end: number;
+    }
   /**
    * Open the Entries catalog over this reading.
    *
@@ -167,6 +181,7 @@ export type ReplAction =
   /** Select a structural scope by its key path, outermost first. */
   | {
       readonly kind: "select-scope";
+      readonly occurrence?: string;
       readonly scopes: readonly string[];
       readonly revealEntries?: true;
     }
@@ -371,6 +386,18 @@ export type ReplAction =
     }
   /** Dismiss the selected request, which denies it while the session runs on. */
   | { readonly kind: "dismiss-permission"; readonly request: string }
+  /**
+   * Ask the Sidekick to decide this one pending request.
+   *
+   * Bound to the exact request key, the Round entry that is asking and the
+   * Sidekick reply whose Submit admitted it.
+   */
+  | {
+      readonly kind: "delegate-permission";
+      readonly request: string;
+      readonly entry: string;
+      readonly message: string;
+    }
   /**
    * Leave the REPL.
    *

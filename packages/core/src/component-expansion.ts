@@ -117,6 +117,29 @@ interface ExpansionWork {
   ran: boolean;
 }
 
+interface Contribution {
+  rendered?: string;
+}
+
+// Only the trusted host can request or take a contribution. The box belongs to
+// the issued request and is inaccessible through its public observation API.
+let requestContribution: (
+  request: ComponentExpansionRequest,
+  action: "open" | "read" | "take",
+) => Contribution | undefined;
+
+export function wantComponentContribution(request: ComponentExpansionRequest): void {
+  requestContribution(request, "open");
+}
+
+export function takeComponentContribution(request: ComponentExpansionRequest): string | undefined {
+  return requestContribution(request, "take")?.rendered;
+}
+
+export function contributionBox(request: ComponentExpansionRequest): Contribution | undefined {
+  return requestContribution(request, "read");
+}
+
 /**
  * One element's request, branded so nothing outside this module can build one.
  *
@@ -125,6 +148,24 @@ interface ExpansionWork {
  * spend it here.
  */
 class CanonicalExpansionRequest implements ComponentExpansionRequest {
+  #contribution?: Contribution;
+
+  static {
+    requestContribution = (request, action) => {
+      if (!(#contribution in request)) {
+        return undefined;
+      }
+      if (action === "open") {
+        return (request.#contribution ??= {});
+      }
+      const box = request.#contribution;
+      if (action === "take") {
+        request.#contribution = undefined;
+      }
+      return box;
+    };
+  }
+
   readonly #work: ExpansionWork;
   readonly expansion: Expansion;
   readonly phases: Stream<ComponentExpansionPhase, void>;
@@ -361,7 +402,7 @@ function selectedFailure(canonical: unknown, laterFailed: boolean, later: unknow
 
 export function* observeExpansion<T>(
   expansion: Expansion,
-  work: (observed: ObservedExpansion) => Operation<T>,
+  work: (observed: ObservedExpansion, request: ComponentExpansionRequest) => Operation<T>,
 ): Operation<T> {
   const issued = issueComponentExpansion(expansion);
   let produced: { readonly value: T } | undefined;
@@ -393,7 +434,7 @@ export function* observeExpansion<T>(
     try {
       yield* expandThroughTerminal(issued.request, (delegated) =>
         claimComponentExpansion(delegated, function* () {
-          produced = { value: yield* work(observed) };
+          produced = { value: yield* work(observed, issued.request) };
         }),
       );
     } catch (error) {

@@ -42,7 +42,7 @@
       <Terminal.Screenshot name="exchange-with-output" />
       <Terminal.Click at={wholeLink} />
       <Terminal.WaitForText text="SAVED TURNS" present={false} />
-      <Terminal.WaitForText text="Entries › Entry 1" />
+      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
       <Terminal.Click at={reply} />
       <Terminal.WaitForText text="Turn 2" as="savedTurn" />
       <Terminal.Click at={savedTurn} />
@@ -74,10 +74,10 @@
       <Terminal.WaitForText text="linked entry Round 1" as="savedLink" />
       <Terminal.Click at={savedLink} />
       <Terminal.WaitForText text="saved turn 2 of 3" present={false} />
-      <Terminal.WaitForText text="Entries › Entry 1" />
+      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
 
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="[History]" row={19} />
+      <Terminal.WaitForText text="History" row={19} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="↳ [X] Round 1 result sent" as="narrowFeedback" />
       <Terminal.Click at={narrowFeedback} />
@@ -92,7 +92,7 @@
       <Terminal.WaitForText text="> Show recorded feedback" />
       <Terminal.WaitForText text="linked entry Round 1" as="linked" />
       <Terminal.Click at={linked} />
-      <Terminal.WaitForText text="* Entries" row={1} />
+      <Terminal.WaitForText text="* Rounds" row={1} />
       <Terminal.WaitForText text="Show recorded feedback" present={false} />
       <Terminal.Resize columns={160} rows={36} />
       <Terminal.WaitForText text="[exit]" row={35} as="exit" />

@@ -119,10 +119,10 @@ describe("REPL focus regions: the normal screen", () => {
     expect(page.screen().shows("[refresh]")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
-    for (let at = 0; at < 5 && !page.screen().shows("> [History]"); at++) {
+    for (let at = 0; at < 5 && !page.screen().shows(">History"); at++) {
       yield* key(page, "Tab");
     }
-    expect(page.screen().shows("> [History]")).toBe(true);
+    expect(page.screen().shows(">History")).toBe(true);
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
@@ -219,22 +219,26 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
+    yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
-    const readingContains = (one: ScreenReading, row: number) =>
+    const outputContains = (one: ScreenReading, row: number) =>
+      one.rows.some((line) => line.includes(`│  Reading row ${row} `));
+    const sourceContains = (one: ScreenReading, row: number) =>
       one.rows.some(
         (line, at) => line.includes("│  Reading row") && one.rows[at + 1]?.includes(`│  ${row} `),
       );
-    yield* page.until("the reading's final row", (one) => readingContains(one, 49));
+    yield* page.until("the reading's final row", (one) => outputContains(one, 49));
     yield* key(page, "Home");
-    yield* page.until("the reading's first row", (one) => readingContains(one, 0));
+    yield* page.until("the reading's first row", (one) => outputContains(one, 0));
     yield* key(page, "PageDown");
     yield* key(page, "ArrowUp");
     yield* key(page, "Enter");
     yield* key(page, "End");
-    yield* page.until("the final Output row", (one) => readingContains(one, 49));
+    yield* page.until("the final Output row", (one) => outputContains(one, 49));
     yield* page.press("Source", { onRow: "Output" });
+    yield* page.until("the first Source row", (one) => sourceContains(one, 0));
     yield* page.press("Output", { onRow: "Source" });
-    yield* page.until("the same final Output row", (one) => readingContains(one, 49));
+    yield* page.until("the same final Output row", (one) => outputContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
     expect(page.screen().shows("Ready for Entry 2")).toBe(true);
@@ -259,7 +263,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.type("\x071");
     yield* page.until("narrow Sidekick", (one) => composerShown(one));
     expect(page.screen().shows("* Sidekick")).toBe(true);
-    expect(page.screen().shows("* Entries")).toBe(false);
+    expect(page.screen().shows("* Rounds")).toBe(false);
     expect(page.screen().shows("* Sessions")).toBe(false);
     yield* page.type("-narrow");
     yield* page.until("the narrow Message", (one) => one.shows("next-message-narrow"));
@@ -297,11 +301,8 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
         one.shows(`Ready for Entry ${order + 1}`),
       );
     }
-    // Surface bar, then Entries. Arrows do not open the catalog.
-    yield* page.type("\x079");
-    yield* key(page, "ArrowRight");
-    expect(page.screen().shows("[close]")).toBe(false);
-    yield* page.key("Enter");
+    // The current breadcrumb opens the nested catalog.
+    yield* page.press("Entry 6", { onRow: "Completed" });
     yield* page.until("catalog open", (one) => one.shows("[close]"));
     expect(page.screen().shows("1. [")).toBe(true);
     expect(page.screen().shows("6. [")).toBe(false);
@@ -322,7 +323,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     yield* page.until("entry 6 selected", (one) => one.shows("Plan 6") && !one.shows("[close]"));
     expect(page.screen().shows("Ready for Entry 7")).toBe(true);
 
-    // Closing selection restores Entries. Reopen, then use all three regions.
+    // Closing selection restores the breadcrumb. Reopen, then use all three regions.
     yield* page.key("Enter");
     yield* page.until("catalog reopened", (one) => one.shows("[close]"));
     yield* key(page, "Tab");
@@ -338,8 +339,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     yield* key(page, "Backtab");
     yield* page.key("Enter");
     yield* page.until("catalog closed by Actions", (one) => !one.shows("[close]"));
-    yield* key(page, "Tab");
-    yield* key(page, "Backtab");
+    yield* page.type("\x079");
     yield* page.key("Enter");
     yield* page.until("fixed Sessions entry routes without reopening catalog", (one) =>
       one.shows("All sessions"),
@@ -459,7 +459,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "sidekick:message",
         "footer:history",
         "transcript:selector",
-        "entries:heading",
+        "work:crumbs",
         "draft:new",
       ];
       const walked: (string | undefined)[] = [];
@@ -474,7 +474,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         back.push(focused(presenter));
       }
       expect(back).toEqual([
-        "entries:heading",
+        "work:crumbs",
         "transcript:selector",
         "footer:history",
         "sidekick:message",
@@ -551,8 +551,11 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* commit();
     }
     yield* commit();
-    yield* send("Focus9");
-    yield* send("ArrowRight");
+    yield* send("Focus3");
+    for (let move = 0; move < 4 && focused(presenter) !== "work:crumbs"; move++) {
+      yield* send("Alt+ArrowUp");
+    }
+    expect(focused(presenter)).toBe("work:crumbs");
     yield* send("Enter");
     expect(focused(presenter)).toBe("entry:entry-1");
     for (let row = 2; row <= 12; row += 1) {
@@ -573,7 +576,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     yield* send("Backtab");
     yield* send("Backtab");
     yield* send("Enter");
-    expect(focused(presenter)).toBe("entries:heading");
+    expect(focused(presenter)).toBe("work:crumbs");
   });
 });
 

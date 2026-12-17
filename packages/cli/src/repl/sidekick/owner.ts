@@ -119,8 +119,10 @@ import type {
   AgentPromptPublisher,
   PromptRecord,
 } from "@executablemd/agent/host";
-import { serializeError } from "@executablemd/durable-streams";
+import { InMemoryStream, serializeError } from "@executablemd/durable-streams";
+import { randomUUID } from "node:crypto";
 import { ReplClock } from "../frame.ts";
+import { AgentPromptError } from "@executablemd/agent/api";
 import { useAgentConversation } from "@executablemd/agent/host";
 import type { AgentConversation } from "@executablemd/agent/host";
 import type {
@@ -149,6 +151,7 @@ import { controlJournal } from "./admission.ts";
 import {
   responseSurface,
   sidekickCeilingInstallation,
+  sidekickProviderInstallation,
   sidekickResponseCeiling,
 } from "./profile.ts";
 import { sidekickRequests } from "./requests.ts";
@@ -199,6 +202,12 @@ export interface SidekickAssembly {
    * by this list not carrying one rather than by a rule written somewhere.
    */
   readonly installations: readonly ExecutionInstallation[];
+  /**
+   * What a one-prompt consultation installs instead of `installations`.
+   *
+   * The same agent and restrictions, with session records kept in memory.
+   */
+  readonly consultation?: readonly ExecutionInstallation[];
   readonly scripted?: {
     readonly agent: string;
     hasScenario(conversation: string): boolean;
@@ -661,6 +670,17 @@ export interface SidekickOwner {
   select(agent: string, current?: () => boolean): Operation<Result<void>>;
   /** Send one explicit message, and run the turn it produces. */
   message(text: string, options?: SidekickMessageOptions): Operation<Result<SidekickTurn>>;
+  /**
+   * Ask this Sidekick's agent one question outside its conversation.
+   *
+   * A fresh conversation with a fresh identity and an in-memory history, under
+   * the active conversation's agent, model and effort and this Sidekick's own
+   * restricted installation: no native tools, MCP servers or native permissions,
+   * and no response evaluation or controls. It returns the reply text and
+   * retains nothing. The held conversation, its dispatcher and any Submit it is
+   * waiting in are untouched.
+   */
+  consult(text: string): Operation<Result<string>>;
   /**
    * Stop whatever this Sidekick is doing, and join it.
    *
@@ -1240,6 +1260,46 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       }
       held = { conversation, handle: opened.value, task };
       return opened;
+    }
+
+    function* consult(text: string): Operation<Result<string>> {
+      const known = history();
+      const agent = selection();
+      const active = known.ok ? known.value.active : undefined;
+      const configuration =
+        known.ok && active !== undefined ? desired(known.value, active) : undefined;
+      const id = `consult-${randomUUID()}`;
+      const scripted = assembly.scripted;
+      const installations =
+        scripted?.agent === agent
+          ? [scripted.installation(id)]
+          : [
+              ...(assembly.consultation ?? assembly.installations),
+              sidekickProviderInstallation(assembly.repl ?? []),
+            ];
+      return yield* scoped(function* (): Operation<Result<string>> {
+        const directory = input.projectCwd ?? (yield* cwd());
+        if (directory !== undefined) {
+          yield* API.Env.around(
+            {
+              *cwd() {
+                return directory;
+              },
+            },
+            { at: "min" },
+          );
+        }
+        const opened = yield* useAgentConversation({
+          history: new InMemoryStream(),
+          id,
+          agent,
+          installations,
+        });
+        if (!opened.ok) {
+          return opened;
+        }
+        return yield* opened.value.prompt(text, configuration);
+      });
     }
 
     /**
@@ -2956,13 +3016,22 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             next: undefined,
           });
         }
-        const failure = sidekickFailureText(
-          attempted?.error ?? {
-            message: replied.error.message,
-            name: replied.error.name,
-            diagnostic: readPromptDiagnostic(replied.error),
-          },
-        );
+        const raised = readPromptDiagnostic(replied.error);
+        // A Prompt failure rebuilt from its saved record already reads with the
+        // reason its diagnostic kept; composing it again would state it twice
+        // and diverge from the saved attempt's text.
+        const failure =
+          attempted?.error === undefined &&
+          replied.error instanceof AgentPromptError &&
+          raised?.acp?.reason !== undefined
+            ? replied.error.message
+            : sidekickFailureText(
+                attempted?.error ?? {
+                  message: replied.error.message,
+                  name: replied.error.name,
+                  diagnostic: raised,
+                },
+              );
         // Kept as an attempt that did not finish, told which turn this
         // request's own records say it became. With none, it claims no turn, no
         // acceptance and no recorded failure; with one, the saved account of
@@ -3176,6 +3245,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       prepareContinuation,
       recover,
       message,
+      consult,
       stop,
     });
   });

@@ -39,7 +39,7 @@ import type { MessageOrigin, SidekickRoundDelivery } from "./history.ts";
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
-import { AGENT_PROMPT, parsePromptRecord } from "@executablemd/agent/host";
+import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
 import type { SessionConfiguration } from "@executablemd/agent/api";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { projectUsage, type ReplUsage } from "../usage.ts";
@@ -852,7 +852,15 @@ function incompleteFailure(record: PromptRecord): string {
   return `the agent's turn ${record.status}.`;
 }
 
+/**
+ * The saved failure as `readablePromptFailure` reads it when the diagnostic kept
+ * the agent's reason; without one, a resume refusal's details lead and the
+ * saved message follows.
+ */
 export function sidekickFailureText(failure: NonNullable<PromptRecord["error"]>): string {
+  if (failure.diagnostic?.acp?.reason !== undefined) {
+    return readablePromptFailure(failure);
+  }
   const detail = failure.diagnostic?.acp?.details;
   return failure.name === "SessionResumeRequiredError" &&
     detail !== undefined &&

@@ -87,14 +87,6 @@ type AcpRuntimeEnsureInput = {
    * different sessionKey or prepareFreshSession on the prior record first.
    */
   sessionOptions?: SessionAgentOptions;
-  /**
-   * XMD requested model: the exact model requested by this call's use.
-   *
-   * Applies only to this call's Claude reconnects. Its presence selects the
-   * continuation behavior; it does not apply or verify configuration. Shared
-   * runtimes refuse a supplied model; malformed or empty strings refuse.
-   */
-  requestedModel?: string;
 };
 type AcpRuntimeTurnAttachment = {
   /**
@@ -123,8 +115,6 @@ type AcpRuntimeTurnInput = AcpControlAuthority & {
   onPermissionRequest?: AcpPermissionHandler;
   /** Handles ACP elicitation requests owned by this prompt turn. */
   onElicitation?: AcpElicitationHandler;
-  /** XMD requested model: the model requested by this turn's use; see `AcpRuntimeEnsureInput.requestedModel`. */
-  requestedModel?: string;
 };
 /** Caller-owned snapshot; local mutations do not change runtime capabilities. */
 type AcpRuntimeCapabilities = {
@@ -316,7 +306,8 @@ type AcpRuntimeEvent = {
 type AcpRuntimeTurnResultError = {
   /** XMD prompt diagnostic: selected normalized facts, without raw protocol data. */
   origin?: "cli" | "runtime" | "queue" | "acp";
-  acp?: { code: number; message: string; details?: string };
+  /** XMD prompt diagnostic: `data` holds only a nonblank string `message` and a string `details` (openclaw/acpx#1141). */
+  acp?: { code: number; message: string; data?: { message?: string; details?: string } };
   message: string;
   code?: string;
   detailCode?: string;
@@ -423,8 +414,6 @@ interface AcpRuntime {
     handle: AcpRuntimeHandle;
     key: string;
     value: string;
-    /** XMD requested model: the model requested by this write's use; see `AcpRuntimeEnsureInput.requestedModel`. */
-    requestedModel?: string;
   }): Promise<SetSessionConfigOptionResponse | void>;
   doctor?(): Promise<AcpRuntimeDoctorReport>;
   cancel(input: {
@@ -808,8 +797,6 @@ export declare class SharedAcpRuntime {
     handle: AcpRuntimeHandle;
     key: string;
     value: string;
-    /** XMD requested model: the model requested by this write's use; see `AcpRuntimeEnsureInput.requestedModel`. */
-    requestedModel?: string;
   }): Promise<SetSessionConfigOptionResponse>;
   watchSession(input: {
     handle: AcpRuntimeHandle;
@@ -894,8 +881,6 @@ export declare class AcpxRuntime implements AcpxRuntimeLike {
     handle: AcpRuntimeHandle;
     key: string;
     value: string;
-    /** XMD requested model: the model requested by this write's use; see `AcpRuntimeEnsureInput.requestedModel`. */
-    requestedModel?: string;
   }): Promise<SetSessionConfigOptionResponse>;
   cancel(input: {
     handle: AcpRuntimeHandle;

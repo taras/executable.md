@@ -6,6 +6,7 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
+  openEntryCatalog,
   intoDraft,
   sendMessage,
   openConfigure,
@@ -29,43 +30,20 @@ function* key(page: ReplPage, name: PageKey): Operation<void> {
 
 /** The choice this permission's options draw at one order. */
 function choiceLabel(order: number): string {
-  return `[Choice ${String(order).padStart(2, "0")}]`;
+  return `Choice ${String(order).padStart(2, "0")}`;
 }
 
-/**
- * One traversal step, acknowledged by the choice it was supposed to reach.
- *
- * A write is not an answer about focus: any later presentation satisfies "the
- * screen changed", including one this keystroke did not cause and one drawn
- * before the move was committed. The marker on the exact expected choice is the
- * answer, so each step states where focus has to be and waits for that.
- */
-function* steppedTo(page: ReplPage, name: PageKey, order: number): Operation<void> {
-  yield* page.key(name);
-  yield* page.until(`focus on ${choiceLabel(order)} after ${name}`, (one) =>
-    one.shows(`> ${choiceLabel(order)}`),
-  );
-}
-
-/**
- * The same step, with the frame carrying it held back.
- *
- * The control for the walk above: while this move's presentation is held, the
- * screen is every write before it, and the marker this step is waiting for is
- * not on it. So an earlier or unrelated write cannot acknowledge the step —
- * only the frame that actually carries the move can, which is what the release
- * then allows.
- */
+/** Only the released frame can acknowledge the exact focus move. */
 function* heldStepTo(page: ReplPage, name: PageKey, order: number): Operation<void> {
   page.repl.terminal.holdNextPresent();
   yield* page.key(name);
   yield* awaitedFact(`the frame carrying ${name} held`, function* () {
     return page.repl.terminal.holdPresent !== undefined;
   });
-  expect(page.screen().shows(`> ${choiceLabel(order)}`)).toBe(false);
+  expect(page.screen().shows(`>${choiceLabel(order)}`)).toBe(false);
   page.repl.terminal.holdPresent?.release();
   yield* page.until(`focus on ${choiceLabel(order)} after the released ${name}`, (one) =>
-    one.shows(`> ${choiceLabel(order)}`),
+    one.shows(`>${choiceLabel(order)}`),
   );
 }
 function* wheel(page: ReplPage, direction: "up" | "down", at: ScreenCell): Operation<void> {
@@ -109,7 +87,7 @@ describe("wheel remaining migration journeys", () => {
       (_, at) => `Permission prose ${String(at).padStart(2, "0")}`,
     ).join("\n");
     page.repl.fake.script({
-      requestsTool: explanation,
+      requestsTool: { title: explanation, command: "git status --short" },
       manual: true,
       permissionChoices: Array.from({ length: 40 }, (_, at) => ({
         optionId: `allow-${at}`,
@@ -121,16 +99,13 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type('<Session name="permission"><Prompt text="many choices" /></Session>');
     yield* page.until("source", (one) => one.shows("</Session>"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("permission pending", (one) => one.shows("asks:"));
-    yield* page.press("asks:");
-    yield* page.until("first option", (one) => one.shows("> [Choice 00]"));
-    const choice = page.screen().locate("[Choice 00]");
-    yield* ticks(page, "down", choice, 8);
-    expect(page.screen().shows("> [Choice 00]")).toBe(true);
-    for (let at = 1; at < 20; at += 1) {
-      yield* steppedTo(page, "ArrowDown", at);
-    }
-    yield* heldStepTo(page, "ArrowDown", 20);
+    // The request opens itself with focus beside its choices, deciding nothing;
+    // the person moves to the first choice.
+    yield* page.until("permission pending", (one) => one.shows("Choice 00"));
+    expect(page.screen().shows(">Choice")).toBe(false);
+    yield* page.key("ArrowDown");
+    yield* page.until("first option", (one) => one.shows(">Choice 00"));
+    yield* heldStepTo(page, "ArrowDown", 1);
     expect(page.repl.fake.decisions).toHaveLength(0);
   });
 
@@ -165,7 +140,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* key(page, "Tab");
     const cell = page.screen().locate("1. [", { onRow: catalogRow(page, 1) });
@@ -202,7 +177,7 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().shows("8. [")).toBe(true);
     yield* key(page, "Enter");
     yield* page.until("selected", (one) => !one.shows("[close]"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("reopened", (one) => one.shows("[close]"));
     yield* key(page, "ArrowRight");
     expect(page.screen().shows("component Checklist")).toBe(true);
@@ -259,7 +234,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
     yield* page.press("[submit]");
     yield* page.until("settled", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("catalog closed", (one) => !one.shows("[close]"));
@@ -272,7 +247,7 @@ describe("wheel remaining migration journeys", () => {
         one.shows("Recorded answer") && one.shows("[close]") && one.shows("Enter does nothing"),
     );
     yield* key(page, "Home");
-    for (const label of ["Recorded answer", "[close]", "[History]"]) {
+    for (const label of ["Recorded answer", "[close]", "History"]) {
       yield* wheel(page, "down", page.screen().locate(label));
       expect(page.screen().found('"type": "object"', { after: "Recorded answer" })).toBe(1);
     }
@@ -325,7 +300,7 @@ describe("wheel remaining migration journeys", () => {
       yield* wheel(page, direction, { column: empty.column, row: empty.row + 1 });
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
-    for (const label of ["+ New Round", "[History]", "BINDINGS"]) {
+    for (const label of ["+ New Round", "History", "BINDINGS"]) {
       yield* wheel(page, "down", page.screen().locate(label));
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
@@ -358,7 +333,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
     yield* page.type("\x073");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* page.press("Entries");
+    yield* openEntryCatalog(page);
     yield* page.until("catalog remount", (one) => one.shows("[close]"));
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");

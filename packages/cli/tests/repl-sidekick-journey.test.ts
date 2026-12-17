@@ -2396,9 +2396,9 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       }
       yield* page.press("Entry 1 · ✓ COMPLETED ›");
       yield* page.until(
-        "the exact retained round in Selected work",
+        "the exact retained Round in the Round pane",
         (one) =>
-          one.shows("Entries › Entry 1") &&
+          one.shows("› Round 1") &&
           one.shows("the first entry ran") &&
           one.shows("First round second line."),
       );
@@ -3884,10 +3884,10 @@ describe("975 — the shipped session component journey", () => {
         one.rows.some((line) => {
           // The same fact the catalog used to spell as `entry-4 [ok]`: the fourth
           // entry is the one being read, and it completed. The staged screen says
-          // it in the selected work's own heading — both on that one row, because
+          // it in the Round pane's own heading — both on that one row, because
           // a chat row naming an entry and a breadcrumb naming an outcome are two
           // different rows saying two different things.
-          return line.includes("Entry 4") && line.includes("\u2713 COMPLETED");
+          return line.includes("Entry 4") && line.includes("Completed");
         }),
       );
       expect(yield* until(readFile(join(project, "manual.md"), "utf8"))).toBe("project manual");
@@ -4508,10 +4508,13 @@ describe("Follow: submitted rounds in the running command", () => {
       return read.model.entries.length === 3 && read.model.entries[2]?.terminal === undefined;
     });
     yield* asking.operation;
-    yield* page.until(
-      "the actual interrupted prefix beside its source",
-      (one) => one.occurrences("INTERRUPTED-PREFIX") >= 2,
-    );
+    yield* page.until("the interrupted prefix below live Output while Elicit is active", (one) => {
+      if (!one.shows("<Elicit") || one.occurrences("Output · live") !== 1) {
+        return false;
+      }
+      const { row, column } = one.locate("Output · live");
+      return one.rows[row + 1]?.startsWith("INTERRUPTED-PREFIX", column) === true;
+    });
     yield* page.until("Entry Stop", (one) => one.found("Stop", ROUND_RUNNING) === 1);
     yield* page.press("Stop", ROUND_RUNNING);
     yield* savedReplies(page.repl, 5);
@@ -6037,7 +6040,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       expect(page.screen().shows("1. entry first")).toBe(true);
       yield* reveal(
         page,
-        "the end of Selected work's Output",
+        "the end of the Round pane’s Output",
         (one) =>
           one.shows("<span>entry raw") && one.shows("html</span>") && one.shows("Entryend marker."),
         (one) => ({ column: 65, row: Math.floor(one.size.rows / 2) }),
@@ -6109,11 +6112,11 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       );
       expect(page.screen().shows("Entrymark heading")).toBe(false);
       yield* page.press("Entry 1 · ✓ COMPLETED ›");
-      yield* page.until("the narrow Entries surface", (one) => one.shows("* Entries"));
+      yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,
-        row: one.rows.findIndex((row) => row.includes("› Entry 1")) + 4,
+        row: one.rows.findIndex((row) => row.includes("› Round 1")) + 4,
       });
       yield* reveal(
         page,
@@ -6411,9 +6414,9 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
   it("lays out live, settled and reopened Round Output at the reading's width", function* () {
     const wide = { columns: 240, rows: 36 };
     const markdown = [
-      "| Work item | Assignee | Progress | Evidence | Decision |",
-      "| --- | --- | --- | --- | --- |",
-      "| **Ship it** | reviewer | complete | [docs](https://e.test) | approved |",
+      "| Work item | Assignee | Progress | Evidence | Decision | Priority | Category |",
+      "| --- | --- | --- | --- | --- | --- | --- |",
+      "| **Ship it** | reviewer | complete | [docs](https://e.test) | approved | standard | delivery |",
       "",
       "```text",
       "| Fenced | example |",
@@ -6441,12 +6444,37 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       const headingRow = cells.findIndex((row) => /Work item +│ Assignee/.test(row.join("")));
       const itemRow = headingRow + 2;
       const column = cells[headingRow].join("").indexOf("Work item");
-      expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer/);
-      const docs = cellOf(page, "docs (https://e.test)");
+      expect(cells[headingRow].slice(column).join("")).toMatch(
+        /^Work item +│ Assignee .*│ Category/,
+      );
+      expect(cells[itemRow].slice(column).join("")).toMatch(/^Ship it +│ reviewer .*│ delivery/);
+      const linkColumn = cells[itemRow].join("").indexOf("docs (https://e.test)", column);
+      expect(linkColumn).toBeGreaterThan(column);
       expect(screenOf(page).styleAt(column, headingRow).attrs).toContain(1);
       expect(screenOf(page).styleAt(column, itemRow).attrs).toContain(1);
-      expect(screenOf(page).styleAt(docs.column, docs.row).attrs).toContain(4);
+      expect(screenOf(page).styleAt(linkColumn, itemRow).attrs).toContain(4);
       expect(page.screen().rows[headingRow + 5]).toContain("| Fenced | example |");
+    }
+
+    function* stackedRows(page: ReplPage) {
+      yield* page.resize(NARROW_SIZE);
+      yield* page.until("the Rounds tab", (one) =>
+        one.rows.some((row) => row.includes("Sessions") && row.includes("Rounds")),
+      );
+      yield* page.press("Rounds", { onRow: "Sessions" });
+      yield* page.until("the selected Round reading", (one) => one.shows("› Entry 1"));
+      const stacked = (one: ScreenReading) =>
+        one.rows.some(
+          (row, at) =>
+            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
+        );
+      for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
+        const index = page.screen().index;
+        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
+        yield* page.wheel("up", { column: 4, row: trail + 4 });
+        yield* page.until("the scrolled Round reading", (one) => one.index > index);
+      }
+      yield* page.until("Round Output table stacked by heading", stacked);
     }
 
     const location = yield* scoped(function* () {
@@ -6463,23 +6491,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* page.until("the round settles", (one) => one.shows("HEAD · SETTLED"));
       expect((yield* settledReading(page.repl)).model.entries[0]?.terminal?.output).toBe(output);
       yield* columns(page);
-
-      yield* page.resize(NARROW_SIZE);
-      yield* page.press("Entries");
-      yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
-      yield* closeDrawer(page);
-      const stacked = (one: ScreenReading) =>
-        one.rows.some(
-          (row, at) =>
-            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
-        );
-      for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
-        const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
-        yield* page.wheel("up", { column: 4, row: trail + 4 });
-        yield* page.until("the scrolled Round reading", (one) => one.index > index);
-      }
-      yield* page.until("Round Output table stacked by heading", stacked);
+      yield* stackedRows(page);
 
       page.repl.terminal.end();
       yield* awaited("the first command joined", () => page.repl.outcome() !== undefined);
@@ -6493,6 +6505,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
     const cold = yield* useReplPage({ host, size: wide, location });
     yield* columns(cold);
     expect((yield* settledReading(cold.repl)).model.entries[0]?.terminal?.output).toBe(output);
+    yield* stackedRows(cold);
   });
 
   it("1535 T2: a table-first preview keeps its label on the header row and every table row in one column", function* () {

@@ -339,7 +339,7 @@ if (gaps.length) {
 }
 report.push(
   "",
-  "Review unresolved cases using the cited evidence. Retry and flake-ticket decisions are manual.",
+  "Review unresolved cases using the cited evidence. Main Health reruns only a first attempt that lost an npm download; other retries and flake-ticket decisions are manual.",
 );
 ```
 

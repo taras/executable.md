@@ -30,6 +30,12 @@ export const HUMAN_FALLBACK = "taras";
 
 const RED = ["failure", "timed_out", "startup_failure"];
 
+/** The CI step whose lost npm download is retried instead of reported. */
+export const INSTALL_STEP = "Install dependencies";
+
+/** CI's aggregate check, which fails whenever any job it needs failed. */
+export const AGGREGATE_JOB = "green";
+
 export interface Run {
   id: number;
   runNumber: number;
@@ -42,6 +48,24 @@ export interface Run {
   workflow: string;
   url: string;
   actor: string;
+}
+
+/** One job of one CI attempt, as the attempt's job listing records it. */
+export interface Job {
+  id: number;
+  name: string;
+  runId: number;
+  attempt: number;
+  headSha: string;
+  conclusion: string | undefined;
+  failedSteps: string[];
+}
+
+/** The CI attempt whose failed jobs the retry job reruns. */
+export interface Retry {
+  run: number;
+  attempt: number;
+  sha: string;
 }
 
 /** Text with the login that wrote it, which is what makes a marker trustworthy. */
@@ -82,6 +106,8 @@ export interface GitHubReads {
   runs(head: string): Operation<Run[]>;
   findReport(): Operation<ReportHandle | undefined>;
   comments(issue: number): Operation<Authored[]>;
+  jobs(run: Run): Operation<Job[]>;
+  log(job: number): Operation<string>;
 }
 
 export interface IssueOperations {
@@ -179,6 +205,7 @@ export function selectMarker(candidates: Authored[]): Marker | undefined {
 export function decide(input: {
   authoritative: Run | undefined;
   report: OpenReport | undefined;
+  recoverable?: boolean;
 }): Decision {
   const { authoritative, report } = input;
 
@@ -196,6 +223,11 @@ export function decide(input: {
   // `cancelled` says someone stopped the run or a newer push superseded it,
   // which is not a statement that `main` is broken.
   if (authoritative.conclusion === undefined || !RED.includes(authoritative.conclusion)) {
+    return { report: "none", assignment: undefined };
+  }
+
+  // The retry job reruns this attempt; its next attempt is what gets reported.
+  if (input.recoverable === true) {
     return { report: "none", assignment: undefined };
   }
 
@@ -220,17 +252,32 @@ export function renderTitle(run: Run): string {
 }
 
 /**
+ * Said of a first attempt whose rerun Main Health requested and stopped
+ * watching before it completed. The failure is known; the rerun's is not.
+ */
+export function renderUnknownRetry(run: Run): string {
+  return [
+    `Attempt ${run.attempt} lost an npm download, and Main Health reran its failed`,
+    `jobs as attempt ${run.attempt + 1}. That rerun had not completed when Main Health`,
+    "stopped waiting for it, so **the retry's outcome is unknown**. Check the run:",
+    "a rerun that succeeded leaves `main` green, and this issue then closes on",
+    "the next reconciliation that sees it.",
+  ].join("\n");
+}
+
+/**
  * The notice leads, because the reader of this issue is the one person who can
  * break the mechanism: closing it by hand while `main` is still red means the
  * next failure opens a second issue instead of commenting on this one.
  */
-export function renderBody(run: Run): string {
+export function renderBody(run: Run, note?: string): string {
   return [
     "> **Do not close this issue by hand.** It closes itself when CI next",
     "> succeeds on `main`. Closing it early only means the next failure opens",
     "> a second one.",
     "",
     `CI concluded \`${run.conclusion}\` on \`main\`.`,
+    ...(note === undefined ? [] : ["", note]),
     "",
     `- Commit: \`${run.headSha.slice(0, 7)}\` (pushed by @${run.actor})`,
     `- Run: ${run.url}`,
@@ -239,9 +286,10 @@ export function renderBody(run: Run): string {
   ].join("\n");
 }
 
-export function renderComment(run: Run): string {
+export function renderComment(run: Run, note?: string): string {
   return [
     `CI concluded \`${run.conclusion}\` on \`main\` again.`,
+    ...(note === undefined ? [] : ["", note]),
     "",
     `- Commit: \`${run.headSha.slice(0, 7)}\` (pushed by @${run.actor})`,
     `- Run: ${run.url}`,
@@ -278,6 +326,7 @@ export function* reconcile(
   decision: Decision,
   authoritative: Run,
   report: OpenReport | undefined,
+  note?: string,
 ): Operation<number | undefined> {
   const issues = yield* Issues.expect();
   let issue = report?.number;
@@ -288,11 +337,11 @@ export function* reconcile(
     yield* issues.ensureLabel(REPORT_LABEL);
     issue = yield* issues.open({
       title: renderTitle(authoritative),
-      body: renderBody(authoritative),
+      body: renderBody(authoritative, note),
       label: REPORT_LABEL,
     });
   } else if (issue !== undefined && decision.report === "comment") {
-    yield* issues.comment(issue, renderComment(authoritative));
+    yield* issues.comment(issue, renderComment(authoritative, note));
   } else if (issue !== undefined && decision.report === "comment-then-close") {
     yield* issues.comment(issue, renderRecovery(authoritative));
     yield* issues.close(issue);
@@ -304,13 +353,110 @@ export function* reconcile(
   return issue;
 }
 
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+const NPM_CACHE_ERROR = /^error: Failed caching npm package '[^']+'$/;
+const BODY_READ_CAUSE = /^(?:\d+: )?error reading a body from connection$/;
+
+/**
+ * Whether a job log holds Deno's npm cache failure whose own cause chain is a
+ * connection that dropped mid-body. The cause has to belong to that error: the
+ * same text elsewhere in the log says nothing about why the install failed.
+ */
+export function lostNpmDownload(log: string): boolean {
+  const lines = log.split(/\r?\n/).map((line) => line.replace(TIMESTAMP, "").replace(ANSI, ""));
+  for (const [index, line] of lines.entries()) {
+    if (!NPM_CACHE_ERROR.test(line)) {
+      continue;
+    }
+    let caused = false;
+    for (const next of lines.slice(index + 1)) {
+      if (next === "Caused by:") {
+        caused = true;
+      } else if (next.trim() === "") {
+        continue;
+      } else if (!/^\s/.test(next)) {
+        break;
+      } else if (caused && BODY_READ_CAUSE.test(next.trim())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether the authoritative attempt is a first attempt that failed only
+ * because Deno lost an npm download while installing dependencies — the one
+ * failure a rerun of the same run is trusted to settle without a person.
+ *
+ * Anything this cannot prove is reported as usual: another failed step, a
+ * cancelled job, a job from another attempt, a log without the cause, and a
+ * read that fails. That direction is noisy rather than silent.
+ */
+function* lostDownloadOnly(run: Run): Operation<boolean> {
+  if (run.status !== "completed" || run.conclusion !== "failure" || run.attempt !== 1) {
+    return false;
+  }
+  const reads = yield* Reads.expect();
+  try {
+    const jobs = yield* reads.jobs(run);
+    let installs = 0;
+    for (const job of jobs) {
+      if (job.runId !== run.id || job.attempt !== run.attempt || job.headSha !== run.headSha) {
+        return false;
+      }
+      if (job.conclusion === "success" || job.conclusion === "skipped") {
+        continue;
+      }
+      if (job.conclusion === "failure" && job.name === AGGREGATE_JOB) {
+        continue;
+      }
+      const install =
+        job.conclusion === "failure" &&
+        job.failedSteps.length === 1 &&
+        job.failedSteps[0] === INSTALL_STEP;
+      if (!install || !lostNpmDownload(yield* reads.log(job.id))) {
+        return false;
+      }
+      installs += 1;
+    }
+    return installs > 0;
+  } catch (error) {
+    const issues = yield* Issues.expect();
+    issues.warn(`could not classify CI run ${run.id} attempt ${run.attempt}: ${describe(error)}`);
+    return false;
+  }
+}
+
 /**
  * Every read completes before any mutation. A failed query is never read as an
  * absence: an outage that resolved to "no authoritative run" would be
  * indistinguishable from a green `main`, and that error's direction is silence.
+ *
+ * With `recovery: "disabled"`, the retry job has ended — its rerun completed,
+ * or it could not request or wait for one — and whatever is authoritative now
+ * is reconciled without being classified. That reconciliation shares the
+ * report job's lane, so it may have displaced a newer report job; skipping a
+ * newer attempt here could lose that attempt's red, and a newer lost download
+ * is reported rather than retried for the same reason.
+ *
+ * `unobserved` is the retried attempt when the retry job did not see its rerun
+ * complete — the wait expired, a read went wrong, or the job never finished.
+ * If that rerun is still what is authoritative and still pending, no later
+ * event is promised to report it, so the first attempt's known failure is
+ * reported now, said to have a retry whose outcome is unknown. Its marker
+ * names the first attempt, so a second reconciliation of it writes nothing,
+ * and the rerun's own completion, if a reconciliation sees it, comments or
+ * closes as for any newer attempt. Anything else authoritative — a completed
+ * rerun, another run, a newer head — is reconciled as usual.
  */
-export function* mainHealth(): Operation<{
+export function* mainHealth(
+  recovery: "enabled" | "disabled" = "enabled",
+  unobserved?: Retry,
+): Operation<{
   decision: Decision;
+  retry?: Retry;
   triage?: { run: number; attempt: number; sha: string; incident: number; first: number };
 }> {
   const reads = yield* Reads.expect();
@@ -328,14 +474,49 @@ export function* mainHealth(): Operation<{
     };
   }
 
-  const authoritative = selectAuthoritative(head, runs);
-  const decision = decide({ authoritative, report });
+  let authoritative = selectAuthoritative(head, runs);
+  let note: string | undefined;
+  if (
+    unobserved !== undefined &&
+    authoritative !== undefined &&
+    authoritative.id === unobserved.run &&
+    authoritative.headSha === unobserved.sha &&
+    authoritative.attempt === unobserved.attempt + 1 &&
+    authoritative.status !== "completed"
+  ) {
+    // The retry job reruns only a completed first attempt that failed, and the
+    // rest of a run's identity is the same in every attempt.
+    authoritative = {
+      ...authoritative,
+      attempt: unobserved.attempt,
+      status: "completed",
+      conclusion: "failure",
+    };
+    note = renderUnknownRetry(authoritative);
+  }
+
+  const recoverable =
+    recovery === "enabled" &&
+    authoritative !== undefined &&
+    (yield* lostDownloadOnly(authoritative));
+  const decision = decide({ authoritative, report, recoverable });
 
   if (authoritative === undefined) {
     return { decision };
   }
 
-  const incident = yield* reconcile(decision, authoritative, report);
+  if (recoverable) {
+    return {
+      decision,
+      retry: {
+        run: authoritative.id,
+        attempt: authoritative.attempt,
+        sha: authoritative.headSha,
+      },
+    };
+  }
+
+  const incident = yield* reconcile(decision, authoritative, report, note);
   if (incident === undefined || authoritative.status !== "completed") {
     return { decision };
   }

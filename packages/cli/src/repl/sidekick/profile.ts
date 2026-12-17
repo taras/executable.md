@@ -215,6 +215,38 @@ export function sidekickSelection(ceiling: ResponseCeiling): GeneratedSelection 
   return Object.freeze(selection);
 }
 
+/** Install each selected Plugin's Sidekick provider around the document. */
+function* installPluginSidekicks(extensions: readonly ReplPluginExtension[]): Operation<void> {
+  yield* Execution.around({
+    *execute([request], next) {
+      yield* Execution.around({
+        *document([document], nextDocument) {
+          for (const extension of extensions) {
+            if (extension.sidekick !== undefined) {
+              yield* extension.sidekick();
+            }
+          }
+          yield* nextDocument(document);
+        },
+      });
+      yield* next(request);
+    },
+  });
+}
+
+/**
+ * The selected Plugins' Sidekick providers, and nothing else.
+ *
+ * What a one-prompt consultation needs to reach the same agent the Sidekick
+ * conversation reaches, without the response ceiling, its controls or any
+ * generated evaluation.
+ */
+export function sidekickProviderInstallation(
+  extensions: readonly ReplPluginExtension[],
+): ExecutionInstallation {
+  return { install: () => installPluginSidekicks(extensions) };
+}
+
 /**
  * The installation that hands this conversation's controls to its execution.
  *
@@ -283,21 +315,7 @@ export function sidekickCeilingInstallation(ceiling: ResponseCeiling): Execution
     componentInvocations: ceiling.componentInvocations,
     componentAnswers: [answers],
     *install(): Operation<void> {
-      yield* Execution.around({
-        *execute([request], next) {
-          yield* Execution.around({
-            *document([document], nextDocument) {
-              for (const extension of ceiling.extensions ?? []) {
-                if (extension.sidekick !== undefined) {
-                  yield* extension.sidekick();
-                }
-              }
-              yield* nextDocument(document);
-            },
-          });
-          yield* next(request);
-        },
-      });
+      yield* installPluginSidekicks(ceiling.extensions ?? []);
       yield* Component.around({ generated: () => selection });
     },
   };

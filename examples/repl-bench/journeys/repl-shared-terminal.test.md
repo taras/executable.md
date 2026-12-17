@@ -13,7 +13,7 @@
       <Terminal.WaitForText text="Ready for Entry 2" />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Entries    * Sidekick" />
+      <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Try>
         <XMD.Repl><Terminal.WaitForText text="Ready for Entry 1" /></XMD.Repl>
         <Fail message="The overlapping bench started" />
@@ -28,23 +28,25 @@
         </XMD.Repl>
       </Terminal>
 
-      <Terminal.WaitForText text="Entries    * Sidekick" />
+      <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Terminal.Key key="Ctrl+C" />
     </XMD.Repl>
     <AssertEquals actual={closed.exitCode} expected={0} />
     <Try>
-      <Terminal.WaitForText text="Entries    * Sidekick" />
+      <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Fail message="The exited bench answered a screen wait" />
       <Catch as="idle"><AssertStringIncludes actual={idle.message} expected="needs an active" /></Catch>
     </Try>
 
     <XMD.Repl resume={closed.resume} expectExit={true} as="reopened">
-      <Terminal.WaitForText text="Entries    * Sidekick" />
+      <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
-      <Terminal.WaitForText text="Entries" row={1} as="entriesTab" />
-      <Terminal.Click at={entriesTab} />
+      <Terminal.WaitForText text="Rounds" row={1} as="roundsTab" />
+      <Terminal.Click at={roundsTab} />
+      <Terminal.WaitForText text="› Entry 1" row={2} as="catalog" />
+      <Terminal.Click at={catalog} />
       <Terminal.WaitForText text="1. [ok]" as="retainedEntry" />
       <Terminal.Click at={retainedEntry} />
       <Terminal.WaitForText text="retained-marker-1272" />
@@ -64,9 +66,8 @@
     <Terminal.Resize columns={120} rows={30} />
     <XMD.Repl resume={reopened.resume}>
       <Terminal.WaitForText text="TRANSCRIPT" row={1} />
-      <Terminal.WaitForText text="Output" as="output" />
-      <Terminal.WaitForText text="retained-mar" row={output.row + 1} />
-      <Terminal.WaitForText text="ker-1272" row={output.row + 2} />
+      <Terminal.WaitForText text="Output" row={4} as="output" />
+      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 1} />
     </XMD.Repl>
   </Terminal>
 </Test>

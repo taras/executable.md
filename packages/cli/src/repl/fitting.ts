@@ -66,6 +66,7 @@ export class ReplFitRefusal extends Error {
  * what was prepared.
  */
 export interface ReplPreparedRow {
+  readonly instruction?: boolean;
   readonly key: string;
   /** Exactly the characters this row draws. Never trimmed, never shortened. */
   readonly text: string;
@@ -104,9 +105,9 @@ export interface ReplFitReservation {
   readonly rail: number;
   /** The gap between the rail and the text. */
   readonly separator: number;
-  /** The status column, wide enough for every reading a badge can hold. */
+  /** The status column, wide enough for every reading a badge can hold, or zero when omitted. */
   readonly status: number;
-  /** What is left for text after all three. */
+  /** What is left for text after the reserved columns. */
   readonly content: number;
   /** How wide the engine says each badge reading is, by its exact text. */
   readonly statusWidths: ReadonlyMap<string, number>;
@@ -142,10 +143,11 @@ export interface ReplRowCut {
  * Everything about a reading that measurement decides.
  *
  * The reservation and one cut list per logical line, in order. It is a
- * function of the lines' text, depth and table metadata, the room they were fitted to, and
- * the terminal size — and of nothing else. A badge arriving, a phase
- * settling, a selection moving and a position being inspected all leave it
- * exactly as it was, which is why it can be kept and reused.
+ * function of the lines' text, depth and table metadata, the room they were
+ * fitted to, the terminal size, and whether the status column is reserved —
+ * and of nothing else. A badge arriving, a phase settling, a selection moving
+ * and a position being inspected all leave it exactly as it was, which is why
+ * it can be kept and reused.
  */
 export interface ReplFitGeometry {
   readonly reservation: ReplFitReservation;
@@ -187,6 +189,7 @@ export interface ReplFitStore {
     lines: readonly ReplReadingLine[],
     room: number,
     size: ReplTerminalSize,
+    reserveStatus?: boolean,
   ): ReplFitGeometry | undefined;
   /** Retain this geometry as the answer for these inputs. */
   keep(
@@ -194,6 +197,7 @@ export interface ReplFitStore {
     room: number,
     size: ReplTerminalSize,
     geometry: ReplFitGeometry,
+    reserveStatus?: boolean,
   ): void;
 }
 
@@ -300,14 +304,21 @@ export function createFitStore(): ReplFitStore {
         readonly room: number;
         readonly columns: number;
         readonly rows: number;
+        readonly reserveStatus: boolean;
         readonly geometry: ReplFitGeometry;
       }
     | undefined;
-  const same = (lines: readonly ReplReadingLine[], room: number, size: ReplTerminalSize) =>
+  const same = (
+    lines: readonly ReplReadingLine[],
+    room: number,
+    size: ReplTerminalSize,
+    reserveStatus: boolean,
+  ) =>
     held !== undefined &&
     held.room === room &&
     held.columns === size.columns &&
     held.rows === size.rows &&
+    held.reserveStatus === reserveStatus &&
     held.shape.length === lines.length &&
     held.shape.every(
       (one, at) =>
@@ -318,15 +329,16 @@ export function createFitStore(): ReplFitStore {
   return {
     formatted: createMarkdownStore(),
     sourceInspections: createSourceInspectionStore(),
-    held(lines, room, size) {
-      return same(lines, room, size) ? held?.geometry : undefined;
+    held(lines, room, size, reserveStatus = true) {
+      return same(lines, room, size, reserveStatus) ? held?.geometry : undefined;
     },
-    keep(lines, room, size, geometry) {
+    keep(lines, room, size, geometry, reserveStatus = true) {
       held = {
         shape: lines.map(({ text, depth, table }) => ({ text, depth, table })),
         room,
         columns: size.columns,
         rows: size.rows,
+        reserveStatus,
         geometry,
       };
     },
@@ -601,38 +613,44 @@ export function* fitCells(
 /**
  * What a reading reserves before any of its text is fitted.
  *
- * The rail, the gap after it and the status column, every one of them an engine
- * answer rather than a character count — `◀ EXIT · ● WAITING` is nineteen code
- * units and nineteen cells only by coincidence, and the glyphs in it are
- * exactly the characters a count gets wrong.
+ * The rail, the gap after it and, when reserved, the status column, every one
+ * of them an engine answer rather than a character count — `◀ EXIT · ● WAITING`
+ * is nineteen code units and nineteen cells only by coincidence, and the glyphs
+ * in it are exactly the characters a count gets wrong.
  *
- * The status column is the widest reading a badge can hold, including the
- * cleanup wait that says two things at once. Reserving per row instead would
- * make every phase change re-cut the source beside it, so a reader watching an
- * element settle would see their own document reflow.
+ * When `reserveStatus` is true, the status column is the widest reading a badge
+ * can hold, including the cleanup wait that says two things at once. Reserving
+ * per row instead would make every phase change re-cut the source beside it, so
+ * a reader watching an element settle would see their own document reflow.
+ * Completed Round Output sets `reserveStatus` to false, reserving only the rail
+ * and the gap after it so prose uses the remaining body width.
  */
 export function* reserveFor(
   renderer: ReplRenderer,
   size: ReplTerminalSize,
   room: number,
+  reserveStatus = true,
 ): Operation<Result<ReplFitReservation>> {
-  const measured = yield* widths(renderer, size, [RAIL, SEPARATOR, ...READING_STATUSES]);
+  const measured = yield* widths(
+    renderer,
+    size,
+    reserveStatus ? [RAIL, SEPARATOR, ...READING_STATUSES] : [RAIL, SEPARATOR],
+  );
   if (!measured.ok) {
     return measured;
   }
   const [rail, separator, ...statuses] = measured.value;
-  const status = statuses.reduce((widest, one) => Math.max(widest, one), 0);
-  const content = room - rail - separator - separator - status;
+  const status = reserveStatus ? statuses.reduce((widest, one) => Math.max(widest, one), 0) : 0;
+  const reserved = reserveStatus ? rail + separator + separator + status : rail + separator;
+  const content = room - reserved;
   if (content < 1) {
-    return Err(
-      new ReplFitRefusal(
-        `a reading needs ${rail + separator + separator + status + 1} columns and has ${room}`,
-      ),
-    );
+    return Err(new ReplFitRefusal(`a reading needs ${reserved + 1} columns and has ${room}`));
   }
   const statusWidths = new Map<string, number>();
-  for (const [index, one] of READING_STATUSES.entries()) {
-    statusWidths.set(one, statuses[index]);
+  if (reserveStatus) {
+    for (const [index, one] of READING_STATUSES.entries()) {
+      statusWidths.set(one, statuses[index]);
+    }
   }
   return Ok(Object.freeze({ rail, separator, status, content, statusWidths }));
 }
@@ -649,16 +667,17 @@ export function* prepareReading(
   lines: readonly ReplReadingLine[],
   room: number,
   store?: ReplFitStore,
+  reserveStatus = true,
 ): Operation<Result<ReplPreparedReading>> {
-  const retained = store?.held(lines, room, size);
+  const retained = store?.held(lines, room, size, reserveStatus);
   if (retained !== undefined) {
     return Ok(decorate(lines, retained));
   }
-  const measured = yield* fitGeometry(renderer, size, lines, room);
+  const measured = yield* fitGeometry(renderer, size, lines, room, reserveStatus);
   if (!measured.ok) {
     return measured;
   }
-  store?.keep(lines, room, size, measured.value);
+  store?.keep(lines, room, size, measured.value, reserveStatus);
   return Ok(decorate(lines, measured.value));
 }
 
@@ -675,8 +694,9 @@ function* fitGeometry(
   size: ReplTerminalSize,
   lines: readonly ReplReadingLine[],
   room: number,
+  reserveStatus = true,
 ): Operation<Result<ReplFitGeometry>> {
-  const reserved = yield* reserveFor(renderer, size, room);
+  const reserved = yield* reserveFor(renderer, size, room, reserveStatus);
   if (!reserved.ok) {
     return reserved;
   }
@@ -1273,6 +1293,7 @@ function row(
     rail: line.rail,
     depth: line.depth,
     badge: continuation ? undefined : line.badge,
+    instruction: !continuation && line.instruction,
     style: line.style,
   });
 }
@@ -1322,7 +1343,7 @@ export function readingRuns(
   const { reservation } = prepared;
   const indent = Math.min(one.depth * 2 + one.indent, Math.max(0, reservation.content - 1));
   const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] = [
-    { text: RAIL, token: one.rail },
+    { text: one.instruction ? "▶" : RAIL, token: one.rail },
     { text: SEPARATOR, token: "punctuation" },
   ];
   if (indent > 0) {
@@ -1331,14 +1352,14 @@ export function readingRuns(
   for (const run of one.runs) {
     parts.push({ text: run.text, token: run.token });
   }
-  const badge = one.badge;
+  const badge = reservation.status > 0 ? one.badge : undefined;
   const shown = badge === undefined ? "" : runText(badge);
   const width = badge === undefined ? 0 : (reservation.statusWidths.get(shown) ?? shown.length);
-  // Everything between the end of the text and the start of the status column,
-  // so a row with no badge still ends where the reading ends and the column is
-  // the same column on every row of it.
-  const gap =
-    reservation.content - indent - one.width + reservation.separator + (reservation.status - width);
+  const statusRoom =
+    reservation.status > 0 ? reservation.separator + (reservation.status - width) : 0;
+  // Everything between the end of the text and the right inner edge of the
+  // reading, including the status gap and column when reserved.
+  const gap = reservation.content - indent - one.width + statusRoom;
   if (gap > 0) {
     parts.push({ text: " ".repeat(gap), token: "punctuation" });
   }

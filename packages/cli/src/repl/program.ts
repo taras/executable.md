@@ -1,3 +1,4 @@
+import { roundSources } from "./round-document.ts";
 import {
   SIDEKICK_TAB_WINDOW,
   openReplTab,
@@ -98,6 +99,9 @@ import {
   permissionSettled,
   offering,
   permissionWithdrawn,
+  delegationOrigin,
+  permissionPresentable,
+  permissionBesideConversation,
   presentationFor,
   createHistoryMapPreparation,
   presentedDrawer,
@@ -108,18 +112,22 @@ import {
   executionRefusal,
   guidanceSentence,
   readinessOf,
-  readingOf,
+  readingReservesStatus,
+  selectedWorkLines,
   SIDEBAR_BODY,
   SIDEKICK_BODY,
   SESSIONS_WINDOW,
+  READING_WINDOW,
   SIDEKICK_WINDOW,
   DRAFT_WINDOW,
   wheelDestination,
   createChatPreparationStore,
   ROUND_EDITOR_BODY,
   CONFIGURE_LABEL_WIDTH,
-  configureNoticesOf,
+  configureLabelOf,
+  drawerNoticesOf,
   configurePanelHeight,
+  configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -156,6 +164,7 @@ import {
 import type { Json, NormalizedIssue } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
+import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
 import type { ReplQuestion } from "./elicitation.ts";
 import type {
   ReplAction,
@@ -243,7 +252,6 @@ import {
 } from "./fitting.ts";
 import type { ReplEditor, ReplFittedLabel, ReplFitStore, ReplPlainFitStore } from "./fitting.ts";
 import { prepareRail } from "./history-rail.ts";
-import { readingLines } from "./source-reading.ts";
 import { inertCommandText } from "./command-output.ts";
 import { sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
@@ -385,6 +393,76 @@ interface RestoreReading {
 }
 
 const RESTORE_INTERRUPTED = "Session restoration was interrupted.";
+
+/** One outstanding Sidekick decision and the task asking for it. */
+interface Delegation {
+  readonly attempt: number;
+  readonly task: Task<void>;
+}
+
+/**
+ * Cancel one invalidated Sidekick decision and join it, off the frame loop.
+ *
+ * Spawned into the caller's scope, which owns and joins it at teardown. A
+ * provider that is slow to acknowledge cancellation holds only this task, and a
+ * cancellation that fails is contained here rather than ending the REPL.
+ */
+function* retireDelegation(held: Delegation): Operation<void> {
+  yield* spawn(function* (): Operation<void> {
+    try {
+      yield* held.task.halt();
+    } catch {
+      // The attempt was already invalidated and its request answers nothing
+      // from it; a failed cancellation leaves nothing further to settle.
+    }
+  });
+}
+
+function* delegatePermission(
+  intent: Extract<ReplIntent, { kind: "delegate-permission" }>,
+  session: ReplSession,
+  owner: SidekickOwner,
+  delegations: Map<string, Delegation>,
+  wakes: Wakes,
+): Operation<Performed> {
+  // One attempt, begun synchronously so a second activation finds it held.
+  const attempt = session.permissions.delegate(intent.request);
+  if (attempt === undefined) {
+    return { refusal: "Sidekick is already deciding this request." };
+  }
+  const key = intent.request;
+  const task = yield* spawn(function* (): Operation<void> {
+    let reply: Result<string>;
+    try {
+      reply = yield* owner.consult(intent.prompt);
+    } catch (error) {
+      // A consultation that throws fails this attempt and nothing else.
+      reply = Err(error instanceof Error ? error : new Error(String(error)));
+    }
+    // Read again after the reply: the request may have been answered,
+    // withdrawn or expired while Sidekick was deciding.
+    const pending = session.agent.requests.find((request) => request.key === key);
+    if (pending === undefined) {
+      return;
+    }
+    const chosen = reply.ok ? parseDelegationReply(reply.value, pending) : reply;
+    if (!chosen.ok) {
+      session.permissions.undelegate(key, attempt, delegationFailure(chosen.error));
+    } else if (!session.permissions.choose(key, chosen.value, { kind: "sidekick", attempt })) {
+      session.permissions.undelegate(key, attempt, "Sidekick's choice no longer applied.");
+    }
+    wakes.send({ kind: "session" });
+  });
+  delegations.set(key, { attempt, task });
+  wakes.send({ kind: "session" });
+  return {};
+}
+
+/** Why a Sidekick decision attempt ended without a choice, as one line. */
+function delegationFailure(error: Error): string {
+  const line = error.message.split("\n")[0] ?? "";
+  return `Sidekick could not decide: ${line.length > 160 ? `${line.slice(0, 159)}…` : line}`;
+}
 
 export function* withColdReplStartup(
   location: string,
@@ -1399,7 +1477,7 @@ function queued(): Wakes {
 /** What woke the loop. */
 type Wake =
   | { readonly kind: "screen"; readonly event: ReplScreenEvent }
-  | { readonly kind: "session" };
+  | { readonly kind: "session"; readonly arrivals?: readonly string[] };
 
 /**
  * What a reopened history still owes, and what the screen is true of now.
@@ -1582,6 +1660,7 @@ function* drive(
 
   const outcome = yield* scoped(function* (): Operation<Result<ReplOutcome>> {
     const liveScreen = options.headless?.view;
+    const sources = roundSources();
     const coldTerminal = options.coldTerminal;
     if (coldTerminal !== undefined) {
       yield* coldTerminal.takeOver();
@@ -1665,8 +1744,17 @@ function* drive(
       }
     });
 
-    let activityShown = false;
-    yield* watch(current, wakes, () => activityShown);
+    let visibleWindows: ReplAdmission["windows"] | undefined;
+    yield* watch(
+      current,
+      wakes,
+      () => visibleWindows?.has(SIDEKICK_WINDOW) === true,
+      () =>
+        visibleWindows?.has(READING_WINDOW) === true &&
+        state.route.at === undefined &&
+        state.pinnedDocument === undefined,
+      () => follow,
+    );
 
     /**
      * Whether the refusal now standing is one the readiness gave.
@@ -1991,6 +2079,8 @@ function* drive(
      * provider, no options inspection, no prompt, no control and no upgrade. A
      * chat history this version cannot read stays an explicit refusal.
      */
+    /** Each request's outstanding Sidekick decision, owned by this loop's scope. */
+    const delegations = new Map<string, Delegation>();
     const sidekick: SidekickOwner = yield* useSidekickOwner({
       follow: () => follow,
       assembly: options.profile.sidekickAssembly,
@@ -2400,6 +2490,38 @@ function* drive(
       return sidekickReadingOf(sidekick, askingNow(), held.route.sidekick, projectRows);
     }
 
+    function* consultArrivals(keys: readonly string[]): Operation<void> {
+      // A session opened at an earlier position keeps that prefix as its model.
+      // Permission ownership belongs to the live Submit, wherever the reader is.
+      const head = current.reading(undefined);
+      if (!head.ok) {
+        return;
+      }
+      const live = liveOf(
+        current,
+        preparingOf(admitting),
+        sidekickReadingOf(sidekick, askingNow(), undefined, projectRows),
+      );
+      for (const key of keys) {
+        const request = live.agent.requests.find((one) => one.key === key);
+        if (request === undefined || request.delegation !== undefined) {
+          continue;
+        }
+        const origin = delegationOrigin(head.value.model, live, request);
+        if (origin !== undefined) {
+          const { intent } = reduceRepl(
+            state,
+            { kind: "delegate-permission", request: key, ...origin },
+            head.value.model,
+            live,
+          );
+          if (intent.kind === "delegate-permission") {
+            yield* delegatePermission(intent, current, sidekick, delegations, wakes);
+          }
+        }
+      }
+    }
+
     /**
      * The question this key names, and only while it is still the pending one.
      *
@@ -2481,11 +2603,19 @@ function* drive(
               ...state,
               humanRound: report.submission.entry,
               confirmingDiscard: false,
+              pinnedDocument: undefined,
               draftOpen: false,
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              route: { ...state.route, at: undefined, scopes: [report.submission.entry] },
+              historyLevel: undefined,
+              route: {
+                ...state.route,
+                at: undefined,
+                tab: undefined,
+                step: undefined,
+                scopes: [report.submission.entry],
+              },
             };
           }
           continue;
@@ -2518,6 +2648,7 @@ function* drive(
         at,
         focused,
         resolved.navigation,
+        sources,
       );
       return view.ok
         ? withWorkspace(
@@ -2595,9 +2726,11 @@ function* drive(
         (selected && roundEditorVisible(view)) ||
         ((selected || region === DRAFT_REGION.key) && inlineInspectionOpen(view));
       let sidekickTab = from.sidekickTab;
-      let tabHint: Extract<ReplFocusHint, object> | undefined;
+      let hint: Extract<ReplFocusHint, object> | undefined;
 
-      if (region === SIDEKICK_TAB_REGION.key) {
+      if (selected && roundEditorVisible(view)) {
+        hint = { label: "Round", anchor: "work:crumbs" };
+      } else if (region === SIDEKICK_TAB_REGION.key) {
         const destination =
           route === from.route ? view : yield* inputView({ ...from, route }, view.size);
         if (destination.refusal !== undefined || modalOpen(destination)) {
@@ -2608,7 +2741,7 @@ function* drive(
         if (tab === undefined) {
           return undefined;
         }
-        tabHint = {
+        hint = {
           label: tab.label,
           anchor: tabHeader(tab.id),
           ...(route === from.route ? {} : { route: focusRouteHint(route, narrow) }),
@@ -2626,10 +2759,10 @@ function* drive(
           sidekickTab,
           inspection: revealWork ? undefined : from.inspection,
           draftOpen: selected ? false : from.draftOpen,
-          restore: undefined,
+          restore: selected && hint ? { kind: "reveal" as const, key: hint.anchor } : undefined,
         },
         revealWork,
-        tabHint,
+        hint,
       };
     }
 
@@ -2651,11 +2784,11 @@ function* drive(
       if (destination === undefined) {
         return false;
       }
-      const { candidate, changed, tabHint } = destination;
+      const { candidate, changed, hint } = destination;
       if (
         starting ||
         changed ||
-        tabHint !== undefined ||
+        hint !== undefined ||
         rendered?.size.columns !== at.columns ||
         rendered.size.rows !== at.rows
       ) {
@@ -2672,7 +2805,7 @@ function* drive(
         if (
           size.columns !== at.columns ||
           size.rows !== at.rows ||
-          !hasRegion(descriptions, region, tabHint?.anchor)
+          !hasRegion(descriptions, region, hint?.anchor)
         ) {
           return false;
         }
@@ -2682,6 +2815,10 @@ function* drive(
         }
         view.adoptTabBody?.();
         state = candidate;
+        if (candidate.restore) {
+          focused = keyOfFocus(tree);
+          return focused === candidate.restore.key;
+        }
       }
       const dispatched = yield* tree.dispatch({ kind: "key", key: `Focus${Number(digit)}` });
       if (!dispatched.ok || dispatched.value.outcome !== "focus") {
@@ -2702,8 +2839,8 @@ function* drive(
         if (destination === undefined) {
           continue;
         }
-        const { candidate, changed, revealWork, tabHint } = destination;
-        if (!changed && tabHint === undefined) {
+        const { candidate, changed, revealWork, hint } = destination;
+        if (!changed && hint === undefined) {
           hints.set(digit, undefined);
           continue;
         }
@@ -2729,17 +2866,15 @@ function* drive(
           }
           routes.set(key, descriptions);
         }
-        if (hasRegion(descriptions, region, tabHint?.anchor)) {
+        if (hasRegion(descriptions, region, hint?.anchor)) {
           hints.set(
             digit,
-            tabHint ??
-              (region === SELECTED_REGION.key && roundEditorVisible(view)
-                ? undefined
-                : revealWork
-                  ? "closes inspection"
-                  : route !== current
-                    ? focusRouteHint(route, narrow)
-                    : "switches to the Sidekick tab"),
+            hint ??
+              (revealWork
+                ? "closes inspection"
+                : route !== current
+                  ? focusRouteHint(route, narrow)
+                  : "switches to the Sidekick tab"),
           );
         }
       }
@@ -2938,6 +3073,17 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      if (before.permissionReturn === undefined && state.permissionReturn !== undefined) {
+        // The interrupted modal's own control, so returning puts focus back
+        // where the person was typing or choosing.
+        state = Object.freeze({
+          ...state,
+          permissionReturn: Object.freeze({
+            ...state.permissionReturn,
+            ...(focused === undefined ? {} : { focus: focused }),
+          }),
+        });
+      }
       const performed = yield* perform(
         transition.intent,
         current,
@@ -2951,6 +3097,7 @@ function* drive(
         reopening,
         {
           owner: sidekick,
+          delegations,
           reference(accept, reference): void {
             const pending = referenceWait;
             if (
@@ -3628,7 +3775,9 @@ function* drive(
     }
 
     let formQuestion = current.overlay.question;
-    activityShown = first?.admission.windows.has(SIDEKICK_WINDOW) ?? false;
+    /** The pending permission requests already presented, or offered while occupied. */
+    const presentedRequests = new Set<string>();
+    visibleWindows = first?.admission.windows;
     let activitySecond =
       first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
     while (true) {
@@ -3696,6 +3845,9 @@ function* drive(
           }
         }
         if (wake.kind === "session") {
+          if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
+            yield* consultArrivals(wake.arrivals);
+          }
           if (current.attend === undefined) {
             reading = { model: current.model, navigation: current.navigation };
           } else {
@@ -3708,6 +3860,10 @@ function* drive(
           ended = true;
         } else if (wake.event.kind === "resize") {
           renderer?.resize(wake.event.size);
+          // The new drawer width can place the same option on a different row.
+          if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
+            state = { ...state, restore: { kind: "reveal", key: focused } };
+          }
         } else if (wake.event.kind === "pointer" || wake.event.kind === "wheel") {
           restorationNotice = undefined;
           focusPrefix = false;
@@ -3871,7 +4027,7 @@ function* drive(
 
       if (departing && liveScreen !== undefined) {
         liveScreen.detach();
-        activityShown = false;
+        visibleWindows = undefined;
         activitySecond = undefined;
         yield* releaseRenderer();
         rendered = undefined;
@@ -3909,6 +4065,63 @@ function* drive(
         state = permissionWithdrawn(state);
       }
 
+      // An outstanding Sidekick decision ends with its request: answered,
+      // withdrawn or expired, the attempt is retired and its cancellation joined
+      // by a task this loop owns.
+      for (const [key, held] of [...delegations]) {
+        const pending = current.agent.requests.find((request) => request.key === key);
+        if (pending?.delegation?.state !== "asking") {
+          delegations.delete(key);
+          // The request's removal already invalidated the attempt; its
+          // provider cancellation is joined off the frame loop.
+          yield* retireDelegation(held);
+        }
+      }
+
+      // A live request that needs a person opens its drawer on a free screen.
+      // Presenting it answers nothing. Under another modal the request is offered
+      // through `Permission requested` instead, and it opens here once that
+      // screen is free again.
+      for (const key of [...presentedRequests]) {
+        if (!current.agent.requests.some((request) => request.key === key)) {
+          presentedRequests.delete(key);
+        }
+      }
+      const arriving = current.agent.requests.find(
+        (request) => !presentedRequests.has(request.key),
+      );
+      if (arriving !== undefined && permissionPresentable(state, focused)) {
+        presentedRequests.add(arriving.key);
+        const presented = reduceRepl(
+          state,
+          { kind: "select-permission", request: arriving.key },
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+        );
+        if (presented.state.refusal === undefined) {
+          // Opened by arrival, so focus starts on the request's reading rather
+          // than on a choice: a key already in flight decides nothing, and a
+          // person moves to a choice before Enter can select it.
+          state = Object.freeze({
+            ...presented.state,
+            restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
+          });
+        }
+      } else if (
+        arriving !== undefined &&
+        permissionPresentable(state) &&
+        delegationOrigin(
+          reading.model,
+          liveOf(current, preparingOf(admitting), sidekickReading(state)),
+          arriving,
+        ) !== undefined
+      ) {
+        // Moving from the editor to an offered chat button must leave it reachable.
+        presentedRequests.add(arriving.key);
+      } else if (state.permission !== undefined) {
+        presentedRequests.add(state.permission);
+      }
+
       // A question that has gone while its drawer was up. Teardown and a
       // settlement elsewhere can both end one, and the drawer over it then
       // resolves to nothing — so it is withdrawn here rather than left to fail
@@ -3924,7 +4137,7 @@ function* drive(
         yield* releaseRenderer();
         rendered = undefined;
         presenting = undefined;
-        activityShown = false;
+        visibleWindows = undefined;
         activitySecond = undefined;
         continue;
       }
@@ -3957,6 +4170,7 @@ function* drive(
               drawnAt,
               focused,
               candidate.navigation,
+              sources,
             );
       if (built !== undefined && !built.ok) {
         // A position earlier than the selected entry's admission has no such
@@ -3972,6 +4186,7 @@ function* drive(
             drawnAt,
             focused,
             candidate.navigation,
+            sources,
           );
           if (without.ok) {
             adopting = cleared;
@@ -4042,7 +4257,7 @@ function* drive(
         committed = again;
       }
       keepCommitted(committed);
-      activityShown = committed.admission.windows.has(SIDEKICK_WINDOW);
+      visibleWindows = committed.admission.windows;
       activitySecond = nextChatActivitySecond(committed.view, committed.admission);
       if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
         observePass("complete");
@@ -4079,7 +4294,9 @@ function* drive(
 function exitLocation(state: ReplState): string {
   const { route } = withoutLiveDrawers(state);
   return encodeLocation(
-    state.draftOpen && state.draft.length > 0 ? { ...route, tab: undefined } : route,
+    state.draftOpen && state.draft.length > 0
+      ? { ...route, tab: undefined, step: undefined }
+      : route,
   );
 }
 
@@ -5023,7 +5240,17 @@ function* watch(
   session: ReplSession,
   wakes: Wakes,
   activityVisible: () => boolean,
+  roundVisible: () => boolean,
+  follow: () => boolean,
 ): Operation<void> {
+  const lifecycle = yield* session.lifecycleChanges;
+  yield* spawn(function* () {
+    while (!(yield* lifecycle.next()).done) {
+      if (roundVisible()) {
+        wakes.send({ kind: "session" });
+      }
+    }
+  });
   if (session.activity !== undefined) {
     const changes = yield* session.activity.activityChanges;
     yield* spawn(function* () {
@@ -5044,13 +5271,21 @@ function* watch(
   // A spawned body starts a turn after the spawn returns, and a turn is long
   // enough for the first of those changes to be sent to nobody.
   const agents = yield* session.agentChanges;
+  let previous = session.agent.requests;
   yield* spawn(function* conversations(): Operation<void> {
     while (true) {
       const next = yield* agents.next();
       if (next.done === true) {
         return;
       }
-      wakes.send({ kind: "session" });
+      const requests = next.value.requests;
+      const arrivals = follow()
+        ? requests
+            .filter((one) => !previous.some((old) => old.key === one.key))
+            .map((one) => one.key)
+        : [];
+      previous = requests;
+      wakes.send({ kind: "session", arrivals });
     }
   });
   yield* spawn(function* projections(): Operation<void> {
@@ -5231,6 +5466,13 @@ function* perform(
    */
   chat: {
     readonly owner: SidekickOwner;
+    /**
+     * The one outstanding Sidekick decision per pending permission request.
+     *
+     * Held by the loop, which halts and joins an attempt as soon as its request
+     * stops waiting for it.
+     */
+    readonly delegations: Map<string, Delegation>;
     startNewChat(conversation: string): void;
     reference(accept: boolean, reference: string): void;
     sendRecovery(text: string, held: Instruction): void;
@@ -5378,7 +5620,22 @@ function* perform(
       });
       return { remounted: true };
     }
+    case "delegate-permission":
+      return yield* delegatePermission(intent, session, chat.owner, chat.delegations, wakes);
     case "stop-sidekick": {
+      // A Stop ends any Sidekick decision too. The requests stay pending and
+      // directly answerable.
+      for (const [key, held] of chat.delegations) {
+        // Invalidated first, so a reply that lands during cancellation cannot
+        // decide; its cancellation is joined off the frame loop.
+        session.permissions.undelegate(
+          key,
+          held.attempt,
+          "Sidekick was stopped before it decided.",
+        );
+        yield* retireDelegation(held);
+      }
+      chat.delegations.clear();
       // Spawned for the same reason Send is: Stop joins everything the
       // Sidekick had in flight — the generation, the response's controls, the
       // wait for an entry's outcome — and returns only once all of it has come
@@ -6257,6 +6514,10 @@ export function* prepareFrame(
     !modalOpen(view) ||
     (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
     view.selection.drawers.at(-1)?.kind === "history" ||
+    // A live permission and the entry's own question show what is asked and
+    // the controls that answer it, without a block of key instructions.
+    view.selection.drawers.at(-1)?.kind === "live-permission" ||
+    view.selection.drawers.at(-1)?.kind === "live-elicit" ||
     presentedDrawer(view)?.kind === "configure" ||
     drawerRoom < 1
       ? Ok([])
@@ -6359,29 +6620,52 @@ export function* prepareFrame(
     selector = fitted.value;
   }
   // Which staged headers need two rows, asked of the engine rather than
-  // counted: each header's one-row text is fitted to the width the engine
-  // measured for it, and a header whose text needs more than one row is drawn
-  // as two rows of its own pane's body.
-  const headerLines = workspaceHeaderLines(
-    view,
-    { ...measuringAt(widths, false, undefined), ...(selector === undefined ? {} : { selector }) },
-    widths,
-  );
+  // counted: each header's one-row width is measured against the room the
+  // engine gave it, and a header that overflows draws as two rows of its own
+  // pane's body.
+  const configureLabel = workspace ? configureLabelOf(view) : undefined;
+  const configureRoom = workspace ? configureRoomOf(widths) : undefined;
+  let configure: ReplFittedLabel | undefined;
+  const headerContext: ReplPresentationContext = {
+    ...measuringAt(widths, false, undefined),
+    ...(selector === undefined ? {} : { selector }),
+    jumpToLatest: true,
+  };
   const wrapped = new Set<string>();
-  for (const line of headerLines) {
-    const fitted = yield* fitPlain(
-      renderer,
-      view.size,
-      [{ key: line.key, text: line.text }],
-      line.room,
-    );
-    if (!fitted.ok) {
-      return fitted;
+  const lateWrapped = new Set<string>();
+  const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
+  const measureConfigure =
+    configureLabel !== undefined &&
+    configureRoom !== undefined &&
+    initialHeaders.some((line) => line.key === "header:tray");
+  const headerBatch = [
+    ...initialHeaders.map((line) => line.text),
+    ...(measureConfigure ? [configureLabel] : []),
+  ];
+  if (headerBatch.length > 0) {
+    const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
+    if (!measuredHeaders.ok) {
+      return measuredHeaders;
     }
-    if (fitted.value.length > 1) {
-      wrapped.add(line.key);
+    for (const [index, line] of initialHeaders.entries()) {
+      if (measuredHeaders.value[index] > line.room) {
+        if (line.withLatest) {
+          lateWrapped.add(line.key);
+        } else {
+          wrapped.add(line.key);
+        }
+      }
+    }
+    if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
+      const fitted = yield* fitCells(renderer, view.size, configureLabel, "", configureRoom);
+      if (!fitted.ok) {
+        return fitted;
+      }
+      configure = fitted.value;
+      wrapped.add("header:tray");
     }
   }
+  let showJumpToLatest = false;
   let messageText: number | undefined;
   let historyRoom: number | undefined;
   let historySpace: number | undefined;
@@ -6416,6 +6700,8 @@ export function* prepareFrame(
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(selector === undefined ? {} : { selector }),
+    ...(configure === undefined ? {} : { configure }),
+    ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -6562,6 +6848,7 @@ export function* prepareFrame(
     view.size,
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
+    permissionBesideConversation(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the
@@ -6578,34 +6865,70 @@ export function* prepareFrame(
         ...(configureDrawer === undefined ? {} : { configureDrawer }),
       }),
     );
-  // A waiting queue can change its own height as the composer grows.
-  let measuredRows = (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS;
-  let measured = measuringComposerAt(measuredRows);
-  let third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
-  if (!third.ok) {
-    return third;
-  }
   const inspection = profileFor(view.size) === "narrow" ? "content" : "inspection";
   const messageBox = `box:${inspection}:sidekick:message`;
-  const hasMessage = third.value.boundsOf(messageBox) !== undefined;
-  const readingViewport = measured.manifest.viewports.find(
-    (slot) => slot.window === SIDEKICK_WINDOW || slot.window === SIDEKICK_TAB_WINDOW,
-  );
-  const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
-  const room = third.value.boundsOf(messageRoom);
-  let capacity = capacityOf(room);
-  // A collapsed viewport loses the overflow amount. Measure with one editor
-  // row to distinguish a screen that can keep two editable rows from one
-  // that only has room for one.
-  if (measuredRows > 1 && room !== undefined && capacity === 0 && hasMessage) {
-    measuredRows = 1;
-    measured = measuringComposerAt(measuredRows);
-    third = yield* renderer.measure(skeletonOps(measured.manifest.root), view.size);
-    if (!third.ok) {
-      return third;
+  // The measured viewport can spare all but one row for composer growth.
+  const maxComposerRows = (rows: number, roomCapacity: number): number =>
+    roomCapacity === 0 ? 1 : rows + roomCapacity - 1;
+  const measureComposer = function* (rows: number): Operation<
+    Result<{
+      readonly rows: number;
+      readonly presentation: ReplPresentation;
+      readonly measured: ReplMeasured;
+      readonly capacity: number;
+      readonly hasMessage: boolean;
+      readonly readingViewport: ReplLayoutManifest["viewports"][number] | undefined;
+    }>
+  > {
+    let nextRows = rows;
+    let presentation = measuringComposerAt(nextRows);
+    let measured = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+    if (!measured.ok) {
+      return measured;
     }
-    capacity = capacityOf(third.value.boundsOf(messageRoom));
+    const hasMessage = measured.value.boundsOf(messageBox) !== undefined;
+    const readingViewport = presentation.manifest.viewports.find(
+      (slot) => slot.window === SIDEKICK_WINDOW || slot.window === SIDEKICK_TAB_WINDOW,
+    );
+    const messageRoom = readingViewport?.id ?? SIDEKICK_BODY;
+    const room = measured.value.boundsOf(messageRoom);
+    let capacity = capacityOf(room);
+    // A collapsed viewport loses the overflow amount. Measure with one editor
+    // row to distinguish a screen that can keep two editable rows from one
+    // that only has room for one.
+    if (nextRows > 1 && room !== undefined && capacity === 0 && hasMessage) {
+      nextRows = 1;
+      presentation = measuringComposerAt(nextRows);
+      measured = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+      if (!measured.ok) {
+        return measured;
+      }
+      capacity = capacityOf(measured.value.boundsOf(messageRoom));
+    }
+    return Ok({
+      rows: nextRows,
+      presentation,
+      measured: measured.value,
+      capacity,
+      hasMessage,
+      readingViewport,
+    });
+  };
+  // A waiting queue can change its own height as the composer grows.
+  const initialComposer = yield* measureComposer(
+    (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS,
+  );
+  if (!initialComposer.ok) {
+    return initialComposer;
   }
+  const {
+    rows: measuredRows,
+    presentation: measured,
+    measured: third,
+    capacity,
+    hasMessage,
+    readingViewport,
+  } = initialComposer.value;
   // The entry reading, fitted to the transcript's measured inner width. It
   // happens here — after the widths are known and before anything is admitted —
   // because the rows it produces are what the window has to admit and what the
@@ -6625,9 +6948,10 @@ export function* prepareFrame(
       : yield* prepareReading(
           renderer,
           view.size,
-          readingLines(readingOf(view, store?.formatted, store?.sourceInspections)),
+          selectedWorkLines(view, store?.formatted, store?.sourceInspections),
           widths.surfaceBody,
           store,
+          readingReservesStatus(view),
         );
   // What this frame formatted is all the reading goes on holding.
   store?.formatted.settle();
@@ -6685,7 +7009,7 @@ export function* prepareFrame(
   // Soft wrapping is display only: the string below is the one the person is
   // editing, and the cuts put no newline into it.
   // A Sidekick tab shares this composer with the conversation.
-  const messageWidth = widthOf(third.value, messageBox);
+  const messageWidth = widthOf(third, messageBox);
   const editors = new Map<string, ReplEditor>();
   const message =
     chatRoom < 1 || messageWidth < 1
@@ -6704,62 +7028,105 @@ export function* prepareFrame(
   if (message.value !== undefined) {
     editors.set("sidekick:message", message.value);
   }
-  // The measured viewport can spare all but one row for composer growth.
-  const maxRows = capacity === 0 ? 1 : measuredRows + capacity - 1;
+  const maxRows = maxComposerRows(measuredRows, capacity);
   const fittedRows = message.value?.display.length ?? 0;
   const height =
     message.value === undefined
       ? 1
       : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
   // The newest rows, because the end is where somebody is typing.
-  const shown =
+  const messageSlice = (rows: number): readonly string[] | undefined =>
     message.value === undefined
       ? undefined
       : Object.freeze(
           message.value.display
             .slice(
-              Math.max(0, Math.min(message.value.active, fittedRows - height)),
-              Math.max(0, Math.min(message.value.active, fittedRows - height)) + height,
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)),
+              Math.max(0, Math.min(message.value.active, fittedRows - rows)) + rows,
             )
             .map((own) => own.text)
-            .concat(Array.from({ length: Math.max(0, height - fittedRows) }, () => "")),
+            .concat(Array.from({ length: Math.max(0, rows - fittedRows) }, () => "")),
         );
-  let placed = !hasMessage || height === measuredRows ? measured : measuringComposerAt(height);
-
-  let geometry =
-    placed === measured
-      ? third
-      : yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
-  if (!geometry.ok) {
-    return geometry;
-  }
   const notices = yield* prepareNotices(renderer, view, widths.drawer);
   if (!notices.ok) {
     return notices;
   }
-  let configureDrawer: ReplBounds | undefined;
-  if (workspace && presentedDrawer(view)?.kind === "configure") {
-    const trigger = geometry.value.boundsOf(`box:${inspection}:sidekick:configure`);
-    const layer = geometry.value.boundsOf("box:drawer:layer");
-    if (trigger !== undefined && layer !== undefined) {
-      const bottom = Math.floor(trigger.y);
-      const top = Math.max(
-        Math.floor(layer.y),
-        bottom - configurePanelHeight(view, widths.drawer, notices.value),
-      );
-      configureDrawer = {
-        x: Math.floor(trigger.x),
-        y: top,
-        width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
-        height: Math.max(0, bottom - top),
-      };
-      placed = measuringComposerAt(height, configureDrawer);
-      geometry = yield* renderer.measure(skeletonOps(placed.manifest.root), view.size);
-      if (!geometry.ok) {
-        return geometry;
+  const placeAt = function* (
+    rows: number,
+    reused?: { readonly presentation: ReplPresentation; readonly measured: ReplMeasured },
+  ): Operation<
+    Result<{
+      readonly rows: number;
+      readonly presentation: ReplPresentation;
+      readonly measured: ReplMeasured;
+      readonly configureDrawer: ReplBounds | undefined;
+    }>
+  > {
+    let nextRows = rows;
+    let presentation: ReplPresentation;
+    let layout: ReplMeasured;
+    if (reused !== undefined) {
+      presentation = reused.presentation;
+      layout = reused.measured;
+    } else {
+      const probed = yield* measureComposer(rows);
+      if (!probed.ok) {
+        return probed;
+      }
+      nextRows = probed.value.hasMessage
+        ? Math.min(rows, maxComposerRows(probed.value.rows, probed.value.capacity))
+        : rows;
+      if (nextRows === probed.value.rows) {
+        presentation = probed.value.presentation;
+        layout = probed.value.measured;
+      } else {
+        presentation = measuringComposerAt(nextRows);
+        const next = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+        if (!next.ok) {
+          return next;
+        }
+        layout = next.value;
       }
     }
+    let drawer: ReplBounds | undefined;
+    if (workspace && presentedDrawer(view)?.kind === "configure") {
+      const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
+      const layer = layout.boundsOf("box:drawer:layer");
+      if (trigger !== undefined && layer !== undefined) {
+        const bottom = Math.floor(trigger.y);
+        const top = Math.max(
+          Math.floor(layer.y),
+          bottom - configurePanelHeight(view, widths.drawer, notices.value),
+        );
+        drawer = {
+          x: Math.floor(trigger.x),
+          y: top,
+          width: Math.min(Math.floor(layer.width), view.size.columns - Math.floor(trigger.x)),
+          height: Math.max(0, bottom - top),
+        };
+        presentation = measuringComposerAt(nextRows, drawer);
+        const next = yield* renderer.measure(skeletonOps(presentation.manifest.root), view.size);
+        if (!next.ok) {
+          return next;
+        }
+        layout = next.value;
+      }
+    }
+    return Ok({ rows: nextRows, presentation, measured: layout, configureDrawer: drawer });
+  };
+  const initialPlacement = yield* placeAt(
+    height,
+    !hasMessage || height === measuredRows
+      ? { presentation: measured, measured: third }
+      : undefined,
+  );
+  if (!initialPlacement.ok) {
+    return initialPlacement;
   }
+  let placed = initialPlacement.value.presentation;
+  let geometry = initialPlacement.value.measured;
+  let configureDrawer = initialPlacement.value.configureDrawer;
+  let shown = messageSlice(initialPlacement.value.rows);
   // The History band, measured against the terminal's own width. Prepared
   // beside the reading: where a mark lands is a proportion of the rail's
   // measured columns, so the pass that asks how wide the band is cannot
@@ -6786,7 +7153,7 @@ export function* prepareFrame(
   if (!rail.ok) {
     return rail;
   }
-  const editorBounds = third.value.boundsOf(ROUND_EDITOR_BODY);
+  const editorBounds = third.boundsOf(ROUND_EDITOR_BODY);
   const editorWidth = Math.floor(editorBounds?.width ?? 0);
   const drafted =
     !roundEditorVisible(view) || editorWidth < 1
@@ -6869,21 +7236,49 @@ export function* prepareFrame(
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
   const sessionSequence = sessions.prepare(view, widths.listBody);
-  const admission = admissionFor({
-    sessions: sessionSequence,
-    view,
-    manifest: placed.manifest,
-    widths,
-    reading: reading.value,
-    preview: preview.value,
-    chatSequence: chat.value,
-    queue: queued.value,
-    ...(tabList === undefined ? {} : { tabList }),
-    notices: notices.value,
-    details: details.value,
-    headerRefusalWindow,
-    boundsOf: (id: string) => geometry.value.boundsOf(id),
-  });
+  const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
+    admissionFor({
+      sessions: sessionSequence,
+      view,
+      manifest,
+      widths,
+      reading: reading.value,
+      preview: preview.value,
+      chatSequence: chat.value,
+      queue: queued.value,
+      ...(tabList === undefined ? {} : { tabList }),
+      notices: notices.value,
+      details: details.value,
+      headerRefusalWindow,
+      boundsOf: (id: string) => measured.boundsOf(id),
+    });
+  let admission = admitFrom(placed.manifest, geometry);
+  // `sidekick:latest` joins the tray only after chat admission proves newer
+  // rows lie below the viewport. Apply its precomputed wrap decision and
+  // re-measure viewport room so neither the tray nor the chat overflows.
+  if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {
+    showJumpToLatest = true;
+    let trayChanged = false;
+    for (const key of lateWrapped) {
+      if (!wrapped.has(key)) {
+        wrapped.add(key);
+        trayChanged = true;
+      }
+    }
+    if (trayChanged || wrapped.has("header:tray-actions")) {
+      const nextPlacement = yield* placeAt(height);
+      if (!nextPlacement.ok) {
+        return nextPlacement;
+      }
+      placed = nextPlacement.value.presentation;
+      geometry = nextPlacement.value.measured;
+      configureDrawer = nextPlacement.value.configureDrawer;
+      if (nextPlacement.value.rows !== initialPlacement.value.rows) {
+        shown = messageSlice(nextPlacement.value.rows);
+      }
+      admission = admitFrom(placed.manifest, geometry);
+    }
+  }
   const context: ReplPresentationContext = {
     historyRuns,
     widths,
@@ -6914,6 +7309,7 @@ export function* prepareFrame(
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
     selector,
+    ...(configure === undefined ? {} : { configure }),
     draft: draftRows,
     draftFrom,
     editors,
@@ -6994,7 +7390,7 @@ export function* prepareFrame(
   };
   if (placed.inlineFields !== undefined) {
     for (const { id, field } of placed.inlineFields) {
-      const edited = yield* prepareField(field, widthOf(geometry.value, id));
+      const edited = yield* prepareField(field, widthOf(geometry, id));
       if (!edited.ok) {
         return edited;
       }
@@ -7059,24 +7455,29 @@ function* prepareNotices(
   view: ReplView,
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
-  const notices = configureNoticesOf(view);
+  const notices = drawerNoticesOf(view);
   const room = width - NOTICE_INDENT.length;
   if (notices.length === 0 || room < 1) {
     return Ok(undefined);
   }
   const prepared = new Map<string, { lines: string[]; cells?: number }>();
   const choice = (key: string) =>
-    key.startsWith("drawer:configure:effort:") || key.startsWith("drawer:configure:model:");
+    key.startsWith("drawer:configure:effort:") ||
+    key.startsWith("drawer:configure:model:") ||
+    key.startsWith("drawer:permission:choice:") ||
+    key === "drawer:permission:delegate";
   for (const inline of [false, true]) {
     const lines = notices.filter((one) => choice(one.key) === inline);
     if (lines.length === 0) {
       continue;
     }
+    const inset =
+      view.selection.drawers.at(-1)?.kind === "live-permission" ? 2 : CONFIGURE_LABEL_WIDTH;
     const fitted = yield* fitPlain(
       renderer,
       view.size,
       lines,
-      inline ? Math.max(1, width - CONFIGURE_LABEL_WIDTH) : room,
+      inline ? Math.max(1, width - inset) : room,
     );
     if (!fitted.ok) {
       return fitted;

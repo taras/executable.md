@@ -560,8 +560,10 @@ incident's earlier failed attempt. The XMD entry starts its diagnostic journal
 before collecting GitHub evidence. The journal contains progress and source
 identity. Logs, archive payloads and the rendered findings stay in live
 evaluation and the findings go to a separate report on the Main Health run. The report job can reconcile newer CI results
-while triage reads evidence. Maintainers decide whether to retry or file a
-flake issue.
+while triage reads evidence. When an interrupted npm download is the only cause of CI
+failure, Main Health automatically retries the failed jobs once. A successful
+recovery needs no flake issue. For other failures, maintainers decide whether
+to retry or file a flake issue.
 
 Codex reviews each unresolved observation with its original attempt and bounded
 evidence. A missing or ambiguous assertion match is part of that evidence.

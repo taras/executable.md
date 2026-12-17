@@ -207,13 +207,13 @@ jobs:
           deno run --allow-all --cached-only --frozen --node-modules-dir=none \
             packages/cli/src/deno.ts test specs --reporter=failures 2>&1 | tee .bench/product-specs.log
 
-      - name: Exercise saved recovery and permission scrolling on pull requests
+      - name: Exercise focused REPL journeys on pull requests
         if: github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'
         working-directory: repl bench checkout
         shell: bash
         run: |
           mkdir -p .bench
-          for journey in repl-saved-recovery repl-wheel-permission; do
+          for journey in repl-saved-recovery repl-wheel-permission history-admissions; do
             deno run --allow-all --cached-only --frozen --node-modules-dir=none \
               packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md" \
               --reporter=failures 2>&1 | tee ".bench/pr-${journey}.log"

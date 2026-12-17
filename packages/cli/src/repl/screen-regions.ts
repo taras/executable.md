@@ -215,7 +215,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:history:positions" || key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
-  if (key === "drawer:sidekick:stop") {
+  if (key === "drawer:sidekick:stop" || key === "drawer:permission:requested") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key.startsWith("entry:")) {
@@ -273,6 +273,12 @@ function screenPlacement(
   if (key === "entries:heading") {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
+  if (key === "work:crumbs") {
+    return { region: selected, groups: [CRUMBS], ...(facts.narrow ? {} : { entry: -1 }) };
+  }
+  if (key === "work:follow") {
+    return { region: selected, groups: [CRUMBS] };
+  }
   if (key.startsWith("work:crumb:")) {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }
@@ -298,6 +304,10 @@ function screenPlacement(
     return { region: TABS_REGION, ...(key === "tab:bindings" ? { entry: 0 } : {}) };
   }
   const reading = outlet(READING_REGION, facts);
+  const buttonGroup = fields(input)?.["buttonGroup"];
+  if (typeof buttonGroup === "string") {
+    return { region: reading, groups: [horizontal(buttonGroup)] };
+  }
   if (key === "sidekick:anchor" || key === "binding:anchor") {
     return { region: reading, entry: 0 };
   }
@@ -347,6 +357,9 @@ function screenPlacement(
     key === "sidekick:resume"
   ) {
     return { region: MESSAGE_REGION };
+  }
+  if (key.startsWith("rail:")) {
+    return { region: HISTORY_REGION };
   }
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };

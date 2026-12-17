@@ -173,7 +173,9 @@ export const LINE: ReplComponent<ReplAction> = component<ReplAction>({
 export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
   name: "select-row",
   attach(node: ReplNode<ReplAction>): void {
-    node.focusable();
+    if (fields(node.input)?.["pointerOnly"] !== true) {
+      node.focusable();
+    }
     node.render(marked(node.input, textOf(node.input, "label")));
     node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
@@ -257,6 +259,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
         return undefined;
       }
       keys.push(key);
+    }
+    if (typeof named["occurrence"] === "string") {
+      return { kind: "select-scope", scopes: keys, occurrence: named["occurrence"] };
     }
     return named["revealEntries"] === true
       ? { kind: "select-scope", scopes: keys, revealEntries: true }
@@ -498,6 +503,24 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "submit-draft") {
     return { kind: "submit" };
   }
+  if (select === "history-level") {
+    const { level, end, focus } = named;
+    return (level === "ranges" || level === "rounds") && typeof end === "number"
+      ? { kind: "history-level", level, end, ...(typeof focus === "string" ? { focus } : {}) }
+      : undefined;
+  }
+  if (select === "history-page" && typeof named["first"] === "string") {
+    return { kind: "history-page", first: named["first"] };
+  }
+  if (select === "history-step" && typeof named["marker"] === "string") {
+    return { kind: "history-step", marker: named["marker"] };
+  }
+  if (select === "history-round") {
+    const { entry, order, end } = named;
+    return typeof entry === "string" && typeof order === "number" && typeof end === "number"
+      ? { kind: "history-round", entry, order, end }
+      : undefined;
+  }
   if (select === "catalog") {
     return { kind: "open-catalog" };
   }
@@ -545,6 +568,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const option = named["option"];
     return typeof request === "string" && typeof option === "string"
       ? { kind: "choose-permission", request, option }
+      : undefined;
+  }
+  if (select === "permission-delegate") {
+    const request = named["request"];
+    const entry = named["entry"];
+    const message = named["message"];
+    return typeof request === "string" && typeof entry === "string" && typeof message === "string"
+      ? { kind: "delegate-permission", request, entry, message }
       : undefined;
   }
   if (select === "permission-dismiss") {
@@ -816,6 +847,10 @@ export const READING: ReplComponent<ReplAction> = component<ReplAction>({
       }
       if (event.key === "Enter") {
         return { kind: "noop" };
+      }
+      const target = revealed(node.input, event.key);
+      if (target !== undefined) {
+        return { kind: "reveal", key: target };
       }
       const reading = fields(node.input)?.["reading"];
       if (

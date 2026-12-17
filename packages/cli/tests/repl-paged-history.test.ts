@@ -293,10 +293,10 @@ describe("Paged REPL history", () => {
       "the running third entry with its submitted Draft cleared",
       (screen) => screen.shows("Entry 3 running") && !screen.shows("New round draft"),
     );
-    yield* page.press("Entries", { onRow: "Entries" });
-    yield* page.until("the Entries catalog", (screen) => screen.shows("[close]"));
-    yield* page.press("entry-1");
-    yield* page.until("the first entry selected", (screen) => screen.shows("Entries › Entry 1"));
+    yield* page.press("1 ✓", { onRow: "HEAD" });
+    yield* page.until("the first entry selected", (screen) =>
+      screen.shows("Round 1 · ✓ completed"),
+    );
     yield* page.press("BINDINGS");
     yield* page.until("the first entry Input", (screen) => screen.shows("entry-1 Input"));
     yield* page.press("Output", SIDEKICK_PANE);
@@ -312,7 +312,7 @@ describe("Paged REPL history", () => {
     terminal.holdPresent?.release();
     yield* page.until(
       "the third entry settled with the first entry Output still shown",
-      (screen) => screen.shows("HEAD · SETTLED") && screen.shows("older value"),
+      (screen) => screen.shows("Ready for Entry 4") && screen.shows("older value"),
     );
     expect(page.repl.outcome()).toBe(undefined);
   });

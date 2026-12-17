@@ -219,6 +219,38 @@ describe("1048 — selected chat preparation", () => {
     expect(results[1]).toBe(results[0]);
   });
 
+  it("shows a permission receipt on the first frame after the decision", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    const read = yield* generateTypingHistory(page, 1, 1);
+    const view = typingView(read, WIDE);
+    const work = view.workspace?.work[0];
+    if (work === undefined) {
+      throw new Error("The conversation has no submitted Round.");
+    }
+    const store = createChatPreparationStore(createPlainFitStore());
+    const renderer = yield* useReplRenderer(WIDE);
+    const warm = yield* store.prepare(view, renderer, 68);
+    if (!warm.ok) {
+      throw warm.error;
+    }
+    const decision = {
+      entry: work.entry,
+      request: "audit",
+      title: "Run audit",
+      choice: "Deny once",
+      by: "sidekick" as const,
+    };
+    const updated = yield* store.prepare(
+      { ...view, live: { ...view.live, agent: { ...view.live.agent, decisions: [decision] } } },
+      renderer,
+      68,
+    );
+    if (!updated.ok) {
+      throw updated.error;
+    }
+    expect(updated.value.rows.some((row) => row.label.includes("decided by Sidekick"))).toBe(true);
+  });
+
   it("draws a new streamed and then acknowledged reply after warming the retained rows", function* () {
     const page = yield* useReplPage({ size: WIDE });
     yield* generateTypingHistory(page, 2, 32);
@@ -684,9 +716,9 @@ describe("1048 — generated retained output", () => {
         }
         yield* page.press(link);
         const selected = yield* page.until(`Round ${entry} selected`, (one) =>
-          one.shows(`› Entry ${entry}`),
+          one.shows(`› Round ${entry}`),
         );
-        const trail = selected.locate(`› Entry ${entry}`);
+        const trail = selected.locate(`› Round ${entry}`);
         for (let step = 0; step < 100 && !page.screen().shows("│  Output"); step++) {
           const before = page.screen().index;
           yield* page.wheel("up", { column: trail.column + 4, row: trail.row + 3 });
@@ -730,7 +762,7 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
     yield* openHistoryPositions(page);
     yield* page.key("Escape");
-    yield* page.until("History closed", (one) => !one.shows("[close]") && one.shows("> [History]"));
+    yield* page.until("History closed", (one) => !one.shows("[close]") && one.shows(">History"));
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("the saved middle Draft caret", (one) => draftShows(one, "draf!t"));
@@ -907,6 +939,7 @@ describe("1048 — reuse Transcript facts", () => {
               title: "May I read?",
               kind: "read",
               choices: [],
+              command: undefined,
             },
           ],
         },

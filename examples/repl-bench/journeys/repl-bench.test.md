@@ -30,7 +30,7 @@
     <Repl.Focus.Draft />
     <Repl.Sidekick.Activate />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="Entries    * Sidekick" />
+    <ReplBench.WaitForText text="Rounds    * Sidekick" row={1} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="Send sidekick a message" />
     </ReplBench.Region>
@@ -44,7 +44,7 @@
   <AssertEquals actual={closed.exitCode} expected={0} />
   <AssertStringIncludes actual={closed.location} expected="view=sidekick" />
   <ReplBench resume={closed.resume}>
-    <ReplBench.WaitForText text="Entries    * Sidekick" />
+    <ReplBench.WaitForText text="Rounds    * Sidekick" row={1} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="Send sidekick a message" />
     </ReplBench.Region>
@@ -79,7 +79,7 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
-    <ReplBench.WaitForText text="✓ COMPLETED" />
+    <ReplBench.WaitForText text="Completed" row={1} />
     <ReplBench.WaitForText text="Draft result 42" />
     <ReplBench.Key key="Ctrl+C" />
   </ReplBench>
@@ -96,14 +96,14 @@
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Key key="Home" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text="> [History]" />
+    <ReplBench.WaitForText text=">History" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[close]" />
     <ReplBench.Type text="stray input" />
     <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="[close]" present={false} />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="* Entries" row={1} />
+    <ReplBench.WaitForText text="* Rounds" row={1} />
     <ReplBench.WaitForText text="Discard" row={19} />
     <ReplBench.WaitForText text="New round draft" as="narrowDraft" />
     <ReplBench.WaitForText text="│ draft survives" as="narrowValue" />
@@ -137,9 +137,11 @@
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 ✓" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text="> [History]" />
+    <ReplBench.WaitForText text=">History" />
     <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text="> [exit]" />
+    <ReplBench.WaitForText text="> 1 ✓" row={35} />
+    <ReplBench.Key key="ArrowRight" />
+    <ReplBench.WaitForText text="> [exit]" row={35} />
     <ReplBench.Key key="Enter" />
   </ReplBench>
   <AssertEquals actual={closed.exitCode} expected={0} />
@@ -172,10 +174,10 @@
     <ReplBench.WaitForText text="Submit" row={bar.row} as="draftSend" />
     <ReplBench.Click at={draftSend} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="✓ COMPLETED" />
+    <ReplBench.WaitForText text="Completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="│ Draft Send witness" present={false} />
-    <ReplBench.WaitForText text="Output" as="sentOutput" />
+    <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
     <ReplBench.WaitForText text="Draft Send witness" row={sentOutput.row+1} />
     <ReplBench.WaitForText text="Send" at={sidekickSend} />
     <ReplBench.WaitForText text="No messages yet." />
@@ -201,7 +203,7 @@
     <AssertEquals actual={Math.sign(mediumValue.row - medium.row)} expected={1} />
 
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="* Entries" />
+    <ReplBench.WaitForText text="* Rounds" />
     <ReplBench.WaitForText text="> New round draft" as="narrow" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="narrowValue" />
     <AssertEquals actual={Math.sign(narrowValue.row - narrow.row)} expected={1} />
@@ -228,10 +230,9 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
-    <ReplBench.WaitForText text="✓ COMPLETED" />
+    <ReplBench.WaitForText text="Completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
-    <ReplBench.WaitForText text="Output" as="sentOutput" />
-    <ReplBench.WaitForText text="Caret: Draft kept through" row={sentOutput.row+1} />
-    <ReplBench.WaitForText text="resize" row={sentOutput.row+2} />
+    <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
+    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+1} />
   </ReplBench>
 </Test>

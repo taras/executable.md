@@ -616,7 +616,7 @@ const COMPLETED = [
  * The running entry's exact source.
  *
  * It invokes one component, so the entry admits a nested scope the screen can
- * select and show as a breadcrumb. One line is longer than the selected work's
+ * select and show as a breadcrumb. One line is longer than the Round
  * pane, so it wraps at a measured word boundary, and a run of spaces inside it
  * must survive the reading.
  */
@@ -793,9 +793,19 @@ function* typedInto(page: ReplPage): Operation<void> {
   yield* pasteDraft(page, CHECKPOINT_DRAFT);
 }
 
-/** Open the Entries catalog through the control the sidebar draws for it. */
+/** Open the Entries catalog from the current breadcrumb. */
 function* openCatalog(page: ReplPage): Operation<void> {
-  yield* page.press("Entries", { onRow: "Entries" });
+  yield* page.key("Ctrl+G");
+  yield* page.type("3");
+  yield* page.until("the current breadcrumb focused", (one) => one.shows("> ›"));
+  yield* page.key("Enter");
+  const opened = yield* page.until(
+    "the selected source or Entries catalog",
+    (one) => drawerOpen(one) || one.shows("Markdown definition") || one.shows("Invocation"),
+  );
+  if (!drawerOpen(opened)) {
+    yield* page.key("Enter");
+  }
   yield* page.until("the catalog opening", drawerOpen);
 }
 
@@ -925,7 +935,7 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
   expect({
     where,
     identity: shown("box:identity").includes("XMD REPL"),
-    history: shown("box:history").includes("[History]"),
+    history: shown("box:history").includes("History"),
     status: /Entry \d+ running/.test(shown("box:identity")),
     controls: [
       within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
@@ -991,7 +1001,7 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
  * What the specification says each shipping profile looks like, from the
  * running command, and nothing else.
  *
- * One mounted workspace per size: the Transcript, the selected work and the
+ * One mounted workspace per size: the Transcript, the Round pane and the
  * Bindings/Sidekick pane at the two wide sizes, one routed surface at the
  * narrow one, each under the identity row and above the compact History row. The numbers are the specification's — the
  * first composition at 160x36 gives the columns 36, 54 and 70 cells, dividers
@@ -1160,7 +1170,7 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
       sidekickTabs: [{ id: "todo", label: "TODO" }],
     });
     const work = yield* presenter.commit(viewOf());
-    expect(inkIn(work, grid, "box:transcript:header", "● ACTIVE").foreground).toBe(
+    expect(inkIn(work, grid, "box:transcript:header", "● running").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);
@@ -5287,7 +5297,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ COMPLETED", "× FAILED", "- INTERRUPTED", "● ACTIVE"] as const;
+const OUTCOMES = ["✓ COMPLETED", "× FAILED", "- INTERRUPTED", "● running"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -5305,7 +5315,7 @@ function wrappedRows(rows: readonly string[], start: string): string[] {
   return pieces;
 }
 
-/** The trail the selected work is read through, wherever this size draws it. */
+/** The trail the Round pane is read through, wherever this size draws it. */
 function trailOf(reading: ScreenReading): string {
   return reading.rows.filter((row) => row.includes("›")).join(" ");
 }
@@ -5549,38 +5559,16 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
 
-    // C1: a real nested scope is selected, and the breadcrumb beside Entries
-    // says the ancestry it resolved to. The scope is read from the history the
-    // run wrote, so a run that stopped admitting it fails here.
+    // The outer breadcrumb returns to the entry. The current one opens its catalog.
     expect(nested.kind).toBe("component");
-    const heading = placed(observed, "entries:heading");
-    const innermost = cellOf(observed, grid, "box:transcript:header", nested.name);
-    // Every name but the innermost is a control that goes to it, in front of the
-    // reading it leads to and on the row of the Entries control.
+    const current = placed(observed, "work:crumbs");
+    expect(textOf(grid, current)).toContain(nested.name);
     const ancestors = observed.keys.filter((key) => key.startsWith("work:crumb:"));
     expect(ancestors).toHaveLength(1);
-    for (const key of ancestors) {
-      const at = placed(observed, key);
-      expect(textOf(grid, at)).toContain(`Entry ${entry.order}`);
-      expect([key, at.y]).toEqual([key, heading.y]);
-      expect([key, at.x > heading.x && at.x < innermost.x]).toEqual([key, true]);
-    }
-    // The innermost is the reading itself, and it is not a way to anywhere.
-    expect(
-      observed.targets
-        .filter(
-          (one) =>
-            one.bounds.y === innermost.y &&
-            one.bounds.x <= innermost.x &&
-            innermost.x < one.bounds.x + one.bounds.width,
-        )
-        .flatMap((one) => {
-          const key = presenter.tree.keyOf(one.node);
-          return key === undefined ? [] : [key];
-        }),
-    ).toEqual([]);
-    expect(innermost.y).toBe(heading.y);
-    expect(heading.x).toBeLessThan(innermost.x);
+    const outer = placed(observed, ancestors[0]);
+    expect(textOf(grid, outer)).toContain(`Entry ${entry.order}`);
+    expect(outer.y).toBe(current.y);
+    expect(outer.x).toBeLessThan(current.x);
 
     // The old composition's surfaces are not on this screen at all.
     for (const key of observed.keys) {
@@ -5685,7 +5673,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
    * #971 B1: the Entries catalog, opened over the reading it navigates.
    *
    * The staged screen keeps no permanent catalog column — its three columns are
-   * the Transcript, the selected work and Bindings/Sidekick — so Entries opens
+   * the Transcript, the Round pane and Bindings/Sidekick — so Entries opens
    * the catalog as a drawer over the body, the way every other whole-execution
    * reading is opened. What this holds it to is that the overlay is a
    * *presentation*: it selects nothing by existing, it changes nothing by
@@ -5701,7 +5689,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
         message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
         filter: reading.shows("All sessions ▾"),
-        frozen: reading.shows("[live]"),
+        frozen: reading.shows("reading earlier"),
+        resume: reading.shows("[live]"),
       };
     };
     const standing = function* () {
@@ -5713,15 +5702,6 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       };
     };
     const began = yield* standing();
-    const openSelectedCatalog = function* () {
-      if (page.screen().shows(DRAFT)) {
-        yield* page.key("Ctrl+G");
-        yield* page.type("3");
-        yield* page.until("selected work restored", (one) => !one.shows(DRAFT));
-      }
-      yield* openCatalog(page);
-    };
-
     for (const size of [WIDE, MEDIUM, SMALL]) {
       const where = `${size.columns}x${size.rows}`;
       if (size !== WIDE) {
@@ -5738,7 +5718,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, page.screen().shows("entry-1")]).toEqual([where, false]);
 
       // The control a person presses asks for the catalog.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
 
       // Every entry this history holds, in admission order, with its own nested
       // scope, and each of them drawn in the catalog's own rows rather than
@@ -5765,15 +5745,23 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // and child, and the catalog closes behind the choice it was opened to make.
       yield* page.press("component Checklist");
       yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
-      expect([where, trailOf(page.screen()).includes("Entry 2")]).toEqual([where, true]);
+      expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, kept]);
+      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      // The editor hides the History footer at smaller sizes. Read the same
+      // catalog selection with room for the full head label.
+      const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
+      expect(withFooter.shows("HEAD ·")).toBe(true);
+      expect(withFooter.shows("reading earlier")).toBe(false);
+      if (size !== WIDE) {
+        yield* page.resize(size);
+      }
 
       // An older entry, by its own name, from the same open catalog.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
       yield* page.press("entry-1");
       yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
-      expect([where, trailOf(page.screen()).includes("Entry 1")]).toEqual([where, true]);
+      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
       // conversation filter and the history position stand.
@@ -5781,13 +5769,13 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
 
       // And closing chooses nothing. The scope being read is the one that was
       // being read before the catalog opened.
-      yield* openSelectedCatalog();
+      yield* openCatalog(page);
       yield* closeDrawer(page);
-      expect([where, trailOf(page.screen()).includes("Entry 1")]).toEqual([where, true]);
+      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, yield* holding()]).toEqual([where, kept]);
 
       if (size !== SMALL) {
-        yield* openSelectedCatalog();
+        yield* openCatalog(page);
       }
     }
     // Opening is navigation and nothing else: no provider work, no append, no
@@ -6098,12 +6086,12 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
           runs(1)
             .map((one) => one.text)
             .join(""),
-        ).toContain("…");
+        ).toBe("");
         expect(
           runs(1000)
             .map((one) => one.text)
             .join(""),
-        ).not.toContain("…");
+        ).toContain("✎");
       }
     }
   });
@@ -6182,11 +6170,11 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     }
   });
 
-  it("A2: medium gives the selected work room its reading can use", function* () {
+  it("A2: medium gives the Round pane room its reading can use", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(MEDIUM);
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
-    // The corrected medium proportions, dividers included: the selected work
+    // The corrected medium proportions, dividers included: the Round pane
     // takes the remainder because it is the column whose room is spent on a
     // reserved rail and badge column before a reader sees any source.
     expect(columnsOf(observed)).toEqual({
@@ -6223,7 +6211,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
   });
 
-  it("A2: the selected work's source wraps at word boundaries and stays exact", function* () {
+  it("A2: the Round pane's source wraps at word boundaries and stays exact", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(MEDIUM);
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
@@ -6339,20 +6327,18 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
   it("A2: narrow routes one outlet, keeps both surface controls and the Draft", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* intoDraft(page);
-    // The entry surface: the selected work, its reading and its Draft.
+    // The entry surface: the Round pane, its reading and its Draft.
     yield* page.resize(SMALL);
     yield* page.until(
       "the narrow surface bar",
-      (one) => one.shows("Sessions") && one.shows("Entries") && one.shows("Sidekick"),
+      (one) => one.shows("Sessions") && one.shows("Rounds") && one.shows("Sidekick"),
     );
     yield* intoDraft(page);
-    yield* page.press("Entries", { onRow: "Sessions" });
-    yield* page.until("the Entries catalog", drawerOpen);
-    yield* closeDrawer(page);
+    yield* page.press("Rounds", { onRow: "Sessions" });
     const entries = page.screen();
     expect(entries.shows("New round draft")).toBe(true);
     expect(entries.found("Stop", { onRow: "Discard" })).toBe(1);
-    for (const control of ["Sessions", "Entries"]) {
+    for (const control of ["Sessions", "Rounds"]) {
       expect({ control, shown: entries.shows(control) }).toEqual({ control, shown: true });
     }
     // The Sidekick's own rows are on no other surface's screen.
@@ -6360,7 +6346,7 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expect(entries.shows(SIDEKICK)).toBe(false);
 
     // The Sessions surface: the Transcript's own reading, and no Draft.
-    yield* page.press("Sessions", { onRow: "Entries" });
+    yield* page.press("Sessions", { onRow: "Rounds" });
     const sessions = yield* page.until("the Sessions surface", (reading) =>
       reading.shows("TRANSCRIPT"),
     );
@@ -6414,18 +6400,17 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size !== WIDE) {
         yield* page.resize(size);
       }
-      // The running entry's outcome is the selected work's own header; a narrow
+      // The running entry's outcome is the Round pane's own header; a narrow
       // frame routes one outlet, and the conversation is the outlet the rest
       // are read in.
       const inks = new Map<string, CellStyle>();
       if (size === SMALL) {
-        yield* page.press("Entries", { onRow: "Sessions" });
-        yield* page.until("the Entries catalog", drawerOpen);
-        yield* closeDrawer(page);
+        yield* page.press("Rounds", { onRow: "Sessions" });
       }
+      yield* page.until("the running Round status", (one) => one.shows("● running"));
       outcomesNow(page, inks);
       if (size === SMALL) {
-        yield* page.press("Sessions", { onRow: "Entries" });
+        yield* page.press("Sessions", { onRow: "Rounds" });
         yield* page.until("the Sessions surface", (reading) => reading.shows("TRANSCRIPT"));
         yield* page.press("Sessions", { onRow: "Sessions" });
         yield* page.until("the Sessions list", (reading) => reading.shows("TRANSCRIPT"));
@@ -6461,7 +6446,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
         roles: [
           inks.get("✓ COMPLETED")?.foreground,
           inks.get("× FAILED")?.foreground,
-          inks.get("● ACTIVE")?.foreground,
+          inks.get("● running")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
 
@@ -6546,18 +6531,18 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("TRANSCRIPT")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    expect(wide.shows("[History]")).toBe(true);
+    expect(wide.shows("History")).toBe(true);
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
-    expect(medium.shows("[History]")).toBe(false);
+    expect(medium.shows("History")).toBe(false);
     expect(medium.shows("> New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);
-    expect(narrow.shows("[History]")).toBe(false);
+    expect(narrow.shows("History")).toBe(false);
     expect(narrow.found("Submit", { onRow: "Discard" })).toBe(1);
     expect(narrow.shows(SIDEKICK)).toBe(false);
     expect(composerShown(narrow)).toBe(false);

@@ -742,7 +742,7 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       const composer = composerAt(first);
       const task = first.locate("TASK-0");
       expect(first.shows("END-15")).toBe(false);
-      expect(first.rows.at(-1)).toContain("[History]");
+      expect(first.rows.at(-1)).toContain("History");
       const rows = first.rows
         .slice(task.row, composer.row)
         .filter((row) => row.slice(task.column).includes("wrapped label"));
@@ -758,7 +758,7 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       yield* page.wheel("down", task, 40);
       const last = yield* page.until("the final wrapped row", (one) => one.shows("END-15"));
       expect(composerAt(last)).toEqual(composer);
-      expect(last.rows.at(-1)).toContain("[History]");
+      expect(last.rows.at(-1)).toContain("History");
       expect(last.locate("END-15").row).toBeLessThan(composer.row);
       expect(last.rows[last.locate("END-15").row]).not.toContain("TASK-15");
       yield* page.wheel("up", task, 40);

@@ -21,7 +21,9 @@ export function* createRunDirectory() {
   return { id, directory };
 }
 
-const cachedDenoFlags = ["--cached-only", "--frozen", "--node-modules-dir=none"];
+// Deno's progress output can erase cells the REPL's incremental renderer still
+// considers painted, even when all dependencies are cached.
+const sourceDenoFlags = ["--quiet", "--cached-only", "--frozen", "--node-modules-dir=none"];
 const cliEntry = "packages/cli/src/deno.ts";
 
 export function denoCommand(args: string[], checkout = root, entry = cliEntry): string[] {
@@ -29,7 +31,7 @@ export function denoCommand(args: string[], checkout = root, entry = cliEntry): 
     "deno",
     "run",
     "--allow-all",
-    ...cachedDenoFlags,
+    ...sourceDenoFlags,
     "--config",
     join(checkout, "deno.json"),
     join(checkout, entry),
@@ -128,7 +130,7 @@ export function* prepareRun(
   const denoDir = isDenoSource ? yield* denoCache(executable, checkout ?? root) : undefined;
   if (options.command !== undefined && isDenoSource) {
     // Preserve the source host's cache across the private home and forbid installs.
-    command = [executable, verb, permissions, ...cachedDenoFlags, ...command.slice(3)];
+    command = [executable, verb, permissions, ...sourceDenoFlags, ...command.slice(3)];
   }
   const revision = actual?.revision ?? null;
   const launch: Launch = {

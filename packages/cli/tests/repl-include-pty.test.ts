@@ -130,7 +130,7 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      screen[bar + 1]?.includes("[History]") === true &&
+      screen[bar + 1]?.includes("History") === true &&
       screen.some((row) => row.includes("> New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       screen[0]?.includes("Ready for Entry") === true &&
@@ -221,9 +221,7 @@ describe("REPL includes through the production source terminal", () => {
     yield* scoped(function* () {
       const pty = yield* allocate(line([location, ...includes]), home);
       yield* showing(pty, "Ready for Entry 3", REACH_MS);
-      // The catalog is a drawer on this screen: `Entries` is what opens it, and
-      // the row that selects the first entry is inside it.
-      yield* click(pty, "Entries");
+      yield* click(pty, "› Entry 2");
       yield* showing(pty, "1. [ok]", ACT_MS);
       yield* click(pty, "1. [ok]");
       yield* showing(pty, "First greeting rendered.", ACT_MS);
@@ -355,7 +353,12 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     }
     /** Open the Entries catalog, which is a drawer over the reading. */
     function* openCatalog(pty: Pty): Operation<void> {
-      yield* activateLabel(pty, "Entries");
+      const screen = yield* pty.shows();
+      const heading = screen.find((line) => /› (Entry|Round) 1/.test(line));
+      if (!heading) {
+        throw new Error(`the selected work breadcrumb is missing: ${JSON.stringify(screen)}`);
+      }
+      yield* activateLabel(pty, heading.slice(heading.lastIndexOf("›")).trim().split(/ {2,}/)[0]);
       yield* showing(pty, "1. [ok]", ACT_MS);
     }
     function* inspect(pty: Pty): Operation<void> {

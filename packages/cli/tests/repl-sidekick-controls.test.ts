@@ -99,7 +99,8 @@ import { installPlugins, NO_PLUGINS } from "../src/plugin-host.ts";
 import structuralReferencePlugin from "./fixtures/plugins/structural-reference.mjs";
 import { BUNDLED_PLUGIN } from "../src/run-profile.ts";
 import { ADAPTERS, AGENT } from "./support/plan-harness.ts";
-import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
+import { entryInitialBindings, entryOutput, projectRepl } from "../src/repl/model.ts";
+import { READABLE_REASON, SYNTHETIC_CREDENTIAL, world } from "../../acp/tests/released-peer.ts";
 import {
   createExecutionFile,
   openExecutionFile,
@@ -3038,6 +3039,148 @@ function respond(request) {
     expect(yield* readTextFile(file)).toBe(before);
     expect(yield* readTextFile(calls)).toBe("prompt\nprompt\n");
     expect(projectedOf(yield* readRecords(file)).entries).toHaveLength(1);
+  });
+
+  it("1141: a structured adapter reason reaches the failed entry and its saved Prompts, never the reply", function* () {
+    const current = yield* world();
+    yield* ReplHost.around(
+      {
+        *createExclusive([file]) {
+          const handle = yield* until(open(file, "wx"));
+          yield* until(handle.close());
+        },
+        *appendRecord([file, record]) {
+          yield* until(appendFile(file, record));
+        },
+      },
+      { at: "min" },
+    );
+    const prompts = [
+      "streamed-reason",
+      "blank-reason",
+      "malformed-reason",
+      "sensitive-reason",
+      "structured-reason",
+    ];
+    // A safe reason replaces the generic protocol message in what a person
+    // reads; the Journal below keeps the raw facts.
+    const readable = READABLE_REASON;
+    yield* scoped(function* () {
+      const execution = yield* createExecutionFile(current.dir, "readable");
+      yield* useNormalizedOutput();
+      yield* installAgentComponents({
+        defaultAgent: "scribe",
+        rootProvider: {
+          options: { defaultAgent: "scribe", permissionMode: "deny-all" },
+          factory: createAcpxProvider({
+            sessionStore: current.store,
+            agentRegistry: current.registry,
+            advertiseNativeLaunch: [],
+            advertiseClientNativeAttachment: [],
+            *agentCwd() {
+              return current.dir;
+            },
+            sessions: {
+              *requestSession() {
+                return { sessionKey: "readable-conversation", cwd: current.dir, state: "new" };
+              },
+              *recordSessionIdentity() {},
+            },
+          }),
+        },
+      });
+      const opened = yield* openReplSession({
+        execution,
+        installations: [{ components: agentIdentityComponents() }],
+      });
+      if (!opened.ok) {
+        throw opened.error;
+      }
+      const submitted = yield* opened.value.submit(
+        '<Session name="review">' +
+          prompts
+            .map(
+              (text) =>
+                `<Prompt text="${text}"${text === "structured-reason" ? " throwOnError" : ""} />`,
+            )
+            .join("") +
+          "</Session>",
+      );
+      if (!submitted.ok) {
+        throw submitted.error;
+      }
+      const joined = yield* opened.value.join();
+      // The entry's own failure, which a Submit receipt and designated
+      // feedback report, leads with the reason and keeps the generic message.
+      expect(joined.ok ? undefined : joined.error.message).toBe(readable);
+    });
+    const file = executionPath(current.dir, "readable");
+    const text = yield* readTextFile(file);
+    for (const unselected of [SYNTHETIC_CREDENTIAL, "codexErrorInfo", "usageLimitExceeded"]) {
+      expect(text).not.toContain(unselected);
+    }
+    yield* scoped(function* () {
+      yield* Agent.around({
+        *prompt() {
+          throw new Error("cold read started a provider turn");
+        },
+        *session() {
+          throw new Error("cold read opened a provider");
+        },
+      });
+      const model = projectedOf(yield* readRecords(file));
+      expect(model.entries).toHaveLength(1);
+      const entry = model.entries[0];
+      expect(entryOutput(entry)).toEqual({ state: "failed", message: readable });
+      const requests = readsOver(model);
+      const failures: (string | null)[] = [];
+      for (const [index] of prompts.entries()) {
+        failures.push(
+          answered(yield* requests.inspectPrompt({ entry: 1, prompt: index + 1, field: "error" }))
+            .text,
+        );
+      }
+      expect(failures).toEqual([
+        "Internal error",
+        "Internal error",
+        "Internal error",
+        "Internal error",
+        readable,
+      ]);
+      expect(
+        answered(yield* requests.inspectPrompt({ entry: 1, prompt: 1, field: "reply" })).text,
+      ).toBe("answer:streamed-reason" + READABLE_REASON);
+      const saved = z.array(z.json()).parse(
+        answered(
+          yield* requests.inspectJournal({
+            entry: 1,
+            yq: '[.records[] | select(.prompt != null and .status == "failed") | .promptError | del(.diagnostic.requestId)]',
+          }),
+        ).value,
+      );
+      const base = {
+        provider: "acp",
+        operation: "session/prompt",
+        stage: "runtime-turn",
+        code: "RUNTIME",
+        origin: "runtime",
+      };
+      const protocol = { code: -32603, message: "Internal error" };
+      expect(saved).toEqual([
+        { message: "Internal error", diagnostic: { ...base, acp: protocol } },
+        { message: "Internal error", diagnostic: { ...base, acp: protocol } },
+        { message: "Internal error", diagnostic: { ...base, acp: protocol } },
+        // Screening drops the unsafe reason and keeps the safe details.
+        {
+          message: "Internal error",
+          diagnostic: { ...base, acp: { ...protocol, details: "quota window closed" } },
+        },
+        {
+          message: "Internal error",
+          diagnostic: { ...base, acp: { ...protocol, reason: READABLE_REASON, details: "" } },
+        },
+      ]);
+    });
   });
 
   it("1039 A3-J: Journal preserves selected message-only errors and nullable absence", function* () {

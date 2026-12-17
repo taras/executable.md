@@ -182,6 +182,7 @@ export { props as elicitProps, returns as elicitReturns } from "./src/components
  */
 export { ELICITATION_SCHEMA_FIELD, readElicitationSchema } from "./src/elicit-journal.ts";
 export { clearsLiveOutput, retainsOptionalText } from "./src/secrets/policy.ts";
+export { takeComponentContribution, wantComponentContribution } from "./src/component-expansion.ts";
 
 /**
  * What a package that owns its own canonical durable effects reads from core.

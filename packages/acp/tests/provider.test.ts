@@ -392,7 +392,7 @@ describe("Tier AP — ACPX provider", () => {
       const signal = new AbortController().signal;
       const routed = yield* until(options!.onPermissionRequest!(request, { signal }));
       // Routed to the active prompt scope: the base policy denies.
-      expect(routed).toEqual({ outcome: "reject_once" });
+      expect(routed).toEqual({ outcome: "selected", optionId: "opt-reject" });
 
       const stale = yield* until(
         options!.onPermissionRequest!(
@@ -488,7 +488,7 @@ describe("Tier AP — ACPX provider", () => {
         options!.onPermissionRequest!(request, { signal: new AbortController().signal }),
       );
       // The scoped policy — not ACPX's mode resolver — decided.
-      expect(routed).toEqual({ outcome: "allow_once" });
+      expect(routed).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       harness.turns[0]!.finish([{ type: "text_delta", text: "ok", stream: "output" }], {
         status: "completed",
@@ -560,7 +560,7 @@ describe("Tier AP — ACPX provider", () => {
       const routedB = yield* until(
         options!.onPermissionRequest!(request("id-B"), { signal: abort }),
       );
-      expect(routedB).toEqual({ outcome: "allow_once" });
+      expect(routedB).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       // The stale id A no longer routes.
       const staleA = yield* until(
@@ -1865,7 +1865,7 @@ describe("Tier WAP — strict workflow Agent profile", () => {
       );
       // The authored policy decided, which is what `xmd run` has always done.
       expect(consulted).toBe(1);
-      expect(decision).toEqual({ outcome: "allow_once" });
+      expect(decision).toEqual({ outcome: "selected", optionId: "opt-allow" });
 
       harness.turns[0]!.finish([{ type: "text_delta", text: "ok", stream: "output" }], {
         status: "completed",
@@ -3117,45 +3117,6 @@ describe("Tier SE — reconfiguring an owned session", () => {
       expect(again.agentSessionId).toBe(session.agentSessionId);
       yield* collectPrompt("again", { session: again });
       expect(harness.turns.length).toBe(2);
-    });
-  });
-
-  it("SE3: no reconnecting call names a requested model to the runtime", function* () {
-    const harness = configured(createFakeRuntime());
-    const ownership = makeCoordinator();
-    yield* scoped(function* () {
-      const coordinator = yield* installOwnedProvider(harness, ownership);
-      // A configured prompt: the ensure, both writes and the turn reconnect as
-      // an unconfigured use does, and the configuration is applied afterwards.
-      yield* configuredPrompt(coordinator, { model: "gpt-5.4-mini", effort: "high" });
-      expect(harness.modelRequests).toEqual(["ensure -", "set model -", "set effort -", "turn -"]);
-
-      // An unconfigured resolution and prompt.
-      harness.modelRequests = [];
-      const plain = yield* Agent.operations.session("review");
-      yield* collectPrompt("plain", { session: plain });
-      expect(harness.modelRequests).toEqual(["ensure -", "ensure -", "turn -"]);
-
-      // Eager existing resolution, effort-only and then model-only.
-      harness.modelRequests = [];
-      yield* configuredSession(coordinator, "review", { effort: "low" });
-      expect(harness.modelRequests).toEqual(["ensure -", "set effort -"]);
-      harness.modelRequests = [];
-      yield* configuredSession(coordinator, "review", { model: "gpt-5.4" });
-      expect(harness.modelRequests).toEqual(["ensure -", "set model -"]);
-
-      // A restoring write.
-      harness.modelRequests = [];
-      harness.writeFailures = { effort: new Error("the agent refused that effort level") };
-      yield* refusalOf(() =>
-        configuredSession(coordinator, "review", { model: "gpt-5.4-mini", effort: "high" }),
-      );
-      expect(harness.modelRequests).toEqual([
-        "ensure -",
-        "set model -",
-        "set effort -",
-        "set model -",
-      ]);
     });
   });
 

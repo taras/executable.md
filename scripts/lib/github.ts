@@ -6,12 +6,20 @@
  * it would put a wrong report on a real issue — so it raises, during the read
  * phase, before any mutation.
  */
-import { createContext } from "effection";
+import { createContext, sleep } from "effection";
 import type { Context, Operation } from "effection";
 import { Stdio } from "@effectionx/process";
 
-import { REPORT_LABEL } from "./main-health.ts";
-import type { Authored, GitHubReads, IssueOperations, ReportHandle, Run } from "./main-health.ts";
+import { CI_WORKFLOW, REPORT_LABEL } from "./main-health.ts";
+import type {
+  Authored,
+  GitHubReads,
+  IssueOperations,
+  Job,
+  ReportHandle,
+  Retry,
+  Run,
+} from "./main-health.ts";
 
 export interface GhCommand {
   run(args: string[]): Operation<string>;
@@ -110,6 +118,30 @@ function toRun(record: unknown): Run {
   };
 }
 
+function toJob(record: unknown): Job {
+  const job = fields(record, "a job");
+  const conclusion = job.conclusion;
+  if (conclusion !== null && typeof conclusion !== "string") {
+    return raise("a job.conclusion", "a string or null", conclusion);
+  }
+  const failedSteps: string[] = [];
+  for (const entry of items(job.steps, "a job.steps")) {
+    const step = fields(entry, "a job step");
+    if (step.conclusion === "failure") {
+      failedSteps.push(text(step, "name", "a job step"));
+    }
+  }
+  return {
+    id: count(job, "id", "a job"),
+    name: text(job, "name", "a job"),
+    runId: count(job, "run_id", "a job"),
+    attempt: count(job, "run_attempt", "a job"),
+    headSha: text(job, "head_sha", "a job"),
+    conclusion: conclusion === null ? undefined : conclusion,
+    failedSteps,
+  };
+}
+
 export function githubReads(repo: string): GitHubReads {
   function* one(path: string): Operation<unknown> {
     const gh = yield* Gh.expect();
@@ -117,15 +149,19 @@ export function githubReads(repo: string): GitHubReads {
   }
 
   /** Every page, because the newest marker is on the last one. */
-  function* every(path: string, what: string): Operation<unknown[]> {
+  function* every(
+    path: string,
+    what: string,
+    page: (payload: unknown) => unknown = (payload) => payload,
+  ): Operation<unknown[]> {
     const gh = yield* Gh.expect();
     const separator = path.includes("?") ? "&" : "?";
     const collected: unknown[] = [];
 
-    for (let page = 1; page <= PAGE_LIMIT; page += 1) {
-      const query = `${separator}per_page=${PER_PAGE}&page=${page}`;
+    for (let number = 1; number <= PAGE_LIMIT; number += 1) {
+      const query = `${separator}per_page=${PER_PAGE}&page=${number}`;
       const batch = items(
-        JSON.parse(yield* gh.run(["api", `repos/${repo}/${path}${query}`])),
+        page(JSON.parse(yield* gh.run(["api", `repos/${repo}/${path}${query}`]))),
         what,
       );
       collected.push(...batch);
@@ -184,7 +220,192 @@ export function githubReads(repo: string): GitHubReads {
         };
       });
     },
+
+    *jobs(run: Run): Operation<Job[]> {
+      const all = yield* every(
+        `actions/runs/${run.id}/attempts/${run.attempt}/jobs`,
+        "the job listing",
+        (payload) => fields(payload, "the job listing").jobs,
+      );
+      return all.map(toJob);
+    },
+
+    // A job log is plain text that keeps the colors Deno printed, and `gh api`
+    // refuses to write terminal escapes unless asked to.
+    *log(job: number): Operation<string> {
+      const gh = yield* Gh.expect();
+      return yield* gh.run([
+        "api",
+        `repos/${repo}/actions/jobs/${job}/logs`,
+        "--allow-escape-sequences",
+      ]);
+    },
   };
+}
+
+const CI_PATH = ".github/workflows/ci.yml";
+
+/** Parse the `retry` output the report job hands to the retry job. */
+export function toRetry(source: string): Retry {
+  const retry = fields(JSON.parse(source), "the retry source");
+  return {
+    run: count(retry, "run", "the retry source"),
+    attempt: count(retry, "attempt", "the retry source"),
+    sha: text(retry, "sha", "the retry source"),
+  };
+}
+
+/**
+ * Rerun the failed jobs of the attempt the reconciliation classified, once.
+ *
+ * This job holds `actions: write` and acts on a run id it was handed, so it
+ * re-reads that run and acts only on this repository's own CI workflow, pushed
+ * to `main` at the classified commit and still at the classified first
+ * attempt. A later attempt means the run was already rerun, which is the
+ * outcome this exists for. `main`'s head is deliberately not re-read: a rerun
+ * of a superseded head proves that commit and changes nothing else.
+ */
+export function* retryFailedJobs(
+  repo: string,
+  source: string,
+): Operation<"rerun" | "already-rerun"> {
+  const gh = yield* Gh.expect();
+  const retry = toRetry(source);
+  if (retry.attempt !== 1) {
+    throw new Error(`Main Health retries only a first attempt, not attempt ${retry.attempt}`);
+  }
+
+  const record = fields(
+    JSON.parse(yield* gh.run(["api", `repos/${repo}/actions/runs/${retry.run}`])),
+    "the retried run",
+  );
+  const run = toRun(record);
+  const identity = {
+    id: run.id === retry.run,
+    workflow: run.workflow === CI_WORKFLOW && text(record, "path", "the retried run") === CI_PATH,
+    repository:
+      text(fields(record.repository, "the retried run.repository"), "full_name", "a repository") ===
+        repo &&
+      text(
+        fields(record.head_repository, "the retried run.head_repository"),
+        "full_name",
+        "a repository",
+      ) === repo,
+    push: run.event === "push" && run.headBranch === "main",
+    commit: run.headSha === retry.sha,
+  };
+  const mismatched = Object.entries(identity)
+    .filter(([, matches]) => !matches)
+    .map(([name]) => name);
+  if (mismatched.length > 0) {
+    throw new Error(`run ${retry.run} is not the classified CI push: ${mismatched.join(", ")}`);
+  }
+
+  if (run.attempt > retry.attempt) {
+    return "already-rerun";
+  }
+  if (run.attempt !== retry.attempt || run.status !== "completed" || run.conclusion !== "failure") {
+    throw new Error(
+      `run ${retry.run} is attempt ${run.attempt} ${run.status} ${run.conclusion ?? ""}, ` +
+        `not the failed attempt ${retry.attempt}`,
+    );
+  }
+
+  yield* gh.run(["run", "rerun", String(retry.run), "--failed", "--repo", repo]);
+  return "rerun";
+}
+
+/**
+ * The `timeout-minutes` on the retry job, held here so the two cannot drift.
+ * GitHub-hosted runners stop any job at 360 minutes.
+ */
+export const RETRY_JOB_TIMEOUT_MINUTES = 350;
+
+/**
+ * Hosted runners have queued a rerun's jobs for most of an hour, and a rerun
+ * has taken more than 200 minutes to complete, so the wait spends nearly the
+ * whole hosted job limit. It expires before the job does, so the job says
+ * what it last saw; the reconciliation after it runs either way.
+ */
+export const RERUN_WAIT_MILLISECONDS = 320 * 60 * 1000;
+
+/** One read every two minutes keeps the longest wait to about 160 reads. */
+export const RERUN_POLL_MILLISECONDS = 2 * 60 * 1000;
+
+/**
+ * Wait for the rerun of the classified attempt to complete, and return it.
+ *
+ * A rerun started with `GITHUB_TOKEN` need not deliver its own `workflow_run`
+ * event, so the job that asked for it waits instead. It reads the next
+ * attempt by number rather than the run's latest attempt: right after the
+ * request, the run can still describe the completed first attempt, and that
+ * conclusion is not the rerun's. A read that fails — including the attempt
+ * not existing yet — is waited through, and the last one is what an expired
+ * wait reports. An attempt that belongs to another run or commit ends the
+ * wait. The budget counts the pauses between reads, so the time spent
+ * reading is what the job's own timeout leaves room for.
+ */
+export function* awaitRerun(
+  repo: string,
+  source: string,
+  options: {
+    interval?: number;
+    timeout?: number;
+    note?: (message: string) => void;
+    pause?: (milliseconds: number) => Operation<void>;
+  } = {},
+): Operation<Run> {
+  const {
+    interval = RERUN_POLL_MILLISECONDS,
+    timeout = RERUN_WAIT_MILLISECONDS,
+    note = console.log,
+    pause = sleep,
+  } = options;
+  const gh = yield* Gh.expect();
+  const retry = toRetry(source);
+  const attempt = retry.attempt + 1;
+  let said: string | undefined;
+
+  for (let waited = 0; ; waited += interval) {
+    let line: string;
+    try {
+      const run = toRun(
+        JSON.parse(
+          yield* gh.run(["api", `repos/${repo}/actions/runs/${retry.run}/attempts/${attempt}`]),
+        ),
+      );
+      if (run.id !== retry.run || run.attempt !== attempt || run.headSha !== retry.sha) {
+        throw new MisdirectedRerun(
+          `run ${retry.run} attempt ${attempt} answered as run ${run.id} attempt ` +
+            `${run.attempt} at ${run.headSha}, not the rerun of ${retry.sha}`,
+        );
+      }
+      if (run.status === "completed") {
+        return run;
+      }
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${run.status} (${run.url})`;
+    } catch (error) {
+      if (error instanceof MisdirectedRerun) {
+        throw error;
+      }
+      line = `waiting for run ${retry.run} attempt ${attempt}: ${describe(error)}`;
+    }
+    if (line !== said) {
+      note(line);
+      said = line;
+    }
+    if (waited >= timeout) {
+      throw new Error(`no completed rerun within ${timeout}ms — still ${line}`);
+    }
+    yield* pause(interval);
+  }
+}
+
+/** An answer about another run or commit, which ends the wait at once. */
+class MisdirectedRerun extends Error {}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export function githubIssues(repo: string): IssueOperations {

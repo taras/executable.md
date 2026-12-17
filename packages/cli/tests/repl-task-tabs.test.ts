@@ -1,3 +1,4 @@
+import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { sleep } from "effection";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
@@ -204,18 +205,18 @@ for (const size of [
       capture(page, "queue-background-task-change");
       if (size.columns === 120) {
         expect(draftShows(page.screen(), "kept entry")).toBe(true);
-        expect(page.screen().shows("[History]")).toBe(false);
+        expect(page.screen().shows("History")).toBe(false);
         yield* page.press("Submit", { onRow: "Discard" });
         yield* page.until("History returns below the submitted Round", (one) =>
-          one.shows("[History]"),
+          one.shows("History"),
         );
       }
-      yield* page.press("[History]");
+      yield* openHistoryRounds(page);
       yield* page.until("History over held queue", (one) => one.shows("[close]"));
       yield* page.key("Escape");
       yield* page.until(
         "History launcher receives focus over the held queue",
-        (one) => !one.shows("[close]") && one.shows("> [History]"),
+        (one) => !one.shows("[close]") && one.shows(">History"),
       );
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);

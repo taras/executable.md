@@ -104,7 +104,38 @@ describe("Tier PB — permission bridge", () => {
     try {
       const result = yield* bridge.decision(makeAcpRequest("backend-1"), signal);
       expect(seen).toEqual(["edit"]);
-      expect(result).toEqual({ outcome: "allow_once" });
+      expect(result).toEqual({ outcome: "selected", optionId: "opt-allow" });
+    } finally {
+      registration.unregister();
+    }
+  });
+
+  it("PB1b: the second of two same-kind options reaches ACPX by its exact identity", function* () {
+    const bridge = createPermissionBridge();
+    yield* Agent.around(
+      {
+        *requestPermission() {
+          return { outcome: "selected", optionId: "allow-second" };
+        },
+      },
+      { at: "min" },
+    );
+    const registration = bridge.register(
+      "backend-2",
+      yield* useScope(),
+      SESSION,
+      keep("backend-2"),
+    );
+    try {
+      const request = makeAcpRequest("backend-2");
+      request.raw.options = [
+        { optionId: "allow-first", name: "Allow here", kind: "allow_once" },
+        { optionId: "allow-second", name: "Allow there", kind: "allow_once" },
+      ];
+      expect(yield* bridge.decision(request, signal)).toEqual({
+        outcome: "selected",
+        optionId: "allow-second",
+      });
     } finally {
       registration.unregister();
     }
@@ -135,8 +166,8 @@ describe("Tier PB — permission bridge", () => {
       releaseA.pending = false;
       yield* a;
       yield* b;
-      expect(results.a).toEqual({ outcome: "allow_once" });
-      expect(results.b).toEqual({ outcome: "reject_once" });
+      expect(results.a).toEqual({ outcome: "selected", optionId: "opt-allow" });
+      expect(results.b).toEqual({ outcome: "selected", optionId: "opt-reject" });
     });
   });
 
@@ -321,7 +352,7 @@ describe("Tier PB — permission bridge", () => {
       const callback = (request: AcpPermissionRequest, ctx: { signal: AbortSignal }) =>
         scope.run(() => bridge.decision(request, ctx.signal));
       const decision = yield* until(callback(makeAcpRequest("backend-7"), { signal }));
-      expect(decision).toEqual({ outcome: "reject_once" });
+      expect(decision).toEqual({ outcome: "selected", optionId: "opt-reject" });
     });
   });
 });
