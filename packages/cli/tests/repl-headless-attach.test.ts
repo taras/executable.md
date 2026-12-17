@@ -89,6 +89,8 @@ describe("987 — fresh child recovery reference", () => {
         }
         return undefined;
       });
+      yield* visible(terminal.terminal, "Click X or press Esc", frames);
+      yield* held.input.input(terminal.terminal, "\x1b");
       yield* visible(terminal.terminal, "Feedback receipt unknown", frames);
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });

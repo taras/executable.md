@@ -153,7 +153,7 @@
         <Terminal.Resize columns={72} rows={20} />
         <Repl.Focus.Message />
         <Terminal.WaitForText text="* Sidekick" row={1} />
-        <Terminal.WaitForText text="Round 1 · ● running" as="link" />
+        <Terminal.WaitForText text="[R] Round 1 · ● running" as="link" />
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
         <Terminal.WaitForText text="Rounds" row={1} />

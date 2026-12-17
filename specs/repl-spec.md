@@ -1993,8 +1993,10 @@ Stop shows `Held · Sidekick stopped` in gold. A reply failure shows
 each control stays whole.
 
 A new Sidekick reply failure in the active conversation opens a notification
-without moving focus. Uncertain automatic feedback uses its existing inline
-recovery controls. With Sidekick visible, it sits one cell inside the right
+without moving focus, including when an automatic feedback turn fails. The
+notification belongs to the exact conversation and turn. It also appears
+when another pane is visible or the exchange has scrolled out of view.
+With Sidekick visible, it sits one cell inside the right
 edge below the Sidekick header and spans 52 columns in a three-column frame. In the
 narrow Sidekick outlet it leaves one column on each side. The notification
 includes a short diagnostic and offers a filled **Retry** button while the saved
@@ -2526,7 +2528,8 @@ Conversation and queued origin markers share a column. Text starts four cells
 after the opening bracket. Paths, Round activity, waiting text, receipts and
 wrapped continuations start in that text column. Receipts immediately follow
 the last child or heading. The arrow, `[X]`, label and continuations use muted
-grey. Activating a receipt opens its saved feedback. Independent person
+grey. Clicking any fitted row of a receipt opens its saved feedback. Each receipt
+has one keyboard stop, on its first row. Independent person
 exchanges have one blank row between them. Round headings use “completed”
 and “running”. The workspace readiness line, Round breadcrumb, compact Round heading and waiting text use the same Round terminology. A populated queue has a
 “Queue” heading and a separate removal control at the right of each message.
@@ -3768,7 +3771,10 @@ retained feedback request. A late update, retry or reopen projects the same
 notice once at its origin. Earlier answers and later Rounds keep their own
 outcomes. When the owner cannot be established, the recovery records and
 actions remain available without an attributed chat notice. A failure recorded for a specific turn appears with that turn. Completing the same dispatch does not repeat it in the workspace status line. The chat shows the full instruction
-from an unused recovery decision. **Use saved instruction** loads it into an
+from an unused recovery decision. Beside the saved instruction or reference confirmation controls, the active
+conversation shows “A saved recovery decision needs your confirmation.” once
+for that decision. Using or withdrawing the decision clears the cue.
+**Use saved instruction** loads the text into an
 empty Message composer. Send requires a separate action and checks the exact
 saved text again. The chat and
 entry output remain available in their reading surfaces. Navigation, resizing

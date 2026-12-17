@@ -155,6 +155,7 @@ import {
   draftText,
   entrySettles,
   intoComposer,
+  dismissFailureNotice,
   sendMessage,
   sidekickIdle,
   SIDEKICK,
@@ -4908,7 +4909,7 @@ describe("1183 — the exact live feedback request is the only exception", () =>
       throw new Error("Expected the retained conversation.");
     }
     const status = owner.uncertainFeedback(conversation);
-    expect(status.map((request) => request.response)).toEqual([reading.value.submits[0].response]);
+    expect(status).toEqual([reading.value.submits[0].response]);
     const first = reads;
     expect(first).toBeGreaterThan(0);
     for (let edit = 0; edit < 30; edit++) {
@@ -4937,13 +4938,9 @@ describe("1183 — the exact live feedback request is the only exception", () =>
       const response = reading.value.submits[0].response;
       expect(held.owner.uncertainFeedback(conversation)).toEqual([]);
       const during = yield* coldOwner(held, administered("clean"));
-      expect(
-        during.owner.uncertainFeedback(conversation).map((request) => request.response),
-      ).toEqual([response]);
+      expect(during.owner.uncertainFeedback(conversation)).toEqual([response]);
       expect(during.owner.uncertainFeedback("unrelated conversation")).toEqual([]);
-      expect(
-        during.owner.uncertainFeedback(conversation).map((request) => request.response),
-      ).toEqual([response]);
+      expect(during.owner.uncertainFeedback(conversation)).toEqual([response]);
 
       const exchange = dispatch.current;
       if (exchange === undefined) {
@@ -4952,13 +4949,9 @@ describe("1183 — the exact live feedback request is the only exception", () =>
       held.fake.releaseTurn();
       expect((yield* exchange.completion).ok).toBe(outcome === "completed");
       const expected = outcome === "failed" ? [response] : [];
-      expect(held.owner.uncertainFeedback(conversation).map((request) => request.response)).toEqual(
-        expected,
-      );
+      expect(held.owner.uncertainFeedback(conversation)).toEqual(expected);
       const after = yield* coldOwner(held, administered("clean"));
-      expect(
-        after.owner.uncertainFeedback(conversation).map((request) => request.response),
-      ).toEqual(expected);
+      expect(after.owner.uncertainFeedback(conversation)).toEqual(expected);
     });
   }
 
@@ -5162,6 +5155,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       host.fake.script({ reply: "<REPL.Bindings />" });
       host.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, oldText);
+      yield* dismissFailureNotice(page);
       yield* page.until("the interrupted feedback", (one) => one.shows("Feedback receipt unknown"));
       execution = yield* mountedExecution(page.repl);
       page.repl.terminal.end();
@@ -5236,6 +5230,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       "the saved text and its action",
       (one) => one.shows(savedText) && one.shows("[Use saved instruction]"),
     );
+    expect(page.screen().found("A saved recovery decision needs your confirmation.")).toBe(1);
     yield* draftText(page, "Keep the entry draft.");
     yield* intoComposer(page);
     yield* typed(page, "Keep this message.");
@@ -5261,6 +5256,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       "the fresh reply",
       (one) => one.shows("Fresh reply only.") && !sidekickStopShown(one),
     );
+    expect(page.screen().shows("A saved recovery decision needs your confirmation.")).toBe(false);
     expect(held.host.fake.prompts).toHaveLength(3);
     expect(held.host.fake.turns.at(-1)?.handle.sessionKey).toBe(held.session);
     expect(held.host.fake.prompts.at(-1)).toContain(savedText);

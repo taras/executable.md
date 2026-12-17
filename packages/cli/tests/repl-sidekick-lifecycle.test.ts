@@ -88,6 +88,7 @@ import {
   saidByPerson,
   saidBySidekick,
   selectPane,
+  dismissFailureNotice,
   sendMessage,
   sidekickIdle,
   stopSidekick,
@@ -1007,12 +1008,6 @@ describe("Tier PV — generation that ended without a reply", () => {
   ];
 
   const NOTICE = "Sidekick reply failed";
-
-  function* dismissFailureNotice(page: ReplPage): Operation<void> {
-    yield* page.until("the provider failure notification", (one) => one.shows(NOTICE));
-    yield* page.key("Escape");
-    yield* page.until("the dismissed failure notification", (one) => !one.shows(NOTICE));
-  }
 
   it("PV3: a provider that fails after saying something leaves an unfinished attempt", function* () {
     const page = yield* useReplPage();

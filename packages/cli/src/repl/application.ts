@@ -1138,6 +1138,7 @@ export const AT_TOP: ReplViewports = Object.freeze({
 });
 
 interface ReplSidekickNotice {
+  readonly failure: string | undefined;
   readonly conversation: string;
   readonly turn: number;
   readonly decision?: "dismissed" | "retried";
@@ -5194,12 +5195,15 @@ function materializeChatRow(one: ReplChatPreparedRow, focused: string | undefine
     });
   }
   const { action, mark } = one.item;
-  if (one.first && action !== undefined) {
+  if (action !== undefined && (one.first || one.item.style.role === "feedback-receipt")) {
     if (mark === undefined) {
-      return row(one.key, one.label.slice(CONTROL_ROOM.length), action, one.item.style, {
-        here: focused,
-        runs: slicedRuns(one.runs, CONTROL_ROOM.length, one.label.length),
-      });
+      return row(
+        one.key,
+        one.label.slice(CONTROL_ROOM.length),
+        one.first ? action : { ...action, pointerOnly: true },
+        one.item.style,
+        { here: focused, runs: slicedRuns(one.runs, CONTROL_ROOM.length, one.label.length) },
+      );
     }
     const behind = CONTROL_ROOM.length + MARKER_ROOM.length;
     const label = mark.text + one.label.slice(behind);
@@ -5787,21 +5791,25 @@ function inlineRecovery(view: ReplView, reading: ReplSidekickReading): readonly 
   const rows: Described[] = [];
   const saved = reading.savedRecovery;
   const held = view.state.recovering;
-  if (
-    reading.current &&
-    saved !== undefined &&
-    reading.conversation !== undefined &&
-    held?.reference === undefined
-  ) {
+  if (reading.current && saved !== undefined && reading.conversation !== undefined) {
     rows.push(
-      row(
-        `sidekick:recovery:use:${saved.id}`,
-        "[Use saved instruction]",
-        { select: "use-saved-recovery", conversation: reading.conversation, decision: saved.id },
-        styleOf("action"),
-        { here: view.focused },
+      line(
+        `sidekick:recovery:confirmation:${saved.id}`,
+        "A saved recovery decision needs your confirmation.",
+        styleOf("waiting"),
       ),
     );
+    if (held?.reference === undefined) {
+      rows.push(
+        row(
+          `sidekick:recovery:use:${saved.id}`,
+          "[Use saved instruction]",
+          { select: "use-saved-recovery", conversation: reading.conversation, decision: saved.id },
+          styleOf("action"),
+          { here: view.focused },
+        ),
+      );
+    }
   }
   if (!reading.current || held === undefined || held.conversation !== reading.conversation) {
     return rows;
@@ -6814,7 +6822,7 @@ function requiredLength(parts: readonly GuidancePart[]): number {
 }
 
 export function executionRefusal(view: ReplView): string | undefined {
-  const refusal = shownRefusal(view);
+  const refusal = view.state.refusal;
   return refusal === undefined ? undefined : `! ${refusal.replaceAll("\n", " ")}`;
 }
 
@@ -7189,48 +7197,23 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
   return items;
 }
 
-function sidekickNoticeFailure(view: ReplView): ReplSidekickChatRow | undefined {
+export function visibleSidekickNotice(view: ReplView) {
   const notice = view.state.sidekickNotice;
-  if (
-    notice === undefined ||
-    staged(view) === undefined ||
-    !showingSidekick(view) ||
-    !currentChat(view) ||
-    view.live.sidekick?.reading !== notice.conversation
-  ) {
+  if (notice === undefined || notice.decision !== undefined || modalOpen(view)) {
     return undefined;
   }
-  const { chat } = view.live.sidekick;
-  for (let index = chat.length - 1; index >= 0; index -= 1) {
-    const item = chat[index];
-    if (
+  const retry = view.live.sidekick?.chat.findLast(
+    (item) =>
       item.conversation === notice.conversation &&
       item.turn === notice.turn &&
-      item.failure !== undefined
-    ) {
-      return item;
-    }
-  }
-  return undefined;
-}
-
-export function visibleSidekickNotice(view: ReplView): ReplSidekickChatRow | undefined {
-  const notice = view.state.sidekickNotice;
-  return notice !== undefined && notice.decision === undefined && !modalOpen(view)
-    ? sidekickNoticeFailure(view)
-    : undefined;
-}
-
-function shownRefusal(view: ReplView): string | undefined {
-  const refusal = view.state.refusal;
-  return refusal !== undefined && refusal !== sidekickNoticeFailure(view)?.failure
-    ? refusal
-    : undefined;
+      item.retry !== undefined,
+  )?.retry;
+  return { ...notice, retry };
 }
 
 function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): readonly Described[] {
   const notice = visibleSidekickNotice(view);
-  if (notice === undefined || notice.turn === null) {
+  if (notice === undefined) {
     return [];
   }
   return [
@@ -7692,7 +7675,11 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     );
   }
 
-  if (view.live.sidekick?.busy !== true && sidekickNoticeFailure(view) !== undefined) {
+  if (
+    view.state.sidekickNotice !== undefined &&
+    view.live.sidekick?.busy !== true &&
+    view.live.sidekick?.reading === view.state.sidekickNotice.conversation
+  ) {
     items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
@@ -7868,7 +7855,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
 
   // Why the last thing asked for changed nothing. Shown rather than swallowed: a
   // refusal nobody can read is a keystroke that appeared to do nothing.
-  const refusal = shownRefusal(view);
+  const refusal = view.state.refusal;
   if (refusal !== undefined && workspace === undefined && offering("footer:refused")) {
     // One line: the footer is seven rows and the controls live in them, so a
     // refusal that wrapped would push the draft off the screen it is about.

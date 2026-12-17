@@ -471,7 +471,7 @@ describe("shared Sidekick dispatch", () => {
       throw new Error("focused queue control missing");
     }
     for (let at = Number(match[1]) + 1; at < 16; at += 1) {
-      yield* page.key("ArrowDown");
+      yield* page.key("Alt+ArrowDown");
       yield* page.until("next logical queue control", (one) =>
         one.rows.some(
           (row) => row.includes(`waiting-${String(at).padStart(2, "0")}`) && row.includes("> X"),

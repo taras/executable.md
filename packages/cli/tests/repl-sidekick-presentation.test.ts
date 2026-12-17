@@ -74,6 +74,7 @@ import {
   intoComposer,
   intoDraft,
   paneLines,
+  dismissFailureNotice,
   sendMessage,
   SIDEKICK,
   sidekickIdle,
@@ -180,6 +181,7 @@ describe("987 — mounted original recovery", () => {
       });
       page.repl.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect output.");
+      yield* dismissFailureNotice(page);
       yield* page.until("the failed feedback recovery action", (one) =>
         one.shows("Feedback receipt unknown"),
       );
@@ -244,6 +246,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect the established result.");
+    yield* dismissFailureNotice(page);
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* intoComposer(page);
     yield* typed(page, "A distinct instruction.");
@@ -265,6 +268,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect established work.");
+    yield* dismissFailureNotice(page);
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* draftFromComposer(page);
     yield* pasteDraft(
@@ -299,6 +303,7 @@ describe("987 — mounted original recovery", () => {
     page.repl.fake.script({ reply: "<REPL.Bindings />" });
     page.repl.fake.script({ reply: "", failure: "Internal error" });
     yield* sendMessage(page, "Inspect established work.");
+    yield* dismissFailureNotice(page);
     yield* page.until("unresolved feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* draftFromComposer(page);
     yield* typed(page, "A held Draft.");
@@ -2359,6 +2364,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
     yield* page.until("the current failure being saved", (one) =>
       transcriptHas(one, "goes wrong · failed"),
     );
+    yield* dismissFailureNotice(page);
     expect(yield* olderRows()).toEqual(before);
     expect(
       chatLines(page.screen(), "[S] Older answer.").filter(
@@ -2369,13 +2375,10 @@ describe("Older chats retain their identity across failure and cold opening", ()
       expect(sidekickShows(page.screen(), absent)).toBe(false);
     }
     yield* page.press("[Back to current chat]");
-    yield* page.until("the current failure notification", (one) =>
-      one.shows("× Sidekick reply failed"),
-    );
-    yield* page.key("Escape");
     yield* page.until("the failed request after dismissal", (one) =>
       sidekickShows(one, "goes wrong"),
     );
+    expect(page.screen().shows("× Sidekick reply failed")).toBe(false);
     expect(chatLines(page.screen(), "[U] goes wrong").join(" ")).toContain("refusal");
   });
 
@@ -3902,6 +3905,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       host.fake.script({ reply: "<REPL.Bindings />" });
       host.fake.script({ reply: "", failure: "Internal error" });
       yield* sendMessage(page, "Inspect established work.");
+      yield* dismissFailureNotice(page);
       yield* page.until(
         "the interrupted automatic feedback",
         (one) => one.shows("Automatic feedback · failed") && sidekickShows(one, UNFINISHED),
@@ -4161,7 +4165,13 @@ describe("1141: a failed Sidekick turn reads the agent's structured reason", () 
       failureFacts: facts({ message: feedbackReason }),
     });
     yield* sendMessage(page, "Inspect the bindings.");
-    // It is reported in the chat item and the banner, not the reply notice.
+    yield* page.until(
+      "the automatic feedback notification",
+      (one) =>
+        notice(one)?.[0]?.includes("The provider is over capacity.") === true &&
+        notice(one)?.[1]?.includes("shortly.") === true,
+    );
+    yield* dismissFailureNotice(page);
     const feedback = yield* page.until("the automatic feedback's reason", (one) =>
       one.shows("(unfinished): The provider is over capacity."),
     );
