@@ -177,6 +177,8 @@ export class SidekickOwnerError extends Error {
   constructor(
     message: string,
     readonly partial?: SidekickTurn,
+    /** The failing cycle, which may follow the last successful partial result. */
+    readonly failedTurn?: SidekickTurn,
   ) {
     super(message);
     this.name = "SidekickOwnerError";
@@ -2492,6 +2494,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
                 new SidekickOwnerError(
                   settled.failure ?? "The follow-up did not establish a completed response.",
                   last,
+                  settled,
                 ),
               );
         }

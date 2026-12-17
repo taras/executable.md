@@ -216,7 +216,11 @@ import type {
   PairedReplExecution,
   PairedReplRepository,
 } from "./sidekick/repository.ts";
-import { SidekickContinuationUnavailable, useSidekickOwner } from "./sidekick/owner.ts";
+import {
+  SidekickContinuationUnavailable,
+  SidekickOwnerError,
+  useSidekickOwner,
+} from "./sidekick/owner.ts";
 import { createSidekickAdmission, useSidekickDispatch } from "./sidekick/dispatch.ts";
 import type { SidekickDispatch } from "./sidekick/dispatch.ts";
 import type { SidekickLiveTurn, SidekickOwner, SidekickPreview } from "./sidekick/owner.ts";
@@ -282,6 +286,10 @@ import { useReplRoot } from "./storage.ts";
 import { ReplTerminal } from "./terminal.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
 import type { ReplLiveScreen } from "./live-screen.ts";
+
+function hasRetainedFailure(error: Error): boolean {
+  return error instanceof SidekickOwnerError && error.failedTurn?.turn != null;
+}
 
 export interface ChildReferenceChange {
   readonly decision: string;
@@ -2282,7 +2290,7 @@ function* drive(
       if (sent.ok) {
         renderingOwner.run(function* () {
           const result = yield* sent.value.completion;
-          if (!result.ok) {
+          if (!result.ok && !hasRetainedFailure(result.error)) {
             sidekickReports.push({ kind: "refused", refusal: result.error.message });
           }
           wakes.send({ kind: "session" });
@@ -3368,7 +3376,7 @@ function* drive(
                     canStartNewChat: true,
                     restoreMessage: { text, held },
                   });
-                } else {
+                } else if (!hasRetainedFailure(completed.error)) {
                   sidekickReports.push({ kind: "refused", refusal: completed.error.message });
                 }
                 wakes.send({ kind: "session" });
@@ -5597,7 +5605,7 @@ function* perform(
       chat.accepted(intent.held);
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok) {
+        if (!sent.ok && !hasRetainedFailure(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });
@@ -5791,7 +5799,7 @@ function* perform(
       }
       yield* spawn(function* (): Operation<void> {
         const sent = yield* admitted.value.completion;
-        if (!sent.ok) {
+        if (!sent.ok && !hasRetainedFailure(sent.error)) {
           chat.refuse(sent.error.message);
         }
         wakes.send({ kind: "session" });

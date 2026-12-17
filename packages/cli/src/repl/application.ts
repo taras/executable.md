@@ -15241,7 +15241,9 @@ function workspaceHeadings(
       { here: view.focused, claim: focusClaim(view), runs: innermost.runs },
     ),
   );
-  const position = readingRound ? `${entry.order}/${view.model.entries.length}` : state.word;
+  const position = readingRound
+    ? `${entry.order}/${view.model.entries.length}`
+    : roundStateWord(state);
   const prompt = selectedPrompt(view);
   const activity =
     prompt && view.live.agent.slots.find((slot) => slot.key === prompt.key)?.activity;
@@ -15258,7 +15260,7 @@ function workspaceHeadings(
     items.push(
       row(
         "work:follow",
-        completed ? "Completed" : "● running",
+        completed ? "completed" : "● running",
         completed ? { select: "read-round", entry: entry.key, tab: "output" } : { select: "live" },
         state.style,
         { here: view.focused, button: true },
@@ -15266,7 +15268,7 @@ function workspaceHeadings(
     );
   } else {
     items.push(
-      line("work:state", completed && !readingRound ? "Completed" : position, state.style),
+      line("work:state", completed && !readingRound ? "completed" : position, state.style),
     );
   }
   return items;

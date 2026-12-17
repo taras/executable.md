@@ -50,7 +50,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Ready for Round 2" />
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
-    <ReplBench.WaitForText text="Completed" />
+    <ReplBench.WaitForText text="completed" />
   </ReplBench>
 </Test>
 

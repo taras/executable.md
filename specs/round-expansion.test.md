@@ -148,7 +148,7 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Terminal.WaitForText text="1 ✓" />
         <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="completed" />
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
-        <AssertMatch actual={completed.heading} expected={/Entry 1\s+(?:✓ COMPLETED|Completed)/} />
+        <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
         <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
         <AssertEquals actual={rows.includes("Output")} expected={true} />
         <Let as="source" value={rows.indexOf("Source")} />
@@ -679,7 +679,7 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text="Sales tax: $1.60" as="finished" />
         <AssertEquals actual={finished.body} expected={selected.body} />
         <AssertEquals actual={finished.focus} expected={selected.focus} />
-        <AssertStringIncludes actual={finished.heading} expected="Completed" />
+        <AssertStringIncludes actual={finished.heading} expected="completed" />
         <Terminal.Screenshot name="salestax-pinned-completed" />
         <Terminal.Click at={finished.control} />
         <Terminal.Resize columns={160} rows={36} />

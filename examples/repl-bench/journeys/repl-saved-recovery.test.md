@@ -4,6 +4,8 @@
     <Repl.Sidekick.Activate />
     <ReplBench.Type text="Inspect output." />
     <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="scripted (unfinished): Failed to import component" />
+    <ReplBench.WaitForText text="! Failed to import component" present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." />
     <ReplBench.WaitForText text="[R] Round 1 · ✓ completed" as="round" />
     <ReplBench.WaitForText text="Feedback receipt unknown." at={{row:round.row + 1,column:round.column + 4}} />
