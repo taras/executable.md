@@ -6539,7 +6539,7 @@ function line(
  *
  * One value, because the sentence a person reads and the decision about whether
  * a standing refusal still applies are the same judgement. Two functions each
- * deciding it separately is how a screen comes to say "Ready for Entry 2" above
+ * deciding it separately is how a screen comes to say "Ready for Round 2" above
  * a refusal explaining that Entry 1 has not finished.
  */
 export type ReplReadiness =
@@ -6605,7 +6605,7 @@ export function admitsSubmission(readiness: ReplReadiness): boolean {
  *
  * First in the row, and before any key guidance, because the row is as wide as
  * the terminal and the terminal decides where it stops: a sentence truncated
- * after "Entry 1 running" still told somebody the thing they could not have
+ * after "Round 1 running" still told somebody the thing they could not have
  * worked out, while one truncated after "Tab regions Alt↑↓" told them what the
  * keys do and left them pressing Enter at an entry that cannot accept it.
  */
@@ -6614,26 +6614,26 @@ function statePhrase(readiness: ReplReadiness, narrow: boolean): string {
     case "history":
       return "History";
     case "first":
-      return "Ready for Entry 1";
+      return "Ready for Round 1";
     case "running":
-      return `Entry ${readiness.order} running`;
+      return `Round ${readiness.order} running`;
     case "answer":
       // `question` rather than `waiting for an answer` where the row is 72
       // columns: thirteen columns back, which is the difference between the
       // movement hint being on the screen and being off it.
       return narrow
-        ? `Entry ${readiness.order} question`
-        : `Entry ${readiness.order} waiting for an answer`;
+        ? `Round ${readiness.order} question`
+        : `Round ${readiness.order} waiting for an answer`;
     case "permission":
       return narrow
-        ? `Entry ${readiness.order} permission`
-        : `Entry ${readiness.order} waiting for permission`;
+        ? `Round ${readiness.order} permission`
+        : `Round ${readiness.order} waiting for permission`;
     case "unfinished":
-      return `Entry ${readiness.order} unfinished`;
+      return `Round ${readiness.order} unfinished`;
     case "settling":
-      return `Entry ${readiness.order} settling`;
+      return `Round ${readiness.order} settling`;
     case "ready":
-      return `Ready for Entry ${readiness.next}`;
+      return `Ready for Round ${readiness.next}`;
   }
 }
 
@@ -6685,7 +6685,7 @@ function stateAdvice(
  *
  * A drawer is already the thing that is waiting, so the sentence above it does
  * not have to describe the waiting — it has to name which entry, and leave the
- * row enough columns for the keys. `Entry 1 question` instead of `Entry 1
+ * row enough columns for the keys. `Round 1 question` instead of `Round 1
  * waiting for an answer` is thirteen columns back, which is the difference
  * between `Esc closes` being on a 72-column screen and being off it.
  */
@@ -6693,10 +6693,10 @@ function drawerState(view: ReplView, readiness: ReplReadiness): string {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
   const order = "order" in readiness ? readiness.order : undefined;
   if (order !== undefined && open?.kind === "live-elicit") {
-    return `Entry ${order} question`;
+    return `Round ${order} question`;
   }
   if (order !== undefined && open?.kind === "live-permission") {
-    return `Entry ${order} permission`;
+    return `Round ${order} permission`;
   }
   // The compact spelling at every size, because a drawer is already the thing
   // that is waiting: what the row still has to name is which entry.
@@ -7438,7 +7438,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(
       line(
         "work:compact",
-        entry === undefined ? "No entry yet" : `Entry ${entry.order} · ${outcome?.word ?? ""}`,
+        entry === undefined || outcome === undefined
+          ? "No Round yet"
+          : `Round ${entry.order} · ${roundStateWord(outcome)}`,
         outcome?.style ?? styleOf("metadata"),
       ),
     );
@@ -14593,6 +14595,10 @@ function workState(
   return { word: "UNFINISHED", style: styleOf("metadata") };
 }
 
+function roundStateWord(state: ReturnType<typeof workState>): string {
+  return state.style.role === "lifecycle-active" ? "● running" : state.word.toLowerCase();
+}
+
 /** The rows of work one Sidekick message submitted, after that message. */
 function workComposed(
   staging: ReplChatStaging,
@@ -14612,11 +14618,7 @@ function workComposed(
     const state = workState(entry, staging.model, staging.live);
     const running = state.style.role === "lifecycle-active";
     const delivered = delivery?.entry === entry.key;
-    const label = `${CONTROL_ROOM}${MARKER_ROOM}${
-      running
-        ? `Round ${entry.order} · ● running`
-        : `Round ${entry.order} · ${state.word.toLowerCase()} ›`
-    }`;
+    const label = `${CONTROL_ROOM}${MARKER_ROOM}Round ${entry.order} · ${roundStateWord(state)}${running ? "" : " ›"}`;
     const suffix = running && staging.follow === false ? " · Follow off, won’t continue" : "";
     const lines = suffix
       ? [
@@ -14728,7 +14730,7 @@ function roundPermissions(
     rows.push({
       kind: "text",
       key,
-      text: `${CONTROL_ROOM}${wants}`,
+      text: `${CONTROL_ROOM}${MARKER_ROOM}${wants}`,
       style: styleOf("waiting"),
     });
     const delegation = request.delegation;
@@ -15160,7 +15162,7 @@ function workspaceHeadings(
   const entry = workspaceEntry(view);
   if (entry === undefined) {
     items.push(
-      row("work:crumbs", "› No entry yet", { select: "catalog" }, styleOf("metadata"), {
+      row("work:crumbs", "› No Round yet", { select: "catalog" }, styleOf("metadata"), {
         here: view.focused,
       }),
     );
@@ -15182,7 +15184,7 @@ function workspaceHeadings(
   const names = trail?.map((crumb) => crumb.name) ?? [
     running || readingRound
       ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
-      : `Entry ${entry.order}`,
+      : `Round ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   if (trail && running && view.roundDocument?.inspection === undefined) {

@@ -96,7 +96,7 @@ describe("REPL focus regions: the normal screen", () => {
       }
       yield* key(page, "Alt+ArrowDown");
       expect(page.screen().shows("draft-kept-returned")).toBe(true);
-      expect(page.screen().shows("Ready for Entry 1")).toBe(true);
+      expect(page.screen().shows("Ready for Round 1")).toBe(true);
       yield* draftFocus(page);
       yield* key(page, "Tab");
       yield* key(page, "Backtab");
@@ -200,7 +200,7 @@ describe("REPL focus regions: Unicode caret editing", () => {
     yield* page.until("Message preserved caret", (one) => one.shows("X中!YZ"));
     expect(page.screen().shows("é中!界")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
-    expect(page.screen().shows("Ready for Entry 1")).toBe(true);
+    expect(page.screen().shows("Ready for Round 1")).toBe(true);
   });
 });
 
@@ -212,7 +212,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.type(Array.from({ length: 50 }, (_, at) => `Reading row ${at}`).join("\n"));
     yield* page.until("the complete source", (one) => one.shows("Reading row 49"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the entry settled", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("the entry settled", (one) => one.shows("Ready for Round 2"));
     yield* draftFocus(page);
     yield* typed(page, "kept-draft");
     yield* page.type("\x073");
@@ -241,7 +241,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.until("the same final Output row", (one) => outputContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
-    expect(page.screen().shows("Ready for Entry 2")).toBe(true);
+    expect(page.screen().shows("Ready for Round 2")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
@@ -298,7 +298,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until(`entry ${order} settled`, (one) => one.shows(`${order} ✓`));
       yield* page.until(`ready for entry ${order + 1}`, (one) =>
-        one.shows(`Ready for Entry ${order + 1}`),
+        one.shows(`Ready for Round ${order + 1}`),
       );
     }
     // The current breadcrumb opens the nested catalog.
@@ -321,7 +321,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     // Activate the reached row: the selected entry's source is the oracle.
     yield* page.key("Enter");
     yield* page.until("entry 6 selected", (one) => one.shows("Plan 6") && !one.shows("[close]"));
-    expect(page.screen().shows("Ready for Entry 7")).toBe(true);
+    expect(page.screen().shows("Ready for Round 7")).toBe(true);
 
     // Closing selection restores the breadcrumb. Reopen, then use all three regions.
     yield* page.key("Enter");
@@ -793,7 +793,7 @@ describe("REPL focus regions: Sidekick reading keys", () => {
     yield* key(page, "ArrowUp");
     expect(page.screen().shows("message kept")).toBe(true);
     expect(page.screen().shows("draft kept")).toBe(true);
-    expect(page.screen().shows("Ready for Entry 1")).toBe(true);
+    expect(page.screen().shows("Ready for Round 1")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(1);
   });
 });

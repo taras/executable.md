@@ -1,7 +1,7 @@
 <Test name="sequential REPL launches use the nearest Terminal viewport" timeout="120s">
   <Terminal columns={120} rows={30}>
     <XMD.Repl expectExit={true} as="closed">
-      <Terminal.WaitForText text="Ready for Entry 1" />
+      <Terminal.WaitForText text="Ready for Round 1" />
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
       <Terminal.Type text="retained-marker-1272" />
@@ -10,12 +10,12 @@
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text=">Submit" />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Ready for Entry 2" />
+      <Terminal.WaitForText text="Ready for Round 2" />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Rounds    * Sidekick" row={1} />
       <Try>
-        <XMD.Repl><Terminal.WaitForText text="Ready for Entry 1" /></XMD.Repl>
+        <XMD.Repl><Terminal.WaitForText text="Ready for Round 1" /></XMD.Repl>
         <Fail message="The overlapping bench started" />
         <Catch as="overlap"><AssertStringIncludes actual={overlap.message} expected="already has an active" /></Catch>
       </Try>
@@ -23,7 +23,7 @@
       <Terminal columns={160} rows={36}>
         <XMD.Repl>
           <Terminal.WaitForText text="TRANSCRIPT" row={1} />
-          <Terminal.WaitForText text="Ready for Entry 1" />
+          <Terminal.WaitForText text="Ready for Round 1" />
           <Terminal.WaitForText text="retained-marker-1272" present={false} />
         </XMD.Repl>
       </Terminal>
@@ -45,12 +45,12 @@
       </Terminal.Region>
       <Terminal.WaitForText text="Rounds" row={1} as="roundsTab" />
       <Terminal.Click at={roundsTab} />
-      <Terminal.WaitForText text="› Entry 1" row={2} as="catalog" />
+      <Terminal.WaitForText text="› Round 1" row={2} as="catalog" />
       <Terminal.Click at={catalog} />
       <Terminal.WaitForText text="1. [ok]" as="retainedEntry" />
       <Terminal.Click at={retainedEntry} />
       <Terminal.WaitForText text="retained-marker-1272" />
-      <Terminal.WaitForText text="Ready for Entry 2" />
+      <Terminal.WaitForText text="Ready for Round 2" />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Key key="Ctrl+C" />
     </XMD.Repl>
@@ -60,7 +60,7 @@
       <Terminal.WaitForText text="Sidekick" row={1} />
       <Terminal.WaitForText text="TRANSCRIPT" row={1} present={false} />
       <Terminal.WaitForText text="HEAD · EMPTY" />
-      <Terminal.WaitForText text="Ready for Entry 1" />
+      <Terminal.WaitForText text="Ready for Round 1" />
       <Terminal.WaitForText text="retained-marker-1272" present={false} />
     </XMD.Repl>
     <Terminal.Resize columns={120} rows={30} />

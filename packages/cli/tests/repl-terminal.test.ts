@@ -512,7 +512,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     };
 
     expect(shown("box:sidebar")).toContain("(none retained)");
-    expect(shown("box:transcript")).toContain("No entry yet");
+    expect(shown("box:transcript")).toContain("No Round yet");
     // Nothing is read, and nothing pretends to be: the reading is blank cells.
     expect(readingRows(app.presenter, frame).join("").trim()).toBe("");
     expect(frame.committed.manifest.profile).toBe("wide");
@@ -3084,7 +3084,7 @@ function* submitPast(page: ReplPage, order: number): Operation<void> {
   yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
   yield* page.key("Enter");
   yield* page.until(`ready for entry ${order + 1}`, (one) =>
-    one.shows(`Ready for Entry ${order + 1}`),
+    one.shows(`Ready for Round ${order + 1}`),
   );
 }
 

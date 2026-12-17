@@ -92,7 +92,7 @@ describe("wheel real consumers", () => {
     yield* page.type(Array.from({ length: 70 }, (_, at) => `Work row ${at}`).join("\n"));
     yield* page.until("source ready", (one) => one.shows("Work row 69"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("work settled", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("work settled", (one) => one.shows("Ready for Round 2"));
     yield* intoDraft(page);
     yield* typed(page, "draft-kept");
     yield* page.key("Ctrl+G");
@@ -107,7 +107,7 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
-    expect(page.screen().shows("> › Entry 1")).toBe(true);
+    expect(page.screen().shows("> › Round 1")).toBe(true);
     for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
       yield* page.until("Round pane control " + label, (one) => one.shows("> " + label));
@@ -284,8 +284,8 @@ describe("wheel real consumers", () => {
     yield* page.type(`<Let as="retained" value={${JSON.stringify(value)}} />`);
     yield* page.until("binding source ready", (one) => one.shows('row 59"]}'));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("binding retained", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("› Entry 1");
+    yield* page.until("binding retained", (one) => one.shows("Ready for Round 2"));
+    yield* page.press("› Round 1");
     yield* page.until("catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("entry selected", (one) => !one.shows("[close]"));
@@ -330,8 +330,8 @@ describe("wheel real consumers", () => {
     yield* page.type(`<Let as="retained" value={${JSON.stringify(value)}} />`);
     yield* page.until("string source ready", (one) => one.shows("VALUE-END"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("string retained", (one) => one.shows("Ready for Entry 2"));
-    yield* page.press("› Entry 1");
+    yield* page.until("string retained", (one) => one.shows("Ready for Round 2"));
+    yield* page.press("› Round 1");
     yield* page.until("string catalog", (one) => one.shows("[close]"));
     yield* page.press("1. [");
     yield* page.until("string entry selected", (one) => !one.shows("[close]"));
@@ -424,7 +424,7 @@ describe("wheel real consumers", () => {
       expect(page.screen().found("[↑ earlier]", SIDEKICK_PANE) > 0).toBe(false);
       expect(page.screen().found("[↓ later]", SIDEKICK_PANE) > 0).toBe(false);
       expect(page.repl.fake.prompts).toHaveLength(1);
-      expect(page.screen().rows[0]).toContain("Ready for Entry 1");
+      expect(page.screen().rows[0]).toContain("Ready for Round 1");
       yield* intoDraft(page);
       yield* key(page, "ArrowLeft");
       const tail = page.screen().locate("Chat row 79");

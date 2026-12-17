@@ -1732,11 +1732,11 @@ describe("F3 — every placed modal control is in the ring", () => {
         (one) => one.key === "guidance",
       );
       // This reading's one recorded entry has settled, so the row names the
-      // readiness rather than the question. The `Entry 1 question` spelling is
+      // readiness rather than the question. The `Round 1 question` spelling is
       // asserted where an entry is really waiting, in the rendered journey.
       expect([key, row?.label]).toEqual([
         key,
-        `Ready for Entry 2 · ${action} · Esc closes · Tab regions Alt↑↓ · In Content: PageUp/PageDown reads more content. Arrows and Home/End keep editing a field. · Wheel scrolls the reading under your pointer, three displayed rows per tick. It stops before hiding the focused control.`,
+        `Ready for Round 2 · ${action} · Esc closes · Tab regions Alt↑↓ · In Content: PageUp/PageDown reads more content. Arrows and Home/End keep editing a field. · Wheel scrolls the reading under your pointer, three displayed rows per tick. It stops before hiding the focused control.`,
       ]);
       expect(row?.label).toContain("Esc closes");
     }

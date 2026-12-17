@@ -264,7 +264,7 @@ describe("#1037 cold restore progress", () => {
     bar(pending, 155, 155);
     sidekick.release();
 
-    yield* shown(terminal, "Entry 155");
+    yield* shown(terminal, "Round 155");
     yield* shown(terminal, "Saved round 155 witness.");
     yield* shown(terminal, "Saved Sidekick reply witness.");
     yield* shown(terminal, "Restored 155 rounds in ");
@@ -420,7 +420,7 @@ describe("#1037 cold restore progress", () => {
       "Opening REPL",
       "joins terminal takeover when Control-C arrives during the final progress write",
     ],
-    ["Entry 1", "joins the blocked first live write when Control-C arrives"],
+    ["Round 1", "joins the blocked first live write when Control-C arrives"],
   ]) {
     it(name, function* () {
       const held = yield* savedRestoreFixture(yield* useMountedHost(), 1);
@@ -449,7 +449,7 @@ describe("#1037 cold restore progress", () => {
       expect(terminal.drawn).toBe(drawn);
       settled(command);
       expect(terminal.fed).toBe(1);
-      expect(terminal.presented.some((bytes) => decoder.decode(bytes).includes("Entry 1"))).toBe(
+      expect(terminal.presented.some((bytes) => decoder.decode(bytes).includes("Round 1"))).toBe(
         false,
       );
       expect(command.status()).toBe(1);

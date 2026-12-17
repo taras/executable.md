@@ -137,7 +137,7 @@ function* focusExit(page: ReplPage): Operation<void> {
 }
 
 function trail(one: ScreenReading): string {
-  return one.rows.find((row) => row.includes("› Entry") || row.includes("› Round")) ?? "";
+  return one.rows.find((row) => row.includes("› Round")) ?? "";
 }
 
 function* leaveWithLocation(page: ReplPage): Operation<string> {
@@ -446,7 +446,7 @@ describe("REPL original admission and terminal exit claims", () => {
       expect(files).toHaveLength(1);
       expect(files[0]).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
       expect(yield* journalRecords(page)).toEqual([]);
-      for (const label of ["TRANSCRIPT", "(none retained)", "No entry yet"]) {
+      for (const label of ["TRANSCRIPT", "(none retained)", "No Round yet"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       expect(composerShown(page.screen())).toBe(true);
@@ -993,7 +993,7 @@ describe("REPL original interaction costs and visible exit routes", () => {
     expect(page.screen().shows("New round draft")).toBe(false);
     // A retained outcome precedes teardown; Stop still occupies its traversal slot.
     release.resolve();
-    yield* page.until("the joined entry", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("the joined entry", (one) => one.shows("Ready for Round 2"));
     yield* intoDraft(page);
     expect(page.screen().shows("> New round draft")).toBe(true);
     yield* page.type("q");
@@ -1670,7 +1670,7 @@ describe("REPL original live output and entry lifecycle", () => {
     yield* tab(page);
     expect((yield* retainedModel(page)).entries.map((one) => one.key)).toEqual(["entry-1"]);
     release.resolve();
-    yield* page.until("joined and ready", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("joined and ready", (one) => one.shows("Ready for Round 2"));
     yield* intoDraft(page);
     yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 2, "ok");
@@ -1733,12 +1733,12 @@ describe("REPL original first-use paths and question ownership", () => {
       function* () {
         const page = yield* useReplPage({ size });
         yield* intoDraft(page);
-        expect(page.screen().rows[0]).toContain("Ready for Entry 1");
+        expect(page.screen().rows[0]).toContain("Ready for Round 1");
         expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "History");
         yield* runSource(page, SHORT_QUESTION);
         yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
         if (size.columns === 72) {
-          expect(page.screen().rows[0]).toContain("Entry 1 question · activate answer");
+          expect(page.screen().rows[0]).toContain("Round 1 question · activate answer");
         }
         yield* sessions(page);
         expect(page.screen().shows("[submit]")).toBe(false);
@@ -2342,7 +2342,7 @@ describe("REPL original complete History and cold catalog", () => {
       for (let order = 1; order <= 60; order += 1) {
         yield* runSource(page, `Public history sample ${order}.\n`);
         yield* page.until(`entry ${order} settling`, (one) =>
-          one.shows(`Ready for Entry ${order + 1}`),
+          one.shows(`Ready for Round ${order + 1}`),
         );
       }
       const model = yield* retainedModel(page);
@@ -2406,13 +2406,13 @@ describe("REPL original visible guidance and controlled typing", () => {
     for (const size of [WIDE, NARROW]) {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
-        expect(page.screen().rows[0]).toContain("Ready for Entry 1");
+        expect(page.screen().rows[0]).toContain("Ready for Round 1");
         expect(page.screen().rows.at(-1)).toContain("History");
         expect(page.screen().shows("Esc closes")).toBe(false);
         yield* focusRegion(page, "8");
         yield* page.key("ArrowRight");
         yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
-        expect(page.screen().shows("Ready for Entry 1")).toBe(true);
+        expect(page.screen().shows("Ready for Round 1")).toBe(true);
         expect(directions(page.screen())).toBe("");
         yield* page.key("ArrowLeft");
         yield* page.until("History focused", (one) => one.shows(">History"));
@@ -2468,14 +2468,14 @@ describe("REPL original visible guidance and controlled typing", () => {
     yield* runSource(page, '```js eval\nyield* fetch("https://held.invalid/finish");\n```');
     yield* page.until(
       "the running first entry",
-      (one) => one.shows("Entry 1 running") && !one.shows("New round draft"),
+      (one) => one.shows("Round 1 running") && !one.shows("New round draft"),
     );
     const text = "second entry, typed while the first is running";
     yield* runSource(page, text);
     const refused = yield* page.until("the temporary lifecycle refusal", (one) =>
       one.shows("has not finished"),
     );
-    expect(refused.rows[0]).toContain("Entry 1 running");
+    expect(refused.rows[0]).toContain("Round 1 running");
     expect(refused.locate("has not finished").row).toBeLessThan(
       refused.locate("New round draft").row,
     );
@@ -2487,7 +2487,7 @@ describe("REPL original visible guidance and controlled typing", () => {
     const fed = page.repl.terminal.fed;
     release.resolve();
     yield* page.until("the refusal expiring with its entry", (one) =>
-      one.shows("Ready for Entry 2"),
+      one.shows("Ready for Round 2"),
     );
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("has not finished")).toBe(false);

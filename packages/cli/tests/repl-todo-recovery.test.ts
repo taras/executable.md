@@ -163,7 +163,7 @@ describe("TODO logical runtime recovery", () => {
     );
     expect(page.repl.fake.prompts).toEqual([]);
     release.resolve();
-    yield* page.until("entry cleanup joined", (one) => one.shows("Ready for Entry 2"));
+    yield* page.until("entry cleanup joined", (one) => one.shows("Ready for Round 2"));
     expect(page.repl.fake.prompts).toEqual([]);
     page.repl.fake.script({ reply: "<Output>independently requested</Output>" });
     yield* intoComposer(page);

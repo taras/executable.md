@@ -1082,7 +1082,7 @@ function* chooseEntry(page: ReplPage, name: string): Operation<void> {
 }
 
 function entryTrail(reading: ScreenReading): string {
-  return reading.rows.find((row) => row.includes("› Entry") || row.includes("› Round")) ?? "";
+  return reading.rows.find((row) => row.includes("› Round")) ?? "";
 }
 
 describe("Sidekick texts and reading across every profile", () => {
@@ -3596,8 +3596,8 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
-    yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));
-    expect(entryTrail(page.screen())).toContain("Entry 1");
+    yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
+    expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
   });
 
@@ -3616,8 +3616,8 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     expect(composerHolds(page.screen(), "half typed")).toBe(true);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
-    yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));
-    expect(entryTrail(page.screen())).toContain("Entry 1");
+    yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
+    expect(entryTrail(page.screen())).toContain("Round 1");
     expect(yield* finishDraft(page)).toBe("my entry");
   });
 
@@ -3787,8 +3787,8 @@ describe("Sidekick original independent body controls", () => {
       }
       yield* page.key("Ctrl+G");
       yield* page.type("3");
-      yield* page.until("the selected entry", (one) => entryTrail(one).includes("Entry 1"));
-      expect(entryTrail(page.screen())).toContain("Entry 1");
+      yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
+      expect(entryTrail(page.screen())).toContain("Round 1");
       yield* intoDraft(page);
       expect(draftShows(page.screen(), "kept entry")).toBe(true);
     }

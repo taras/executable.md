@@ -3,7 +3,7 @@
   <XMD.Build checkout={checkout}>
     <Terminal columns={160} rows={36}>
       <XMD.Repl expectExit={true} as="seed">
-        <Terminal.WaitForText text="Ready for Entry 1" />
+        <Terminal.WaitForText text="Ready for Round 1" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <Let as="home" value={seed.resume.home} />
@@ -148,7 +148,7 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Entry 1" />
+          <Terminal.WaitForText text="Ready for Round 1" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -165,7 +165,7 @@
           <Terminal.WaitForText text="Discard" as="bar" />
           <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="Entry 9 running" row={0} />
+          <Terminal.WaitForText text="Round 9 running" row={0} />
           <Terminal.WaitForText text="9 ⠋" row={35} />
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
           <Terminal.Click at={seven} />
@@ -248,7 +248,7 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Entry 1" />
+          <Terminal.WaitForText text="Ready for Round 1" />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />

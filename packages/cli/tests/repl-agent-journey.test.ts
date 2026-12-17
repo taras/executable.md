@@ -899,7 +899,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       const transcript = page
         .screen()
-        .rows.map((row) => row.slice(page.screen().locate("› Entry 2").column))
+        .rows.map((row) => row.slice(page.screen().locate("› Round 2").column))
         .join("\n");
       expect(transcript).toContain("TWO-DONE");
       expect(transcript).not.toContain("ONE-DONE");

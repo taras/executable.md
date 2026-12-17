@@ -3186,7 +3186,7 @@ describe("REPL entries: what the screen says the execution is doing", () => {
       for (const size of [WIDE, NARROW]) {
         expect([size.columns, yield* stateRow(empty, EMPTY_MODEL, NOTHING_LIVE, size)]).toEqual([
           size.columns,
-          `Ready for Entry 1 · Enter submits · Type here · Tab regions Alt↑↓`,
+          `Ready for Round 1 · Enter submits · Type here · Tab regions Alt↑↓`,
         ]);
       }
 
@@ -3202,20 +3202,20 @@ describe("REPL entries: what the screen says the execution is doing", () => {
       // Waiting for an answer: the long spelling where there is room, the short
       // one where there is not, and the way to reach it either way.
       expect(yield* stateRow(state, unsettled, waiting, WIDE)).toContain(
-        "Entry 1 waiting for an answer · activate answer",
+        "Round 1 waiting for an answer · activate answer",
       );
       expect(yield* stateRow(state, unsettled, waiting, NARROW)).toBe(
-        "Entry 1 question · activate answer · Type here · Tab regions Alt↑↓",
+        "Round 1 question · activate answer · Type here · Tab regions Alt↑↓",
       );
 
       // The same history with no question outstanding: running, and Enter is not
       // a submission until it finishes.
       const busy: ReplLive = { ...waiting, question: undefined };
       expect(yield* stateRow(state, unsettled, busy, WIDE)).toContain(
-        "Entry 1 running · Enter unavailable until it finishes",
+        "Round 1 running · Enter unavailable until it finishes",
       );
       expect(yield* stateRow(state, unsettled, busy, NARROW)).toBe(
-        "Entry 1 running · Enter unavailable · Type here · Tab regions Alt↑↓",
+        "Round 1 running · Enter unavailable · Type here · Tab regions Alt↑↓",
       );
 
       // Admitted, no outcome, and nothing running it. The file is what decides
@@ -3223,10 +3223,10 @@ describe("REPL entries: what the screen says the execution is doing", () => {
       // looks — this is the cold and interrupted case.
       const abandoned: ReplLive = { ...busy, running: false };
       expect(yield* stateRow(state, unsettled, abandoned, WIDE)).toContain(
-        "Entry 1 unfinished · no successor can start",
+        "Round 1 unfinished · no successor can start",
       );
       expect(yield* stateRow(state, unsettled, abandoned, NARROW)).toBe(
-        "Entry 1 unfinished · no successor · Type here · Tab regions Alt↑↓",
+        "Round 1 unfinished · no successor · Type here · Tab regions Alt↑↓",
       );
 
       // Answered, and joined.
@@ -3238,7 +3238,7 @@ describe("REPL entries: what the screen says the execution is doing", () => {
 
       // The close is recorded and the task is joined: the next entry may start.
       expect(yield* stateRow(state, settled, liveReading(session), WIDE)).toContain(
-        "Ready for Entry 2 · Enter submits",
+        "Ready for Round 2 · Enter submits",
       );
 
       // The same recorded close while the task that produced it is still
@@ -3246,10 +3246,10 @@ describe("REPL entries: what the screen says the execution is doing", () => {
       // the reason the view carries the live half at all.
       const tearing: ReplLive = { ...liveReading(session), running: true };
       expect(yield* stateRow(state, settled, tearing, WIDE)).toContain(
-        "Entry 1 settling · Enter unavailable until teardown finishes",
+        "Round 1 settling · Enter unavailable until teardown finishes",
       );
       expect(yield* stateRow(state, settled, tearing, NARROW)).toBe(
-        "Entry 1 settling · Enter unavailable · Type here · Tab regions Alt↑↓",
+        "Round 1 settling · Enter unavailable · Type here · Tab regions Alt↑↓",
       );
 
       // And every one of them is a different sentence.
@@ -3346,7 +3346,7 @@ describe("REPL entries: what a frozen position says is unavailable", () => {
       // Returning to the head restores the readiness of the head, with the same
       // draft still in hand.
       const live = yield* describedBy(reading(typed, model, liveReading(session), WIDE));
-      expect(live.find((one) => one.key === "guidance")?.label).toContain("Ready for Entry 2");
+      expect(live.find((one) => one.key === "guidance")?.label).toContain("Ready for Round 2");
       expect(live.find((one) => one.key === "footer:input")?.label).toBe(DRAFT_TEXT);
     });
   });
@@ -3411,7 +3411,7 @@ describe("REPL entries: a retained close while the task is still coming down", (
 
         // The screen says settling, and says that Enter is not a submission yet.
         const settling = yield* guidanceOf(typed, session.model, liveReading(session));
-        expect(settling).toContain("Entry 1 settling");
+        expect(settling).toContain("Round 1 settling");
         expect(settling).toContain("Enter unavailable until teardown finishes");
         expect(settling).not.toContain("Enter submits");
 
@@ -3435,7 +3435,7 @@ describe("REPL entries: a retained close while the task is still coming down", (
         // The same state, the same draft, the same form message: the screen now
         // reads ready, because the other half of the fact changed.
         const ready = yield* guidanceOf(typed, session.model, liveReading(session));
-        expect(ready).toContain("Ready for Entry 2");
+        expect(ready).toContain("Ready for Round 2");
         expect(ready).toContain("Enter submits");
         expect(ready).not.toContain("settling");
         expect(typed.form.messages[0]?.message).toBe("decision is required");

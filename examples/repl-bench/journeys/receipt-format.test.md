@@ -15,6 +15,9 @@
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+1,column:round.column+4}} />
       <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+2,column: round.column+4}} />
       <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:round.row+3,column:round.column+4}} />
+      <If condition={size[0] === 72}>
+        <Terminal.WaitForText text="Round 7 · ✓ completed" row={18} />
+      </If>
       <Terminal.Screenshot name={"wrapped-receipt-"+size[0]} as="capture" />
       <File path={capture.slice(checkout.length+1)} as="svg" />
       <AssertEquals actual={/fill="#939da5"[^>]*>[^<]*↳ \[X\] Round 1,/.test(svg)} expected={true} />

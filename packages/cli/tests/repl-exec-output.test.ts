@@ -190,7 +190,7 @@ describe("reopening a REPL with silent work", () => {
       });
       yield* page.until(
         "the selected entry beside the running entry",
-        (one) => one.shows("Saved entry") && one.shows("Entry 2 running"),
+        (one) => one.shows("Saved entry") && one.shows("Round 2 running"),
       );
       yield* awaitedFact("the operation resumed", function* () {
         return runningCalls === 2;
@@ -199,7 +199,7 @@ describe("reopening a REPL with silent work", () => {
       expect(yield* entry.stream.readAll()).toEqual(before.events);
       if (scenario.stop) {
         yield* page.press("Stop", ROUND_RUNNING);
-        yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Entry 3"));
+        yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Round 3"));
         expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
           "cancelled",
         );
@@ -597,7 +597,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.type("\x073");
     yield* page.until(
       "the frozen reading",
-      (one) => one.shows("Entry 1") && !one.shows("New round draft"),
+      (one) => one.shows("Round 1") && !one.shows("New round draft"),
     );
     page.repl.fake.script({ reply: "<Output>background-answer</Output>" });
     yield* intoComposer(page);
@@ -619,7 +619,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       one.shows("message draft focused"),
     );
     expect(frozen.shows("[live]")).toBe(true);
-    expect(frozen.shows("Entry 1")).toBe(true);
+    expect(frozen.shows("Round 1")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);
     yield* page.type("\x073");

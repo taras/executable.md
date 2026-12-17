@@ -23,7 +23,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" />
     <ReplBench.WaitForText text=">Choice" present={false} />
-    <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
+    <ReplBench.WaitForText text="Ready for Round 2" present={false} />
     <ReplBench.WaitForText text="call call-1" present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <ReplBench.Key key="Tab" />
@@ -35,7 +35,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text=">Choice 01" row={first.row} />
     <ReplBench.Key key="ArrowLeft" />
     <ReplBench.WaitForText text=">Choice 00" row={first.row} />
-    <ReplBench.WaitForText text="Ready for Entry 2" present={false} />
+    <ReplBench.WaitForText text="Ready for Round 2" present={false} />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Sessions" />
     <ReplBench.WaitForText text=">Choice 00" as="compact" />
@@ -47,7 +47,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     </Each>
     <ReplBench.WaitForText text="Choice 99" as="last" />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="Ready for Entry 2" />
+    <ReplBench.WaitForText text="Ready for Round 2" />
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="Completed" />
@@ -209,7 +209,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="decided by you" row={heading.row+1} as="dismissal" />
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
-      <ReplBench.WaitForText text="Ready for Entry 3" />
+      <ReplBench.WaitForText text="Ready for Round 3" />
       <File path="permission-peer.log" as="finished" />
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
       <File path="sidekick-prompts.jsonl" as="done" />

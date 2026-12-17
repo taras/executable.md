@@ -75,7 +75,7 @@
     </Each>
     <ReplBench.WaitForText text="Choice 99" at={last} />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="Ready for Entry 2" />
+    <ReplBench.WaitForText text="Ready for Round 2" />
     <ReplBench.WaitForText text="│  Output" as="output" />
     <ReplBench.WaitForText text="│  Permission prompt completed." row={output.row+1} />
     <ReplBench.WaitForText text="Completed" row={1} />

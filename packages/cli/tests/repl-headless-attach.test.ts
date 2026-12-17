@@ -899,7 +899,7 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    yield* click("› Entry 1");
+    yield* click("› Round 1");
     yield* visible(terminal.terminal, ">   1. [ok]");
     yield* click("1. [ok]");
     yield* visible(terminal.terminal, "Round 1");

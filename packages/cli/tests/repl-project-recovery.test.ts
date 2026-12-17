@@ -428,7 +428,7 @@ describe("1113: project placement before live recovery", () => {
       expect(mountSources).toEqual([join(held.project, "mapped")]);
       const shows = (text: string) =>
         screen.terminal.screen?.rows().some((row) => row.includes(text)) === true;
-      yield* awaited("the next entry becoming ready", () => shows("Ready for Entry 2"));
+      yield* awaited("the next entry becoming ready", () => shows("Ready for Round 2"));
       screen.terminal.feed("\x074");
       yield* awaited("New Round focused", () => shows("> + New Round"));
       screen.terminal.feed("\r");

@@ -39,7 +39,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       const line = (flags: readonly string[]) =>
         `cd ${shellQuote(project)} && ${repl(["repl", ...flags, "--deny-all"])}`;
       const first = yield* allocate(line(["--allow-absolute", ...args(old)]), home);
-      yield* showing(first, "Ready for Entry 1", 180_000);
+      yield* showing(first, "Ready for Round 1", 180_000);
       const source = [
         `<Dir path=${JSON.stringify(target)}>`,
         '<File path="read.md" as="saved" />',
@@ -73,21 +73,21 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       if (selected !== old) {
         expect(yield* exists(join(selected, "process-cwd.txt"))).toBe(false);
       }
-      yield* showing(second, "Ready for Entry 2", 30_000);
+      yield* showing(second, "Ready for Round 2", 30_000);
       yield* click(second, "[exit]");
       expect(yield* ended(second)).toBe(0);
       const nextLocation = printedLocation(yield* second.finalOutput());
       const third = yield* allocate(line([nextLocation, "--allow-absolute", ...flags]), home);
-      yield* showing(third, "Ready for Entry 2", 180_000);
+      yield* showing(third, "Ready for Round 2", 180_000);
       yield* focusPtyDraft(third, 30_000);
       yield* third.type(
         `<Dir path=${JSON.stringify(target)}><File path="read.md" as="fresh" /><File path="fresh.md">{fresh}</File>fresh is {fresh}</Dir>`,
       );
       yield* sleep(500);
       yield* third.type("\t\t\r");
-      yield* showing(third, "Ready for Entry 3", 30_000);
+      yield* showing(third, "Ready for Round 3", 30_000);
       yield* holding(join(selected, "fresh.md"), selected === old ? "changed" : "current");
-      yield* click(third, "› Entry 2");
+      yield* click(third, "› Round 2");
       yield* showing(third, "2. [ok]", 30_000);
       yield* click(third, "2. [ok]");
       yield* showing(third, selected === old ? "fresh is changed" : "fresh is current", 30_000);

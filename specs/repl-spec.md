@@ -2442,8 +2442,8 @@ Replacing what is displayed rewrites no submitted source and no record.
 
 Each round appears beside the Sidekick message that submitted it. An active
 round has one teal `Round N · ● running` heading with a green `[R]` chip on a
-14% green tint. A settled Round with a result sent alongside a waiting message
-keeps `Round N` in its heading. Other settled rounds use `Entry N · OUTCOME ›`.
+14% green tint. A settled Round keeps its number and shows its outcome,
+for example `Round N · ✓ completed ›`.
 Clicking the heading or pressing Enter while it has focus opens that round
 to show its complete Output, including on the narrow surface and after reopening.
 
@@ -2528,7 +2528,7 @@ wrapped continuations start in that text column. Receipts immediately follow
 the last child or heading. The arrow, `[X]`, label and continuations use muted
 grey. Activating a receipt opens its saved feedback. Independent person
 exchanges have one blank row between them. Round headings use “completed”
-and “running”, and waiting text names the same Round. A populated queue has a
+and “running”. The workspace readiness line, Round breadcrumb, compact Round heading and waiting text use the same Round terminology. A populated queue has a
 “Queue” heading and a separate removal control at the right of each message.
 
 A heading is drawn as its text in the source-heading style. Strong text is bold,

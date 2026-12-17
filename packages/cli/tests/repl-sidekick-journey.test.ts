@@ -3887,7 +3887,7 @@ describe("975 — the shipped session component journey", () => {
           // it in the Round pane's own heading — both on that one row, because
           // a chat row naming an entry and a breadcrumb naming an outcome are two
           // different rows saying two different things.
-          return line.includes("Entry 4") && line.includes("Completed");
+          return line.includes("Round 4") && line.includes("Completed");
         }),
       );
       expect(yield* until(readFile(join(project, "manual.md"), "utf8"))).toBe("project manual");
@@ -6462,7 +6462,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         one.rows.some((row) => row.includes("Sessions") && row.includes("Rounds")),
       );
       yield* page.press("Rounds", { onRow: "Sessions" });
-      yield* page.until("the selected Round reading", (one) => one.shows("› Entry 1"));
+      yield* page.until("the selected Round reading", (one) => one.shows("› Round 1"));
       const stacked = (one: ScreenReading) =>
         one.rows.some(
           (row, at) =>
@@ -6470,7 +6470,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;
-        const trail = page.screen().rows.findIndex((row) => row.includes("› Entry 1"));
+        const trail = page.screen().rows.findIndex((row) => row.includes("› Round 1"));
         yield* page.wheel("up", { column: 4, row: trail + 4 });
         yield* page.until("the scrolled Round reading", (one) => one.index > index);
       }
