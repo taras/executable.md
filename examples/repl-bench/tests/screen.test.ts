@@ -36,18 +36,15 @@ Deno.test("finds the composer's bordered input whatever it holds, and reads focu
     [REPL_PALETTE.focus, "Hello World!", true],
     [REPL_PALETTE.muted, "Hello World!", false],
   ] satisfies readonly (readonly [number, string, boolean])[]) {
-    const { backend, screen } = screenOf([
-      "   ∞   Send ",
-      ...boxed(edge, held, 1, 40),
-      "  [exit]",
-    ]);
+    const { backend, screen } = screenOf(["   ∞   Send ", ...boxed(edge, held, 1, 40), "  [exit]"]);
     try {
       assert.deepEqual(screen.box("sidekick-composer"), { top: 2, bottom: 3, left: 2, right: 40 });
       assert.equal(screen.composerFocused, focused);
       assert.deepEqual(screen.composerCell, { row: 2, column: 2 });
-      assert.deepEqual([...screen.matches(held, screen.box("sidekick-composer"))], [
-        { row: 2, column: 3 },
-      ]);
+      assert.deepEqual(
+        [...screen.matches(held, screen.box("sidekick-composer"))],
+        [{ row: 2, column: 3 }],
+      );
     } finally {
       backend.destroy();
     }
@@ -137,7 +134,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     " XMD REPL",
     "    Sessions    * Rounds      Sidekick",
     "   › DemoTotals " + ink(REPL_PALETTE.focus, "> ") + "› DemoSalesTax",
-    "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
+    "                                                   " + ink(REPL_PALETTE.focus, "completed"),
     "",
     "  │  Sales tax: $1.60",
     "  + New Round",
@@ -147,7 +144,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     const pane = screen.readRoundPane();
     assert.equal(
       pane?.heading,
-      "› DemoTotals › DemoSalesTax                                                    Completed",
+      "› DemoTotals › DemoSalesTax                                                    completed",
     );
     assert.equal(pane.body, "\n  │  Sales tax: $1.60");
     assert.deepEqual(pane.focus, { row: 2, column: 16 });

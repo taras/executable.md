@@ -3767,7 +3767,7 @@ The chat attaches “Feedback receipt unknown.” to the response identified by 
 retained feedback request. A late update, retry or reopen projects the same
 notice once at its origin. Earlier answers and later Rounds keep their own
 outcomes. When the owner cannot be established, the recovery records and
-actions remain available without an attributed chat notice. The chat shows the full instruction
+actions remain available without an attributed chat notice. A failure recorded for a specific turn appears with that turn. Completing the same dispatch does not repeat it in the workspace status line. The chat shows the full instruction
 from an unused recovery decision. **Use saved instruction** loads it into an
 empty Message composer. Send requires a separate action and checks the exact
 saved text again. The chat and

@@ -767,7 +767,7 @@ export function* useSidekickDispatch(options: {
                 },
               });
               if (sent.ok && sent.value.failure !== undefined) {
-                return Err(new SidekickOwnerError(sent.value.failure, sent.value));
+                return Err(new SidekickOwnerError(sent.value.failure, sent.value, sent.value));
               }
               return sent;
             });

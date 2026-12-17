@@ -3773,7 +3773,7 @@ describe("975 — the shipped session component journey", () => {
           // it in the Round pane's own heading — both on that one row, because
           // a chat row naming an entry and a breadcrumb naming an outcome are two
           // different rows saying two different things.
-          return line.includes("Round 4") && line.includes("Completed");
+          return line.includes("Round 4") && line.includes("completed");
         }),
       );
       expect(yield* until(readFile(join(project, "manual.md"), "utf8"))).toBe("project manual");

@@ -79,7 +79,7 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
-    <ReplBench.WaitForText text="Completed" row={1} />
+    <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Draft result 42" />
     <ReplBench.Key key="Ctrl+C" />
   </ReplBench>
@@ -174,7 +174,7 @@
     <ReplBench.WaitForText text="Submit" row={bar.row} as="draftSend" />
     <ReplBench.Click at={draftSend} />
     <ReplBench.WaitForText text="1 ✓" />
-    <ReplBench.WaitForText text="Completed" row={1} />
+    <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="│ Draft Send witness" present={false} />
     <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
@@ -230,7 +230,7 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
-    <ReplBench.WaitForText text="Completed" row={1} />
+    <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
     <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+1} />
