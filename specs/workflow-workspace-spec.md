@@ -3319,7 +3319,13 @@ workflow reports that failure and preserves the run's provider identity. It
 offers no per-Prompt Retry control and performs no automatic resend or
 replacement. `xmd workflow resume` continues only a run whose retained state
 permits continuation; the Session failure message does not promise that a
-failed workflow Prompt can be replayed.
+failed workflow Prompt can be replayed. The one exception is ACP's bounded
+first-Prompt preparation recovery (specs/acp-client-spec.md §Creation): before
+any identity is asserted and before the prompt reaches a transport, a lost
+provisional owner may be prepared fresh once, under the same run ownership,
+queue, role instructions, tool controls and environment. It replaces no saved
+conversation and resends nothing, and the logical Prompt publishes once, with
+any recovery observation inside that same Prompt append.
 
 Everything in this section is workflow-only. An ordinary `xmd run` has no
 WorkflowRun, no retained history and nothing to replay: its repository
