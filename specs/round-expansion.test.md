@@ -427,6 +427,73 @@ The provider pauses between reply deltas, public activity and its final answer. 
   </TempDir>
 </Test>
 
+## A parcel at its authored column
+
+The invoice calls A, whose entire definition is B. The packing list calls B
+inside a pair of C tags. Both documents use the same B and hold it until the
+test releases its return.
+
+<Let as="parcel" value={directory + "/parcel"} />
+<Each in={["invoice", "packing"]} let="fixture">
+  <File path={parcel + "/" + fixture + ".md"} as="entry" />
+  <Each in={[[160, 36], [72, 20]]} let="size">
+    <Test name={fixture + " keeps the parcel at its authored column at " + size.join("×")} timeout="60s">
+      <TempDir>
+        <XMD.Build checkout={checkout}>
+          <XMD.Repl columns={size[0]} rows={size[1]} include={[checkout + "/" + parcel]} plugins={[checkout + "/" + parcel + "/checkpoints.ts"]}>
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.Type text={entry.trimEnd()} />
+            <Terminal.WaitForText text="Submit" as="submit" />
+            <Terminal.Click at={submit} />
+            <Terminal.WaitForText text="● running · user" />
+
+            <Let as="invoice" value={fixture === "invoice"} />
+            <Let as="parent" value={invoice ? "A" : "C"} />
+            <Let as="first" value={invoice ? "Invoice begins." : "Packing list begins."} />
+            <Let as="last" value={invoice ? "Invoice ends." : "Packing list ends."} />
+            <Let as="slot" value={invoice ? "<A />" : "<B />"} />
+            <Repl.Panes.Round text={slot} as="original" />
+            <Let as="column" value={original.body.split("\n").find(line => line.includes(slot)).indexOf(slot)} />
+            <Let as="margin" value={original.body.split("\n").find(line => line.includes(first)).indexOf(first)} />
+            <AssertEquals actual={column} expected={margin + (invoice ? 0 : 2)} />
+
+            <File path="enter-parent">enter the call</File>
+
+            ```sh exec silent
+            while [ ! -f at-b ]; do sleep 0.05; done
+            ```
+
+            <Repl.Panes.Round text={"<B />"} phase="● ACTIVE" as="held" />
+            <AssertStringIncludes actual={held.heading} expected={"Round 1 › " + parent + " › B"} />
+            <Terminal.Screenshot name={fixture + "-held-" + size.join("x")} format="png" />
+
+            <File path="release-b">return the parcel count</File>
+            <Repl.Panes.Round text="Parcel counted." as="returned" />
+            <Each in={[[held, "<B />"], [returned, "Parcel counted."]]} let="step">
+              <Let as="body" value={step[0].body} />
+              <Let as="value" value={step[1]} />
+              <Let as="lines" value={body.split("\n")} />
+              <Let as="at" value={lines.findIndex(line => line.includes(value))} />
+              <AssertEquals actual={lines[at].indexOf(value)} expected={column} />
+              <AssertEquals actual={body.includes("<A />")} expected={false} />
+              <If condition={!invoice}>
+                <AssertEquals actual={lines[at - 1].indexOf("<C>")} expected={margin} />
+                <AssertEquals actual={lines[at + 1].indexOf("</C>")} expected={margin} />
+              </If>
+              <AssertEquals actual={lines[at - (invoice ? 1 : 2)].indexOf(first)} expected={margin} />
+              <AssertEquals actual={lines[at + (invoice ? 1 : 2)].indexOf(last)} expected={margin} />
+            </Each>
+            <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} format="png" />
+            <File path="return-parent">finish the Round</File>
+            <Terminal.WaitForText text="1 ✓" />
+          </XMD.Repl>
+        </XMD.Build>
+      </TempDir>
+    </Test>
+  </Each>
+</Each>
+
 ## Follow the checkout receipt
 
 Five recorded definitions make up this checkout. TaxRate acknowledges its admission before starting the ten-second timer. During that hold you can open each definition, change the viewport, and return to the same live instruction.
@@ -495,11 +562,6 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <File path="hold-exit">pause before the call folds</File>
         <File path="release-tax-rate">start the ten-second timer</File>
         <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="deepest" />
-        <Let as="badged" value={deepest.body.split("\n").filter(line => line.includes("● ACTIVE"))} />
-        <AssertEquals actual={badged.map(line => line.match(/<(\w+)/)?.[1])} expected={[...demoCalls, "Sleep"]} />
-        <AssertEquals actual={new Set(badged.map(line => line.indexOf("● ACTIVE"))).size} expected={1} />
-        <AssertEquals actual={deepest.body.split("\n").filter(line => line.includes("▶")).length} expected={1} />
-        <AssertMatch actual={badged[5]} expected={/▶.*<Sleep duration="10s" \/>/} />
         <Terminal.Screenshot name="active-path" format="png" />
         <Repl.Focus.SelectedWork />
         <Terminal.Key key="Enter" />
@@ -510,15 +572,18 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
         <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="resumedTimer" />
         <Terminal.Resize columns={160} rows={36} />
         <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="wide" />
-        <AssertEquals actual={new Set(wide.body.split("\n").filter(line => line.includes("● ACTIVE")).map(line => line.indexOf("● ACTIVE"))).size} expected={1} />
-        <AssertMatch actual={wide.body} expected={/▶[^\n]*<Sleep[^\n]*● ACTIVE/} />
         <Terminal.Screenshot name="taxrate-160x36" format="png" />
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Rounds" as="rounds" />
         <Terminal.Click at={rounds} />
         <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="narrow" />
-        <AssertEquals actual={new Set(narrow.body.split("\n").filter(line => line.includes("● ACTIVE")).map(line => line.indexOf("● ACTIVE"))).size} expected={1} />
-        <AssertMatch actual={narrow.body.split("\n").at(-1)} expected={/▶[^\n]*<Sleep[^\n]*● ACTIVE/} />
+        <Each in={[wide, narrow]} let="frame">
+          <AssertStringIncludes actual={frame.heading} expected={demoCalls.join(" › ")} />
+          <AssertEquals actual={frame.body.includes("<Demo")} expected={false} />
+          <AssertEquals actual={frame.body.split("● ACTIVE").length} expected={2} />
+          <AssertEquals actual={frame.body.split("▶").length} expected={2} />
+          <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/> +● ACTIVE/} />
+        </Each>
         <Terminal.Screenshot name="taxrate-72x20" format="png" />
         <Terminal.WaitForText text="▶" as="timerRow" />
         <Terminal.Scroll at={timerRow} delta={-20} />
@@ -530,12 +595,13 @@ Five recorded definitions make up this checkout. TaxRate acknowledges its admiss
 
         <Terminal.WaitForText text="Checkout receipt" at={anchor} />
         <Repl.Panes.Round text="Checkout receipt" as="scrolled" />
+        <AssertEquals actual={scrolled.body.includes("<Demo")} expected={false} />
+        <AssertEquals actual={scrolled.body.includes("◀ EXIT")} expected={false} />
         <Terminal.Click at={scrolled.control} />
-        <Repl.Panes.Round text="<DemoTaxRate />" phase="◀ EXIT" as="exiting" />
-        <Terminal.Resize columns={240} rows={64} />
-        <Repl.Panes.Round text="<DemoTaxRate />" phase="◀ EXIT" as="exit" />
-        <AssertMatch actual={exit.body} expected={/<DemoSalesTax \/>[^\n]*● ACTIVE/} />
-        <Terminal.Screenshot name="taxrate-exit" format="png" />
+        <Terminal.Resize columns={160} rows={36} />
+        <Repl.Panes.Round text="Local tax rate: 8%" as="exit" />
+        <AssertEquals actual={exit.body.includes("<Demo")} expected={false} />
+        <AssertEquals actual={exit.body.includes("◀ EXIT")} expected={false} />
         <Terminal.WaitForText text="› DemoSalesTax" as="sales" />
         <Terminal.Click at={sales} />
         <Repl.Panes.Round text="Markdown definition" as="pinned" />

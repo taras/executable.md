@@ -1910,14 +1910,18 @@ The **Round pane** in the centre names the entry and the scopes you are
 reading as breadcrumbs and
 shows that entry's source, execution state and results. At the live head of a
 successful sequential Round, the reading starts with the admitted document.
-An entered component opens one indentation level below its invocation. Each
-caller keeps its surrounding text and pending instructions in document order.
-Each entered delimiter has a phase badge at the pane’s right inner edge on its
-first display line. Only the deepest current instruction carries the instruction
-marker. A running timer is active. A reported wait shows waiting, and a call
-in its exit phase shows exit on its own delimiter. The first frame back in the
-caller replaces that occurrence with its rendered contribution. Pending
-instructions and returned values carry no badge.
+A self-closing call gives its authored slot to the recorded definition. Each
+line of the definition starts at the slot’s column plus its own indentation.
+An authored pair keeps its opening and closing delimiters around its content.
+The breadcrumb retains the complete entered path. Each caller keeps its
+surrounding text and pending instructions in document order.
+
+A visible entered delimiter carries its phase badge at the pane’s right inner
+edge on its first display line. Only the deepest current instruction carries
+the instruction marker. A running timer is active. A reported wait shows
+waiting. An exiting delimiter carries exit while it remains visible. On return
+the occurrence’s rendered contribution takes its slot. Pending instructions
+and returned values carry no badge.
 
 A running Prompt shows its authored question and the cleared reply prefix for
 that invocation. Public tool activity is a separate status. An uncaptured

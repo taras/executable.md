@@ -15204,19 +15204,10 @@ function workspaceHeadings(
     names[0] = `Round ${entry.order} · running`;
   }
   const separator = " › ";
-  // Keep the innermost component visible when the live path outgrows its own row.
-  let first = 0;
   if (trail && shown.width !== undefined) {
-    // Even on its own header row the trail has a gap before the trailing spacer.
-    const room = Math.max(1, shown.width - 1);
-    const marker = FOCUS_MARKER + separator.trimStart().length;
-    let used = names.at(-1)!.length + marker;
-    first = names.length - 1;
-    while (first > 0 && used + names[first - 1].length + separator.length + FOCUS_MARKER <= room) {
-      used += names[--first].length + separator.length + FOCUS_MARKER;
-    }
-    if (first === names.length - 1) {
-      names[first] = elided(names[first], Math.max(1, room - marker));
+    const room = Math.max(1, shown.width - FOCUS_MARKER - separator.length);
+    for (let at = 0; at < names.length; at++) {
+      names[at] = elided(names[at], room);
     }
   }
   // Each name with the separator that leads to it. The separator is stated once,
@@ -15234,7 +15225,7 @@ function workspaceHeadings(
     };
   };
   // Each ancestor selects the prefix that ends at its occurrence.
-  for (let at = first; at < names.length - 1; at += 1) {
+  for (let at = 0; at < names.length - 1; at += 1) {
     const part = spelled(at);
     items.push(
       row(
@@ -17111,6 +17102,41 @@ function workspacePresentation(input: {
       id === "tray"
         ? partsRowProps(1, spec.gap, trayRoom)
         : workspaceHeaderProps(surface, spec.gap);
+    if (id === "work" && view.roundDocument && context.widths && left.length > 1) {
+      const room = headerRoomOf(id, context.widths);
+      const rows: ReplBox[][] = [[]];
+      let used = 0;
+      for (const crumb of left) {
+        const cells = (crumb.text ?? "").length + spec.gap;
+        if (used && used + cells > room) {
+          rows.push([]);
+          used = 0;
+        }
+        rows[rows.length - 1].push(crumb);
+        used += cells;
+      }
+      if (rows.length > 1) {
+        if (
+          used + right.reduce((sum, item) => sum + (item.text ?? "").length + spec.gap + 1, 0) >
+          room
+        ) {
+          rows.push([]);
+        }
+        return rows.map((crumbs, index) => {
+          const key = index === 0 ? first : `${first}:trail:${index}`;
+          return box({
+            id: key,
+            region,
+            props: props(),
+            children: [
+              ...crumbs,
+              spacer(`${key}:space`, region),
+              ...(index === rows.length - 1 ? right : []),
+            ],
+          });
+        });
+      }
+    }
     if (
       !(context.headers?.has(`header:${id}`) ?? false) ||
       left.length === 0 ||

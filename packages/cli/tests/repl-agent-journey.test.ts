@@ -1969,11 +1969,14 @@ function offeredConversations(one: ScreenReading): string[] {
 }
 
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {
-  const row = page.screen().rows.find((one) => one.trimStart().startsWith(name));
-  if (row === undefined) {
+  const screen = page.screen();
+  const row = screen.rows.findIndex((one) => one.trimStart().startsWith(name));
+  if (row < 0) {
     throw new Error(`no visible choice begins with ${name}`);
   }
-  yield* page.press(name, { onRow: row });
+  yield* page.press(name, {
+    within: { top: row, bottom: row + 1, left: 0, right: screen.size.columns },
+  });
   yield* page.until("the chosen conversation", (one) => !one.shows("All conversations"));
 }
 

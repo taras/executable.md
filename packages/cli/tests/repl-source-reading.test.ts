@@ -272,10 +272,7 @@ describe("inline Round reading", () => {
       live
         .filter((line) => line.badge)
         .map((line) => [line.text, line.depth, runText(line.badge!)]),
-    ).toEqual([
-      [rate, 0, "● ACTIVE"],
-      ['<Sleep duration="10s" />', 1, "● ACTIVE"],
-    ]);
+    ).toEqual([['<Sleep duration="10s" />', 0, "● ACTIVE"]]);
     expect(live.filter((line) => line.instruction).map((line) => line.text)).toEqual([
       '<Sleep duration="10s" />',
     ]);
@@ -286,7 +283,8 @@ describe("inline Round reading", () => {
     ]).lines;
     expect(
       exiting.filter((line) => line.badge).map((line) => [line.text, runText(line.badge!)]),
-    ).toEqual([[rate, "◀ EXIT"]]);
+    ).toEqual([]);
+    expect(exiting.map((line) => line.text)).not.toContain(rate);
     const returned = projection([
       first,
       { ...second, phase: "settled", rendered: "Local tax rate: 8%" },
@@ -306,17 +304,17 @@ describe("inline Round reading", () => {
   it("keeps the marker and badge on the first display line of a wrapped invocation", () =>
     withRenderer(function* (renderer) {
       const lines = projection([first, second, timer]).lines;
-      for (const width of [38, 72]) {
+      for (const width of [28, 72]) {
         const prepared = yield* prepareReading(renderer, WIDE, lines, width);
         if (!prepared.ok) {
           throw prepared.error;
         }
         const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
         const active = rows.filter((text) => text.endsWith("● ACTIVE"));
-        expect(active.length).toBe(2);
-        expect(active.map((text) => text.length)).toEqual([width, width]);
-        expect(rows.filter((text) => text.startsWith("▶"))).toEqual([active[1]]);
-        if (width === 38) {
+        expect(active.length).toBe(1);
+        expect(active.map((text) => text.length)).toEqual([width]);
+        expect(rows.filter((text) => text.startsWith("▶"))).toEqual(active);
+        if (width === 28) {
           expect(
             prepared.value.rows.some(
               (row) => row.line === "instruction:entry-1#3" && row.continuation,
