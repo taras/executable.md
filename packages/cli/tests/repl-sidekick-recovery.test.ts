@@ -116,6 +116,7 @@ import {
   recoveryRequired,
   retryable,
   REPLY_WITHHELD,
+  sidekickFailureText,
 } from "../src/repl/sidekick/model.ts";
 import { sidekickChatRows } from "../src/repl/program.ts";
 import type { ReplSidekickChatRow } from "../src/repl/application.ts";
@@ -5034,6 +5035,14 @@ describe("1183 — the exact live feedback request is the only exception", () =>
   });
 });
 
+/** Astra with the given effort selected, as an adapter advertises it. */
+function astraEffort(selected: string) {
+  return {
+    model: { selected: "astra", choices: [{ id: "astra" }] },
+    effort: { astra: { selected, choices: [{ id: "low" }, { id: "high" }] } },
+  };
+}
+
 describe("automatic feedback after a settings reconnect refusal", () => {
   for (const sensitive of [false, true]) {
     it(`retains the failed attempt with a ${sensitive ? "screened" : "readable"} reason`, function* () {
@@ -5074,6 +5083,55 @@ describe("automatic feedback after a settings reconnect refusal", () => {
       expect(effects()).toBe(1);
     });
   }
+
+  it("1141 F1: states a structured reason once, live as saved", function* () {
+    const reason = "You've hit your usage limit. Try again later.";
+    const { held, chat } = yield* counted(undefined, ({ fake }) => {
+      const key = fake.ensured.at(-1)?.sessionKey;
+      if (key === undefined) {
+        throw new Error("Expected the established session.");
+      }
+      fake.configuration(astraEffort("high"));
+      fake.refuseSessionResume(
+        key,
+        "The thread already has an active writer.",
+        true,
+        "configure",
+        reason,
+      );
+    });
+    held.fake.configuration(astraEffort("low"));
+    expect((yield* held.owner.configure({ model: "astra", effort: "low" })).ok).toBe(true);
+    const result = yield* held.owner.message("Run the counted effect.");
+    const records = yield* chat.writer.readAll();
+    const reading = project(records);
+    // The automatic feedback's own request: a held refusal before begin is
+    // never attributed to it, so the live text comes from the raised failure.
+    expect(reading.requests.map((request) => request.kind)).toEqual(["message"]);
+    const saved = records.flatMap((record) =>
+      record.kind === "event"
+        ? parseEntryRecords(record.event).flatMap((event) =>
+            event.type === "yield" &&
+            event.description.type === AGENT_PROMPT &&
+            event.result.status === "ok"
+              ? [parsePromptRecord(event.result.value)?.error]
+              : [],
+          )
+        : [],
+    );
+    const refusal = saved.at(-1);
+    if (refusal === undefined) {
+      throw new Error("Expected the saved held refusal.");
+    }
+    expect(refusal.diagnostic?.stage).toBe("held-session-ensure");
+    expect(refusal.diagnostic?.acp?.reason).toBe(reason);
+    const savedText = reading.turns.at(-1)?.incomplete?.failure;
+    expect(savedText).toBe(sidekickFailureText(refusal));
+    expect(savedText).toBe(`${reason}\n${refusal.message}`);
+    const live = result.ok ? "" : result.error.message;
+    expect(live.split(reason).length - 1).toBe(1);
+    expect(live).toContain(`${reason}\n${refusal.message}`);
+  });
 });
 
 describe("resume retention and mounted retained recovery corrections", () => {
@@ -5341,6 +5399,49 @@ describe("resume retention and mounted retained recovery corrections", () => {
     );
     expect(held.host.fake.prompts).toHaveLength(prompts);
     expect(composerHolds(failed, savedText)).toBe(true);
+  });
+
+  it("1141 F1: a continuation refusal states a structured reason as its saved attempt does", function* () {
+    const reason = "You've hit your usage limit. Try again later.";
+    const held = yield* retained();
+    yield* decision(held, false);
+    const prompts = held.host.fake.prompts.length;
+    held.host.fake.refuseSessionResume(
+      held.session,
+      "unknown recovery fault",
+      true,
+      "ensure",
+      reason,
+    );
+    const page = yield* useReplPage({
+      host: { ...held.host, profile: held.profile },
+      location: held.location,
+    });
+    yield* page.press("[Use saved instruction]");
+    yield* intoComposer(page);
+    yield* page.key("Enter");
+    const failed = yield* page.until(
+      "the saved recovery failure with local fallback",
+      (one) => one.shows(reason) && one.shows("[Start new chat]"),
+    );
+    expect(held.host.fake.prompts).toHaveLength(prompts);
+    const reading = project(yield* readSidekickRecords(held.chat.location.sidekick));
+    const attemptText = reading.turns.at(-1)?.incomplete?.failure ?? "";
+    expect(attemptText.startsWith(`${reason}\n`)).toBe(true);
+    expect(attemptText.split(reason).length - 1).toBe(1);
+    // The failure notice and the continuation's recovery report each lead with
+    // the reason once, followed by the saved message rather than the reason.
+    const notice = failed.rows.findIndex((row) => row.includes("× Sidekick reply failed"));
+    const column = (failed.rows[notice] ?? "").indexOf("× Sidekick reply failed");
+    const [lead, next] = [failed.rows[notice + 1], failed.rows[notice + 2]].map((row) =>
+      (row ?? "").slice(column),
+    );
+    expect(lead).toContain(reason);
+    expect(next).toContain(attemptText.split("\n")[1]?.slice(0, 12) ?? "");
+    expect(next).not.toContain("usage limit");
+    const action = failed.rows.findIndex((row) => row.includes("[Start new chat]"));
+    expect(failed.rows[action - 1]).toContain(reason);
+    expect(failed.rows[action - 2]).not.toContain("usage limit");
   });
 
   it("refuses Retry when the resumed native identity differs", function* () {

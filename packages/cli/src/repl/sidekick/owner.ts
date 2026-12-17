@@ -122,6 +122,7 @@ import type {
 import { InMemoryStream, serializeError } from "@executablemd/durable-streams";
 import { randomUUID } from "node:crypto";
 import { ReplClock } from "../frame.ts";
+import { AgentPromptError } from "@executablemd/agent/api";
 import { useAgentConversation } from "@executablemd/agent/host";
 import type { AgentConversation } from "@executablemd/agent/host";
 import type {
@@ -3015,13 +3016,22 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             next: undefined,
           });
         }
-        const failure = sidekickFailureText(
-          attempted?.error ?? {
-            message: replied.error.message,
-            name: replied.error.name,
-            diagnostic: readPromptDiagnostic(replied.error),
-          },
-        );
+        const raised = readPromptDiagnostic(replied.error);
+        // A Prompt failure rebuilt from its saved record already reads with the
+        // reason its diagnostic kept; composing it again would state it twice
+        // and diverge from the saved attempt's text.
+        const failure =
+          attempted?.error === undefined &&
+          replied.error instanceof AgentPromptError &&
+          raised?.acp?.reason !== undefined
+            ? replied.error.message
+            : sidekickFailureText(
+                attempted?.error ?? {
+                  message: replied.error.message,
+                  name: replied.error.name,
+                  diagnostic: raised,
+                },
+              );
         // Kept as an attempt that did not finish, told which turn this
         // request's own records say it became. With none, it claims no turn, no
         // acceptance and no recorded failure; with one, the saved account of
