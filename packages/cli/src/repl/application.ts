@@ -5837,7 +5837,18 @@ export function* prepareInlineRecovery(
       });
     } else if (reading.recovery) {
       if (held.refusal !== undefined) {
-        add("refusal", held.refusal, "failed-outcome");
+        // The spaces between this many words already fill the summary row.
+        const summary = yield* fitCells(
+          renderer,
+          view.size,
+          held.refusal.trim().split(/\s+/, width).join(" "),
+          "",
+          width - CONTROL_ROOM.length - MARKER_ROOM.length,
+        );
+        if (!summary.ok) {
+          return summary;
+        }
+        add("refusal", summary.value.text, "failed-outcome");
       }
       if (held.canStartNewChat) {
         add(`new:${saved?.id ?? ""}`, "[Start new chat]", "action", {

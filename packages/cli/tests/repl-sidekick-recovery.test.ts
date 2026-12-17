@@ -5405,6 +5405,59 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(composerHolds(failed, savedText)).toBe(true);
   });
 
+  it("keeps chat, fallback and composer usable beside a long provider refusal", function* () {
+    const held = yield* retained();
+    yield* decision(held, false);
+    const reason =
+      "Parcel review refused. " + "Verify the inventory line. ".repeat(56) + "End of report.";
+    held.host.fake.refuseSessionResume(
+      held.session,
+      "parcel recovery fault",
+      true,
+      "ensure",
+      reason,
+    );
+    const prompts = held.host.fake.prompts.length;
+    const page = yield* useReplPage({
+      host: { ...held.host, profile: held.profile },
+      location: held.location,
+    });
+    yield* page.press("[Use saved instruction]");
+    yield* page.until("the loaded instruction", (one) => composerHolds(one, savedText));
+    yield* intoComposer(page);
+    yield* page.key("Enter");
+    yield* dismissFailureNotice(page);
+    const history = project(yield* readSidekickRecords(held.chat.location.sidekick));
+    expect(history.turns.at(-1)?.incomplete?.failure).toContain(reason);
+    for (const size of [
+      { columns: 72, rows: 20 },
+      { columns: 120, rows: 30 },
+      { columns: 160, rows: 36 },
+    ]) {
+      const frame = yield* page.resize(size);
+      expect(frame.shows("[Start new chat]")).toBe(true);
+      const action = frame.locate("[Start new chat]");
+      const summary = frame.rows[action.row - 1]!.slice(action.column).trimEnd();
+      expect(summary.startsWith("Parcel review refused.")).toBe(true);
+      expect(summary.endsWith("…")).toBe(true);
+      expect(frame.shows("· dismissed")).toBe(true);
+      expect(composerHolds(frame, savedText)).toBe(true);
+      expect(frame.shows("Send")).toBe(true);
+      expect(frame.rows.at(-1)).toContain("History");
+      expect(frame.rows.at(-1)).toContain("[exit]");
+    }
+    yield* page.resize({ columns: 72, rows: 20 });
+    yield* page.press("[Start new chat]");
+    yield* page.until(
+      "the replacement chat keeps the instruction",
+      (one) => !one.shows("[Start new chat]") && composerHolds(one, savedText),
+    );
+    expect(project(yield* readSidekickRecords(held.chat.location.sidekick)).active).not.toBe(
+      held.conversation,
+    );
+    expect(held.host.fake.prompts).toHaveLength(prompts);
+  });
+
   it("1141 F1: a continuation refusal states a structured reason as its saved attempt does", function* () {
     const reason = "You've hit your usage limit. Try again later.";
     const held = yield* retained();
@@ -5445,11 +5498,10 @@ describe("resume retention and mounted retained recovery corrections", () => {
     expect(next).not.toContain("usage limit");
     const action = failed.rows.findIndex((row) => row.includes("[Start new chat]"));
     const textColumn = failed.rows[action]!.indexOf("[Start new chat]");
-    const report = failed.rows.slice(0, action).map((row) => row.slice(textColumn).trimEnd());
-    const first = report.findLastIndex((row) => row.startsWith(reason));
-    expect(first).toBeGreaterThanOrEqual(0);
-    expect(report.slice(first).join(" ")).toBe(attemptText.replaceAll("\n", " "));
-    expect(report[first - 1]).not.toContain("usage limit");
+    const summary = failed.rows[action - 1]!.slice(textColumn).trimEnd();
+    expect(summary.startsWith(reason)).toBe(true);
+    expect(summary.endsWith("…")).toBe(true);
+    expect(attemptText.replaceAll("\n", " ").startsWith(summary.slice(0, -1))).toBe(true);
   });
 
   it("refuses Retry when the resumed native identity differs", function* () {
