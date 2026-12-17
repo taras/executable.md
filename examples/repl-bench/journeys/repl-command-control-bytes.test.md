@@ -10,9 +10,11 @@
     <ReplBench.WaitForText text="Probe completed." />
     <ReplBench.WaitForText text=" Stop " present={false} />
     <ReplBench.WaitForText text="│  Output" as="output" />
-    <ReplBench.WaitForText text={"PROBE\\x1b[2JTAIL\\x0dEND"} row={output.row+1} as="entryText" />
+    <Let as="probe" value={"PROBE\\x1b[2JTAIL\\x0dEND"} />
+    <ReplBench.WaitForText text={probe} row={output.row+1} as="entryText" />
     <AssertEquals actual={entryText.column === output.column+3} expected={true} />
-    <ReplBench.WaitForText text={"PROBE\\x1b[2JTAIL\\x0dEND"} count={1} />
+    <Repl.Panes.Round text={probe} as="round" />
+    <AssertEquals actual={round.body.split(probe).length} expected={2} />
     <ReplBench.WaitForText text="�" present={false} />
   </ReplBench>
 </Test>
