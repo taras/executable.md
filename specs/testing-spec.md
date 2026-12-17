@@ -1095,12 +1095,31 @@ build run without preparing the Core runtime.
 
 The required `repl-bench` job runs the ReplBench and XMD Profile tool tests
 and executes the product acceptance documents in `specs/` through a real PTY.
-Pull requests run on Ubuntu and also exercise saved recovery through resize,
-permission scrolling and live History admissions. Pushes to `main` run on Ubuntu and macOS
-and also exercise driver exit, teardown and all ReplBench example journeys.
-Each host uploads its generated SVG checkpoints, terminal transcripts, launch
+It is a `fail-fast: false` matrix of host and lane. Pull requests run on
+Ubuntu; pushes to `main` run on Ubuntu and macOS. Each lane is its own job, so
+lanes run in parallel and share no checkout, terminal or saved state:
+
+- `sidekick` runs `specs/sidekick.test.md` alone.
+- `product` runs the tool tests and every other `**/*.test.md` document
+  beneath `specs/`, so a new acceptance document joins it without a workflow
+  change. On pull requests it also exercises saved recovery through resize,
+  permission scrolling and live History admissions.
+- `journeys`, on pushes to `main` only, exercises driver exit, teardown and
+  all ReplBench example journeys.
+
+Both acceptance lanes run the `specs` directory target narrowed by
+`--pattern`, so each document runs once per host. The Sidekick document has
+its own lane because it outlasts the rest of the acceptance corpus: measured
+serially on one machine at `4bbe4164b`, its 44 cases took 379 seconds and the
+other three documents' 31 cases took 214 seconds.
+
+Each lane uploads its generated SVG checkpoints, terminal transcripts, launch
 and closure records, command output and available failure journals as
-`repl-bench-<host>-attempt-<attempt>`. `green` requires the job on both events.
+`repl-bench-<host>-<lane>-attempt-<attempt>`. CI triage reads a failed lane's
+evidence from that artifact, and a run that predates lanes from its single
+`repl-bench-<host>-attempt-<attempt>`. `green` requires the job on both events,
+and its matrix result is a success only when every lane on every host
+succeeded.
 
 ### Remeasurement and calibration
 

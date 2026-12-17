@@ -150,12 +150,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: "7"
 
+  # Lanes run in parallel as separate jobs, so no two share a checkout,
+  # terminal or saved state. The Sidekick document runs alone because it
+  # outlasts every other acceptance document together (specs/testing-spec.md).
   repl-bench:
-    name: REPL bench (${{ matrix.host }})
+    name: REPL bench (${{ matrix.host }}, ${{ matrix.lane }})
     strategy:
       fail-fast: false
       matrix:
         host: ${{ fromJSON(github.event_name == 'push' && '["macos-latest","ubuntu-latest"]' || '["ubuntu-latest"]') }}
+        lane: ${{ fromJSON(github.event_name == 'push' && '["sidekick","product","journeys"]' || '["sidekick","product"]') }}
     runs-on: ${{ matrix.host }}
     env:
       XMD_TEST_ARTIFACTS: ${{ github.workspace }}/repl bench checkout/.xmd/test-artifacts
@@ -186,6 +190,7 @@ jobs:
         run: deno task setup
 
       - name: Check REPL bench tools
+        if: matrix.lane == 'product'
         working-directory: repl bench checkout
         run: |
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
@@ -193,22 +198,40 @@ jobs:
             examples/repl-bench/tests
 
       - name: Check XMD Profile tools
+        if: matrix.lane == 'product'
         working-directory: repl bench checkout
         run: |
           deno test --reporter=dot --allow-all --cached-only --frozen --node-modules-dir=none \
             examples/xmd-profile/tests
 
+      # Both acceptance lanes keep the `specs` directory target and narrow it
+      # with patterns, so a new acceptance document joins `product` without an
+      # edit here.
       - name: Run product acceptance through a host terminal
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ matrix.lane != 'journeys' && !cancelled() && steps.prepare.outcome == 'success' }}
         working-directory: repl bench checkout
         shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
         run: |
           mkdir -p .bench
+          patterns=()
+          if [ "$LANE" = sidekick ]; then
+            patterns=(--pattern sidekick.test.md)
+          else
+            while IFS= read -r document; do
+              patterns+=(--pattern "${document#specs/}")
+            done < <(find specs -type f -name '*.test.md' ! -path specs/sidekick.test.md | LC_ALL=C sort)
+          fi
+          if [ "${#patterns[@]}" -eq 0 ]; then
+            echo "::error::No acceptance document selected for the $LANE lane"
+            exit 1
+          fi
           deno run --allow-all --cached-only --frozen --node-modules-dir=none \
-            packages/cli/src/deno.ts test specs --reporter=failures 2>&1 | tee .bench/product-specs.log
+            packages/cli/src/deno.ts test specs "${patterns[@]}" --reporter=failures 2>&1 | tee .bench/product-specs.log
 
       - name: Exercise focused REPL journeys on pull requests
-        if: github.event_name == 'pull_request' && !cancelled() && steps.prepare.outcome == 'success'
+        if: github.event_name == 'pull_request' && matrix.lane == 'product' && !cancelled() && steps.prepare.outcome == 'success'
         working-directory: repl bench checkout
         shell: bash
         run: |
@@ -220,7 +243,7 @@ jobs:
           done
 
       - name: Exercise the REPL through a host terminal
-        if: github.event_name == 'push' && !cancelled() && steps.prepare.outcome == 'success'
+        if: matrix.lane == 'journeys' && !cancelled() && steps.prepare.outcome == 'success'
         shell: bash
         working-directory: repl bench checkout
         run: |
@@ -234,7 +257,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
-          name: repl-bench-${{ matrix.host }}-attempt-${{ github.run_attempt }}
+          name: repl-bench-${{ matrix.host }}-${{ matrix.lane }}-attempt-${{ github.run_attempt }}
           path: |
             repl bench checkout/.bench/product-specs.log
             repl bench checkout/.bench/example-journeys.log
