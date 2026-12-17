@@ -1158,41 +1158,52 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: plain." />
+        <Terminal.WaitForText text="│[U] Inspect active work: plain." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
 
-        The activity line follows the active component under the running Round. The Session appears at its entry time.
+        The activity line follows the active component under the running Round while the earlier exchange stays unchanged. The Session appears at its entry time.
 
         <Terminal.WaitForText text="Agent › Session · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent › Session · 1s" />
+        <Terminal.WaitForText text="Agent › Session · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
 
         When the Prompt enters, the path extends to it and its timer starts at zero. The deepest active component supplies the elapsed time as the clock advances.
 
         <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" endOfLine={true} />
         <Terminal.Screenshot name="activity-prompt-entry" />
         <File path="generic">release</File>
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" endOfLine={true} />
         <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
         <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="beforeExit" />
         <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
 
-        When the Prompt exits, the activity line returns to the still-active Session and includes the time spent in the Prompt.
+        When the Prompt exits, the same activity line returns to the still-active Session and includes the time spent in the Prompt.
 
         <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent › Session · 5s" />
+        <Terminal.WaitForText text="Agent › Session · 5s" at={beforeExit} endOfLine={true} />
+        <Terminal.WaitForText text="Agent › Session › Prompt" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-after-prompt-exit" />
       </XMD.Repl>
     </XMD.Build>
@@ -1208,23 +1219,29 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: shell." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: shell." />
+        <Terminal.WaitForText text="│[U] Inspect active work: shell." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
-        <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} />
+        <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Round · 1s" />
+        <Terminal.WaitForText text="Round · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Round · 2s" />
+        <Terminal.WaitForText text="Round · 2s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="shell-enter">release</File>
-        <Terminal.WaitForText text="Round › Shell · 0s" />
+        <Terminal.WaitForText text="Round › Shell · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <Terminal.Resize columns={160} rows={160} />
         <Terminal.WaitForText text="› Round 1" row={1} as="catalog" />
         <Terminal.Click at={catalog} />
@@ -1233,18 +1250,35 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Round › Shell · 3s" />
         <Terminal.WaitForText text="entry-1" />
         <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="entry-1" present={false} />
+
+        In the single-surface Sidekick view, command, arguments and output stay out of the Round shell activity row.
+
+        <Terminal.Resize columns={72} rows={30} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="narrowShell" />
+        <Terminal.WaitForText text="COMMAND_WITNESS" row={narrowShell.row} present={false} />
+        <Terminal.WaitForText text="ARGUMENT_WITNESS" row={narrowShell.row} present={false} />
+        <Terminal.WaitForText text="OUTPUT_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.Resize columns={160} rows={36} />
-        <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
+        <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Round › Shell · 3s"} at={{row: work.row + 1, column: earlierBefore.column}} endOfLine={true} />
+        <Terminal.WaitForText text="Round › Shell · 3s" at={{row: work.row + 1, column: work.column}} endOfLine={true} as="line" />
+        <Terminal.WaitForText text="waiting for Round 1 · 5s" at={{row: line.row + 1, column: work.column}} />
         <Terminal.Screenshot name="activity-round-shell" />
-        The activity begins at the Sidekick Round's column and ends after its elapsed time.
-        The Round reading shows the command's stdout while the shell is still running.
+
+        The full Sidekick activity row holds only the Round shell label and elapsed time while the Round reading shows the command's stdout. When the shell exits, the same row returns to Round with its original elapsed time.
 
         <Terminal.WaitForText text="Command stdout" as="runningStdout" />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={runningStdout.row + 1} />
         <File path="shell-exit">release</File>
-        <Terminal.WaitForText text="Round · 5s" />
+        <Terminal.WaitForText text="Round · 5s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Round › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-round-parent" />
         <Terminal.WaitForText text="Command stdout" as="stdout" />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={stdout.row + 1} />
@@ -1262,28 +1296,34 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: multiline." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: multiline." />
+        <Terminal.WaitForText text="│[U] Inspect active work: multiline." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
 
-        The Agent and Session names appear in parentheses under the running Round.
+        The Agent and Session names appear in parentheses under the running Round while the earlier exchange stays unchanged.
         A line break in the Session name appears as a space, keeping the path on one line.
 
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 1s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
 
         When the Prompt enters, it extends the named path and starts its own timer at zero.
 
         <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 0s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 0s" endOfLine={true} />
         <Terminal.Screenshot name="activity-prompt-entry" />
 
         Generic provider activity leaves the Prompt active as its timer advances.
@@ -1291,34 +1331,41 @@ before allowing their replies to stream.
 
         <File path="generic">release</File>
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 1s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 1s" endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 4s" endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <Terminal.Screenshot name="activity-before-provider-shell" />
         <File path="provider-shell">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 0s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 0s" endOfLine={true} />
 
         The Shell row shows its label and elapsed time at the end of the activity path. Command, arguments and output stay out of that row.
 
         <File path="clock-8">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="line" />
+        <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Agent (codex) › Session (review notes) › Prompt › Shell · 3s"} at={{row: line.row, column: earlierBefore.column}} endOfLine={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-provider-shell" />
         <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
 
-        When the Shell exits, the Prompt clock resumes from its original entry time. When the Prompt exits, the Session clock does the same.
+        When the Shell exits, the same line returns to Prompt from its original entry time. When the Prompt exits, that same line returns to Session from its original entry time.
 
         <File path="provider-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 7s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 7s" at={line} endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
         <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 8s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 8s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-after-prompt-exit" />
       </XMD.Repl>
     </XMD.Build>
