@@ -4,20 +4,20 @@
  * transient lower-right `Copied N characters` receipt.
  */
 
+import { EventEmitter } from "node:events";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { Err, Ok, action, race, sleep, until, withResolvers } from "effection";
+import { Err, Ok, action, race, sleep, spawn, until, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 
 import { createInput } from "../generated/tty/mod.js";
 import {
-  caretFor,
-  eraseAt,
-  insertAt,
-  selectedText,
-  selectionRange,
-} from "../src/repl/caret.ts";
+  type ClipboardChild,
+  type ClipboardHost,
+  useNodeReplClipboard,
+} from "../src/node-repl-clipboard.ts";
+import { caretFor, eraseAt, insertAt, selectedText, selectionRange } from "../src/repl/caret.ts";
 import {
   COPY_RECEIPT_SECONDS,
   ReplClipboard,
@@ -29,6 +29,7 @@ import {
 import { ReplClock } from "../src/repl/frame.ts";
 import { scanInput } from "../src/repl/input.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import { ReplTerminal } from "../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
@@ -214,8 +215,9 @@ function* submitRoundSource(page: ReplPage, source: string, order = 1): Operatio
   // Use bracketed paste (#1046/#1063) so combining marks, ZWJ sequences,
   // leading spaces and hard line breaks enter the draft verbatim.
   yield* page.type(`\x1b[200~${source}\x1b[201~`);
-  yield* page.until("Round draft ready to submit", (one) =>
-    one.shows("Submit") && one.found("Executable Markdown", { after: DRAFT }) === 0,
+  yield* page.until(
+    "Round draft ready to submit",
+    (one) => one.shows("Submit") && one.found("Executable Markdown", { after: DRAFT }) === 0,
   );
   yield* page.press("Submit", ROUND_BAR);
   return yield* page.until(`Round ${order} settled`, (one) => one.shows(`${order} ✓`));
@@ -325,10 +327,7 @@ describe("REPL copy — input, grapheme count and caret selection", () => {
 
   it("normalizes pointer motion, pointer release and Copy chords while keeping plain Ctrl+C as Interrupt", function* () {
     const input = yield* until(createInput());
-    const dragScan = scanInput(
-      input,
-      ENCODER.encode("\x1b[<0;12;6M\x1b[<32;18;6M\x1b[<0;18;6m"),
-    );
+    const dragScan = scanInput(input, ENCODER.encode("\x1b[<0;12;6M\x1b[<32;18;6M\x1b[<0;18;6m"));
     expect(dragScan.ordered).toEqual([
       { kind: "pointer", at: { column: 11, row: 5 } },
       { kind: "pointer-move", at: { column: 17, row: 5 } },
@@ -427,12 +426,15 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     page.repl.fake.script({ reply: `<Output>${sidekickBody}</Output>\n` });
     yield* intoComposer(page);
     yield* page.type(personBody);
-    yield* page.until("wrapped person message visible in composer", (one) =>
-      one.shows("Check reconcile ledger") && one.shows("foxtrot golf hotel india juliet kilo"),
+    yield* page.until(
+      "wrapped person message visible in composer",
+      (one) =>
+        one.shows("Check reconcile ledger") && one.shows("foxtrot golf hotel india juliet kilo"),
     );
     yield* page.press(SEND, TRAY_CONTROLS);
-    yield* page.until("Sidekick reply visible in chat", (one) =>
-      sidekickIdle(one) && one.shows("Verified reconcile ledger"),
+    yield* page.until(
+      "Sidekick reply visible in chat",
+      (one) => sidekickIdle(one) && one.shows("Verified reconcile ledger"),
     );
 
     // Seed an unsent draft in Sidekick Message composer.
@@ -472,8 +474,10 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const fullEvent = "Receipt A17 reconciled. Three items matched.";
     page.repl.fake.script({ reply: `<Output>${fullEvent}</Output>\n` });
     yield* sendMessage(page, "reconcile status");
-    yield* page.until("truncated event row in Transcript", (one) =>
-      sidekickIdle(one) && one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
+    yield* page.until(
+      "truncated event row in Transcript",
+      (one) =>
+        sidekickIdle(one) && one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
     );
 
     const beforeDrag = page.screen();
@@ -491,11 +495,19 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(rowStart, rowRightEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toHaveLength(1);
-    expect(clipboard.writes[0]).toContain("Receipt A17 reconciled.");
+    // Exact visible message prefix only: excludes `[S]`, the synthetic `…` cut
+    // mark and the hidden `"Three items matched."` suffix.
+    expect(clipboard.writes[0]).toBe("Receipt A17 reconciled. Thr");
+    expect(clipboard.writes[0]).not.toContain("\u2026");
     expect(clipboard.writes[0]).not.toContain("Three items matched.");
     expect(clipboard.writes[0]).not.toContain("[S]");
+    const transcriptReceipt = yield* page.until(
+      "Transcript copy receipt matching exact visible character count",
+      (one) => one.shows("Copied 27 characters"),
+    );
+    assertLowerRightReceipt(transcriptReceipt, "Copied 27 characters");
     // Inspection drawer did NOT open; Transcript route stays selected.
-    expect(page.screen().shows("Sidekick · 1 saved turn")).toBe(false);
+    expect(transcriptReceipt.shows("Sidekick · 1 saved turn")).toBe(false);
 
     // Scenario 4: press and release on that same Transcript row without dragging.
     const writesBeforeClick = clipboard.writes.length;
@@ -503,12 +515,47 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
       .screen()
       .locate("Receipt A17 reconciled.", transcriptPaneScope(page.screen()));
     yield* page.click(clickTarget);
-    const opened = yield* page.until("event details opened with hidden suffix", (one) =>
-      one.shows("Sidekick · 1 saved turn") &&
-      one.found("Three items matched.", roundPaneScope(one)) === 1,
+    const opened = yield* page.until(
+      "event details opened with hidden suffix",
+      (one) =>
+        one.shows("Sidekick · 1 saved turn") &&
+        one.found("Three items matched.", roundPaneScope(one)) === 1,
     );
     expect(opened.shows("Sidekick · 1 saved turn")).toBe(true);
     expect(clipboard.writes).toHaveLength(writesBeforeClick);
+  });
+
+  it("Transcript drag on a non-completed turn excludes its state suffix from the payload and receipt", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+
+    page.repl.fake.script({ failure: "provider timeout" });
+    yield* sendMessage(page, "Check ledger");
+    const ready = yield* page.until("failed turn row in Transcript", (one) => {
+      const scope = transcriptPaneScope(one);
+      return (
+        sidekickIdle(one) &&
+        one.found("Check ledger", scope) === 1 &&
+        one.found("failed", scope) === 1
+      );
+    });
+
+    const tScope = transcriptPaneScope(ready);
+    const start = ready.locate("Check ledger", tScope);
+    const pastRowEdge: ScreenCell = {
+      row: start.row,
+      column: paneDividerColumns(ready)[0] + 6,
+    };
+    yield* page.drag(start, pastRowEdge);
+    yield* clipboard.waitForWrites(1);
+    expect(clipboard.writes).toEqual(["Check ledger"]);
+    expect(clipboard.writes[0]).not.toContain("failed");
+    expect(clipboard.writes[0]).not.toContain("\u2026");
+    const receipt = yield* page.until("failed turn copy receipt excluding status suffix", (one) =>
+      one.shows("Copied 12 characters"),
+    );
+    assertLowerRightReceipt(receipt, "Copied 12 characters");
   });
 
   it("Scenario 6: Round Output and receipt details use pane-local selection without cross-pane leakage", function* () {
@@ -519,8 +566,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     // Produce distinctive Round Output text.
     const outputLine = "DISTINCT_ROUND_OUTPUT_ALPHA_99";
     yield* submitRoundSource(page, `${outputLine}\n`, 1);
-    const outputScreen = yield* page.until("Round Output visible", (one) =>
-      one.found(outputLine, roundPaneScope(one)) === 1,
+    const outputScreen = yield* page.until(
+      "Round Output visible",
+      (one) => one.found(outputLine, roundPaneScope(one)) === 1,
     );
 
     // Drag Round Output right through the pane edge into Sidekick.
@@ -538,10 +586,12 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     page.repl.fake.script({ reply: "<Output>Receipt review complete.</Output>\n" });
     const receiptLabel = "REPL.Bindings result sent to Sidekick";
     yield* sendMessage(page, "inspect bindings receipt");
-    yield* page.until("feedback receipt visible in chat", (one) =>
-      sidekickIdle(one) &&
-      one.shows("Receipt review complete.") &&
-      one.found(receiptLabel, chatPaneScope(one)) === 1,
+    yield* page.until(
+      "feedback receipt visible in chat",
+      (one) =>
+        sidekickIdle(one) &&
+        one.shows("Receipt review complete.") &&
+        one.found(receiptLabel, chatPaneScope(one)) === 1,
     );
     const receiptRow = page.screen().locate(receiptLabel, chatPaneScope(page.screen()));
     yield* page.click(receiptRow);
@@ -654,8 +704,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const probeScreen = yield* page.until("probe Source row drawn", (one) =>
       one.shows("wwwwwwwwww"),
     );
-    const probeRow =
-      probeScreen.rows.find((row) => row.includes("wwwwwwwwww")) ?? "";
+    const probeRow = probeScreen.rows.find((row) => row.includes("wwwwwwwwww")) ?? "";
     const wideContentCols = (probeRow.match(/w+/g)?.[0] ?? "").length;
     const witnessPrefix = "p".repeat(Math.max(1, wideContentCols - 3));
     const witnessText = "e\u0301\u754c\uD83D\uDC69\u200D\uD83D\uDCBB\nB";
@@ -686,8 +735,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(page.screen().shows("Copied 5 characters")).toBe(false);
 
     clipboard.pending[0]?.confirm();
-    const receiptWideOpen = yield* page.until("Copied 5 characters wide with Sidekick open", (one) =>
-      one.shows("Copied 5 characters"),
+    const receiptWideOpen = yield* page.until(
+      "Copied 5 characters wide with Sidekick open",
+      (one) => one.shows("Copied 5 characters"),
     );
     assertLowerRightReceipt(receiptWideOpen, "Copied 5 characters");
 
@@ -696,8 +746,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.until("Sidekick closed on wide", (one) => one.composer === undefined);
     yield* page.drag(startWide, endWide);
     yield* clipboard.waitForWrites(2);
-    yield* page.until("previous receipt cleared while wide-closed write is held", (one) =>
-      !one.shows("Copied 5 characters"),
+    yield* page.until(
+      "previous receipt cleared while wide-closed write is held",
+      (one) => !one.shows("Copied 5 characters"),
     );
     clipboard.pending[1]?.confirm();
     const receiptWideClosed = yield* page.until(
@@ -714,8 +765,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const narrowProbeScreen = yield* page.until("probe Source row drawn narrow", (one) =>
       one.shows("wwwwwwwwww"),
     );
-    const narrowProbeRow =
-      narrowProbeScreen.rows.find((row) => row.includes("wwwwwwwwww")) ?? "";
+    const narrowProbeRow = narrowProbeScreen.rows.find((row) => row.includes("wwwwwwwwww")) ?? "";
     const narrowContentCols = (narrowProbeRow.match(/w+/g)?.[0] ?? "").length;
     const narrowPrefix = "q".repeat(Math.max(1, narrowContentCols - 3));
     yield* submitRoundSource(page, `${narrowPrefix}${witnessText}`, 4);
@@ -738,8 +788,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(startNarrow, endNarrow);
     yield* clipboard.waitForWrites(3);
     expect(clipboard.writes[2]).toBe(witnessText);
-    yield* page.until("previous receipt cleared while narrow-closed write is held", (one) =>
-      !one.shows("Copied 5 characters"),
+    yield* page.until(
+      "previous receipt cleared while narrow-closed write is held",
+      (one) => !one.shows("Copied 5 characters"),
     );
     clipboard.pending[2]?.confirm();
     const receiptNarrowClosed = yield* page.until(
@@ -750,8 +801,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
 
     // 4) Narrow layout (72x20) with Sidekick open.
     yield* page.press("Sidekick");
-    const narrowSidekick = yield* page.until("Sidekick open in narrow", (one) =>
-      one.composer !== undefined,
+    const narrowSidekick = yield* page.until(
+      "Sidekick open in narrow",
+      (one) => one.composer !== undefined,
     );
     expect(narrowSidekick.size).toEqual(NARROW);
     const narrowComposer = narrowSidekick.composer;
@@ -763,8 +815,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     page.repl.fake.script({ reply: `<Output>${witnessText}</Output>\n` });
     yield* typed(page, "echo unicode");
     yield* page.press(SEND, TRAY_CONTROLS);
-    const narrowChat = yield* page.until("Unicode witness in narrow Sidekick", (one) =>
-      sidekickIdle(one) && one.shows("\u754c") && one.shows("B"),
+    const narrowChat = yield* page.until(
+      "Unicode witness in narrow Sidekick",
+      (one) => sidekickIdle(one) && one.shows("\u754c") && one.shows("B"),
     );
     const kaiChat = narrowChat.locate("\u754c");
     const chatStart: ScreenCell = { row: kaiChat.row, column: kaiChat.column - 1 };
@@ -779,8 +832,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(chatStart, chatEnd);
     yield* clipboard.waitForWrites(4);
     expect(clipboard.writes[3]).toBe(witnessText);
-    yield* page.until("previous receipt cleared while narrow-open write is held", (one) =>
-      !one.shows("Copied 5 characters"),
+    yield* page.until(
+      "previous receipt cleared while narrow-open write is held",
+      (one) => !one.shows("Copied 5 characters"),
     );
     clipboard.pending[3]?.confirm();
     const receiptNarrowOpen = yield* page.until(
@@ -798,7 +852,10 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
 
     // Create a tall scrollable Round Output.
-    const lines = Array.from({ length: 45 }, (_, index) => `SCROLL_ROW_${String(index + 1).padStart(2, "0")}`);
+    const lines = Array.from(
+      { length: 45 },
+      (_, index) => `SCROLL_ROW_${String(index + 1).padStart(2, "0")}`,
+    );
     yield* submitRoundSource(page, `${lines.join("\n")}\n`, 1);
     const initial = yield* page.until("scrollable Round Output shown", (one) =>
       one.shows("SCROLL_ROW_01"),
@@ -812,8 +869,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     // Scroll Round Output down so SCROLL_ROW_04 moves up into view.
     const anchorCell = initial.locate("SCROLL_ROW_01", roundPaneScope(initial));
     yield* page.wheel("down", anchorCell, 2);
-    const scrolled = yield* page.until("Round Output scrolled", (one) =>
-      !one.shows("SCROLL_ROW_01") && one.shows("SCROLL_ROW_10"),
+    const scrolled = yield* page.until(
+      "Round Output scrolled",
+      (one) => !one.shows("SCROLL_ROW_01") && one.shows("SCROLL_ROW_10"),
     );
 
     // Trigger a confirmed copy from Round Output.
@@ -835,8 +893,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
 
     // Advance fixture clock past expiry.
     clock.advance(COPY_RECEIPT_SECONDS + 0.5);
-    const afterExpiry = yield* page.until("copy receipt disappeared", (one) =>
-      !one.shows("Copied 13 characters"),
+    const afterExpiry = yield* page.until(
+      "copy receipt disappeared",
+      (one) => !one.shows("Copied 13 characters"),
     );
 
     // Content bounds, scrolled row position, focus and unsent draft are preserved.
@@ -856,8 +915,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
 
     yield* submitRoundSource(page, "REFUSED_COPY_TARGET\n", 1);
-    const screen = yield* page.until("target text drawn", (one) =>
-      one.found("REFUSED_COPY_TARGET", roundPaneScope(one)) === 1,
+    const screen = yield* page.until(
+      "target text drawn",
+      (one) => one.found("REFUSED_COPY_TARGET", roundPaneScope(one)) === 1,
     );
     const start = screen.locate("REFUSED_COPY_TARGET", roundPaneScope(screen));
     const end = cellEnd(screen, "REFUSED_COPY_TARGET", roundPaneScope(screen));
@@ -876,8 +936,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
 
     yield* submitRoundSource(page, "REQUEST_ONLY_TARGET\n", 1);
-    const screen = yield* page.until("target text drawn", (one) =>
-      one.found("REQUEST_ONLY_TARGET", roundPaneScope(one)) === 1,
+    const screen = yield* page.until(
+      "target text drawn",
+      (one) => one.found("REQUEST_ONLY_TARGET", roundPaneScope(one)) === 1,
     );
     const beforeWrites = page.repl.terminal.presented.length;
     const start = screen.locate("REQUEST_ONLY_TARGET", roundPaneScope(screen));
@@ -892,5 +953,253 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     );
     yield* sleep(40);
     expect(page.screen().shows("Copied ")).toBe(false);
+  });
+});
+
+interface SpawnCall {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>> | undefined;
+  readonly child: FakeClipboardChild;
+}
+
+interface FakeClipboardChild extends ClipboardChild {
+  readonly written: string[];
+  killed: boolean;
+  listenerCountTotal(): number;
+  emitClose(code: number | null): void;
+  emitError(error: NodeJS.ErrnoException): void;
+}
+
+function createFakeClipboardChild(onEnd?: (child: FakeClipboardChild) => void): FakeClipboardChild {
+  const processEvents = new EventEmitter();
+  const stdinEvents = new EventEmitter();
+  const written: string[] = [];
+
+  const child: FakeClipboardChild = Object.assign(processEvents, {
+    written,
+    killed: false,
+    stdin: Object.assign(stdinEvents, {
+      end(data: string) {
+        written.push(data);
+        if (onEnd !== undefined) {
+          queueMicrotask(() => {
+            onEnd(child);
+          });
+        }
+      },
+    }),
+    kill() {
+      child.killed = true;
+    },
+    listenerCountTotal() {
+      return (
+        processEvents.listenerCount("error") +
+        processEvents.listenerCount("close") +
+        stdinEvents.listenerCount("error")
+      );
+    },
+    emitClose(code: number | null) {
+      processEvents.emit("close", code);
+    },
+    emitError(error: NodeJS.ErrnoException) {
+      processEvents.emit("error", error);
+    },
+  });
+  return child;
+}
+
+function createEnoentError(command: string): NodeJS.ErrnoException {
+  const error: NodeJS.ErrnoException = new Error(`spawn ${command} ENOENT`);
+  error.code = "ENOENT";
+  return error;
+}
+
+function* captureOsc52Writes(): Operation<Uint8Array[]> {
+  const writes: Uint8Array[] = [];
+  yield* ReplTerminal.around({
+    write([bytes]): Operation<void> {
+      return action((resolve) => {
+        writes.push(bytes);
+        resolve();
+        return () => undefined;
+      });
+    },
+  });
+  return writes;
+}
+
+describe("REPL platform clipboard adapter (useNodeReplClipboard)", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("confirms zero-exit helper writes on macOS with UTF-8 locale and stdin payload", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "darwin",
+      env: { LANG: "C" },
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild((instance) => {
+          instance.emitClose(0);
+        });
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const witness = "e\u0301\u754c\uD83D\uDC69\u200D\uD83D\uDCBB\nB";
+    const result = yield* ReplClipboard.operations.write(witness);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({ kind: "confirmed" });
+    }
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.command).toBe("pbcopy");
+    expect(calls[0]?.args).toEqual([]);
+    expect(calls[0]?.env?.["LC_CTYPE"]).toBe("UTF-8");
+    expect(calls[0]?.child.written).toEqual([witness]);
+    expect(calls[0]?.child.killed).toBe(false);
+    expect(calls[0]?.child.listenerCountTotal()).toBe(0);
+    expect(terminalWrites).toHaveLength(0);
+  });
+
+  it("falls through ENOENT to the next installed Linux helper before falling back to OSC 52", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "linux",
+      env: { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild((instance) => {
+          if (command === "wl-copy") {
+            instance.emitError(createEnoentError(command));
+          } else {
+            instance.emitClose(0);
+          }
+        });
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const result = yield* ReplClipboard.operations.write("fallback payload");
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({ kind: "confirmed" });
+    }
+    expect(calls.map((call) => call.command)).toEqual(["wl-copy", "xclip"]);
+    expect(calls[1]?.args).toEqual(["-selection", "clipboard"]);
+    expect(calls[1]?.child.written).toEqual(["fallback payload"]);
+    expect(calls.every((call) => call.child.listenerCountTotal() === 0)).toBe(true);
+    expect(terminalWrites).toHaveLength(0);
+  });
+
+  it("falls back to request-only OSC 52 when every candidate helper is missing (ENOENT)", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "linux",
+      env: { WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild((instance) => {
+          instance.emitError(createEnoentError(command));
+        });
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const payload = "osc52 fallback";
+    const result = yield* ReplClipboard.operations.write(payload);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({ kind: "request-only" });
+    }
+    expect(calls.map((call) => call.command)).toEqual(["wl-copy", "xclip", "xsel"]);
+    expect(terminalWrites).toEqual([encodeOsc52(payload)]);
+  });
+
+  it("treats a non-zero helper exit status as refusal without falling back to OSC 52", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "linux",
+      env: { DISPLAY: ":0" },
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild((instance) => {
+          instance.emitClose(1);
+        });
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const result = yield* ReplClipboard.operations.write("refused payload");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("xclip");
+      expect(result.error.message).toContain("1");
+    }
+    expect(calls.map((call) => call.command)).toEqual(["xclip"]);
+    expect(calls[0]?.child.listenerCountTotal()).toBe(0);
+    expect(terminalWrites).toHaveLength(0);
+  });
+
+  it("kills an in-flight helper child and removes listeners when the write task is halted", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "darwin",
+      env: {},
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild();
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const task = yield* spawn(function* () {
+      return yield* ReplClipboard.operations.write("halted payload");
+    });
+    yield* sleep(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.child.killed).toBe(false);
+    expect(calls[0]?.child.listenerCountTotal()).toBe(3);
+
+    yield* task.halt();
+    expect(calls[0]?.child.killed).toBe(true);
+    expect(calls[0]?.child.listenerCountTotal()).toBe(0);
+    expect(terminalWrites).toHaveLength(0);
+  });
+
+  it("uses request-only OSC 52 on win32 without spawning clip.exe", function* () {
+    const terminalWrites = yield* captureOsc52Writes();
+    const calls: SpawnCall[] = [];
+    const host: ClipboardHost = {
+      platform: "win32",
+      env: {},
+      spawn(command, args, options) {
+        const child = createFakeClipboardChild((instance) => {
+          instance.emitClose(0);
+        });
+        calls.push({ command, args, env: options.env, child });
+        return child;
+      },
+    };
+    yield* useNodeReplClipboard(host);
+
+    const witness = "e\u0301\u754c\uD83D\uDC69\u200D\uD83D\uDCBB\nB";
+    const result = yield* ReplClipboard.operations.write(witness);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual({ kind: "request-only" });
+    }
+    expect(calls).toHaveLength(0);
+    expect(terminalWrites).toEqual([encodeOsc52(witness)]);
   });
 });

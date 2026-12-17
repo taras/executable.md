@@ -37,7 +37,8 @@
 
 import { close, fixed, fit, grow, open, text } from "../../generated/tty/mod.js";
 import type { Op, OpenElement, SizingAxis } from "../../generated/tty/mod.js";
-import { runText } from "./description.ts";
+import { runText, tokenRuns } from "./description.ts";
+import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
 import {
@@ -1097,35 +1098,6 @@ function decorated(box: ReplBox, focused: boolean): ReplBoxProps {
  * stretches at the room keeps every character the row can show, in order, in
  * the role it has; what is past the edge was never on the screen either way.
  */
-function overlayHighlight(
-  runs: readonly ReplTokenRun[],
-  from: number,
-  to: number,
-): readonly ReplTokenRun[] {
-  const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] = [];
-  let at = 0;
-  for (const run of runs) {
-    const end = at + run.text.length;
-    if (end <= from || at >= to) {
-      parts.push(run);
-    } else {
-      if (at < from) {
-        parts.push({ text: run.text.slice(0, from - at), token: run.token });
-      }
-      const start = Math.max(at, from);
-      const stop = Math.min(end, to);
-      if (stop > start) {
-        parts.push({ text: run.text.slice(start - at, stop - at), token: "selection" });
-      }
-      if (end > to) {
-        parts.push({ text: run.text.slice(to - at), token: run.token });
-      }
-    }
-    at = end;
-  }
-  return parts;
-}
-
 function appendWritten(
   ops: Op[],
   content: string,
@@ -1155,11 +1127,16 @@ function appendWritten(
     return;
   }
   const effectiveRuns = highlighted
-    ? overlayHighlight(
-        baseRuns ?? [{ text: content, token: style.role }],
-        Math.max(0, highlight.from),
-        Math.min(content.length, highlight.to),
-      )
+    ? (() => {
+        const base = baseRuns ?? [{ text: content, token: style.role }];
+        const from = Math.max(0, highlight.from);
+        const to = Math.min(content.length, highlight.to);
+        return tokenRuns([
+          ...slicedRuns(base, 0, from),
+          { text: content.slice(from, to), token: "selection" },
+          ...slicedRuns(base, to, content.length),
+        ]);
+      })()
     : (baseRuns ?? []);
   const drawnRuns = room === "unknown" ? effectiveRuns : bounded(effectiveRuns, room);
   for (const run of drawnRuns) {
