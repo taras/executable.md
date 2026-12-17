@@ -40,6 +40,7 @@ export const command = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("read-round-pane"),
     text: z.string(),
+    phase: z.string().optional(),
     timeout: z.int().positive().optional(),
   }),
   z.object({

@@ -689,12 +689,24 @@ const sidekickActions = [
     function* (props) {
       const text = z.string().parse(props.text);
       return z
-        .object({ heading: z.string(), body: z.string(), bar: z.string() })
+        .object({
+          heading: z.string(),
+          body: z.string(),
+          bar: z.string(),
+          focus: point.optional(),
+          control: point.optional(),
+          controlForeground: z.int().optional(),
+        })
         .parse(
-          yield* action({ action: "read-round-pane", text, timeout: yield* WaitTimeout.get() }),
+          yield* action({
+            action: "read-round-pane",
+            text,
+            phase: z.string().optional().parse(props.phase),
+            timeout: yield* WaitTimeout.get(),
+          }),
         );
     },
-    { text: string },
+    { text: string, phase: string },
     ["text"],
   ),
   registration("Repl.Sidekick.ReadComposer", function* () {
