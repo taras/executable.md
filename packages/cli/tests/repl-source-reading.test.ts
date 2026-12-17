@@ -31,6 +31,7 @@ import { inertCommandText } from "../src/repl/command-output.ts";
 import { createMarkdownStore, markdownLines, parseMarkdown } from "../src/repl/markdown.ts";
 import {
   createSourceInspectionStore,
+  documentLines,
   entryReading,
   NO_READING,
   READING_STATUSES,
@@ -47,11 +48,12 @@ import {
   reserveFor,
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
-import { useCountingRenderer, usePresenter } from "./fixtures/repl/presentation.ts";
+import { useCountingRenderer, usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
 import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
 import { runText, tokenRuns } from "../src/repl/description.ts";
+import { roundDocument, roundSources } from "../src/repl/round-document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
 import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
@@ -59,8 +61,11 @@ import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { LIFECYCLE, RAIL } from "./fixtures/repl/reference-style.ts";
 import { REPL_PALETTE, runStyleOf } from "../src/repl/presentation-style.ts";
 import {
+  focusSettled,
   initialState,
   NO_AGENT,
+  READING_WINDOW,
+  reduceRepl,
   readingReservesStatus,
   TRANSCRIPT_BODY,
   viewFor,
@@ -170,6 +175,237 @@ function at(offset: number) {
     column: 1,
   });
 }
+
+const COMPLETED_OUTPUT_SIZE: ReplTerminalSize = { columns: 157, rows: 70 };
+
+function stagedRoundView(options: {
+  readonly source: string;
+  readonly output?: string;
+  readonly liveOutput?: string;
+  readonly tab?: "source" | "output";
+  readonly size?: ReplTerminalSize;
+}) {
+  const completed = options.output !== undefined;
+  const entry = entryOf(options.source, {
+    terminal: options.output === undefined ? undefined : settled("ok", options.output),
+    settled: completed,
+  });
+  const model: ReplModel = Object.freeze({
+    selection: undefined,
+    head: true,
+    entries: Object.freeze([entry]),
+    settled: completed,
+    terminal: entry.terminal,
+    checkpoints: Object.freeze([]),
+    transcript: Object.freeze([]),
+    turns: Object.freeze([]),
+    sessions: Object.freeze([]),
+  });
+  const base = initialState("exec-1");
+  const state = Object.freeze({
+    ...base,
+    route: Object.freeze({
+      ...base.route,
+      scopes: Object.freeze([entry.key]),
+      ...(options.tab === undefined ? {} : { tab: options.tab }),
+    }),
+  });
+  const live: ReplLive = Object.freeze({
+    output: options.liveOutput ?? "",
+    question: undefined,
+    expansion: "playing",
+    pausable: false,
+    running: !completed,
+    agent: NO_AGENT,
+    lifecycle: NO_LIFECYCLE,
+  });
+  const built = viewFor(state, model, live, options.size ?? COMPLETED_OUTPUT_SIZE);
+  if (!built.ok) {
+    throw built.error;
+  }
+  return withWorkspace(built.value, workspaceOf(model));
+}
+
+describe("inline Round reading", () => {
+  const rate = "<DemoTaxRate />";
+  const sleep = '<Sleep duration="6s" />';
+  const source = [rate, rate, sleep, "Pending receipt"].join("\n");
+  const definition = '# Rate\n\n<Sleep duration="10s" />\nLocal tax rate: 8%';
+  const recorded = entryOf(source, {
+    scope: scope({
+      source,
+      scopes: [0, rate.length + 1].map((offset, index) =>
+        scope({
+          kind: "component",
+          name: "DemoTaxRate",
+          key: "rate-" + index,
+          path: "DemoTaxRate.md",
+          source: definition,
+          position: at(offset),
+        }),
+      ),
+    }),
+  });
+  const first = {
+    name: "DemoTaxRate",
+    position: at(0),
+    phase: "settled" as const,
+    rendered: "First rate",
+  };
+  const second = { name: "DemoTaxRate", position: at(rate.length + 1) };
+  const timer = {
+    name: "Sleep",
+    parent: "entry-1#2",
+    position: { ...at(definition.indexOf("<Sleep")), path: "DemoTaxRate.md" },
+  };
+  function projection(calls: readonly Partial<ReplOccurrence>[], pin?: string) {
+    const document = roundDocument(recorded, observing(calls), pin, undefined, roundSources());
+    if (document === undefined) {
+      throw new Error("Expected a reading for the sequential Round");
+    }
+    return { document, lines: documentLines(document.passages) };
+  }
+
+  it("marks only the current instruction and folds the returning occurrence in place", function* () {
+    const live = projection([first, second, timer]).lines;
+    expect(
+      live
+        .filter((line) => line.badge)
+        .map((line) => [line.text, line.depth, runText(line.badge!)]),
+    ).toEqual([
+      [rate, 0, "● ACTIVE"],
+      ['<Sleep duration="10s" />', 1, "● ACTIVE"],
+    ]);
+    expect(live.filter((line) => line.instruction).map((line) => line.text)).toEqual([
+      '<Sleep duration="10s" />',
+    ]);
+    const exiting = projection([
+      first,
+      { ...second, phase: "exit" },
+      { ...timer, phase: "settled" },
+    ]).lines;
+    expect(
+      exiting.filter((line) => line.badge).map((line) => [line.text, runText(line.badge!)]),
+    ).toEqual([[rate, "◀ EXIT"]]);
+    const returned = projection([
+      first,
+      { ...second, phase: "settled", rendered: "Local tax rate: 8%" },
+      { ...timer, phase: "settled" },
+      { name: "Sleep", position: at(source.indexOf(sleep)) },
+    ]).lines;
+    expect(returned.map((line) => line.text)).toEqual([
+      "First rate",
+      "Local tax rate: 8%",
+      sleep,
+      "Pending receipt",
+    ]);
+    expect(returned.filter((line) => line.badge).map((line) => line.text)).toEqual([sleep]);
+    expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
+  });
+
+  it("keeps the marker and badge on the first display line of a wrapped invocation", () =>
+    withRenderer(function* (renderer) {
+      const lines = projection([first, second, timer]).lines;
+      for (const width of [38, 72]) {
+        const prepared = yield* prepareReading(renderer, WIDE, lines, width);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+        const active = rows.filter((text) => text.endsWith("● ACTIVE"));
+        expect(active.length).toBe(2);
+        expect(active.map((text) => text.length)).toEqual([width, width]);
+        expect(rows.filter((text) => text.startsWith("▶"))).toEqual([active[1]]);
+        if (width === 38) {
+          expect(
+            prepared.value.rows.some(
+              (row) => row.line === "instruction:entry-1#3" && row.continuation,
+            ),
+          ).toBe(true);
+        }
+      }
+    }));
+
+  it("reveals an instruction by the smallest displacement and holds a scrolled row as the call folds", function* () {
+    const lead = Array.from({ length: 40 }, (_, i) => `Line ${i}`);
+    const tail = Array.from({ length: 50 }, (_, i) => `Pending ${i}`);
+    const lines = [
+      ...lead,
+      "<DemoCheckoutTaxRate>",
+      "Inside",
+      sleep,
+      "</DemoCheckoutTaxRate>",
+      sleep,
+      ...tail,
+    ];
+    const text = lines.join("\n");
+    const round = stagedRoundView({ source: text, size: WIDE });
+    const presenter = yield* usePresenter(WIDE);
+    const branch = {
+      name: "DemoCheckoutTaxRate",
+      position: at(text.indexOf("<DemoCheckoutTaxRate")),
+    };
+    const child = { name: "Sleep", parent: "entry-1#1", position: at(text.indexOf(sleep)) };
+    const entered = observing([branch, child]);
+    const returned = observing([
+      { ...branch, phase: "settled", rendered: "Inside" },
+      { ...child, phase: "settled" },
+      { name: "Sleep", position: at(text.lastIndexOf(sleep)) },
+    ]);
+    function view(lifecycle: ReplLifecycleReading, state = round.state) {
+      const result = viewFor(state, round.model, { ...round.live, lifecycle }, WIDE);
+      if (!result.ok) {
+        throw result.error;
+      }
+      return withWorkspace(result.value, workspaceOf(round.model));
+    }
+
+    const live = view(entered);
+    const before = (yield* presenter.commit(live)).committed.admission;
+    const window = windowOf(before, READING_WINDOW);
+    expect(window.from).toBeGreaterThan(0);
+    expect(window.round?.rows[window.from + window.count - 1]?.key).toBe("instruction:entry-1#2");
+    const followed = focusSettled(live, undefined, before);
+    const after = (yield* presenter.commit(view(returned, followed))).committed.admission;
+    expect(windowOf(after, READING_WINDOW).from).toBe(window.from);
+
+    // Read a pending line below the open call. Its index changes when the call folds.
+    const scrolled = reduceRepl(
+      followed,
+      { kind: "scroll-reading", delta: window.capacity + 5 },
+      live.model,
+      live.live,
+      before,
+    ).state;
+    const held = windowOf(
+      (yield* presenter.commit(view(entered, scrolled))).committed.admission,
+      READING_WINDOW,
+    );
+    const pendingRow = presenter.grid.rows().findIndex((row) => /Pending \d+/.test(row));
+    const pending = presenter.grid.rows()[pendingRow]?.match(/Pending \d+/)?.[0];
+    expect(pending).toBeDefined();
+    const folded = windowOf(
+      (yield* presenter.commit(view(returned, scrolled))).committed.admission,
+      READING_WINDOW,
+    );
+    expect(folded.from).toBeLessThan(held.from);
+    expect(presenter.grid.rows()[pendingRow]).toContain(pending);
+  });
+
+  it("reads the recorded definition and identifies a call without a recorded definition", function* () {
+    const calls = [first, second, timer];
+    expect(projection(calls, "entry-1#2").document).toMatchObject({
+      inspection: "Markdown definition",
+      source: definition,
+      passages: [],
+    });
+    expect(projection(calls, "entry-1#3").document).toMatchObject({
+      inspection: "Invocation",
+      source: '<Sleep duration="10s" />',
+      passages: [],
+    });
+  });
+});
 
 /** Every logical line's text, recovered from the rows it was cut into. */
 function recovered(prepared: ReplPreparedReading): Map<string, string> {
@@ -2125,58 +2361,9 @@ describe("incremental Markdown for a live preview", () => {
 });
 
 describe("1704 completed Round Output uses available width past the rail and its gap", () => {
-  const COMPLETED_OUTPUT_SIZE: ReplTerminalSize = { columns: 157, rows: 70 };
   const COMPLETED_OUTPUT_LINE =
     "The parcel arrived at the north depot before the evening shift began.";
   const COMPLETED_OUTPUT = `${COMPLETED_OUTPUT_LINE}\n\nReceipt filed.`;
-
-  function stagedRoundView(options: {
-    readonly source: string;
-    readonly output?: string;
-    readonly liveOutput?: string;
-    readonly tab?: "source" | "output";
-    readonly size?: ReplTerminalSize;
-  }) {
-    const completed = options.output !== undefined;
-    const entry = entryOf(options.source, {
-      terminal: options.output === undefined ? undefined : settled("ok", options.output),
-      settled: completed,
-    });
-    const model: ReplModel = Object.freeze({
-      selection: undefined,
-      head: true,
-      entries: Object.freeze([entry]),
-      settled: completed,
-      terminal: entry.terminal,
-      checkpoints: Object.freeze([]),
-      transcript: Object.freeze([]),
-      turns: Object.freeze([]),
-      sessions: Object.freeze([]),
-    });
-    const base = initialState("exec-1");
-    const state = Object.freeze({
-      ...base,
-      route: Object.freeze({
-        ...base.route,
-        scopes: Object.freeze([entry.key]),
-        ...(options.tab === undefined ? {} : { tab: options.tab }),
-      }),
-    });
-    const live: ReplLive = Object.freeze({
-      output: options.liveOutput ?? "",
-      question: undefined,
-      expansion: "playing",
-      pausable: false,
-      running: !completed,
-      agent: NO_AGENT,
-      lifecycle: NO_LIFECYCLE,
-    });
-    const built = viewFor(state, model, live, options.size ?? COMPLETED_OUTPUT_SIZE);
-    if (!built.ok) {
-      throw built.error;
-    }
-    return withWorkspace(built.value, workspaceOf(model));
-  }
 
   it("fits a 69-cell completed Output line on one row and preserves the blank line at 157x70", () =>
     scoped(function* () {

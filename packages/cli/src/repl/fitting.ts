@@ -66,6 +66,7 @@ export class ReplFitRefusal extends Error {
  * what was prepared.
  */
 export interface ReplPreparedRow {
+  readonly instruction?: boolean;
   readonly key: string;
   /** Exactly the characters this row draws. Never trimmed, never shortened. */
   readonly text: string;
@@ -1292,6 +1293,7 @@ function row(
     rail: line.rail,
     depth: line.depth,
     badge: continuation ? undefined : line.badge,
+    instruction: !continuation && line.instruction,
     style: line.style,
   });
 }
@@ -1341,7 +1343,7 @@ export function readingRuns(
   const { reservation } = prepared;
   const indent = Math.min(one.depth * 2 + one.indent, Math.max(0, reservation.content - 1));
   const parts: { readonly text: string; readonly token: ReplTokenRun["token"] }[] = [
-    { text: RAIL, token: one.rail },
+    { text: one.instruction ? "▶" : RAIL, token: one.rail },
     { text: SEPARATOR, token: "punctuation" },
   ];
   if (indent > 0) {

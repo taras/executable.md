@@ -385,6 +385,13 @@ export function* openEntryCatalog(page: ReplPage): Operation<void> {
     onRow: heading,
     within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
   });
+  const opened = yield* page.until(
+    "the selected source or Entries catalog",
+    (one) => one.shows("[close]") || one.shows("Markdown definition") || one.shows("Invocation"),
+  );
+  if (!opened.shows("[close]")) {
+    yield* page.key("Enter");
+  }
   yield* page.until(
     "the Entries catalog owning its controls",
     (one) =>
