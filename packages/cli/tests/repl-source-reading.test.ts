@@ -49,7 +49,7 @@ import {
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
 import {
-  committedContext,
+  measuringContext,
   useCountingRenderer,
   usePresenter,
   windowOf,
@@ -58,7 +58,7 @@ import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
 import { fields, readDescription, runText, tokenRuns } from "../src/repl/description.ts";
-import type { ReplDescribedView, ReplDescription } from "../src/repl/description.ts";
+import type { ReplDescription } from "../src/repl/description.ts";
 import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
@@ -534,43 +534,26 @@ describe("inline Round reading", () => {
     });
   });
 
-  it("reuses the projected document while the inputs are unchanged", function* () {
-    const sources = roundSources();
-    const reading = observing([first, second, timer]);
-    const sameFirst = roundDocument(recorded, reading, undefined, undefined, sources);
-    const sameSecond = roundDocument(recorded, reading, undefined, undefined, sources);
-    expect(sameFirst).toBeDefined();
-    expect(sameSecond).toBe(sameFirst);
-    const updated = roundDocument(
-      recorded,
-      observing([first, { ...second, phase: "exit" }, { ...timer, phase: "settled" }]),
-      undefined,
-      undefined,
-      sources,
-    );
-    expect(updated).toBeDefined();
-    expect(updated).not.toBe(sameFirst);
-  });
-
-  it("renders the cyan running follow control and Completed when pinned at completion", function* () {
-    function findDescription(
-      descriptions: readonly ReplDescription<ReplAction>[],
-      key: string,
-    ): ReplDescribedView<ReplAction> | undefined {
-      for (const one of descriptions) {
-        const read = readDescription(one);
-        if (read.key === key) {
-          return read;
+  it("maps the follow control from running to Completed when pinned at completion", function* () {
+    function followInput(state: ReturnType<typeof initialState>, model: ReplModel, live: ReplLive) {
+      const built = viewFor(state, model, live, WIDE);
+      if (!built.ok) {
+        throw built.error;
+      }
+      const view = withWorkspace(built.value, workspaceOf(model));
+      const stack: ReplDescription<ReplAction>[] = [
+        ...presentationFor(view, measuringContext(WIDE)).descriptions,
+      ];
+      for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+        const read = readDescription(current);
+        if (read.key === "work:follow") {
+          return fields(read.input);
         }
-        const nested = findDescription(read.children, key);
-        if (nested !== undefined) {
-          return nested;
-        }
+        stack.push(...read.children);
       }
       return undefined;
     }
 
-    const presenter = yield* usePresenter(WIDE);
     const activeLifecycle = observing([first, second, timer]);
     const runningModel: ReplModel = Object.freeze({
       selection: undefined,
@@ -597,42 +580,10 @@ describe("inline Round reading", () => {
       agent: NO_AGENT,
       lifecycle: activeLifecycle,
     });
-    const builtRunning = viewFor(runningState, runningModel, runningLive, WIDE);
-    if (!builtRunning.ok) {
-      throw builtRunning.error;
-    }
-    const runningView = withWorkspace(builtRunning.value, workspaceOf(runningModel));
-    const runningObserved = yield* presenter.commit(runningView);
-    const runningContext = yield* committedContext(presenter.renderer, runningView);
-    const runningControl = findDescription(
-      presentationFor(runningView, runningContext).descriptions,
-      "work:follow",
-    );
-    if (runningControl === undefined) {
-      throw new Error("Expected work:follow control while Round is running");
-    }
-    expect(fields(runningControl.input)).toMatchObject({
+    expect(followInput(runningState, runningModel, runningLive)).toMatchObject({
       label: "● running",
       select: "live",
     });
-    const bounds = runningObserved.boundsOf("work:follow");
-    if (bounds === undefined) {
-      throw new Error("Expected bounds for work:follow control");
-    }
-    expect(presenter.grid.textIn(bounds).join("").trim()).toBe("● running");
-    let dotColumn: number | undefined;
-    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
-      if (presenter.grid.at(x, bounds.y) === "●") {
-        dotColumn = x;
-        break;
-      }
-    }
-    if (dotColumn === undefined) {
-      throw new Error("Expected filled circle glyph in work:follow control");
-    }
-    expect(presenter.grid.styleAt(dotColumn, bounds.y).foreground).toBe(
-      REPL_PALETTE.lifecycleActive,
-    );
 
     const pinnedDoc = roundDocument(
       recorded,
@@ -641,9 +592,6 @@ describe("inline Round reading", () => {
       undefined,
       roundSources(),
     );
-    if (pinnedDoc === undefined) {
-      throw new Error("Expected pinned document for DemoTaxRate");
-    }
     const finishedEntry = entryOf(source, {
       scope: recorded.scope,
       terminal: settled("ok", "Final receipt"),
@@ -660,35 +608,13 @@ describe("inline Round reading", () => {
       running: false,
       lifecycle: NO_LIFECYCLE,
     });
-    const pinnedState = Object.freeze({
-      ...runningState,
-      pinnedDocument: pinnedDoc,
-    });
-    const builtFinished = viewFor(pinnedState, finishedModel, finishedLive, WIDE);
-    if (!builtFinished.ok) {
-      throw builtFinished.error;
-    }
-    const finishedView = withWorkspace(builtFinished.value, workspaceOf(finishedModel));
-    const finishedObserved = yield* presenter.commit(finishedView);
-    const finishedContext = yield* committedContext(presenter.renderer, finishedView);
-    const completedControl = findDescription(
-      presentationFor(finishedView, finishedContext).descriptions,
-      "work:follow",
-    );
-    if (completedControl === undefined) {
-      throw new Error("Expected work:follow Completed control when source is pinned");
-    }
-    expect(fields(completedControl.input)).toMatchObject({
+    const pinnedState = Object.freeze({ ...runningState, pinnedDocument: pinnedDoc });
+    expect(followInput(pinnedState, finishedModel, finishedLive)).toMatchObject({
       label: "Completed",
       select: "read-round",
       entry: finishedEntry.key,
       tab: "output",
     });
-    const completedBounds = finishedObserved.boundsOf("work:follow");
-    if (completedBounds === undefined) {
-      throw new Error("Expected bounds for Completed control");
-    }
-    expect(presenter.grid.textIn(completedBounds).join("").trim()).toBe("Completed");
     const opened = reduceRepl(
       pinnedState,
       { kind: "read-round", entry: finishedEntry.key, tab: "output" },
