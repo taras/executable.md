@@ -1,0 +1,66 @@
+{
+  "chat-direct-receipt": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "b16aaa61c780b764fbcbd530e5c9d27c693a8872cc594a222890f16bd1cb0968"
+  },
+  "manual-question": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "e90a2a6bb1d418b8573232c774f55d1c057eff56f9e89395674ea9e0fa3088a6"
+  },
+  "manual-suggestion": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "7ddbe73371ff5f97fe90550dde61be16ba0aa95ffb9d30dc0a0cecdb27a55ed8"
+  },
+  "suggested-receipt": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "4b0acba0feea64eb8de07c278330700e59306afcfaf08bcdbb1a93d80c9e8a32"
+  },
+  "delegated-receipt": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "b6ac1758a7f718aff9c3437323acf6a79b37458834e0521c97f6934f08cb36a7"
+  },
+  "history-return": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      160,
+      36
+    ],
+    "sha256": "433f7616eed3eefa03c6440036d4b8c427651c79ddfe0d9f24043efa0f6b4bab"
+  },
+  "medium-answer": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      120,
+      30
+    ],
+    "sha256": "ce7efd3cdd7cfd6d12bdcf51e2a0819a6bf893efbdbe840e92135740734744c2"
+  },
+  "narrow-answer": {
+    "head": "eaf3ea32e43afa4c65d5d1071984627023000792",
+    "viewport": [
+      72,
+      20
+    ],
+    "sha256": "ab8a135b008da31d1bcad59ad58ac41f8aec83c668c636f9b3004921e10d903c"
+  }
+}
