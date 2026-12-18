@@ -259,7 +259,7 @@ function screenPlacement(
     return {
       region: transcript,
       groups: [horizontal("conversation-tabs")],
-      ...(key === "conversation:tab:sessions" ? { anchor: true, entry: 0 } : {}),
+      ...(key === "conversation:tab:sessions" ? { entry: 0 } : {}),
     };
   }
   if (key === "transcript:filter:clear") {
@@ -274,7 +274,10 @@ function screenPlacement(
   if (key === "sessions:all" || key.startsWith("sessions:conversation:")) {
     return { region: transcript, groups: [CHOICES] };
   }
-  if (key.startsWith("sessions:request:") || (turn !== undefined && key === `${turn}:text`)) {
+  if (
+    key.startsWith("sessions:request:") ||
+    (turn !== undefined && (key === `${turn}:text` || key.startsWith(`${turn}:text:`)))
+  ) {
     return turn === undefined
       ? { region: transcript, groups: [TURNS] }
       : { region: transcript, groups: [TURNS, vertical(`turn:${turn}`)] };

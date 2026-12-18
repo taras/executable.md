@@ -729,7 +729,7 @@ function serializePromptRecord(record: PromptRecord): Json {
     status: record.status,
     text: record.text,
   };
-  if (record.sessionName !== undefined) {
+  if (record.sessionName !== undefined && record.sessionKey.length > 0) {
     payload.sessionName = record.sessionName;
   }
   if (record.agentSessionId !== undefined) {

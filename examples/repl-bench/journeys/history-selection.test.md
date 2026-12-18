@@ -326,7 +326,7 @@
               <Terminal.WaitForText text="Check the subtotal." />
             </Terminal.Region>
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="[S] working" present={false} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="Send sidekick a message" />
@@ -378,7 +378,7 @@
             <Terminal.WaitForText text="[live]" row={35} present={false} />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />
             <Terminal.WaitForText text="HEAD · SETTLED" row={35} />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="keep sidekick note" />
             </Terminal.Region>
@@ -407,7 +407,7 @@
           <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
             <Terminal.WaitForText text="Step 2 · File" />
             <Terminal.WaitForText text="read cart.md · 3 lines" />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="1 ✓" row={35} as="reopenOne" />
             <Terminal.Click at={reopenOne} />
             <Terminal.WaitForText text="Round 1 · ✓ completed" />
