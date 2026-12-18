@@ -1,0 +1,2 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/1744-inventory-1745.test.md'
+[xmd test] pass test "Activate the Round feedback receipt to read its recorded packet immediately" at /private/tmp/1744-inventory-1745.test.md:2:1

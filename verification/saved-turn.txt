@@ -1,0 +1,4 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/conversation.test.md'
+[xmd test] pass test "#931 a Sidekick exchange groups three real turns and lets the reader inspect them" at examples/repl-bench/journeys/conversation.test.md:4:1
+> actual: 0
+> expected: 0

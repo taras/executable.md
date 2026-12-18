@@ -1,0 +1,2 @@
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-route.test.ts' 'packages/cli/tests/repl-focus-regions.test.ts' 'packages/cli/tests/repl-sidekick-recovery.test.ts' 'packages/cli/tests/repl-source-reading.test.ts' 'packages/cli/tests/repl-sidekick-presentation.test.ts' 'packages/cli/tests/repl-copy.test.ts' 'packages/cli/tests/repl-sidekick-typing.test.ts'
+ok | 97 passed (379 steps) | 0 failed (5m57s)

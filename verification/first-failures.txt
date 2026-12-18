@@ -1,0 +1,39 @@
+Baseline launch
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/before.test.md'
+Error: listen EACCES: permission denied 127.0.0.1
+The sandbox denied the loopback bind. The approved launch recorded both baseline frames.
+
+Pinned file Source
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/feature.test.md'
+> ❌ Test **Open the two parcel returns and reopen the duplicate packet’s own Source** failed (error): Function component TempDir error: Function component XMD.Build error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "<Output>I’ll check the first label." in viewport at row 4, column 39
+The first Source row belongs to the response and is empty. The corrected check preserves that row as well as the separate reader gutter.
+
+Round focus navigation
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-focus-regions.test.ts' 'packages/cli/tests/repl-copy.test.ts'
+error: Error: the first Source row was never shown within 15000ms. reading 25 at 120x30, rows ["XMD REPL  session e1383ac12d2b1294 Ready for Round 2                                               [ ] Show token usage","TRANSCRIPT             │   › Round 1 · ✓ completed         1/1 │   SIDEKICK    TODO    BINDINGS","All sessions ▾ │> Source             Output            │","│                                       │   [S] No messages yet.","── Round 1 ──          │  Reading row 0                        │","│  Reading row 1                        │","│  Reading row 2                        │","│  Reading row 3
+The existing focus regression had expected the old lifecycle rail to wrap the Source row. It now checks the complete row inside the two-cell gutter.
+
+Receipt clipboard
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-route.test.ts' 'packages/cli/tests/repl-copy.test.ts' 'packages/cli/tests/repl-source-reading.test.ts'
+error: Error: receipt details drawer open was never shown within 15000ms. reading 33 at 160x36, rows ["XMD REPL  session 8bffb984c160d2be Ready for Round 2                                                                                       [ ] Show token usage","TRANSCRIPT          All sessions ▾ │ Receipt · turn 2                                    │   SIDEKICK    TODO    BINDINGS","│  Source                  > Output                   │","── Round 1 ──                      │                                                     │  │[U] inspect bindings receipt","scribe · 8fbc74288420b186 · xmd… │  {}
+The mounted test now drags the delivered bindings text through the pane edge and verifies that exact clipboard payload.
+
+Returning through several links
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/seven.test.md'
+> ❌ Test **Open the continuation of a seven-Round receipt** failed (error): wait failed: Timed out waiting for "> Round 2 ›" in viewport at row 2
+The journey now locates Back on the current frame after each navigation and confirms restored focus before switching tabs.
+
+Retired reader geometry
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/1744-reading.test.md'
+> ❌ Test **Read the parcel manifest from the first cell below the Round tabs** failed (error): Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Parcel manifest" in viewport at row 3, column 37
+This exploratory run used the archived edge-to-edge journey. The current three reader journeys passed with the corrected geometry.
+
+Typing the original text selection check
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-source-reading.test.ts'
+TS2345 [ERROR]: Argument of type '() => void' is not assignable to parameter of type '() => Operation<void>'.
+The test now uses the repository BDD generator signature.
+
+Scratch pinned capture
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/pinned-feature.test.md'
+> ❌ Test **Open the continuation of a seven-Round receipt** failed (error): This terminal action needs an active <XMD.Repl> launch
+Nested the terminal inside the build with a properly indented capture scope and a private temporary directory. Four pinned production journeys passed.

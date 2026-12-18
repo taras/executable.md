@@ -1,0 +1,13 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/pinned-feature.test.md'
+[xmd test] pass test "Open the two parcel returns and reopen the duplicate packet’s own Source" at /private/tmp/receipt1745/pinned-feature.test.md:3:1
+[xmd test] pass test "Return from Round 12 to the same line of its receiving turn" at /private/tmp/receipt1745/pinned-feature.test.md:100:1
+[xmd test] pass test "Open the continuation of a seven-Round receipt" at /private/tmp/receipt1745/pinned-feature.test.md:170:1
+[xmd test] pass test "A standalone file return wraps inside both document gutters" at /private/tmp/receipt1745/pinned-feature.test.md:236:1
+> actual: "xmd://repl/c4e22ece15175d2bc2b9067aa1b2f7ae/entries?receipt=0003b6be5043f501c1ff14089609220e:response:journal:29:5&view=source"
+> expected: ":5&view=source"
+> actual: "xmd://repl/c4e22ece15175d2bc2b9067aa1b2f7ae/entries?receipt=0003b6be5043f501c1ff14089609220e:response:journal:29:5&view=output"
+> expected: "xmd://repl/c4e22ece15175d2bc2b9067aa1b2f7ae/entries?receipt=0003b6be5043f501c1ff14089609220e:response:journal:29:5&view=output"
+> actual: "xmd://repl/c922377f7fc772f929d5c57ab73bd3b2/entries?receipt=206f30f1ab3d7c4275f3f2269dd63913:response:journal:14:3&view=source"
+> expected: "&view=source"
+> actual: "xmd://repl/ffbdcccffb83f8d6ff99f824446d6562/entries?receipt=e65dad6df7c1129628f2759a24b23c8e:response:journal:14:3&view=output"
+> expected: ":3&view=output"

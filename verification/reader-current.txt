@@ -1,0 +1,12 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/reader.test.md'
+[xmd test] pass test "Read the parcel manifest one blank row below the Round tabs" at /private/tmp/receipt1745/reader.test.md:3:1
+[xmd test] pass test "A parcel tracking number wraps only after the last reading cell" at /private/tmp/receipt1745/reader.test.md:93:1
+[xmd test] pass test "A completed Round reopens its saved Source and Output" at /private/tmp/receipt1745/reader.test.md:114:1
+> actual: "xmd://repl/ae2f2de27fa3e57959a466f0f9385ba9/entries/entry-1?view=source"
+> expected: "view=source"
+> actual: "xmd://repl/29adc3b948130fc50832c1840cbb2e12/entries/entry-1?view=source"
+> expected: "view=source"
+> actual: "xmd://repl/c69d2cc07b0c27c26a385bb6f9ed3956/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings"
+> expected: "/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings"
+> actual: "xmd://repl/c69d2cc07b0c27c26a385bb6f9ed3956/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings"
+> expected: "/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings"

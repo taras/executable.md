@@ -1,0 +1,7 @@
+deno task check — exit 0
+deno task lint — exit 0
+All matched files use the correct format.
+Finished in 517ms on 1604 files using 10 threads.
+
+> @ lint:dead-code /private/tmp/ready-1745
+> knip --config knip.json --no-progress --no-config-hints --include files,exports,types

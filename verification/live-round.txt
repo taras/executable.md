@@ -1,0 +1,380 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'specs/round-expansion.test.md'
+[xmd test] pass test "Checkout and pickup return to their places in the Saturday order" at specs/round-expansion.test.md:14:1
+[xmd test] pass test "The selected Checkout breadcrumb stays pinned until live following resumes" at specs/round-expansion.test.md:173:1
+[xmd test] pass test "The catalog root stays pinned until live following resumes" at specs/round-expansion.test.md:219:1
+[xmd test] pass test "Prompt streams a reply and returns its final answer to the running Session" at specs/round-expansion.test.md:280:1
+[xmd test] pass test "Each occurrence of the same invocation replaces only its own call site" at specs/round-expansion.test.md:361:1
+[xmd test] pass test "invoice keeps the parcel at its authored column at 160×36" at specs/round-expansion.test.md:439:5
+[xmd test] pass test "invoice keeps the parcel at its authored column at 72×20" at specs/round-expansion.test.md:439:5
+[xmd test] pass test "packing keeps the parcel at its authored column at 160×36" at specs/round-expansion.test.md:439:5
+[xmd test] pass test "packing keeps the parcel at its authored column at 72×20" at specs/round-expansion.test.md:439:5
+[xmd test] pass test "TaxRate keeps the five callers in order, then folds into the SalesTax return" at specs/round-expansion.test.md:510:1
+[xmd test] pass test "The inspected SalesTax definition remains pinned until Completed opens the final receipt" at specs/round-expansion.test.md:626:1
+> actual: "› Round 1                                                                                                              ● running"
+> expected: /Round 1(?: · running)?\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Saturday market order"]
+> expected: ["Saturday market order"]
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Mara packed two blue mugs for the morning pickup."
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<Checkout />"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "The customer will bring the blue order slip."
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<PickupWindow />"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Keep this note with the parcel."
+> actual: "› Round 1 › Checkout                                                                                                 ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Saturday market order","Checkout receipt M-42"]
+> expected: ["Saturday market order","Checkout receipt M-42"]
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Two blue mugs at $10.00 each."
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<Totals />"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Charge the customer the order total."
+> actual: "› Round 1 › Checkout › Totals                                                                                      ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Saturday market order","Checkout receipt M-42","Order totals"]
+> expected: ["Saturday market order","Checkout receipt M-42","Order totals"]
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <CalculateTax />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Merchandise subtotal: $20.00"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <CalculateTax />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<CalculateTax />"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <CalculateTax />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Add the sales tax to the merchandise subtotal."
+> actual: "› Round 1 › Checkout › Totals › CalculateTax                                                                     ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Saturday market order","Checkout receipt M-42","Order totals","Sales tax calculation"]
+> expected: ["Saturday market order","Checkout receipt M-42","Order totals","Sales tax calculation"]
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Sales tax calculation\n  │\n  │  Taxable amount: $20.00\n  │\n  │  Tax rate: 8%\n  │\n  │  ```sh exec silent\n  │  printf ready > at-calculate-tax\n  │  while [ ! -f release-calculate-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Output>Sales tax: $1.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Taxable amount: $20.00"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Sales tax calculation\n  │\n  │  Taxable amount: $20.00\n  │\n  │  Tax rate: 8%\n  │\n  │  ```sh exec silent\n  │  printf ready > at-calculate-tax\n  │  while [ ! -f release-calculate-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Output>Sales tax: $1.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Tax rate: 8%"
+> actual: "› Round 1 › Checkout › Totals                                                                                      ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Sales tax: $1.60\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order totals\n  │\n  │  Merchandise subtotal: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-totals\n  │  while [ ! -f release-totals ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Sales tax: $1.60\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax\n  │  while [ ! -f release-tax ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Add the sales tax to the merchandise subtotal.\n  │\n  │  <Output>Order total: $21.60</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> actual: "› Round 1 › Checkout                                                                                                 ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order total: $21.60\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Order total: $21.60\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> actual: "› Round 1                                                                                                              ● running"
+> expected: /Round 1(?: · running)?\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> actual: "› Round 1 › PickupWindow                                                                                             ● running"
+> expected: /Round 1(?: · running)?\s*›\s*PickupWindow\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Saturday market order","Saturday pickup schedule"]
+> expected: ["Saturday market order","Saturday pickup schedule"]
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  Saturday pickup schedule\n  │\n  │  The morning counter opens at 10 am. Reserve a one-hour pickup window.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-pickup\n  │  while [ ! -f release-pickup ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Output>Pickup confirmed for Saturday, 10–11 am.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "The morning counter opens at 10 am."
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  Saturday pickup schedule\n  │\n  │  The morning counter opens at 10 am. Reserve a one-hour pickup window.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-pickup\n  │  while [ ! -f release-pickup ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Output>Pickup confirmed for Saturday, 10–11 am.</Output>\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Reserve a one-hour pickup window."
+> actual: "› Round 1                                                                                                              ● running"
+> expected: /Round 1(?: · running)?\s+.*● running/
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  Pickup confirmed for Saturday, 10–11 am.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "\n  │  Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Receipt M-42 · Paid $21.60 for two mugs.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  Pickup\n  │\n  │  Pickup confirmed for Saturday, 10–11 am.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> actual: ["Saturday market order"]
+> expected: ["Saturday market order"]
+> actual: "› Round 1                                                                                                               completed"
+> expected: /Round 1\s+(?:✓ completed|completed)/
+> actual: "Source                                                            Output"
+> expected: /Source\s+Output/
+> actual: ["Saturday market order","Mara packed two blue mugs for the morning pickup.","Payment","Receipt M-42 · Paid $21.60 for two mugs.","The customer will bring the blue order slip.","Pickup","Pickup confirmed for Saturday, 10–11 am.","Keep this note with the parcel."]
+> expected: ["Saturday market order","Mara packed two blue mugs for the morning pickup.","Payment","Receipt M-42 · Paid $21.60 for two mugs.","The customer will bring the blue order slip.","Pickup","Pickup confirmed for Saturday, 10–11 am.","Keep this note with the parcel."]
+> actual: "› Round 1 › Checkout › Totals                                                                                      ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/
+> actual: ["Checkout receipt M-42"]
+> expected: ["Checkout receipt M-42"]
+> actual: "› Round 1 › Checkout                                                                                                 ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s+.*● running/
+> actual: "\n  │  Markdown definition\n  │  # Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │"
+> expected: "Two blue mugs at $10.00 each."
+> actual: "\n  │  Markdown definition\n  │  # Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │"
+> expected: "<Totals />"
+> actual: "\n  │  Markdown definition\n  │  # Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │"
+> expected: "Charge the customer the order total."
+> actual: "› Round 1 › Checkout                                                                                                 ● running"
+> expected: "› Round 1 › Checkout                                                                                                 ● running"
+> actual: "\n  │  Markdown definition\n  │  # Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │"
+> expected: "\n  │  Markdown definition\n  │  # Checkout receipt M-42\n  │\n  │  Two blue mugs at $10.00 each.\n  │\n  │  ```sh exec silent\n  │  printf ready > at-checkout\n  │  while [ ! -f release-checkout ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Totals />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-total\n  │  while [ ! -f release-total ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Charge the customer the order total.\n  │\n  │  <Output>Receipt M-42 · Paid $21.60 for two mugs.</Output>\n  │"
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "› Round 1 › Checkout › Totals › CalculateTax                                                                     ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/
+> actual: "› Round 1 › Checkout › Totals                                                                                      ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/
+> actual: ["Saturday market order"]
+> expected: ["Saturday market order"]
+> actual: "› Round 1                                                                                                              ● running"
+> expected: /Round 1(?: · running)?\s+.*● running/
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Mara packed two blue mugs for the morning pickup."
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<Checkout />"
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "The customer will bring the blue order slip."
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "<PickupWindow />"
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "Keep this note with the parcel."
+> actual: "› Round 1                                                                                                              ● running"
+> expected: "› Round 1                                                                                                              ● running"
+> actual: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> expected: "\n  │  Markdown definition\n  │  # Saturday market order\n  │\n  │  Mara packed two blue mugs for the morning pickup.\n  │\n  │  ## Payment\n  │\n  │  ```sh exec silent\n  │  printf ready > at-root\n  │  while [ ! -f release-root ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Checkout />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-receipt\n  │  while [ ! -f release-receipt ]; do sleep 0.05; done\n  │  ```\n  │\n  │  The customer will bring the blue order slip.\n  │\n  │  ## Pickup\n  │\n  │  <PickupWindow />\n  │\n  │  ```sh exec silent\n  │  printf ready > at-confirmation\n  │  while [ ! -f release-confirmation ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Keep this note with the parcel.\n  │"
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: "› Round 1 › Checkout › Totals › CalculateTax                                                                     ● running"
+> expected: /Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/
+> actual: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  ▶    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  │      <Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> expected: "End of the coder’s report."
+> actual: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  ▶    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  │      <Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> expected: "<Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />"
+> actual: "› Round 1 › AgentProvider › Session › Prompt                                                                     ● running"
+> expected: "Session › Prompt"
+> actual: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  │    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  ▶      <Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />                                               ● ACTIVE\n  │      Reply\n  │\n  │      Reading cart.md.▍\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> expected: "Read cart.md. Why does an empty cart produce NaN?"
+> actual: true
+> expected: true
+> actual: "› Round 1 › AgentProvider › Session › Prompt                                                            Working  ● running"
+> expected: "Working"
+> actual: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  │    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  ▶      <Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />                                               ● ACTIVE\n  │      Reply\n  │\n  │      Reading cart.md.▍\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> expected: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  │    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  ▶      <Prompt text=\"Read cart.md. Why does an empty cart produce NaN?\" />                                               ● ACTIVE\n  │      Reply\n  │\n  │      Reading cart.md.▍\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> actual: "› Round 1 › AgentProvider › Session › Prompt                                                            Working  ● running"
+> expected: "Session › Prompt"
+> actual: "The subtotal has no starting value. An empty cart produces NaN."
+> expected: "The subtotal has no starting value. An empty cart produces NaN."
+> actual: "› Round 1 › AgentProvider › Session                                                                                ● running"
+> expected: "› Round 1 › AgentProvider › Session                                                                                ● running"
+> actual: "› Round 1 › AgentProvider › Session                                                                                ● running"
+> expected: "Session"
+> actual: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  ▶    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  │      Final review: initialize subtotal to zero.\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> expected: "\n  │  Empty-cart review\n  │\n  │  Read the coder’s finding before releasing checkout.\n  │\n  │  <AgentProvider name=\"empty-cart\" defaultAgent=\"coder\">                                                                ● ACTIVE\n  ▶    <Session name=\"coder\">                                                                                              ● ACTIVE\n  │      Investigate the empty-cart total.\n  │\n  │      ```sh exec silent\n  │      printf ready > at-session\n  │      while [ ! -f release-session ]; do sleep 0.05; done\n  │      ```\n  │\n  │      Final review: initialize subtotal to zero.\n  │\n  │      End of the coder’s report.\n  │\n  │      ```sh exec silent\n  │      printf ready > returned\n  │      while [ ! -f finish ]; do sleep 0.05; done\n  │      ```\n  │    </Session>\n  │  </AgentProvider>\n  │\n  │  File the finding with the checkout review.\n  │"
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: ["Read cart.md. Why does an empty cart produce NaN?"]
+> expected: ["Read cart.md. Why does an empty cart produce NaN?"]
+> actual: 3
+> expected: 3
+> actual: "\n  │  The handoff log\n  │\n  │  ```sh exec silent\n  │  printf ready > admitted\n  │  while [ ! -f first ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Packed at the counter.\n  │\n  │  Between readings.\n  │\n  │  ```sh exec silent\n  │  printf ready > between\n  │  while [ ! -f second ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <File path=\"note.txt\" />\n  │\n  │  End of the log.\n  │\n  │  ```sh exec silent\n  │  printf ready > after\n  │  while [ ! -f finish ]; do sleep 0.05; done\n  │  ```"
+> expected: "\n  │  The handoff log\n  │\n  │  ```sh exec silent\n  │  printf ready > admitted\n  │  while [ ! -f first ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Packed at the counter.\n  │\n  │  Between readings.\n  │\n  │  ```sh exec silent\n  │  printf ready > between\n  │  while [ ! -f second ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <File path=\"note.txt\" />\n  │\n  │  End of the log.\n  │\n  │  ```sh exec silent\n  │  printf ready > after\n  │  while [ ! -f finish ]; do sleep 0.05; done\n  │  ```"
+> actual: "\n  │  The handoff log\n  │\n  │  ```sh exec silent\n  │  printf ready > admitted\n  │  while [ ! -f first ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Packed at the counter.\n  │\n  │  Between readings.\n  │\n  │  ```sh exec silent\n  │  printf ready > between\n  │  while [ ! -f second ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Handed to Mara.\n  │\n  │  End of the log.\n  │\n  │  ```sh exec silent\n  │  printf ready > after\n  │  while [ ! -f finish ]; do sleep 0.05; done\n  │  ```"
+> expected: "\n  │  The handoff log\n  │\n  │  ```sh exec silent\n  │  printf ready > admitted\n  │  while [ ! -f first ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Packed at the counter.\n  │\n  │  Between readings.\n  │\n  │  ```sh exec silent\n  │  printf ready > between\n  │  while [ ! -f second ]; do sleep 0.05; done\n  │  ```\n  │\n  │  Handed to Mara.\n  │\n  │  End of the log.\n  │\n  │  ```sh exec silent\n  │  printf ready > after\n  │  while [ ! -f finish ]; do sleep 0.05; done\n  │  ```"
+> actual: "› Round 1 · running › Reading                                                                                        ● running"
+> expected: "› Round 1 · running › Reading                                                                                        ● running"
+> actual: "● running · user   Stop"
+> expected: "● running"
+> actual: 5
+> expected: 5
+> actual: "› Round 1 › A › B                  ● running"
+> expected: "Round 1 › A › B"
+> actual: 5
+> expected: 5
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: "› Round 1 › A › B                                     ● running"
+> expected: "Round 1 › A › B"
+> actual: 5
+> expected: 5
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 7
+> expected: 7
+> actual: "› Round 1 › C › B                  ● running"
+> expected: "Round 1 › C › B"
+> actual: 7
+> expected: 7
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 7
+> expected: 7
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 7
+> expected: 7
+> actual: "› Round 1 › C › B                                     ● running"
+> expected: "Round 1 › C › B"
+> actual: 7
+> expected: 7
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 7
+> expected: 7
+> actual: false
+> expected: false
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: 5
+> expected: 5
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Checkout receipt"
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Invoice complete."
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\nMarkdown definition\n<Sleep duration=\"6s\" />\n# Checkout receipt\n\n<DemoInvoice />\n\n<Sleep duration=\"6s\" />\nReceipt ready.\n"
+> expected: "<Sleep duration=\"6s\" />\n# Checkout receipt\n\n<DemoInvoice />\n\n<Sleep duration=\"6s\" />\nReceipt ready."
+> actual: 8377320
+> expected: 8377320
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\nMarkdown definition\n<Sleep duration=\"6s\" />\nInvoice A17\n\n<DemoTotals />\n\n<Sleep duration=\"6s\" />\nInvoice complete.\n"
+> expected: "<Sleep duration=\"6s\" />\nInvoice A17\n\n<DemoTotals />\n\n<Sleep duration=\"6s\" />\nInvoice complete."
+> actual: 8377320
+> expected: 8377320
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\nMarkdown definition\n<Sleep duration=\"6s\" />\nSubtotal: $20.00\n\n<DemoSalesTax />\n\n<Sleep duration=\"6s\" />\nTotal: $21.60\n"
+> expected: "<Sleep duration=\"6s\" />\nSubtotal: $20.00\n\n<DemoSalesTax />\n\n<Sleep duration=\"6s\" />\nTotal: $21.60"
+> actual: 8377320
+> expected: 8377320
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\nMarkdown definition\n<Sleep duration=\"6s\" />\nTaxable amount: $20.00\n\n<DemoTaxRate />\n\n<Sleep duration=\"6s\" />\nSales tax: $1.60\n"
+> expected: "<Sleep duration=\"6s\" />\nTaxable amount: $20.00\n\n<DemoTaxRate />\n\n<Sleep duration=\"6s\" />\nSales tax: $1.60"
+> actual: 8377320
+> expected: 8377320
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\nMarkdown definition\n```sh exec silent\nprintf ready > at-tax-rate\nwhile [ ! -f release-tax-rate ]; do sleep 0.05; done\n```\n\n<Sleep duration=\"10s\" />\nLocal tax rate: 8%\n"
+> expected: "```sh exec silent\nprintf ready > at-tax-rate\nwhile [ ! -f release-tax-rate ]; do sleep 0.05; done\n```\n\n<Sleep duration=\"10s\" />\nLocal tax rate: 8%"
+> actual: 8377320
+> expected: 8377320
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep 0.05; done\n  │  ```\n  │\n  │  <Sleep duration=\"10s\" />\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: "Receipt ready."
+> actual: "\n  │  Markdown definition\n  │  <Sleep duration=\"6s\" />\n  │  # Checkout receipt\n  │\n  │  <DemoInvoice />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready.\n  │"
+> expected: "<DemoInvoice />"
+> actual: ["Invocation","<Sleep duration=\"10s\" />"]
+> expected: ["Invocation","<Sleep duration=\"10s\" />"]
+> actual: "› Round 1 · running › DemoCheckout › DemoInvoice › DemoTotals › DemoSalesTax › DemoTaxRate › Sleep               >● running"
+> expected: "DemoCheckout › DemoInvoice › DemoTotals › DemoSalesTax › DemoTaxRate"
+> actual: false
+> expected: false
+> actual: 2
+> expected: 2
+> actual: 2
+> expected: 2
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f\n  │  release-tax-rate ]; do\n  │  sleep 0.05; done\n  │  ```\n  │\n  ▶  <Sleep duration=\"10s\" />              ● ACTIVE\n  │  Local tax rate: 8%\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />"
+> expected: /▶ {2}<Sleep duration="10s" \/> +● ACTIVE/
+> actual: "› Round 1 · running › DemoCheckout › DemoInvoice › DemoTotals › DemoSalesTax › DemoTaxRate › Sleep                 >● running"
+> expected: "DemoCheckout › DemoInvoice › DemoTotals › DemoSalesTax › DemoTaxRate"
+> actual: false
+> expected: false
+> actual: 2
+> expected: 2
+> actual: 2
+> expected: 2
+> actual: "\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │  ```sh exec silent\n  │  printf ready > at-tax-rate\n  │  while [ ! -f release-tax-rate ]; do sleep\n  │  0.05; done\n  │  ```\n  │\n  ▶  <Sleep duration=\"10s\" />                                 ● ACTIVE"
+> expected: /▶ {2}<Sleep duration="10s" \/> +● ACTIVE/
+> actual: false
+> expected: false
+> actual: false
+> expected: false
+> actual: false
+> expected: false
+> actual: false
+> expected: false
+> actual: false
+> expected: false
+> actual: "\n  │\n  │  Checkout receipt\n  │\n  │\n  │  Invoice A17\n  │\n  │\n  │  Subtotal: $20.00\n  │\n  │\n  │  Taxable amount: $20.00\n  │\n  │\n  │  Local tax rate: 8%\n  │\n  │\n  ▶  <Sleep duration=\"6s\" />               ● ACTIVE\n  │  Sales tax: $1.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Total: $21.60\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Invoice complete.\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Receipt ready."
+> expected: /Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>[^\n]*● ACTIVE[\s\S]*Sales tax: \$1\.60/
+> actual: ["Checkout receipt","Invoice A17","Subtotal: $20.00","Taxable amount: $20.00","Local tax rate: 8%","Sales tax: $1.60","Total: $21.60","Invoice complete.","Receipt ready."]
+> expected: ["Checkout receipt","Invoice A17","Subtotal: $20.00","Taxable amount: $20.00","Local tax rate: 8%","Sales tax: $1.60","Total: $21.60","Invoice complete.","Receipt ready."]
+> actual: false
+> expected: false
+> actual: "\n  │  Markdown definition\n  │  <Sleep\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> expected: "Taxable amount: $20.00"
+> actual: false
+> expected: false
+> actual: true
+> expected: true
+> actual: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> expected: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> actual: {"column":1,"row":3}
+> expected: {"column":1,"row":3}
+> actual: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> expected: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> actual: {"column":1,"row":3}
+> expected: {"column":1,"row":3}
+> actual: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> expected: "\n  │\n  │\n  │\n  │\n  │\n  │    duration=\"6s\" />\n  │  Taxable amount: $20.00\n  │\n  │  <DemoTaxRate />\n  │\n  │  <Sleep duration=\"6s\" />\n  │  Sales tax: $1.60\n  │"
+> actual: {"column":1,"row":3}
+> expected: {"column":1,"row":3}
+> actual: "› Round 1 › DemoCheckout › DemoInvoice › DemoTotals › DemoSalesTax                                            completed"
+> expected: "completed"
+> actual: ["Checkout receipt","Invoice A17","Subtotal: $20.00","Taxable amount: $20.00","Local tax rate: 8%","Sales tax: $1.60","Total: $21.60","Invoice complete.","Receipt ready."]
+> expected: ["Checkout receipt","Invoice A17","Subtotal: $20.00","Taxable amount: $20.00","Local tax rate: 8%","Sales tax: $1.60","Total: $21.60","Invoice complete.","Receipt ready."]

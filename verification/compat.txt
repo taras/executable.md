@@ -1,0 +1,5 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/1745-existing.test.md'
+[xmd test] pass test "Follow associates a delivered waiting message with its Round result" at /private/tmp/1745-existing.test.md:68:1
+[xmd test] pass test "Uncertainty arriving after a newer message stays with the source Round" at /private/tmp/1745-existing.test.md:146:1
+[xmd test] pass test "#931 a Sidekick exchange groups three real turns and lets the reader inspect them" at /private/tmp/1745-existing.test.md:192:1
+[xmd test] pass test "the bench opens, clears the composer, and returns a reopen link at both sizes" at /private/tmp/1745-existing.test.md:289:1

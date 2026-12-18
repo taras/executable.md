@@ -1,0 +1,2 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/preflight.test.md'
+[xmd test] pass test "the bench opens, clears the composer, and returns a reopen link at both sizes" at examples/repl-bench/journeys/preflight.test.md:1:1

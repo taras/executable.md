@@ -1,0 +1,3 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/before.test.md'
+[xmd test] pass test "Activate the Round feedback receipt to read its recorded packet on narrow" at /private/tmp/receipt1745/before.test.md:2:1
+[xmd test] pass test "Activate the Round feedback receipt to read its recorded packet on wide" at /private/tmp/receipt1745/before.test.md:22:1

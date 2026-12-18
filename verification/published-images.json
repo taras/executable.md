@@ -1,0 +1,87 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/baseline/before-72.png",
+    "sha256": "e778bd349724c1cff92fb2418fb865aba88865b0c4589840c93f54a2955e6792",
+    "bytes": 103053
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/baseline/before-160.png",
+    "sha256": "e011c1fe4ad44159c41feafea2096ba50fc85047dc23e1b51598d2019da885c0",
+    "bytes": 158081
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/candidate/after-output-160.png",
+    "sha256": "3762818a882f0556a0f5420370a39eea6af7570f4eafb2af54cfc5135e849cb8",
+    "bytes": 185413
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/candidate/after-source-160.png",
+    "sha256": "0cb06608c4523a655e27e4869bdde085242920f07b6072f033fb5486f2995486",
+    "bytes": 157626
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/candidate/after-output-72.png",
+    "sha256": "1c4701262c79399f57f25903a573cb1cfc624044747eceb35537690689d4b0b3",
+    "bytes": 65906
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/candidate/after-source-72.png",
+    "sha256": "170a35769f7df82dc44fbb88abbae20bf2c3f83020d6970c5d5311d1cfa556d0",
+    "bytes": 59356
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/duplicate-source-72.png",
+    "sha256": "c8eb9099cd30c101c3132315f60b12b35d27f241d9cdd987821756c27d9a0216",
+    "bytes": 51325
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/duplicate-output-72.png",
+    "sha256": "747aae460f96d4e0a5863e964f8bc2dff9e961f888c9fa338ccfad10d8665c5d",
+    "bytes": 52148
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/barcode-output-160.png",
+    "sha256": "adcdb8cccc989e7e399f0bb54b7601019138d3bc04ad81e9555ece63f714855e",
+    "bytes": 128014
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/barcode-output-72.png",
+    "sha256": "b2bdb5aac8f713d13bece3ac1382c6772df9cf83ce76eeb0d550274db8dc1bbb",
+    "bytes": 55196
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/file-first-160.png",
+    "sha256": "285f114d75dc980e6751c6a8cc0b0c6697b54d36171b0d02e11f78b4e40193ed",
+    "bytes": 176697
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/file-second-160.png",
+    "sha256": "794aa3d76088b45dcd92060a687ba09c1f1b8c06539dc9ff12c4c547b14f8c1c",
+    "bytes": 177836
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/file-duplicate-160.png",
+    "sha256": "1270390378a4ad3df4e28a40b507812ddf582f1a7a8eaabdad32e2430da181e8",
+    "bytes": 177834
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/dispatch-output-72.png",
+    "sha256": "c8d0f60448a66482c062d7e4d8efb1de211b5bd410ec7e06597bca452ea003cb",
+    "bytes": 68188
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/dispatch-source-72.png",
+    "sha256": "35c92dd9760688995aaa07fea81637522a56ce9a9ddc1053e3c3e578f7875657",
+    "bytes": 71404
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/round-output-160.png",
+    "sha256": "9f066d6a63ee49f0a34c18c4aacbe31ce7e9908c605f9a50103a30bb3aac5808",
+    "bytes": 213732
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/161b7ee2c0a0d2c2f6a40ebe456e861fdbb21914/journeys/round-output-72.png",
+    "sha256": "d3951da06a15c82def16764791ee77eca2f8a7cba03680bbacf7688d40b41f14",
+    "bytes": 68820
+  }
+]
