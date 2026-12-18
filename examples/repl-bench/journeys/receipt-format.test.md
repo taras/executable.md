@@ -40,15 +40,17 @@
             <Terminal.Scroll at={selected} delta={3} />
           </If>
         </Each>
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text=">     ↳ [X] Round 1," />
+        <Terminal.Key key="Enter" />
+        <Else>
+          <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="currentContinuation" />
+          <Terminal.Click at={currentContinuation} />
+        </Else>
       </If>
-      <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="currentContinuation" />
-      <Terminal.Click at={currentContinuation} />
-      <Terminal.WaitForText text="Show recorded feedback" as="show" />
-      <Terminal.Click at={show} />
-      <Terminal.WaitForText text="Hide recorded feedback" />
+      <Terminal.WaitForText text="Entry entry-1 completed." />
+      <Terminal.WaitForText text="Show recorded feedback" present={false} />
       <Terminal.Screenshot name={"activated-receipt-"+size[0]} />
-      <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Hide recorded feedback" present={false} />
     </Each>
   </XMD.Repl>
 </Test>

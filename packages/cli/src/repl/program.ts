@@ -5002,6 +5002,7 @@ function sidekickAvailability(
     }
   }
   return Object.freeze({
+    receipts: known.feedback,
     chats: Object.freeze(known.conversations.map((one) => one.id)),
     sessions: Object.freeze(sessions),
     refusal: undefined,
@@ -5070,6 +5071,7 @@ function savedTurnRows(
       turn: turn.turn,
       answer: answers.get(`${turn.conversation}:${turn.turn}`),
       response: own,
+      source: turn.reply?.source,
       controls:
         own === undefined
           ? undefined

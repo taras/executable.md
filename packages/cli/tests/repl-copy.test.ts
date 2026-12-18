@@ -616,7 +616,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(clipboard.writes[0]).toBe(outputLine);
     expect(page.screen().found(outputLine, roundPaneScope(page.screen()))).toBe(1);
 
-    // Produce a feedback receipt and open its receipt details drawer.
+    // Produce a feedback receipt and open its receipt reader.
     page.repl.fake.script({
       reply: "<Output>Inspecting bindings.</Output>\n<REPL.Bindings />\n",
     });
@@ -632,18 +632,19 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     );
     const receiptRow = page.screen().locate(receiptLabel, chatPaneScope(page.screen()));
     yield* page.click(receiptRow);
-    const detailsScreen = yield* page.until("receipt details drawer open", (one) =>
-      one.shows("XMD · automatic feedback"),
+    const detailsScreen = yield* page.until(
+      "recorded bindings visible",
+      (one) => one.shows("Receipt · turn 2") && one.found("{}", roundPaneScope(one)) === 1,
     );
 
-    // Drag readable receipt detail text rightward past the drawer's right edge into Sidekick chat.
-    const detailStart = detailsScreen.locate(receiptLabel, roundPaneScope(detailsScreen));
+    // Drag readable receipt detail text rightward past the reader's right edge into Sidekick chat.
+    const detailStart = detailsScreen.locate("{}", roundPaneScope(detailsScreen));
     yield* page.drag(detailStart, { row: detailStart.row, column: WIDE.columns - 2 });
     yield* clipboard.waitForWrites(2);
-    expect(clipboard.writes[1]).toBe(receiptLabel);
+    expect(clipboard.writes[1]).toBe("{}");
     expect(clipboard.writes[1]).not.toContain(outputLine);
     expect(clipboard.writes[1]).not.toContain("Receipt review complete.");
-    expect(page.screen().shows("XMD · automatic feedback")).toBe(true);
+    expect(page.screen().shows("Receipt · turn 2")).toBe(true);
   });
 
   it("Scenario 7 & 8: Round Draft and Sidekick Message retain editable drag selections with zero drag writes and copy on explicit Copy", function* () {

@@ -1918,13 +1918,16 @@ association. Other messages stay in the waiting queue until dispatched, and
 the reply shows the provider's evaluated Output. See the
 [combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
 
-Activating a feedback row opens its details over the centre pane, or in a
-lower drawer on the narrow Sidekick surface. **Show recorded feedback** reveals
-the complete input recorded for the receiving turn. A combined input is shown
-as one packet, including any queued message it carried. **Hide recorded
-feedback** collapses it. **Linked entry** selects the admitted entry when the
-current history contains it. The feedback details summarize that entry's
-recorded outcome and output before the expander. An addressed reply shows the
+Clicking a feedback row or pressing Enter on it opens Output in Selected Work.
+The receipt URL identifies the conversation, originating response and receiving
+turn. Source shows the saved XMD of that response. A file result shows the path,
+returned text and any refused submission. **Recorded packet** opens its complete
+delivered input. A Round receipt shows the delivered feedback, including any
+waiting message. Its Round link opens the admitted entry on Output. For a packet covering several
+Rounds, **Next link** selects the next admitted Round in order. **Back to
+receipt** restores the receipt tab, scroll position and link focus.
+
+An addressed reply shows the
 exchange's linked entries and Output above **Saved turns**. A selected turn
 shows the entry it admitted, its own Output, and its retained origin. Its row
 is marked **this turn**. Turn labels wrap at narrower widths and include
@@ -2679,7 +2682,7 @@ counts, and the column is wide enough for every reading a badge can hold —
 including a cleanup wait, which says two things at once — so an element
 settling cannot reflow the document beside it.
 
-In a completed Round, Source and Output leave one blank row below their
+In a completed Round or a recorded Sidekick receipt, Source and Output leave one blank row below their
 equal-width tabs and two cells of padding on each side. The first document row
 is two rows below the tabs. Text wraps across the pane interior minus four
 cells. The pane boundaries enclose the document and the tab labels identify it.

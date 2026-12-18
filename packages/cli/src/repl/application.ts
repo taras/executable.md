@@ -154,6 +154,7 @@ import { roundSteps } from "./model.ts";
 import {
   documentLines,
   entryReading,
+  receiptReading,
   NO_READING,
   readingLines,
   stepReading,
@@ -192,7 +193,13 @@ import {
 } from "./sidekick/gate.ts";
 import type { Instruction, Reservation, Revisions, Submitter } from "./sidekick/gate.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
-import { decodeLocation, locationReader, resolveLocation, surfaceForDrawer } from "./route.ts";
+import {
+  decodeLocation,
+  locationReader,
+  receiptKey,
+  resolveLocation,
+  surfaceForDrawer,
+} from "./route.ts";
 import type {
   ReplBindingsView,
   ReplDrawerRef,
@@ -420,6 +427,7 @@ export interface ReplSidekickTurnRow {
   /** The mounted identity: this process's response, or the saved turn's own. */
   readonly answer?: number;
   readonly response?: string;
+  readonly source?: string;
   readonly controls?: readonly string[];
   readonly key: string;
   /** The chat this turn belongs to, which is what activating it opens. */
@@ -1145,15 +1153,21 @@ interface ReplSidekickNotice {
 }
 
 interface ReplInspection {
-  readonly kind: "feedback" | "exchange" | "person";
+  readonly kind: "exchange" | "person";
   readonly key: string;
-  readonly expanded?: boolean;
   readonly turn?: number;
   readonly offset?: number;
 }
 
 /** Everything typed and not yet committed anywhere. */
 export interface ReplState {
+  readonly receiptReturn?: {
+    readonly receipt: string;
+    readonly tab: "source" | "output";
+    readonly entry: string;
+  };
+  readonly packetOpen?: string;
+  readonly linkedEntry?: string;
   readonly showUsage?: boolean;
   readonly inspection?: ReplInspection;
   readonly sidekickNotice?: ReplSidekickNotice;
@@ -1575,6 +1589,8 @@ interface ReplAssociatedWork {
 interface ReplRecordedFeedback extends SidekickFeedback {
   readonly key: string;
   readonly label: string;
+  readonly fileOutput?: string;
+  readonly containingSource?: string;
   readonly controls: readonly string[];
   readonly entries: readonly { readonly key: string; readonly round: number }[];
 }
@@ -1656,6 +1672,51 @@ export function workspaceOf(
   });
 }
 
+/** Read only the File.Read wire shapes emitted by sealedFeedback. Unknown packets stay whole. */
+function fileReceiptOutput(packet: string): string | undefined {
+  const batch =
+    /^## REPL\.File\.Read\n\n(`{3,})json\n([\s\S]*?)\n\1\n\n## REPL\.Submit\n\nREPL\.Submit refused: ([^\n]+)$/.exec(
+      packet,
+    );
+  let value: unknown;
+  try {
+    value = JSON.parse(batch?.[2] ?? packet);
+  } catch {
+    return undefined;
+  }
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("text" in value) ||
+    typeof value.text !== "string" ||
+    !("source" in value)
+  ) {
+    return undefined;
+  }
+  const source = value.source;
+  if (
+    typeof source !== "object" ||
+    source === null ||
+    !("kind" in source) ||
+    source.kind !== "file" ||
+    !("path" in source) ||
+    typeof source.path !== "string"
+  ) {
+    return undefined;
+  }
+  const reason = batch?.[3];
+  const outcome =
+    reason === "the shared entry draft is empty, so there is nothing to submit yet."
+      ? "The draft was empty. No Round started."
+      : reason;
+  return (
+    source.path +
+    "\n" +
+    value.text +
+    (outcome === undefined ? "" : "\n\nRound submission declined\n\n" + outcome)
+  );
+}
+
 function recordedFeedback(
   model: ReplModel | undefined,
   reading: ReplSidekickReading | undefined,
@@ -1680,7 +1741,8 @@ function recordedFeedback(
   }
   return reading.feedback.map((packet) => {
     const id = `${packet.conversation}:${packet.response}`;
-    const controls = turns.get(`sidekick:${id}`)?.controls ?? [];
+    const origin = turns.get(`sidekick:${id}`);
+    const controls = origin?.controls ?? [];
     const linked = links.get(`chat:${id}`) ?? [];
     const label =
       linked.length > 0
@@ -1692,7 +1754,9 @@ function recordedFeedback(
             : "Feedback sent to Sidekick";
     return Object.freeze({
       ...packet,
-      key: `${id}:${packet.turn}`,
+      key: receiptKey(packet),
+      containingSource: origin?.turn === packet.source ? origin.source : undefined,
+      fileOutput: controls.includes("REPL.File.Read") ? fileReceiptOutput(packet.text) : undefined,
       label,
       controls,
       entries: Object.freeze(linked),
@@ -2261,7 +2325,7 @@ export function viewFor(
   const entry =
     selected.entry === undefined || selected.entry.key === latest?.key ? latest : undefined;
   const document =
-    entry === undefined || state.route.step !== undefined
+    entry === undefined || state.route.step !== undefined || state.route.receipt !== undefined
       ? undefined
       : state.route.at === undefined && entry.key === state.pinnedDocument?.crumbs[0]?.key
         ? state.pinnedDocument
@@ -2806,6 +2870,7 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: [action.entry],
+          receipt: undefined,
           tab: action.tab,
           step: undefined,
           view: undefined,
@@ -2817,7 +2882,17 @@ export function reduceRepl(
       return settled(Object.freeze({ ...state, bindingsView: action.view }));
     case "select-scope": {
       const chosen = navigate(
-        state,
+        {
+          ...state,
+          receiptReturn:
+            action.fromReceipt && state.route.receipt && action.scopes[0]
+              ? {
+                  receipt: state.route.receipt,
+                  tab: state.route.tab ?? "output",
+                  entry: action.scopes[0],
+                }
+              : undefined,
+        },
         model,
         {
           ...state.route,
@@ -2831,6 +2906,7 @@ export function reduceRepl(
             )
               ? "output"
               : undefined,
+          receipt: undefined,
           scopes: Object.freeze([...action.scopes]),
           step: undefined,
           // A drawer named a thing inside the scope that was open. Selecting a
@@ -3016,15 +3092,37 @@ export function reduceRepl(
       );
     }
     case "inspect-sidekick": {
+      if (action.target === "feedback") {
+        return navigate(
+          {
+            ...state,
+            draftOpen: false,
+            inspection: undefined,
+            packetOpen: undefined,
+            linkedEntry: undefined,
+            receiptReturn: undefined,
+            restore: { kind: "reveal", key: "round-tab:output" },
+          },
+          model,
+          {
+            ...state.route,
+            surface: "entries",
+            receipt: action.key,
+            scopes: [],
+            drawers: [],
+            view: undefined,
+            step: undefined,
+            tab: "output",
+          },
+          live,
+        );
+      }
       const prior = state.inspection;
       const closing = prior?.kind === action.target && prior.key === action.key;
       return settled({
         ...state,
         inspection: closing ? undefined : { kind: action.target, key: action.key },
-        restore:
-          !closing && action.target === "feedback"
-            ? { kind: "reveal", key: "drawer:inspection:feedback" }
-            : undefined,
+        restore: undefined,
       });
     }
     case "inspect-saved-turn": {
@@ -3036,18 +3134,43 @@ export function reduceRepl(
           })
         : settled(state);
     }
-    case "toggle-recorded-feedback": {
-      const inspection = state.inspection;
-      return inspection?.kind === "feedback"
-        ? settled({
-            ...state,
-            inspection: {
-              ...inspection,
-              expanded: !inspection.expanded,
-              offset: inspection.expanded ? 0 : inspection.offset,
+    case "read-receipt":
+      return navigate(
+        { ...state, restore: { kind: "reveal", key: `round-tab:${action.tab}` } },
+        model,
+        { ...state.route, tab: action.tab },
+        live,
+      );
+    case "next-receipt-link":
+      return settled({ ...state, linkedEntry: action.entry });
+    case "receipt-packet":
+      return settled({
+        ...state,
+        packetOpen: state.packetOpen === state.route.receipt ? undefined : state.route.receipt,
+      });
+    case "receipt-back": {
+      const back = state.receiptReturn;
+      return back === undefined
+        ? settled(state)
+        : navigate(
+            {
+              ...state,
+              receiptReturn: undefined,
+              restore: { kind: "reveal", key: `work:receipt:${back.entry}` },
             },
-          })
-        : settled(state);
+            model,
+            {
+              ...state.route,
+              scopes: [],
+              drawers: [],
+              step: undefined,
+              view: undefined,
+              surface: "entries",
+              receipt: back.receipt,
+              tab: back.tab,
+            },
+            live,
+          );
     }
     case "close-drawer": {
       if (state.confirmingDiscard && state.route.drawers.length === 0) {
@@ -5362,6 +5485,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
+    view.state.route.receipt,
   ];
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
@@ -7670,11 +7794,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const prepared = inspectable && surface !== undefined ? context.reading : undefined;
   // Only where there is a reading to move. An execution that has admitted
   // nothing has no output or source to admit.
-  if (inspectable && model.entries.length > 0) {
+  const receipt = selectedReceipt(view);
+  if (inspectable && (model.entries.length > 0 || receipt !== undefined)) {
     const entry = workspaceEntry(view);
     if (
       workspace !== undefined &&
-      entry?.terminal !== undefined &&
+      (entry?.terminal !== undefined || receipt !== undefined) &&
       view.roundDocument?.inspection === undefined &&
       !state.draftOpen &&
       state.route.scopes.length <= 1
@@ -7685,7 +7810,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           row(
             `round-tab:${tab}`,
             tab === "source" ? "Source" : "Output",
-            { select: "read-round", entry: entry.key, tab },
+            receipt !== undefined
+              ? { select: "read-receipt", tab }
+              : { select: "read-round", entry: entry!.key, tab },
             styleOf(active ? "pane-heading" : "metadata", { selected: active }),
             { here: view.focused },
           ),
@@ -8376,6 +8503,9 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
  * keep their lifecycle columns.
  */
 export function readingReservesStatus(view: ReplView): boolean {
+  if (view.state.route.receipt !== undefined) {
+    return false;
+  }
   if (view.roundDocument !== undefined) {
     return true;
   }
@@ -8405,6 +8535,19 @@ export function readingOf(
   sourceInspections?: ReplSourceInspectionStore,
   liveTab?: "output",
 ): ReplReading {
+  const packet = selectedReceipt(view);
+  if (packet !== undefined) {
+    const output =
+      view.state.packetOpen === packet.key ? packet.text : (packet.fileOutput ?? packet.text);
+    return receiptReading(
+      packet.containingSource ?? "Response source unavailable.",
+      output,
+      view.state.route.tab ?? "output",
+      formatted,
+      sourceInspections,
+      packet.fileOutput !== undefined,
+    );
+  }
   const entry = workspaceEntry(view);
   if (entry === undefined) {
     return NO_READING;
@@ -9069,8 +9212,7 @@ function sessionRows(
             label,
             inspectionAction("feedback", packet.key),
             styleOf("action", {
-              selected:
-                state.inspection?.kind === "feedback" && state.inspection.key === packet.key,
+              selected: state.route.receipt === packet.key,
             }),
             { runs: markedRuns(FEEDBACK_MARK, label, "action") },
           ),
@@ -9814,7 +9956,7 @@ function drawerFor(
   return { drawer, rows: visibleRows };
 }
 
-function inspectionAction(target: ReplInspection["kind"], key: string) {
+function inspectionAction(target: "feedback" | ReplInspection["kind"], key: string) {
   return { select: "inspect-sidekick", target, key };
 }
 
@@ -9880,41 +10022,7 @@ function inspectionReading(
   };
   const sidekick = view.live.sidekick;
   let title: string;
-  if (inspection.kind === "feedback") {
-    const feedback = view.workspace?.feedback?.find((item) => item.key === inspection.key);
-    if (feedback === undefined) {
-      return undefined;
-    }
-    title = "XMD · automatic feedback";
-    say("result", feedback.label, styleOf("field-label"));
-    if (feedback.controls.length > 0) {
-      say("controls", feedback.controls.join(" · "));
-    }
-    for (const linked of feedback.entries) {
-      link(linked.key, linked.round);
-      const entry = view.model.entries.find((item) => item.key === linked.key);
-      if (entry !== undefined) {
-        const state = workState(entry, view.model, view.live);
-        say(`outcome:${linked.key}`, `Outcome · ${state.word}`, state.style);
-        const output = entry.terminal?.output;
-        if (output !== undefined) {
-          const first = headline(trimLeadingBlankLines(inertCommandText(output)));
-          say(
-            `summary:${linked.key}`,
-            `Output · ${first === "" ? "(empty)" : first}`,
-            styleOf("metadata"),
-            true,
-          );
-        }
-      }
-    }
-    choose("feedback", inspection.expanded ? "Hide recorded feedback" : "Show recorded feedback", {
-      select: "toggle-recorded-feedback",
-    });
-    if (inspection.expanded) {
-      block("feedback-text", feedback.text);
-    }
-  } else if (inspection.kind === "person") {
+  if (inspection.kind === "person") {
     const person = sidekick?.chat.find(
       (item) => item.kind === "person" && item.key === inspection.key,
     );
@@ -12373,6 +12481,9 @@ export interface ReplPresentation {
  */
 function entryReadingKeyOf(state: ReplState, model: ReplModel): string {
   const entry = state.route.scopes[0] ?? model.entries.at(-1)?.key ?? "execution";
+  if (state.route.receipt !== undefined) {
+    return `receipt:${state.route.execution}:${state.route.receipt}:${state.route.tab}`;
+  }
   const latest = model.entries.at(-1);
   const pinned = state.pinnedDocument;
   const live =
@@ -12657,6 +12768,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key.startsWith("work:crumb:") ||
     key === "work:state" ||
     key === "work:follow" ||
+    key.startsWith("work:receipt:") ||
     key === "work:compact" ||
     key.startsWith("draft:") ||
     key === "follow" ||
@@ -14591,6 +14703,7 @@ interface ReplChatStaging {
   readonly model: ReplModel;
   readonly live: ReplLive;
   readonly work: readonly ReplAssociatedWork[];
+  readonly receipt?: string;
   readonly feedback: readonly ReplRecordedFeedback[];
   readonly inspection?: ReplInspection;
   readonly notice?: ReplSidekickNotice;
@@ -14676,6 +14789,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     follow: workspace.follow,
     feedback: workspace.feedback ?? [],
     inspection: presentedInspection(view),
+    receipt: view.state.route.receipt,
     notice: view.state.sidekickNotice,
     showUsage: view.state.showUsage === true,
   };
@@ -14818,10 +14932,7 @@ function workComposed(
         key: `sidekick:round-delivery:${entry.key}`,
         text: `${CONTROL_ROOM}${MARKER_ROOM}↳ [X] Round ${entry.order} result sent to Sidekick with 1 waiting message`,
         style: styleOf("feedback-receipt", {
-          selected:
-            packet !== undefined &&
-            staging.inspection?.kind === "feedback" &&
-            staging.inspection.key === packet.key,
+          selected: packet !== undefined && staging.receipt === packet.key,
         }),
         action: packet === undefined ? undefined : inspectionAction("feedback", packet.key),
       });
@@ -15175,8 +15286,7 @@ function workspaceChatComposed(
         text: `${CONTROL_ROOM}${MARKER_ROOM}↳ [X] ${packet.label}`,
         action: inspectionAction("feedback", packet.key),
         style: styleOf("feedback-receipt", {
-          selected:
-            staging.inspection?.kind === "feedback" && staging.inspection.key === packet.key,
+          selected: staging.receipt === packet.key,
         }),
       });
     }
@@ -15232,6 +15342,13 @@ function workspaceChatComposed(
     spaced.push(row);
   }
   return spaced;
+}
+
+function selectedReceipt(view: ReplView) {
+  const key = view.state.route.receipt;
+  return key === undefined
+    ? undefined
+    : view.workspace?.feedback?.find((packet) => packet.key === key);
 }
 
 function workspaceEntry(view: ReplView): ReplEntry | undefined {
@@ -15301,6 +15418,60 @@ function workspaceHeadings(
   }
   if (!shown.work) {
     return items;
+  }
+  const receipt = selectedReceipt(view);
+  if (receipt !== undefined) {
+    items.push(line("work:crumbs", `Receipt · turn ${receipt.turn}`, styleOf("pane-heading")));
+    if (receipt.fileOutput !== undefined && view.state.route.tab !== "source") {
+      items.push(
+        row(
+          "work:receipt:packet",
+          view.state.packetOpen === receipt.key ? "File result" : "Recorded packet",
+          { select: "receipt-packet" },
+          styleOf("action"),
+          { here: view.focused },
+        ),
+      );
+    }
+    const index = Math.max(
+      0,
+      receipt.entries.findIndex((entry) => entry.key === view.state.linkedEntry),
+    );
+    const linked = receipt.entries[index];
+    if (linked !== undefined) {
+      items.push(
+        row(
+          `work:receipt:${linked.key}`,
+          `Round ${linked.round} ›`,
+          { select: "scope", scopes: [linked.key], fromReceipt: true },
+          styleOf("action"),
+          { here: view.focused },
+        ),
+      );
+    }
+    if (receipt.entries.length > 1) {
+      const next = receipt.entries[(index + 1) % receipt.entries.length]!;
+      items.push(
+        row(
+          "work:receipt:next",
+          `Next link (${index + 1}/${receipt.entries.length})`,
+          { select: "next-receipt-link", entry: next.key },
+          styleOf("action"),
+          { here: view.focused },
+        ),
+      );
+    }
+    return items;
+  }
+  if (
+    view.state.receiptReturn !== undefined &&
+    view.state.receiptReturn.entry === view.state.route.scopes[0]
+  ) {
+    items.push(
+      row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action"), {
+        here: view.focused,
+      }),
+    );
   }
   const entry = workspaceEntry(view);
   if (entry === undefined) {
@@ -16818,7 +16989,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "work",
     gap: 1,
     left: Object.freeze(["work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state", "work:follow"]),
+    right: Object.freeze(["work:state", "work:follow", "work:receipt:*"]),
   }),
   Object.freeze({
     id: "conversation",
