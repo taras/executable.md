@@ -378,9 +378,39 @@ export function railMark(reading: ScreenReading, order: number): string | undefi
   return mark === "⠋" ? RAIL.unfinished : mark;
 }
 
+/** The fixed Submit + Close button pair of a live Round Answer drawer. */
+const LIVE_FORM_ROW = /[ >]Submit  [ >]Close/;
+
+function liveFormActions(reading: ScreenReading): string | undefined {
+  return reading.rows.map((row) => LIVE_FORM_ROW.exec(row)?.[0]).find((one) => one !== undefined);
+}
+
+function liveFormActionScope(reading: ScreenReading): ScreenScope {
+  const actions = liveFormActions(reading);
+  if (actions === undefined) {
+    throw new Error(
+      `no live Round Answer action bar is drawn. rows=${JSON.stringify(reading.rows)}`,
+    );
+  }
+  const at = reading.locate(actions);
+  return {
+    within: {
+      top: at.row,
+      bottom: at.row + 1,
+      left: at.column,
+      right: at.column + actions.length,
+    },
+  };
+}
+
+/** Whether a live Round Answer (`live-elicit`) drawer is open. */
+export function liveFormOpen(reading: ScreenReading): boolean {
+  return liveFormActions(reading) !== undefined;
+}
+
 /** Whether a drawer is open: its own way out is the one every drawer draws. */
 export function drawerOpen(reading: ScreenReading): boolean {
-  return reading.shows("[close]");
+  return reading.shows("[close]") || liveFormOpen(reading);
 }
 
 export function* openEntryCatalog(page: ReplPage): Operation<void> {
@@ -433,7 +463,11 @@ export function* openHistoryPositions(page: ReplPage): Operation<void> {
 
 /** Put the open drawer away with its own Close. */
 export function* closeDrawer(page: ReplPage): Operation<void> {
-  yield* page.press("[close]");
+  if (liveFormOpen(page.screen())) {
+    yield* page.press("Close", liveFormActionScope(page.screen()));
+  } else {
+    yield* page.press("[close]");
+  }
   yield* page.until(
     "the drawer closing and restoring its input destination",
     (one) => !drawerOpen(one) && !one.shows("Enter closes"),
@@ -534,9 +568,9 @@ export function composerHolds(reading: ScreenReading, text: string): boolean {
   return reading.found(text, COMPOSER_VALUE) > 0;
 }
 
-/** Whether a question form or Configure is open: its own submit or refresh says so. */
+/** Whether a question form is open: Sidekick's `[submit]` or a live Round Answer's Submit/Close. */
 export function formOpen(reading: ScreenReading): boolean {
-  return reading.shows("[submit]");
+  return reading.shows("[submit]") || liveFormOpen(reading);
 }
 
 /** Open the Sidekick's own question and wait for the form it draws. */
@@ -577,7 +611,9 @@ export function* chooseOption(page: ReplPage, label: string): Operation<void> {
 
 /** Submit the open form with its own control. */
 export function submitForm(page: ReplPage): Operation<void> {
-  return page.press("[submit]");
+  return liveFormOpen(page.screen())
+    ? page.press("Submit", liveFormActionScope(page.screen()))
+    : page.press("[submit]");
 }
 
 /** Open Configure from the Sidekick composer and wait for what it draws. */
@@ -676,10 +712,7 @@ export function* chooseOffered(page: ReplPage, name: string): Operation<void> {
 
 /** Wait for the open drawer to go, however it was asked to. */
 export function drawerGone(page: ReplPage): Operation<ScreenReading> {
-  return page.until(
-    "the drawer closing",
-    (one) => !one.shows("[close]") && !one.shows("[refresh]"),
-  );
+  return page.until("the drawer closing", (one) => !drawerOpen(one) && !one.shows("[refresh]"));
 }
 
 /** Press the drawer's own way out and wait for it to go. */
@@ -753,6 +786,10 @@ function drawerEdge(reading: ScreenReading): number {
   if (reading.shows("[refresh]")) {
     return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
   }
+  const liveActions = liveFormActions(reading);
+  if (liveActions !== undefined) {
+    return reading.locate(liveActions).column;
+  }
   return Math.min(
     ...["[submit]", "[stop]", "[Rounds]", "[Positions]", "[close]"]
       .filter((label) => reading.found(label, { onRow: "[close]" }) === 1)
@@ -761,7 +798,7 @@ function drawerEdge(reading: ScreenReading): number {
 }
 
 export function drawerLines(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("[refresh]")) {
     return [];
   }
   const edge = drawerEdge(reading);
@@ -773,7 +810,7 @@ export function drawerLines(reading: ScreenReading): string[] {
 
 /** The rows to the left of the open drawer, which is what it does not cover. */
 export function besideDrawer(reading: ScreenReading): string[] {
-  if (!reading.shows("[close]") && !reading.shows("[refresh]")) {
+  if (!drawerOpen(reading) && !reading.shows("[refresh]")) {
     return [...reading.rows];
   }
   const edge = drawerEdge(reading);

@@ -8,6 +8,7 @@ import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
   openEntryCatalog,
   intoDraft,
+  liveFormOpen,
   sendMessage,
   openConfigure,
   replaceAgent,
@@ -15,6 +16,7 @@ import {
   sidekickIdle,
   SIDEKICK_PANE,
   sidekickStopShown,
+  submitForm,
 } from "./support/screen-journeys.ts";
 import { awaitedFact, OTHER_MOUNTED_AGENT } from "./support/mounted-repl.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
@@ -229,10 +231,10 @@ describe("wheel remaining migration journeys", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("answer available", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
-    yield* page.until("form", (one) => one.shows("[submit]"));
+    yield* page.until("form", (one) => liveFormOpen(one));
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
-    yield* page.press("[submit]");
+    yield* submitForm(page);
     yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
     yield* openEntryCatalog(page);
     yield* page.until("catalog", (one) => one.shows("[close]"));

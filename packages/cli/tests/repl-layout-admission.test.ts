@@ -84,7 +84,7 @@ import { referenceEvents, agentReferenceEvents } from "./fixtures/repl/reference
 import { awaited, mountedReading } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
-import { entrySettles, intoDraft, pasteDraft } from "./support/screen-journeys.ts";
+import { entrySettles, intoDraft, liveFormOpen, pasteDraft } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-layout-admission.test.ts";
 
@@ -1605,7 +1605,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
     }
   });
 
-  it("UI10: a narrow entry question carries no key-instruction block on its field or Submit", function* () {
+  it("UI10: a narrow live Round Answer drawer omits its help block while keeping focus and identity status", function* () {
     yield* useTempFileCompiler();
     const events = yield* referenceEvents();
     const at = events.findIndex(
@@ -1642,10 +1642,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       return withWorkspace(resolved.value, workspaceOf(model));
     };
     yield* presenter.commit(view());
-    for (const [key, action] of [
-      ["drawer:value:decision", "answers"],
-      ["drawer:form:submit", "answers"],
-    ]) {
+    for (const key of ["drawer:value:decision", "drawer:form:submit"]) {
       const selected = viewFor(
         { ...state, restore: { kind: "reveal", key } },
         model,
@@ -1663,16 +1660,26 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       if (layer === undefined) {
         throw new Error("the active question has no drawer");
       }
-      const help = presenter.grid
+      const drawerText = presenter.grid
         .textIn(layer)
         .map((row) => row.trim())
         .join(" ");
-      // The question and its controls, without a block of key instructions.
-      expect(help).toContain("Go?");
-      expect(help).not.toContain(`Enter ${action}`);
-      expect(help).not.toContain("Esc closes");
-      expect(help).not.toContain("Tab regions");
-      expect(presenter.grid.rows()[0]).toContain("Round 1 question");
+      for (const removed of [
+        "Enter answers",
+        "Esc closes",
+        "Tab regions Alt↑↓",
+        "PgUp/PgDn",
+        "PageUp/PageDown",
+        "Wheel scrolls",
+        "[submit]",
+        "[close]",
+      ]) {
+        expect(drawerText).not.toContain(removed);
+      }
+      expect(drawerText).toContain("Go?");
+      expect(drawerText).toContain("Submit");
+      expect(drawerText).toContain("Close");
+      expect(presenter.grid.rows()[0]).toContain("Entry 1 question");
     }
   });
 
@@ -1917,7 +1924,7 @@ describe("Owned Transcript control geometry", () => {
 describe("the entry question keeps its keys without a help block", () => {
   beforeEach(journalBeforeEach(OWNER));
   for (const size of [MEDIUM, NARROW]) {
-    it(`an entry question reads, edits and scrolls without key instructions at ${size.columns}x${size.rows}`, function* () {
+    it(`live Round Answer preserves editing and scrolling without a help block at ${size.columns}x${size.rows}`, function* () {
       const page = yield* useReplPage({ size });
       const schema = {
         type: "object",
@@ -1940,7 +1947,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until("the question form", (one) => one.shows("[submit]"));
+      yield* page.until("live Round Answer open", (one) => liveFormOpen(one));
       yield* sleep(30);
       const words = () => {
         const { rows } = page.screen();
@@ -1953,11 +1960,19 @@ describe("the entry question keeps its keys without a help block", () => {
           .join(" ")
           .replace(/\s+/g, " ");
       };
-      const instructions = ["PageUp/PageDown", "Wheel scrolls", "Esc closes", "Tab regions"];
-      for (const words_ of instructions) {
-        expect(words()).not.toContain(words_);
+      for (const removed of [
+        "Enter answers",
+        "Esc closes",
+        "PgUp/PgDn",
+        "Tab regions Alt↑↓",
+        "PageUp/PageDown reads more content",
+        "Wheel scrolls the reading under your pointer",
+        "[submit]",
+        "[close]",
+      ]) {
+        expect(words()).not.toContain(removed);
       }
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(liveFormOpen(page.screen())).toBe(true);
       yield* page.type("saved-value");
       yield* page.until("typed value", (one) => one.shows("saved-value"));
       yield* page.key("Home");
@@ -1973,13 +1988,15 @@ describe("the entry question keeps its keys without a help block", () => {
         yield* sleep(30);
       }
       expect(page.screen().shows("Help preview 00")).toBe(true);
-      expect(words()).not.toContain("Enter does nothing");
-      expect(words()).not.toContain("Up/Down reads one row");
-      for (const words_ of instructions) {
-        expect(words()).not.toContain(words_);
+      for (const removed of [
+        "Enter does nothing",
+        "Up/Down reads one row",
+        "Wheel scrolls the reading under your pointer",
+        "Esc closes",
+      ]) {
+        expect(words()).not.toContain(removed);
       }
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(liveFormOpen(page.screen())).toBe(true);
       const shown = [...page.screen().rows];
       const before = page.screen().index;
       yield* page.key("Enter");
@@ -1993,10 +2010,9 @@ describe("the entry question keeps its keys without a help block", () => {
         yield* sleep(30);
       }
       expect(page.screen().shows("Xsaved-valueY")).toBe(true);
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(liveFormOpen(page.screen())).toBe(true);
       yield* page.key("Escape");
-      yield* page.until("question closed", (one) => !one.shows("[submit]"));
+      yield* page.until("question closed", (one) => !liveFormOpen(one));
       yield* sleep(30);
       if (size.columns === NARROW.columns) {
         yield* page.press("Sidekick");

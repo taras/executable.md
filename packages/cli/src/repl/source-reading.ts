@@ -119,6 +119,8 @@ export interface ReplReadingSection {
 /** One entry's whole reading: what it produced, then what produced it. */
 export interface ReplReading {
   readonly tab?: "source" | "output" | undefined;
+  readonly questionReceipt?: string;
+  readonly pendingQuestion?: string;
   readonly output: ReplReadingSection;
   readonly commands?: readonly ReplReadingSection[];
   readonly source: ReplReadingSection;
@@ -151,6 +153,7 @@ export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
     return reading.source.lines;
   }
   return Object.freeze([
+    ...questionLines(reading.pendingQuestion, reading.questionReceipt),
     caption("output", reading.output),
     ...reading.output.lines,
     ...(reading.commands ?? []).flatMap((section, index) => [
@@ -161,6 +164,20 @@ export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
       ? []
       : [caption("source", reading.source), ...reading.source.lines]),
   ]);
+}
+
+export function questionLines(pending?: string, receipt?: string): readonly ReplReadingLine[] {
+  return [
+    ...(pending === undefined
+      ? []
+      : [
+          ...plain(pending, "question:prompt", styleOf("question-title")),
+          ...plain("Answer", "question:open", styleOf("action")),
+        ]),
+    ...(receipt === undefined
+      ? []
+      : plain(receipt, "question:receipt", styleOf("output"))),
+  ];
 }
 
 function caption(key: string, section: ReplReadingSection): ReplReadingLine {
