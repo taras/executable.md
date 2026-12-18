@@ -1105,6 +1105,17 @@ export interface ReplViewports {
   readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
   /** Rows the Sessions reading is scrolled by. */
   readonly sessions: number;
+  /**
+   * Whether the staged Transcript feed is following its newest row.
+   *
+   * A single flag, not keyed: there is one Transcript feed per frame, the one
+   * SESSIONS_WINDOW the manifest registers once. A fresh reading starts not
+   * following, at the top, so a live Round's opening turns are read in order
+   * rather than the feed jumping to whatever arrived last. Scrolling to the end
+   * resumes following; leaving it stops. It governs only the Transcript tab —
+   * the Sessions list is a selector and is read from its top.
+   */
+  readonly sessionsFollowing?: boolean;
   /** Fitted rows the live queue is scrolled by. */
   readonly queue?: number;
   /**
@@ -2486,6 +2497,7 @@ export function readsGeometry(action: ReplAction): boolean {
     action.kind === "scroll-sidekick-question" ||
     action.kind === "scroll-sidekick" ||
     action.kind === "jump-to-latest" ||
+    action.kind === "jump-transcript" ||
     action.kind === "scroll-configure" ||
     action.kind === "scroll-sessions" ||
     action.kind === "scroll-entries" ||
@@ -3479,6 +3491,25 @@ export function reduceRepl(
         refusal: undefined,
       });
     }
+    case "jump-transcript": {
+      // The newest end of the Transcript feed, recomputed from the rows this
+      // frame fitted, and following resumed: a reader at the bottom is asking
+      // for wherever the bottom is now, which is why no stored number for it
+      // would stay true once another event arrived.
+      const window = admission.windows.get(SESSIONS_WINDOW);
+      if (window === undefined) {
+        return settled({ ...state, refusal: undefined });
+      }
+      return settled({
+        ...state,
+        viewports: Object.freeze({
+          ...state.viewports,
+          sessions: Math.max(0, window.total - window.capacity),
+          sessionsFollowing: true,
+        }),
+        refusal: undefined,
+      });
+    }
     case "scroll-sessions": {
       // From the clamp the frame is **showing**, over the window it measured for
       // the size and reading this action is being answered at. A delta added to
@@ -3491,9 +3522,18 @@ export function reduceRepl(
         // that fits its region is not scrolled; it is shown.
         return settled({ ...state, refusal: undefined });
       }
+      const sessionsEnd = Math.max(0, window.total - window.capacity);
+      const movedSessions = scrolled(window, action.delta);
       return settled({
         ...state,
-        viewports: Object.freeze({ ...state.viewports, sessions: scrolled(window, action.delta) }),
+        viewports: Object.freeze({
+          ...state.viewports,
+          sessions: movedSessions,
+          // Reaching the newest end resumes following; leaving it stops. The
+          // Transcript feed alone follows — the Sessions list is a selector and
+          // keeps no bottom to return to.
+          sessionsFollowing: !state.filtering && movedSessions >= sessionsEnd,
+        }),
         refusal: undefined,
       });
     }
@@ -7759,6 +7799,16 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         }),
       );
     }
+  }
+  // The Transcript feed's own jump-to-latest cue, below its window and outside
+  // it, so an older message a reader is holding stays where it is. Reserved the
+  // same pass it is drawn, because adding it takes one row from the feed.
+  if (showSessions && context.transcriptJumpToLatest === true) {
+    items.push(
+      row("sessions:latest", "jump to latest", { select: "jump-transcript" }, styleOf("navigate"), {
+        here: view.focused,
+      }),
+    );
   }
   if (workspace === undefined && !narrow) {
     items.push(toEntries);
@@ -12641,22 +12691,17 @@ export interface ReplPresentationContext {
    * it is not drawn.
    */
   readonly historySplit?: { readonly map: number; readonly actions: number } | undefined;
-  /**
-   * The Transcript selector's own label and the cells the engine gave it.
-   *
-   * One answer for both, settled once per preparation and stated in every pass
-   * after it — the pass that decides whether this header wraps, the pass
-   * anything is admitted from and the committed description alike. The label
-   * says a conversation's name, which is a provider's session key and so a
-   * name nothing in this product bounds, and neither its length in code units
-   * nor a guess at a code point's width is how many cells it takes.
-   *
-   * None before the frame has measured, which is the pass that establishes the
-   * room this is fitted to and fits nothing itself.
-   */
-  readonly selector?: ReplFittedLabel | undefined;
   readonly configure?: ReplFittedLabel | undefined;
   readonly jumpToLatest?: boolean | undefined;
+  /**
+   * Whether the staged Transcript feed shows its own jump-to-latest cue.
+   *
+   * Set once admission proves newer events lie below the viewport while the
+   * reader is not following it, so the control is reserved in the manifest the
+   * same pass it is drawn in. Beside {@link jumpToLatest}, which is the Sidekick
+   * chat's own cue: the two feeds overflow independently.
+   */
+  readonly transcriptJumpToLatest?: boolean | undefined;
   /**
    * The drawer's notices, each fitted onto the rows this frame's measured
    * interior has room for. None before the frame has measured one.
@@ -12845,6 +12890,8 @@ type ReplSlot =
   | "pane-heading"
   | "sessions-fixed"
   | "sessions"
+  /** The Transcript feed's jump-to-latest cue, which stays below its window. */
+  | "sessions-below"
   | "entries-fixed"
   | "entries"
   | "history-items"
@@ -12920,6 +12967,9 @@ function slotOf(key: string): ReplSlot | undefined {
   // rather than inside it, so a measured viewport is the moving part alone.
   if (key === "sessions:empty") {
     return "sessions-fixed";
+  }
+  if (key === "sessions:latest") {
+    return "sessions-below";
   }
   if (key.startsWith("sessions:")) {
     return "sessions";
@@ -13757,8 +13807,15 @@ export function presentationFor(
      * reading exactly the width it always did.
      */
     room?: number,
+    /**
+     * A slot whose rows stay put below the window, as the fixed slot's stay
+     * above it. The Transcript's jump-to-latest cue lives here, so it is a
+     * control beside the feed rather than a row the feed scrolls away.
+     */
+    belowSlot?: ReplSlot,
   ): readonly ReplBox[] => {
     const fixed = of(fixedSlot);
+    const below = belowSlot === undefined ? [] : of(belowSlot);
     const id = `box:${window}:viewport`;
     const inside = room ?? bodyWidthOfRegion(region);
     viewports.push(Object.freeze({ id, region, window, owner: `viewport:${window}` }));
@@ -13770,6 +13827,7 @@ export function presentationFor(
         props: viewportProps(rows),
         children: of(rowSlot).map((candidate) => rowBox(candidate, region, inside)),
       }),
+      ...below.map((candidate) => rowBox(candidate, region, inside)),
     ];
   };
 
@@ -14075,7 +14133,15 @@ export function presentationFor(
             ]),
           ]
         : view.state.route.surface === "sessions"
-          ? listColumn("content", "sessions-fixed", "sessions", SESSIONS_WINDOW)
+          ? listColumn(
+              "content",
+              "sessions-fixed",
+              "sessions",
+              SESSIONS_WINDOW,
+              undefined,
+              undefined,
+              "sessions-below",
+            )
           : [
               box({
                 id: "box:content:entries",
@@ -14148,7 +14214,15 @@ export function presentationFor(
               // the box the sidebar's body width is measured from; the Entries
               // group below is inset identically, so one answer serves both.
               insetBody("sidebar", SIDEBAR_BODY, [
-                ...listColumn("sidebar", "sessions-fixed", "sessions", SESSIONS_WINDOW),
+                ...listColumn(
+                  "sidebar",
+                  "sessions-fixed",
+                  "sessions",
+                  SESSIONS_WINDOW,
+                  undefined,
+                  undefined,
+                  "sessions-below",
+                ),
               ]),
             ],
           }),
@@ -14626,6 +14700,18 @@ function offsetFor(
     return held;
   }
   const requested = view.state.restore;
+  if (
+    window === SESSIONS_WINDOW &&
+    !view.state.filtering &&
+    requested?.kind !== "reveal" &&
+    (view.state.viewports.sessionsFollowing ?? false)
+  ) {
+    // The Transcript feed following its newest row, recomputed from the rows
+    // this frame fitted. A reveal restoring a focused row wins first — that is
+    // somebody asking to see one row, not whatever arrived since; absent one, a
+    // following feed asks for the bottom and anything else keeps its offset.
+    return Math.max(0, total - capacity);
+  }
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     if (requested?.kind === "reveal" && capacity > 0) {
       const rounds = historyRounds(view);
@@ -17200,37 +17286,6 @@ const WORKSPACE_HEADERS: readonly {
  */
 export const SELECTOR_MARK = " \u25be";
 
-/**
- * Which conversation the Transcript selector names, before anything fits it.
- *
- * The whole name, which is what a frame still measuring should be told: it is
- * the longest this control can be, and a pass asking how much room the column
- * wants should not be answered with a name already given up for a width that
- * pass has not established.
- */
-export function selectorName(view: ReplView): string {
-  if (view.state.route.session === undefined) {
-    return "All sessions";
-  }
-  // The first line of it, and the whole of that line. A name is one row here,
-  // so a name holding a break is read to its first break — but nothing cuts it
-  // by length on the way to the fitter. `headline` does, at fifty-nine UTF-16
-  // units, and that is a cut in the wrong units made in the wrong place:
-  // measured, a key that is one grapheme — an `e` under a hundred combining
-  // accents — arrived at the fitter already missing forty-two of them, so the
-  // fitter segmented a name this product had altered and reported an honest
-  // width for the wrong string. Fitting is where a name gives up columns, and
-  // it gives them up at grapheme boundaries against cells the engine measured.
-  const [first = ""] = view.state.route.session.split("\n");
-  return first;
-}
-
-export function selectorRoomOf(widths: ReplMeasuredWidths | undefined): number | undefined {
-  return widths === undefined
-    ? undefined
-    : Math.max(0, headerRoomOf("transcript", widths) - TAB_GAP);
-}
-
 export function configureLabelOf(view: ReplView): string | undefined {
   const reading = view.live.sidekick;
   if (reading === undefined || reading.refusal !== undefined || !reading.current) {
@@ -17435,6 +17490,7 @@ function workspacePresentation(input: {
     window: string,
     rows?: number,
     room?: number,
+    belowSlot?: ReplSlot,
   ) => readonly ReplBox[];
   readonly chatColumn: (region: ReplRegion) => readonly ReplBox[];
   readonly viewports: ReplViewportSlot[];
@@ -17719,6 +17775,7 @@ function workspacePresentation(input: {
               SESSIONS_WINDOW,
               undefined,
               context.widths?.listBody,
+              "sessions-below",
             ),
           }),
         ],
