@@ -444,6 +444,11 @@ function settledSource(source: string, style: ReplRowStyle): readonly ReplReadin
 
 /** A formatter edit changes a line's prefix; an escaped control expands one code unit. */
 function originalSlice(formatted: string, display: string, original: string) {
+  // A structural prefix can format to an empty row. Selecting that row
+  // still includes the admitted spaces, even though it has no glyph offsets.
+  if (formatted.length === 0) {
+    return () => original;
+  }
   const added = formatted.length - original.length;
   const offsets: number[] = [];
   if (display !== formatted) {

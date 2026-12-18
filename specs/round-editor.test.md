@@ -17,7 +17,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -156,7 +157,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -191,7 +193,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -258,7 +261,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -326,7 +330,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -380,14 +385,16 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
             <Terminal.WaitForText text="› Round 1" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -420,7 +427,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -467,7 +475,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -522,7 +531,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -577,7 +587,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -597,7 +608,8 @@
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="› Round 1" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -631,7 +643,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -697,7 +710,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -724,7 +738,8 @@
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -769,7 +784,8 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -799,7 +815,8 @@
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
+            <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
