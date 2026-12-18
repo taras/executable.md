@@ -44,6 +44,7 @@ type ReadablePane = "reading" | "chat" | "transcript" | "inspection";
 
 /** One visible selectable row inside a readable pane. */
 export interface ReplSelectableRow {
+  readonly joinBefore?: string;
   readonly sourceSlice?: (from: number, to: number) => string;
   readonly key: string;
   readonly row: number;
@@ -80,6 +81,7 @@ export interface ReplEditorHit {
 }
 
 interface RawSelectableRow {
+  readonly joinBefore?: string;
   readonly sourceSlice?: (from: number, to: number) => string;
   readonly key: string;
   readonly row: number;
@@ -268,6 +270,7 @@ function rawReadingRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] 
       startColumn: Math.floor(bounds.x) + prefixCells,
       prefixChars,
       text: prepared.text,
+      ...(prepared.joinBefore && { joinBefore: prepared.joinBefore }),
       ...(prepared.sourceSlice && { sourceSlice: prepared.sourceSlice }),
       continuation: prepared.continuation,
     });
@@ -634,8 +637,8 @@ export function extractSelectedText(
     }
     const from = index === startRow ? startOffset : 0;
     const to = index === endRow ? endOffset : row.text.length;
-    if (index > startRow && !row.continuation) {
-      output += "\n";
+    if (index > startRow) {
+      output += row.continuation ? (row.joinBefore ?? "") : "\n";
     }
     output += row.sourceSlice?.(from, to) ?? row.text.slice(from, to);
   }

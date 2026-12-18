@@ -414,6 +414,20 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(page.screen().shows("Copied ")).toBe(false);
   });
 
+  it("copies the space between words when a full Output row ends at a word", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+    const line = "1234567890 ".repeat(4) + "ABCDE";
+    yield* submitRoundSource(page, line + " F");
+    const screen = yield* page.until("full-width Output", (one) => one.shows(line));
+    const start = screen.locate("ABCDE", roundPaneScope(screen));
+    const end = { column: screen.locate(line, roundPaneScope(screen)).column, row: start.row + 1 };
+    yield* page.drag(start, end);
+    yield* clipboard.waitForWrites(1);
+    expect(clipboard.writes).toEqual(["ABCDE F"]);
+  });
+
   it("copies whole and partial formatted Source in admitted coordinates", function* () {
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();

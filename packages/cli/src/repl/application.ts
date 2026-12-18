@@ -8372,7 +8372,7 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
 /**
  * Whether the selected work reading reserves the lifecycle status column.
  *
- * Settled document tabs use the entire pane. Live and inspected steps
+ * Settled document tabs use the entire padded body. Live and inspected steps
  * keep their lifecycle columns.
  */
 export function readingReservesStatus(view: ReplView): boolean {
@@ -17428,9 +17428,7 @@ function workspacePresentation(input: {
       box({
         id: `${body}:gutter`,
         region,
-        props: readingReservesStatus(view)
-          ? workspaceBodyProps(BODY_GUTTER, 1, inside)
-          : workspaceBodyProps(0, 0, inside),
+        props: workspaceBodyProps(BODY_GUTTER, 1, inside),
         children: [
           box({
             id: body,

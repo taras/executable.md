@@ -2670,14 +2670,28 @@ character.
 
 A line too long for its region is wrapped at the last word boundary that fits,
 and a word longer than the region is broken at the longest grapheme that fits.
-Whitespace is kept where it was typed, blank lines stay rows, and concatenating
-one line's rows recovers exactly the line. A continuation is set in to the
+Blank lines stay rows. Copying across a visual break recovers the corresponding
+logical text, including whitespace. A continuation is set in to the
 column its own line was written at, so a wrapped line is still read at its own
 depth; that indent is display, and no source byte or offset moves with it. The rail, the gap after it and the
 status column are reserved first, from measurements rather than character
 counts, and the column is wide enough for every reading a badge can hold —
 including a cleanup wait, which says two things at once — so an element
-settling cannot reflow the document beside it. In a completed Round, Source and Output begin in the first cell below the tabs and use every interior column. The pane boundaries enclose the document. The tab labels identify it. Source displays the in-process formatter’s indentation and XMD syntax colors. Copying selects the corresponding admitted text, including its original indentation. Opening or switching readings preserves that record. In recorded Output, one blank row separates a heading from adjacent blocks. A leading heading occupies the first document row and code retains its internal blank lines.
+settling cannot reflow the document beside it.
+
+In a completed Round, Source and Output leave one blank row below their
+equal-width tabs and two cells of padding on each side. The first document row
+is two rows below the tabs. Text wraps across the pane interior minus four
+cells. The pane boundaries enclose the document and the tab labels identify it.
+
+Source displays the in-process formatter’s indentation and XMD syntax colors.
+Copying selects the corresponding admitted text, including its original
+indentation. Opening or switching readings preserves that record. In recorded
+Output, a word that reaches the last usable column stays on that row. A single
+space before the next word becomes the visual break and is included when
+copying across it. One blank row separates a heading from adjacent blocks.
+A leading heading occupies the first document row. Code retains its internal
+blank lines.
 
 The Round editor keeps each source line on one row and scrolls it sideways to
 reveal the caret. Measure the outline and inset as part of the pane. Fit the

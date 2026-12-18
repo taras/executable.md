@@ -386,12 +386,12 @@ function written(
   prefix: string,
   style: ReplRowStyle,
   formatted: ReplMarkdownStore | undefined,
-  separateHeadings = false,
+  settledDocument = false,
 ): readonly ReplReadingLine[] {
   return Object.freeze(
     (
-      formatted?.lines(text, style.role, true, undefined, separateHeadings) ??
-      markdownLines(text, style.role, true, separateHeadings)
+      formatted?.lines(text, style.role, true, undefined, settledDocument) ??
+      markdownLines(text, style.role, true, settledDocument)
     ).map((one, index) =>
       Object.freeze({
         key: `${prefix}:${index}`,
