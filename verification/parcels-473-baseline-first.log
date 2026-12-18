@@ -1,0 +1,7 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/parcels-473-baseline.test.md'
+[xmd test] start test "Browse the two depot manifests across Rounds 473–479" at /private/tmp/story-1748-evidence/parcels-473-baseline.test.md:1:1
+[xmd test] pass test "Browse the two depot manifests across Rounds 473–479" at /private/tmp/story-1748-evidence/parcels-473-baseline.test.md:1:1
+
+
+/private/tmp/ready-1744/.bench/504403e4-08f8-49a9-a5e7-e36172a1a508/parcel-wide.png
+/private/tmp/ready-1744/.bench/504403e4-08f8-49a9-a5e7-e36172a1a508/parcel-compact.png
