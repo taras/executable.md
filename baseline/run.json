@@ -1,0 +1,34 @@
+{
+  "id": "f09807b1-397a-415d-84fe-67f4f4709781",
+  "revision": "c688c7366f32bbb1d6374d023a23d4ff7bc7a019",
+  "dirty": false,
+  "columns": 160,
+  "rows": 36,
+  "entry": "/private/tmp/ready-1744/packages/cli/src/deno.ts",
+  "worktree": "/private/tmp/ready-1744",
+  "command": [
+    "deno",
+    "run",
+    "--allow-all",
+    "--quiet",
+    "--cached-only",
+    "--frozen",
+    "--node-modules-dir=none",
+    "--config",
+    "/private/tmp/ready-1744/deno.json",
+    "/private/tmp/ready-1744/packages/cli/src/deno.ts",
+    "repl",
+    "--approve-reads",
+    "--plugin",
+    "/private/tmp/ready-1744/examples/repl-bench/lib/wheel-permission.ts"
+  ],
+  "denoDir": "/Users/tarasmankovski/Library/Caches/deno",
+  "directory": "/private/tmp/ready-1744/.bench/f09807b1-397a-415d-84fe-67f4f4709781",
+  "cwd": "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-tempdir-jClLSB",
+  "home": "/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-XTy31h",
+  "args": [
+    "--approve-reads",
+    "--plugin",
+    "/private/tmp/ready-1744/examples/repl-bench/lib/wheel-permission.ts"
+  ]
+}

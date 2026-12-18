@@ -1,0 +1,5 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/pinned-before-fixed.test.md'
+[xmd test] start test "A completed later Round cannot own an earlier parcel prompt" at /private/tmp/story-1748-evidence/pinned-before-fixed.test.md:1:1
+[xmd test] pass test "A completed later Round cannot own an earlier parcel prompt" at /private/tmp/story-1748-evidence/pinned-before-fixed.test.md:1:1
+/private/tmp/ready-1744/.bench/f09807b1-397a-415d-84fe-67f4f4709781/before-round-attribution.png
+/private/tmp/ready-1744/.bench/f09807b1-397a-415d-84fe-67f4f4709781/before-attribution-compact.png

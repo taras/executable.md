@@ -1,0 +1,20 @@
+ XMD REPL session 16fa517b4acd8… Ready for Round 3  [ ] Show token usage
+   * Sessions      Rounds      Sidekick  > + New Round                  
+ TRANSCRIPT                                              All sessions ▾ 
+                                                                        
+ ── Round 2 ──                                                          
+   fixture · xmd:v1:01617d028a70e4e4:a879570e323a045d:ea53b339e7cfbcf3  
+   [A] Count no · failed, recorded                                      
+       Permission prompt completed.                                     
+       Expected one prompt and exactly one decision selecting Choi…     
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+ History   1 ✓  2 ✓  ── HEAD · SETTLED                            [exit]
