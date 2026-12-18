@@ -239,8 +239,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Click at={history} />
       <ReplBench.WaitForText text="Positions" row={history.row} as="rail" />
       <ReplBench.Click at={rail} />
-      <ReplBench.WaitForText text="[Positions]" as="positions" />
-      <ReplBench.Click at={positions} />
       <ReplBench.WaitForText text="1 · Entry 1 admitted" as="earlier" />
       <ReplBench.Click at={earlier} />
       <ReplBench.WaitForText text="[live]" />
@@ -270,8 +268,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Click at={history} />
       <ReplBench.WaitForText text="Positions" row={history.row} as="rail" />
       <ReplBench.Click at={rail} />
-      <ReplBench.WaitForText text="[Positions]" as="positions" />
-      <ReplBench.Click at={positions} />
       <ReplBench.WaitForText text="1 · Entry 1 admitted" as="earlier" />
       <ReplBench.Click at={earlier} />
       <ReplBench.WaitForText text="[live]" />

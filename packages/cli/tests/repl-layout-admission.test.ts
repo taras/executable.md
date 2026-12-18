@@ -1267,7 +1267,7 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     ).state;
     yield* presenter.commit(
       viewOf(model, WIDE, {
-        state: { ...history, historyPositions: true },
+        state: history,
         focused: focusedKey(presenter),
       }),
     );
@@ -1275,14 +1275,14 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     expect(focusedKey(presenter)).toBe(marker);
     const before = yield* presenter.commit(
       viewOf(model, WIDE, {
-        state: { ...history, historyPositions: true },
+        state: history,
         focused: focusedKey(presenter),
       }),
     );
     const closeAt = before.boundsOf("drawer:close");
     expect(closeAt).toBeDefined();
     const refused = reduceRepl(
-      { ...history, historyPositions: true },
+      history,
       { kind: "select-scope", scopes: ["entry-1", "Nowhere-9"] },
       model,
       IDLE,
@@ -1516,7 +1516,7 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
         .map((row) => row.slice(layer.x, layer.x + layer.width).trim());
       const inside = presenter.grid.textIn(layer).join("\n");
       expect(covered.some((row) => row.length > 4)).toBe(true);
-      expect(inside).toContain("History");
+      expect(inside).toContain("Positions");
       for (const row of covered) {
         if (
           row.length >= 4 &&
@@ -1813,7 +1813,7 @@ describe("Owned footer, History and single-field inventory", () => {
     ).state;
     const presenter = yield* usePresenter(WIDE);
     const resolved = viewFor(
-      { ...state, historyPositions: true },
+      state,
       projection.value,
       IDLE,
       WIDE,

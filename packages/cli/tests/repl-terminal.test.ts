@@ -1,4 +1,3 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
 /**
  * The terminal platform (#848 F1, H1, H2).
  *
@@ -2648,7 +2647,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
   beforeEach(journalBeforeEach(OWNER));
   it("TL6: a drawer is visible with its way out while the footer remains readable", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openHistoryRounds(page);
+    yield* openHistoryPositions(page);
     const opened = yield* page.until("the History drawer", (one) => one.shows("[close]"));
     expect(opened.shows("History")).toBe(true);
     expect(opened.rows.at(-1)).toContain("History");
@@ -2657,7 +2656,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openHistoryRounds(page);
+    yield* openHistoryPositions(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
 
     const narrow = yield* page.resize(NARROW);
@@ -2719,7 +2718,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
     yield* draftText(page, "kept in the Draft");
-    yield* openHistoryRounds(page);
+    yield* openHistoryPositions(page);
     yield* page.until("the History drawer", (one) => one.shows("[close]"));
     yield* page.type("stray");
     yield* page.press("[close]");
@@ -3122,7 +3121,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     );
     // Selecting an earlier position and closing the drawer keeps that
     // selection and the draft untouched.
-    yield* page.press("Entry 1 admitted", { rightOf: "[Rounds]" });
+    yield* page.press("Entry 1 admitted", { rightOf: "[close]" });
     yield* page.until("the first position retained", (one) => one.shows("[live]"));
     yield* closeDrawer(page);
     expect(page.screen().shows("[live]")).toBe(true);

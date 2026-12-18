@@ -1174,7 +1174,6 @@ export interface ReplState {
     /** The control that held focus in the interrupted modal, where known. */
     readonly focus?: string;
   };
-  readonly historyPositions?: boolean;
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
   readonly confirmingDiscard?: boolean;
@@ -1514,7 +1513,7 @@ export interface ReplView {
    * band is a map of the whole recorded order, because the positions after
    * the selected one are where a reader can go next. It is a marker and a
    * kind each — nothing a later position holds crosses — and it reaches the
-   * band and the History drawer only. Every other pane gets the prefix.
+   * band and the Positions drawer only. Every other pane gets the prefix.
    */
   readonly navigation: ReplHistoryNavigation;
   readonly selection: ReplSelection;
@@ -2080,7 +2079,7 @@ export function permissionPresentable(state: ReplState, focused?: string): boole
  *
  * Everything else stands: the draft, the surface, the conversation filter and
  * the marker itself. The drawers that go are the two that open over a scope; the
- * History drawer is how a person reached this position and belongs to no scope
+ * Positions drawer is how a person reached this position and belongs to no scope
  * at all.
  *
  * Only at a frozen position, and only when the entry is really absent. A
@@ -2994,9 +2993,9 @@ export function reduceRepl(
           state.catalog);
       return navigate(
         heldHistory
-          ? { ...state, heldHistory: true, historyPositions: false, historyLevel: undefined }
+          ? { ...state, heldHistory: true, historyLevel: undefined }
           : action.drawer.kind === "history"
-            ? { ...state, historyPositions: false, historyLevel: undefined }
+            ? { ...state, historyLevel: undefined }
             : state,
         model,
         {
@@ -3457,22 +3456,6 @@ export function reduceRepl(
         },
       };
     }
-    case "history-positions":
-      return settled({
-        ...state,
-        historyPositions: !state.historyPositions,
-        viewports: {
-          ...state.viewports,
-          readings: {
-            ...state.viewports.readings,
-            [readingKeyOf(state, { kind: "history" }) ?? ""]: 0,
-          },
-        },
-        restore:
-          action.marker === undefined
-            ? undefined
-            : Object.freeze({ kind: "reveal", key: `drawer:marker:${action.marker}` }),
-      });
     case "select-marker": {
       // Adopted rather than resolved here: a position is a *different reading* of
       // the file, and this model is the one the view being left was built from.
@@ -9605,16 +9588,14 @@ function drawerFor(
     ? content.map((one) => one.described)
     : windowed(content, context, entering, view.focused, asking, reveals);
   const readings =
-    view.selection.drawers.at(-1)?.kind === "history" && !view.state.historyPositions
+    configuring &&
+    view.focused !== "drawer:reading:anchor" &&
+    admitted.some((one) => {
+      const read = readDescription(one.description);
+      return isControl(read.component, read.input);
+    })
       ? admitted
-      : configuring &&
-          view.focused !== "drawer:reading:anchor" &&
-          admitted.some((one) => {
-            const read = readDescription(one.description);
-            return isControl(read.component, read.input);
-          })
-        ? admitted
-        : anchored(admitted, "drawer:reading:anchor", "drawer", view.focused);
+      : anchored(admitted, "drawer:reading:anchor", "drawer", view.focused);
   for (const placed of readings) {
     rows.push(placed);
   }
@@ -9707,25 +9688,6 @@ function drawerFor(
   }
   if (!inline && drawable && offered("footer:exit")) {
     rows.push(exit);
-  }
-  if (view.selection.drawers.at(-1)?.kind === "history") {
-    const marker = (
-      view.state.historyPositions
-        ? [...view.navigation.checkpoints].reverse().find((one) => one.kind === "entry")
-        : view.navigation.checkpoints.at(-1)
-    )?.marker;
-    rows.push(
-      row(
-        "drawer:history:positions",
-        view.state.historyPositions ? "[Rounds]" : "[Positions]",
-        {
-          select: "history-positions",
-          ...(marker === undefined ? {} : { marker }),
-        },
-        styleOf("action"),
-        { here: view.focused },
-      ),
-    );
   }
   if (!configuring && !(view.state.confirmingDiscard && view.selection.drawers.length === 0)) {
     rows.push(
@@ -10097,22 +10059,6 @@ function messageRows(
   return question.message.split("\n").map((text) => ({ text, runs: sourceRuns(text) }));
 }
 
-/** The retained destinations shared by round drawing and viewport admission. */
-function historyRounds(view: ReplView) {
-  if (view.selection.drawers.at(-1)?.kind !== "history" || view.state.historyPositions) {
-    return undefined;
-  }
-  const points = numbered(view.navigation);
-  const outcomes = new Map(
-    points.filter((one) => one.point.kind === "terminal").map((one) => [one.entry, one]),
-  );
-  const rounds = points
-    .filter((one) => one.point.kind === "entry")
-    .reverse()
-    .map((input) => ({ input, output: outcomes.get(input.entry) }));
-  return rounds.length === 0 ? undefined : rounds;
-}
-
 function drawerContent(
   view: ReplView,
   width: number,
@@ -10252,135 +10198,37 @@ function drawerContent(
     );
     dismissing = request.key;
   } else if (open.kind === "history") {
-    title = "History";
-    // Both views use the whole recorded navigation, including positions beyond
-    // the selected prefix, without reading their payloads.
-    const rounds = historyRounds(view);
-    if (rounds === undefined) {
-      const points = numbered(view.navigation);
-      historyWindowed = historyWindow !== undefined && points.length > 0 ? true : undefined;
-      const from = historyWindow?.from ?? 0;
-      const end = Math.min(points.length, from + (historyWindow?.count ?? points.length));
-      for (let index = from; index < end; index++) {
-        const position = points.length - 1 - index;
-        const one = points[position];
-        const newer = index === from ? points[position + 1] : undefined;
-        const older = index === end - 1 ? points[position - 1] : undefined;
-        const up = newer === undefined ? undefined : `drawer:marker:${newer.point.marker}`;
-        const down = older === undefined ? undefined : `drawer:marker:${older.point.marker}`;
-        content.push({
-          described: row(
-            `drawer:marker:${one.point.marker}`,
-            padControl(pointLabel(one.point, one.ordinal, one.entry), width),
-            {
-              select: "marker",
-              marker: one.point.marker,
-              reveal: {
-                ...(up === undefined ? {} : { ArrowUp: up, "Alt+ArrowUp": up }),
-                ...(down === undefined ? {} : { ArrowDown: down, "Alt+ArrowDown": down }),
-              },
+    title = "Positions";
+    const points = numbered(view.navigation);
+    historyWindowed = historyWindow !== undefined && points.length > 0 ? true : undefined;
+    const from = historyWindow?.from ?? 0;
+    const end = Math.min(points.length, from + (historyWindow?.count ?? points.length));
+    for (let index = from; index < end; index++) {
+      const position = points.length - 1 - index;
+      const one = points[position];
+      const newer = index === from ? points[position + 1] : undefined;
+      const older = index === end - 1 ? points[position - 1] : undefined;
+      const up = newer === undefined ? undefined : `drawer:marker:${newer.point.marker}`;
+      const down = older === undefined ? undefined : `drawer:marker:${older.point.marker}`;
+      content.push({
+        described: row(
+          `drawer:marker:${one.point.marker}`,
+          padControl(pointLabel(one.point, one.ordinal, one.entry), width),
+          {
+            select: "marker",
+            marker: one.point.marker,
+            reveal: {
+              ...(up === undefined ? {} : { ArrowUp: up, "Alt+ArrowUp": up }),
+              ...(down === undefined ? {} : { ArrowDown: down, "Alt+ArrowDown": down }),
             },
-            styleOf("history", {
-              selected: view.state.route.at === one.point.marker,
-              inspected: true,
-            }),
-            { here: view.focused },
-          ),
-        });
-      }
-    } else {
-      const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
-      historyWindowed = historyWindow === undefined ? undefined : true;
-      const from = historyWindow?.from ?? 0;
-      const visible =
-        historyWindow === undefined ? rounds : rounds.slice(from, from + historyWindow.count);
-      const numberWidth = String(rounds[0].input.entry).length;
-      // Keyboard neighbours still come from the whole list.
-      for (const [offset, round] of visible.entries()) {
-        const index = from + offset;
-        const { input, output } = round;
-        const older = rounds[index + 1]?.input;
-        const newer = rounds[index - 1]?.input;
-        const neighbours = {
-          Home: `drawer:marker:${rounds[0].input.point.marker}`,
-          End: `drawer:marker:${rounds[rounds.length - 1].input.point.marker}`,
-        };
-        const control = (point: typeof input, part: "in" | "out") =>
-          row(
-            `drawer:marker:${point.point.marker}`,
-            part,
-            {
-              select: "marker",
-              marker: point.point.marker,
-              historyRound: String(input.entry),
-              historySelected: view.state.route.at === point.point.marker,
-              reveal: {
-                ...neighbours,
-                ArrowDown: `drawer:marker:${older?.point.marker ?? point.point.marker}`,
-                ArrowUp: `drawer:marker:${newer?.point.marker ?? point.point.marker}`,
-                ...(part === "in" && output !== undefined
-                  ? { "Alt+ArrowDown": `drawer:marker:${output.point.marker}` }
-                  : older === undefined
-                    ? {}
-                    : { "Alt+ArrowDown": `drawer:marker:${older.point.marker}` }),
-                ...(part === "out"
-                  ? { "Alt+ArrowUp": `drawer:marker:${input.point.marker}` }
-                  : newer === undefined
-                    ? {}
-                    : {
-                        "Alt+ArrowUp": `drawer:marker:${(rounds[index - 1].output ?? newer).point.marker}`,
-                      }),
-                ...(part === "in" && output !== undefined
-                  ? { ArrowRight: `drawer:marker:${output.point.marker}` }
-                  : part === "out"
-                    ? { ArrowLeft: `drawer:marker:${input.point.marker}` }
-                    : {}),
-              },
-            },
-            styleOf("action", {
-              selected: view.state.route.at === point.point.marker,
-              inspected: true,
-            }),
-            { here: view.focused },
-          );
-        const entry = entries.get(input.entry);
-        const status = entry === undefined ? undefined : workState(entry, view.model, view.live);
-        const glyph =
-          status === undefined
-            ? " "
-            : status.word === "UNFINISHED"
-              ? "·"
-              : status.word.split(" ")[0];
-        const heading = line(
-          `drawer:round:${input.point.marker}`,
-          glyph,
-          status?.style ?? styleOf("metadata"),
-        );
-        const roundPart = (part: string, label: string) =>
-          describeNode<ReplAction>({
-            key: `${heading.key}:${part}`,
-            component: LINE,
-            input: { label, historyRound: String(input.entry) },
-          });
-        const read = readDescription(heading.description);
-        content.push({
-          described: {
-            ...heading,
-            description: describeNode<ReplAction>({
-              key: read.key,
-              component: read.component,
-              input: { ...fields(read.input), historyRound: String(input.entry) },
-              children: [
-                control(input, "in").description,
-                roundPart("number", String(input.entry).padStart(numberWidth)),
-                output === undefined
-                  ? roundPart("empty", " ".repeat(focusPrefixed("out", false).length))
-                  : control(output, "out").description,
-              ],
-            }),
           },
-        });
-      }
+          styleOf("history", {
+            selected: view.state.route.at === one.point.marker,
+            inspected: true,
+          }),
+          { here: view.focused },
+        ),
+      });
     }
   } else {
     const question = view.live.question;
@@ -12533,7 +12381,6 @@ function slotOf(key: string): ReplSlot | undefined {
     return "drawer-title";
   }
   if (
-    key === "drawer:history:positions" ||
     key === "drawer:close" ||
     key === "drawer:configure:apply" ||
     key === "drawer:configure:close" ||
@@ -12677,7 +12524,6 @@ function slotOf(key: string): ReplSlot | undefined {
 
 /** One classified candidate: what it is, and what measurement would draw. */
 interface ReplCandidate {
-  readonly historyRound?: string;
   readonly drawerGroup?: string;
   readonly buttonGroup?: string;
   readonly partWidth?: number;
@@ -12749,20 +12595,11 @@ function candidatesOf(
         ...(typeof buttonGroup === "string" ? { buttonGroup } : {}),
         ...(typeof width === "number" ? { partWidth: width } : {}),
         ...(read.component === FIELD ? { field: read } : {}),
-        ...(typeof fields(read.input)?.["historyRound"] === "string"
-          ? { historyRound: String(fields(read.input)?.["historyRound"]) }
-          : {}),
         slot,
         text: measurementTextOf(read.component, read.input),
         control: isControl(read.component, read.input),
         ...(fields(read.input)?.["button"] === true ? { button: true } : {}),
-        style:
-          styles.get(read.key) ??
-          (typeof fields(read.input)?.["historyRound"] === "string"
-            ? styleOf(isControl(read.component, read.input) ? "action" : "output", {
-                selected: fields(read.input)?.["historySelected"] === true,
-              })
-            : ORDINARY),
+        style: styles.get(read.key) ?? ORDINARY,
         runs: runs.get(read.key),
       });
     }
@@ -12873,7 +12710,6 @@ function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
 }
 
 function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undefined): ReplBox[] {
-  const groups = new Map<string, ReplCandidate[]>();
   const boxes: ReplBox[] = [];
   const drawerGroups = new Map<string, ReplCandidate[]>();
   for (const candidate of candidates) {
@@ -12892,24 +12728,8 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
       } else {
         group.push(candidate);
       }
-    } else if (candidate.historyRound === undefined) {
-      boxes.push(rowBox(candidate, "drawer", width));
     } else {
-      const group = groups.get(`box:drawer:round:${candidate.historyRound}`);
-      if (group !== undefined) {
-        group.push(candidate);
-      } else {
-        const children = [candidate];
-        groups.set(`box:drawer:round:${candidate.historyRound}`, children);
-        boxes.push(
-          box({
-            id: `box:drawer:round:${candidate.historyRound}`,
-            region: "drawer",
-            props: partsRowProps(1, 1, width),
-            children: children.map((one) => rowBox(one, "drawer", undefined)),
-          }),
-        );
-      }
+      boxes.push(rowBox(candidate, "drawer", width));
     }
   }
   return boxes.map((one) => {
@@ -12936,24 +12756,7 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
         ),
       });
     }
-    const group = groups.get(one.id);
-    return group === undefined
-      ? one
-      : box({
-          ...one,
-          children: [...group.slice(1), group[0]].map((candidate) =>
-            box({
-              id: `box:drawer:${candidate.key}`,
-              key: candidate.key,
-              region: "drawer",
-              props: CONTROL_PROPS,
-              text: candidate.text,
-              control: candidate.control,
-              style: candidate.style,
-              runs: candidate.runs,
-            }),
-          ),
-        });
+    return one;
   });
 }
 
@@ -14276,19 +14079,11 @@ function offsetFor(
   const requested = view.state.restore;
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     if (requested?.kind === "reveal" && capacity > 0) {
-      const rounds = historyRounds(view);
       const points = view.navigation.checkpoints;
       const at =
-        rounds === undefined
-          ? points.length -
-            1 -
-            points.findIndex((point) => requested.key === `drawer:marker:${point.marker}`)
-          : rounds.findIndex(
-              (round) =>
-                requested.key === `drawer:marker:${round.input.point.marker}` ||
-                (round.output !== undefined &&
-                  requested.key === `drawer:marker:${round.output.point.marker}`),
-            );
+        points.length -
+        1 -
+        points.findIndex((point) => requested.key === `drawer:marker:${point.marker}`);
       if (at >= 0 && at < total) {
         return Math.min(Math.max(held, at - capacity + 1), at);
       }
@@ -14439,7 +14234,7 @@ function totalOf(
   // The same prepared rows the drawing pass consumes, so what this window
   // admits and what it draws cannot disagree about how tall a notice is.
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
-    return historyRounds(view)?.length ?? Math.max(1, view.navigation.checkpoints.length);
+    return Math.max(1, view.navigation.checkpoints.length);
   }
   return drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ?? 0;
 }
@@ -16575,7 +16370,7 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
  * Built from the whole-file navigation, so frozen readings still show positions
  * after the selection without revealing their later outcomes. On live screens,
  * activating History opens inline ranges and the Positions control that opens
- * the History drawer; on frozen prefixes, History opens that drawer directly.
+ * the Positions drawer; on frozen prefixes, History opens that drawer directly.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (

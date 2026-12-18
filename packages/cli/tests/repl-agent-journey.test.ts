@@ -1923,7 +1923,7 @@ function readingRetained(one: ScreenReading): boolean {
 }
 
 function* chooseMarker(page: ReplPage, name: string): Operation<void> {
-  yield* page.press(name, { rightOf: "[Rounds]" });
+  yield* page.press(name, { rightOf: "[close]" });
   yield* page.until("the retained position", readingRetained);
 }
 

@@ -102,8 +102,7 @@ function* pressHistory(
   if (!selected.ok || selected.value.outcome !== "action") {
     throw new Error("Positions was not actionable");
   }
-  const opened = reduceRepl(ranges, selected.value.action, model, LIVE).state;
-  return reduceRepl(opened, { kind: "history-positions" }, model, LIVE).state;
+  return reduceRepl(ranges, selected.value.action, model, LIVE).state;
 }
 
 function markers(observed: Observed): readonly string[] {
@@ -111,7 +110,7 @@ function markers(observed: Observed): readonly string[] {
 }
 
 describe("History over a long retained history", () => {
-  it("keeps scrolled round buttons in place after a pointer selection", function* () {
+  it("keeps scrolled checkpoint rows in place after a pointer selection", function* () {
     const model = yield* largeHistory();
     const presenter = yield* usePresenter(NARROW);
     const closed = initialState("history-round-alignment");
@@ -130,12 +129,11 @@ describe("History over a long retained history", () => {
       first.committed.admission,
     ).state;
     const before = yield* presenter.commit(viewOf(scrolled, model, NARROW));
-    const newer = model.entries[56];
-    const target = model.entries[53];
-    const input = "drawer:marker:" + newer.scope.marker;
+    const target = model.entries[56];
+    const input = "drawer:marker:" + target.scope.marker;
     const outcome = model.checkpoints.filter((point) => point.kind === "terminal")[56];
     const output = "drawer:marker:" + outcome.marker;
-    const clicked = before.boundsOf("drawer:marker:" + target.scope.marker);
+    const clicked = before.boundsOf(input);
     if (clicked === undefined) {
       throw new Error("The selected round is outside the scrolled window");
     }
@@ -153,7 +151,7 @@ describe("History over a long retained history", () => {
       ...model,
       selection: target.scope.marker,
       head: false,
-      entries: [...model.entries.slice(0, 53), { ...target, terminal: undefined }],
+      entries: [...model.entries.slice(0, 56), { ...target, terminal: undefined }],
     };
     const resolved = viewFor(
       selected,
@@ -354,7 +352,6 @@ describe("History over a long retained history", () => {
     const closed = initialState("public-history-capacity");
     const opened = Object.freeze({
       ...closed,
-      historyPositions: true,
       route: Object.freeze({
         ...closed.route,
         drawers: Object.freeze([Object.freeze({ kind: "history" as const })]),
