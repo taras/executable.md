@@ -48,11 +48,18 @@ import {
   reserveFor,
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
-import { useCountingRenderer, usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
+import {
+  measuringContext,
+  useCountingRenderer,
+  usePresenter,
+  windowOf,
+} from "./fixtures/repl/presentation.ts";
 import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
-import { runText, tokenRuns } from "../src/repl/description.ts";
+import { fields, readDescription, runText, tokenRuns } from "../src/repl/description.ts";
+import type { ReplDescription } from "../src/repl/description.ts";
+import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
@@ -64,6 +71,7 @@ import {
   focusSettled,
   initialState,
   NO_AGENT,
+  presentationFor,
   READING_WINDOW,
   reduceRepl,
   readingReservesStatus,
@@ -301,6 +309,69 @@ describe("inline Round reading", () => {
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
   });
 
+  it("reads the caller’s Markdown child through two forwarding definitions", function* () {
+    const source = "<C>\n  <B />\n</C>";
+    const content = "<Content />";
+    const c = scope({
+      kind: "component",
+      key: "C-1",
+      name: "C",
+      path: "C.md",
+      position: at(0),
+      source: "<D>\n  <Content />\n</D>",
+      scopes: [
+        scope({
+          kind: "component",
+          key: "D-1",
+          name: "D",
+          source: content,
+          path: "D.md",
+          position: { ...at(0), path: "C.md" },
+        }),
+      ],
+    });
+    const b = scope({
+      kind: "component",
+      key: "B-1",
+      name: "B",
+      path: "B.md",
+      position: at(source.indexOf("<B")),
+      source: "<CountParcel />",
+    });
+    const entry = entryOf(source, { scope: scope({ source, scopes: [c, b] }) });
+    const calls = [
+      { name: "C", position: c.position },
+      { name: "D", parent: "entry-1#1", position: c.scopes[0].position },
+      { name: "B", parent: "entry-1#2", position: b.position },
+      { name: "CountParcel", parent: "entry-1#3", position: { ...at(0), path: "B.md" } },
+    ];
+    const sources = roundSources();
+    const live = roundDocument(entry, observing(calls), undefined, undefined, sources);
+    expect(live?.crumbs.map((crumb) => crumb.name)).toEqual([
+      "Round 1",
+      "C",
+      "D",
+      "B",
+      "CountParcel",
+    ]);
+    expect(live?.crumbs.find((crumb) => crumb.name === "B")?.scopes).toEqual(["entry-1", "B-1"]);
+    expect(documentLines(live?.passages ?? []).map((line) => line.text)).toEqual([
+      "<C>",
+      "  <CountParcel />",
+      "</C>",
+    ]);
+    const returned = observing(
+      calls.map((call, i) =>
+        i === 0 ? call : { ...call, phase: "settled", rendered: "Parcel counted." },
+      ),
+    );
+    expect(
+      documentLines(
+        roundDocument(entry, returned, undefined, undefined, sources)?.passages ?? [],
+      ).map((line) => line.text),
+    ).toEqual(["<C>", "  Parcel counted.", "</C>"]);
+  });
+
   it("preserves the authored columns of a multiline delimiter at both sizes", () =>
     withRenderer(function* (renderer) {
       const text = '  <Sleep\n    duration="10s"\n  />';
@@ -413,7 +484,76 @@ describe("inline Round reading", () => {
     );
     expect(folded.from).toBeLessThan(held.from);
     expect(presenter.grid.rows()[pendingRow]).toContain(pending);
+
+    // Resuming live follow clears the manual anchor and moves upward only far
+    // enough to place the earlier instruction on the first visible row.
+    const resumed = reduceRepl(scrolled, { kind: "go-live" }, live.model, live.live, before).state;
+    expect(resumed.viewports.roundAnchor).toBeUndefined();
+    const liveTop = windowOf(
+      (yield* presenter.commit(view(entered, resumed))).committed.admission,
+      READING_WINDOW,
+    );
+    expect(liveTop.round?.rows[liveTop.from]?.key).toBe("instruction:entry-1#2");
   });
+
+  it("aligns badges at the inner status column across authored indentation and wrapping", () =>
+    withRenderer(function* (renderer) {
+      const longCall = '<Sleep duration="10s" label="very-long-wrapped-attribute-value" />';
+      const pairedText = ["<Outer>", `  ${longCall}`, `  ${sleep}`, "</Outer>"].join("\n");
+      const pairedDocument = roundDocument(
+        entryOf(pairedText),
+        observing([
+          { name: "Outer", position: at(0) },
+          { name: "Sleep", parent: "entry-1#1", position: at(pairedText.indexOf(longCall)) },
+        ]),
+        undefined,
+        undefined,
+        roundSources(),
+      );
+      if (pairedDocument === undefined) {
+        throw new Error("Expected a reading for the paired Round");
+      }
+      const lines = documentLines(pairedDocument.passages);
+      const pendingLine = lines.find((line) => line.text === `  ${sleep}`);
+      if (pendingLine === undefined) {
+        throw new Error("Expected pending sibling line in paired Round");
+      }
+      expect(pendingLine.badge).toBeUndefined();
+      for (const width of [42, 56]) {
+        const prepared = yield* prepareReading(renderer, WIDE, lines, width);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+        const badged = rows.filter((text) => text.endsWith("● ACTIVE"));
+        expect(badged.length).toBe(2);
+        expect(badged.map((text) => text.length)).toEqual([width, width]);
+        expect(badged.every((text) => / ● ACTIVE$/.test(text))).toBe(true);
+        expect(badged[0]).toContain("<Outer>");
+        expect(badged[1]).toContain("  <Sleep");
+        expect(rows.filter((text) => text.startsWith("▶"))).toEqual([badged[1]]);
+        expect(
+          prepared.value.rows.some(
+            (row) => row.line === "instruction:entry-1#2" && row.continuation,
+          ),
+        ).toBe(true);
+        expect(
+          prepared.value.rows
+            .filter((row) => row.continuation)
+            .every((row) => row.badge === undefined),
+        ).toBe(true);
+        expect(recovered(prepared.value).get(pendingLine.key)).toBe(`  ${sleep}`);
+        const pendingPrepared = prepared.value.rows.filter((row) => row.line === pendingLine.key);
+        expect(pendingPrepared.length).toBeGreaterThan(0);
+        if (width === 56) {
+          expect(pendingPrepared.length).toBe(1);
+        }
+        expect(pendingPrepared.every((row) => row.badge === undefined)).toBe(true);
+        expect(
+          pendingPrepared.every((row) => !runText(readingRuns(prepared.value, row)).includes("●")),
+        ).toBe(true);
+      }
+    }));
 
   it("reads the recorded definition and identifies a call without a recorded definition", function* () {
     const calls = [first, second, timer];
@@ -427,6 +567,126 @@ describe("inline Round reading", () => {
       source: '<Sleep duration="10s" />',
       passages: [],
     });
+    const tsSource = "<TaxRate />";
+    const tsEntry = entryOf(tsSource, {
+      scope: scope({
+        source: tsSource,
+        scopes: [
+          scope({
+            kind: "component",
+            name: "TaxRate",
+            key: "tax-rate-ts",
+            path: "TaxRate.ts",
+            source: "export default function TaxRate() { return '8%'; }",
+            position: at(0),
+          }),
+        ],
+      }),
+    });
+    const tsDocument = roundDocument(
+      tsEntry,
+      observing([{ name: "TaxRate", position: at(0) }]),
+      "entry-1#1",
+      undefined,
+      roundSources(),
+    );
+    expect(tsDocument).toMatchObject({
+      inspection: "Invocation",
+      source: tsSource,
+      passages: [],
+    });
+  });
+
+  it("maps the follow control from running to Completed when pinned at completion", function* () {
+    function followInput(state: ReturnType<typeof initialState>, model: ReplModel, live: ReplLive) {
+      const built = viewFor(state, model, live, WIDE);
+      if (!built.ok) {
+        throw built.error;
+      }
+      const view = withWorkspace(built.value, workspaceOf(model));
+      const stack: ReplDescription<ReplAction>[] = [
+        ...presentationFor(view, measuringContext(WIDE)).descriptions,
+      ];
+      for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+        const read = readDescription(current);
+        if (read.key === "work:follow") {
+          return fields(read.input);
+        }
+        stack.push(...read.children);
+      }
+      return undefined;
+    }
+
+    const activeLifecycle = observing([first, second, timer]);
+    const runningModel: ReplModel = Object.freeze({
+      selection: undefined,
+      head: true,
+      entries: Object.freeze([recorded]),
+      settled: false,
+      terminal: undefined,
+      checkpoints: Object.freeze([]),
+      transcript: Object.freeze([]),
+      turns: Object.freeze([]),
+      sessions: Object.freeze([]),
+    });
+    const base = initialState("exec-1");
+    const runningState = Object.freeze({
+      ...base,
+      route: Object.freeze({ ...base.route, scopes: Object.freeze([recorded.key]) }),
+    });
+    const runningLive: ReplLive = Object.freeze({
+      output: "",
+      question: undefined,
+      expansion: "playing",
+      pausable: false,
+      running: true,
+      agent: NO_AGENT,
+      lifecycle: activeLifecycle,
+    });
+    expect(followInput(runningState, runningModel, runningLive)).toMatchObject({
+      label: "● running",
+      name: "Follow running component",
+      select: "live",
+    });
+
+    const pinnedDoc = roundDocument(
+      recorded,
+      activeLifecycle,
+      "entry-1#2",
+      undefined,
+      roundSources(),
+    );
+    const finishedEntry = entryOf(source, {
+      scope: recorded.scope,
+      terminal: settled("ok", "Final receipt"),
+      settled: true,
+    });
+    const finishedModel: ReplModel = Object.freeze({
+      ...runningModel,
+      entries: Object.freeze([finishedEntry]),
+      settled: true,
+      terminal: finishedEntry.terminal,
+    });
+    const finishedLive: ReplLive = Object.freeze({
+      ...runningLive,
+      running: false,
+      lifecycle: NO_LIFECYCLE,
+    });
+    const pinnedState = Object.freeze({ ...runningState, pinnedDocument: pinnedDoc });
+    expect(followInput(pinnedState, finishedModel, finishedLive)).toMatchObject({
+      label: "Completed",
+      select: "read-round",
+      entry: finishedEntry.key,
+      tab: "output",
+    });
+    const opened = reduceRepl(
+      pinnedState,
+      { kind: "read-round", entry: finishedEntry.key, tab: "output" },
+      finishedModel,
+      finishedLive,
+    ).state;
+    expect(opened.pinnedDocument).toBeUndefined();
+    expect(opened.route.tab).toBe("output");
   });
 });
 

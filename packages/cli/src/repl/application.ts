@@ -29,7 +29,7 @@ import { usageSummary } from "./usage.ts";
  * adoption; a refusal preserves the standing route, selection and draft.
  */
 
-import type { ReplFocusHint } from "./focus-hints.ts";
+import { FOLLOW_RUNNING_COMPONENT, type ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
@@ -15404,8 +15404,10 @@ function workspaceHeadings(
     items.push(
       row(
         "work:follow",
-        completed ? "completed" : "● running",
-        completed ? { select: "read-round", entry: entry.key, tab: "output" } : { select: "live" },
+        completed ? "Completed" : "● running",
+        completed
+          ? { select: "read-round", entry: entry.key, tab: "output" }
+          : { select: "live", name: FOLLOW_RUNNING_COMPONENT },
         state.style,
         { here: view.focused, button: true },
       ),
