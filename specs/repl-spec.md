@@ -1027,7 +1027,8 @@ Sessions lists each exact participating session once within a Round, in order
 of first participation. The same session can appear in several Rounds. Two
 sessions with equal authored names have separate rows, even when both use the
 same agent. Rows show the agent and authored name, or **Unnamed session** when
-the name is unavailable. The raw provider key is available during inspection.
+the name is unavailable, without raw opaque keys or `from` suffixes. The raw
+provider key and originating Round are available during inspection.
 Neighboring sessions occupy consecutive rows. One blank row separates groups.
 
 Selecting a session opens Transcript filtered by its exact key, with a visible
@@ -1039,11 +1040,11 @@ between them. Wrapped text, associated status and diagnostics remain adjacent.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
-Routine end-turn notices, repeated session headings and provider metadata
-stay out of the ordinary feed. The private Sidekick conversation remains in
-its own pane and journal. It has no implicit Round or ordering among entry
-events. Explicitly recorded Round feedback retains its existing association
-and receipt navigation.
+Routine `stopped: end_turn` notices, repeated session headings and provider
+metadata stay out of the ordinary feed. The private Sidekick conversation
+remains in its own pane and journal. It has no implicit Round or ordering among
+entry events. Explicitly recorded Round feedback retains its existing
+association and receipt navigation.
 
 Session names and message text use normal foreground. Agent names and Round
 dividers use muted grey. Active tabs, focus and applicable active states use
@@ -1052,11 +1053,12 @@ A clickable row has a neutral resting appearance and visible keyboard focus.
 
 Each tab retains its selection, keyboard position and scroll independently.
 A message opens its recorded event in the center at wide sizes and inside its
-owning Round at narrow sizes. Back restores the originating filter, focused
-item and physical terminal row. Enter reopens the same event. At the bottom,
-Transcript follows new messages. While reading earlier text, repeated arrivals
-leave that text pinned at the same cell and expose a single **jump to latest**.
-Activating it reveals the newest message, hides the cue and resumes following.
+owning Round at narrow sizes. **Back** or Escape restores the originating tab,
+filter, focused item and physical terminal row. Enter reopens the same event.
+At the bottom, Transcript follows new messages. While reading earlier text,
+repeated arrivals leave that text pinned at the same cell and expose a single
+**jump to latest**. Activating it reveals the newest message, hides the cue and
+resumes following.
 
 Outside the staged workspace the Sessions surface presents its two owners in
 separate sections, Entry agents followed by Sidekick. Each section keeps its
@@ -1126,10 +1128,18 @@ the selected prefix. The same counter rules apply to that summary. Reopening,
 replay and presentation read retained facts without starting provider work or
 writing usage.
 
-A conversation is identified by the provider's exact session key. A queued
-turn whose provider has yet to name a conversation appears in the unfiltered
-reading. The optional authored name reported when a Prompt starts is saved
-alongside the key. Older Prompt records remain readable without this name.
+A conversation is identified by the provider's exact session key, offered in
+Entry agents order and then Sidekick order on the non-staged Sessions surface
+(each owner earliest-observed first) and by originating Round in the staged
+**Sessions** tab. A queued turn whose provider has yet to name a conversation
+appears in the unfiltered reading. The optional authored `<Session name>`
+reported when a Prompt starts is saved alongside the key for display rather than
+as a session key, so two sessions with the same authored name remain distinct by
+provider key; older Prompt records remain readable without this name. A Sidekick
+turn's key is the one its own saved record names — a failed or cancelled record
+included — and an earlier turn's key is never substituted for a later one's.
+The conversation a successful publication names belongs to its own live turn
+before anything is acknowledged, and it still does not make that turn saved.
 
 On the separate two-owner Sessions surface, a conversation filter applies to
 both sections. Each owner supplies its own keys in earliest-observed order.

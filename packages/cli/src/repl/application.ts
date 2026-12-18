@@ -691,7 +691,6 @@ export interface ReplPreparing {
 export interface ReplSessionTurn {
   /** The mounted identity: this process's slot, or a record's own marker. */
   readonly key: string;
-  readonly sessionName?: string;
   /**
    * The admission-order key of the Round whose execution owns this turn.
    *
@@ -715,6 +714,8 @@ export interface ReplSessionTurn {
    * Session name is not one.
    */
   readonly sessionKey: string | undefined;
+  /** The authored `<Session name>` for this turn, when available. */
+  readonly sessionName?: string | undefined;
   readonly status: "completed" | "failed" | "cancelled" | undefined;
   readonly stopReason: string | undefined;
   readonly failure: string | undefined;
@@ -796,6 +797,7 @@ function liveTurn(key: string, turn: ReplLiveTurn, live: ReplLive): ReplSessionT
     inputResults: turn.inputResults,
     agent: turn.agent,
     sessionKey: turn.sessionKey,
+    ...(turn.sessionName === undefined ? {} : { sessionName: turn.sessionName }),
     status: turn.status,
     stopReason: turn.stopReason,
     failure: turn.failure,
@@ -815,6 +817,7 @@ function retainedTurn(key: string, turn: ReplAgentTurn): ReplSessionTurn {
     text: turn.text,
     agent: turn.agent,
     sessionKey: turn.sessionKey.length === 0 ? undefined : turn.sessionKey,
+    ...(turn.sessionName === undefined ? {} : { sessionName: turn.sessionName }),
     status: turn.status,
     stopReason: turn.stopReason,
     failure: turn.failure,
@@ -832,6 +835,88 @@ function retainedTurn(key: string, turn: ReplAgentTurn): ReplSessionTurn {
  * Earliest, never latest activity: a list that reordered itself when a provider
  * streamed would move the control somebody was reaching for.
  */
+function conversationTabOf(state: ReplState): "sessions" | "transcript" {
+  return state.conversationTab ?? "transcript";
+}
+
+function transcriptFilterKeyOf(route: ReplRoute): string {
+  return route.session ?? "*";
+}
+
+function transcriptOffsetOf(state: ReplState): number {
+  const key = transcriptFilterKeyOf(state.route);
+  return state.viewports.transcript?.[key] ?? 0;
+}
+
+function transcriptFollowingOf(state: ReplState): boolean {
+  const key = transcriptFilterKeyOf(state.route);
+  return state.viewports.transcriptFollowing?.[key] ?? true;
+}
+
+function matchingTranscriptTurnCount(
+  model: ReplModel,
+  live: ReplLive,
+  filter: string | undefined,
+): number {
+  const turns = chronology(model, live);
+  if (filter === undefined) {
+    return turns.length;
+  }
+  let count = 0;
+  for (const turn of turns) {
+    if (turn.sessionKey === filter) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function transcriptHasUnseen(view: ReplView): boolean {
+  if (conversationTabOf(view.state) !== "transcript") {
+    return false;
+  }
+  if (transcriptFollowingOf(view.state)) {
+    return false;
+  }
+  const key = transcriptFilterKeyOf(view.state.route);
+  const seen = view.state.viewports.transcriptSeenTurns?.[key];
+  if (seen === undefined) {
+    return false;
+  }
+  return matchingTranscriptTurnCount(view.model, view.live, view.state.route.session) > seen;
+}
+
+function displayAgentName(agent: string | undefined): string {
+  if (agent === undefined || agent.length === 0) {
+    return "Agent";
+  }
+  return agent[0]!.toUpperCase() + agent.slice(1);
+}
+
+function sessionDisplayParts(
+  agent: string | undefined,
+  sessionName: string | undefined,
+): { readonly agent: string; readonly name: string } {
+  const cleanName = sessionName === undefined ? "" : headline(inertCommandText(sessionName)).trim();
+  return {
+    agent: displayAgentName(agent),
+    name: cleanName.length > 0 ? cleanName : "Unnamed session",
+  };
+}
+
+function sessionDisplayForFilter(
+  view: ReplView,
+  sessionKey: string,
+): { readonly agent: string; readonly name: string } {
+  const turns = chronology(view.model, view.live);
+  for (const turn of turns) {
+    if (turn.sessionKey === sessionKey) {
+      return sessionDisplayParts(turn.agent, turn.sessionName);
+    }
+  }
+  return sessionDisplayParts(undefined, undefined);
+}
+
 function conversations(turns: readonly ReplSessionTurn[]): readonly string[] {
   const keys: string[] = [];
   for (const turn of turns) {
@@ -1067,7 +1152,8 @@ export type ReplFocusRestore =
    * Spent by the commit that focuses it, like every restoration: the window
    * moves to show it in the frame that focuses it, and keeps that position.
    */
-  | { readonly kind: "reveal"; readonly key: string };
+  | { readonly kind: "reveal"; readonly key: string }
+  | { readonly kind: "focus"; readonly key: string };
 
 /**
  * The saved turn a selection asked to be shown, until a frame can show it.
@@ -1110,18 +1196,16 @@ export interface ReplViewports {
   readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
   /** Rows the Sessions reading is scrolled by. */
   readonly sessions: number;
-  /**
-   * Whether the staged Transcript feed is following its newest row.
-   *
-   * A single flag, not keyed: there is one Transcript feed per frame, the one
-   * SESSIONS_WINDOW the manifest registers once. A fresh reading starts not
-   * following, at the top, so a live Round's opening turns are read in order
-   * rather than the feed jumping to whatever arrived last. Scrolling to the end
-   * resumes following; leaving it stops. It governs only the Transcript tab —
-   * the Sessions list is a selector and is read from its top.
-   */
   readonly sessionsFollowing?: boolean;
   readonly sessionsSeen?: ReplWindow["transcriptTail"];
+  /** Rows the Transcript tab is scrolled by, keyed by exact session filter or "*". */
+  readonly transcript?: Readonly<Record<string, number>>;
+  /** Whether the Transcript tab is following arrivals at the bottom, keyed by filter or "*". */
+  readonly transcriptFollowing?: Readonly<Record<string, boolean>>;
+  /** Matching turn count when the reader scrolled up, used to show a single jump-to-latest cue. */
+  readonly transcriptSeenTurns?: Readonly<Record<string, number>>;
+  /** Pinned first visible row key when scrolled up so arrivals keep older text stationary. */
+  readonly transcriptPin?: Readonly<Record<string, { readonly key: string; readonly top: number }>>;
   /** Fitted rows the live queue is scrolled by. */
   readonly queue?: number;
   /**
@@ -1174,6 +1258,10 @@ export interface ReplViewports {
 /** Every window at its first row, which is where a fresh reading starts. */
 export const AT_TOP: ReplViewports = Object.freeze({
   sessions: 0,
+  transcript: Object.freeze({}),
+  transcriptFollowing: Object.freeze({}),
+  transcriptSeenTurns: Object.freeze({}),
+  transcriptPin: Object.freeze({}),
   queue: 0,
   sidekick: Object.freeze({}),
   sidekickFollowing: Object.freeze({}),
@@ -1191,10 +1279,22 @@ interface ReplSidekickNotice {
 }
 
 interface ReplInspection {
-  readonly kind: "exchange" | "person" | "prompt" | "reply";
+  readonly kind: "feedback" | "exchange" | "person" | "event" | "prompt" | "reply";
   readonly key: string;
+  readonly entry?: string;
+  readonly marker?: string;
+  readonly expanded?: boolean;
   readonly turn?: number;
   readonly offset?: number;
+}
+
+interface ReplConversationReturn {
+  readonly tab: "sessions" | "transcript";
+  readonly filter: string | undefined;
+  readonly focus: string;
+  readonly scroll: number;
+  readonly following: boolean;
+  readonly surface: ReplRoute["surface"];
 }
 
 /** Everything typed and not yet committed anywhere. */
@@ -1214,6 +1314,16 @@ export interface ReplState {
     readonly key: string;
     readonly from: number;
   };
+  readonly conversationTab?: "sessions" | "transcript";
+  readonly conversationFocus?: Readonly<{
+    readonly sessions?: string;
+    readonly transcript?: string;
+  }>;
+  readonly conversationSelected?: Readonly<{
+    readonly sessions?: string;
+    readonly transcript?: string;
+  }>;
+  readonly conversationReturn?: ReplConversationReturn;
   readonly sidekickNotice?: ReplSidekickNotice;
   readonly sidekickTab?: string;
   readonly lastSidekickTab?: string;
@@ -3297,8 +3407,27 @@ export function reduceRepl(
             refusal: undefined,
           });
         }
+        if (state.conversationReturn !== undefined && state.inspection?.kind === "event") {
+          return reduceRepl(
+            state,
+            { kind: "return-from-conversation" },
+            model,
+            live,
+            admission,
+            presented,
+          );
+        }
         return state.inspection === undefined
-          ? refuse(state, "no drawer is open.")
+          ? state.conversationReturn !== undefined
+            ? reduceRepl(
+                state,
+                { kind: "return-from-conversation" },
+                model,
+                live,
+                admission,
+                presented,
+              )
+            : refuse(state, "no drawer is open.")
           : settled({ ...state, inspection: undefined });
       }
       const closing = state.route.drawers[state.route.drawers.length - 1];
@@ -3377,45 +3506,256 @@ export function reduceRepl(
         : closed;
     }
     case "select-session": {
-      // Only the filter moves: the surface, the scope path, the history marker,
-      // the draft and the drawer stack are all left exactly as they stand. A key
-      // that names no conversation is refused by the codec's own resolution, so
-      // a stale one cannot become an empty Sessions view.
-      //
-      // The window goes back to the first row, because a filtered reading is a
-      // different list: row forty of everything is not row forty of one
-      // conversation, and keeping the number would open somewhere nobody chose.
-      return navigate(
-        atFirstRow(chosen(state)),
+      const filterKey = action.session;
+      const savedScroll = state.viewports.transcript?.[filterKey];
+      const routed = navigate(
+        chosen({
+          ...state,
+          conversationTab: "transcript",
+          conversationReturn: undefined,
+          inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+          conversationSelected: Object.freeze({
+            ...state.conversationSelected,
+            ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
+          }),
+          conversationFocus: Object.freeze({
+            ...state.conversationFocus,
+            ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
+          }),
+          viewports: Object.freeze({
+            ...state.viewports,
+            transcript: Object.freeze({
+              ...state.viewports.transcript,
+              [filterKey]: savedScroll ?? 0,
+            }),
+            transcriptFollowing: Object.freeze({
+              ...state.viewports.transcriptFollowing,
+              [filterKey]: state.viewports.transcriptFollowing?.[filterKey] ?? false,
+            }),
+            transcriptSeenTurns: Object.freeze({
+              ...state.viewports.transcriptSeenTurns,
+              [filterKey]: matchingTranscriptTurnCount(model, live, action.session),
+            }),
+          }),
+        }),
         model,
         { ...state.route, session: action.session },
         live,
       );
+      return routed;
     }
     case "all-sessions": {
+      const savedScroll = state.viewports.transcript?.["*"];
       return navigate(
-        atFirstRow(chosen(state)),
+        chosen({
+          ...state,
+          conversationTab: "transcript",
+          conversationReturn: undefined,
+          inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+          restore: Object.freeze({ kind: "focus" as const, key: "conversation:tab:transcript" }),
+          viewports: Object.freeze({
+            ...state.viewports,
+            transcript: Object.freeze({
+              ...state.viewports.transcript,
+              "*": savedScroll ?? 0,
+            }),
+            transcriptSeenTurns: Object.freeze({
+              ...state.viewports.transcriptSeenTurns,
+              "*": matchingTranscriptTurnCount(model, live, undefined),
+            }),
+          }),
+        }),
         model,
         { ...state.route, session: undefined },
         live,
       );
     }
-    case "conversation-tab": {
-      const sessions = action.tab === "sessions";
-      if (sessions === state.filtering) {
-        return settled(state);
+    case "conversation-tab":
+    case "select-conversation-tab": {
+      const remembered = state.conversationFocus?.[action.tab];
+      const tabKey =
+        action.tab === "sessions" ? "conversation:tab:sessions" : "conversation:tab:transcript";
+      const next = Object.freeze({
+        ...state,
+        conversationTab: action.tab,
+        filtering: false,
+        refusal: undefined,
+        restore: Object.freeze({ kind: "focus" as const, key: remembered ?? tabKey }),
+      });
+      return settled(next);
+    }
+    case "open-round-output": {
+      const tab = conversationTabOf(state);
+      const filter = state.route.session;
+      const scroll =
+        admission.windows.get(SESSIONS_WINDOW)?.from ??
+        (tab === "sessions" ? state.viewports.sessions : transcriptOffsetOf(state));
+      const following = tab === "transcript" ? transcriptFollowingOf(state) : false;
+      const origin: ReplConversationReturn | undefined =
+        action.fromKey === undefined
+          ? state.conversationReturn
+          : Object.freeze({
+              tab,
+              filter,
+              focus: action.fromKey,
+              scroll,
+              following,
+              surface: state.route.surface,
+            });
+      const routed = navigate(
+        hidingAsking({
+          ...state,
+          inspection: undefined,
+          draftOpen: false,
+          confirmingDiscard: false,
+          conversationReturn: origin,
+          conversationSelected: Object.freeze({
+            ...state.conversationSelected,
+            ...(action.fromKey === undefined ? {} : { [tab]: action.fromKey }),
+          }),
+          conversationFocus: Object.freeze({
+            ...state.conversationFocus,
+            ...(action.fromKey === undefined ? {} : { [tab]: action.fromKey }),
+          }),
+        }),
+        model,
+        {
+          ...state.route,
+          surface: "entries",
+          scopes: Object.freeze([action.entry]),
+          at: undefined,
+          view: undefined,
+          tab: "output",
+          step: undefined,
+          drawers: Object.freeze([]),
+        },
+        live,
+      );
+      return routed;
+    }
+    case "inspect-transcript-event": {
+      const tab = conversationTabOf(state);
+      const filter = state.route.session;
+      const scroll =
+        admission.windows.get(SESSIONS_WINDOW)?.from ??
+        (tab === "sessions" ? state.viewports.sessions : transcriptOffsetOf(state));
+      const following = tab === "transcript" ? transcriptFollowingOf(state) : false;
+      const origin: ReplConversationReturn = Object.freeze({
+        tab,
+        filter,
+        focus: action.fromKey,
+        scroll,
+        following,
+        surface: state.route.surface,
+      });
+      const routed = navigate(
+        hidingAsking({
+          ...state,
+          draftOpen: false,
+          confirmingDiscard: false,
+          conversationReturn: origin,
+          conversationSelected: Object.freeze({
+            ...state.conversationSelected,
+            [tab]: action.fromKey,
+          }),
+          conversationFocus: Object.freeze({
+            ...state.conversationFocus,
+            [tab]: action.fromKey,
+          }),
+          inspection: Object.freeze({
+            kind: "event" as const,
+            key: action.turnKey,
+            entry: action.entry,
+            ...(action.marker === undefined ? {} : { marker: action.marker }),
+          }),
+          restore: Object.freeze({ kind: "reveal" as const, key: "drawer:inspection:back" }),
+        }),
+        model,
+        {
+          ...state.route,
+          surface: "entries",
+          scopes: Object.freeze([action.entry]),
+          at: undefined,
+          view: undefined,
+          tab: "output",
+          step: undefined,
+          drawers: Object.freeze([]),
+        },
+        live,
+      );
+      return routed;
+    }
+    case "return-from-conversation": {
+      const origin = state.conversationReturn;
+      if (origin === undefined) {
+        return settled({
+          ...state,
+          inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+        });
       }
-      const remembered = state.conversationFocus?.[sessions ? "sessions" : "transcript"];
+      const filterKey = origin.filter ?? "*";
+      const nextViewports =
+        origin.tab === "sessions"
+          ? Object.freeze({ ...state.viewports, sessions: origin.scroll })
+          : Object.freeze({
+              ...state.viewports,
+              transcript: Object.freeze({
+                ...state.viewports.transcript,
+                [filterKey]: origin.scroll,
+              }),
+              transcriptFollowing: Object.freeze({
+                ...state.viewports.transcriptFollowing,
+                [filterKey]: origin.following,
+              }),
+            });
+      return navigate(
+        {
+          ...state,
+          conversationTab: origin.tab,
+          conversationReturn: undefined,
+          inspection: undefined,
+          viewports: nextViewports,
+          restore: Object.freeze({ kind: "focus" as const, key: origin.focus }),
+        },
+        model,
+        {
+          ...state.route,
+          surface: origin.surface,
+          session: origin.filter,
+          view: undefined,
+        },
+        live,
+      );
+    }
+    case "jump-transcript-latest": {
+      const filterKey = transcriptFilterKeyOf(state.route);
+      const window = admission.windows.get(SESSIONS_WINDOW);
+      const bottom = window === undefined ? 0 : Math.max(0, window.total - window.capacity);
+      const turns = chronology(model, live).filter(
+        (turn) => state.route.session === undefined || turn.sessionKey === state.route.session,
+      );
+      const lastTurn = turns.at(-1);
+      const nextSeen = { ...state.viewports.transcriptSeenTurns };
+      delete nextSeen[filterKey];
+      const nextPin = { ...state.viewports.transcriptPin };
+      delete nextPin[filterKey];
       return settled({
         ...state,
-        filtering: sessions,
-        restore: {
-          kind: "reveal",
-          key: remembered ?? (sessions ? "transcript:sessions" : "transcript:transcript"),
-        },
-        otherConversationOffset:
-          admission.windows.get(SESSIONS_WINDOW)?.from ?? state.viewports.sessions,
-        viewports: { ...state.viewports, sessions: state.otherConversationOffset ?? 0 },
+        viewports: Object.freeze({
+          ...state.viewports,
+          transcript: Object.freeze({ ...state.viewports.transcript, [filterKey]: bottom }),
+          transcriptFollowing: Object.freeze({
+            ...state.viewports.transcriptFollowing,
+            [filterKey]: true,
+          }),
+          transcriptSeenTurns: Object.freeze(nextSeen),
+          transcriptPin: Object.freeze(nextPin),
+        }),
+        restore:
+          lastTurn === undefined
+            ? undefined
+            : Object.freeze({ kind: "reveal" as const, key: `sessions:turn:${lastTurn.key}` }),
+        refusal: undefined,
       });
     }
     case "read-sidekick-turn": {
@@ -3526,20 +3866,33 @@ export function reduceRepl(
         // that fits its region is not scrolled; it is shown.
         return settled({ ...state, refusal: undefined });
       }
-      const sessionsEnd = Math.max(0, window.total - window.capacity);
-      const movedSessions = scrolled(window, action.delta);
+      const moved = scrolled(window, action.delta);
+      if (conversationTabOf(state) === "sessions") {
+        return settled({
+          ...state,
+          viewports: Object.freeze({ ...state.viewports, sessions: moved }),
+          refusal: undefined,
+        });
+      }
+      const filterKey = transcriptFilterKeyOf(state.route);
+      const end = Math.max(0, window.total - window.capacity);
+      const atBottom = moved >= end;
+      const nextSeen = { ...state.viewports.transcriptSeenTurns };
+      if (atBottom) {
+        delete nextSeen[filterKey];
+      } else if (nextSeen[filterKey] === undefined) {
+        nextSeen[filterKey] = matchingTranscriptTurnCount(model, live, state.route.session);
+      }
       return settled({
         ...state,
         viewports: Object.freeze({
           ...state.viewports,
-          sessions: movedSessions,
-          sessionsSeen: state.filtering ? state.viewports.sessionsSeen : window.transcriptTail,
-          // Reaching the newest end resumes following; leaving it stops. The
-          // Transcript feed alone follows — the Sessions list is a selector and
-          // keeps no bottom to return to.
-          sessionsFollowing: state.filtering
-            ? state.viewports.sessionsFollowing
-            : movedSessions >= sessionsEnd,
+          transcript: Object.freeze({ ...state.viewports.transcript, [filterKey]: moved }),
+          transcriptFollowing: Object.freeze({
+            ...state.viewports.transcriptFollowing,
+            [filterKey]: atBottom,
+          }),
+          transcriptSeenTurns: Object.freeze(nextSeen),
         }),
         refusal: undefined,
       });
@@ -6560,7 +6913,7 @@ export function focusClaim(view: ReplView): string | undefined {
   if (state.restore === undefined) {
     return undefined;
   }
-  if (state.restore.kind === "reveal") {
+  if (state.restore.kind === "reveal" || state.restore.kind === "focus") {
     return state.restore.key;
   }
   if (modalOpen(view)) {
@@ -6737,14 +7090,58 @@ export function focusSettled(
       });
     }
   }
+  let nextState = state;
+  if (focused !== undefined && focused.startsWith("sessions:") && staged(view) !== undefined) {
+    const tab = conversationTabOf(state);
+    if (state.conversationFocus?.[tab] !== focused) {
+      nextState = Object.freeze({
+        ...nextState,
+        conversationFocus: Object.freeze({
+          ...nextState.conversationFocus,
+          [tab]: focused,
+        }),
+      });
+    }
+    if (tab === "transcript" && admission !== undefined) {
+      const win = admission.windows.get(SESSIONS_WINDOW);
+      if (win !== undefined) {
+        const filterKey = transcriptFilterKeyOf(nextState.route);
+        const end = Math.max(0, win.total - win.capacity);
+        const atBottom = win.from >= end;
+        const currentFollowing = transcriptFollowingOf(nextState);
+        if (!atBottom && currentFollowing) {
+          nextState = Object.freeze({
+            ...nextState,
+            viewports: Object.freeze({
+              ...nextState.viewports,
+              transcript: Object.freeze({
+                ...nextState.viewports.transcript,
+                [filterKey]: win.from,
+              }),
+              transcriptFollowing: Object.freeze({
+                ...nextState.viewports.transcriptFollowing,
+                [filterKey]: false,
+              }),
+              transcriptSeenTurns: Object.freeze({
+                ...nextState.viewports.transcriptSeenTurns,
+                [filterKey]:
+                  nextState.viewports.transcriptSeenTurns?.[filterKey] ??
+                  matchingTranscriptTurnCount(view.model, view.live, nextState.route.session),
+              }),
+            }),
+          });
+        }
+      }
+    }
+  }
   const claim = focusClaim(view);
-  if (state.restore === undefined) {
-    return state;
+  if (nextState.restore === undefined) {
+    return nextState;
   }
   if (claim === undefined || focused !== claim) {
-    return state.restore.kind === "answered"
-      ? state
-      : Object.freeze({ ...state, restore: undefined });
+    return nextState.restore.kind === "answered"
+      ? nextState
+      : Object.freeze({ ...nextState, restore: undefined });
   }
   // The reveal this frame presented, retained before the claim that caused it is
   // spent. Only a claim on a catalog row can have moved that window, and only
@@ -6768,7 +7165,7 @@ export function focusSettled(
           ...entries,
           readings: Object.freeze({ ...entries.readings, [bindingsReadingKeyOf(state)]: moved }),
         });
-  if (state.restore.kind === "reveal" && admission !== undefined) {
+  if (nextState.restore.kind === "reveal" && admission !== undefined) {
     if (claim.startsWith("queue:")) {
       return Object.freeze({
         ...state,
@@ -6780,12 +7177,27 @@ export function focusSettled(
       });
     }
     if (claim.startsWith("sessions:")) {
+      const from = admission.windows.get(SESSIONS_WINDOW)?.from;
+      if (staged(view) !== undefined && conversationTabOf(nextState) === "transcript") {
+        const filterKey = transcriptFilterKeyOf(nextState.route);
+        return Object.freeze({
+          ...nextState,
+          restore: undefined,
+          viewports: Object.freeze({
+            ...viewports,
+            transcript: Object.freeze({
+              ...viewports.transcript,
+              [filterKey]: from ?? viewports.transcript?.[filterKey] ?? 0,
+            }),
+          }),
+        });
+      }
       return Object.freeze({
-        ...state,
+        ...nextState,
         restore: undefined,
         viewports: {
           ...viewports,
-          sessions: admission.windows.get(SESSIONS_WINDOW)?.from ?? viewports.sessions,
+          sessions: from ?? viewports.sessions,
         },
       });
     }
@@ -6814,7 +7226,7 @@ export function focusSettled(
       }
     }
   }
-  return Object.freeze({ ...state, restore: undefined, viewports });
+  return Object.freeze({ ...nextState, restore: undefined, viewports });
 }
 
 /** Every answer this history already holds, wherever in its entries it holds it. */
@@ -7780,6 +8192,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         sessionRows: context.sessions,
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
+        transcriptWidth: context.widths && headerRoomOf("transcript", context.widths),
       }),
     );
   }
@@ -9075,6 +9488,9 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.size.columns,
         view.size.rows,
         compact,
+        conversationTabOf(view.state),
+        view.state.conversationSelected?.sessions,
+        view.state.conversationSelected?.transcript,
         view.state.showUsage === true,
         view.state.inspection?.kind,
         view.state.inspection?.key,
@@ -9083,9 +9499,10 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.filtering,
         turns.length,
         rounds.length,
+        view.model.entries.length,
       ];
-      for (const round of rounds) {
-        facts.push(round.key, round.order);
+      for (const item of view.model.entries) {
+        facts.push(item.key, item.order, item.terminal?.status);
       }
       for (const decision of decisions) {
         facts.push(decision.request, decision.choice, decision.by);
@@ -9174,16 +9591,18 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       ) {
         return held.sequence;
       }
-      const rows = sessionRows(
-        view.state,
-        turns,
-        width,
-        sidekick,
-        compact,
-        view.workspace?.feedback ?? [],
-        rounds,
-        decisions,
-      );
+      const rows = compact
+        ? stagedConversationRows(view, turns, width)
+        : sessionRows(
+            view.state,
+            turns,
+            width,
+            sidekick,
+            compact,
+            view.workspace?.feedback ?? [],
+            rounds,
+            decisions,
+          );
       const last = rows.at(-1);
       const tail = last && { key: last.key, text: last.body?.text ?? last.label };
       const sequence = { rows, tail, positions: new Map(rows.map((one, at) => [one.key, at])) };
@@ -9191,6 +9610,128 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       return sequence;
     },
   };
+}
+
+function roundDividerLabel(entry: ReplEntry, view: ReplView): string {
+  const outcome = workState(entry, view.model, view.live);
+  if (entry.terminal?.status === "err") {
+    return `── Round ${entry.order} · × failed`;
+  }
+  if (entry.terminal?.status === "cancelled") {
+    return `── Round ${entry.order} · ■ interrupted`;
+  }
+  if (entry.terminal === undefined && outcome.style.role === "lifecycle-active") {
+    return `── Round ${entry.order} · ● running`;
+  }
+  return `── Round ${entry.order}`;
+}
+
+function stagedConversationRows(
+  view: ReplView,
+  turns: readonly ReplSessionTurn[],
+  width: number | undefined,
+): readonly ReplSessionRow[] {
+  const tab = conversationTabOf(view.state);
+  const filter = view.state.route.session;
+  const turnsByEntry = new Map<string, ReplSessionTurn[]>();
+  for (const turn of turns) {
+    const group = turnsByEntry.get(turn.entry);
+    if (group === undefined) {
+      turnsByEntry.set(turn.entry, [turn]);
+    } else {
+      group.push(turn);
+    }
+  }
+  const rounds = view.model.entries.filter((entry) => turnsByEntry.has(entry.key));
+  const items: ReplSessionRow[] = [];
+  if (rounds.length === 0) {
+    items.push(sessionLine("sessions:none", `${CONTROL_ROOM}(none retained)`, styleOf("metadata")));
+    return items;
+  }
+  if (tab === "sessions") {
+    for (const [roundIndex, entry] of rounds.entries()) {
+      if (roundIndex > 0) {
+        items.push(sessionLine(`sessions:gap:${entry.key}`, "", styleOf("metadata")));
+      }
+      const dividerKey = `sessions:round:${entry.key}`;
+      items.push(
+        sessionControl(
+          dividerKey,
+          fitControl([{ text: roundDividerLabel(entry, view), elide: true }], width),
+          { select: "round-output", entry: entry.key, fromKey: dividerKey },
+          styleOf("metadata", {
+            selected: view.state.conversationSelected?.sessions === dividerKey,
+          }),
+          { claim: true },
+        ),
+      );
+      const seen = new Set<string>();
+      for (const turn of turnsByEntry.get(entry.key) ?? []) {
+        const key = turn.sessionKey;
+        if (key === undefined || key.length === 0 || seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        const display = sessionDisplayParts(turn.agent, turn.sessionName);
+        const prefix = `${display.agent} · `;
+        const full = fitControl([{ text: prefix }, { text: display.name, elide: true }], width);
+        const prefixText = full.slice(0, Math.min(prefix.length, full.length));
+        const nameText = full.slice(prefixText.length);
+        const rowKey = `sessions:participant:${entry.key}:${key}`;
+        const runs = tokenRuns([
+          { text: prefixText, token: "metadata" },
+          ...(nameText.length > 0 ? [{ text: nameText, token: "output" as const }] : []),
+        ]);
+        items.push(
+          sessionControl(
+            rowKey,
+            full,
+            { select: "session", session: key, fromKey: rowKey },
+            styleOf("output", {
+              selected: view.state.conversationSelected?.sessions === rowKey || filter === key,
+            }),
+            { claim: true, runs },
+          ),
+        );
+      }
+    }
+    return items;
+  }
+  // Transcript tab: group strictly by each turn's recorded originating Round.
+  // Keep every participating Round divider in order even when filtered to zero matches.
+  let previousWasDivider = true;
+  for (const [roundIndex, entry] of rounds.entries()) {
+    if (roundIndex > 0 && !previousWasDivider) {
+      items.push(sessionLine(`sessions:gap:round:${entry.key}`, "", styleOf("metadata")));
+    }
+    const dividerKey = `sessions:round:${entry.key}`;
+    items.push(
+      sessionControl(
+        dividerKey,
+        fitControl([{ text: roundDividerLabel(entry, view), elide: true }], width),
+        { select: "round-output", entry: entry.key, fromKey: dividerKey },
+        styleOf("metadata", {
+          selected: view.state.conversationSelected?.transcript === dividerKey,
+        }),
+        { claim: true },
+      ),
+    );
+    previousWasDivider = true;
+    const groupTurns = (turnsByEntry.get(entry.key) ?? []).filter(
+      (turn) => filter === undefined || turn.sessionKey === filter,
+    );
+    for (const [turnIndex, turn] of groupTurns.entries()) {
+      if (turnIndex > 0) {
+        items.push(sessionLine(`sessions:gap:turn:${turn.key}`, "", styleOf("metadata")));
+      }
+      const rows = compactTurn(turn, width, view.state.conversationSelected?.transcript);
+      items.push(...rows);
+      if (rows.length > 0) {
+        previousWasDivider = false;
+      }
+    }
+  }
+  return items;
 }
 
 function sessionRows(
@@ -10400,6 +10941,60 @@ function inspectionReading(
     }
     title = person.origin?.kind === "acp" ? "Attached client · Message" : "You · Message";
     block("person", person.text);
+  } else if (inspection.kind === "event") {
+    const turns = chronology(view.model, view.live);
+    const turn = turns.find((candidate) => candidate.key === inspection.key);
+    if (turn === undefined) {
+      return undefined;
+    }
+    const entry = view.model.entries.find((candidate) => candidate.key === turn.entry);
+    const roundNumber = entry?.order;
+    const statusWord =
+      turn.status === "failed" || turn.failure !== undefined
+        ? "× failed"
+        : turn.status === "cancelled"
+          ? "■ interrupted"
+          : "✓ completed";
+    title =
+      roundNumber === undefined
+        ? `Recorded event · ${statusWord}`
+        : `Round ${roundNumber} · ${statusWord}`;
+    choose("back", "‹ Back", { select: "return-from-conversation" });
+    const roleLabel =
+      turn.status === "failed" || turn.failure !== undefined
+        ? "Failure · Component-generated Prompt"
+        : turn.status === "cancelled"
+          ? "Interruption · Component-generated Prompt"
+          : "Component-generated Prompt";
+    say("role", roleLabel, styleOf("field-label"));
+    const display = sessionDisplayParts(turn.agent, turn.sessionName);
+    say("session-label", `${display.agent} · ${display.name}`, styleOf("output"));
+    if (turn.sessionKey !== undefined) {
+      say("session-key", `Session identity  ${turn.sessionKey}`, styleOf("metadata"), true);
+    }
+    if (roundNumber !== undefined) {
+      say("origin-round", `Originating Round  Round ${roundNumber}`, styleOf("metadata"));
+      choose("open-round", `Open Round ${roundNumber} Output ›`, {
+        select: "round-output",
+        entry: turn.entry,
+      });
+    }
+    say("prompt-heading", "Prompt", styleOf("field-label"));
+    block("prompt", turn.prompt);
+    if (turn.text.length > 0) {
+      say("reply-heading", "Reply", styleOf("field-label"));
+      block("reply", turn.text);
+    }
+    if (turn.failure !== undefined) {
+      say(
+        "failure",
+        `${turn.status === "cancelled" ? "■ " : "× "}${headline(turn.failure)}`,
+        styleOf(turn.status === "cancelled" ? "waiting" : "failed-outcome"),
+        true,
+      );
+    } else if (turn.status === "cancelled") {
+      say("cancelled", "■ interrupted", styleOf("waiting"));
+    }
   } else {
     const turns = exchangeOf(sidekick, inspection.key);
     if (turns.length === 0) {
@@ -13139,6 +13734,13 @@ function slotOf(key: string): ReplSlot | undefined {
     key.startsWith("notice:") ||
     key === "transcript:sessions" ||
     key === "transcript:transcript" ||
+    key === "conversation:tab:sessions" ||
+    key === "conversation:tab:transcript" ||
+    key === "transcript:filter:label" ||
+    key === "transcript:filter:clear" ||
+    key === "transcript:jump" ||
+    key === "transcript:title" ||
+    key === "transcript:selector" ||
     key === "work:crumbs" ||
     key.startsWith("work:crumb:") ||
     key === "work:state" ||
@@ -14787,6 +15389,16 @@ function offsetFor(
     }
     return held;
   }
+  if (
+    window === SESSIONS_WINDOW &&
+    staged(view) !== undefined &&
+    conversationTabOf(view.state) === "transcript" &&
+    view.state.restore?.kind !== "reveal" &&
+    view.state.restore?.kind !== "focus" &&
+    transcriptFollowingOf(view.state)
+  ) {
+    return Math.max(0, total - capacity);
+  }
   const requested = view.state.restore;
   if (
     window === SESSIONS_WINDOW &&
@@ -14901,6 +15513,9 @@ function offsetOf(view: ReplView, window: string): number {
     return view.state.viewports.queue ?? staged(view)?.queueOffset ?? 0;
   }
   if (window === SESSIONS_WINDOW) {
+    if (staged(view) !== undefined && conversationTabOf(view.state) === "transcript") {
+      return transcriptOffsetOf(view.state);
+    }
     return view.state.viewports.sessions;
   }
   if (window === SIDEKICK_WINDOW) {
@@ -15803,26 +16418,67 @@ function workspaceHeadings(
     readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
     readonly width?: number;
+    readonly transcriptWidth?: number;
   },
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.transcript) {
-    const remembered =
-      view.state.conversationFocus?.[view.state.filtering ? "sessions" : "transcript"];
-    const listEntry =
-      remembered !== undefined && shown.sessionRows?.positions.has(remembered)
-        ? remembered
-        : shown.sessionRows?.rows.find((item) => item.action !== undefined)?.key;
-    for (const tab of ["sessions", "transcript"] as const) {
-      const active = view.state.filtering === (tab === "sessions");
-      const heading = row(
-        `transcript:${tab}`,
-        tab === "sessions" ? "Sessions" : "Transcript",
-        { select: "conversation-tab", tab },
-        styleOf(active ? "focus-marker" : "metadata", { selected: active }),
-        { here: view.focused },
+    const activeTab = conversationTabOf(view.state);
+    const claim = focusClaim(view);
+    items.push(
+      row(
+        "conversation:tab:sessions",
+        "Sessions",
+        { select: "conversation-tab", tab: "sessions" },
+        styleOf(activeTab === "sessions" ? "pane-heading" : "metadata", {
+          selected: activeTab === "sessions",
+        }),
+        { here: view.focused, claim },
+      ),
+    );
+    items.push(
+      row(
+        "conversation:tab:transcript",
+        "Transcript",
+        { select: "conversation-tab", tab: "transcript" },
+        styleOf(activeTab === "transcript" ? "pane-heading" : "metadata", {
+          selected: activeTab === "transcript",
+        }),
+        { here: view.focused, claim },
+      ),
+    );
+    if (activeTab === "transcript" && view.state.route.session !== undefined) {
+      const display = sessionDisplayForFilter(view, view.state.route.session);
+      const prefix = `${display.agent} · `;
+      const room =
+        shown.transcriptWidth === undefined
+          ? undefined
+          : Math.max(8, shown.transcriptWidth - "Clear".length - 5);
+      const fitted = fitLine([{ text: prefix }, { text: display.name, elide: true }], room);
+      const prefixText = fitted.slice(0, Math.min(prefix.length, fitted.length));
+      const nameText = fitted.slice(prefixText.length);
+      const runs = tokenRuns([
+        { text: prefixText, token: "metadata" },
+        ...(nameText.length > 0 ? [{ text: nameText, token: "output" as const }] : []),
+      ]);
+      items.push(line("transcript:filter:label", fitted, styleOf("output"), runs));
+      items.push(
+        row("transcript:filter:clear", "Clear", { select: "all-sessions" }, styleOf("action"), {
+          here: view.focused,
+          claim,
+        }),
       );
-      items.push(listEntry === undefined ? heading : revealing(heading, { ArrowDown: listEntry }));
+    }
+    if (transcriptHasUnseen(view)) {
+      items.push(
+        row(
+          "transcript:jump",
+          "jump to latest",
+          { select: "jump-transcript-latest" },
+          styleOf("pane-heading", { selected: true }),
+          { here: view.focused, claim },
+        ),
+      );
     }
   }
   if (!shown.work) {
@@ -15882,10 +16538,11 @@ function workspaceHeadings(
       }),
     );
   }
-  if (view.state.conversationOrigin !== undefined && view.state.inspection === undefined) {
+  if (view.state.conversationReturn !== undefined && view.state.inspection?.kind !== "event") {
     items.push(
-      row("work:back", "Back", { select: "return-conversation" }, styleOf("action"), {
+      row("work:back", "‹ Back", { select: "return-from-conversation" }, styleOf("action"), {
         here: view.focused,
+        claim: focusClaim(view),
       }),
     );
   }
@@ -16074,18 +16731,54 @@ function inputResultRows(
   });
 }
 
-function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly ReplSessionRow[] {
+function wrapIndentedLines(
+  text: string,
+  indent: string,
+  width: number | undefined,
+): readonly string[] {
+  const clean = trimLeadingBlankLines(inertCommandText(text));
+  if (clean.length === 0) {
+    return [];
+  }
+  const room = width === undefined ? undefined : Math.max(12, width - indent.length);
+  const out: string[] = [];
+  for (const raw of clean.split("\n")) {
+    const trimmed = raw.trimEnd();
+    if (room === undefined || trimmed.length <= room) {
+      out.push(`${indent}${trimmed}`);
+      continue;
+    }
+    let rest = trimmed;
+    while (rest.length > room) {
+      let cut = rest.lastIndexOf(" ", room);
+      if (cut <= 0) {
+        cut = room;
+      }
+      out.push(`${indent}${rest.slice(0, cut).trimEnd()}`);
+      rest = rest.slice(cut).trimStart();
+    }
+    if (rest.length > 0) {
+      out.push(`${indent}${rest}`);
+    }
+  }
+  return out;
+}
+
+function compactTurn(
+  turn: ReplSessionTurn,
+  width: number | undefined,
+  selectedKey?: string,
+): readonly ReplSessionRow[] {
   const rows: ReplSessionRow[] = [];
-  const style = turnStyle(turn);
-  // The prompt row carries the message text whole. A terminal turn's outcome
-  // rides its Round divider above and any failure or interruption row below, so
-  // the routine ` · completed`/` · failed, recorded` suffix is dropped from the
-  // message and a completed turn shows no label at all. A turn still in flight
-  // keeps its live ` · <state>` so a reader watches it move.
-  const inFlight = turn.status === undefined && turn.state !== "retained";
-  const status: readonly ReplLabelPart[] = inFlight
-    ? [{ text: " · " }, { text: stateOf(turn), keep: true }]
-    : [];
+  const rowKey = `sessions:turn:${turn.key}`;
+  const baseStyle =
+    turn.status === "failed" || turn.failure !== undefined
+      ? styleOf("failed-outcome", { selected: selectedKey === rowKey })
+      : turn.status === "cancelled"
+        ? styleOf("waiting", { selected: selectedKey === rowKey })
+        : styleOf("output", { selected: selectedKey === rowKey });
+  const status: readonly ReplLabelPart[] =
+    turn.state === "retained" ? [] : [{ text: " · " }, { text: stateOf(turn), keep: true }];
   const prompt = fittedMessage(
     [{ text: AGENT_MARK.text }],
     turn.prompt,
@@ -16093,62 +16786,42 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     width,
     FOCUS_MARKER,
   );
+  const inspectAction: Readonly<Record<string, Json>> = {
+    select: "inspect-transcript-event",
+    turnKey: turn.key,
+    entry: turn.entry,
+    ...(turn.marker === undefined ? {} : { marker: turn.marker }),
+    fromKey: rowKey,
+  };
   rows.push(
-    sessionControl(
-      `sessions:turn:${turn.key}`,
-      prompt.label,
-      turn.marker === undefined
-        ? { select: "surface", surface: "sessions" }
-        : {
-            select: "inspect-round-event",
-            marker: turn.marker,
-            role: "prompt",
-            origin: `sessions:turn:${turn.key}`,
-          },
-      style,
-      {
-        body: inFlight ? undefined : { text: turn.prompt, prompt: true },
-        claim: true,
-        runs: markedRuns(AGENT_MARK, prompt.label, style.role),
-        message: prompt.message,
-      },
-    ),
+    sessionControl(rowKey, prompt.label, inspectAction, baseStyle, {
+      claim: true,
+      runs: markedRuns(AGENT_MARK, prompt.label, baseStyle.role),
+      message: prompt.message,
+    }),
   );
   rows.push(...inputResultRows(turn, width));
   if (turn.text.length > 0) {
-    const reply = fittedMessage(
-      [{ text: `${CONTROL_ROOM}${MARKER_ROOM}` }],
-      trimLeadingBlankLines(turn.text),
-      [],
-      width,
-      0,
-    );
-    const key = `sessions:turn:${turn.key}:text`;
-    rows.push(
-      sessionLine(`${key}:gap`, "", styleOf("metadata")),
-      turn.marker === undefined
-        ? {
-            ...sessionLine(key, reply.label, styleOf("output"), undefined, reply.message),
-            body: { text: trimLeadingBlankLines(turn.text), prompt: false },
-          }
-        : sessionControl(
-            key,
-            reply.label.slice(FOCUS_MARKER),
-            { select: "inspect-round-event", marker: turn.marker, role: "reply", origin: key },
-            styleOf("output"),
-            {
-              claim: true,
-              message: reply.message,
-              body: { text: trimLeadingBlankLines(turn.text), prompt: false },
-            },
-          ),
-    );
+    const indent = `${CONTROL_ROOM}${MARKER_ROOM}`;
+    const wrapped = wrapIndentedLines(turn.text, indent, width);
+    for (const [index, lineText] of wrapped.entries()) {
+      rows.push(
+        sessionLine(
+          index === 0
+            ? `sessions:turn:${turn.key}:text`
+            : `sessions:turn:${turn.key}:text:${index}`,
+          lineText,
+          styleOf("output"),
+        ),
+      );
+    }
   }
-  if (turn.stopReason !== undefined && turn.stopReason !== "end_turn") {
-    // Why the provider stopped producing, which is its own fact. The routine
-    // `end_turn` is omitted from this feed — it says only that a turn ended the
-    // ordinary way, which the message and its Round already say. An unusual
-    // reason stays, kept tight beneath the message it belongs to.
+  if (
+    turn.stopReason !== undefined &&
+    turn.stopReason !== "end_turn" &&
+    turn.failure === undefined &&
+    turn.status !== "cancelled"
+  ) {
     rows.push(
       sessionLine(
         `sessions:turn:${turn.key}:stop`,
@@ -16164,17 +16837,26 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     );
   }
   if (turn.failure !== undefined) {
+    const isCancelled = turn.status === "cancelled";
     rows.push(
       sessionLine(
         `sessions:turn:${turn.key}:failed`,
         fitLine(
           [
-            { text: `${CONTROL_ROOM}${MARKER_ROOM}` },
+            { text: `${CONTROL_ROOM}${MARKER_ROOM}${isCancelled ? "■ " : "× "}` },
             { text: headline(turn.failure), elide: true },
           ],
           width,
         ),
-        styleOf("failed-outcome"),
+        styleOf(isCancelled ? "waiting" : "failed-outcome"),
+      ),
+    );
+  } else if (turn.status === "cancelled") {
+    rows.push(
+      sessionLine(
+        `sessions:turn:${turn.key}:cancelled`,
+        fitLine([{ text: `${CONTROL_ROOM}${MARKER_ROOM}■ interrupted` }], width),
+        styleOf("waiting"),
       ),
     );
   }
@@ -17365,15 +18047,21 @@ const WORKSPACE_HEADERS: readonly {
 }[] = Object.freeze([
   Object.freeze({
     id: "transcript",
-    gap: TAB_GAP,
-    left: Object.freeze(["transcript:sessions"]),
-    right: Object.freeze(["transcript:transcript"]),
+    gap: 1,
+    left: Object.freeze(["conversation:tab:sessions", "conversation:tab:transcript"]),
+    right: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: "transcript-filter",
+    gap: 1,
+    left: Object.freeze(["transcript:filter:label"]),
+    right: Object.freeze(["transcript:filter:clear"]),
   }),
   Object.freeze({
     id: "work",
     gap: 1,
-    left: Object.freeze(["work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state", "work:back", "work:follow", "work:receipt:*"]),
+    left: Object.freeze(["work:back", "work:crumb:*", "work:crumbs"]),
+    right: Object.freeze(["work:state", "work:follow", "work:receipt:*"]),
   }),
   Object.freeze({
     id: "conversation",
@@ -17670,7 +18358,13 @@ function workspacePresentation(input: {
   const statedCells = (one: ReplCandidate): number | undefined =>
     (one.key.startsWith("draft:") ||
       one.key === "transcript:sessions" ||
-      one.key === "transcript:transcript") &&
+      one.key === "transcript:transcript" ||
+      one.key === "conversation:tab:sessions" ||
+      one.key === "conversation:tab:transcript" ||
+      one.key === "transcript:filter:label" ||
+      one.key === "transcript:filter:clear" ||
+      one.key === "transcript:jump" ||
+      one.key === "work:back") &&
     typeof one.text === "string"
       ? one.text.length
       : undefined;
@@ -17744,7 +18438,9 @@ function workspacePresentation(input: {
         ? TAB_ROW
         : id === "tray"
           ? "box:tray:controls"
-          : `box:${region}:header`;
+          : id === "transcript-filter"
+            ? `box:${region}:transcript-filter`
+            : `box:${region}:header`;
     const trayRoom =
       context.widths === undefined || headerRoomOf("tray", context.widths) < 1
         ? undefined
@@ -17855,8 +18551,10 @@ function workspacePresentation(input: {
     inside?: number,
   ): readonly ReplBox[] => {
     contents.push({ region, id: body, kind: "body" });
+    const jump = byKey("transcript:jump");
     return [
       ...headerRows("transcript", region, header),
+      ...headerRows("transcript-filter", region, REPL_PALETTE.chromeSurface),
       box({
         id: `${body}:gutter`,
         region,
@@ -17878,6 +18576,19 @@ function workspacePresentation(input: {
           }),
         ],
       }),
+      ...(jump.length === 0
+        ? []
+        : [
+            box({
+              id: `box:${region}:transcript:jump:row`,
+              region,
+              props: headerRowProps(0, REPL_PALETTE.transcriptPaneSurface),
+              children: [
+                spacer(`box:${region}:transcript:jump:space`, region),
+                ...jump.map((one) => part(one, region, REPL_PALETTE.transcriptPaneSurface)),
+              ],
+            }),
+          ]),
     ];
   };
 

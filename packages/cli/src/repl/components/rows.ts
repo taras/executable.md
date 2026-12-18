@@ -512,8 +512,13 @@ function activation(input: ReplViewData): ReplAction | undefined {
 
   if (select === "session") {
     const session = named["session"];
+    const fromKey = named["fromKey"];
     return typeof session === "string" && session.length > 0
-      ? { kind: "select-session", session }
+      ? {
+          kind: "select-session",
+          session,
+          ...(typeof fromKey === "string" ? { fromKey } : {}),
+        }
       : undefined;
   }
   if (select === "all-sessions") {
@@ -525,8 +530,40 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "conversation-tab") {
     const tab = named["tab"];
     return tab === "sessions" || tab === "transcript"
-      ? { kind: "conversation-tab", tab }
+      ? { kind: "select-conversation-tab", tab }
       : undefined;
+  }
+  if (select === "round-output") {
+    const entry = named["entry"];
+    const fromKey = named["fromKey"];
+    return typeof entry === "string" && entry.length > 0
+      ? {
+          kind: "open-round-output",
+          entry,
+          ...(typeof fromKey === "string" ? { fromKey } : {}),
+        }
+      : undefined;
+  }
+  if (select === "inspect-transcript-event") {
+    const turnKey = named["turnKey"];
+    const entry = named["entry"];
+    const marker = named["marker"];
+    const fromKey = named["fromKey"];
+    return typeof turnKey === "string" && typeof entry === "string" && typeof fromKey === "string"
+      ? {
+          kind: "inspect-transcript-event",
+          turnKey,
+          entry,
+          ...(typeof marker === "string" ? { marker } : {}),
+          fromKey,
+        }
+      : undefined;
+  }
+  if (select === "return-from-conversation") {
+    return { kind: "return-from-conversation" };
+  }
+  if (select === "jump-transcript-latest") {
+    return { kind: "jump-transcript-latest" };
   }
   if (
     select === "open-round-draft" ||

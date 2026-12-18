@@ -255,12 +255,28 @@ function screenPlacement(
     return { region: SURFACE_HOME, ...(key === "sessions:heading" ? { entry: 0 } : {}) };
   }
   const transcript = outlet(TRANSCRIPT_REGION, facts);
-  if (key === "transcript:sessions" || key === "transcript:transcript") {
+  if (
+    key === "transcript:sessions" ||
+    key === "transcript:transcript" ||
+    key === "conversation:tab:sessions" ||
+    key === "conversation:tab:transcript"
+  ) {
     return {
       region: transcript,
       groups: [horizontal("conversation-tabs")],
-      ...(key === "transcript:sessions" ? { anchor: true, entry: 0 } : {}),
+      ...(key === "transcript:sessions" || key === "conversation:tab:sessions"
+        ? { anchor: true, entry: 0 }
+        : {}),
     };
+  }
+  if (key === "transcript:filter:clear") {
+    return { region: transcript, groups: [CHOICES], anchor: true };
+  }
+  if (key === "transcript:jump") {
+    return { region: transcript, groups: [TURNS], anchor: true };
+  }
+  if (key === "transcript:selector") {
+    return { region: transcript, groups: [CHOICES], anchor: true, entry: 0 };
   }
   if (key === "sessions:all" || key.startsWith("sessions:conversation:")) {
     return { region: transcript, groups: [CHOICES] };
@@ -274,6 +290,9 @@ function screenPlacement(
     return { region: transcript, groups: [TURNS, vertical(`turn:${key}`)], anchor: true };
   }
   const selected = outlet(SELECTED_REGION, facts);
+  if (key === "work:back") {
+    return { region: selected, groups: [CRUMBS], entry: 0 };
+  }
   if (key === "entries:heading") {
     return { region: selected, groups: [CRUMBS], entry: 0 };
   }

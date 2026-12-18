@@ -276,7 +276,8 @@ export function sessionComponent(claim: IdentityClaimant): FunctionComponent {
     // both would otherwise resolve to this element's identity. `close()` is
     // synchronous, so the guarantee holds however the call left.
     const identity = yield* claim(invocation);
-    const issuance = openSessionRequest(identity, asString(props.name));
+    const authoredName = asString(props.name);
+    const issuance = openSessionRequest(identity, authoredName);
     // Read before the request is routed, so one value describes this element
     // for everything beneath it.
     const configuration = sessionConfigurationOf(props);
@@ -305,7 +306,10 @@ export function sessionComponent(claim: IdentityClaimant): FunctionComponent {
     // configured anything, it is the use that says what the conversation runs
     // under. Installed whether or not anything was configured, because the
     // innermost `<Session>` owns the conversation a nested prompt belongs to.
-    yield* AgentInternal.around({ sessionUse: () => session }, { at: "min" });
+    yield* AgentInternal.around(
+      { sessionUse: () => session, sessionName: () => authoredName },
+      { at: "min" },
+    );
     yield* Agent.around(
       {
         *session(routed, next) {
@@ -989,7 +993,9 @@ export function* runPrompt(
           result.started = true;
           result.agent = event.agent;
           result.sessionKey = event.session.sessionKey;
-          result.sessionName = event.sessionName;
+          if (event.sessionName !== undefined && event.sessionName.length > 0) {
+            result.sessionName = event.sessionName;
+          }
           // The value the provider named as the conversation this turn ran in.
           // For a configured turn that is the authentic use it was verified
           // under, which is what the record is written from.
@@ -1101,8 +1107,11 @@ export function* runPrompt(
     status,
     text: consumed.text,
   };
-  if (consumed.sessionName !== undefined) {
-    record.sessionName = consumed.sessionName;
+  const authoredSessionName =
+    consumed.sessionName ??
+    (typeof options.session === "string" ? undefined : yield* AgentInternal.operations.sessionName);
+  if (authoredSessionName !== undefined && authoredSessionName.length > 0) {
+    record.sessionName = authoredSessionName;
   }
   if (consumed.agentSessionId !== undefined) {
     record.agentSessionId = consumed.agentSessionId;

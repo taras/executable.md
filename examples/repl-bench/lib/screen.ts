@@ -46,10 +46,15 @@ export function viewport(backend: TerminalBackend, size: Size) {
   const sidebar = rows.slice(0, 4).map((row) => row.split("│", 1)[0]?.trim() ?? "");
   const transcriptTitle = sidebar.findIndex(
     (heading, index) =>
+      /^TRANSCRIPT\b/.test(heading) ||
       /^(?:> )?Sessions\s+(?:> )?Transcript$/.test(heading) ||
       (/^(?:> )?Sessions$/.test(heading) && /^(?:> )?Transcript$/.test(sidebar[index + 1] ?? "")),
   );
-  const tabsBottom = transcriptTitle + (sidebar[transcriptTitle]?.endsWith("Transcript") ? 1 : 2);
+  const tabsBottom =
+    transcriptTitle +
+    (sidebar[transcriptTitle]?.endsWith("Transcript") || /^TRANSCRIPT\b/.test(sidebar[transcriptTitle] ?? "")
+      ? 1
+      : 2);
   const composer = input && {
     left: input.left,
     right: input.right,

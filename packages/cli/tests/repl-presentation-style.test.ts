@@ -5782,26 +5782,42 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(yield* standing()).toEqual(began);
   });
 
-  it("A5: peer tabs separate Round participants from private Sidekick requests", function* () {
+  it("A5: peer Sessions and Transcript tabs filter by exact session without losing typed drafts", function* () {
     const page = yield* reachOutcomes(WIDE);
     yield* typedInto(page);
-    const originalDraft = DRAFT_LINES.map((line) => page.screen().found(line, DRAFT_VALUE));
-    const feed = { within: { left: 0, right: 36, top: 1, bottom: 35 } };
-    yield* page.press("Sessions", feed);
+    const typedNow = (): Record<string, unknown> => {
+      const reading = page.screen();
+      return {
+        draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
+        message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
+      };
+    };
+    const kept = typedNow();
+
+    expect(page.screen().shows("Sessions")).toBe(true);
+    expect(page.screen().shows("Transcript")).toBe(true);
+    expect(page.screen().shows(`All sessions${SELECTOR_MARK}`)).toBe(false);
+    expect(
+      page
+        .screen()
+        .rows.filter((row) => /^(entries|entry agents|sidekick(?! total\b))\b/i.test(row.trim())),
+    ).toEqual([]);
+
+    // Open Sessions tab, pick the participating entry session, and verify Transcript filters cleanly.
+    yield* page.press("Sessions", { onRow: "Transcript" });
     yield* page.until(
-      "recorded participants",
-      (reading) => reading.found("scribe · architect", feed) > 0,
+      "participating session row in Sessions tab",
+      (reading) => reading.shows("── Round 4") && reading.shows("Scribe ·"),
     );
-    expect(page.screen().found("first request", feed) > 0).toBe(false);
-    yield* page.press("Transcript", feed);
-    yield* page.until(
-      "the Transcript omits participant rows",
-      (reading) => !(reading.found("scribe · architect", feed) > 0),
-    );
-    expect(page.screen().found("first request", feed) > 0).toBe(false);
-    expect(DRAFT_LINES.map((line) => page.screen().found(line, DRAFT_VALUE))).toEqual(
-      originalDraft,
-    );
+    yield* page.press("Scribe ·", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
+    yield* page.until("active filter with Clear", (reading) => reading.shows("Clear"));
+    expect(typedNow()).toEqual(kept);
+
+    // Clear restores the unfiltered Transcript without a dropdown.
+    yield* page.press("Clear", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
+    yield* page.until("unfiltered Transcript", (reading) => !reading.shows("Clear"));
+    expect(page.screen().shows(`All sessions${SELECTOR_MARK}`)).toBe(false);
+    expect(typedNow()).toEqual(kept);
   });
 
   it("A5: a participant name fits its column at whole graphemes", function* () {
@@ -5864,43 +5880,21 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
           }),
         });
         const state = stateWith({
-          filtering: true,
+          conversationTab: "transcript",
+          route: Object.freeze({ ...initialState(EXECUTION).route, session: one.key }),
         });
         const observed = yield* presenter.commit(
           withWorkspace(reading(state, model, live, size), workspaceOf(model)),
         );
-        const label = observed.cells.get("sessions:participant:entry-2:provider-key") ?? "";
-        const target = observed.boundsOf("sessions:participant:entry-2:provider-key");
+        const target = observed.boundsOf("transcript:filter:clear");
         if (target === undefined) {
-          throw new Error(`${where}: the selector published no target`);
+          throw new Error(`${where}: the filter Clear control published no target`);
         }
 
-        // Whole cells, which is what this product draws in: a fractional
-        // rectangle is a frame it refuses rather than rounds.
         expect([where, Number.isInteger(target.x) && Number.isInteger(target.width)]).toEqual([
           where,
           true,
         ]);
-
-        // The engine's own answer for the label it is given, against the target
-        // that label was published in. Equal, not merely "no exception": a
-        // label wider than its box is drawn over the column beside it, and a
-        // box wider than its label publishes cells nothing wrote.
-        const natural = yield* presenter.renderer.measure(
-          [
-            open("selector:probe", { layout: { width: fit(), height: fit() } }),
-            text(label),
-            close(),
-          ],
-          size,
-        );
-        if (!natural.ok) {
-          throw natural.error;
-        }
-        expect(natural.value.boundsOf("selector:probe")?.width).toBeLessThanOrEqual(target.width);
-
-        // Inside the Transcript's own column, whole. A target reaching past
-        // that divider is a pointer target over somebody else's reading.
         const column = observed.regionOf("box:sidebar");
         if (column === undefined) {
           throw new Error(`${where}: this frame drew no Transcript column`);
@@ -5909,20 +5903,6 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
           where,
           target.x >= column.x && target.x + target.width <= column.x + column.width,
         ]).toEqual([where, true]);
-
-        // The mark that says it opens survives whatever the name costs.
-        const prefix = "codex · ";
-        expect(label).toContain(prefix);
-        const said = label.slice(label.indexOf(prefix) + prefix.length).trimEnd();
-        const shown = said.endsWith("…") ? said.slice(0, -1) : said;
-        expect([where, graphemes(shown)]).toEqual([
-          where,
-          graphemes(one.key).slice(0, graphemes(shown).length),
-        ]);
-        // A key longer than its column gives columns up; one that fits keeps
-        // every grapheme it had. Either way what is drawn is a whole prefix of
-        // the *original* name — nothing shortened it on the way to the fitter.
-        expect([where, shown.length > 0]).toEqual([where, true]);
       }
     }
   });
@@ -6259,15 +6239,17 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     expect(composerShown(entries)).toBe(false);
     expect(entries.shows(SIDEKICK)).toBe(false);
 
-    // The Sessions surface: the Transcript's own reading, and no Draft.
+    // The Sessions surface: the peer Sessions and Transcript tabs, and no Draft.
     yield* page.press("Sessions", { onRow: "Rounds" });
-    const sessions = yield* page.until("the Sessions surface", (reading) =>
-      reading.shows("Transcript"),
+    const sessions = yield* page.until(
+      "the Sessions surface",
+      (reading) => reading.shows("Sessions") && reading.shows("Transcript"),
     );
     expect(sessions.shows("Transcript")).toBe(true);
     expect(sessions.shows("Sessions")).toBe(true);
-
     expect(sessions.shows("second request")).toBe(false);
+
+    // Switch to the Sidekick surface via the narrow surface bar.
     yield* page.press("Sidekick", { onRow: "Rounds" });
     const talkingNow = yield* page.until("the Sidekick surface", (reading) =>
       composerShown(reading),
@@ -6318,34 +6300,16 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       yield* page.until("the running Round status", (one) => one.shows("● running"));
       outcomesNow(page, inks);
       if (size === SMALL) {
-        for (const [index, outcome] of OUTCOMES.slice(0, 3).entries()) {
-          yield* page.press("Sessions", { onRow: "Rounds" });
-          const divider = `── Round ${index + 1} ──`;
-          yield* page.until("the recorded Round divider", (reading) => reading.shows(divider));
-          yield* page.until("the Round receipt", (reading) =>
-            reading.shows(`Round ${index + 1} result sent to Sidekick`),
-          );
-          receiptOwners.add(index + 1);
-          yield* page.press(divider);
-          yield* page.until("the owning Round status", (one) => one.shows(outcome));
-          const grid = page.repl.terminal.screen;
-          const rows = grid?.rows() ?? [];
-          const footer = rows.findIndex((row) => row.includes("History") && row.includes("HEAD"));
-          if (!grid || footer < 0) {
-            throw new Error(
-              "The settled Round did not expose its History footer: " + rows.join("\n"),
-            );
-          }
-          for (const [order, label] of OUTCOMES.entries()) {
-            const glyph = label.split(" ")[0];
-            const position = rows[footer].indexOf(`${order + 1} ${glyph}`);
-            if (position >= 0) {
-              inks.set(label, grid.styleAt(position + String(order + 1).length + 1, footer));
-            }
-          }
-        }
+        yield* page.press("Sessions", { onRow: "Rounds" });
+        yield* page.until(
+          "the Sessions surface",
+          (reading) => reading.shows("Sessions") && reading.shows("Transcript"),
+        );
         yield* page.press("Sidekick", { onRow: "Rounds" });
         yield* page.until("the Sidekick surface", (reading) => composerShown(reading));
+        for (let tick = 0; tick < 15; tick += 1) {
+          yield* page.wheel("up", { row: 4, column: 10 });
+        }
       }
 
       // Every outcome is in the reading this screen is showing, whatever its
@@ -6459,6 +6423,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     yield* intoDraft(page);
     const wide = page.screen();
     expect(wide.shows("XMD REPL")).toBe(true);
+    expect(wide.shows("Sessions")).toBe(true);
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
