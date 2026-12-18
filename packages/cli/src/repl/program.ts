@@ -7596,7 +7596,7 @@ export function* prepareFrame(
   if (
     workspace &&
     !view.state.filtering &&
-    (view.state.viewports.sessionsFollowing ?? false) === false &&
+    view.state.viewports.sessionsFollowing === false &&
     admission.windows.get(SESSIONS_WINDOW)?.more === true
   ) {
     showTranscriptLatest = true;

@@ -93,7 +93,6 @@ import {
   TRANSCRIPT_BODY,
 } from "../src/repl/application.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
-import { SELECTOR_MARK } from "../src/repl/application.ts";
 import type { ReplBounds } from "../src/repl/layout.ts";
 import { BOLD, REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
@@ -5783,109 +5782,29 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(yield* standing()).toEqual(began);
   });
 
-  it("A5: one Transcript list, with the conversations as its filter", function* () {
+  it("A5: peer tabs separate Round participants from private Sidekick requests", function* () {
     const page = yield* reachOutcomes(WIDE);
     yield* typedInto(page);
-    const typedNow = (): Record<string, unknown> => {
-      const reading = page.screen();
-      return {
-        draft: DRAFT_LINES.map((line) => reading.found(line, DRAFT_VALUE)),
-        message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
-      };
-    };
-    const kept = typedNow();
-    /** Whose work the one list is showing, read from the row that heads each group. */
-    const owners = (): { entry: boolean; chat: boolean } => {
-      const rows = page.screen().rows;
-      return {
-        entry: rows.some((row) => row.includes("scribe · xmd:v1:")),
-        chat: rows.some((row) => /scribe · (?!xmd:v1:)\S/.test(row)),
-      };
-    };
-    /** The row the selector is drawn on, which says what is chosen. */
-    const selector = (): string =>
-      page.screen().rows.find((row) => row.includes(SELECTOR_MARK.trim())) ?? "";
-
-    // One list has a row from each owner. The usage total is metadata, not a
-    // separate list heading or placeholder.
-    expect(owners()).toEqual({ entry: true, chat: true });
-    expect(
-      page
-        .screen()
-        .rows.filter((row) => /^(entries|entry agents|sidekick(?! total\b))\b/i.test(row.trim())),
-    ).toEqual([]);
-
-    // The chat row goes where it always did: the Sidekick reads that turn.
-    yield* page.press("first request", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
+    const originalDraft = DRAFT_LINES.map((line) => page.screen().found(line, DRAFT_VALUE));
+    const feed = { within: { left: 0, right: 36, top: 1, bottom: 35 } };
+    yield* page.press("Sessions", feed);
     yield* page.until(
-      "the chat reading that turn",
-      (reading) => reading.shows("[U] first request") && reading.shows("[Back to current chat]"),
+      "recorded participants",
+      (reading) => reading.found("scribe · architect", feed) > 0,
     );
-
-    // The selector is a control a pointer reaches, not a caption — and it
-    // draws no choices while it is closed.
-    expect(selector()).toContain(`All sessions${SELECTOR_MARK}`);
-    expect(page.screen().shows("All conversations")).toBe(false);
-    yield* page.press(`All sessions${SELECTOR_MARK}`);
-    yield* page.until("the choices", (reading) => reading.shows("All conversations"));
-
-    // Opened, it offers the conversations this reading actually holds, once
-    // each, with the way back to all of them.
-    const offered = page
-      .screen()
-      .rows.map((row) => row.trim())
-      .filter((row) => /^>?\s*xmd:v1:|^>?\s*chat-/.test(row));
-    expect(offered.length).toBeGreaterThanOrEqual(1);
-    expect(new Set(offered).size).toBe(offered.length);
-    // Both owners' rows are still in the list behind the open chooser.
-    expect(owners()).toEqual({ entry: true, chat: true });
-
-    // Choosing one is the row that names it, and it filters the whole list:
-    // only that conversation's rows remain, across both owners.
-    const chosen = offered[0] ?? "";
-    yield* page.press(chosen);
-    yield* page.until("the list filtered", (reading) => !reading.shows("All conversations"));
-    const first = owners();
-    expect(first.entry).not.toBe(first.chat);
-    // The choice closes the chooser behind it, and the selector says what is
-    // chosen rather than all of them.
-    expect(selector()).not.toContain(`All sessions${SELECTOR_MARK}`);
-    // Nothing anybody was typing moved.
-    expect(typedNow()).toEqual(kept);
-
-    // All conversations restores both owners' rows to the one list.
-    yield* page.press(selector().trim().split("  ")[0] ?? SELECTOR_MARK.trim());
-    yield* page.until("the choices", (reading) => reading.shows("All conversations"));
-    yield* page.press("All conversations");
-    yield* page.until("the whole list", (reading) => !reading.shows("All conversations"));
-    expect(owners()).toEqual({ entry: true, chat: true });
-    expect(selector()).toContain(`All sessions${SELECTOR_MARK}`);
-    expect(typedNow()).toEqual(kept);
+    expect(page.screen().found("first request", feed) > 0).toBe(false);
+    yield* page.press("Transcript", feed);
+    yield* page.until(
+      "the Transcript omits participant rows",
+      (reading) => !(reading.found("scribe · architect", feed) > 0),
+    );
+    expect(page.screen().found("first request", feed) > 0).toBe(false);
+    expect(DRAFT_LINES.map((line) => page.screen().found(line, DRAFT_VALUE))).toEqual(
+      originalDraft,
+    );
   });
 
-  /**
-   * #971: the Transcript's selector says a name in cells, not in code units.
-   *
-   * What that control says once a conversation has been chosen is the
-   * conversation's name, and a provider's session key is a name nothing in this
-   * product bounds. Counting its code units gets its width wrong in both
-   * directions — a wide character occupies two cells and counts as one unit, a
-   * base character with combining marks occupies one and counts as several —
-   * and slicing by them cuts an emoji sequence in half. All three were
-   * measured: twenty-five `\u754c` declared twenty-nine cells and needed
-   * fifty-four, so the engine drew none of it; combining accents declared more
-   * cells than they used and published a target reaching past the column's own
-   * divider; and a joined sequence came back as two glyphs where its author
-   * wrote one.
-   *
-   * The ASCII key is here beside them because it passed throughout: a row that
-   * only held ASCII is what let the other three through.
-   *
-   * The running command derives its session keys, so no input produces these
-   * names: this is the fitting of the label, over a real journal with a turn
-   * whose key is the name under test.
-   */
-  it("A5 selector: the name is fitted in cells, whole graphemes, inside its column", function* () {
+  it("A5: a participant name fits its column at whole graphemes", function* () {
     const named: readonly { readonly what: string; readonly key: string }[] = [
       { what: "ascii", key: "x".repeat(50) },
       { what: "wide", key: "\u754c".repeat(25) },
@@ -5925,7 +5844,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
                 state: "active" as const,
                 text: "Reading checkout.md and architecture.md",
                 agent: "codex",
-                sessionKey: one.key,
+                sessionKey: "provider-key",
+                sessionName: one.key,
                 agentSessionId: undefined,
                 status: undefined,
                 stopReason: undefined,
@@ -5944,13 +5864,13 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
           }),
         });
         const state = stateWith({
-          route: Object.freeze({ ...initialState(EXECUTION).route, session: one.key }),
+          filtering: true,
         });
         const observed = yield* presenter.commit(
           withWorkspace(reading(state, model, live, size), workspaceOf(model)),
         );
-        const label = observed.cells.get("transcript:selector") ?? "";
-        const target = observed.boundsOf("transcript:selector");
+        const label = observed.cells.get("sessions:participant:entry-2:provider-key") ?? "";
+        const target = observed.boundsOf("sessions:participant:entry-2:provider-key");
         if (target === undefined) {
           throw new Error(`${where}: the selector published no target`);
         }
@@ -5977,10 +5897,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         if (!natural.ok) {
           throw natural.error;
         }
-        expect([where, natural.value.boundsOf("selector:probe")?.width]).toEqual([
-          where,
-          target.width,
-        ]);
+        expect(natural.value.boundsOf("selector:probe")?.width).toBeLessThanOrEqual(target.width);
 
         // Inside the Transcript's own column, whole. A target reaching past
         // that divider is a pointer target over somebody else's reading.
@@ -5994,12 +5911,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         ]).toEqual([where, true]);
 
         // The mark that says it opens survives whatever the name costs.
-        expect([where, label.endsWith(" ▾")]).toEqual([where, true]);
-
-        // And the name itself is whole graphemes of the key, in order: a cut
-        // inside a sequence is a glyph its author never wrote. The marker room
-        // in front and the mark behind are the row's, not the name's.
-        const said = label.slice(2, label.length - 2);
+        const prefix = "codex · ";
+        expect(label).toContain(prefix);
+        const said = label.slice(label.indexOf(prefix) + prefix.length).trimEnd();
         const shown = said.endsWith("…") ? said.slice(0, -1) : said;
         expect([where, graphemes(shown)]).toEqual([
           where,
@@ -6348,20 +6262,13 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     // The Sessions surface: the Transcript's own reading, and no Draft.
     yield* page.press("Sessions", { onRow: "Rounds" });
     const sessions = yield* page.until("the Sessions surface", (reading) =>
-      reading.shows("TRANSCRIPT"),
+      reading.shows("Transcript"),
     );
-    expect(sessions.shows("TRANSCRIPT")).toBe(true);
+    expect(sessions.shows("Transcript")).toBe(true);
     expect(sessions.shows("Sessions")).toBe(true);
 
-    // At this height usage metadata can put the second request below the fold.
-    // Reach its row in the Transcript before opening the associated chat.
-    if (!sessions.shows("second request")) {
-      yield* page.wheel("down", sessions.locate("first request", { after: "TRANSCRIPT" }));
-      yield* page.until("the second request in the Transcript", (reading) =>
-        reading.shows("second request"),
-      );
-    }
-    yield* page.press("second request", { after: "TRANSCRIPT" });
+    expect(sessions.shows("second request")).toBe(false);
+    yield* page.press("Sidekick", { onRow: "Rounds" });
     const talkingNow = yield* page.until("the Sidekick surface", (reading) =>
       composerShown(reading),
     );
@@ -6411,10 +6318,8 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       outcomesNow(page, inks);
       if (size === SMALL) {
         yield* page.press("Sessions", { onRow: "Rounds" });
-        yield* page.until("the Sessions surface", (reading) => reading.shows("TRANSCRIPT"));
-        yield* page.press("Sessions", { onRow: "Sessions" });
-        yield* page.until("the Sessions list", (reading) => reading.shows("TRANSCRIPT"));
-        yield* page.press("first request");
+        yield* page.until("the Sessions surface", (reading) => reading.shows("Transcript"));
+        yield* page.press("Sidekick", { onRow: "Rounds" });
         yield* page.until("the Sidekick surface", (reading) => composerShown(reading));
       }
 
@@ -6528,7 +6433,7 @@ describe("REPL presentation: the screen says what is placed", () => {
     yield* intoDraft(page);
     const wide = page.screen();
     expect(wide.shows("XMD REPL")).toBe(true);
-    expect(wide.shows("TRANSCRIPT")).toBe(true);
+    expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
     expect(wide.shows("History")).toBe(true);

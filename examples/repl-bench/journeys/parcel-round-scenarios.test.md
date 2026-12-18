@@ -1,3 +1,15 @@
+<Test name="The wide conversation pane offers Sessions directly beside Transcript" timeout="60s">
+  <TempDir>
+    <XMD.Repl columns={160} rows={36} waitTimeout="5s">
+      <Terminal.Screenshot name="conversation-tabs" />
+      <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+      <Terminal.Click at={sessions} />
+      <Terminal.WaitForText text="Transcript" row={sessions.row} />
+      <Terminal.WaitForText text="All sessions" present={false} />
+    </XMD.Repl>
+  </TempDir>
+</Test>
+
 <Scenario title="List participating sessions under their own Rounds">
   <Given description="Seven submitted parcel Rounds reuse five identities, including two route reviewers.">
     <Cwd as="checkout" />

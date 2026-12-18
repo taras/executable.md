@@ -1,3 +1,4 @@
+import { submitTranscriptTurns } from "./support/screen-journeys.ts";
 import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
@@ -257,23 +258,12 @@ describe("wheel bursts in one input chunk", () => {
 
   it("Transcript reaches the sequential endpoint and leaves the chat alone", function* () {
     const page = yield* useReplPage({ size: SIZE });
+    yield* submitTranscriptTurns(page, 18);
     yield* intoComposer(page);
-    for (let at = 0; at < 18; at += 1) {
-      const label = `turn-${String(at).padStart(2, "0")}`;
-      page.repl.fake.script({
-        reply: `<Output>Reply witness ${at}\nsecond ${at}\nthird ${at}</Output>`,
-      });
-      yield* typed(page, label);
-      yield* page.key("Enter");
-      yield* page.until(
-        `turn ${at} completed`,
-        (one) => one.shows(`third ${at}`) && !sidekickStopShown(one),
-      );
-    }
     yield* page.key("Tab");
     yield* page.until("History focused", (one) => one.shows(">History"));
     yield* page.key("Tab");
-    yield* page.until("Transcript selector focused", (one) => one.shows("> All sessions"));
+    yield* page.until("Sessions tab focused", (one) => one.shows("> Sessions"));
     yield* sleep(60);
     const cell = transcriptCell(page);
     const chat = paneLines(page.screen());
@@ -294,6 +284,6 @@ describe("wheel bursts in one input chunk", () => {
     yield* burst(page, "up", cell, 20);
     expect(page.screen().rows).toEqual(top);
     expect(paneLines(page.screen())).toEqual(chat);
-    expect(page.screen().shows("> All sessions")).toBe(true);
+    expect(page.screen().shows("> Sessions")).toBe(true);
   });
 });

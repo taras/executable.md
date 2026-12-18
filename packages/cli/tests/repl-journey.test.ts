@@ -298,7 +298,7 @@ describe("REPL startup below the minimum terminal size", () => {
       expect(refusal.shows("[")).toBe(false);
       expect(refusal.shows("Sessions")).toBe(false);
       const grown = yield* page.resize(WIDE);
-      expect(grown.shows("TRANSCRIPT")).toBe(true);
+      expect(grown.shows("Transcript")).toBe(true);
       expect(grown.shows("[exit]")).toBe(true);
       yield* leaveWithLocation(page);
       return page.repl.terminal;
@@ -428,8 +428,8 @@ describe("REPL original admission and terminal exit claims", () => {
         yield* page.until("the reading advancing", (one) => one.index > before);
       }
       expect(page.screen().shows("Decision: approve")).toBe(true);
-      expect(page.screen().shows("TRANSCRIPT")).toBe(true);
-      expect(page.screen().shows("── Round 1 ──")).toBe(true);
+      expect(page.screen().shows("Transcript")).toBe(true);
+      expect(page.screen().shows("── Round 1 ──")).toBe(false);
       expect((yield* retainedModel(page)).entries[0]?.settled).toBe(true);
       const location = yield* leaveWithLocation(page);
       expect(location).toContain("xmd://repl/");
@@ -446,7 +446,7 @@ describe("REPL original admission and terminal exit claims", () => {
       expect(files).toHaveLength(1);
       expect(files[0]).toMatch(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
       expect(yield* journalRecords(page)).toEqual([]);
-      for (const label of ["TRANSCRIPT", "(none retained)", "No Round yet"]) {
+      for (const label of ["Transcript", "Sessions", "No Round yet"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
       expect(composerShown(page.screen())).toBe(true);
@@ -1713,9 +1713,9 @@ describe("REPL original live output and entry lifecycle", () => {
 function* sessions(page: ReplPage): Operation<void> {
   if (page.screen().size.columns === 72) {
     yield* page.press("Sessions");
-    yield* page.until("the Transcript outlet", (one) => one.shows("All sessions"));
+    yield* page.until("the Transcript outlet", (one) => one.shows("Transcript"));
   } else {
-    expect(page.screen().shows("TRANSCRIPT")).toBe(true);
+    expect(page.screen().shows("Transcript")).toBe(true);
   }
 }
 
@@ -2792,7 +2792,7 @@ describe("REPL original question arrival on another reading", () => {
         expect(page.screen().shows("[close]")).toBe(false);
         expect(page.screen().shows("decision: go")).toBe(false);
         if (size.columns === 72) {
-          expect(page.screen().shows("All sessions")).toBe(true);
+          expect(page.screen().shows("Transcript")).toBe(true);
           expect(page.screen().shows("New round draft")).toBe(false);
         }
         yield* page.press("[answer]");
@@ -2832,7 +2832,7 @@ describe("REPL original surface and entry selection marks", () => {
           for (let press = 0; press < 4; press += 1) {
             yield* tab(page);
           }
-          expect(page.screen().shows("TRANSCRIPT")).toBe(true);
+          expect(page.screen().shows("Transcript")).toBe(true);
         }
         expect(page.screen().rows).not.toEqual(before);
         yield* openEntryCatalog(page);
@@ -2867,7 +2867,7 @@ describe("REPL original surface and entry selection marks", () => {
         expect(selected).toContain("*");
         yield* closeDrawer(page);
         yield* sessions(page);
-        expect(page.screen().shows("── Round 2 ──")).toBe(true);
+        expect(page.screen().shows("── Round 2 ──")).toBe(false);
       });
     }
   });

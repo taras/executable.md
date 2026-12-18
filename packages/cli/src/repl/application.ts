@@ -3532,7 +3532,9 @@ export function reduceRepl(
           // Reaching the newest end resumes following; leaving it stops. The
           // Transcript feed alone follows — the Sessions list is a selector and
           // keeps no bottom to return to.
-          sessionsFollowing: !state.filtering && movedSessions >= sessionsEnd,
+          sessionsFollowing: state.filtering
+            ? state.viewports.sessionsFollowing
+            : movedSessions >= sessionsEnd,
         }),
         refusal: undefined,
       });
@@ -4876,7 +4878,7 @@ function atFirstEntry(state: ReplState): ReplState {
 function atFirstRow(state: ReplState): ReplState {
   return Object.freeze({
     ...state,
-    viewports: Object.freeze({ ...state.viewports, sessions: 0 }),
+    viewports: Object.freeze({ ...state.viewports, sessions: 0, sessionsFollowing: undefined }),
   });
 }
 
@@ -8794,6 +8796,7 @@ interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
   readonly body?: { readonly text: string; readonly prompt: boolean };
+  readonly participantPrefix?: string;
   readonly style: ReplRowStyle;
   readonly action?: Readonly<Record<string, Json>>;
   readonly claim?: boolean;
@@ -8857,6 +8860,7 @@ function sessionControl(
   style: ReplRowStyle,
   options: {
     readonly body?: ReplSessionRow["body"];
+    readonly participantPrefix?: string;
     readonly claim?: boolean;
     readonly runs?: readonly ReplTokenRun[];
     readonly message?: ReplSessionMessage;
@@ -8918,6 +8922,37 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       ) {
         return Ok(fitted.sequence);
       }
+      const labels = new Map<string, string>();
+      const fittedNames = new Map<string, ReplSessionRow>();
+      for (const row of logical.rows) {
+        const prefix = row.participantPrefix;
+        if (prefix === undefined) {
+          continue;
+        }
+        let label = labels.get(row.label);
+        if (label === undefined) {
+          const measured = yield* fitCells(
+            renderer,
+            view.size,
+            row.label,
+            "",
+            Math.max(0, width - FOCUS_MARKER),
+          );
+          if (!measured.ok) {
+            return measured;
+          }
+          label = measured.value.text;
+          labels.set(row.label, label);
+        }
+        fittedNames.set(row.key, {
+          ...row,
+          label,
+          runs: tokenRuns([
+            { text: label.slice(0, prefix.length), token: "metadata" },
+            { text: label.slice(prefix.length), token: "output" },
+          ]),
+        });
+      }
       const owners = new Map<string, string>();
       const lines = logical.rows.flatMap((row) =>
         (row.body?.text.split("\n") ?? []).map((text, index) => {
@@ -8926,7 +8961,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           return { key, text };
         }),
       );
-      if (lines.length === 0) {
+      if (lines.length === 0 && fittedNames.size === 0) {
         return Ok(logical);
       }
       const result = yield* fitPlain(
@@ -8953,6 +8988,10 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         }
       }
       const rows = logical.rows.flatMap((row) => {
+        const name = fittedNames.get(row.key);
+        if (name !== undefined) {
+          return [name];
+        }
         const body = pieces.get(row.key);
         if (body === undefined || body.length === 0) {
           return [row];
@@ -9277,10 +9316,7 @@ function sessionRows(
           }
           seen.add(key);
           const prefix = `${turn.agent ?? "Agent"} · `;
-          const label = fitControl(
-            [{ text: prefix }, { text: turn.sessionName ?? "Unnamed session", elide: true }],
-            width,
-          );
+          const label = prefix + (turn.sessionName ?? "Unnamed session").split("\n")[0];
           entries.push(
             sessionControl(
               `sessions:participant:${round.key}:${key}`,
@@ -9288,6 +9324,7 @@ function sessionRows(
               { select: "session", session: key },
               styleOf("output"),
               {
+                participantPrefix: prefix,
                 runs: tokenRuns([
                   { text: label.slice(0, prefix.length), token: "metadata" },
                   { text: label.slice(prefix.length), token: "output" },
@@ -11530,7 +11567,12 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
       [1, "ArrowDown", "Alt+ArrowDown"],
     ] satisfies readonly (readonly [number, string, string])[]) {
       const other = controls[index + step];
-      if (other !== undefined && (other.at < from || other.at >= from + count)) {
+      if (
+        other !== undefined &&
+        (row.one.action?.["select"] === "inspect-round-event" ||
+          other.at < from ||
+          other.at >= from + count)
+      ) {
         targets[arrow] = other.one.key;
         targets[alt] = other.one.key;
       }
@@ -11542,6 +11584,7 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
     .filter(
       ({ one }) =>
         one.action !== undefined &&
+        one.action["select"] !== "inspect-round-event" &&
         (one.key.startsWith("sessions:turn:") || one.action["select"] === "sidekick-turn"),
     );
   for (const [index, row] of turns.entries()) {
@@ -17278,14 +17321,6 @@ const WORKSPACE_HEADERS: readonly {
  *
  * None before the frame has measured, which is the pass that fits nothing.
  */
-/**
- * The mark on the Transcript selector that says it opens.
- *
- * Kept whatever the name in front of it costs, because it is the only thing on
- * that row saying the row is a way to something rather than a label.
- */
-export const SELECTOR_MARK = " \u25be";
-
 export function configureLabelOf(view: ReplView): string | undefined {
   const reading = view.live.sidekick;
   if (reading === undefined || reading.refusal !== undefined || !reading.current) {
