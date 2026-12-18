@@ -1891,7 +1891,7 @@ describe("Owned Transcript control geometry", () => {
     const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
     const state = reduceRepl(
       initialState("owned"),
-      { kind: "toggle-session-filter" },
+      { kind: "conversation-tab", tab: "sessions" },
       model,
       live,
     ).state;
@@ -1903,13 +1903,12 @@ describe("Owned Transcript control geometry", () => {
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const sidebar = observed.regionOf("box:sidebar");
-      expect(within(sidebar, observed.boundsOf("sessions:all"))).toBe(true);
-      expect(observed.boundsOf("sessions:later")).toBeUndefined();
-      const target = observed.boundsOf("sessions:all");
-      if (target === undefined) {
-        throw new Error("the Transcript placed no All choice");
-      }
-      expect(presenter.grid.textIn(target).join(" ")).toContain("All conversations");
+      const participant = observed.keys.find((key) => key.startsWith("sessions:participant:"));
+      if (!participant) throw new Error("The Sessions tab did not place a participant");
+      const target = observed.boundsOf(participant);
+      expect(within(sidebar, target)).toBe(true);
+      if (!target) throw new Error("The participant did not publish a target");
+      expect(presenter.grid.textIn(target).join(" ")).toContain(" · ");
     }
   });
 });

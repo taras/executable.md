@@ -19,6 +19,8 @@ import type { ReplActionCandidate, ReplBounds } from "./layout.ts";
 
 /** One window over one ordered reading. */
 export interface ReplWindow {
+  /** Last recorded Transcript row before wrapping. */
+  readonly transcriptTail?: { readonly key: string; readonly text: string };
   /** Stable row identities for a live Round whose reader can hold a place during expansion. */
   readonly round?: {
     readonly top: number;

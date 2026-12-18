@@ -7593,11 +7593,15 @@ export function* prepareFrame(
   // newer events lie below the viewport while the reader is holding an older
   // row, its control joins the column and the feed is re-admitted one row
   // shorter, so drawing the cue never pushes the pinned row.
+  const transcriptWindow = admission.windows.get(SESSIONS_WINDOW);
+  const seen = view.state.viewports.sessionsSeen;
+  const latest = transcriptWindow?.transcriptTail;
   if (
     workspace &&
     !view.state.filtering &&
     view.state.viewports.sessionsFollowing === false &&
-    admission.windows.get(SESSIONS_WINDOW)?.more === true
+    transcriptWindow?.more === true &&
+    (seen?.key !== latest?.key || seen?.text !== latest?.text)
   ) {
     showTranscriptLatest = true;
     const nextPlacement = yield* placeAt(height);

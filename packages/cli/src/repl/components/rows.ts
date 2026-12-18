@@ -528,9 +528,6 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "conversation-tab", tab }
       : undefined;
   }
-  if (select === "session-filter") {
-    return { kind: "toggle-session-filter" };
-  }
   if (
     select === "open-round-draft" ||
     select === "close-round-draft" ||
