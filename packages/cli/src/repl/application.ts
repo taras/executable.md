@@ -156,6 +156,7 @@ import {
   entryReading,
   NO_READING,
   readingLines,
+  questionLines,
   stepReading,
 } from "./source-reading.ts";
 import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
@@ -244,6 +245,11 @@ export type { ReplAction };
 
 /** What this process holds that the Journal does not. */
 export interface ReplLive {
+  readonly questionRound?: {
+    readonly entry: string;
+    readonly order: number;
+    readonly request: number;
+  };
   readonly componentActivity?: ReplActivity;
   readonly commandOutput?: readonly ReplCommandOutput[];
   /** Output no recorded outcome has replaced yet. */
@@ -829,6 +835,11 @@ export interface ReplFormMessage {
  * Values are keyed by field so editing one cannot overwrite another.
  */
 export interface ReplFormState {
+  readonly help?: {
+    readonly field: string;
+    readonly pending: boolean;
+    readonly suggestion?: string;
+  };
   readonly carets?: Readonly<Record<string, ReplCaret>>;
   /** What has been typed into each field so far, by field name. */
   readonly values: Readonly<Record<string, string>>;
@@ -1180,6 +1191,7 @@ export interface ReplState {
   readonly confirmingDiscard?: boolean;
   readonly humanRound?: string;
   readonly pinnedDocument?: NonNullable<ReturnType<typeof roundDocument>>;
+  readonly questionReceipt?: { readonly entry: string; readonly text: string };
   readonly messageCaret?: ReplCaret;
   readonly route: ReplRoute;
   /**
@@ -1348,7 +1360,17 @@ export type ReplIntent =
   | { readonly kind: "stop-entry"; readonly entry: string }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }
-  | { readonly kind: "answer"; readonly values: Readonly<Record<string, string>> }
+  | {
+      readonly kind: "question-help";
+      readonly question: ReplQuestion;
+      readonly field: string;
+      readonly decide: boolean;
+    }
+  | {
+      readonly kind: "answer";
+      readonly question: ReplQuestion;
+      readonly values: Readonly<Record<string, string>>;
+    }
   /**
    * Answer the Sidekick's own pending question, by the name this view gave it.
    *
@@ -1865,9 +1887,48 @@ export function admitted(state: ReplState, held?: Reservation): ReplState {
  * leaving the typed text in `answer` would offer it again as though it were
  * still waiting to be sent.
  */
-export function answered(state: ReplState, model: ReplModel, answer: Json): ReplState {
+export function answered(
+  state: ReplState,
+  model: ReplModel,
+  answer: Json,
+  question?: ReplQuestion,
+  decidedField?: string,
+): ReplState {
+  const entry = model.entries.at(-1);
+  let questionReceipt: ReplState["questionReceipt"];
+  if (
+    entry &&
+    question &&
+    answer &&
+    typeof answer === "object" &&
+    !Array.isArray(answer) &&
+    !question.form.fields.some((field) => field.secret)
+  ) {
+    const choices: string[] = [];
+    const values: string[] = [];
+    for (const field of question.form.fields) {
+      const value = answer[field.name];
+      if (typeof value === "string") {
+        choices.push(`${field.name === decidedField ? "Sidekick" : "You"} chose: ${value}`);
+        values.push(`  ${field.name}: ${value}`);
+      }
+    }
+    questionReceipt = {
+      entry: entry.key,
+      text: [
+        question.message,
+        ...choices,
+        "",
+        "Submitted",
+        ...values,
+        "",
+        `Round ${entry.order} resumed.`,
+      ].join("\n"),
+    };
+  }
   return Object.freeze({
     ...state,
+    questionReceipt,
     form: EMPTY_FORM,
     // The answer is what there is to look at now, so focus goes to the
     // invocation that has it rather than wherever the drawer was opened from.
@@ -2231,6 +2292,7 @@ export function viewFor(
       : {
           output: "",
           question: undefined,
+          questionRound: live.questionRound,
           expansion: live.expansion,
           pausable: false,
           // A frozen prefix is a reading of the file, not of this process: it
@@ -3525,6 +3587,72 @@ export function reduceRepl(
         intent: { kind: "continue" },
       };
     }
+    case "return-to-question": {
+      const owner = live.questionRound;
+      if (
+        !live.question ||
+        !owner ||
+        owner.request !== action.request ||
+        owner.entry !== action.entry
+      ) {
+        return refuse(state, "That question is no longer waiting.");
+      }
+      return settled({
+        ...state,
+        catalog: false,
+        heldHistory: undefined,
+        route: {
+          ...state.route,
+          at: undefined,
+          inspect: false,
+          surface: "entries",
+          view: undefined,
+          scopes: [owner.entry],
+          drawers: [{ kind: "live-elicit" }],
+        },
+      });
+    }
+    case "question-help": {
+      const question = live.question;
+      if (
+        !answering ||
+        presented?.kind !== "entry-question" ||
+        presented.question !== question ||
+        !offersQuestionHelp(state, live, question) ||
+        !question.form.fields.some((one) => one.name === action.field)
+      ) {
+        return refuse(state, "This question is no longer available for help.");
+      }
+      const help = state.form.help;
+      if (
+        help?.pending ||
+        (action.choice !== "suggest" &&
+          (help?.field !== action.field || help.suggestion === undefined))
+      ) {
+        return settled(state);
+      }
+      if (action.choice === "use" && help?.suggestion !== undefined) {
+        return {
+          state,
+          intent: {
+            kind: "answer",
+            question,
+            values: { ...state.form.values, [action.field]: help.suggestion },
+          },
+        };
+      }
+      const decide = action.choice === "decide";
+      return {
+        state: {
+          ...state,
+          form: {
+            ...state.form,
+            help: { ...(decide ? help : undefined), field: action.field, pending: true },
+          },
+        },
+        intent: { kind: "question-help", question, field: action.field, decide },
+      };
+    }
     case "answer": {
       if (state.route.at !== undefined) {
         return refuse(
@@ -3532,7 +3660,10 @@ export function reduceRepl(
           "a historical view cannot answer the question this process is asking.",
         );
       }
-      if (live.question === undefined) {
+      if (
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       // The whole object, however it was assembled. Whether it is an answer is
@@ -3540,11 +3671,15 @@ export function reduceRepl(
       // would be a second validator disagreeing with the first.
       return {
         state: Object.freeze({ ...state, refusal: undefined }),
-        intent: { kind: "answer", values: state.form.values },
+        intent: { kind: "answer", question: live.question, values: state.form.values },
       };
     }
     case "select-field": {
-      if (!answering || live.question === undefined) {
+      if (
+        !answering ||
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       if (!live.question.form.fields.some((one) => one.name === action.field)) {
@@ -3557,7 +3692,11 @@ export function reduceRepl(
       });
     }
     case "choose": {
-      if (!answering || live.question === undefined) {
+      if (
+        !answering ||
+        live.question === undefined ||
+        (presented?.kind === "entry-question" && presented.question !== live.question)
+      ) {
         return refuse(state, "nothing is being asked right now.");
       }
       const field = live.question.form.fields.find((one) => one.name === action.field);
@@ -3576,7 +3715,7 @@ export function reduceRepl(
       const chosen = written(state.form, action.field, action.option);
       return {
         state: Object.freeze({ ...state, form: chosen, refusal: undefined }),
-        intent: { kind: "answer", values: chosen.values },
+        intent: { kind: "answer", question: live.question, values: chosen.values },
       };
     }
     case "open-sidekick-question": {
@@ -4519,7 +4658,7 @@ export function elicitWithdrawn(state: ReplState): ReplState {
     });
   }
   const remaining = state.route.drawers.filter((drawer) => drawer.kind !== "live-elicit");
-  if (remaining.length === state.route.drawers.length) {
+  if (remaining.length === state.route.drawers.length && state.form === EMPTY_FORM) {
     return state;
   }
   return Object.freeze({
@@ -5362,6 +5501,11 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
     staging !== undefined,
     staging?.inspection?.kind,
     staging?.inspection?.key,
+    staging?.live.questionRound?.entry,
+    staging?.live.questionRound?.request,
+    staging?.live.question?.message,
+    staging?.questionReceipt?.entry,
+    staging?.questionReceipt?.text,
   ];
   facts.push(undefined);
   for (const packet of staging?.feedback ?? []) {
@@ -7694,7 +7838,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     }
     if (prepared !== undefined) {
       items.push(
-        ...anchored(readingRows(prepared, context), "reading:anchor", "selected", view.focused),
+        ...anchored(
+          readingRows(prepared, context, view),
+          "reading:anchor",
+          "selected",
+          view.focused,
+        ),
       );
     }
   }
@@ -8304,9 +8453,18 @@ function shown(
  * against the pane's right inner edge — so what a description says and what the
  * frame measured are one list rather than two that have to agree.
  */
+function followingQuestion(view: ReplView, entry: ReplEntry): ReplQuestion | undefined {
+  return view.live.questionRound?.entry === entry.key &&
+    view.state.humanRound === entry.key &&
+    view.state.route.scopes.length <= 1
+    ? view.live.question
+    : undefined;
+}
+
 function readingRows(
   prepared: ReplPreparedReading,
   context: ReplPresentationContext,
+  view: ReplView,
 ): readonly Described[] {
   const window = context.admission.windows.get(READING_WINDOW);
   if (context.measuring || window === undefined) {
@@ -8314,6 +8472,16 @@ function readingRows(
   }
   return prepared.rows.slice(window.from, window.from + window.count).map((one) => {
     const runs = readingRuns(prepared, one);
+    const owner = view.live.questionRound;
+    if (one.key === "question:open:0" && owner) {
+      return row(
+        "reading:question:open",
+        "Answer",
+        { select: "return-to-question", entry: owner.entry, request: owner.request },
+        styleOf("action"),
+        { here: view.focused },
+      );
+    }
     return line(`reading:${one.key}`, runText(runs), one.style, runs);
   });
 }
@@ -8346,7 +8514,17 @@ export function selectedWorkLines(
         (one) => one.entry === view.live.lifecycle.entry && one.chunks.length,
       )
     ) {
-      return body;
+      const entry = workspaceEntry(view);
+      const receipt = view.state.questionReceipt;
+      return entry === undefined
+        ? body
+        : [
+            ...body,
+            ...questionLines(
+              followingQuestion(view, entry)?.message,
+              receipt?.entry === entry.key ? receipt.text : undefined,
+            ),
+          ];
     }
     const reading = readingOf(view, formatted, sourceInspections, "output");
     return [...body, ...readingLines(reading)];
@@ -8417,7 +8595,7 @@ export function readingOf(
       selectedStep.step.text,
     );
   }
-  return entryReading({
+  const reading = entryReading({
     entry,
     lifecycle: view.live.lifecycle,
     live: livesHere(view.model, view.selection) ? view.live.output : "",
@@ -8427,6 +8605,16 @@ export function readingOf(
     sourceInspections,
     tab: liveTab ?? readingTabOf(view, entry),
   });
+  const receipt = view.state.questionReceipt;
+  if (view.state.route.at !== undefined) {
+    return reading;
+  }
+  const pendingQuestion = followingQuestion(view, entry)?.message;
+  return {
+    ...reading,
+    pendingQuestion,
+    questionReceipt: receipt?.entry === entry.key ? receipt.text : undefined,
+  };
 }
 
 /**
@@ -9502,6 +9690,17 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const workspace = staged(view) !== undefined;
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
+  if (
+    workspace &&
+    view.selection.drawers.at(-1)?.kind === "live-elicit" &&
+    view.live.questionRound?.entry === view.state.humanRound &&
+    view.state.humanRound !== undefined &&
+    profileFor(view.size) !== "narrow"
+  ) {
+    const work = inspectionRect(view.size);
+    const top = Math.max(work.y, 1 + (context.headerRefusal?.length ?? 0));
+    return { ...work, y: top, height: Math.max(0, work.y + work.height - top) };
+  }
   const rect =
     view.selection.drawers.length > 0 || view.state.confirmingDiscard || presentedCatalog(view)
       ? (context.drawer ??
@@ -9584,6 +9783,7 @@ function drawerFor(
   const catalog = presentedCatalog(view);
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
+  const liveElicit = view.selection.drawers.at(-1)?.kind === "live-elicit";
   const overHeld =
     view.selection.drawers.at(-1)?.kind === "history" && view.state.heldHistory === true;
   const rows: Described[] = [];
@@ -9635,16 +9835,16 @@ function drawerFor(
   // keeps its focus stop and loses its cell, and a control somebody cannot see
   // is not a control. One node either way — while the form is in front of that
   // pane, the pane describes none of its body.
-  if (asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit") {
+  if (asking !== undefined || liveElicit) {
     rows.push(
       row(
         "drawer:form:submit",
-        "[submit]",
+        liveElicit ? "Submit" : "[submit]",
         asking === undefined
           ? { select: "form-submit" }
           : { select: "sidekick-form-submit", question: asking },
-        styleOf("action"),
-        { here: view.focused },
+        styleOf(liveElicit ? "button-title" : "action"),
+        { here: view.focused, ...(liveElicit ? { button: true } : {}) },
       ),
     );
   }
@@ -9709,6 +9909,18 @@ function drawerFor(
     rows.push(exit);
   }
   if (view.selection.drawers.at(-1)?.kind === "history") {
+    const owner = view.live.questionRound;
+    if (owner) {
+      rows.push(
+        row(
+          "drawer:history:answer",
+          `Answer Round ${owner.order}`,
+          { select: "return-to-question", entry: owner.entry, request: owner.request },
+          styleOf("waiting"),
+          { here: view.focused },
+        ),
+      );
+    }
     const marker = (
       view.state.historyPositions
         ? [...view.navigation.checkpoints].reverse().find((one) => one.kind === "entry")
@@ -9731,7 +9943,7 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        "[close]",
+        liveElicit ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : catalog
@@ -9741,8 +9953,8 @@ function drawerFor(
             : asking === undefined
               ? { select: "close" }
               : { select: "sidekick-question-close" },
-        styleOf("action"),
-        { here: view.focused },
+        styleOf(liveElicit ? "button-title" : "action"),
+        { here: view.focused, ...(liveElicit ? { button: true } : {}) },
       ),
     );
   }
@@ -10387,8 +10599,21 @@ function drawerContent(
     if (question === undefined) {
       return undefined;
     }
-    const built = formContent(question, view.state.form, width, preview, view.focused, undefined);
-    title = built.title;
+    const built = formContent(
+      question,
+      view.state.form,
+      width,
+      preview,
+      view.focused,
+      undefined,
+      offersQuestionHelp(view.state, view.live, question),
+      details,
+    );
+    const owner = view.live.questionRound;
+    title =
+      owner && view.state.humanRound === owner.entry
+        ? `${built.title} · Round ${owner.order} › Elicit`
+        : built.title;
     titleStyle = built.titleStyle;
     entering = built.entering;
     content.push(...built.content);
@@ -10421,6 +10646,15 @@ interface DrawerRow {
   readonly field?: { readonly name: string; readonly value: string };
 }
 
+function offersQuestionHelp(state: ReplState, live: ReplLive, question: ReplQuestion): boolean {
+  return (
+    live.sidekick !== undefined &&
+    state.humanRound !== undefined &&
+    live.questionRound?.entry === state.humanRound &&
+    !question.form.fields.some((one) => one.secret)
+  );
+}
+
 /**
  * A question's form as ordered drawer rows, for whichever owner asked it.
  *
@@ -10442,6 +10676,8 @@ function formContent(
   focused: string | undefined,
   /** The Sidekick's question this form answers, or none for the entry's. */
   asking: string | undefined,
+  offersHelp = false,
+  details?: readonly ReplFittedLine[],
 ): {
   readonly title: string;
   readonly titleStyle: ReplRowStyle;
@@ -10561,6 +10797,67 @@ function formContent(
       ),
       field: { name: one.name, value },
     });
+  }
+  if (offersHelp) {
+    for (const one of form.fields) {
+      const help = held.help?.field === one.name ? held.help : undefined;
+      if (help?.pending) {
+        content.push({
+          described: drawerLine(
+            `drawer:help-pending:${one.name}`,
+            "Waiting for Sidekick…",
+            width,
+            styleOf("waiting"),
+          ),
+        });
+      } else {
+        if (help?.suggestion !== undefined) {
+          const prefix = `drawer:help-suggestion:${one.name}:`;
+          const prepared = details?.filter((item) => item.line.startsWith(prefix));
+          const suggestionRows =
+            prepared !== undefined && prepared.length > 0
+              ? prepared
+              : `[S] suggests: ${help.suggestion}`.split("\n").map((text, offset) => ({
+                  key: `${prefix}${offset}`,
+                  text,
+                  indent: 0,
+                  runs: sourceRuns(text),
+                }));
+          for (const item of suggestionRows) {
+            const lead = " ".repeat(item.indent);
+            content.push({
+              described: drawerLine(
+                item.key,
+                lead + item.text,
+                width,
+                styleOf("source"),
+                item.indent === 0
+                  ? item.runs
+                  : tokenRuns([{ text: lead, token: "punctuation" }, ...item.runs]),
+              ),
+            });
+          }
+        }
+        const choices = help?.suggestion === undefined ? ["suggest"] : ["use", "decide"];
+        for (const choice of choices) {
+          const label =
+            choice === "suggest"
+              ? "Ask Sidekick"
+              : choice === "use"
+                ? "Use this answer"
+                : "Let Sidekick decide once";
+          content.push({
+            described: row(
+              `drawer:help:${one.name}:${choice}`,
+              form.fields.length > 1 ? `${label} · ${one.title ?? one.name}` : label,
+              { select: "question-help", field: one.name, choice },
+              styleOf("button-title"),
+              { here: focused, button: true },
+            ),
+          });
+        }
+      }
+    }
   }
   // What the last submission was told, under the form it is about.
   for (const [offset, message] of held.messages.entries()) {
@@ -11727,6 +12024,24 @@ export function retainedDetailsOf(view: ReplView) {
         : [],
     );
   }
+  if (open?.kind === "live-elicit") {
+    const question = view.live.question;
+    const help = view.state.form.help;
+    if (
+      question !== undefined &&
+      offersQuestionHelp(view.state, view.live, question) &&
+      help !== undefined &&
+      !help.pending &&
+      help.suggestion !== undefined
+    ) {
+      return `[S] suggests: ${help.suggestion}`.split("\n").map((text, offset) => ({
+        key: `drawer:help-suggestion:${help.field}:${offset}`,
+        text,
+        runs: sourceRuns(text),
+      }));
+    }
+    return [];
+  }
   if (open?.kind === "binding" || open?.kind === "entry-value") {
     return detailLines("drawer:value", open.binding.value, styleOf("field-value"));
   }
@@ -12533,6 +12848,7 @@ function slotOf(key: string): ReplSlot | undefined {
     return "drawer-title";
   }
   if (
+    key === "drawer:history:answer" ||
     key === "drawer:history:positions" ||
     key === "drawer:close" ||
     key === "drawer:configure:apply" ||
@@ -14580,6 +14896,7 @@ export function nextChatActivitySecond(
 /** What the staged chat adds to a reading: the work its messages submitted. */
 interface ReplChatStaging {
   readonly pendingStatus?: string;
+  readonly questionReceipt?: ReplState["questionReceipt"];
   readonly follow?: boolean;
   readonly componentActivity?: ReplChatComponentActivity;
   readonly activity: readonly {
@@ -14673,6 +14990,7 @@ function chatStagingOf(view: ReplView): ReplChatStaging | undefined {
     })),
     model: view.model,
     live: view.live,
+    questionReceipt: view.state.route.at === undefined ? view.state.questionReceipt : undefined,
     work: workspace.work,
     follow: workspace.follow,
     feedback: workspace.feedback ?? [],
@@ -14760,6 +15078,43 @@ function workComposed(
         action: { select: "scope", scopes: [entry.key], revealEntries: true },
       }),
     );
+    const owner = staging.live.questionRound;
+    const question = staging.live.question;
+    if (
+      running &&
+      owner?.entry === entry.key &&
+      question &&
+      !question.form.fields.some((field) => field.secret)
+    ) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:question-gap`,
+        text: "",
+        style: styleOf("metadata"),
+      });
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:question:${owner.request}`,
+        text: CONTROL_ROOM + MARKER_ROOM + inertCommandText(question.message),
+        style: styleOf("question-title"),
+        action: {
+          select: "return-to-question",
+          entry: owner.entry,
+          request: owner.request,
+        },
+      });
+    }
+    if (staging.questionReceipt?.entry === entry.key) {
+      found.push({
+        kind: "text",
+        key: `sidekick:work:${entry.key}:answer`,
+        text: staging.questionReceipt.text
+          .split("\n")
+          .map((line) => CONTROL_ROOM + MARKER_ROOM + inertCommandText(line))
+          .join("\n"),
+        style: styleOf("output"),
+      });
+    }
     if (
       !delivered &&
       entry.terminal?.status === "ok" &&
@@ -15326,9 +15681,11 @@ function workspaceHeadings(
   const following = view.state.pinnedDocument !== undefined || view.selection.ancestry.length <= 1;
   const trail = following ? view.roundDocument?.crumbs : undefined;
   const names = trail?.map((crumb) => crumb.name) ?? [
-    running || readingRound
-      ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
-      : `Round ${entry.order}`,
+    followingQuestion(view, entry)
+      ? `Round ${entry.order} › Elicit`
+      : running || readingRound
+        ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
+        : `Round ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   if (trail && running && view.roundDocument?.inspection === undefined) {

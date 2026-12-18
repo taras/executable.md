@@ -73,6 +73,7 @@ import {
   draftShows,
   intoComposer,
   intoDraft,
+  liveFormOpen,
   paneLines,
   dismissFailureNotice,
   sendMessage,
@@ -281,11 +282,11 @@ describe("987 — mounted original recovery", () => {
     yield* page.key("Enter");
     yield* page.until("the independent question", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
-    yield* page.until("the entry's form", (one) => one.shows("[submit]"));
+    yield* page.until("the entry's form", (one) => liveFormOpen(one));
     yield* page.press("*answer:");
     yield* typed(page, "An unfinished answer.");
     yield* page.key("Escape");
-    yield* page.until("closed entry form", (one) => !one.shows("[submit]"));
+    yield* page.until("closed entry form", (one) => !liveFormOpen(one));
     yield* selectPane(page, "sidekick");
     yield* page.until("unknown feedback", (one) => one.shows("Feedback receipt unknown"));
     yield* page.resize(NARROW);
@@ -293,7 +294,7 @@ describe("987 — mounted original recovery", () => {
     yield* page.press("[answer]");
     yield* page.until(
       "the original waiting question",
-      (one) => one.shows("Independent entry question.") && one.shows("[submit]"),
+      (one) => one.shows("Independent entry question.") && liveFormOpen(one),
     );
     expect(page.repl.fake.prompts).toHaveLength(2);
     expect(page.screen().shows("Independent entry question.")).toBe(true);

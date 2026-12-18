@@ -45,6 +45,7 @@ import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
 import type { ReplModel } from "../src/repl/model.ts";
 import { EntrySegmentStream } from "../src/repl/entries.ts";
 import {
+  drawerGuidance,
   EMPTY_FORM,
   guidanceSentence,
   initialState,
@@ -71,6 +72,7 @@ import type {
 import type { ReplDispatched, ReplTree } from "../src/repl/reconcile.ts";
 import type { ReplDrawerRef } from "../src/repl/route.ts";
 import {
+  BUTTON_GAP,
   COLUMN_TOP_GAP,
   drawerRect,
   flatten,
@@ -2983,16 +2985,22 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     const invalid = placed(observed, "drawer:invalid:0");
     expect(textOf(grid, invalid)).toContain("project is required");
     expect(inkOfSpan(grid, invalid, "project is required").foreground).toBe(SEMANTIC.exit);
-    // And the way to answer is still there, on a control's own surface.
+    // Submit and Close use the established filled REPL button style without brackets.
     const submit = placed(observed, "drawer:form:submit");
-    expect(textOf(grid, submit)).toContain("[submit]");
-    expect(grid.styleAt(submit.x, submit.y).background).toBe(SURFACE.input);
+    expect(textOf(grid, submit).trim()).toBe("Submit");
+    expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
+    expect(inkOfSpan(grid, submit, "Submit").foreground).toBe(REPL_PALETTE.buttonTitle);
+    const close = placed(observed, "drawer:close");
+    expect(textOf(grid, close).trim()).toBe("Close");
+    expect(grid.styleAt(close.x, close.y).background).toBe(REPL_PALETTE.buttonSurface);
+    expect(inkOfSpan(grid, close, "Close").foreground).toBe(REPL_PALETTE.buttonTitle);
 
     // Every cell of the rectangle is the drawer's, the unused ones included.
     const own: readonly number[] = [
       SURFACE.drawer,
       RETAINED.selectedSurface,
       REPL_PALETTE.focusSurface,
+      REPL_PALETTE.buttonSurface,
       SURFACE.field,
       SURFACE.input,
     ];
@@ -6609,5 +6617,315 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(presenter.grid.styleAt(history.x + history.width - 1, history.y).background).toBe(
       REPL_PALETTE.historySurface,
     );
+  });
+});
+
+describe("live Round Answer drawer presentation", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  const HEADLINE_SCHEMA: { readonly [key: string]: Json } = {
+    type: "object",
+    properties: { headline: { type: "string", minLength: 1 } },
+    required: ["headline"],
+    additionalProperties: false,
+  };
+
+  function expectFilledButton(
+    observed: Observed,
+    grid: TerminalGrid,
+    key: string,
+    label: string,
+    focused: boolean,
+  ): ReplBounds {
+    const bounds = placed(observed, key);
+    const expectedText = `${focused ? ">" : " "}${label} `;
+    expect(bounds.width).toBe(label.length + 2);
+    expect(textOf(grid, bounds)).toBe(expectedText);
+    const expectedBg = focused ? REPL_PALETTE.focusSurface : REPL_PALETTE.buttonSurface;
+    for (let x = bounds.x; x < bounds.x + bounds.width; x += 1) {
+      expect(grid.styleAt(x, bounds.y).background).toBe(expectedBg);
+    }
+    if (focused) {
+      expect(grid.styleAt(bounds.x, bounds.y).foreground).toBe(REPL_PALETTE.focus);
+    }
+    expect(inkOfSpan(grid, bounds, label).foreground).toBe(REPL_PALETTE.buttonTitle);
+    const node = observed.nodeOf(key);
+    expect(node).toBeDefined();
+    const target = observed.targets.find((one) => one.node === node);
+    expect(target?.bounds).toEqual(bounds);
+    return bounds;
+  }
+
+  it("removes the help block at every width for compact and expanded live-elicit drawers and gives that space to Content", function* () {
+    const model = yield* settledAndFailed();
+    const question = yield* askingWith(HEADLINE_SCHEMA, "Which empty-cart message should I use?");
+    const removedHelp = [
+      "Enter answers",
+      "Esc closes",
+      "PgUp/PgDn",
+      "Tab regions Alt↑↓",
+      "PageUp/PageDown",
+      "Wheel scrolls",
+      "[submit]",
+      "[close]",
+    ];
+
+    for (const size of [WIDE, MEDIUM, SMALL]) {
+      for (const compact of [true, false]) {
+        const presenter = yield* usePresenter(size);
+        const state = answering(stateWith(compact ? { humanRound: "entry-1" } : {}), {});
+        const live: ReplLive = Object.freeze({
+          ...asking(question),
+          sidekick: SIDEKICK_QUIET,
+          ...(compact ? { questionRound: { entry: "entry-1", order: 1, request: 1 } } : {}),
+        });
+        const view = withWorkspace(reading(state, model, live, size), workspaceOf(model));
+
+        const observed = yield* presenter.commit(view);
+        expect(observed.regionOf("box:drawer:help:0")).toBeUndefined();
+        const layer = observed.regionOf("box:drawer:layer");
+        const viewport = observed.regionOf("box:drawer:viewport");
+        if (layer === undefined || viewport === undefined) {
+          throw new Error("live Round Answer drawer published no layer or viewport");
+        }
+        const drawerText = presenter.grid
+          .textIn(layer)
+          .map((row) => row.trim())
+          .join(" ");
+        for (const phrase of removedHelp) {
+          expect(drawerText).not.toContain(phrase);
+        }
+        const title = placed(observed, "drawer:open");
+        const submit = placed(observed, "drawer:form:submit");
+        expect(viewport.y).toBe(title.y + 1);
+        expect(viewport.y + viewport.height).toBe(submit.y);
+      }
+    }
+  });
+
+  it("orders heading, question, fields, suggestions, field actions, and Submit/Close with filled button styling", function* () {
+    const model = yield* settledAndFailed();
+    const question = yield* askingWith(HEADLINE_SCHEMA, "Which empty-cart message should I use?");
+    const live: ReplLive = Object.freeze({
+      ...asking(question),
+      sidekick: SIDEKICK_QUIET,
+      questionRound: { entry: "entry-1", order: 1, request: 1 },
+    });
+
+    const presenter = yield* usePresenter(WIDE);
+    const initial = answering(stateWith({ humanRound: "entry-1" }), {});
+    const beforeHelp = yield* presenter.commit(
+      withWorkspace(reading(initial, model, live, WIDE), workspaceOf(model)),
+    );
+    const askUnfocused = expectFilledButton(
+      beforeHelp,
+      presenter.grid,
+      "drawer:help:headline:suggest",
+      "Ask Sidekick",
+      false,
+    );
+
+    const focusedAskState = Object.freeze({
+      ...initial,
+      restore: Object.freeze({ kind: "reveal" as const, key: "drawer:help:headline:suggest" }),
+    });
+    yield* presenter.commit(
+      withWorkspace(
+        reading(focusedAskState, model, live, WIDE, focusKeyOf(presenter)),
+        workspaceOf(model),
+      ),
+    );
+    expect(focusKeyOf(presenter)).toBe("drawer:help:headline:suggest");
+    const afterFocusAsk = yield* presenter.commit(
+      withWorkspace(reading(initial, model, live, WIDE, focusKeyOf(presenter)), workspaceOf(model)),
+    );
+    const askFocused = expectFilledButton(
+      afterFocusAsk,
+      presenter.grid,
+      "drawer:help:headline:suggest",
+      "Ask Sidekick",
+      true,
+    );
+    expect(askFocused).toEqual(askUnfocused);
+
+    const suggestionPresenter = yield* usePresenter(WIDE);
+    const withSuggestion = Object.freeze({
+      ...answering(stateWith({ humanRound: "entry-1" }), { headline: "Your basket" }),
+      form: Object.freeze({
+        ...EMPTY_FORM,
+        values: Object.freeze({ headline: "Your basket" }),
+        help: Object.freeze({
+          field: "headline",
+          pending: false,
+          suggestion: "Your cart is empty.",
+        }),
+      }),
+    });
+    const observed = yield* suggestionPresenter.commit(
+      withWorkspace(reading(withSuggestion, model, live, WIDE), workspaceOf(model)),
+    );
+    const { grid } = suggestionPresenter;
+    const title = placed(observed, "drawer:open");
+    const questionRow = placed(observed, "drawer:reading:anchor");
+    const fieldRow = placed(observed, "drawer:field:headline");
+    const valueRow = placed(observed, "drawer:value:headline");
+    const suggestionRow = placed(observed, "drawer:help-suggestion:headline:0");
+    const useButton = expectFilledButton(
+      observed,
+      grid,
+      "drawer:help:headline:use",
+      "Use this answer",
+      false,
+    );
+    const decideButton = expectFilledButton(
+      observed,
+      grid,
+      "drawer:help:headline:decide",
+      "Let Sidekick decide once",
+      false,
+    );
+    const submit = placed(observed, "drawer:form:submit");
+    const close = placed(observed, "drawer:close");
+
+    expect(textOf(grid, questionRow).trimEnd()).toBe("Which empty-cart message should I use?");
+    expect(textOf(grid, suggestionRow).trimEnd()).toBe("[S] suggests: Your cart is empty.");
+    expect(title.y).toBeLessThan(questionRow.y);
+    expect(questionRow.y).toBeLessThan(fieldRow.y);
+    expect(fieldRow.y).toBeLessThan(valueRow.y);
+    expect(valueRow.y).toBeLessThan(suggestionRow.y);
+    expect(suggestionRow.y).toBeLessThan(useButton.y);
+    expect(useButton.y).toBeLessThan(decideButton.y);
+    expect(decideButton.y).toBeLessThan(submit.y);
+    expect(submit.y).toBe(close.y);
+  });
+
+  it("renders Submit and Close with button padding, gap, focus without shift, and hit targets", function* () {
+    const model = yield* settledAndFailed();
+    const question = yield* askingWith(DETAILS_SCHEMA, "Provide project details.");
+    const live = asking(question);
+    const presenter = yield* usePresenter(WIDE);
+
+    const empty = answering(stateWith({}), {});
+    const initial = yield* presenter.commit(
+      withWorkspace(reading(empty, model, live, WIDE), workspaceOf(model)),
+    );
+    const submitUnfocused = expectFilledButton(
+      initial,
+      presenter.grid,
+      "drawer:form:submit",
+      "Submit",
+      false,
+    );
+    const closeUnfocused = expectFilledButton(
+      initial,
+      presenter.grid,
+      "drawer:close",
+      "Close",
+      false,
+    );
+    expect(closeUnfocused.y).toBe(submitUnfocused.y);
+    expect(closeUnfocused.x - (submitUnfocused.x + submitUnfocused.width)).toBe(BUTTON_GAP);
+    expect(
+      presenter.grid.styleAt(submitUnfocused.x + submitUnfocused.width, submitUnfocused.y)
+        .background,
+    ).toBe(SURFACE.drawer);
+
+    yield* presenter.tree.dispatch({ kind: "key", key: "Tab" });
+    expect(focusKeyOf(presenter)).toBe("drawer:form:submit");
+    const onSubmit = yield* presenter.commit(
+      withWorkspace(reading(empty, model, live, WIDE, focusKeyOf(presenter)), workspaceOf(model)),
+    );
+    const submitFocused = expectFilledButton(
+      onSubmit,
+      presenter.grid,
+      "drawer:form:submit",
+      "Submit",
+      true,
+    );
+    expect(submitFocused).toEqual(submitUnfocused);
+
+    yield* presenter.tree.dispatch({ kind: "key", key: "ArrowRight" });
+    expect(focusKeyOf(presenter)).toBe("drawer:close");
+    const onClose = yield* presenter.commit(
+      withWorkspace(reading(empty, model, live, WIDE, focusKeyOf(presenter)), workspaceOf(model)),
+    );
+    const closeFocused = expectFilledButton(onClose, presenter.grid, "drawer:close", "Close", true);
+    expect(closeFocused).toEqual(closeUnfocused);
+  });
+
+  it("leaves unrelated Sidekick question and permission drawers unchanged", function* () {
+    const model = yield* settledAndFailed();
+    const question = yield* askingWith(HEADLINE_SCHEMA, "Sidekick asks?");
+
+    const sidekickPresenter = yield* usePresenter(WIDE);
+    const sidekickLive: ReplLive = Object.freeze({
+      ...NOTHING_LIVE,
+      sidekick: Object.freeze({
+        ...SIDEKICK_QUIET,
+        question: Object.freeze({
+          key: "sq-1",
+          message: "Sidekick asks?",
+          form: question.form,
+        }),
+      }),
+    });
+    const sidekickState = stateWith({
+      asking: Object.freeze({ key: "sq-1", open: true, form: EMPTY_FORM }),
+    });
+    const sidekickView = withWorkspace(
+      reading(sidekickState, model, sidekickLive, WIDE),
+      workspaceOf(model),
+    );
+    expect(drawerGuidance(sidekickView)).toContain("Esc closes");
+    const sidekickObserved = yield* sidekickPresenter.commit(sidekickView);
+    expect(sidekickObserved.regionOf("box:drawer:help:0")).toBeDefined();
+    const sidekickSubmit = placed(sidekickObserved, "drawer:form:submit");
+    const sidekickClose = placed(sidekickObserved, "drawer:close");
+    expect(textOf(sidekickPresenter.grid, sidekickSubmit)).toContain("[submit]");
+    expect(textOf(sidekickPresenter.grid, sidekickClose)).toContain("[close]");
+    expect(sidekickPresenter.grid.styleAt(sidekickSubmit.x, sidekickSubmit.y).background).toBe(
+      SURFACE.input,
+    );
+    expect(sidekickPresenter.grid.styleAt(sidekickClose.x, sidekickClose.y).background).toBe(
+      SURFACE.input,
+    );
+
+    const permissionPresenter = yield* usePresenter(WIDE);
+    const permissionLive: ReplLive = Object.freeze({
+      ...NOTHING_LIVE,
+      agent: Object.freeze({
+        ...NO_AGENT,
+        requests: Object.freeze([
+          Object.freeze({
+            key: "perm-1",
+            turn: "turn-1",
+            toolCallId: "call-1",
+            title: "Allow tool?",
+            kind: "execute",
+            command: undefined,
+            choices: Object.freeze([
+              Object.freeze({ optionId: "allow", name: "Allow once", kind: "allow_once" }),
+            ]),
+          }),
+        ]),
+      }),
+    });
+    const base = stateWith({ permission: "perm-1" });
+    const permissionState = Object.freeze({
+      ...base,
+      route: Object.freeze({
+        ...base.route,
+        surface: "sessions" as const,
+        drawers: Object.freeze([Object.freeze({ kind: "live-permission" as const })]),
+      }),
+    });
+    const permissionView = withWorkspace(
+      reading(permissionState, model, permissionLive, WIDE),
+      workspaceOf(model),
+    );
+    const permissionObserved = yield* permissionPresenter.commit(permissionView);
+    expect(permissionObserved.regionOf("box:drawer:help:0")).toBeUndefined();
+    const permissionClose = placed(permissionObserved, "drawer:close");
+    expect(textOf(permissionPresenter.grid, permissionClose)).toContain("[close]");
   });
 });

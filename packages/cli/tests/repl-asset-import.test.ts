@@ -431,7 +431,7 @@ describe("mounted asset import", () => {
     yield* page.until("untouched field refusal", (one) => one.shows("required"));
     expect(io.reads).toBe(0);
     expect(io.writes).toBe(0);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* page.press("[close]");
     yield* page.until(
       "closed unanswered form",
       (one) => !formOpen(one) && one.shows("[answer sidekick]"),
@@ -790,7 +790,7 @@ describe("asset import acknowledgement and independent owners", () => {
     yield* sendMessage(page, "Import");
     yield* page.until("import question", (one) => one.shows("[answer sidekick]"));
     yield* openQuestion(page);
-    yield* page.press("[close]", { after: "Answer" });
+    yield* page.press("[close]");
     yield* page.until(
       "closed pending import",
       (one) => !formOpen(one) && one.shows("[answer sidekick]"),

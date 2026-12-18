@@ -43,6 +43,9 @@ import {
   intoComposer,
   selectPane,
   drawerLines,
+  drawerOpen,
+  liveFormOpen,
+  submitForm,
   typed,
   tab,
   closeDrawer,
@@ -349,7 +352,7 @@ function* referenceAsking(page: ReplPage): Operation<string> {
 
 function* answerReference(page: ReplPage): Operation<void> {
   yield* page.press("[answer]");
-  yield* page.until("the entry form", (one) => one.shows("[submit]"));
+  yield* page.until("the entry form", (one) => liveFormOpen(one));
   yield* page.press("( ) approve");
   yield* entrySettles(page, 1, "ok");
 }
@@ -1498,9 +1501,9 @@ function* runSource(page: ReplPage, source: string): Operation<void> {
 
 function* answerGo(page: ReplPage): Operation<void> {
   yield* page.press("[answer]");
-  yield* page.until("the go question", (one) => one.shows("[submit]"));
+  yield* page.until("the go question", (one) => liveFormOpen(one));
   yield* page.press("( ) go");
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* entrySettles(page, 1, "ok");
 }
 
@@ -1700,9 +1703,9 @@ describe("REPL original live output and entry lifecycle", () => {
     yield* runSource(page, SIBLING_FAILS);
     yield* page.until("the sibling's question", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
-    yield* page.until("the live drawer", (one) => one.shows("[submit]"));
+    yield* page.until("the live drawer", (one) => liveFormOpen(one));
     release.resolve();
-    yield* page.until("the question withdrawing", (one) => !one.shows("[close]"));
+    yield* page.until("the question withdrawing", (one) => !drawerOpen(one));
     yield* entrySettles(page, 1, "err");
     expect((yield* journalRecords(page)).filter((one) => one.includes("elicit"))).toEqual([]);
     yield* runSource(page, FIRST_COLD);
@@ -1741,25 +1744,27 @@ describe("REPL original first-use paths and question ownership", () => {
           expect(page.screen().rows[0]).toContain("Round 1 question · activate answer");
         }
         yield* sessions(page);
-        expect(page.screen().shows("[submit]")).toBe(false);
+        expect(liveFormOpen(page.screen())).toBe(false);
         yield* page.press("[answer]");
         yield* page.until(
           "the question field owning input",
-          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
+          (one) => liveFormOpen(one) && one.shows("decision: go"),
         );
+        expect(page.screen().shows("Enter answers")).toBe(false);
+        expect(page.screen().shows("Esc closes")).toBe(false);
         yield* page.key("Escape");
-        yield* page.until("the question dismissed", (one) => !one.shows("[close]"));
+        yield* page.until("the question dismissed", (one) => !drawerOpen(one));
         expect(page.screen().shows("[answer]")).toBe(true);
         yield* page.key("Enter");
         yield* page.until(
           "Enter reopening the unanswered question",
-          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
+          (one) => liveFormOpen(one) && one.shows("decision: go"),
         );
         yield* page.type("go");
         yield* page.until("the go answer held by its editable value", (one) => one.shows("= go"));
-        yield* page.press("[submit]");
+        yield* submitForm(page);
         yield* entrySettles(page, 1, "ok");
-        expect(page.screen().shows("[close]")).toBe(false);
+        expect(drawerOpen(page.screen())).toBe(false);
         yield* openEntryCatalog(page);
         expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
         yield* closeDrawer(page);
@@ -1811,17 +1816,17 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* page.press("[answer]");
     yield* page.until(
       "the long question's form",
-      (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
+      (one) => liveFormOpen(one) && one.shows("decision: go"),
     );
     yield* closeDrawer(page);
-    expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
+    expect(trail(page.screen())).toContain("Round 1");
     yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
     yield* page.press("[answer]");
     yield* page.until(
       "the long question still pending",
-      (one) => one.shows("[close]") && one.shows("decision: go") && !one.shows("Enter answers"),
+      (one) => liveFormOpen(one) && one.shows("decision: go"),
     );
   });
 
@@ -1841,14 +1846,14 @@ describe("REPL original first-use paths and question ownership", () => {
       (one) => one.shows("[live]") && !one.shows("[answer]"),
     );
     yield* closeDrawer(page);
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(liveFormOpen(page.screen())).toBe(false);
     yield* page.press("[live]");
     yield* page.until(
       "the live question returning",
       (one) => one.shows("[answer]") && !one.shows("[live]"),
     );
     expect(yield* journalRecords(page)).toEqual(before);
-    expect(page.screen().shows("[submit]")).toBe(false);
+    expect(liveFormOpen(page.screen())).toBe(false);
   });
 
   it("UI6: the draft stays intact and is not editable through a drawer", function* () {
@@ -1861,7 +1866,7 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* page.press("[answer]");
         yield* page.until(
           "the question field owning input",
-          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
+          (one) => liveFormOpen(one) && one.shows("decision: go"),
         );
         yield* page.type("go");
         yield* page.until("the modal field taking the keystrokes", (one) => one.shows("= go"));
@@ -1880,7 +1885,7 @@ describe("REPL original first-use paths and question ownership", () => {
       yield* runSource(page, SHORT_QUESTION);
       yield* page.until("the pending question", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until("the live drawer", (one) => one.shows("[submit]"));
+      yield* page.until("the live drawer", (one) => liveFormOpen(one));
       const path = yield* executionJournal(page);
       const bytes = yield* readTextFile(path);
       yield* page.press("[exit]");
@@ -2789,19 +2794,19 @@ describe("REPL original question arrival on another reading", () => {
         release.resolve();
         yield* page.until("the newly arrived question", (one) => one.shows("[answer]"));
         expect(page.screen().shows("> [exit]")).toBe(true);
-        expect(page.screen().shows("[close]")).toBe(false);
+        expect(drawerOpen(page.screen())).toBe(false);
         expect(page.screen().shows("decision: go")).toBe(false);
         if (size.columns === 72) {
           expect(page.screen().shows("All sessions")).toBe(true);
           expect(page.screen().shows("New round draft")).toBe(false);
         }
         yield* page.press("[answer]");
-        yield* page.until("the question's own entry drawer", (one) => one.shows("[submit]"));
-        expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
+        yield* page.until("the question's own entry drawer", (one) => liveFormOpen(one));
+        expect(page.screen().shows("Answer · Round 1 › Elicit")).toBe(true);
         yield* closeDrawer(page);
         expect(page.screen().shows("[answer]")).toBe(true);
         yield* page.key("Enter");
-        yield* page.until("the unanswered question reopening", (one) => one.shows("[submit]"));
+        yield* page.until("the unanswered question reopening", (one) => liveFormOpen(one));
         expect((yield* journalRecords(page)).filter((line) => line.includes("elicit"))).toEqual([]);
         yield* leaveWithLocation(page);
       });

@@ -531,14 +531,18 @@ entry — and only then does it leave the input and the location.
 When the entry asks a question, the identity header says an entry is waiting for
 an answer and the existing Answer action in History remains available. Focus,
 the route and the Sessions filter stay where they were. Activate Answer with
-Enter or a pointer and the question's drawer opens: the whole message, and then
-every field the schema declares, with its title, its description, whether it
-is required, and exactly the values it will accept. All of that is one ordered
-whole, and it is that whole — not the message alone — that scrolls when it is
-taller than the drawer. Wheel input and the Content paging keys reach the rest.
-The title, Submit and Close stay outside the moving content, so every field and
-offered value remains reachable while the submission and closing actions stay
-visible. Fill them in, or activate one of an enum's offered values, and
+Enter or a pointer and the live Round Answer drawer opens without an
+always-visible keyboard, scrolling or wheel help block at any width, freeing
+that vertical space for the form. The drawer shows its heading, then the actual
+question, every field the schema declares (with its title, description, whether
+it is required, and offered values), any Sidekick suggestion and field action
+buttons, and the fixed action bar below. All scrolling body rows are one ordered
+whole, and wheel input and the Content paging keys reach the rest. The heading
+and fixed **Submit** and **Close** buttons stay outside the moving content,
+rendered title-cased without square brackets as filled REPL buttons (`#151d21`)
+with one cell of fill on each side of the title, one blank cell between them,
+and the focus surface and leading `>` marker on focus without shifting text.
+Fill the fields in, or activate one of an enum's offered values, and
 press Enter from any of them to offer the whole object. The answer is recorded,
 and what the document renders after it changes because of the recorded answer
 rather than because of anything this process remembered. An answer the schema
@@ -552,6 +556,31 @@ location, because a URL naming a drawer nothing mounts describes a view nobody c
 be shown. A question that disappears some other way — teardown, or a settlement
 elsewhere — takes its drawer with it in the same way, and nothing becomes an
 answer, because none was given.
+
+While following a person-submitted Round, Selected work shows its waiting
+question at **Round N › Elicit**. Activate **Answer** to edit the response.
+History’s **Answer Round N** returns to that same request and its unfinished
+draft after inspecting an earlier Round.
+
+In a public question from a person-submitted Round, the field action buttons
+(**Ask Sidekick**, **Use this answer** and **Let Sidekick decide once**) use
+the same filled button style below the fields and any displayed suggestion.
+**Ask Sidekick** requests wording for the selected
+field through ordinary Sidekick dispatch. An admitted request waits behind earlier messages.
+The field remains editable. **Use this answer** offers the displayed
+wording as the person's choice. **Let Sidekick decide once** asks for a fresh
+choice for that field. The REPL trims surrounding whitespace from the rendered
+Sidekick Output before presenting or using it. Each action targets the same
+pending question. A failed help turn or an invalid response leaves the typed
+draft available. Answering directly makes no help request. A new question
+starts with an empty form and needs its own choice.
+
+Selected work shows the latest public answer for the current Round with its
+question, chooser, submitted field names and values, and resumed Round number.
+This receipt belongs to the open REPL. Forms with password fields retain their
+protected presentation.
+
+For a Sidekick-submitted Round, chat shows the public question beneath the running Round. Activating it opens the requesting Round’s form for a direct answer. Submit waits for that Round to finish, so its form offers no provider help.
 
 A question belongs to the entry that is asking it, which is read on the Entries
 surface. Activating the announcement therefore goes to that surface, selects the
@@ -1483,15 +1512,17 @@ the accent this screen uses for waiting, so the drawer you have to act on says s
 before you have read a word of it.
 
 The title and Close stay outside the moving content.
-A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
-even when its fields are below the content window. Tab cycles Content -> Actions
--> History/Exit; Shift+Tab reverses it. Content enters the first admitted editable
-value for a question, Agent for Configure, the first admitted list row for
-History/catalog, the first offered permission option, or a reading anchor.
-Actions enters Submit for a question, Apply for Configure, and Close
-otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
-and Alt+Up/Down reach the other controls. Opening a question reveals its first
-editable value. Escape closes the top drawer, including the catalog.
+A live Round Answer drawer fixes title-cased filled **Submit** and **Close**
+buttons below Content, while the Sidekick's question drawer keeps `[submit]`
+beside `[close]` and any available Sidekick Stop, even when fields are below
+the content window. Tab cycles Content -> Actions -> History/Exit; Shift+Tab
+reverses it. Content enters the first admitted editable value for a question,
+Agent for Configure, the first admitted list row for History/catalog, the first
+offered permission option, or a reading anchor. Actions enters Submit for a
+question, Apply for Configure, and Close otherwise. In Configure, the next Tab
+after Apply reaches Close. Local arrows and Alt+Up/Down reach the other
+controls. Opening a question reveals its first editable value. Escape closes
+the top drawer, including the catalog.
 
 History over a held form or Configure contains input in its own modal and closes
 to the exact surviving opener. Form values and carets remain held underneath.

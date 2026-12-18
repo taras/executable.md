@@ -58,10 +58,12 @@ import {
   drawerOpen,
   draftText,
   entrySettles,
+  liveFormOpen,
   openHistoryPositions,
   pasteDraft,
   railMark,
   selectPane,
+  submitForm,
 } from "./support/screen-journeys.ts";
 
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -213,7 +215,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       expect(recorded(yield* journal(hostRoot)).filter((kind) => kind === "elicit")).toEqual([]);
 
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       expect(fake.prompts[1]).toContain(FEEDBACK);
       expect(new Set(fake.turns.map((turn) => turn.handle.sessionKey)).size).toBe(1);
@@ -243,7 +245,7 @@ describe("J1 — the Story, from one entry to one README", () => {
 
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -303,7 +305,7 @@ describe("J1 — the Story, from one entry to one README", () => {
         entryDrawerShows(frame, "required property"),
       );
       yield* answerField(page, "feedback", FEEDBACK);
-      yield* page.press("[submit]");
+      yield* submitForm(page);
       yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
       yield* openQuestion(page);
       yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
@@ -315,7 +317,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       );
       yield* answerField(page, "project", "Ledger");
       yield* answerField(page, "summary", "A tiny ledger.");
-      yield* page.press("[submit]");
+      yield* submitForm(page);
 
       yield* openQuestion(page);
       yield* page.until("the confirmation", (frame) =>
@@ -808,7 +810,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       expect(cold.prompts).toEqual([]);
       expect(cold.started).toBe(false);
-      expect(page.screen().shows("[submit]")).toBe(false);
+      expect(liveFormOpen(page.screen())).toBe(false);
       expect(page.screen().shows("( ) Approve")).toBe(false);
       expect(yield* untilResolved(readdir(elsewhere))).toEqual([]);
       yield* leave(page);
@@ -1446,7 +1448,7 @@ function* takeTheJourney(
     entryDrawerShows(frame, "required property"),
   );
   yield* answerField(page, "feedback", FEEDBACK);
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* awaited("the revision was never asked for", () => fake.prompts.length >= 2);
   yield* openQuestion(page);
   yield* page.until("the revised review", (frame) => entryDrawerShows(frame, REVISION_TITLE));
@@ -1457,7 +1459,7 @@ function* takeTheJourney(
   );
   yield* answerField(page, "project", "Ledger");
   yield* answerField(page, "summary", "A tiny ledger.");
-  yield* page.press("[submit]");
+  yield* submitForm(page);
   yield* openQuestion(page);
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
   yield* chooseOption(page, "decision", "Approve");
@@ -1869,9 +1871,9 @@ function promptEntry(text: string): string {
   return `<Session name="planner"><Prompt text="${text}" /></Session>\n`;
 }
 function* openQuestion(page: ReplPage): Operation<void> {
-  yield* page.until("the entry question", (one) => one.shows("[answer]") && !one.shows("[submit]"));
+  yield* page.until("the entry question", (one) => one.shows("[answer]") && !liveFormOpen(one));
   yield* page.press("[answer]");
-  yield* page.until("the entry form", (one) => one.shows("[submit]"));
+  yield* page.until("the entry form", (one) => liveFormOpen(one));
 }
 
 function* answerField(page: ReplPage, name: string, value: string): Operation<void> {
@@ -1896,7 +1898,7 @@ function chooseOption(page: ReplPage, _field: string, option: string): Operation
 }
 
 function* openCatalog(page: ReplPage): Operation<void> {
-  if (page.screen().shows("[close]")) {
+  if (drawerOpen(page.screen())) {
     yield* closeDrawer(page);
   }
   yield* openEntryCatalog(page);
@@ -1991,5 +1993,5 @@ function* closeSelector(page: ReplPage): Operation<void> {
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
-  return one.shows("[close]") && one.found(text, { after: "Answer" }) > 0;
+  return liveFormOpen(one) && one.found(text, { after: "Answer" }) > 0;
 }

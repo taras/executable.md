@@ -11,6 +11,7 @@ import {
   draftText,
   intoComposer,
   intoDraft,
+  liveFormOpen,
   SIDEKICK_PANE,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
@@ -461,15 +462,12 @@ describe("wheel real consumers", () => {
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("entry waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until(
-        "question opened",
-        (one) => one.shows("[submit]") && one.shows("( ) pick-34"),
-      );
-      const title = page.screen().locate("Answer");
+      yield* page.until("question opened", (one) => liveFormOpen(one) && one.shows("( ) pick-34"));
+      const title = page.screen().locate("Answer ·");
       const form = {
         within: {
           top: title.row,
-          bottom: page.screen().locate("[submit]").row + 1,
+          bottom: page.screen().locate("Close", { onRow: "Submit   Close" }).row + 1,
           left: title.column,
           right: size.columns,
         },
@@ -509,8 +507,7 @@ describe("wheel real consumers", () => {
         yield* key(page, "PageUp");
       }
       expect(formShows("Preview row 0")).toBe(true);
-      expect(page.screen().shows("[submit]")).toBe(true);
-      expect(page.screen().shows("[close]")).toBe(true);
+      expect(liveFormOpen(page.screen())).toBe(true);
       for (let pageNo = 0; pageNo < 90 && !formShows("Final field witness"); pageNo += 1) {
         yield* key(page, "PageDown");
       }
@@ -521,11 +518,11 @@ describe("wheel real consumers", () => {
       expect(page.screen().shows("p!ick-34")).toBe(true);
       yield* key(page, "PageUp");
       yield* wheel(page, "down", { column: option.column + 15, row: option.row });
-      expect(page.screen().shows("[submit]")).toBe(true);
+      expect(liveFormOpen(page.screen())).toBe(true);
       yield* page.key("Escape");
       yield* page.until(
         "question closed without answering",
-        (one) => one.shows("[answer]") && !one.shows("[close]"),
+        (one) => one.shows("[answer]") && !liveFormOpen(one),
       );
       expect(page.repl.fake.prompts).toHaveLength(0);
     });

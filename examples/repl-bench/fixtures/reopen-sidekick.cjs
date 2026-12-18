@@ -155,6 +155,13 @@ function handle(line) {
             checkInvoice();
             return;
           }
+          if (
+            question ===
+            "Suggest an answer for this field.\nReturn only the wording in Output.\nWhich empty-cart message should I use?\nField: headline"
+          ) {
+            complete("<Output>Your cart is empty.</Output>");
+            return;
+          }
           if (question === "Check the subtotal." || question === "What is the shipping date?") {
             complete(
               question === "Check the subtotal."
