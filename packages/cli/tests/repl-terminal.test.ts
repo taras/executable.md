@@ -339,7 +339,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(bounds("box:guidance")).toBeUndefined();
 
     // Each pane holds its own controls and no other pane's.
-    expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:selector"))).toBe(true);
+    expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:sessions"))).toBe(true);
     expect(within(bounds("box:transcript"), frame.boundsOf("work:crumbs"))).toBe(true);
     expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
@@ -448,7 +448,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     // The other surface is **absent**, not hidden. A narrow frame has one
     // region, so a row of the surface it is not showing would be focusable with
     // nowhere to be drawn — which is why it is in no control and no cell.
-    for (const key of ["transcript:selector", "sessions:earlier", "sessions:later"]) {
+    for (const key of ["transcript:sessions", "sessions:earlier", "sessions:later"]) {
       expect([key, entries.keys.includes(key)]).toEqual([key, false]);
     }
     expect(entries.regionOf("box:sessions:viewport")).toBeUndefined();
@@ -459,7 +459,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     const routing = yield* actionOf(app.presenter, entries, "sessions:heading");
     const routed = reduceRepl(initialState("reference"), routing, model, IDLE).state;
     const sessions = yield* app.commit({ state: routed });
-    expect(sessions.keys).toContain("transcript:selector");
+    expect(sessions.keys).toContain("transcript:sessions");
     expect(sessions.regionOf("box:sessions:viewport")).toBeDefined();
     for (const key of ["footer:input", "draft:send", "reading:earlier", "reading:later"]) {
       expect([key, sessions.keys.includes(key)]).toEqual([key, false]);
@@ -563,7 +563,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     // The refusal clears focus; recovery enters the first wide region.
     const back = yield* app.commit({ size: WIDE });
     expect([...back.keys].sort()).toEqual(keys);
-    expect(focusedKey(app.presenter)).toBe("transcript:selector");
+    expect(focusedKey(app.presenter)).toBe("transcript:sessions");
   });
 
   it("UI5: the History band is placed in the footer, not at the frame's origin", function* () {
@@ -2554,7 +2554,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const rendered = frame.committed.rendered;
 
     const behind = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "transcript:selector",
+      (target) => tree.keyOf(target.node) === "transcript:sessions",
     );
     if (behind === undefined) {
       throw new Error("the Transcript's selector is drawn and targetable behind the drawer");
@@ -2680,7 +2680,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     // drawer's rectangle takes no part: what refuses it has to be the
     // reconciler. Containment is not the engine's to own.
     const behind = frame.targets.find(
-      (target) => tree.keyOf(target.node) === "transcript:selector",
+      (target) => tree.keyOf(target.node) === "transcript:sessions",
     );
     expect(behind).toBeDefined();
     if (behind === undefined) {

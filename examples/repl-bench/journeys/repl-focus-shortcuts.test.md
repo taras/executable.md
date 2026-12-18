@@ -105,7 +105,7 @@
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
       <Repl.Focus.Transcript />
-      <Terminal.WaitForText text="> All sessions" />
+      <Terminal.WaitForText text="> Sessions" />
       <Repl.Focus.SelectedWork />
       <Terminal.WaitForText text="> › No Round yet" row={1} />
       <Repl.Focus.Draft />
