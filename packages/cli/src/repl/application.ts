@@ -9532,7 +9532,7 @@ function drawerFor(
   const held: DrawerContent | undefined =
     context.measuring && view.selection.drawers.at(-1)?.kind === "history"
       ? {
-          title: "History",
+          title: "Positions",
           titleStyle: styleOf("drawer-title"),
           dismissing: undefined,
           entering: false,
