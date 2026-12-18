@@ -156,9 +156,6 @@ import {
   withWorkspace,
   workspaceOf,
   FOCUS_MARKER,
-  selectorName,
-  selectorRoomOf,
-  SELECTOR_MARK,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -6927,35 +6924,6 @@ export function* prepareFrame(
     }
     tabList = fitted.value;
   }
-  // The Transcript's selector, fitted once. Before the header rows below,
-  // because what this answers is how wide that control is and the wrap decision
-  // is made against it — and before every pass after that, because a label one
-  // pass measured and another spelled differently is a control drawn where
-  // nothing measured it.
-  //
-  // Through the engine and at grapheme boundaries. The name is a provider's
-  // session key, which nothing in this product bounds and whose cells are not
-  // its code units in either direction: measured, twenty-five wide characters
-  // declared twenty-nine cells and needed fifty-four, and combining accents
-  // declared more than they used and published a target over the column beside
-  // them.
-  const selectorRoom = selectorRoomOf(widths);
-  let selector: ReplFittedLabel | undefined;
-  if (selectorRoom !== undefined && selectorRoom > 0) {
-    const fitted = yield* fitCells(
-      renderer,
-      view.size,
-      selectorName(view),
-      SELECTOR_MARK,
-      // What is left once this screen's own marker room in front of every
-      // control's label has had its two cells.
-      Math.max(0, selectorRoom - FOCUS_MARKER),
-    );
-    if (!fitted.ok) {
-      return fitted;
-    }
-    selector = fitted.value;
-  }
   // Which staged headers need two rows, asked of the engine rather than
   // counted: each header's one-row width is measured against the room the
   // engine gave it, and a header that overflows draws as two rows of its own
@@ -6965,7 +6933,6 @@ export function* prepareFrame(
   let configure: ReplFittedLabel | undefined;
   const headerContext: ReplPresentationContext = {
     ...measuringAt(widths, false, undefined),
-    ...(selector === undefined ? {} : { selector }),
     jumpToLatest: true,
   };
   const wrapped = new Set<string>();
@@ -7003,6 +6970,7 @@ export function* prepareFrame(
     }
   }
   let showJumpToLatest = false;
+  let showTranscriptLatest = false;
   let messageText: number | undefined;
   let historyRoom: number | undefined;
   let historySpace: number | undefined;
@@ -7037,9 +7005,9 @@ export function* prepareFrame(
     ...(historyRoom === undefined ? {} : { historyMap: historyRoom }),
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
-    ...(selector === undefined ? {} : { selector }),
     ...(configure === undefined ? {} : { configure }),
     ...(showJumpToLatest ? { jumpToLatest: true } : {}),
+    ...(showTranscriptLatest ? { transcriptJumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -7621,6 +7589,29 @@ export function* prepareFrame(
       admission = admitFrom(placed.manifest, geometry);
     }
   }
+  // The Transcript feed's own cue, reserved the same way: once admission proves
+  // newer events lie below the viewport while the reader is holding an older
+  // row, its control joins the column and the feed is re-admitted one row
+  // shorter, so drawing the cue never pushes the pinned row.
+  if (
+    workspace &&
+    !view.state.filtering &&
+    (view.state.viewports.sessionsFollowing ?? false) === false &&
+    admission.windows.get(SESSIONS_WINDOW)?.more === true
+  ) {
+    showTranscriptLatest = true;
+    const nextPlacement = yield* placeAt(height);
+    if (!nextPlacement.ok) {
+      return nextPlacement;
+    }
+    placed = nextPlacement.value.presentation;
+    geometry = nextPlacement.value.measured;
+    configureDrawer = nextPlacement.value.configureDrawer;
+    if (nextPlacement.value.rows !== initialPlacement.value.rows) {
+      shown = messageSlice(nextPlacement.value.rows);
+    }
+    admission = admitFrom(placed.manifest, geometry);
+  }
   const context: ReplPresentationContext = {
     historyRuns,
     widths,
@@ -7650,7 +7641,6 @@ export function* prepareFrame(
     historyGap: historySpace,
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
-    selector,
     ...(configure === undefined ? {} : { configure }),
     draft: draftRows,
     draftFrom,
@@ -7663,6 +7653,7 @@ export function* prepareFrame(
     recovery: recovery.value,
     queueStatus: queueStatus.value,
     headers: wrapped.size === 0 ? undefined : wrapped,
+    transcriptJumpToLatest: showTranscriptLatest,
   };
   const prepareField = function* (
     field: ReplDescribedView<ReplAction>,
