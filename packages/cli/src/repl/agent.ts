@@ -127,6 +127,7 @@ export interface ReplLiveTurn {
   >[];
   readonly agent: string | undefined;
   readonly sessionKey: string | undefined;
+  readonly sessionName?: string;
   readonly agentSessionId: string | undefined;
   readonly status: "completed" | "failed" | "cancelled" | undefined;
   readonly stopReason: string | undefined;
@@ -394,6 +395,7 @@ function frozenTurn(turn: LiveTurn): ReplLiveTurn {
     inputResults: Object.freeze([...turn.inputResults]),
     agent: turn.agent,
     sessionKey: turn.sessionKey,
+    sessionName: turn.slot.activity.sessionName,
     agentSessionId: turn.agentSessionId,
     status: turn.status,
     stopReason: turn.stopReason,
