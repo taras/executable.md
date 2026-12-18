@@ -1679,7 +1679,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(drawerText).toContain("Go?");
       expect(drawerText).toContain("Submit");
       expect(drawerText).toContain("Close");
-      expect(presenter.grid.rows()[0]).toContain("Entry 1 question");
+      expect(presenter.grid.rows()[0]).toContain("Round 1 question");
     }
   });
 

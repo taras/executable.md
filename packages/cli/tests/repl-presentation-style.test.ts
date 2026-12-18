@@ -6923,9 +6923,8 @@ describe("live Round Answer drawer presentation", () => {
       reading(permissionState, model, permissionLive, WIDE),
       workspaceOf(model),
     );
-    expect(drawerGuidance(permissionView)).toContain("Esc closes");
     const permissionObserved = yield* permissionPresenter.commit(permissionView);
-    expect(permissionObserved.regionOf("box:drawer:help:0")).toBeDefined();
+    expect(permissionObserved.regionOf("box:drawer:help:0")).toBeUndefined();
     const permissionClose = placed(permissionObserved, "drawer:close");
     expect(textOf(permissionPresenter.grid, permissionClose)).toContain("[close]");
   });

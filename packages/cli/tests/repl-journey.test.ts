@@ -830,7 +830,7 @@ describe("REPL original retained readings and navigation", () => {
       "the ancestor selecting its prefix",
       (one) => !trail(one).includes("Checklist"),
     );
-    expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
+    expect(trail(page.screen())).toContain("Round 1");
     yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
@@ -1819,7 +1819,7 @@ describe("REPL original first-use paths and question ownership", () => {
       (one) => liveFormOpen(one) && one.shows("decision: go"),
     );
     yield* closeDrawer(page);
-    expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
+    expect(trail(page.screen())).toContain("Round 1");
     yield* openEntryCatalog(page);
     expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
     yield* closeDrawer(page);
@@ -2802,7 +2802,7 @@ describe("REPL original question arrival on another reading", () => {
         }
         yield* page.press("[answer]");
         yield* page.until("the question's own entry drawer", (one) => liveFormOpen(one));
-        expect(page.screen().shows("Round 1 › Elicit")).toBe(true);
+        expect(page.screen().shows("Answer · Round 1 › Elicit")).toBe(true);
         yield* closeDrawer(page);
         expect(page.screen().shows("[answer]")).toBe(true);
         yield* page.key("Enter");

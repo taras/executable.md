@@ -174,9 +174,7 @@ export function questionLines(pending?: string, receipt?: string): readonly Repl
           ...plain(pending, "question:prompt", styleOf("question-title")),
           ...plain("Answer", "question:open", styleOf("action")),
         ]),
-    ...(receipt === undefined
-      ? []
-      : plain(receipt, "question:receipt", styleOf("output"))),
+    ...(receipt === undefined ? [] : plain(receipt, "question:receipt", styleOf("output"))),
   ];
 }
 

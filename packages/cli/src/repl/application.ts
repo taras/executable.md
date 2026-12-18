@@ -8516,10 +8516,15 @@ export function selectedWorkLines(
     ) {
       const entry = workspaceEntry(view);
       const receipt = view.state.questionReceipt;
-      return entry === undefined ? body : [...body, ...questionLines(
-        followingQuestion(view, entry)?.message,
-        receipt?.entry === entry.key ? receipt.text : undefined,
-      )];
+      return entry === undefined
+        ? body
+        : [
+            ...body,
+            ...questionLines(
+              followingQuestion(view, entry)?.message,
+              receipt?.entry === entry.key ? receipt.text : undefined,
+            ),
+          ];
     }
     const reading = readingOf(view, formatted, sourceInspections, "output");
     return [...body, ...readingLines(reading)];
@@ -15083,6 +15088,12 @@ function workComposed(
     ) {
       found.push({
         kind: "text",
+        key: `sidekick:work:${entry.key}:question-gap`,
+        text: "",
+        style: styleOf("metadata"),
+      });
+      found.push({
+        kind: "text",
         key: `sidekick:work:${entry.key}:question:${owner.request}`,
         text: CONTROL_ROOM + MARKER_ROOM + inertCommandText(question.message),
         style: styleOf("question-title"),
@@ -15673,8 +15684,8 @@ function workspaceHeadings(
     followingQuestion(view, entry)
       ? `Round ${entry.order} › Elicit`
       : running || readingRound
-      ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
-      : `Round ${entry.order}`,
+        ? `Round ${entry.order} · ${running ? "running" : state.word.toLowerCase()}`
+        : `Round ${entry.order}`,
     ...view.selection.ancestry.slice(1).map((one) => one.name),
   ];
   if (trail && running && view.roundDocument?.inspection === undefined) {

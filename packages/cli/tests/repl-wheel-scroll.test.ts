@@ -462,15 +462,12 @@ describe("wheel real consumers", () => {
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until("entry waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
-      yield* page.until(
-        "question opened",
-        (one) => liveFormOpen(one) && one.shows("( ) pick-34"),
-      );
-      const title = page.screen().locate("Answer");
+      yield* page.until("question opened", (one) => liveFormOpen(one) && one.shows("( ) pick-34"));
+      const title = page.screen().locate("Answer ·");
       const form = {
         within: {
           top: title.row,
-          bottom: page.screen().locate("Close", { after: "Submit" }).row + 1,
+          bottom: page.screen().locate("Close", { onRow: "Submit   Close" }).row + 1,
           left: title.column,
           right: size.columns,
         },
