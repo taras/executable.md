@@ -1,0 +1,12 @@
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-presentation-style.test.ts' '--filter' 'Checkpoint #971 —'
+Check packages/cli/tests/repl-presentation-style.test.ts
+running 1 test from ./packages/cli/tests/repl-presentation-style.test.ts
+Checkpoint #971 — the workspace screen at 160x36 ...
+  C1/C2: every surface is placed whole, wraps inside its region and keeps its styles ... ok (133ms)
+  A6: Entries opens a catalog over the reading, and only a row in it navigates ... ok (1s)
+  A5: peer tabs separate Round participants from private Sidekick requests ... ok (1s)
+  A5: a participant name fits its column at whole graphemes ... ok (96ms)
+Checkpoint #971 — the workspace screen at 160x36 ... ok (3s)
+
+ok | 1 passed (4 steps) | 0 failed | 28 filtered out (3s)
+

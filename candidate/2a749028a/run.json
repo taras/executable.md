@@ -1,0 +1,36 @@
+{
+  "id": "c843eeaf-e595-4dfe-b728-2f5ea8dc1cf2",
+  "revision": "2a749028adc11d6fb4103973c667fe1d1b9b4dfe",
+  "dirty": false,
+  "columns": 160,
+  "rows": 36,
+  "entry": "/private/tmp/story-1748-captures/packages/cli/src/deno.ts",
+  "worktree": "/private/tmp/story-1748-captures",
+  "command": [
+    "deno",
+    "run",
+    "--allow-all",
+    "--quiet",
+    "--cached-only",
+    "--frozen",
+    "--node-modules-dir=none",
+    "--config",
+    "/private/tmp/story-1748-captures/deno.json",
+    "/private/tmp/story-1748-captures/packages/cli/src/deno.ts",
+    "repl",
+    "xmd://repl/fd9b766cc70e955d2fede94d3f804dfc/entries",
+    "--deny-all",
+    "--plugin",
+    "/private/tmp/story-1748-captures/examples/repl-bench/fixtures/parcel-provider.ts"
+  ],
+  "denoDir": "/Users/tarasmankovski/Library/Caches/deno",
+  "directory": "/private/tmp/story-1748-captures/.bench/c843eeaf-e595-4dfe-b728-2f5ea8dc1cf2",
+  "cwd": "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-tempdir-qidDNP",
+  "home": "/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-uJEckh",
+  "args": [
+    "xmd://repl/fd9b766cc70e955d2fede94d3f804dfc/entries",
+    "--deny-all",
+    "--plugin",
+    "/private/tmp/story-1748-captures/examples/repl-bench/fixtures/parcel-provider.ts"
+  ]
+}

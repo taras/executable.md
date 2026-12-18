@@ -1,0 +1,18 @@
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-wheel-scroll.test.ts' '--filter' 'wheel real consumers'
+Check packages/cli/tests/repl-wheel-scroll.test.ts
+running 1 test from ./packages/cli/tests/repl-wheel-scroll.test.ts
+wheel real consumers ...
+  the Round pane scrolls under Draft and keeps its exact keyboard route ... ok (905ms)
+  Configure keeps its Agent caret under wheel and nested History ... ok (2s)
+  Sidekick question retains values while scrolling and closing its held form ... ok (1s)
+  Transcript acknowledges its last turn only once that turn is presented ... ok (1s)
+  retained binding reads both ends and reopens at its own position ... ok (575ms)
+  retained multiline string fits complete JSON rows before wheel admission ... ok (2s)
+  Sidekick chat retains composer caret and follows only at the tail at 160x36 ... ok (1s)
+  Sidekick chat retains composer caret and follows only at the tail at 120x30 ... ok (1s)
+  entry question pages from a control-only enum window and wheel keeps its focused value at 120x30 ... ok (1s)
+  entry question pages from a control-only enum window and wheel keeps its focused value at 72x20 ... ok (1s)
+wheel real consumers ... ok (15s)
+
+ok | 1 passed (10 steps) | 0 failed (15s)
+

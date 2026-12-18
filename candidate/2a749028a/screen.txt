@@ -1,0 +1,20 @@
+ XMD REPL session fd9b766cc70… Ready for Round 480  [ ] Show token usage
+   * Sessions      Rounds      Sidekick    + New Round                  
+ > Sessions                                                  Transcript 
+                                                                        
+   ── Round 473 ──                                                      
+   [A] north Count the northbound parcels. Use the dispatch copy.       
+                                                                        
+       north reported on north Count the northbound parcels. Use the    
+       dispatch copy.                                                   
+       The dispatch label matches the printed manifest.                 
+                                                                        
+   [A] proof Count the northbound parcels. Use the depot copy.          
+                                                                        
+       proof reported on proof Count the northbound parcels. Use the    
+       depot copy.                                                      
+       The dispatch label matches the printed manifest.                 
+   ── Round 474 ──                                                      
+   [A] south Read the south manifest. Use the dispatch copy.            
+                                                                        
+ History   1 ✓  476 ✓  477 ×  478 -  479 ✓  ── HEAD · SETTLED     [exit]

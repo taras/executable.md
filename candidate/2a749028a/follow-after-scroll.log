@@ -1,0 +1,71 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/merged-follow.test.md'
+[xmd test] start test "Transcript pins an older event, shows one jump to latest, and follows again" at /private/tmp/story-1748-evidence/merged-follow.test.md:1:1
+[xmd test] fail test "Transcript pins an older event, shows one jump to latest, and follows again" at /private/tmp/story-1748-evidence/merged-follow.test.md:1:1 (error)
+
+> ❌ Test **Transcript pins an older event, shows one jump to latest, and follows again** failed (error): Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.Region error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "[A] event-13" in transcript
+Evidence: /private/tmp/story-1748-regressions/.bench/06bd24f3-ba34-40a5-b142-36662a6166be
+ XMD REPL  session 0065352989a8fa5360b05d1297cb1b1f Ready for Round 4                                                                       [ ] Show token usage
+   Sessions             │   › Round 3                                                         completed │   SIDEKICK    TODO    BINDINGS                        
+             Transcript │  Source                                 Output                                │                                                       
+                        │                                                                               │   [S] No messages yet.                                
+       event-00         │  event-13 acknowledged.                                                       │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-01         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-01         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-02         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-02         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-03         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-03         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-04         │                                                                               │                                                       
+                        │                                                                               │  codex                                       ∞  Send  
+       event-04         │                                                                               │ ┌───────────────────────────────────────────────────┐ 
+       acknowledged.    │                                                                               │ │ Send sidekick a message                           │ 
+                        │                                                                               │ │                                                   │ 
+   [A] event-05         │                                                                               │ │                                                   │ 
+   jump to latest       │> + New Round                                                                  │ └───────────────────────────────────────────────────┘ 
+ History   1 ✓  2 ✓  3 ✓  ── HEAD · SETTLED                                                                                                               [exit]
+[xmd test] journal saved: /private/tmp/story-1748-regressions/.xmd/test-artifacts/2026-12-18T04-05-11.478Z-8f420860-ecfa-4fec-9c0d-8a1209761969/root-1.jsonl (root 1 /private/tmp/story-1748-evidence/merged-follow.test.md)
+
+tests failed: 1 of 1 tests failed
+  Transcript pins an older event, shows one jump to latest, and follows again: Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.Region error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "[A] event-13" in transcript
+Evidence: /private/tmp/story-1748-regressions/.bench/06bd24f3-ba34-40a5-b142-36662a6166be
+ XMD REPL  session 0065352989a8fa5360b05d1297cb1b1f Ready for Round 4                                                                       [ ] Show token usage
+   Sessions             │   › Round 3                                                         completed │   SIDEKICK    TODO    BINDINGS                        
+             Transcript │  Source                                 Output                                │                                                       
+                        │                                                                               │   [S] No messages yet.                                
+       event-00         │  event-13 acknowledged.                                                       │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-01         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-01         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-02         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-02         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-03         │                                                                               │                                                       
+                        │                                                                               │                                                       
+       event-03         │                                                                               │                                                       
+       acknowledged.    │                                                                               │                                                       
+                        │                                                                               │                                                       
+   [A] event-04         │                                                                               │                                                       
+                        │                                                                               │  codex                                       ∞  Send  
+       event-04         │                                                                               │ ┌───────────────────────────────────────────────────┐ 
+       acknowledged.    │                                                                               │ │ Send sidekick a message                           │ 
+                        │                                                                               │ │                                                   │ 
+   [A] event-05         │                                                                               │ │                                                   │ 
+   jump to latest       │> + New Round                                                                  │ └───────────────────────────────────────────────────┘ 
+ History   1 ✓  2 ✓  3 ✓  ── HEAD · SETTLED                                                                                                               [exit]

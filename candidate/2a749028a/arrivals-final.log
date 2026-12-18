@@ -1,0 +1,45 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/transcript-follow.test.md'
+[xmd test] start test "Keep an older message pinned through another arrival" at examples/repl-bench/journeys/transcript-follow.test.md:1:1
+[xmd test] start test "Resume following new messages" at examples/repl-bench/journeys/transcript-follow.test.md:27:1
+[xmd test] pass test "Keep an older message pinned through another arrival" at examples/repl-bench/journeys/transcript-follow.test.md:1:1
+[xmd test] start test "Follow a subsequent arrival" at examples/repl-bench/journeys/transcript-follow.test.md:53:1
+[xmd test] pass test "Resume following new messages" at examples/repl-bench/journeys/transcript-follow.test.md:27:1
+[xmd test] pass test "Follow a subsequent arrival" at examples/repl-bench/journeys/transcript-follow.test.md:53:1
+Scenario: Keep an older message pinned through another arrival
+  Given: A running terminal records twelve agent prompts with distinct replies.
+  When: Scroll to an older event and submit two more Rounds.
+  Then: The captured cell still holds the older message and exactly one jump control is visible.
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+
+> ✅ **AssertEquals** passed
+> actual: 1
+> expected: 1
+
+Scenario: Resume following new messages
+  Given: A running terminal records twelve agent prompts with distinct replies.
+  When: Activate the jump control after two arrivals.
+  Then: The newest prompt is visible and the jump control has disappeared.
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+
+> ✅ **AssertEquals** passed
+> actual: 0
+> expected: 0
+
+Scenario: Follow a subsequent arrival
+  Given: A running terminal records twelve agent prompts with distinct replies.
+  When: Jump to the latest event and submit one more Round.
+  Then: The subsequent prompt is visible without scrolling and the jump control stays hidden.
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+
+> ✅ **AssertEquals** passed
+> actual: 0
+> expected: 0
