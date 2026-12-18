@@ -35,6 +35,7 @@ import {
   entryReading,
   NO_READING,
   READING_STATUSES,
+  receiptReading,
   readingLines,
 } from "../src/repl/source-reading.ts";
 import type { ReplReadingLine } from "../src/repl/source-reading.ts";
@@ -74,6 +75,16 @@ import {
 } from "../src/repl/application.ts";
 import type { ReplLive } from "../src/repl/application.ts";
 import { prepareFrame } from "../src/repl/program.ts";
+
+describe("verbatim file receipt selection", () => {
+  it("copies the recorded tab across its terminal-safe spelling", function* () {
+    const { output } = receiptReading("", "part\t007", "output", undefined, undefined, true);
+    const line = output.lines[0];
+    expect(line.text).toEqual("part\\x09007");
+    expect(line.sourceSlice?.(0, line.text.length)).toEqual("part\t007");
+    expect(line.sourceSlice?.(4, 8)).toEqual("\t");
+  });
+});
 
 describe("source inspection reuse", () => {
   it("keys inspection by exact text and source kind, and drops unread bodies", function* () {

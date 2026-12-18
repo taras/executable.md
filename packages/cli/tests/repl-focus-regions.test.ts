@@ -221,22 +221,20 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "End");
-    const outputContains = (one: ScreenReading, row: number) =>
+    const documentContains = (one: ScreenReading, row: number) =>
       one.rows.some((line) => line.includes(`│  Reading row ${row} `));
-    const sourceContains = (one: ScreenReading, row: number) =>
-      one.rows.some((line) => line.includes(`│  Reading row ${row} `));
-    yield* page.until("the reading's final row", (one) => outputContains(one, 49));
+    yield* page.until("the reading's final row", (one) => documentContains(one, 49));
     yield* key(page, "Home");
-    yield* page.until("the reading's first row", (one) => outputContains(one, 0));
+    yield* page.until("the reading's first row", (one) => documentContains(one, 0));
     yield* key(page, "PageDown");
     yield* key(page, "ArrowUp");
     yield* key(page, "Enter");
     yield* key(page, "End");
-    yield* page.until("the final Output row", (one) => outputContains(one, 49));
+    yield* page.until("the final Output row", (one) => documentContains(one, 49));
     yield* page.press("Source", { onRow: "Output" });
-    yield* page.until("the first Source row", (one) => sourceContains(one, 0));
+    yield* page.until("the first Source row", (one) => documentContains(one, 0));
     yield* page.press("Output", { onRow: "Source" });
-    yield* page.until("the same final Output row", (one) => outputContains(one, 49));
+    yield* page.until("the same final Output row", (one) => documentContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
     expect(page.screen().shows("Ready for Round 2")).toBe(true);
@@ -652,7 +650,7 @@ describe("REPL focus regions: logical drawer reveal", () => {
     expect(state.route.at).toBe(model.checkpoints.at(0)?.marker);
   });
 
-  it("a revealed feedback toggle and its linked entry stay in place after focus settles", function* () {
+  it("a receipt opens on Output and keeps its Round link in place after focus settles", function* () {
     const model = yield* journalModel(["# Round result\n\nResult output."]);
     const entry = model.entries[0];
     if (entry === undefined) {
@@ -660,14 +658,24 @@ describe("REPL focus regions: logical drawer reveal", () => {
     }
     expect(entry.terminal?.output).toBeDefined();
     const presenter = yield* usePresenter(NARROW);
+    const live = {
+      ...IDLE,
+      sidekick: {
+        ...IDLE.sidekick!,
+        availability: {
+          ...IDLE.sidekick!.availability,
+          receipts: [{ conversation: "owned", response: "r1", turn: 2 }],
+        },
+      },
+    };
     let state = reduceRepl(
       initialState("feedback"),
       { kind: "select-pane", pane: "sidekick" },
       model,
-      IDLE,
+      live,
     ).state;
     function* commit() {
-      const resolved = viewFor(state, model, IDLE, NARROW, focused(presenter));
+      const resolved = viewFor(state, model, live, NARROW, focused(presenter));
       if (!resolved.ok) {
         throw resolved.error;
       }
@@ -677,10 +685,10 @@ describe("REPL focus regions: logical drawer reveal", () => {
           {
             conversation: "owned",
             response: "r1",
-            turn: 1,
+            turn: 2,
             source: 1,
             text: "results",
-            key: "owned:r1:1",
+            key: "owned:r1:2",
             label: "Round 1 result sent to Sidekick",
             controls: ["REPL.EntryInput", "REPL.Submit"],
             entries: [{ key: entry.key, round: entry.order }],
@@ -694,35 +702,18 @@ describe("REPL focus regions: logical drawer reveal", () => {
     yield* commit();
     state = reduceRepl(
       state,
-      { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:1" },
+      { kind: "inspect-sidekick", target: "feedback", key: "owned:r1:2" },
       model,
-      IDLE,
+      live,
     ).state;
-    const toggle = "drawer:inspection:feedback";
-    const link = `drawer:inspection:entry:${entry.key}`;
-    // The toggle is the sixth content row of a five-row window, so the frame
-    // answering the request can only show it by starting one row down.
     const opened = yield* commit();
-    const first = {
-      from: windowOf(opened.committed.admission, DRAWER_WINDOW).from,
-      focused: focused(presenter),
-      toggle: opened.boundsOf(toggle),
-      link: opened.boundsOf(link),
-    };
-    expect(first.from).toBe(1);
-    expect(first.focused).toBe(toggle);
-    expect(first.toggle).toBeDefined();
-    expect(first.link).toBeDefined();
-    expect(presenter.grid.rows()[first.toggle?.y ?? -1]).toContain("Show recorded feedback");
-    expect(state.inspection?.offset).toBe(1);
-    expect(state.restore).toBeUndefined();
-
+    expect(focused(presenter)).toBe("round-tab:output");
+    expect(presenter.grid.rows().join("\n")).toContain("results");
+    const link = opened.boundsOf(`work:receipt:${entry.key}`);
+    expect(link).toBeDefined();
     const settled = yield* commit();
-    expect(windowOf(settled.committed.admission, DRAWER_WINDOW).from).toBe(first.from);
-    expect(focused(presenter)).toBe(toggle);
-    expect(settled.boundsOf(toggle)).toEqual(first.toggle);
-    expect(settled.boundsOf(link)).toEqual(first.link);
-    expect(presenter.grid.rows()[first.toggle?.y ?? -1]).toContain("> Show recorded feedback");
+    expect(focused(presenter)).toBe("round-tab:output");
+    expect(settled.boundsOf(`work:receipt:${entry.key}`)).toEqual(link);
   });
 });
 

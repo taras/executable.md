@@ -229,6 +229,44 @@ export interface ReplReadingRequest {
   readonly sourceInspections?: ReplSourceInspectionStore;
 }
 
+/** A saved receipt uses the settled document tabs and fitting of an entry. */
+export function receiptReading(
+  source: string,
+  packet: string,
+  tab: "source" | "output",
+  formatted?: ReplMarkdownStore,
+  inspections?: ReplSourceInspectionStore,
+  verbatim = false,
+): ReplReading {
+  const style = styleOf("pane-heading");
+  return {
+    tab,
+    output: {
+      caption: "Output",
+      captionStyle: style,
+      lines:
+        tab === "output" && verbatim
+          ? plain(packet, "output", styleOf("output"), true)
+          : tab === "output"
+            ? written(packet, "output", styleOf("output"), formatted, true)
+            : [],
+    },
+    source: tab === "source" ? documentSource(source, inspections) : NO_READING.source,
+  };
+}
+
+function documentSource(
+  source: string,
+  inspections?: ReplSourceInspectionStore,
+  inspected = false,
+): ReplReadingSection {
+  return {
+    caption: "Source",
+    captionStyle: styleOf("pane-heading"),
+    lines: (inspections?.settledSource ?? settledSource)(source, styleOf("source", { inspected })),
+  };
+}
+
 /**
  * One entry as output then source.
  *
@@ -255,14 +293,7 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
     ),
     source:
       request.tab === "source"
-        ? {
-            caption: "Source",
-            captionStyle: styleOf("pane-heading"),
-            lines: (request.sourceInspections?.settledSource ?? settledSource)(
-              request.entry.source,
-              styleOf("source", { inspected: request.inspected }),
-            ),
-          }
+        ? documentSource(request.entry.source, request.sourceInspections, request.inspected)
         : request.tab === "output"
           ? NO_READING.source
           : sourceSection(request),
@@ -467,21 +498,29 @@ function originalSlice(formatted: string, display: string, original: string) {
 }
 
 /** Text as lines nothing has been observed in. */
-function plain(text: string, prefix: string, style: ReplRowStyle): readonly ReplReadingLine[] {
+function plain(
+  text: string,
+  prefix: string,
+  style: ReplRowStyle,
+  copyOriginal = false,
+): readonly ReplReadingLine[] {
   return Object.freeze(
-    inertCommandText(text)
-      .split("\n")
-      .map((one, index) =>
-        Object.freeze({
-          key: `${prefix}:${index}`,
-          text: one,
-          runs: tokenRuns([{ text: one, token: style.role }]),
-          rail: "rail-pending" as const,
-          depth: 0,
-          badge: undefined,
-          style,
-        }),
-      ),
+    text.split("\n").map((original, index) => {
+      const display = inertCommandText(original);
+      return Object.freeze({
+        key: `${prefix}:${index}`,
+        text: display,
+        runs: tokenRuns([{ text: display, token: style.role }]),
+        ...(copyOriginal &&
+          display !== original && {
+            sourceSlice: originalSlice(original, display, original),
+          }),
+        rail: "rail-pending" as const,
+        depth: 0,
+        badge: undefined,
+        style,
+      });
+    }),
   );
 }
 

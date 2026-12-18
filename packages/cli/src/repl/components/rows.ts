@@ -263,6 +263,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
     if (typeof named["occurrence"] === "string") {
       return { kind: "select-scope", scopes: keys, occurrence: named["occurrence"] };
     }
+    if (named["fromReceipt"] === true) {
+      return { kind: "select-scope", scopes: keys, fromReceipt: true };
+    }
     return named["revealEntries"] === true
       ? { kind: "select-scope", scopes: keys, revealEntries: true }
       : { kind: "select-scope", scopes: keys };
@@ -338,8 +341,18 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "inspect-saved-turn", turn }
       : undefined;
   }
-  if (select === "toggle-recorded-feedback") {
-    return { kind: "toggle-recorded-feedback" };
+  if (select === "read-receipt") {
+    const tab = named["tab"];
+    return tab === "source" || tab === "output" ? { kind: "read-receipt", tab } : undefined;
+  }
+  if (select === "next-receipt-link" && typeof named["entry"] === "string") {
+    return { kind: "next-receipt-link", entry: named["entry"] };
+  }
+  if (select === "receipt-packet") {
+    return { kind: "receipt-packet" };
+  }
+  if (select === "receipt-back") {
+    return { kind: "receipt-back" };
   }
   if (select === "close") {
     return { kind: "close-drawer" };

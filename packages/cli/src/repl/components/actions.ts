@@ -191,6 +191,7 @@ export type ReplAction =
       readonly occurrence?: string;
       readonly scopes: readonly string[];
       readonly revealEntries?: true;
+      readonly fromReceipt?: true;
     }
   | { readonly kind: "open-drawer"; readonly drawer: ReplDrawerRef }
   | {
@@ -199,7 +200,10 @@ export type ReplAction =
       readonly key: string;
     }
   | { readonly kind: "inspect-saved-turn"; readonly turn: number | null }
-  | { readonly kind: "toggle-recorded-feedback" }
+  | { readonly kind: "read-receipt"; readonly tab: "source" | "output" }
+  | { readonly kind: "receipt-back" }
+  | { readonly kind: "receipt-packet" }
+  | { readonly kind: "next-receipt-link"; readonly entry: string }
   /** Close the innermost open drawer. Never an answer to anything. */
   | { readonly kind: "close-drawer" }
   /** Freeze the view at one history position. */

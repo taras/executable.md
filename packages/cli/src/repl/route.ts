@@ -12,7 +12,7 @@
  * ```text
  * xmd://repl/<execution>/<surface>[/<entry>][/<scope>]*[/+<drawer>]*
  *   [?at=<marker>][&inspect][&draft=<text>][&session=<session-key>]
- *   [&view=source|output|sidekick][&right=bindings|sidekick]
+ *   [&receipt=<saved-feedback-key>][&view=source|output|sidekick][&right=bindings|sidekick]
  * ```
  *
  * The codec is pure and has no model. `decodeLocation` decides only what the
@@ -50,6 +50,7 @@
 
 import { Err, Ok } from "effection";
 import type { Result } from "effection";
+import type { SidekickFeedback } from "./sidekick/model.ts";
 
 import { entryInputBindings, entryOutput, roundSteps } from "./model.ts";
 import type {
@@ -59,6 +60,12 @@ import type {
   ReplModel,
   ReplScope,
 } from "./model.ts";
+
+type ReceiptOrigin = Pick<SidekickFeedback, "conversation" | "response" | "turn">;
+
+export function receiptKey(origin: ReceiptOrigin): string {
+  return `${origin.conversation}:${origin.response}:${origin.turn}`;
+}
 
 /** The one scheme and authority a REPL location has. */
 const PREFIX = "xmd://repl/";
@@ -134,6 +141,7 @@ export interface ReplRoute {
    * Sidekick as a surface would have had to forget it.
    */
   readonly view: ReplReading | undefined;
+  readonly receipt?: string;
   readonly tab?: ReplRoundTab | undefined;
   readonly step?: string | undefined;
   /**
@@ -165,6 +173,7 @@ export interface ReplRoute {
 export interface ReplSidekickAvailability {
   /** Every saved chat this history holds, in the order it prepared them. */
   readonly chats: readonly string[];
+  readonly receipts?: readonly ReceiptOrigin[];
   /**
    * The provider conversations its applicable facts establish, earliest first.
    *
@@ -342,6 +351,7 @@ export function decodeLocation(location: string): Result<ReplRoute> {
     draft: query.draft,
     session: query.session,
     view: query.view,
+    ...(query.receipt === undefined ? {} : { receipt: query.receipt }),
     ...(query.step === undefined ? {} : { step: query.step }),
     ...(query.tab === undefined ? {} : { tab: query.tab }),
     right: query.right,
@@ -422,6 +432,9 @@ function validateEncodableRoute(route: ReplRoute): void {
   if (route.session !== undefined && route.session.length === 0) {
     throw new TypeError("a session filter names one conversation");
   }
+  if (route.receipt === "") {
+    throw new TypeError("a receipt location names a saved receiving turn");
+  }
   if (route.sidekick !== undefined && route.sidekick.length === 0) {
     throw new TypeError("a selected chat names one saved Sidekick conversation");
   }
@@ -459,6 +472,9 @@ function spellLocation(route: ReplRoute): string {
   // these existed has to come back out spelled exactly as it went in, which it
   // does only while every member that was canonical before them keeps its place.
   // Neither value needs encoding — each is one word of this grammar's own.
+  if (route.receipt !== undefined) {
+    query.push(`receipt=${encodeValue(route.receipt)}`);
+  }
   if (route.tab !== undefined) {
     // A foreground Sidekick retains the Round view underneath it.
     query.push(`${route.view === "sidekick" ? "tab" : "view"}=${route.tab}`);
@@ -517,6 +533,14 @@ export function resolveLocation(
   const misplaced = misplacedDrawer(route.surface, route.drawers);
   if (misplaced !== undefined) {
     return Err(new ReplRouteError(`${misplaced}.`));
+  }
+  if (
+    route.receipt !== undefined &&
+    (route.scopes.length > 0 ||
+      route.step !== undefined ||
+      !live.sidekick?.receipts?.some((origin) => receiptKey(origin) === route.receipt))
+  ) {
+    return Err(new ReplRouteError("This location does not identify a saved feedback receipt."));
   }
   const filtered = selectConversation(model, route, live);
   if (!filtered.ok) {
@@ -909,6 +933,7 @@ function readQuery(text: string):
       draft: string | undefined;
       session: string | undefined;
       view: ReplReading | undefined;
+      receipt?: string;
       tab: ReplRoundTab | undefined;
       step: string | undefined;
       right: ReplPane | undefined;
@@ -920,6 +945,7 @@ function readQuery(text: string):
   let draft: string | undefined;
   let session: string | undefined;
   let view: ReplReading | undefined;
+  let receipt: string | undefined;
   let tab: ReplRoundTab | undefined;
   let step: string | undefined;
   let right: ReplPane | undefined;
@@ -952,6 +978,10 @@ function readQuery(text: string):
     }
     if (name === "session" && value !== undefined && value.length > 0 && session === undefined) {
       session = value;
+      continue;
+    }
+    if (name === "receipt" && value && receipt === undefined) {
+      receipt = value;
       continue;
     }
     if (name === "step" && value !== undefined && value.length > 0 && step === undefined) {
@@ -991,7 +1021,7 @@ function readQuery(text: string):
     }
     return undefined;
   }
-  return { at, inspect, draft, session, view, tab, step, right, sidekick };
+  return { at, inspect, draft, session, view, receipt, tab, step, right, sidekick };
 }
 
 /**

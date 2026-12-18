@@ -308,6 +308,7 @@ export interface SidekickSavedTurn {
   readonly reply:
     | {
         readonly response: string;
+        readonly source?: string;
         /** What the evaluated root rendered for a person, partials included. */
         readonly output: string;
         /** Whether that root selected person-facing chat at all. */
@@ -1110,6 +1111,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     usage?: ReplUsage;
     recovery?: PromptRecovery;
     incomplete: { output: string; failure: string } | undefined;
+    source?: string;
     withheld: boolean;
   }[] = [];
   /** Each conversation's evaluated responses, by the turn they belong to. */
@@ -1324,6 +1326,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
             prompt.status === "completed"
               ? undefined
               : { output: literalOutput(prompt.text), failure: incompleteFailure(prompt) },
+          source: prompt.status === "completed" && !prompt.withheld ? prompt.text : undefined,
           withheld: prompt.withheld === true,
         });
         if (prompt.status === "completed") {
@@ -1592,6 +1595,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           ? undefined
           : Object.freeze({
               response: reply.response,
+              source: one.source,
               output: reply.output,
               hasOutput: reply.hasOutput,
               failure: reply.outcome.status === "err" ? reply.outcome.error.message : undefined,
