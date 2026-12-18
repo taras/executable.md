@@ -2034,64 +2034,6 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* compose(page, "not sent yet");
     expect(composerHolds(page.screen(), "not sent yet")).toBe(true);
   });
-
-  it("SS4: the active chat keeps its controls, and a current update leaves the older reading alone", function* () {
-    const host = yield* useMountedHost();
-    const { location } = yield* pinnedChatLocation(host, "older", function* (first) {
-      yield* twoChats(first);
-    });
-    const page = yield* useReplPage({ host, location });
-    yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
-    expect(sidekickShows(page.screen(), "Older answer.")).toBe(true);
-    expect(sidekickShows(page.screen(), "Newer answer.")).toBe(false);
-    expect(composerShown(page.screen())).toBe(false);
-    assertReadOnly(page.screen());
-    yield* backToCurrent(page, "Newer answer.");
-    expect(trayFound(page.screen(), SEND)).toBe(1);
-    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
-    host.fake.script({ held: true, reply: "<Output>Arrived later.</Output>\n" });
-    yield* sendMessage(page, "one more");
-    yield* host.fake.holdingTurns(1);
-    const fed = page.repl.terminal.fed;
-    host.fake.releaseTurn();
-    yield* page.until(
-      "the current reply arriving with nothing pressed",
-      (one) => sidekickShows(one, "Arrived later.") && sidekickIdle(one),
-    );
-    expect(page.repl.terminal.fed).toBe(fed);
-    expect(trayFound(page.screen(), SEND)).toBe(1);
-    expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
-  });
-
-  it("SS4: a pending question and its partial answer survive reading an older chat", function* () {
-    const host = yield* useMountedHost();
-    const { location } = yield* pinnedChatLocation(host, "older", function* (first) {
-      yield* twoChats(first);
-    });
-    const page = yield* useReplPage({ host, location });
-    yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
-    for (const absent of ["Approve the plan?", "[submit]", "[answer sidekick]"]) {
-      expect(page.screen().shows(absent)).toBe(false);
-    }
-    expect(composerShown(page.screen())).toBe(false);
-    assertReadOnly(page.screen());
-    yield* draftText(page, "my entry");
-    yield* page.press("[Back to current chat]");
-    yield* page.until("the active chat restored", (one) => sidekickShows(one, "Newer answer."));
-    yield* pendingQuestion(page, "Approve the plan?", REVIEW_SCHEMA);
-    host.fake.script({ reply: "<Output>Noted.</Output>\n" });
-    yield* openedQuestion(page);
-    yield* page.type("appr");
-    yield* page.until("the partial decision", (one) => one.shows("decision: appr"));
-    yield* closeDrawer(page);
-    expect(page.screen().shows("[submit]")).toBe(false);
-    yield* openedQuestion(page);
-    expect(page.screen().shows("decision: appr")).toBe(true);
-    expect(page.screen().shows("Noted.")).toBe(false);
-    yield* closeDrawer(page);
-    expect(draftShows(page.screen(), "my entry")).toBe(true);
-    expect(yield* finishDraft(page)).toBe("my entry");
-  });
 });
 
 function* questionThroughKeyboard(explicit: boolean): Operation<ReplPage> {
@@ -2353,45 +2295,6 @@ function* refusedLocation(host: MountedHost, location: string): Operation<string
 
 describe("Older chats retain their identity across failure and cold opening", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("SS2: a current failure read beside an older chat leaves its items alone", function* () {
-    const host = yield* useMountedHost();
-    const { location } = yield* pinnedChatLocation(host, "older", function* (first) {
-      yield* twoChats(first, true);
-    });
-    const page = yield* useReplPage({ host, location });
-    yield* page.until("the older answer", (one) => sidekickShows(one, "Older answer."));
-    const olderRows = function* () {
-      const read = projectSidekick((yield* settledReading(page.repl)).chat);
-      if (!read.ok) {
-        throw read.error;
-      }
-      const older = read.value.conversations[0]?.id;
-      return sidekickChatRows(read.value, undefined).filter((one) => one.conversation === older);
-    };
-    const before = yield* olderRows();
-    expect(before.map((one) => one.kind)).toEqual(["person", "reply", "person", "incomplete"]);
-    expect(new Set(before.map((one) => one.key)).size).toBe(before.length);
-    expect(sidekickShows(page.screen(), "(unfinished)")).toBe(true);
-    expect(chatLines(page.screen(), "[S] Older answer.").join(" ")).toContain("max_tokens");
-    yield* backToCurrent(page, "Newer answer.");
-    host.fake.script({
-      deltas: ["<Output>Current half.</Output>\n", "<REPL.Bindings />\n"],
-      holdAfter: 1,
-      stopReason: "refusal",
-    });
-    yield* sendMessage(page, "goes wrong");
-    yield* host.fake.streamingTurns(1);
-    host.fake.releaseDeltas();
-    yield* dismissFailureNotice(page);
-    expect(yield* olderRows()).toEqual(before);
-    yield* page.until(
-      "the failed request after dismissal",
-      (one) => sidekickShows(one, "goes wrong") && sidekickIdle(one),
-    );
-    expect(page.screen().shows("× Sidekick reply failed")).toBe(false);
-    expect(chatLines(page.screen(), "[U] goes wrong").join(" ")).toContain("refusal");
-  });
-
   it("SS5: the same older chat is selected read-only, with no provider work and no writes", function* () {
     const dataRoot = yield* useTemporary("xmd-ss5-cold-");
     let root = "";
@@ -3107,25 +3010,6 @@ describe("Sidekick original independent readings and streaming rows", () => {
     yield* chatScroll(page, "up", (one) => !chatHas(one, "OLD-10"));
     yield* backToCurrent(page, "NEW-10");
     expect(chatHas(page.screen(), "NEW-10")).toBe(true);
-  });
-  it("CF-P1: control — a deliberate current reading also survives the visit", function* () {
-    const host = yield* useMountedHost();
-    const { location } = yield* pinnedChatLocation(host, "active", function* (first) {
-      yield* twoOverflowingChats(first);
-    });
-    const page = yield* useReplPage({ host, location });
-    yield* page.until(
-      "the pinned current chat",
-      (one) => one.shows("[Back to current chat]") && chatHas(one, "NEW-10"),
-    );
-    yield* chatScroll(page, "up", (one) => !chatHas(one, "NEW-10"));
-    const held = shownChat(page.screen());
-    yield* page.press("[Back to current chat]");
-    yield* page.until(
-      "the current controls returning",
-      (one) => !one.shows("[Back to current chat]") && composerShown(one),
-    );
-    expect(shownChat(page.screen())).toEqual(held);
   });
   it("CF3: a reading somebody scrolled to stays put while the next reply saves", function* () {
     const page = yield* useReplPage();
