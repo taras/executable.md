@@ -272,7 +272,7 @@ describe("J1 — the Story, from one entry to one README", () => {
         "agent_prompt",
         "agent_prompt",
       ]);
-      expect(settledAgentTurns(page.screen())).toHaveLength(2);
+      yield* readPlanTurns(page);
       yield* openCatalog(page);
       expect(page.screen().shows("component Plan")).toBe(true);
       expect(page.screen().shows("generated generated")).toBe(true);
@@ -777,7 +777,6 @@ describe("J3 — durable truth, and a cold process over it", () => {
       });
 
       for (const line of [
-        "# A first draft",
         "Proposed README.md:",
         '"project": "Ledger"',
         '"summary": "A tiny ledger."',
@@ -785,7 +784,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       ]) {
         yield* page.until(`${line} shown`, (frame) => frame.shows(line));
       }
-      expect(settledAgentTurns(page.screen())).toHaveLength(2);
+      yield* readPlanTurns(page);
       yield* openCatalog(page);
       for (const line of ["component Plan", "generated generated"]) {
         yield* page.until(`${line} listed`, (frame) => frame.shows(line));
@@ -1922,13 +1921,42 @@ function sessionTurns(one: ScreenReading): string[] {
     .filter((row) => /^\s*(?:[*>] )?\[A\] /.test(row));
 }
 
+/** Both Plan prompts reuse one recorded participant. Read its long replies through the terminal. */
+function* readPlanTurns(page: ReplPage): Operation<void> {
+  yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+  yield* page.until("the Plan participant", (frame) => frame.shows("scripted-agent · xmd-plan:"));
+  yield* page.press("scripted-agent · xmd-plan:");
+  yield* page.until("the Plan feed", (frame) => frame.shows("Clear · xmd-plan:"));
+  const prompts = new Set<string>();
+  let draft = false;
+  for (let step = 0; step < 150; step++) {
+    const before = page.screen();
+    for (const row of settledAgentTurns(before)) {
+      prompts.add(row.trim());
+    }
+    draft ||= before.rows.some((row) => row.split("│", 1)[0]?.includes("# A first draft"));
+    if (draft && prompts.size === 2) {
+      break;
+    }
+    yield* page.wheel("down", { column: 6, row: 9 });
+    yield* page.until("the next page of the Plan conversation", (one) => one.index > before.index);
+  }
+  expect([...prompts]).toHaveLength(2);
+  expect(draft).toBe(true);
+}
+
 function settledAgentTurns(one: ScreenReading): string[] {
   return sessionTurns(one).filter((row) => !row.includes(" · "));
 }
 
 function conversationFilter(one: ScreenReading): string | undefined {
   return one.rows
-    .map((row) => row.split("│", 1)[0]?.match(/Clear · ([^│]+)/)?.[1]?.trim())
+    .map((row) =>
+      row
+        .split("│", 1)[0]
+        ?.match(/Clear · ([^│]+)/)?.[1]
+        ?.trim(),
+    )
     .find((label) => label !== undefined);
 }
 
@@ -1950,5 +1978,10 @@ function* chooseConversation(page: ReplPage, name: string): Operation<void> {
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
-  return one.shows("[close]") && one.found(text, { after: "Answer" }) > 0;
+  const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*$/.test(row));
+  if (title < 0 || !one.shows("[close]")) {
+    return false;
+  }
+  const column = one.rows[title].lastIndexOf("Answer");
+  return one.rows.slice(title + 1).some((row) => row.slice(column).includes(text));
 }

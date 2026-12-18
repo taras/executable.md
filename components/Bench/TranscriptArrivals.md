@@ -16,6 +16,7 @@ props:
 <Terminal.WaitForText text="Ready for Round 2" />
 
 <Terminal.Region name="transcript">
+  <Terminal.Scroll at={{column:8,row:8}} delta={-60} />
   <Terminal.WaitForText text="[A] event-00" as="top" />
   <Terminal.Scroll at={top} delta={1} />
   <Terminal.WaitForText text="[A] event-00" present={false} />

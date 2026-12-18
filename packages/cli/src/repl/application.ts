@@ -1116,6 +1116,7 @@ export interface ReplViewports {
    * the Sessions list is a selector and is read from its top.
    */
   readonly sessionsFollowing?: boolean;
+  readonly sessionsSeen?: ReplWindow["transcriptTail"];
   /** Fitted rows the live queue is scrolled by. */
   readonly queue?: number;
   /**
@@ -3394,10 +3395,8 @@ export function reduceRepl(
         live,
       );
     }
-    case "toggle-session-filter":
     case "conversation-tab": {
-      const sessions =
-        action.kind === "conversation-tab" ? action.tab === "sessions" : !state.filtering;
+      const sessions = action.tab === "sessions";
       if (sessions === state.filtering) {
         return settled(state);
       }
@@ -3529,6 +3528,7 @@ export function reduceRepl(
         viewports: Object.freeze({
           ...state.viewports,
           sessions: movedSessions,
+          sessionsSeen: state.filtering ? state.viewports.sessionsSeen : window.transcriptTail,
           // Reaching the newest end resumes following; leaving it stops. The
           // Transcript feed alone follows — the Sessions list is a selector and
           // keeps no bottom to return to.
@@ -6660,6 +6660,33 @@ export function focusSettled(
   admission?: ReplAdmission,
 ): ReplState {
   let state = view.state;
+  const transcript = admission?.windows.get(SESSIONS_WINDOW);
+  if (
+    staged(view) !== undefined &&
+    !state.filtering &&
+    transcript?.transcriptTail &&
+    transcript.capacity > 0
+  ) {
+    const keyboardItem =
+      state.restore?.kind === "reveal" &&
+      state.restore.key === focused &&
+      focused?.startsWith("sessions:") &&
+      focused !== "sessions:latest";
+    if (state.viewports.sessionsFollowing === undefined || keyboardItem) {
+      const following = !transcript.more;
+      if (state.viewports.sessionsFollowing !== following) {
+        state = {
+          ...state,
+          viewports: {
+            ...state.viewports,
+            sessionsFollowing: following,
+            sessionsSeen: transcript.transcriptTail,
+          },
+        };
+      }
+    }
+  }
+
   if (staged(view) !== undefined && focused?.startsWith("sessions:")) {
     const tab = state.filtering ? "sessions" : "transcript";
     if (state.conversationFocus?.[tab] !== focused) {
@@ -8805,6 +8832,7 @@ interface ReplSessionRow {
 }
 
 interface ReplSessionSequence {
+  readonly tail?: ReplWindow["transcriptTail"];
   readonly rows: readonly ReplSessionRow[];
   readonly positions: ReadonlyMap<string, number>;
 }
@@ -9016,7 +9044,11 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           };
         });
       });
-      const sequence = { rows, positions: new Map(rows.map((row, index) => [row.key, index])) };
+      const sequence = {
+        rows,
+        tail: logical.tail,
+        positions: new Map(rows.map((row, index) => [row.key, index])),
+      };
       fitted = { logical, renderer, sequence, columns: view.size.columns, rows: view.size.rows };
       return Ok(sequence);
     },
@@ -9143,7 +9175,9 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         rounds,
         decisions,
       );
-      const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
+      const last = rows.at(-1);
+      const tail = last && { key: last.key, text: last.body?.text ?? last.label };
+      const sequence = { rows, tail, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
       return sequence;
     },
@@ -9201,8 +9235,7 @@ function sessionRows(
       offered.push(key);
     }
   }
-  // The Sessions surface keeps its choices above its list; the staged
-  // Transcript keeps them behind its selector and shows them while it is open.
+  // The original Sessions surface places conversation choices above its list.
   if (offered.length > 0 && !compact) {
     // All is a control rather than the absence of one: clearing a filter is
     // something a person does, and a list that could only be narrowed would
@@ -14628,6 +14661,9 @@ export function admissionFor(input: {
         total,
         capacity,
       }),
+      ...(slot.window === SESSIONS_WINDOW && sessions.tail
+        ? { transcriptTail: sessions.tail }
+        : {}),
       ...(focused < 0 ? {} : { focus: { from: focused, to: focused + 1 } }),
     });
   }
@@ -15727,19 +15763,7 @@ function workspaceEntry(view: ReplView): ReplEntry | undefined {
     : view.model.entries.find((one) => one.key === view.selection.entry?.key);
 }
 
-/**
- * The staged left column's own headings, and the Round pane's.
- *
- * The Transcript names itself and its conversation selector; the Round pane
- * names the entry and the scopes being read as breadcrumbs, with the entry's state at the end.
- *
- * The selector is a control, not a caption: activating it shows the
- * conversations this reading actually holds, as the same choices the Sessions
- * surface offers, and activating it again puts them away. The choices
- * themselves are rows of the list it filters, because that is the thing they
- * move — a chooser drawn in the heading band would be a list of controls in a
- * region measured for one row.
- */
+/** Peer conversation tabs and breadcrumbs for the selected Round. */
 function workspaceHeadings(
   view: ReplView,
   /** Which of the two headings this frame has a region for. */
@@ -17309,18 +17333,6 @@ const WORKSPACE_HEADERS: readonly {
   }),
 ]);
 
-/**
- * How many cells the Transcript's selector has to say its name in.
- *
- * Its own row's room, less the one gap the engine puts between that row's
- * growing spacer and it. The header is two rows exactly when its two groups
- * cannot share one, and on a row of its own the selector is the only thing
- * beside that spacer — so this is the width it is given whichever of the two
- * the frame draws: at a shared width the one-row case arises only when the
- * label is short enough to fit beside the title as well.
- *
- * None before the frame has measured, which is the pass that fits nothing.
- */
 export function configureLabelOf(view: ReplView): string | undefined {
   const reading = view.live.sidekick;
   if (reading === undefined || reading.refusal !== undefined || !reading.current) {
@@ -17588,22 +17600,7 @@ function workspacePresentation(input: {
   const spacer = (id: string, region: ReplRegion): ReplBox =>
     box({ id, region, props: SPACER_PROPS });
   const header = REPL_PALETTE.paneHeaderSurface;
-  /**
-   * How wide this header part is stated to be, or none to let it be measured.
-   *
-   * The Transcript's selector alone, and for two reasons that are really one.
-   * A fitted part asks the engine how wide its own text is, and that answer is
-   * not always whole: measured, this selector came back 58.005859375 cells wide
-   * and, shortened to its column, 32.0078125 — a fraction either way, and a
-   * frame placed on fractions is one this product refuses to draw. And the
-   * number it should be is already known, because fitting the label is what
-   * produced it: {@link ReplFittedLabel} carries the text and the cells the
-   * engine gave that text as one answer.
-   *
-   * Marker room is added here rather than measured. It is this screen's own
-   * two cells in front of every control's label, drawn by `row` and not part of
-   * the name — the label is fitted to what is left once they have theirs.
-   */
+  /** ASCII tab and draft labels occupy one terminal cell per character. */
   const statedCells = (one: ReplCandidate): number | undefined =>
     (one.key.startsWith("draft:") ||
       one.key === "transcript:sessions" ||

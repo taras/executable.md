@@ -5366,9 +5366,10 @@ function talking(): ReplSidekickReading {
 }
 
 /** Where a word is first drawn on the screen, or none where no row holds it. */
-function wordAt(reading: ScreenReading, word: string): { column: number; row: number } | undefined {
-  const row = reading.rows.findIndex((one) => one.includes(word));
-  return row < 0 ? undefined : { column: (reading.rows[row] ?? "").indexOf(word), row };
+function wordAt(page: ReplPage, word: string): { column: number; row: number } | undefined {
+  const rows = page.repl.terminal.screen?.rows() ?? [];
+  const row = rows.findIndex((one) => one.includes(word));
+  return row < 0 ? undefined : { column: rows[row].indexOf(word), row };
 }
 
 /**
@@ -5397,7 +5398,7 @@ function* walkChat(page: ReplPage, inks: Map<string, CellStyle>): Operation<Chat
     readings += 1;
     const reading = page.screen();
     for (const word of OUTCOMES) {
-      const at = wordAt(reading, word);
+      const at = wordAt(page, word);
       if (!inks.has(word) && at !== undefined) {
         inks.set(word, inkAt(page, at));
       }
@@ -5438,9 +5439,8 @@ function* walkChat(page: ReplPage, inks: Map<string, CellStyle>): Operation<Chat
 
 /** The outcome words this screen shows right now, with the ink each is drawn in. */
 function outcomesNow(page: ReplPage, inks: Map<string, CellStyle>): void {
-  const reading = page.screen();
   for (const word of OUTCOMES) {
-    const at = wordAt(reading, word);
+    const at = wordAt(page, word);
     if (!inks.has(word) && at !== undefined) {
       inks.set(word, inkAt(page, at));
     }
@@ -6311,14 +6311,37 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       // frame routes one outlet, and the conversation is the outlet the rest
       // are read in.
       const inks = new Map<string, CellStyle>();
+      const receiptOwners = new Set<number>();
       if (size === SMALL) {
         yield* page.press("Rounds", { onRow: "Sessions" });
       }
       yield* page.until("the running Round status", (one) => one.shows("● running"));
       outcomesNow(page, inks);
       if (size === SMALL) {
-        yield* page.press("Sessions", { onRow: "Rounds" });
-        yield* page.until("the Sessions surface", (reading) => reading.shows("Transcript"));
+        for (const [index, outcome] of OUTCOMES.slice(0, 3).entries()) {
+          yield* page.press("Sessions", { onRow: "Rounds" });
+          const divider = `── Round ${index + 1} ──`;
+          yield* page.until("the recorded Round divider", (reading) => reading.shows(divider));
+          yield* page.until("the Round receipt", (reading) =>
+            reading.shows(`Round ${index + 1} result sent to Sidekick`),
+          );
+          receiptOwners.add(index + 1);
+          yield* page.press(divider);
+          yield* page.until("the owning Round status", (one) => one.shows(outcome));
+          const grid = page.repl.terminal.screen;
+          const rows = grid?.rows() ?? [];
+          const footer = rows.findIndex((row) => row.includes("History") && row.includes("HEAD"));
+          if (!grid || footer < 0)
+            throw new Error(
+              "The settled Round did not expose its History footer: " + rows.join("\n"),
+            );
+          for (const [order, label] of OUTCOMES.entries()) {
+            const glyph = label.split(" ")[0];
+            const position = rows[footer].indexOf(`${order + 1} ${glyph}`);
+            if (position >= 0)
+              inks.set(label, grid.styleAt(position + String(order + 1).length + 1, footer));
+          }
+        }
         yield* page.press("Sidekick", { onRow: "Rounds" });
         yield* page.until("the Sidekick surface", (reading) => composerShown(reading));
       }
@@ -6365,8 +6388,9 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       // Each work row this screen carries is an entry this history holds, after
       // the message that admitted it. The entry the person submitted from the
       // Draft was admitted by no message and has none.
-      expect({ where, works: [...walk.works].sort() }).toEqual({ where, works: [1, 2, 3] });
-      for (const order of walk.works) {
+      const works = size === SMALL ? receiptOwners : walk.works;
+      expect({ where, works: [...works].sort() }).toEqual({ where, works: [1, 2, 3] });
+      for (const order of works) {
         expect({ where, entry: model.entries.some((one) => one.key === `entry-${order}`) }).toEqual(
           {
             where,

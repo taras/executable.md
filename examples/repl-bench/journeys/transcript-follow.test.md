@@ -75,3 +75,58 @@
     <AssertEquals actual={feed.split("jump to latest").length-1} expected={0} />
   </Then>
 </Scenario>
+
+<Test name="An untouched Transcript follows and an older keyboard selection pins its text" timeout="90s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <TempDir>
+      <Terminal columns={160} rows={30}>
+        <XMD.Repl plugins={[checkout+"/examples/repl-bench/fixtures/transcript-follow.ts"]} waitTimeout="8s">
+          <Let as="batch" value={["first"]} />
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <Terminal.WaitForText text="Ready for Round 2" />
+          <Terminal.Region name="transcript"><Terminal.WaitForText text="[A] parcel-first" /></Terminal.Region>
+
+          <Let as="batch" value={Array.from({length:14},(_,n)=>String(n))} />
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <Terminal.WaitForText text="Ready for Round 3" />
+          <Terminal.Region name="transcript">
+            <Terminal.WaitForText text="[A] parcel-13" />
+            <Terminal.WaitForText text="jump to latest" present={false} />
+          </Terminal.Region>
+          <Terminal.WaitForText text="Sessions" as="sessionsTab" />
+          <Terminal.Click at={sessionsTab} />
+          <Terminal.WaitForText text="Codex · log" />
+          <Terminal.WaitForText text="Transcript" as="tab" />
+          <Terminal.Click at={tab} />
+          <Terminal.WaitForText text="> Transcript" />
+          <Terminal.Region name="transcript">
+            <Terminal.Key key="ArrowDown" />
+            <Terminal.WaitForText text="> ── Round 1" />
+            <Terminal.Key key="ArrowDown" />
+            <Terminal.WaitForText text="> [A] parcel-first" />
+            <Terminal.WaitForText text="[A] parcel-first" as="pin" />
+          </Terminal.Region>
+
+          <Let as="batch" value={["arrived"]} />
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <Terminal.WaitForText text="Ready for Round 4" />
+          <Terminal.WaitForText text="[A] parcel-first" at={pin} />
+          <Terminal.WaitForText text="jump to latest" count={1} />
+        </XMD.Repl>
+      </Terminal>
+    </TempDir>
+  </XMD.Build>
+</Test>
