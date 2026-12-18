@@ -1,0 +1,12 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/682d55658a4f6f3be7657991bfa70c0965c56fc3/candidate/ec37eeac7/parcel-compact.png",
+    "bytes": 126757,
+    "sha256": "b2ea99d97499f1b471550f2bfe79eb496c670ab71bf9166dda6f2161c6777dee"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/682d55658a4f6f3be7657991bfa70c0965c56fc3/candidate/ec37eeac7/parcel-wide.png",
+    "bytes": 165976,
+    "sha256": "8b982b90c8a38feac26305b8b3b2cd3d4bc8d749d3816c6ba3d4c338d954e201"
+  }
+]

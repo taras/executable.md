@@ -1,0 +1,83 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/history-admissions.test.md'
+[xmd test] start test "Recent History follows Sidekick admissions while historical readings stay in place" at examples/repl-bench/journeys/history-admissions.test.md:1:1
+[xmd test] fail test "Recent History follows Sidekick admissions while historical readings stay in place" at examples/repl-bench/journeys/history-admissions.test.md:1:1 (error)
+
+> ❌ Test **Recent History follows Sidekick admissions while historical readings stay in place** failed (error): Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Output" in viewport at row 4
+Evidence: /private/tmp/story-1748-captures/.bench/49eb7a9f-e4e5-43ce-8a1f-0b4ea891424e
+ XMD REPL  session d085065de3d3aa3fee728550491485c2 Ready for Round 16                                                                      [ ] Show token usage
+   Sessions              Transcript │   › Round 15 · ✓ completed                    15/15 │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+                                    │                                                     │                                                                     
+                                    │  Parcel 15 verified.                                │   [S] Parcel control 12 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 13.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 13 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 13 verified.                                           
+                                    │                                                     │       ↳ [X] Round 13 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 13 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 14.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 14 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 14 verified.                                           
+                                    │                                                     │       ↳ [X] Round 14 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 14 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 15.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 15 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 15 verified.                                           
+                                    │                                                     │       ↳ [X] Round 15 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 15 acknowledged.                               
+                                    │                                                     │  xmd-test-LzprO_55rdJJ                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ Round 15 > source  File  return                                                                                                            [exit]   + New Round
+[xmd test] journal saved: /private/tmp/story-1748-captures/.xmd/test-artifacts/2026-12-18T03-23-43.284Z-4536219f-2f1b-49c6-81e8-cc449317742f/root-1.jsonl (root 1 examples/repl-bench/journeys/history-admissions.test.md)
+
+tests failed: 1 of 1 tests failed
+  Recent History follows Sidekick admissions while historical readings stay in place: Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Output" in viewport at row 4
+Evidence: /private/tmp/story-1748-captures/.bench/49eb7a9f-e4e5-43ce-8a1f-0b4ea891424e
+ XMD REPL  session d085065de3d3aa3fee728550491485c2 Ready for Round 16                                                                      [ ] Show token usage
+   Sessions              Transcript │   › Round 15 · ✓ completed                    15/15 │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+                                    │                                                     │                                                                     
+                                    │  Parcel 15 verified.                                │   [S] Parcel control 12 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 13.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 13 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 13 verified.                                           
+                                    │                                                     │       ↳ [X] Round 13 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 13 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 14.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 14 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 14 verified.                                           
+                                    │                                                     │       ↳ [X] Round 14 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 14 acknowledged.                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [C] Check parcel 15.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [R] Round 15 · ✓ completed ›                                      
+                                    │                                                     │       Parcel 15 verified.                                           
+                                    │                                                     │       ↳ [X] Round 15 result sent to Sidekick                        
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Parcel control 15 acknowledged.                               
+                                    │                                                     │  xmd-test-LzprO_55rdJJ                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ Round 15 > source  File  return                                                                                                            [exit]   + New Round

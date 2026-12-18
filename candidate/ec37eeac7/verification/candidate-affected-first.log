@@ -1,0 +1,446 @@
+Task test deno run --allow-all --frozen scripts/deno-tests.ts 'packages/cli/tests/repl-agent-interface.test.ts' 'packages/cli/tests/repl-agent-execution.test.ts' 'packages/cli/tests/repl-agent-journey.test.ts' 'packages/cli/tests/repl-history.test.ts' 'packages/cli/tests/repl-history-rounds.test.ts' 'packages/cli/tests/repl-history-capacity.test.ts' 'packages/cli/tests/repl-model.test.ts'
+Check packages/cli/tests/repl-agent-interface.test.ts
+Check packages/cli/tests/repl-agent-execution.test.ts
+Check packages/cli/tests/repl-agent-journey.test.ts
+Check packages/cli/tests/repl-history.test.ts
+Check packages/cli/tests/repl-history-rounds.test.ts
+Check packages/cli/tests/repl-history-capacity.test.ts
+Check packages/cli/tests/repl-model.test.ts
+running 16 tests from ./packages/cli/tests/repl-agent-interface.test.ts
+U1 — one chronology, filtered, undisturbed by the background ...
+  U1: retained, streaming and queued turns show together, in scheduling order ... ok (230ms)
+  U1: an earlier live turn stays before a later recorded one, and survives its own record ... ok (136ms)
+  U1: conversations are ordered by their earliest turn, and selecting one changes only the filter ... ok (97ms)
+  U1: background Agent work changes no route, no filter and not where focus is ... ok (87ms)
+  U1: a historical prefix shows no live turn and no live request ... ok (103ms)
+U1 — one chronology, filtered, undisturbed by the background ... ok (656ms)
+U2 — one action path, and one owner for a pending request ...
+  U2: Enter and a pointer on the same control ask for the same thing ... ok (142ms)
+  U2: projecting a pending request preserves the supplied route and focus ... ok (85ms)
+  U2: activating it opens the drawer, and one choice settles that request once ... ok (115ms)
+  U2: closing the drawer denies exactly once, through the authority ... ok (71ms)
+  U2: an unknown request or an unoffered option changes nothing and calls nobody ... ok (88ms)
+  U2: a recorded permission audit is read, never answered ... ok (61ms)
+U2 — one action path, and one owner for a pending request ... ok (562ms)
+U3 — what each accepted frame mounts, and nothing else ...
+  U3: wide keeps Sessions in the sidebar and leaves the other readings alone ... ok (98ms)
+  U3: narrow Sessions mounts its own outlet and nothing of the other panes ... ok (74ms)
+  U3: narrow REPL mounts no Sessions row ... ok (65ms)
+  U3: the permission drawer traps focus, keeps History inside it and hides what is behind ... ok (77ms)
+  U3: every accepted frame carries one location, and too small carries only its refusal ... ok (69ms)
+U3 — what each accepted frame mounts, and nothing else ... ok (384ms)
+U2 — the program performs a permission, end to end ... ok (187µs)
+U4 — the loop wakes for Agent work ...
+  U4: queued, streaming and a waiting request each repaint on their own ... ok (282ms)
+U4 — the loop wakes for Agent work ... ok (282ms)
+U5 — navigation is outside the outlet it leaves ...
+  U5: a narrow frame is left in both directions, by key and by pointer ... ok (79ms)
+  U5: a request arriving on the other surface is still reachable from this one ... ok (77ms)
+U5 — navigation is outside the outlet it leaves ... ok (157ms)
+U6 — the Sessions reading is windowed ...
+  U6: a request past the first window is reached by scrolling, and the top comes back ... ok (92ms)
+  U6: the stored offset is clamped when the reading it was taken against changes ... ok (228ms)
+  U6: a draft long enough to fill the region still leaves every control placed ... ok (169ms)
+  U6: a shrinking draft row repaints cleanly, and is a complete row ... ok (181ms)
+  U6: the first press after a resize moves the window, not the stored number ... ok (229ms)
+U6 — the Sessions reading is windowed ... ok (900ms)
+U7 — the permission drawer is windowed ...
+  U7: every offered choice becomes placed and pointable, in the provider's order ... ok (555ms)
+  U7: closing a scrolled drawer denies exactly once ... ok (88ms)
+  U7: the first press after a resize moves the drawer, not the stored number ... ok (188ms)
+U7 — the permission drawer is windowed ... ok (837ms)
+U8 — a target is a control, whatever its key is spelled ...
+  U8: values named like a turn's facts are still pointer-equivalent to Enter ... ok (145ms)
+  U8: a fact is read, not activated, wherever it is drawn ... ok (81ms)
+U8 — a target is a control, whatever its key is spelled ... ok (227ms)
+U1 — a row's rectangle does not bound its text (#875 R1) ...
+  TL11: a long turn label keeps its state inside the row's own measured cells ... ok (54ms)
+U1 — a row's rectangle does not bound its text (#875 R1) ... ok (53ms)
+U9 — two entries whose Prompts share one durable name ...
+  U9: each entry's turn shows once and resolves to its own record ... ok (133ms)
+U9 — two entries whose Prompts share one durable name ... ok (133ms)
+EU1 — selecting an entry moves the transcript locus and nothing else ...
+  UI4: a live question belongs to the entry that is still running ... ok (67ms)
+  EU1: selecting an entry changes the locus, and leaves Sessions global ... ok (103ms)
+  ER1: a narrow round trip to Sessions keeps the entry, the draft and the filter ... ok (94ms)
+  EU1: entry keys and mounted nodes survive publication and an outcome change ... ok (98ms)
+EU1 — selecting an entry moves the transcript locus and nothing else ... ok (367ms)
+U2 — a pending permission opens itself on a free screen ...
+  UI14: arrival opens the drawer with the turn, call and choices, deciding nothing ... ok (204ms)
+  a request without metadata asks for a decision and its wrapped option is clickable ... ok (126ms)
+  UI14: Configure and a Sidekick question interrupted by a request come back with their input and focus ... ok (55ms)
+  UI14: one delegation attempt per request, a stale attempt decides nothing, and the first choice records its actor ... ok (57ms)
+  UI14: a request settled elsewhere retires its action and a late activation reaches nothing ... ok (61ms)
+U2 — a pending permission opens itself on a free screen ... ok (505ms)
+U2 — a draft outlives a permission and is still editable ...
+  C3: at 160x36 the draft survives settling, edits, and becomes Entry 2 ... ok (10s)
+  C3: at 72x20 the draft survives settling, edits, and becomes Entry 2 ... ok (10s)
+U2 — a draft outlives a permission and is still editable ... ok (20s)
+Tier BP4 — the widened sidebar holds its longest rows whole ...
+  BP4: a turn's whole state and the filtered control are drawn at both sizes ... ok (134ms)
+Tier BP4 — the widened sidebar holds its longest rows whole ... ok (134ms)
+PV2: Transcript groups and logical reveal ...
+  choices and a permission child contain arrows; hidden turns mount only when revealed ...
+------- output -------
+[xmd test] journal saved: /private/tmp/story-1748-captures/.xmd/test-artifacts/2026-12-18T03-23-53.318Z-b3cf4190-a842-427e-8f96-b0c2fe23822e/root-1.jsonl (root 1 <eval>)
+----- output end -----
+  choices and a permission child contain arrows; hidden turns mount only when revealed ... FAILED (142ms)
+  Right reveals only a turn's own offscreen request, never the next turn's ...
+------- output -------
+[xmd test] journal saved: /private/tmp/story-1748-captures/.xmd/test-artifacts/2026-12-18T03-23-53.460Z-247144d1-0f9c-4cd9-b34d-6104b9e9fa3f/root-1.jsonl (root 1 <eval>)
+----- output end -----
+  Right reveals only a turn's own offscreen request, never the next turn's ... FAILED (136ms)
+PV2: Transcript groups and logical reveal ... FAILED (due to 2 failed steps) (279ms)
+running 14 tests from ./packages/cli/tests/repl-agent-execution.test.ts
+L1 — transparent queued/start/delta/terminal observation ...
+  L1: queued before the provider is asked, then the turn's own facts ... ok (93ms)
+L1 — transparent queued/start/delta/terminal observation ... ok (98ms)
+L2 — exact atomic live-to-durable replacement ...
+  L2: identical concurrent turns replace their own overlays, in reverse order ... ok (74ms)
+  L2: the turn that finished first is not the turn the first record replaced ... ok (57ms)
+  L2: a replayed turn consumes its record without creating a live overlay ... ok (47ms)
+L2 — exact atomic live-to-durable replacement ... ok (178ms)
+L3 — execution owns live work, presentation does not ...
+  L3: a document with no Agent work publishes nothing and materializes nothing ... ok (29ms)
+  L3: a turn completes and publishes with nobody subscribed to changes ... ok (33ms)
+  L3: cancelling the session owner cancels and joins a held turn ... ok (34ms)
+  L3: a divergence before admission returns no session and leaves nothing alive ... ok (42ms)
+L3 — execution owns live work, presentation does not ... ok (139ms)
+L4 — an admitted session failure terminates its owner ...
+  L4: a post-admission correlation failure withdraws authority and join returns it ... ok (32ms)
+L4 — an admitted session failure terminates its owner ... ok (34ms)
+P1 — exact policy and per-turn suspension ...
+  P1: approve-all selects allow_once first ... ok (33ms)
+  P1: approve-all falls back to allow_always ... ok (34ms)
+  P1: approve-all denies when neither allow kind is offered ... ok (30ms)
+  P1: deny-all selects reject_once first ... ok (32ms)
+  P1: deny-all falls back to reject_always ... ok (33ms)
+  P1: deny-all cancels when no rejection is offered ... ok (33ms)
+  P1: approve-reads approves a read ... ok (32ms)
+  P1: approve-reads approves a search with allow_always ... ok (30ms)
+  P1: approve-reads denies a read with no allow kind ... ok (31ms)
+  P1: one held request does not suspend its sibling spawn ... ok (52ms)
+P1 — exact policy and per-turn suspension ... ok (343ms)
+L2 — a pending permission is a waiting element (#881 PR 2) ...
+  L2: the element the request was asked on behalf of is waiting, and stops when it is answered ... ok (39ms)
+  L2: a request abandoned at teardown releases its wait without deciding anything ... ok (35ms)
+L2 — a pending permission is a waiting element (#881 PR 2) ... ok (74ms)
+P2 — one live request, one direct settlement ...
+  P2: an unknown option and a stale key settle nothing; the offered one settles once ... ok (34ms)
+  P2: dismissal while live denies once and the turn resumes ... ok (38ms)
+  P2: a cold retained audit has no pending reading and no authority ... ok (66ms)
+P2 — one live request, one direct settlement ... ok (139ms)
+P3 — whole-session teardown is structured cancellation ...
+  P3: teardown cancels and joins the held request without claiming a denial ... ok (32ms)
+  P3: releasing the owning scope retires the agent owner and wakes nobody ... ok (38ms)
+  P3: retiring the owner wakes nobody who was waiting on its failure ... ok (6ms)
+P3 — whole-session teardown is structured cancellation ... ok (76ms)
+P4 — a request without one live owner fails the session ...
+  P4: an unowned request publishes nothing, denies nothing and fails the session ... ok (34ms)
+P4 — a request without one live owner fails the session ... ok (33ms)
+P5 — the durable audit of a live REPL turn ...
+  P5: two live turns settle in reverse order, and each record holds only its own ... ok (48ms)
+  P5: a later request from an earlier turn is still that turn's ... ok (52ms)
+  P5: two requests from one turn keep the order they were asked, not the order they settled ... ok (32ms)
+  P5: provider-owned input reaches neither the journal nor the model ... ok (33ms)
+P5 — the durable audit of a live REPL turn ... ok (165ms)
+P6 — only a canonical Prompt claims a record ...
+  P6: a direct public prompt neither claims the canonical record nor lingers ... ok (39ms)
+  P6: concurrent spawns with a direct call each retire only their own turn ... ok (56ms)
+  P6: a refused publication leaves the turn neither retained nor mounted ... ok (34ms)
+  P6: a failed canonical Prompt hands off exactly as a completed one does ... ok (34ms)
+  P6: a cancelled canonical Prompt hands off exactly as a completed one does ... ok (30ms)
+P6 — only a canonical Prompt claims a record ... ok (194ms)
+EA1 — one chronology of entries, each counting its own Prompts ...
+  EA1: two entries each retain sequence 0, ordered by entry and then sequence ... ok (84ms)
+  EA1: two prompts in one entry claiming one sequence refuse the whole projection ... ok (47ms)
+  EA1: a live turn carries the entry that began it, and keeps it on publication ... ok (61ms)
+  EA1: one conversation spans two entries, and naming an entry does not narrow it ... ok (61ms)
+EA1 — one chronology of entries, each counting its own Prompts ... ok (255ms)
+EL2 — an entry's live Agent state is retired with its execution ...
+  reconciles a final stream read failure without moving the terminal timer ... ok (35ms)
+  Entry Stop freezes an unfinished turn and preserves its unpublished terminal sibling ... ok (49ms)
+  EL2: a cancelled turn is retired with its entry, and the next entry runs clean ... ok (83ms)
+  EL2: cleanup keeps a published slot and removes only the unpublished one ... ok (93ms)
+  EL2: a request held by a cancelled entry crosses nothing into its successor ... ok (92ms)
+EL2 — an entry's live Agent state is retired with its execution ... ok (353ms)
+R1 — one component called in two branches ...
+  R1: each call keeps its own turn, the next entry is admitted, and a cold read repeats nothing ... ok (88ms)
+R1 — one component called in two branches ... ok (88ms)
+running 8 tests from ./packages/cli/tests/repl-agent-journey.test.ts
+J1 — the Story, from one entry to one README ...
+  J1: the packaged Plan is reviewed in the drawer, and its program asks, previews and writes ... ok (2s)
+  J1: declining reaches the same preview and writes nothing ... ok (2s)
+J1 — the Story, from one entry to one README ... ok (4s)
+C1 — the command line this REPL runs under ...
+  C1: the five options settle into one immutable profile ... ok (39ms)
+  C1: each permission switch is the mode the profile carries ... ok (1ms)
+  C1: an entry that asks for no Agent materializes no adapter ... ok (180ms)
+  C1: `<Session.Launch>` is unavailable and the REPL keeps the terminal ... ok (211ms)
+C1 — the command line this REPL runs under ... ok (432ms)
+A2–A5 — the selected REPL component environment ...
+  A2/A5: one detached ordered selection describes vocabulary, protected names and environment ... ok (336ms)
+  A3: preflight and execution select the same collision in either directory order ... ok (508ms)
+  A5: packaged Plan repairs against the selected environment and returns the approved source ... ok (1s)
+A2–A5 — the selected REPL component environment ... ok (2s)
+J3 — durable truth, and a cold process over it ...
+  J3: a fresh command scope reconstructs the whole Story from the Journal alone ... ok (2s)
+  EC1: two entries of retained Agent work reopen cold, asking nobody ... FAILED (604ms)
+  J3: a failed and a cancelled turn restore terminally, with the text they had ... ok (673ms)
+  J3: each marker shows only what its own prefix retains ... ok (502ms)
+  J3: a location this host cannot read refuses before any replay ... ok (69ms)
+J3 — durable truth, and a cold process over it ... FAILED (due to 1 failed step) (4s)
+J2 — three conversations at once, through the terminal ...
+  J2: complete, streaming and queued are one frame, and filtering changes only Sessions ... FAILED (428ms)
+J2 — three conversations at once, through the terminal ... FAILED (due to 1 failed step) (428ms)
+J2 — a filter and a draft across a resize (#875 R1) ...
+  TL10: a conversation filter and a draft survive the round trip, and a cold open restores them ... FAILED (433ms)
+J2 — a filter and a draft across a resize (#875 R1) ... FAILED (due to 1 failed step) (434ms)
+X1 — how this command ends, with work still in flight ...
+  X1: EOF ends the command, joins the turn and appends nothing late ... ok (252ms)
+  X1: a renderer that fails ends the command the same way ... ok (250ms)
+  X1: a terminal that fails mid-read ends the command the same way ... ok (228ms)
+  X1: cancelling the command joins the pending request without answering it ... ok (229ms)
+  UI2: [exit] while a request is waiting denies nothing and answers nothing ... ok (261ms)
+X1 — how this command ends, with work still in flight ... ok (1s)
+Live journey journal observation ...
+  observes an appended prompt only after its terminating newline ... ok (3ms)
+  rejects a malformed terminated record even with an incomplete tail ... ok (2ms)
+Live journey journal observation ... ok (5ms)
+running 6 tests from ./packages/cli/tests/repl-history.test.ts
+H4 — the five rows are allocated by measurement ...
+  puts the first position at the start and the last at the end ... ok (8ms)
+  puts a lone position where the head is ... ok (2ms)
+  groups collisions deterministically, and keeps every member ... ok (4ms)
+  keeps the entry's tall mark and the minor's stem when they share a column ... ok (21ms)
+  merges entry captions into the span they actually cover ... ok (2ms)
+  reserves the same right column for every head state ... ok (2ms)
+  fits its title and its longest head at 72 columns, with rail left over ... ok (1ms)
+  keeps the diamond above and the head marker below on one column ... ok (1ms)
+  says so, and invents no mark, where nothing is recorded ... ok (1ms)
+  refuses rather than overwriting when the band cannot hold its title ... ok (1ms)
+H4 — the five rows are allocated by measurement ... ok (53ms)
+H3 — the head is derived from retained facts and owned work ...
+  takes the frozen precedence, and never infers a pause ... ok (1ms)
+  is neutral about how a settled entry settled ... ok (0ms)
+H3 — the head is derived from retained facts and owned work ... ok (1ms)
+H3 — the head a real session publishes ...
+  is empty before an entry, live while one runs, settled once it has ... ok (76ms)
+  is SETTLING while the outcome is retained and the entry is still coming down ... ok (24ms)
+  carries no payload from the entry it is describing ... ok (24ms)
+H3 — the head a real session publishes ... ok (123ms)
+H1/H2 — the whole order, and nothing of what it holds ...
+  offers later positions from an earlier one, with the prefix's content ... ok (40ms)
+  refuses the whole reading once an admitted session can no longer read its file ... ok (24ms)
+  answers both halves of one position from one acknowledged array ... ok (39ms)
+  refuses the whole reading when a later segment is malformed ... ok (22ms)
+H1/H2 — the whole order, and nothing of what it holds ... ok (126ms)
+H1 — two positions the rail draws as one mark select different content ...
+  gives each member of a shared column its own exact prefix ... ok (899ms)
+H1 — two positions the rail draws as one mark select different content ... ok (899ms)
+H1/H5 — every retained position keeps its own identity ...
+  says what each kind is, with its full ordinal and entry number ... ok (1ms)
+  keeps a grouped position selectable as itself ... ok (0ms)
+  carries no payload at all ... ok (0ms)
+  colours each category by its own members, not by the group ... ok (1ms)
+H1/H5 — every retained position keeps its own identity ... ok (2ms)
+running 1 test from ./packages/cli/tests/repl-history-rounds.test.ts
+History round controls ...
+  selects both retained positions by pointer and keyboard at 160 ... ok (1s)
+  selects both retained positions by pointer and keyboard at 72 ... ok (1s)
+  keeps single-round Input and Output at their vertical edges ... ok (489ms)
+  switches Positions and Rounds through the fixed Actions keyboard group ... ok (598ms)
+  reaches an offscreen round and both positions by keyboard at narrow width ... ok (6s)
+  keeps the retained admission and outcome marker identities ... ok (1s)
+  renders a failed glyph in its status color at narrow width ... ok (239ms)
+  omits Output while the latest admitted round waits for an answer ... ok (780ms)
+History round controls ... ok (11s)
+running 1 test from ./packages/cli/tests/repl-history-capacity.test.ts
+History over a long retained history ...
+  keeps scrolled round buttons in place after a pointer selection ... ok (392ms)
+  H1: opens from its control at 316x120 with every admitted row placed ... ok (355ms)
+  reveals the adjacent position past either viewport edge without selecting it ... ok (293ms)
+  wheel reaches both ends without selecting and activates the scrolled row ... ok (583ms)
+  H4: a padded row keeps its label, blanks and surface, and restores fresh ... ok (451ms)
+History over a long retained history ... ok (2s)
+running 9 tests from ./packages/cli/tests/repl-model.test.ts
+REPL model: what one journal projects ...
+  M1: projects an empty journal as an execution with no entry ... ok (2ms)
+  M2: projects the reference entry into the documented scopes ... ok (75ms)
+  M1: deep-freezes the model and reprojects the same journal identically ... ok (30ms)
+  M3: holds only frozen copies, and leaves the events exactly as they were ... ok (27ms)
+  M1: a selected prefix shows only what that prefix admitted ... ok (24ms)
+  M1: offers a checkpoint for each selectable position, in append order ... ok (34ms)
+REPL model: what one journal projects ... ok (199ms)
+REPL model: the histories it refuses ...
+  M1: refuses a marker this journal does not hold, rather than showing the head ... ok (23ms)
+  M1: refuses work outside an entry boundary, and a repeated close ... ok (23ms)
+  M1: refuses a payload it cannot read, and exposes no partial model ... ok (21ms)
+  M2: refuses an owning source position that was removed or points elsewhere ... ok (28ms)
+  M2: refuses a source position that will not read at all ... ok (23ms)
+  E1: refuses an answered question that retains no schema ... ok (23ms)
+  E1: a refused answer leaves no answered question in the projection ... ok (25ms)
+REPL model: the histories it refuses ... ok (167ms)
+REPL model: the Agent conversations it projects ...
+  projects detached usage and selects only one retained view per Prompt ... ok (39ms)
+  M1: projects each retained Prompt as one turn owned by its exact scope ... ok (32ms)
+  E3: one record per saved event, with each one's semantic outcome ... ok (35ms)
+  M1: groups conversations by session key and by nothing else ... ok (31ms)
+  M1: orders the chronology by sequence where append order disagrees ... ok (31ms)
+  M1: settlement contributes one semantic transcript row and checkpoint ... ok (31ms)
+  M3: one retained turn is one object, however it is reached ... ok (33ms)
+  M3: Agent values are frozen copies, and the events come out unchanged ... ok (33ms)
+REPL model: the Agent conversations it projects ... ok (269ms)
+REPL model: the Agent histories it refuses ...
+  M2: a prefix before a Prompt append holds no turn, and after it holds all of it ... ok (32ms)
+  M2: refuses a Prompt record it cannot read, and exposes no partial model ... ok (33ms)
+  M2: refuses duplicate Prompt sequences instead of guessing from append order ... ok (31ms)
+  M2: refuses an audit it cannot read rather than reading it as none ... ok (31ms)
+  M2: refuses a Prompt whose owner cannot be decided, and never guesses one ... ok (31ms)
+  M2: a marker this journal does not hold refuses rather than showing the head ... ok (33ms)
+REPL model: the Agent histories it refuses ... ok (191ms)
+REPL model: the declared sources it owns ...
+  M3: a declared component's retained origin and bytes become its scope ... ok (1ms)
+  M3: the optional exact disposition is read, and only as `true` ... ok (0ms)
+  M3: a missing, malformed, repointed or duplicated source owns nothing ... ok (1ms)
+  M3: a position naming both a path and a generated fragment is malformed ... ok (0ms)
+REPL model: the declared sources it owns ... ok (2ms)
+REPL model: which generated fragment owns pathless work ...
+  GS1: one fragment's own work projects under it ... ok (1ms)
+  GS2: two sequential fragments become the scopes their own ids name ... ok (0ms)
+  GS3: sibling admissions keep their own work whatever order they settle in ... ok (1ms)
+  GS4: a fragment that spawns keeps the work its descendants performed ... ok (0ms)
+  GS5: every way a history names no one fragment refuses whole ... ok (1ms)
+  GS6: projecting the same history twice reproduces the same hierarchy ... ok (0ms)
+REPL model: which generated fragment owns pathless work ... ok (3ms)
+REPL model: which call of a repeated source owns its work ...
+  RS1: a component called once in each of two branches keeps each call's own work ... ok (0ms)
+  RS2: a call this work is not part of owns none of it, and two it could be refuse ... ok (1ms)
+REPL model: which call of a repeated source owns its work ... ok (1ms)
+REPL source ownership by import coordinate (#976) ...
+  SO1: sequential nested calls keep their own answers at every prefix and after serialization ... ok (25ms)
+  SO2: repeated loop sites and caller Content keep their lexical source owner ... ok (27ms)
+  SO7: ordinary middleware copies preserve evaluated blocks' source ownership ... ok (47ms)
+  SO5: an interrupted legacy prefix continues with links to its existing import coordinates ... ok (52ms)
+  SO6: legacy uniqueness, legacy ambiguity and invalid explicit links retain their distinct refusals ... ok (37ms)
+REPL source ownership by import coordinate (#976) ... ok (190ms)
+Saved exec diagnostic projection (#1006) ...
+  E6: retains only detached supported exit and independent channel facts ... ok (0ms)
+  E6: timeout, cancellation and an unrecorded command invent no result ... ok (1ms)
+Saved exec diagnostic projection (#1006) ... ok (1ms)
+
+ ERRORS 
+
+PV2: Transcript groups and logical reveal ... choices and a permission child contain arrows; hidden turns mount only when revealed => ext:cli/40_test.js:239:28
+error: Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "sessions:all"
+Received: "transcript:transcript"
+    expect(currentKey()).toBe("sessions:all");
+                         ^
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-interface.test.ts:4473:26
+    at Generator.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/mod.js:52:28
+    at Generator.next (<anonymous>)
+    at box (file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/box.js:4:26)
+    at next (<anonymous>)
+    at TaskGroup (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/task-group.js:35:27)
+    at TaskGroup.next (<anonymous>)
+    at Object.with (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/context.js:35:31)
+    at next (<anonymous>)
+
+    info: This program assigned to [4mObject.prototype.__proto__[24m, which Deno disables by default.
+    hint: If this caused the error, run again with [4m--unsafe-proto[24m to restore it.
+
+PV2: Transcript groups and logical reveal ... Right reveals only a turn's own offscreen request, never the next turn's => ext:core/01_core.js:471:5
+error: Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: "sessions:turn:turn-1"
+Received: "sessions:round:entry-1"
+    expect(currentKey()).toBe(turns[0]);
+                         ^
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-interface.test.ts:4572:26
+    at Generator.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/mod.js:52:28
+    at Generator.next (<anonymous>)
+    at box (file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/box.js:4:26)
+    at next (<anonymous>)
+    at TaskGroup (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/task-group.js:35:27)
+    at TaskGroup.next (<anonymous>)
+    at Object.with (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/context.js:35:31)
+    at next (<anonymous>)
+
+    info: This program assigned to [4mObject.prototype.__proto__[24m, which Deno disables by default.
+    hint: If this caused the error, run again with [4m--unsafe-proto[24m to restore it.
+
+J3 — durable truth, and a cold process over it ... EC1: two entries of retained Agent work reopen cold, asking nobody => https://jsr.io/@std/testing/1.0.17/_test_suite.ts:394:15
+error: Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: true
+Received: false
+      expect(page.screen().shows("All sessions")).toBe(true);
+                                                  ^
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:841:51
+    at next (<anonymous>)
+    at trap (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/trap.js:13:28)
+    at trap.next (<anonymous>)
+    at Object.scoped (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/scoped.js:38:44)
+    at scoped.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:829:12
+    at Generator.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/mod.js:52:28
+    at Generator.next (<anonymous>)
+
+    info: This program assigned to [4mObject.prototype.__proto__[24m, which Deno disables by default.
+    hint: If this caused the error, run again with [4m--unsafe-proto[24m to restore it.
+
+J2 — three conversations at once, through the terminal ... J2: complete, streaming and queued are one frame, and filtering changes only Sessions => ext:cli/40_test.js:239:28
+error: Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: true
+Received: false
+      expect(page.screen().shows("All sessions")).toBe(true);
+                                                  ^
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1108:51
+    at Generator.next (<anonymous>)
+    at trap (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/trap.js:13:28)
+    at trap.next (<anonymous>)
+    at Object.scoped (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/scoped.js:38:44)
+    at scoped.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1087:12
+    at Generator.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/node_modules/.deno/@effectionx+test-adapter@0.7.4/node_modules/@effectionx/test-adapter/dist/mod.js:52:28
+    at Generator.next (<anonymous>)
+
+    info: This program assigned to [4mObject.prototype.__proto__[24m, which Deno disables by default.
+    hint: If this caused the error, run again with [4m--unsafe-proto[24m to restore it.
+
+J2 — a filter and a draft across a resize (#875 R1) ... TL10: a conversation filter and a draft survive the round trip, and a cold open restores them => ext:cli/40_test.js:239:28
+error: Error: the Transcript has no conversation selector
+    throw new Error("the Transcript has no conversation selector");
+          ^
+    at conversationSelector (file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1950:11)
+    at openSelector (file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1961:36)
+    at openSelector.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1207:14
+    at Generator.next (<anonymous>)
+    at trap (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/trap.js:13:28)
+    at trap.next (<anonymous>)
+    at Object.scoped (file:///private/tmp/story-1748-captures/node_modules/.deno/effection@4.1.0/node_modules/effection/esm/lib/scoped.js:38:44)
+    at scoped.next (<anonymous>)
+    at file:///private/tmp/story-1748-captures/packages/cli/tests/repl-agent-journey.test.ts:1192:12
+
+    info: This program assigned to [4mObject.prototype.__proto__[24m, which Deno disables by default.
+    hint: If this caused the error, run again with [4m--unsafe-proto[24m to restore it.
+
+ FAILURES 
+
+PV2: Transcript groups and logical reveal ... choices and a permission child contain arrows; hidden turns mount only when revealed => ext:cli/40_test.js:239:28
+PV2: Transcript groups and logical reveal ... Right reveals only a turn's own offscreen request, never the next turn's => ext:core/01_core.js:471:5
+J3 — durable truth, and a cold process over it ... EC1: two entries of retained Agent work reopen cold, asking nobody => https://jsr.io/@std/testing/1.0.17/_test_suite.ts:394:15
+J2 — three conversations at once, through the terminal ... J2: complete, streaming and queued are one frame, and filtering changes only Sessions => ext:cli/40_test.js:239:28
+J2 — a filter and a draft across a resize (#875 R1) ... TL10: a conversation filter and a draft survive the round trip, and a cold open restores them => ext:cli/40_test.js:239:28
+
+FAILED | 51 passed (193 steps) | 4 failed (5 steps) (1m2s)
+
+error: Test failed

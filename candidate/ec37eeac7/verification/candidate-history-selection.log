@@ -1,0 +1,172 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/history-selection.test.md'
+[xmd test] start test "Live ranges and recorded work across three layouts" at examples/repl-bench/journeys/history-selection.test.md:1:1
+[xmd test] start test "A later completion preserves the live Round reading" at examples/repl-bench/journeys/history-selection.test.md:168:1
+[xmd test] fail test "Live ranges and recorded work across three layouts" at examples/repl-bench/journeys/history-selection.test.md:1:1 (error)
+[xmd test] start test "Choose among three Rounds by keyboard and pointer" at examples/repl-bench/journeys/history-selection.test.md:226:1
+[xmd test] pass test "A later completion preserves the live Round reading" at examples/repl-bench/journeys/history-selection.test.md:168:1
+[xmd test] start test "A three-digit running Round stays visible" at examples/repl-bench/journeys/history-selection.test.md:268:1
+[xmd test] pass test "Choose among three Rounds by keyboard and pointer" at examples/repl-bench/journeys/history-selection.test.md:226:1
+[xmd test] start test "Return to live head and cold reopen without provider calls or repeated effects" at examples/repl-bench/journeys/history-selection.test.md:311:1
+[xmd test] pass test "A three-digit running Round stays visible" at examples/repl-bench/journeys/history-selection.test.md:268:1
+[xmd test] fail test "Return to live head and cold reopen without provider calls or repeated effects" at examples/repl-bench/journeys/history-selection.test.md:311:1 (error)
+
+> ❌ Test **Live ranges and recorded work across three layouts** failed (error): wait failed: Timed out waiting for "6: verify" in viewport
+Evidence: /private/tmp/story-1748-captures/.bench/4187770a-a6cf-4b62-ad98-ae01271d0549
+ XMD REPL  session 9f4c2c08689765ccfa801136cbe2bafd Ready for Round 156                             [ ] Show token usage
+   Sessions             │   › Round 155 · ✓ completed   155/155 │   SIDEKICK    TODO    BINDINGS                        
+             Transcript │> Source             Output            │                                                       
+                        │                                       │   [S] No messages yet.                                
+                        │  <Output>Requested changes:</Output>  │                                                       
+                        │  Review case 1: verify cart totals.   │                                                       
+                        │  Review case 2: verify cart totals.   │                                                       
+                        │  Review case 3: verify cart totals.   │                                                       
+                        │  Review case 4: verify cart totals.   │                                                       
+                        │  Review case 5: verify cart totals.   │                                                       
+                        │  Review case 6: verify cart totals.   │                                                       
+                        │  Review case 7: verify cart totals.   │                                                       
+                        │  Review case 8: verify cart totals.   │                                                       
+                        │  Review case 9: verify cart totals.   │                                                       
+                        │  Review case 10: verify cart totals.  │                                                       
+                        │  Review case 11: verify cart totals.  │                                                       
+                        │  Review case 12: verify cart totals.  │                                                       
+                        │  Review case 13: verify cart totals.  │                                                       
+                        │  Review case 14: verify cart totals.  │                                                       
+                        │  Review case 15: verify cart totals.  │                                                       
+                        │  Review case 16: verify cart totals.  │                                                       
+                        │  Review case 17: verify cart totals.  │                                                       
+                        │  Review case 18: verify cart totals.  │                                                       
+                        │  Review case 19: verify cart totals.  │  codex                                       ∞  Send  
+                        │  Review case 20: verify cart totals.  │ ┌───────────────────────────────────────────────────┐ 
+                        │  Review case 21: verify cart totals.  │ │ Send sidekick a message                           │ 
+                        │  Review case 22: verify cart totals.  │ │                                                   │ 
+                        │  Review case 23: verify cart totals.  │ │                                                   │ 
+                        │  + New Round                          │ └───────────────────────────────────────────────────┘ 
+ Round 155   No recorded steps                                                                                    [exit]
+
+
+
+
+
+> ✅ **AssertStringIncludes** passed
+> actual: "xmd://repl/ab1982964801627e3f2d7c45fb264d76/entries/entry-9?view=output"
+> expected: "/entries/entry-9?view=output"
+
+
+
+
+
+
+
+
+
+> ❌ Test **Return to live head and cold reopen without provider calls or repeated effects** failed (error): Function component TempDir error: Function component ReplBench.SidekickProvider.Record error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for 2 matches for "[S] Subtotal acknowledged." in viewport
+Evidence: /private/tmp/story-1748-captures/.bench/fa735cc7-d3c9-4adf-a9df-8439b6be0d05
+ XMD REPL  session b1d2ba017cd55a121d81685ac155b280 Ready for Round 1                                                                       [ ] Show token usage
+   Sessions              Transcript │   › No Round yet                                    │   SIDEKICK    TODO    BINDINGS                                      
+                                    │                                                     │                                                                     
+                                    │                                                     │  │[U] Check the subtotal.                                           
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Subtotal acknowledged.                                        
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  bench-session-peer                                        ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │  Send sidekick a message                                        │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   ── HEAD · EMPTY                                                                                                                  [exit]   + New Round
+[xmd test] journal saved: /private/tmp/story-1748-captures/.xmd/test-artifacts/2026-12-18T03-23-43.925Z-8b326526-bbaf-49fa-986a-33411fa3c13e/root-1.jsonl (root 1 examples/repl-bench/journeys/history-selection.test.md)
+
+tests failed: 2 of 5 tests failed
+  Live ranges and recorded work across three layouts: wait failed: Timed out waiting for "6: verify" in viewport
+Evidence: /private/tmp/story-1748-captures/.bench/4187770a-a6cf-4b62-ad98-ae01271d0549
+ XMD REPL  session 9f4c2c08689765ccfa801136cbe2bafd Ready for Round 156                             [ ] Show token usage
+   Sessions             │   › Round 155 · ✓ completed   155/155 │   SIDEKICK    TODO    BINDINGS                        
+             Transcript │> Source             Output            │                                                       
+                        │                                       │   [S] No messages yet.                                
+                        │  <Output>Requested changes:</Output>  │                                                       
+                        │  Review case 1: verify cart totals.   │                                                       
+                        │  Review case 2: verify cart totals.   │                                                       
+                        │  Review case 3: verify cart totals.   │                                                       
+                        │  Review case 4: verify cart totals.   │                                                       
+                        │  Review case 5: verify cart totals.   │                                                       
+                        │  Review case 6: verify cart totals.   │                                                       
+                        │  Review case 7: verify cart totals.   │                                                       
+                        │  Review case 8: verify cart totals.   │                                                       
+                        │  Review case 9: verify cart totals.   │                                                       
+                        │  Review case 10: verify cart totals.  │                                                       
+                        │  Review case 11: verify cart totals.  │                                                       
+                        │  Review case 12: verify cart totals.  │                                                       
+                        │  Review case 13: verify cart totals.  │                                                       
+                        │  Review case 14: verify cart totals.  │                                                       
+                        │  Review case 15: verify cart totals.  │                                                       
+                        │  Review case 16: verify cart totals.  │                                                       
+                        │  Review case 17: verify cart totals.  │                                                       
+                        │  Review case 18: verify cart totals.  │                                                       
+                        │  Review case 19: verify cart totals.  │  codex                                       ∞  Send  
+                        │  Review case 20: verify cart totals.  │ ┌───────────────────────────────────────────────────┐ 
+                        │  Review case 21: verify cart totals.  │ │ Send sidekick a message                           │ 
+                        │  Review case 22: verify cart totals.  │ │                                                   │ 
+                        │  Review case 23: verify cart totals.  │ │                                                   │ 
+                        │  + New Round                          │ └───────────────────────────────────────────────────┘ 
+ Round 155   No recorded steps                                                                                    [exit]
+  Return to live head and cold reopen without provider calls or repeated effects: Function component TempDir error: Function component ReplBench.SidekickProvider.Record error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for 2 matches for "[S] Subtotal acknowledged." in viewport
+Evidence: /private/tmp/story-1748-captures/.bench/fa735cc7-d3c9-4adf-a9df-8439b6be0d05
+ XMD REPL  session b1d2ba017cd55a121d81685ac155b280 Ready for Round 1                                                                       [ ] Show token usage
+   Sessions              Transcript │   › No Round yet                                    │   SIDEKICK    TODO    BINDINGS                                      
+                                    │                                                     │                                                                     
+                                    │                                                     │  │[U] Check the subtotal.                                           
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Subtotal acknowledged.                                        
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  bench-session-peer                                        ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │  Send sidekick a message                                        │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   ── HEAD · EMPTY                                                                                                                  [exit]   + New Round

@@ -1,0 +1,35 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/receipt1745/reader.test.md'
+[xmd test] start test "Read the parcel manifest one blank row below the Round tabs" at /private/tmp/receipt1745/reader.test.md:3:1
+[xmd test] start test "A parcel tracking number wraps only after the last reading cell" at /private/tmp/receipt1745/reader.test.md:93:1
+[xmd test] pass test "Read the parcel manifest one blank row below the Round tabs" at /private/tmp/receipt1745/reader.test.md:3:1
+[xmd test] start test "A completed Round reopens its saved Source and Output" at /private/tmp/receipt1745/reader.test.md:114:1
+[xmd test] pass test "A parcel tracking number wraps only after the last reading cell" at /private/tmp/receipt1745/reader.test.md:93:1
+[xmd test] pass test "A completed Round reopens its saved Source and Output" at /private/tmp/receipt1745/reader.test.md:114:1
+## A completed Round’s Source and Output
+
+
+
+Reopen the saved Source address. The same parcel instructions still occupy the first document rows.
+
+
+> ✅ **AssertStringIncludes** passed
+> actual: "xmd://repl/85c7699c3388d41d1e168f44e2fe341b/entries/entry-1?view=source"
+> expected: "view=source"
+
+Reopen the saved Source address. The same parcel instructions still occupy the first document rows.
+
+
+> ✅ **AssertStringIncludes** passed
+> actual: "xmd://repl/97939c613e17091208bb037652588654/entries/entry-1?view=source"
+> expected: "view=source"
+
+
+
+> ✅ **AssertStringIncludes** passed
+> actual: "xmd://repl/aae0add37c052c406f1a46626d733c56/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings"
+> expected: "/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings"
+
+> ✅ **AssertStringIncludes** passed
+> actual: "xmd://repl/aae0add37c052c406f1a46626d733c56/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings"
+> expected: "/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings"
+

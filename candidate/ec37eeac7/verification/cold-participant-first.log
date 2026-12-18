@@ -1,0 +1,3 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/cold-participant.test.md'
+[xmd test] start test "Cold Sessions groups the same provider identity once in each participating Round" at /private/tmp/story-1748-evidence/cold-participant.test.md:1:1
+[xmd test] pass test "Cold Sessions groups the same provider identity once in each participating Round" at /private/tmp/story-1748-evidence/cold-participant.test.md:1:1

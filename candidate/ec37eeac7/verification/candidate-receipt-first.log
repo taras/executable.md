@@ -1,0 +1,21 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/receipt-format.test.md'
+[xmd test] start test "A wrapped feedback receipt stays muted and aligned with its Round at both widths" at examples/repl-bench/journeys/receipt-format.test.md:1:1
+[xmd test] pass test "A wrapped feedback receipt stays muted and aligned with its Round at both widths" at examples/repl-bench/journeys/receipt-format.test.md:1:1
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+/private/tmp/story-1748-captures/.bench/8d60572e-c1e7-4c60-8d6d-2a8927afcaf1/activated-receipt-160.svg
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+/private/tmp/story-1748-captures/.bench/8d60572e-c1e7-4c60-8d6d-2a8927afcaf1/activated-receipt-72.svg

@@ -1,0 +1,6 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/persist-names.test.md'
+[xmd test] start test "Browse recorded parcel conversations" at /private/tmp/story-1748-evidence/persist-names.test.md:1:1
+Seven stored prompts, four stable keys, two distinct Codex sessions named route review.
+[xmd test] pass test "Browse recorded parcel conversations" at /private/tmp/story-1748-evidence/persist-names.test.md:1:1
+
+
