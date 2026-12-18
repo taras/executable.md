@@ -386,6 +386,7 @@ export type ReplAction =
    * changes no filter. Closing the choices leaves whichever conversation is
    * chosen exactly as it stands, because dismissing a chooser is not a choice.
    */
+  | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
   | { readonly kind: "toggle-session-filter" }
   /** Open the drawer over the one pending permission request this key names. */
   | { readonly kind: "select-permission"; readonly request: string }

@@ -503,6 +503,10 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
+  if (select === "conversation-tab") {
+    const tab = named["tab"];
+    return tab === "sessions" || tab === "transcript" ? { kind: "conversation-tab", tab } : undefined;
+  }
   if (select === "session-filter") {
     return { kind: "toggle-session-filter" };
   }

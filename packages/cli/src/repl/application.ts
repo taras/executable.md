@@ -679,6 +679,16 @@ export interface ReplPreparing {
 export interface ReplSessionTurn {
   /** The mounted identity: this process's slot, or a record's own marker. */
   readonly key: string;
+  readonly sessionName?: string;
+  /**
+   * The admission-order key of the Round whose execution owns this turn.
+   *
+   * Carried from the turn's own record or live slot, never derived from the
+   * Round a reader has open: a turn belongs to the entry whose range recorded
+   * it, and the staged Transcript groups each turn under that Round and no
+   * other.
+   */
+  readonly entry: string;
   readonly prompt: string;
   readonly inputResults?: ReplLiveTurn["inputResults"];
   /** `retained` once a record holds it, and the live states until then. */
@@ -766,7 +776,9 @@ function resolved(
 function liveTurn(key: string, turn: ReplLiveTurn, live: ReplLive): ReplSessionTurn {
   return Object.freeze({
     key,
+    entry: turn.entry,
     prompt: turn.prompt,
+    sessionName: turn.sessionName,
     state: turn.state,
     text: turn.text,
     inputResults: turn.inputResults,
@@ -784,7 +796,9 @@ function liveTurn(key: string, turn: ReplLiveTurn, live: ReplLive): ReplSessionT
 function retainedTurn(key: string, turn: ReplAgentTurn): ReplSessionTurn {
   return Object.freeze({
     key,
+    entry: turn.entry,
     prompt: turn.input,
+    sessionName: turn.sessionName,
     state: "retained",
     text: turn.text,
     agent: turn.agent,
@@ -1288,6 +1302,7 @@ export interface ReplState {
    * {@link ReplRoute.session}, and closing the chooser leaves it alone.
    */
   readonly filtering: boolean;
+  readonly otherConversationOffset?: number;
   /** The footer controls currently visible in this process. */
   readonly historyLevel?: {
     readonly first?: string;
@@ -3305,11 +3320,18 @@ export function reduceRepl(
         live,
       );
     }
-    case "toggle-session-filter": {
-      // Presentation alone. The chosen conversation, the window, the surface,
-      // the scope path, the history position and both drafts stay exactly as
-      // they stand: putting the choices away is not choosing one of them.
-      return settled(Object.freeze({ ...state, filtering: !state.filtering }));
+    case "toggle-session-filter":
+    case "conversation-tab": {
+      const sessions = action.kind === "conversation-tab" ? action.tab === "sessions" : !state.filtering;
+      if (sessions === state.filtering) {
+        return settled(state);
+      }
+      return settled({
+        ...state,
+        filtering: sessions,
+        otherConversationOffset: state.viewports.sessions,
+        viewports: { ...state.viewports, sessions: state.otherConversationOffset ?? 0 },
+      });
     }
     case "read-sidekick-turn": {
       // The reading moves and nothing else does: the surface, the selected
@@ -7587,7 +7609,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // reading under it, because the order controls are described in is the
     // order the arrows move through them.
     items.push(
-      ...workspaceHeadings(view, context.selector, {
+      ...workspaceHeadings(view, {
         transcript: !narrow || routed === "sessions",
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
@@ -8640,6 +8662,12 @@ interface ReplSessionSequence {
   readonly positions: ReadonlyMap<string, number>;
 }
 
+/** One Round the staged Transcript draws a divider for, by its owning key. */
+interface ReplSessionRound {
+  readonly key: string;
+  readonly order: number;
+}
+
 function sessionLine(
   key: string,
   label: string,
@@ -8727,7 +8755,11 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           ? (workspaceEntry(view) ??
             view.model.entries.find((one) => one.key === view.state.humanRound))
           : undefined;
-      const human = entry?.order;
+      const rounds: readonly ReplSessionRound[] = view.model.entries.map((one) => ({
+        key: one.key,
+        order: one.order,
+      }));
+      const humanEntry = entry?.key;
       const decisions =
         entry !== undefined && entry.key === view.state.humanRound
           ? view.live.agent.decisions.filter((one) => one.entry === entry.key)
@@ -8746,19 +8778,25 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.route.surface,
         view.state.filtering,
         turns.length,
-        human,
+        humanEntry,
+        rounds.length,
       ];
+      for (const round of rounds) {
+        facts.push(round.key, round.order);
+      }
       for (const decision of decisions) {
         facts.push(decision.request, decision.choice, decision.by);
       }
       for (const turn of turns) {
         facts.push(
           turn.key,
+          turn.entry,
           turn.prompt,
           turn.state,
           turn.text,
           turn.agent,
           turn.sessionKey,
+          turn.sessionName,
           turn.status,
           turn.stopReason,
           turn.failure,
@@ -8840,7 +8878,8 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         sidekick,
         compact,
         view.workspace?.feedback ?? [],
-        human,
+        rounds,
+        humanEntry,
         decisions,
       );
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
@@ -8882,7 +8921,14 @@ function sessionRows(
    */
   compact = false,
   feedback: readonly ReplRecordedFeedback[] = [],
-  human?: number,
+  /**
+   * The Rounds this history holds, in admission order, so the staged Transcript
+   * can draw a divider for each — including Rounds the active filter leaves
+   * empty.
+   */
+  rounds: readonly ReplSessionRound[] = [],
+  /** The Round whose live permission decisions belong under its own divider. */
+  humanEntry: string | undefined = undefined,
   decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
@@ -8898,7 +8944,7 @@ function sessionRows(
   }
   // The Sessions surface keeps its choices above its list; the staged
   // Transcript keeps them behind its selector and shows them while it is open.
-  if (offered.length > 0 && (!compact || state.filtering)) {
+  if (offered.length > 0 && !compact) {
     // All is a control rather than the absence of one: clearing a filter is
     // something a person does, and a list that could only be narrowed would
     // leave them holding a view they cannot get out of.
@@ -8940,41 +8986,67 @@ function sessionRows(
     items.push(sessionLine("sessions:section:entries", "  Entry agents", styleOf("pane-heading")));
   }
   const entries: ReplSessionRow[] = [];
-  if (compact && human !== undefined) {
-    entries.push(
-      sessionLine(`sessions:round:${human}`, `── Round ${human} ──`, styleOf("pane-heading")),
-    );
-    for (const decision of decisions) {
-      entries.push(
-        sessionLine(
-          `sessions:decision:${decision.request}`,
-          permissionReceipt(decision, width),
-          styleOf("metadata"),
-        ),
-      );
-    }
-  }
-  let named: string | undefined;
-  for (const turn of turns) {
-    if (filter !== undefined && turn.sessionKey !== filter) {
-      continue;
-    }
-    if (compact) {
-      const whose = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined).join(" · ");
-      if (whose !== "" && whose !== named) {
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:whose`,
-            fitLine([{ text: CONTROL_ROOM }, { text: whose, elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
+  if (compact) {
+    const groups = new Map<string, ReplSessionTurn[]>();
+    for (const turn of turns) {
+      const group = groups.get(turn.entry);
+      if (group === undefined) {
+        groups.set(turn.entry, [turn]);
+      } else {
+        group.push(turn);
       }
-      named = whose;
-      entries.push(...compactTurn(turn, width));
-      continue;
     }
-    const entryPrompt = fittedMessage(
+    if (!state.filtering && filter !== undefined) {
+      const selected = turns.find((turn) => turn.sessionKey === filter);
+      items.push(sessionControl("sessions:all",
+        fitControl([{ text: "Clear · " }, { text: selected?.sessionName ?? "Unnamed session", elide: true }], width),
+        { select: "all-sessions" }, styleOf("output")));
+    }
+    for (const round of rounds) {
+      const group = groups.get(round.key) ?? [];
+      const ownDecisions = round.key === humanEntry ? decisions : [];
+      if (group.length === 0 && ownDecisions.length === 0) {
+        continue;
+      }
+      if (state.filtering && entries.length > 0) {
+        entries.push(sessionLine(`sessions:gap:${round.key}`, "", styleOf("metadata")));
+      }
+      entries.push(sessionControl(`sessions:round:${round.key}`, `── Round ${round.order} ──`,
+        { select: "read-round", entry: round.key, tab: "output" }, styleOf("metadata")));
+      const seen = new Set<string>();
+      let messages = 0;
+      for (const turn of group) {
+        if (state.filtering) {
+          const key = turn.sessionKey;
+          if (key === undefined || seen.has(key)) {
+            continue;
+          }
+          seen.add(key);
+          const prefix = `${turn.agent ?? "Agent"} · `;
+          const label = fitControl([{ text: prefix }, {text: turn.sessionName ?? "Unnamed session", elide: true}], width);
+          entries.push(sessionControl(`sessions:participant:${round.key}:${key}`,label,
+            {select: "session", session: key}, styleOf("output"),
+            {runs: tokenRuns([{text: label.slice(0,prefix.length),token:"metadata"},{text:label.slice(prefix.length),token:"output"}])}));
+        } else if (filter === undefined || turn.sessionKey === filter) {
+          if (messages++ > 0) {
+            entries.push(sessionLine(`sessions:gap:${turn.key}`, "", styleOf("metadata")));
+          }
+          entries.push(...compactTurn(turn, width));
+        }
+      }
+      if (!state.filtering) {
+        for (const decision of ownDecisions) {
+          entries.push(sessionLine(`sessions:decision:${decision.request}`, permissionReceipt(decision, width), styleOf("metadata")));
+        }
+      }
+    }
+    return [...items, ...entries];
+  } else {
+    for (const turn of turns) {
+      if (filter !== undefined && turn.sessionKey !== filter) {
+        continue;
+      }
+      const entryPrompt = fittedMessage(
       [{ text: "  " }],
       turn.prompt,
       [{ text: " · " }, { text: stateOf(turn), keep: true }],
@@ -9092,6 +9164,7 @@ function sessionRows(
           styleOf("metadata"),
         ),
       );
+    }
     }
   }
   items.push(...entries);
@@ -12762,8 +12835,8 @@ function slotOf(key: string): ReplSlot | undefined {
 
   if (
     key.startsWith("notice:") ||
-    key === "transcript:title" ||
-    key === "transcript:selector" ||
+    key === "transcript:sessions" ||
+    key === "transcript:transcript" ||
     key === "work:crumbs" ||
     key.startsWith("work:crumb:") ||
     key === "work:state" ||
@@ -15372,21 +15445,6 @@ function workspaceEntry(view: ReplView): ReplEntry | undefined {
  */
 function workspaceHeadings(
   view: ReplView,
-  /**
-   * The Transcript selector's label, as this frame fitted it.
-   *
-   * Given rather than computed, because fitting it is measurement: the name it
-   * says is a provider's session key, and how many cells that takes is an
-   * engine answer about graphemes rather than a count of code units. The same
-   * answer is given to every pass, so the row that is measured and the row that
-   * is drawn are one row.
-   *
-   * None before the frame has measured — that pass establishes the room this is
-   * fitted to, and a label shortened against no room would be shortened for
-   * nothing. It then says the whole name, which is the longest this can be and
-   * so the honest thing for a pass asking how much room a column wants.
-   */
-  selector: ReplFittedLabel | undefined,
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
@@ -15396,25 +15454,17 @@ function workspaceHeadings(
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.transcript) {
-    items.push(line("transcript:title", "TRANSCRIPT", styleOf("pane-heading")));
-    items.push(
-      row(
-        "transcript:selector",
-        // The label this frame fitted, or the whole name where nothing has
-        // measured yet. What this says once a conversation has been chosen is
-        // that conversation's name, and a provider's session key is a name
-        // nothing here bounds — measured, one of them made this control 58
-        // cells wide in a 34-cell column, which overflowed the row and left the
-        // engine placing it on a fraction of a cell, and a frame placed on
-        // fractions is one this product refuses to draw at all. The chevron
-        // stays whatever the name costs: a selector that gave up the mark
-        // saying it opens is one nobody can tell is one.
-        selector?.text ?? `${selectorName(view)}${SELECTOR_MARK}`,
-        { select: "session-filter" },
-        styleOf("field-label", { selected: view.state.filtering }),
+
+    for (const tab of ["sessions", "transcript"] as const) {
+      const active = view.state.filtering === (tab === "sessions");
+      items.push(row(
+        `transcript:${tab}`,
+        tab === "sessions" ? "Sessions" : "Transcript",
+        { select: "conversation-tab", tab },
+        styleOf(active ? "focus-marker" : "metadata", { selected: active }),
         { here: view.focused },
-      ),
-    );
+      ));
+    }
   }
   if (!shown.work) {
     return items;
@@ -15626,10 +15676,15 @@ function inputResultRows(
 function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly ReplSessionRow[] {
   const rows: ReplSessionRow[] = [];
   const style = turnStyle(turn);
-  const status: readonly ReplLabelPart[] =
-    turn.state === "retained" && turn.status === "completed" && turn.failure === undefined
-      ? []
-      : [{ text: " · " }, { text: stateOf(turn), keep: true }];
+  // The prompt row carries the message text whole. A terminal turn's outcome
+  // rides its Round divider above and any failure or interruption row below, so
+  // the routine ` · completed`/` · failed, recorded` suffix is dropped from the
+  // message and a completed turn shows no label at all. A turn still in flight
+  // keeps its live ` · <state>` so a reader watches it move.
+  const inFlight = turn.status === undefined && turn.state !== "retained";
+  const status: readonly ReplLabelPart[] = inFlight
+    ? [{ text: " · " }, { text: stateOf(turn), keep: true }]
+    : [];
   const prompt = fittedMessage(
     [{ text: AGENT_MARK.text }],
     turn.prompt,
@@ -15671,13 +15726,11 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
       ),
     );
   }
-  if (turn.stopReason !== undefined) {
-    // What the provider said ended this turn, which is its own fact and not the
-    // same answer as the state beside the prompt: `completed, recorded` says
-    // this process saw the turn through and retained it, and the reason says
-    // why the provider stopped producing. The ordinary list states both; a
-    // staged one that kept only the first would drop the provider's own word
-    // for what happened.
+  if (turn.stopReason !== undefined && turn.stopReason !== "end_turn") {
+    // Why the provider stopped producing, which is its own fact. The routine
+    // `end_turn` is omitted from this feed — it says only that a turn ended the
+    // ordinary way, which the message and its Round already say. An unusual
+    // reason stays, kept tight beneath the message it belongs to.
     rows.push(
       sessionLine(
         `sessions:turn:${turn.key}:stop`,
@@ -16982,8 +17035,8 @@ const WORKSPACE_HEADERS: readonly {
   Object.freeze({
     id: "transcript",
     gap: TAB_GAP,
-    left: Object.freeze(["transcript:title"]),
-    right: Object.freeze(["transcript:selector"]),
+    left: Object.freeze(["transcript:sessions"]),
+    right: Object.freeze(["transcript:transcript"]),
   }),
   Object.freeze({
     id: "work",
@@ -17349,11 +17402,9 @@ function workspacePresentation(input: {
    * the name — the label is fitted to what is left once they have theirs.
    */
   const statedCells = (one: ReplCandidate): number | undefined =>
-    one.key.startsWith("draft:") && typeof one.text === "string"
+    (one.key.startsWith("draft:") || one.key === "transcript:sessions" || one.key === "transcript:transcript") && typeof one.text === "string"
       ? one.text.length
-      : one.key === "transcript:selector" && context.selector !== undefined
-        ? context.selector.cells + FOCUS_MARKER
-        : undefined;
+      : undefined;
   const parts = (keys: readonly string[], region: ReplRegion, surface?: number): ReplBox[] =>
     keys.flatMap((key) =>
       byKey(key).map((one) => {
