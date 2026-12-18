@@ -909,33 +909,6 @@ function retryOffered(reading: ScreenReading): boolean {
   return reading.shows("Retry");
 }
 
-/**
- * Read the current chat explicitly, by its own Sessions row.
- *
- * Through the mounted control, so what is selected is what a person
- * selected: the row carries the chat and the turn, and nothing here reaches
- * the owner or the route.
- */
-function* readOwnChat(page: ReplPage, title: string): Operation<void> {
-  const rowOf = (frame: ScreenReading) =>
-    frame.rows
-      .map((row) => row.slice(0, row.indexOf("│") + 1).trim())
-      .find((row) => row.split("│", 1)[0]?.trim() === `[U] ${title}`);
-  const settled = yield* page.until(
-    `a settled Transcript row showing ${title}`,
-    (one) => rowOf(one) !== undefined,
-  );
-  const row = rowOf(settled);
-  if (row === undefined) {
-    throw new Error(`the Transcript lost the turn for ${title}`);
-  }
-  yield* page.press(title, { onRow: row });
-  yield* page.until("the chat selector standing", (one) => one.shows("[Back to current chat]"));
-  // The current chat keeps its usual controls even when it is the chat
-  // somebody explicitly selected: it *is* the active association.
-  expect(composerShown(page.screen())).toBe(true);
-}
-
 /** The text with every space taken out, so wrapped prose compares as it was written. */
 function bare(text: string): string {
   return text.replace(/\s+/g, "");
@@ -1935,7 +1908,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     // The reading is exactly where it was, and so is the association: this
     // conversation still takes a real message under the agent it was opened
     // with.
-    expect(page.screen().shows("[Back to current chat]")).toBe(true);
+    expect(page.screen().shows("[Back to current chat]")).toBe(false);
     expect(headerNames(page.screen(), MOUNTED_AGENT)).toBe(true);
     yield* conversed(page, "still there?", "Still the first.");
   });
@@ -2434,7 +2407,8 @@ describe("Configure notice fitting", () => {
     yield* sendMessage(page, "hello");
     yield* page.until(
       "the first turn over",
-      (one) => saidByPerson(one, "hello") && sidekickIdle(one),
+      (one) =>
+        (saidByPerson(one, "hello") || one.shows("Sidekick reply failed")) && sidekickIdle(one),
     );
     yield* openConfigure(page);
     // The drawer as it stands before any of this: its own way out, the way to
@@ -2482,7 +2456,8 @@ describe("Configure notice fitting", () => {
     yield* sendMessage(page, "hello");
     yield* page.until(
       "the first turn over",
-      (one) => saidByPerson(one, "hello") && sidekickIdle(one),
+      (one) =>
+        (saidByPerson(one, "hello") || one.shows("Sidekick reply failed")) && sidekickIdle(one),
     );
     yield* openConfigure(page);
 

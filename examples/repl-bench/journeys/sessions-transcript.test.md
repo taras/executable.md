@@ -127,6 +127,46 @@
         <Terminal.Click at={filteredR1} />
         <Terminal.WaitForText text="Six blue cartons are ready." />
 
+        {/* Verify interrupted Round 6 inspects as interrupted (not failed) */}
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Confirm the pickup window." as="interruptedSouth" />
+        </Terminal.Region>
+        <Terminal.Click at={interruptedSouth} />
+        <Terminal.WaitForText text="Round 6 · ■ interrupted" />
+        <Terminal.WaitForText text="Interruption · Component-generated Prompt" />
+        <Terminal.WaitForText text="× failed" present={false} />
+        <Terminal.WaitForText text="[close]" present={false} />
+        <Terminal.WaitForText text="‹ Back" as="interruptedBack" />
+        <Terminal.Click at={interruptedBack} />
+        <Terminal.WaitForText text="Round 6 · ■ interrupted" present={false} />
+
+        {/* Scenario: Filter the first duplicate (north) by pointer to prove duplicate-name independence & open its wrapped reply */}
+        <Terminal.Click at={sessionsTab} />
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Codex · Unnamed session" />
+          <Terminal.WaitForText text="── Round 3" as="r3ForNorth" />
+          <Terminal.WaitForText text="Codex · route review" row={r3ForNorth.row + 1} as="r3NorthClick" />
+        </Terminal.Region>
+        <Terminal.Click at={r3NorthClick} />
+        <Terminal.Region name="transcript">
+          <Terminal.WaitForText text="Clear" as="northClear" />
+          <Terminal.WaitForText text="Codex · route review" row={northClear.row} />
+          <Terminal.WaitForText text="Count the northbound parcel" />
+          <Terminal.WaitForText text="Compare north dispatch labe" />
+          <Terminal.WaitForText text="Read the south manifest." present={false} />
+          <Terminal.WaitForText text="Compare south depot label." present={false} />
+          {/* Scenario: Inspect an event by origin by activating the wrapped reply row */}
+          <Terminal.WaitForText text="The dispatch label matches" as="northWrappedReply" />
+        </Terminal.Region>
+        <Terminal.Click at={northWrappedReply} />
+        <Terminal.WaitForText text="Originating Round  Round 1" />
+        <Terminal.WaitForText text="Session identity  fixture:codex:route-north" />
+        <Terminal.WaitForText text="[close]" present={false} />
+        <Terminal.WaitForText text="‹ Back" as="inspectBack" />
+        <Terminal.Screenshot name="event-inspection-wide" format="png" as="inspectWideShot" />
+        <Terminal.Click at={inspectBack} />
+        <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
+
         {/* Scenario: Clear the exact-session filter & Read messages and their associated observations */}
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Clear" as="clearNow" />
@@ -143,7 +183,7 @@
         </Terminal.Region>
         <Terminal.Screenshot name="transcript-unfiltered-wide" format="png" as="transcriptWideShot" />
 
-        {/* Scroll up to Round 1 to verify [A] agent marker, 1-blank-row separation, multiline adjacency & inspect origin */}
+        {/* Scroll up to Round 1 to verify [A] agent marker, 1-blank-row separation, multiline adjacency */}
         <Terminal.Scroll at={r6Visible} delta={-48} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="── Round 1" as="r1Transcript" />
@@ -156,27 +196,18 @@
           <AssertEquals actual={proofPrompt.row - (northReplyPenultimate.row + 1)} expected={2} />
         </Terminal.Region>
 
-        {/* Scenario: Inspect an event by origin */}
-        <Terminal.Click at={northPrompt} />
-        <Terminal.WaitForText text="Originating Round  Round 1" />
-        <Terminal.WaitForText text="Session identity  fixture:codex:route-north" />
-        <Terminal.WaitForText text="‹ Back" as="inspectBack" />
-        <Terminal.Screenshot name="event-inspection-wide" format="png" as="inspectWideShot" />
-        <Terminal.Click at={inspectBack} />
-        <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
-
         {/* Scenario: Preserve the reader's place between tabs & Keep journal ownership when selected Round changes */}
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
-          {/* Sessions remembers its selected/focused row (Round 3 south) and resumes keyboard navigation from it */}
+          {/* Sessions remembers its selected/focused row (Round 3 north) and resumes keyboard navigation from it */}
           <Terminal.WaitForText text="Codex · Unnamed session" />
           <Terminal.WaitForText text="── Round 3" as="r3Remembered" />
-          <Terminal.WaitForText text="> Codex · route review" row={r3Remembered.row + 2} />
+          <Terminal.WaitForText text="> Codex · route review" row={r3Remembered.row + 1} />
           <Terminal.WaitForText text="── Round 7" as="r7Div" />
         </Terminal.Region>
         <Terminal.Key key="ArrowDown" />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="> Claude · label proof" row={r3Remembered.row + 3} />
+          <Terminal.WaitForText text="> Codex · route review" row={r3Remembered.row + 2} />
         </Terminal.Region>
         <Terminal.Click at={r7Div} />
         <Terminal.WaitForText text="Dispatch receipt signed." />
@@ -188,7 +219,7 @@
           <Terminal.WaitForText text="Private dispatch note." present={false} />
         </Terminal.Region>
 
-        {/* Scenario: Return to the exact narrow message at 72x20 */}
+        {/* Scenario: Return to the exact scrolled narrow message at 72x20 (no drawer), plus narrow divider -> Output */}
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Sessions" row={1} as="narrowSessionsSurface" />
         <Terminal.Click at={narrowSessionsSurface} />
@@ -198,21 +229,41 @@
         <Terminal.WaitForText text="Codex · route review" row={narrowR3.row + 2} as="narrowSouth" />
         <Terminal.Click at={narrowSouth} />
         <Terminal.WaitForText text="Clear" />
-        <Terminal.WaitForText text="Read the south manifest." as="narrowSouthMsg" />
+        {/* Scroll narrow filtered Transcript so scroll offset > 0 (Round 1 scrolled off top) */}
+        <Terminal.WaitForText text="Compare south depot label." as="narrowScrollAnchor" />
+        <Terminal.Scroll at={narrowScrollAnchor} delta={4} />
+        <Terminal.WaitForText text="── Round 1" present={false} />
+        <Terminal.WaitForText text="Compare south depot label." as="narrowSouthMsg" />
         <Terminal.Screenshot name="transcript-filtered-compact" format="png" as="compactBeforeBack" />
+        {/* Open recorded message in its owning Round with NO lower-screen details drawer */}
         <Terminal.Click at={narrowSouthMsg} />
-        <Terminal.WaitForText text="Originating Round  Round 2" />
+        <Terminal.WaitForText text="* Rounds" row={1} />
+        <Terminal.WaitForText text="Originating Round  Round 3" />
         <Terminal.WaitForText text="Session identity  fixture:codex:route-south" />
+        <Terminal.WaitForText text="[close]" present={false} />
         <Terminal.WaitForText text="‹ Back" as="narrowBack" />
         <Terminal.Click at={narrowBack} />
+        {/* Back restores exact filter, focus, and non-zero scrolled screen row */}
         <Terminal.WaitForText text="Clear" />
-        <Terminal.WaitForText text="Read the south manifest." at={narrowSouthMsg} />
+        <Terminal.WaitForText text="── Round 1" present={false} />
+        <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
+        <Terminal.Screenshot name="transcript-restored-compact" format="png" as="compactAfterBack" />
+        {/* Keyboard Enter reopens the exact same event; Escape returns to exact scrolled row */}
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="Originating Round  Round 2" />
+        <Terminal.WaitForText text="Originating Round  Round 3" />
+        <Terminal.WaitForText text="[close]" present={false} />
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="Clear" />
-        <Terminal.WaitForText text="Read the south manifest." at={narrowSouthMsg} />
-        <Terminal.Screenshot name="transcript-restored-compact" format="png" as="compactAfterBack" />
+        <Terminal.WaitForText text="── Round 1" present={false} />
+        <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
+        {/* Narrow divider opens its Round's Output */}
+        <Terminal.WaitForText text="── Round 6" as="narrowR6Div" />
+        <Terminal.Click at={narrowR6Div} />
+        <Terminal.WaitForText text="* Rounds" row={1} />
+        <Terminal.WaitForText text="Pickup check interrupted." />
+        <Terminal.WaitForText text="‹ Back" as="narrowDivBack" />
+        <Terminal.Click at={narrowDivBack} />
+        <Terminal.WaitForText text="Clear" />
 
         <Output>
           <Json value={{ sessionsWideShot, filteredWideShot, transcriptWideShot, inspectWideShot, compactBeforeBack, compactAfterBack }} />
@@ -249,16 +300,18 @@
         <Terminal.WaitForText text="Submit" as="submitLive" />
         <Terminal.Click at={submitLive} />
 
-        {/* Release first arrival while scrolled up -> older row stays pinned, 1 jump to latest appears */}
+        {/* Release first arrival while scrolled up -> wait for acknowledgement, older row stays pinned, 1 jump to latest appears */}
         <File path="arrival-1">release</File>
+        <Terminal.WaitForText text="Dispatch update 1 acknowledged." />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.WaitForText text="jump to latest" as="jumpCue" />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Parcel check 01." at={pinnedOld} />
         </Terminal.Region>
 
-        {/* Release second arrival -> older row stays at exact same cell, still exactly 1 jump to latest */}
+        {/* Release second arrival -> wait for acknowledgement BEFORE checking pin & single jump control */}
         <File path="arrival-2">release</File>
+        <Terminal.WaitForText text="Dispatch update 2 acknowledged." />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Parcel check 01." at={pinnedOld} />

@@ -1107,11 +1107,17 @@ export function* runPrompt(
     status,
     text: consumed.text,
   };
-  const authoredSessionName =
-    consumed.sessionName ??
-    (typeof options.session === "string" ? undefined : yield* AgentInternal.operations.sessionName);
-  if (authoredSessionName !== undefined && authoredSessionName.length > 0) {
-    record.sessionName = authoredSessionName;
+  if (record.sessionKey.length > 0) {
+    const enclosingSession = yield* AgentInternal.operations.sessionUse;
+    const usesEnclosingSession =
+      options.session === undefined ||
+      (typeof options.session !== "string" && options.session === enclosingSession);
+    const authoredSessionName =
+      consumed.sessionName ??
+      (usesEnclosingSession ? yield* AgentInternal.operations.sessionName : undefined);
+    if (authoredSessionName !== undefined && authoredSessionName.length > 0) {
+      record.sessionName = authoredSessionName;
+    }
   }
   if (consumed.agentSessionId !== undefined) {
     record.agentSessionId = consumed.agentSessionId;

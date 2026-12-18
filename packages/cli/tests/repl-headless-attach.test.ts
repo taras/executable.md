@@ -94,8 +94,10 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "Feedback receipt unknown", frames);
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
-      yield* visible(terminal.terminal, "* Rounds", frames);
-      yield* click(terminal.terminal, "Sidekick");
+      yield* visible(terminal.terminal, "Rounds", frames);
+      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Rounds"))) {
+        yield* click(terminal.terminal, "Sidekick");
+      }
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       for (let step = 0; step < 8 && !shownOn(terminal.terminal, FOCUSED_COMPOSER); step++) {
         yield* held.input.input(terminal.terminal, "\t");

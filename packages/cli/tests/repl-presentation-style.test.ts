@@ -5860,7 +5860,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
                 state: "active" as const,
                 text: "Reading checkout.md and architecture.md",
                 agent: "codex",
-                sessionKey: "provider-key",
+                sessionKey: `fixture:codex:${one.what}`,
                 sessionName: one.key,
                 agentSessionId: undefined,
                 status: undefined,
@@ -5881,17 +5881,36 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         });
         const state = stateWith({
           conversationTab: "transcript",
-          route: Object.freeze({ ...initialState(EXECUTION).route, session: one.key }),
+          route: Object.freeze({
+            ...initialState(EXECUTION).route,
+            session: `fixture:codex:${one.what}`,
+          }),
         });
         const observed = yield* presenter.commit(
           withWorkspace(reading(state, model, live, size), workspaceOf(model)),
         );
-        const target = observed.boundsOf("transcript:filter:clear");
-        if (target === undefined) {
+        const clearTarget = observed.boundsOf("transcript:filter:clear");
+        if (clearTarget === undefined) {
           throw new Error(`${where}: the filter Clear control published no target`);
         }
-
-        expect([where, Number.isInteger(target.x) && Number.isInteger(target.width)]).toEqual([
+        const label = observed.cells.get("transcript:filter:label") ?? "";
+        expect([
+          where,
+          Number.isInteger(clearTarget.x) && Number.isInteger(clearTarget.width),
+        ]).toEqual([where, true]);
+        const natural = yield* presenter.renderer.measure(
+          [
+            open("selector:probe", { layout: { width: fit(), height: fit() } }),
+            text(label),
+            close(),
+          ],
+          size,
+        );
+        if (!natural.ok) {
+          throw natural.error;
+        }
+        const naturalWidth = natural.value.boundsOf("selector:probe")?.width;
+        expect([where, naturalWidth !== undefined && Number.isInteger(naturalWidth)]).toEqual([
           where,
           true,
         ]);
@@ -5901,8 +5920,19 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         }
         expect([
           where,
-          target.x >= column.x && target.x + target.width <= column.x + column.width,
+          (naturalWidth ?? 0) + clearTarget.width <= column.width &&
+            clearTarget.x >= column.x &&
+            clearTarget.x + clearTarget.width <= column.x + column.width,
         ]).toEqual([where, true]);
+        const prefix = "Codex · ";
+        expect([where, label.startsWith(prefix)]).toEqual([where, true]);
+        const said = label.slice(prefix.length);
+        const shown = said.endsWith("…") ? said.slice(0, -1) : said;
+        expect([where, graphemes(shown)]).toEqual([
+          where,
+          graphemes(one.key).slice(0, graphemes(shown).length),
+        ]);
+        expect([where, shown.length > 0]).toEqual([where, true]);
       }
     }
   });

@@ -156,6 +156,8 @@ import {
   withWorkspace,
   workspaceOf,
   FOCUS_MARKER,
+  selectorName,
+  selectorRoomOf,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -2950,6 +2952,7 @@ function* drive(
         event.kind === "key" &&
         event.key === "Escape" &&
         state.inspection !== undefined &&
+        state.conversationReturn === undefined &&
         inlineInspectionOpen(yield* inputView(state, yield* screen.size()))
       ) {
         state = { ...state, inspection: undefined };
@@ -6927,6 +6930,28 @@ export function* prepareFrame(
       return fitted;
     }
     tabList = fitted.value;
+  }
+  // The Transcript's selector, fitted once. Before the header rows below,
+  // because what this answers is how wide that control is and the wrap decision
+  // is made against it — and before every pass after that, because a label one
+  // pass measured and another spelled differently is a control drawn where
+  // nothing measured it.
+  //
+  // Through the engine and at grapheme boundaries. The name is a provider's
+  // session key, which nothing in this product bounds and whose cells are not
+  // its code units in either direction: measured, twenty-five wide characters
+  // declared twenty-nine cells and needed fifty-four, and combining accents
+  // declared more than they used and published a target over the column beside
+  // them.
+  const selectorRoom = selectorRoomOf(widths);
+  const filterName = selectorName(view);
+  let selector: ReplFittedLabel | undefined;
+  if (selectorRoom !== undefined && selectorRoom > 0 && filterName.length > 0) {
+    const fitted = yield* fitCells(renderer, view.size, filterName, "", selectorRoom);
+    if (!fitted.ok) {
+      return fitted;
+    }
+    selector = fitted.value;
   }
   // Which staged headers need two rows, asked of the engine rather than
   // counted: each header's one-row width is measured against the room the

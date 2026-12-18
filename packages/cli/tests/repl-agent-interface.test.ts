@@ -4432,11 +4432,13 @@ describe("PV2: Transcript groups and logical reveal", () => {
       () => observed(session) === 10 && session.agent.requests.length === 1,
     );
     const presenter = yield* usePresenter(NARROW);
+    const base = onSessions(session);
     let state: ReplState = {
-      ...onSessions(session),
+      ...base,
       draft: "kept draft",
       message: "kept message",
-      restore: { kind: "reveal", key: "transcript:sessions" },
+      viewports: { ...base.viewports, transcriptFollowing: { "*": false } },
+      restore: { kind: "reveal", key: "conversation:tab:sessions" },
     };
     function currentKey() {
       const node = presenter.tree.focused();
@@ -4468,14 +4470,12 @@ describe("PV2: Transcript groups and logical reveal", () => {
       return yield* commit();
     }
     yield* commit();
-    yield* send("Enter");
+    yield* send("ArrowRight");
+    expect(currentKey()).toBe("conversation:tab:transcript");
+    yield* send("ArrowLeft");
+    expect(currentKey()).toBe("conversation:tab:sessions");
     yield* send("ArrowDown");
-    expect(currentKey()).toBe("sessions:round:entry-1");
-    yield* send("ArrowDown");
-    expect(currentKey()?.startsWith("sessions:participant:entry-1:")).toBe(true);
-    state = { ...state, restore: { kind: "reveal", key: "transcript:transcript" } };
-    yield* commit();
-    yield* send("Enter");
+    expect(currentKey()?.startsWith("sessions:round:")).toBe(true);
     yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
@@ -4528,9 +4528,11 @@ describe("PV2: Transcript groups and logical reveal", () => {
       () => observed(session) === 10 && session.agent.requests.length === 1,
     );
     const presenter = yield* usePresenter(NARROW);
+    const base = onSessions(session);
     let state: ReplState = {
-      ...onSessions(session),
-      restore: { kind: "reveal", key: "transcript:transcript" },
+      ...base,
+      viewports: { ...base.viewports, transcriptFollowing: { "*": false } },
+      restore: { kind: "reveal", key: "conversation:tab:sessions" },
     };
     function currentKey() {
       const node = presenter.tree.focused();
@@ -4562,7 +4564,8 @@ describe("PV2: Transcript groups and logical reveal", () => {
       return yield* commit();
     }
     yield* commit();
-    yield* send("Enter");
+    yield* send("ArrowDown");
+    expect(currentKey()?.startsWith("sessions:round:")).toBe(true);
     yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");

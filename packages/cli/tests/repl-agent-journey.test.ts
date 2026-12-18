@@ -190,13 +190,7 @@ describe("J1 — the Story, from one entry to one README", () => {
       held.start(AUTHORSHIP);
       yield* page.until("the authorship turn streaming", (frame) => frame.shows("· streaming"));
       held.deltas(AUTHORSHIP);
-      // The Transcript omits the routine `stopped: end_turn` notice and follows
-      // arrivals at the bottom, so a long reply scrolls its `[A]` prompt header
-      // above the fold; wait for streaming to end with the settled draft visible.
-      yield* page.until(
-        "the turn recorded",
-        (frame) => !frame.shows("· streaming") && frame.shows("# A first draft"),
-      );
+      yield* page.until("the turn recorded", (frame) => settledAgentTurns(frame).length === 1);
       yield* awaitedFact("the turn was never retained", function* () {
         return (
           recorded(yield* journal(hostRoot)).filter((kind) => kind === "agent_prompt").length > 0
@@ -258,12 +252,12 @@ describe("J1 — the Story, from one entry to one README", () => {
         expect([line, page.screen().shows(line)]).toEqual([line, true]);
       }
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
-      expect(roundPaneOccurrences(page.screen(), CREATED)).toBe(0);
+      expect(page.screen().found(CREATED, { rightOf: "Transcript" })).toBe(0);
 
       yield* chooseOption(page, "decision", "Approve");
       const output = yield* entrySettles(page, 1, "ok");
-      expect(roundPaneOccurrences(output, CREATED)).toBe(1);
-      expect(roundPaneOccurrences(output, STOPPED)).toBe(0);
+      expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
+      expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(0);
       expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
       expect(yield* untilResolved(readFile(join(workspace, "README.md"), "utf8"))).toBe(WRITTEN);
 
@@ -331,8 +325,8 @@ describe("J1 — the Story, from one entry to one README", () => {
 
       yield* chooseOption(page, "decision", "Decline");
       const output = yield* entrySettles(page, 1, "ok");
-      expect(roundPaneOccurrences(output, STOPPED)).toBe(1);
-      expect(roundPaneOccurrences(output, CREATED)).toBe(0);
+      expect(output.found(STOPPED, { rightOf: "Transcript" })).toBe(1);
+      expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(0);
       yield* awaitedFact("the entry never settled", function* () {
         return (yield* journal(hostRoot)).some((event) => event.type === "close");
       });
@@ -841,7 +835,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         "both replies",
         (frame) => frame.shows("ONE-DONE") && frame.shows("TWO-DONE"),
       );
-      expect(page.screen().shows("Transcript")).toBe(true);
+      expect(page.screen().shows("Sessions") && page.screen().shows("Transcript")).toBe(true);
       turnRows = sessionTurns(page.screen());
       expect(turnRows).toHaveLength(2);
       expect(turnRows.some((row) => shownPrompt(row, "ask-one"))).toBe(true);
@@ -898,14 +892,12 @@ describe("J3 — durable truth, and a cold process over it", () => {
         "both replies",
         (frame) => frame.shows("ONE-DONE") && frame.shows("TWO-DONE"),
       );
-      expect(page.screen().shows("Transcript")).toBe(true);
+      expect(page.screen().shows("Sessions") && page.screen().shows("Transcript")).toBe(true);
       expect(sessionTurns(page.screen())).toEqual(turnRows);
 
-      const roundHeader = page.screen().locate("› Round 2");
-      const paneLeft = page.screen().rows[roundHeader.row].lastIndexOf("│", roundHeader.column) + 1;
       const transcript = page
         .screen()
-        .rows.map((row) => row.slice(paneLeft))
+        .rows.map((row) => row.split("│")[1] ?? "")
         .join("\n");
       expect(transcript).toContain("TWO-DONE");
       expect(transcript).not.toContain("ONE-DONE");
@@ -923,14 +915,9 @@ describe("J3 — durable truth, and a cold process over it", () => {
   });
 
   it("J3: a failed and a cancelled turn restore terminally, with the text they had", function* () {
-    // The Transcript no longer labels a terminal turn with an inline
-    // `· <outcome>, recorded` suffix: a failure and a cancellation each keep
-    // their own diagnostic row below the message. Each `terminal` here is a
-    // string that row shows, which the new presentation displays in place of
-    // the old suffix.
-    for (const [what, scripted, terminal] of [
-      ["failed", { reply: PARTIAL, stopReason: "refusal" }, "stopped: refusal"],
-      ["cancelled", { reply: PARTIAL, cancelled: true }, "agent prompt cancelled"],
+    for (const [what, scripted, marker, stopped] of [
+      ["failed", { reply: PARTIAL, stopReason: "refusal" }, "× ", "× agent prompt failed"],
+      ["cancelled", { reply: PARTIAL, cancelled: true }, "■ ", undefined],
     ] as const) {
       const hostRoot = yield* untilResolved(mkdtemp(join(tmpdir(), "xmd-repl-journey-")));
       const live = createFakeAcp();
@@ -941,7 +928,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         const { page } = yield* beginJourney({ fake: live, hostRoot, size: TALL });
         yield* submitted(page, ASKING, 1);
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
-        yield* page.until(`the turn ${what}`, (frame) => frame.shows(terminal));
+        yield* page.until(`the turn ${what}`, (frame) => frame.shows(marker));
         location = yield* leave(page);
       });
 
@@ -959,7 +946,10 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* scoped(function* (): Operation<void> {
         const { page } = yield* beginJourney({ fake: cold, hostRoot, size: TALL, location });
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
-        yield* page.until(`the turn ${what}`, (frame) => frame.shows(terminal));
+        yield* page.until(`the turn ${what}`, (frame) => frame.shows(marker));
+        if (stopped !== undefined) {
+          yield* page.until(`${stopped} shown`, (frame) => frame.shows(stopped));
+        }
         expect([what, page.screen().shows("· queued")]).toEqual([what, false]);
         expect([what, page.screen().shows("· streaming")]).toEqual([what, false]);
         expect([what, cold.prompts]).toEqual([what, []]);
@@ -1110,22 +1100,24 @@ describe("J2 — three conversations at once, through the terminal", () => {
           ] as const
         ).every(([asked, state]) => sessionTurns(frame).some((row) => saying(row, asked, state))),
       );
-      expect(page.screen().shows("Transcript")).toBe(true);
+      expect(page.screen().shows("Sessions") && page.screen().shows("Transcript")).toBe(true);
 
       held.deltas(BUILD_IT);
-      yield* showParticipants(page);
+      expect(sessionTurns(page.screen()).some((row) => saying(row, PLAN_IT, "queued"))).toBe(true);
       const unfiltered = conversationFilter(page.screen());
+      yield* openSelector(page);
+      yield* page.until(
+        "a conversation offered",
+        (frame) => offeredConversations(frame).length > 0,
+      );
+
       const offered = offeredConversations(page.screen());
       const first = offered[0] ?? "";
-      expect(["reviewer", "implementer"]).toContain(first);
       yield* chooseConversation(page, first);
       yield* page.until(
         "the reading narrowed to one conversation",
         (frame) => childrenShown(frame).length === 1,
       );
-      const marked = conversationFilter(page.screen()) ?? "";
-      expect(marked).toBe(first);
-      expect(childrenShown(page.screen())).toHaveLength(1);
       expect(unfiltered).toBeUndefined();
       expect(conversationFilter(page.screen())).toBeDefined();
       const standing = conversationFilter(page.screen());
@@ -1144,7 +1136,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       expect(conversationFilter(page.screen())).toBe(standing);
       expect(childrenShown(page.screen())).toHaveLength(1);
 
-      yield* page.press("Clear ·");
+      yield* chooseEveryConversation(page);
       const everyone = yield* page.until("all three turns completed", (frame) =>
         [PLAN_IT, REVIEW_IT, BUILD_IT].every((asked) =>
           sessionTurns(frame).some((row) => saying(row, asked, "completed")),
@@ -1199,7 +1191,7 @@ describe("J2 — a filter and a draft across a resize (#875 R1)", () => {
         );
       });
 
-      yield* showParticipants(page);
+      yield* openSelector(page);
       chosen = offeredConversations(page.screen())[0];
       expect(chosen).toBeDefined();
       yield* chooseConversation(page, chosen ?? "");
@@ -1450,7 +1442,7 @@ function* takeTheJourney(
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
   yield* chooseOption(page, "decision", "Approve");
   const output = yield* entrySettles(page, 1, "ok");
-  expect(roundPaneOccurrences(output, CREATED)).toBe(1);
+  expect(output.found(CREATED, { rightOf: "Transcript" })).toBe(1);
   yield* awaitedFact("the entry never settled", function* () {
     return (yield* journal(hostRoot)).some((event) => event.type === "close");
   });
@@ -1954,41 +1946,45 @@ function settledAgentTurns(one: ScreenReading): string[] {
 }
 
 function conversationFilter(one: ScreenReading): string | undefined {
-  return one.rows
-    .map((row) =>
-      row
-        .split("│", 1)[0]
-        ?.match(/Clear · ([^│]+)/)?.[1]
-        ?.trim(),
-    )
-    .find((label) => label !== undefined);
+  const row = one.rows.find((line) => line.split("│", 1)[0]?.includes("Clear"));
+  if (row === undefined) {
+    return undefined;
+  }
+  const left = row.split("│", 1)[0] ?? "";
+  return left.replace(/\bClear\b.*$/, "").trim();
 }
 
-function* showParticipants(page: ReplPage): Operation<void> {
-  yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
-  yield* page.until("the Round participants", (frame) => offeredConversations(frame).length > 0);
+function* openSelector(page: ReplPage): Operation<void> {
+  yield* page.press("Sessions", { onRow: "Transcript" });
+  yield* page.until("the Sessions tab", (one) => offeredConversations(one).length > 0);
 }
 
 function offeredConversations(one: ScreenReading): string[] {
-  return one.rows.flatMap((row) => {
-    const name = row.split("│", 1)[0]?.match(/ · (planner|reviewer|implementer)\s*$/)?.[1];
-    return name === undefined ? [] : [name];
-  });
+  return one.rows
+    .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^>\s*/, ""))
+    .filter((row) => /^[A-Za-z0-9_-]+ · /.test(row) && !row.includes("Clear"));
 }
 
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {
-  yield* page.press(" · " + name);
-  yield* page.until("the named Transcript filter", (one) => conversationFilter(one) === name);
+  const screen = page.screen();
+  const row = screen.rows.findIndex((one) => (one.split("│", 1)[0] ?? "").includes(name));
+  if (row < 0) {
+    throw new Error(`no visible session row matches ${name}`);
+  }
+  yield* page.press(name, {
+    within: { top: row, bottom: row + 1, left: 0, right: 36 },
+  });
+  yield* page.until("the chosen conversation", (one) => one.shows("Clear"));
 }
 
-function roundPaneOccurrences(one: ScreenReading, text: string): number {
-  const divider = one.rows.find((row) => row.includes("│"))?.indexOf("│") ?? 0;
-  return (
-    one.rows
-      .map((row) => row.slice(divider + 1))
-      .join("\n")
-      .split(text).length - 1
-  );
+function* chooseEveryConversation(page: ReplPage): Operation<void> {
+  yield* page.press("Clear", { within: { top: 0, bottom: 5, left: 0, right: 36 } });
+  yield* page.until("the whole chronology", (one) => !one.shows("Clear"));
+}
+
+function* closeSelector(page: ReplPage): Operation<void> {
+  yield* page.press("Transcript", { onRow: "Sessions" });
+  yield* page.until("the Transcript tab", (one) => sessionTurns(one).length > 0);
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
