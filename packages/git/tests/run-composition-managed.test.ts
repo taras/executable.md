@@ -16,7 +16,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped, type Operation } from "effection";
-import { exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readdir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { API } from "@executablemd/runtime";
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -761,5 +761,87 @@ describe("ORC12 — one process reuses the lease it already holds", () => {
       { root, cwd: checkout.root },
     );
     expect(String(rendered)).toContain("same");
+  });
+});
+
+describe("ORC — local Git effects act on the lexically selected checkout", () => {
+  beforeEach(journalBeforeEach("packages/git/tests/run-composition-managed.test.ts"));
+
+  it("switches, stages and commits the managed checkout from a <Dir> inside a nested repository", function* () {
+    const runFresh = yield* useOrdinaryDocumentRunner();
+    const remote = yield* useBareRemote(REMOTE);
+    const root = yield* useManagedRoot();
+    const checkout = yield* useHostCheckout(remote.locator);
+    const slot = repositorySlotOf(root, remote.locator, "project");
+
+    // The first execution creates the managed checkout; a nested repository is
+    // then made inside it, the way a document's own work might leave one.
+    yield* runFresh(
+      [`<Repository name="project" url="${remote.locator}">`, "</Repository>"].join("\n"),
+      { root, cwd: checkout.root },
+    );
+    const nested = `${slot.checkout}/nested-repo`;
+    yield* ensureDir(nested);
+    git(["init", "--quiet", "--initial-branch", "nested-main"], nested, checkout.home);
+    yield* writeTextFile(`${nested}/inner.md`, "inner\n");
+    git(["add", "inner.md"], nested, checkout.home);
+    git(
+      ["-c", "user.name=Nested", "-c", "user.email=nested@example.test", "commit", "-qm", "Nested"],
+      nested,
+      checkout.home,
+    );
+    const nestedBefore = gitStateOf(checkout, nested);
+
+    // A second, separate execution: the managed checkout is reused.
+    yield* runOrdinaryDocument(
+      [
+        `<Repository name="project" url="${remote.locator}">`,
+        `<File path="managed.md">managed</File>`,
+        `<Dir path="nested-repo">`,
+        `<Git.Switch branch="selected" />`,
+        `<Git.Add paths="../managed.md" />`,
+        `<Git.Commit message="Managed" as="commit" />`,
+        "</Dir>",
+        "</Repository>",
+      ].join("\n"),
+      { root, cwd: checkout.root },
+    );
+
+    // The managed checkout switched, staged and committed.
+    expect(git(["rev-parse", "--abbrev-ref", "HEAD"], slot.checkout, checkout.home)).toBe(
+      "selected",
+    );
+    expect(git(["log", "-1", "--format=%s"], slot.checkout, checkout.home)).toBe("Managed");
+    expect(git(["show", "--name-only", "--format=", "HEAD"], slot.checkout, checkout.home)).toBe(
+      "managed.md",
+    );
+    // The nested repository Git would have discovered from the element's own
+    // directory is exactly as it was.
+    expect(gitStateOf(checkout, nested)).toEqual(nestedBefore);
+  });
+
+  it("reads an Add's pathspecs relative to the <Dir> it was written in", function* () {
+    const runFresh = yield* useOrdinaryDocumentRunner();
+    const remote = yield* useBareRemote(REMOTE);
+    const root = yield* useManagedRoot();
+    const checkout = yield* useHostCheckout(remote.locator);
+    const slot = repositorySlotOf(root, remote.locator, "project");
+
+    yield* runFresh(
+      [
+        `<Repository name="project" url="${remote.locator}">`,
+        `<File path="sub/a.txt">a</File>`,
+        `<File path="a.txt">top</File>`,
+        `<Dir path="sub">`,
+        `<Git.Add paths={["a.txt"]} />`,
+        "</Dir>",
+        "</Repository>",
+      ].join("\n"),
+      { root, cwd: checkout.root },
+    );
+
+    expect(git(["diff", "--cached", "--name-only"], slot.checkout, checkout.home)).toBe(
+      "sub/a.txt",
+    );
   });
 });

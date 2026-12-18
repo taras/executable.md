@@ -4,7 +4,8 @@
  * Everything about *where* it happens belongs to the operation envelope. What is
  * here is the command itself, which has no decision in it: the pathspecs a
  * document wrote are handed to native Git in the order it wrote them, from the
- * directory the element was written in, as one command.
+ * directory the element was written in, as one command against the selected
+ * checkout's own index.
  *
  * The retained result keeps those pathspecs and the checkout on both sides.
  * Staging moves the index and nothing else, so the branch, the commit and the
@@ -86,6 +87,7 @@ function performGitAdd(
       addPaths(checkout.git, {
         operation: ADD,
         workingDirectory: checkout.workingDirectory,
+        checkout: checkout.directory,
         paths: admitted.paths,
       }),
     (checkout, before: GitCheckoutState, after: GitCheckoutState): Json =>
