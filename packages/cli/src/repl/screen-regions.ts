@@ -256,7 +256,11 @@ function screenPlacement(
   }
   const transcript = outlet(TRANSCRIPT_REGION, facts);
   if (key === "transcript:sessions" || key === "transcript:transcript") {
-    return { region: transcript, groups: [horizontal("conversation-tabs")], ...(key === "transcript:sessions" ? { anchor: true, entry: 0 } : {}) };
+    return {
+      region: transcript,
+      groups: [horizontal("conversation-tabs")],
+      ...(key === "transcript:sessions" ? { anchor: true, entry: 0 } : {}),
+    };
   }
   if (key === "sessions:all" || key.startsWith("sessions:conversation:")) {
     return { region: transcript, groups: [CHOICES] };
