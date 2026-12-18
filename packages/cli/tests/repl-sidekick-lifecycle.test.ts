@@ -2713,22 +2713,21 @@ describe("Round question help", () => {
     expect(page.repl.fake.prompts).toHaveLength(2);
   });
 
-  const twoFieldSchema = JSON.stringify({
-    type: "object",
-    properties: {
-      headline: { type: "string", minLength: 1 },
-      buttonLabel: { type: "string", minLength: 1 },
-    },
-    required: ["headline", "buttonLabel"],
-    additionalProperties: false,
-  });
-  const twoFieldSource = [
-    `<Elicit schema={${twoFieldSchema}} as="first">${question}</Elicit>`,
-    `<Elicit schema={${schema}} as="second">${next} Previous answer: <Json value={first} /></Elicit>`,
-    "<Output>Checkout confirmed.</Output>",
-  ].join("\n\n");
-
-  function* twoFieldQuestion(): Operation<ReplPage> {
+  function* twoFieldQuestion(minHeadline = 1): Operation<ReplPage> {
+    const twoFieldSchema = JSON.stringify({
+      type: "object",
+      properties: {
+        headline: { type: "string", minLength: minHeadline },
+        buttonLabel: { type: "string", minLength: 1 },
+      },
+      required: ["headline", "buttonLabel"],
+      additionalProperties: false,
+    });
+    const twoFieldSource = [
+      `<Elicit schema={${twoFieldSchema}} as="first">${question}</Elicit>`,
+      `<Elicit schema={${schema}} as="second">${next} Previous answer: <Json value={first} /></Elicit>`,
+      "<Output>Checkout confirmed.</Output>",
+    ].join("\n\n");
     const page = yield* useReplPage({ size: { columns: 320, rows: 60 } });
     yield* pasteDraft(page, twoFieldSource);
     yield* page.key("Tab");
@@ -2752,6 +2751,20 @@ describe("Round question help", () => {
       (answer) => answer.answer,
     );
   }
+
+  it("keeps a suggestion actionable when one Unicode character is too short", function* () {
+    const page = yield* twoFieldQuestion(2);
+    page.repl.fake.script({ reply: "<Output>😀</Output>" });
+    yield* page.press("Ask Sidekick · headline");
+    yield* page.until("the single character suggestion", (one) => one.shows("[S] suggests: 😀"));
+    yield* page.press("Use this answer · headline");
+    yield* page.until("the schema refuses the short headline", (one) =>
+      one.shows("fewer than 2 characters"),
+    );
+    expect(page.screen().shows("Use this answer · headline")).toBe(true);
+    expect(page.screen().shows("You chose: 😀")).toBe(false);
+    expect(yield* recordedAnswers(page)).toEqual([]);
+  });
 
   function* suggestTwoFields(page: ReplPage): Operation<void> {
     page.repl.fake.script({ reply: "<Output>Your cart is empty.</Output>" });

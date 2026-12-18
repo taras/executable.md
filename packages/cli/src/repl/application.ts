@@ -4647,7 +4647,7 @@ function fieldValueSatisfies(
   value: string,
 ): boolean {
   const minLength = effectiveMinLength(form, values, field);
-  if (minLength !== undefined && value.length < minLength) {
+  if (minLength !== undefined && [...value].length < minLength) {
     return false;
   }
   if (field.choices !== undefined && !field.choices.includes(value)) {
