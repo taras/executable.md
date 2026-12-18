@@ -1422,7 +1422,10 @@ self-closing Worktree and sibling `<Dir>` pairing above retained there: the
 `<Dir>` stands at exactly the checkout the selection named. Everything stated above is unchanged by that: the ensure
 still precedes the cwd installation and every child, the refusal is still fixed
 and sanitized, the cwd is still restored on success, failure and cancellation,
-and `<Dir>` still neither selects nor replaces the Repository in scope. A
+and `<Dir>` still neither selects nor replaces the Repository in scope. Outside
+a lexical Repository a REPL entry has no such Repository to replace: each Git
+element acts on the checkout its own directory is in
+(`specs/repl-spec.md`, The repository a directory is in). A
 generated fragment gains no `<Dir>` there either — the REPL's write table is the
 ordinary one, which does not hold it.
 
@@ -2404,8 +2407,8 @@ rolls back the mutation.
 value component from the bundled Git Plugin. The host authenticates the
 Repository selection and derives the search scope from its GitHub origin.
 An enclosing `Repository` selects the target. An ordinary run or REPL entry
-can also use its ambient selection, including the checkout selected at REPL
-launch. A missing selection, an origin that does not name a GitHub repository,
+can also use its ambient selection; in a REPL entry that is the checkout the
+element's directory is in. A missing selection, an origin that does not name a GitHub repository,
 or a host without a search provider raises an ordinary document error before
 credentials or transport are opened.
 

@@ -21,6 +21,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Structural indentation and standalone lines | [Decision record 006](decisions/006-structural-indentation.md); [the language specification](executable-mdx-spec.md#structural-indentation-and-standalone-lines) owns current behavior. |
 | Workspace Search file disclosure | [DEC-020](#dec-020-match-authorized-project-files-before-disclosure) records the timing tradeoff. The [REPL specification](repl-spec.md#workspace-search) owns the order. |
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
+| Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
 
 ---
 
@@ -1051,3 +1052,27 @@ requirement for a pre-replacement persistence gate. The
 [Prompt recovery diagnostics contract](acp-client-spec.md#prompt-recovery-diagnostics)
 owns retention. Evidence: `artifacts/acpx-027-upgrade/transparent-recovery-design/`
 (ARCHITECTURE.md, DIAGNOSTICS.md, REPORT.md and its receipts).
+
+## DEC-023: A REPL Git element acts on the checkout its directory is in
+
+[Issue #1720](https://github.com/taras/executable.md/issues/1720) reported
+`<Git.Push />` inside `<TempDir><Dir path="work">` failing with unknown host
+state against a reachable local origin. The REPL places `<TempDir>` inside the
+launch project, so `work` was a repository nested in the launch checkout. The
+REPL found its ambient repository once, from the launch project, and routed a
+Git element by path prefix alone. The element therefore acted on the outer
+launch checkout and tried to publish that checkout's branch to its origin.
+
+The REPL is for experimenting, and an author or agent who builds a scratch
+repository and enters it with `<Dir>` means that repository. The user chose to
+make the directory decide: outside a lexical Repository, each Git element acts
+on the checkout its own working directory is in, as Git reports it. This
+replaces the rule that the selected project is the basis for ambient Git
+discovery. A `<Repository>` wrapper does not serve this: it clones its locator
+into a managed checkout, so it acts on a copy rather than the scratch repository
+itself. Keeping the launch checkout silently acts on the wrong repository.
+
+The change is limited to the REPL. Lexical Repository and Worktree routing,
+file retention coverage, commit identity and an ordinary `xmd run`'s
+once-per-execution discovery are unchanged. Whether `xmd run` should adopt the
+same rule is a separate decision.
