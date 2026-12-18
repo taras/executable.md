@@ -1333,16 +1333,13 @@ before allowing their replies to stream.
         <File path="clock-2">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 1s" endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
-        <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 4s" endOfLine={true} />
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <Terminal.Screenshot name="activity-before-provider-shell" />
         <File path="provider-shell">release</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 0s" endOfLine={true} />
 
         The Shell row shows its label and elapsed time at the end of the activity path. Command, arguments and output stay out of that row.
 
-        <File path="clock-8">advance</File>
+        <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="line" />
         <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Agent (codex) › Session (review notes) › Prompt › Shell · 3s"} at={{row: line.row, column: earlierBefore.column}} endOfLine={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
@@ -1356,13 +1353,13 @@ before allowing their replies to stream.
         When the Shell exits, the same line returns to Prompt from its original entry time. When the Prompt exits, that same line returns to Session from its original entry time.
 
         <File path="provider-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 7s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 4s" at={line} endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
         <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 8s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 5s" at={line} endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt" present={false} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
