@@ -1412,9 +1412,11 @@ describe("975 — native Git keeps project selection and refuses an outside cwd"
     ]);
     expect(answer?.ok).toBe(false);
     if (answer !== undefined && !answer.ok) {
+      // A directory in no checkout has no repository to act on, so it refuses
+      // with the root-level sentence rather than reaching the launch checkout.
       expect(answer.error).toBeInstanceOf(StaleInputError);
-      expect(answer.error.name).toBe("GitOperationAdmissionError");
-      expect(answer.error.message).toContain("inside none of the checkouts");
+      expect(answer.error.name).toBe("NoAmbientRepositoryError");
+      expect(answer.error.message).toContain("not inside a Git checkout");
       expect(answer.error.message).not.toContain("no retained terminal");
     }
   });

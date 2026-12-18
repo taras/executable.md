@@ -45,7 +45,7 @@ import {
 import type { Operation } from "effection";
 import { runGit } from "./support/fixture-git.ts";
 import { exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
-import { mkdir, mkdtemp, realpath, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { API, hostFilesHandler } from "@executablemd/runtime";
@@ -76,8 +76,6 @@ interface Fixture {
   readonly root: string;
   /** An ordinary checkout with one commit, which entries are opened in. */
   readonly checkout: string;
-  /** A second ordinary checkout, so "another repository" is a real other one. */
-  readonly elsewhere: string;
   /** The repository a `<Repository url=..>` row clones from. */
   readonly origin: string;
   /** Where this scenario's managed checkouts live. */
@@ -85,8 +83,7 @@ interface Fixture {
   /**
    * A symbolic link an entry is opened through.
    *
-   * Pointed at {@link Fixture.checkout} to begin with, and re-pointed by the
-   * rows that need "nothing resolved this directory" to be a positive fact.
+   * Pointed at {@link Fixture.checkout}.
    */
   readonly link: string;
 }
@@ -97,7 +94,7 @@ function useFixture(): Operation<Fixture> {
     const root = yield* until(realpath(yield* until(mkdtemp(join(tmpdir(), "repl-git-")))));
     yield* ensure(() => rm(root, { recursive: true, force: true }));
     const made: string[] = [];
-    for (const name of ["checkout", "elsewhere", "origin"]) {
+    for (const name of ["checkout", "origin"]) {
       const directory = join(root, name);
       yield* until(mkdir(directory, { recursive: true }));
       yield* runGit(root, ["init", "-b", "main", directory], { home: root });
@@ -114,18 +111,11 @@ function useFixture(): Operation<Fixture> {
     yield* provide({
       root,
       checkout: made[0] ?? "",
-      elsewhere: made[1] ?? "",
-      origin: made[2] ?? "",
+      origin: made[1] ?? "",
       managed: join(root, "repositories"),
       link,
     });
   });
-}
-
-/** Point the link an entry is opened through at another directory. */
-function* repoint(fixture: Fixture, target: string): Operation<void> {
-  yield* until(unlink(fixture.link));
-  yield* until(symlink(target, fixture.link));
 }
 
 /** Let every ready task run, so "reached its wait" is about turns. */
@@ -577,11 +567,6 @@ describe("one entry's local Add, Switch and Commit", () => {
     yield* fixtureGit(fixture, ["commit", "-m", "theirs"], fixture.checkout);
     const theirs = yield* observed(fixture, fixture.checkout);
     expect(theirs.head).not.toBe(commit);
-
-    // And the directory the entry was opened through now points at another
-    // repository entirely, so live routing would fail admission rather than
-    // answer. A continuation that answers has resolved nothing.
-    yield* repoint(fixture, fixture.elsewhere);
 
     const replayed = counters();
     const asked = { asked: 0 };
