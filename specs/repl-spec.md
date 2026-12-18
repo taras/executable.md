@@ -181,8 +181,11 @@ file limits still govern new operations in those continuations.
 The host binds cwd on the actual response, validation and entry owners through
 ordinary Env middleware at min. Nested contexts restore the enclosing directory
 on every exit. This grants no permission or native tool, changes no source bytes
-and selects no Repository. The selected project remains the basis for ambient
-Git discovery and invocation-relative options. Authenticated Git reads retain
+and selects no Repository. The selected project remains the basis for
+invocation-relative options. A Git element outside a lexical Repository acts on
+the checkout its own working directory is in, as
+[The repository a directory is in](#the-repository-a-directory-is-in) describes.
+Authenticated Git reads retain
 their owner; a Repository value grants no File access outside the fixed roots.
 The Sidekick's native conversation keeps its recorded identity and configuration.
 
@@ -2981,7 +2984,7 @@ without replacing files or resetting work. Placement grants no extra permission.
 
 `<Worktree name=".." branch={..}>` selects a linked checkout of the Repository
 in scope, or — written outside one, in a directory inside a Git checkout — of
-the repository you opened the session in. Written outside one with no checkout
+the repository that directory is in. Written outside one with no checkout
 around you, it refuses with the same actionable sentence it has always had: run
 from inside a checkout, or write a `<Repository>` around it. Both forms behave
 as they do anywhere else: paired, they scope their content and the working
@@ -3041,6 +3044,67 @@ spec's persistence fence, without a success result or compensating Close.
 Publication and pull-request work follow their retained contracts below. The sections after this one say what else an entry retains: the
 Git work it did in these checkouts, and the issues it filed and read, which need
 no checkout at all.
+
+### The repository a directory is in
+
+A Git element written inside a lexical `<Repository>` or `<Worktree>` acts on
+that selection. Written outside one, it acts on the Git checkout its own working
+directory is in. At the top of an entry that is the checkout you started the
+REPL in. Inside a `<Dir>` or `<TempDir>` it is whichever checkout that directory
+belongs to:
+
+```xmd
+<Dir path="vendor/tool">
+  <Git.Files limit={5} as="files" />
+  <Git.Push />
+</Dir>
+```
+
+When `vendor/tool` is a repository of its own inside your checkout, both
+elements act on it: the files it tracks, the branch it is on and its origin.
+Outside the `<Dir>` they act on your checkout, as before. The same rule applies
+to every Git element and to a root-level `<Worktree>`, whose owner is the
+repository its directory is in.
+
+Git decides which checkout a directory is in. The innermost checkout wins, so a
+repository nested inside another is its own repository. A linked worktree
+belongs to the repository it was added to, and Git operations act on the
+worktree. A directory in no checkout refuses with the sentence a root-level
+element has always used: run from inside a checkout, or write a `<Repository>`
+around it.
+
+When that checkout is exactly one this entry selected — a managed Repository, or a
+Worktree of any repository — the element acts on that selection, under its name
+and with the ownership the selection takes. Any other checkout is treated as you
+found it, the way the checkout you started in is: it takes no hold, entries share
+it the way two shells do, and a publication sends its branch to that checkout's
+own recorded origin. That origin passes the ordinary locator rules. A relative
+path such as `../origin.git` is not a usable origin, so `<Git.Push />` refuses
+before any request is written or any credential is read.
+
+Finding the checkout asks Git local questions only: where the checkout is, its
+object format and HEAD, and the origin it records. Nothing contacts a remote,
+opens a credential or writes anything, and hooks, filesystem monitors and
+repository credential helpers stay disabled. Finding it grants nothing. The
+working directory got there under the entry's File policy, so a Git element
+reaches no directory the entry could not already work in.
+
+Each element's answer is recorded with the canonical directory it was found
+from. Continue an interrupted entry and a completed answer is restored without
+running Git. A continuation that reaches the same position from a different
+directory is a different request: the saved answer does not describe it, and
+the continuation stops as stale history rather than acting on another checkout.
+A `<TempDir>` is a new directory on every execution, so a continuation that
+reaches Git work recorded inside one stops there.
+
+Three things stay with the checkout you started in. Which file work is retained
+is unchanged ([The files an entry wrote in the checkout you are standing in](#the-files-an-entry-wrote-in-the-checkout-you-are-standing-in)).
+Who a commit is by is still read from your own Git, so a nested repository's own
+`user.name` does not change it. Invocation-relative options still resolve from
+the launch project.
+
+A lexical `<Repository>` still wins everywhere inside it,
+including in a directory that holds a nested repository of its own.
 
 ### Staging, switching and committing in an entry
 
