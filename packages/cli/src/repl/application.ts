@@ -1292,16 +1292,10 @@ export interface ReplState {
    * submission are paused — not refused forever, and not silently resumed.
    */
   readonly takenOver: boolean;
-  /**
-   * Whether the Transcript's conversation selector is showing its choices.
-   *
-   * Process-local, like the question form and the Configure drawer: whether a
-   * chooser happens to be open is a fact about somebody standing in front of
-   * this terminal, and a location that carried it would describe a screen
-   * rather than a reading. Which conversation is *chosen* is the route's
-   * {@link ReplRoute.session}, and closing the chooser leaves it alone.
-   */
+  /** The Sessions tab is active when true. The initial tab is Transcript. */
   readonly filtering: boolean;
+  /** Last focused list item on each conversation tab, independent of header focus. */
+  readonly conversationFocus?: { readonly sessions?: string; readonly transcript?: string };
   readonly otherConversationOffset?: number;
   /** The footer controls currently visible in this process. */
   readonly historyLevel?: {
@@ -3306,7 +3300,7 @@ export function reduceRepl(
       // different list: row forty of everything is not row forty of one
       // conversation, and keeping the number would open somewhere nobody chose.
       return navigate(
-        chosen(atFirstRow(state)),
+        atFirstRow(chosen(state)),
         model,
         { ...state.route, session: action.session },
         live,
@@ -3314,7 +3308,7 @@ export function reduceRepl(
     }
     case "all-sessions": {
       return navigate(
-        chosen(atFirstRow(state)),
+        atFirstRow(chosen(state)),
         model,
         { ...state.route, session: undefined },
         live,
@@ -3327,10 +3321,16 @@ export function reduceRepl(
       if (sessions === state.filtering) {
         return settled(state);
       }
+      const remembered = state.conversationFocus?.[sessions ? "sessions" : "transcript"];
       return settled({
         ...state,
         filtering: sessions,
-        otherConversationOffset: state.viewports.sessions,
+        restore: {
+          kind: "reveal",
+          key: remembered ?? (sessions ? "transcript:sessions" : "transcript:transcript"),
+        },
+        otherConversationOffset:
+          admission.windows.get(SESSIONS_WINDOW)?.from ?? state.viewports.sessions,
         viewports: { ...state.viewports, sessions: state.otherConversationOffset ?? 0 },
       });
     }
@@ -4729,14 +4729,17 @@ function revealedAt(
   return Math.min(Math.max(0, at - capacity + 1), at);
 }
 
-/**
- * The same state with the Transcript's conversation choices put away.
- *
- * Choosing one is the whole of what the chooser is for, so it closes behind the
- * choice rather than staying open over the reading it just changed.
- */
+/** Selecting a participant opens its Transcript and retains the Sessions reading. */
 function chosen(state: ReplState): ReplState {
-  return state.filtering ? Object.freeze({ ...state, filtering: false }) : state;
+  return {
+    ...state,
+    filtering: false,
+    otherConversationOffset: state.filtering
+      ? state.viewports.sessions
+      : state.otherConversationOffset,
+    conversationFocus: { sessions: state.conversationFocus?.sessions },
+    restore: undefined,
+  };
 }
 
 /** The same state with the catalog's own window back at its first row. */
@@ -6533,6 +6536,12 @@ export function focusSettled(
   admission?: ReplAdmission,
 ): ReplState {
   let state = view.state;
+  if (staged(view) !== undefined && focused?.startsWith("sessions:")) {
+    const tab = state.filtering ? "sessions" : "transcript";
+    if (state.conversationFocus?.[tab] !== focused) {
+      state = { ...state, conversationFocus: { ...state.conversationFocus, [tab]: focused } };
+    }
+  }
   const readingWindow = admission?.windows.get(READING_WINDOW);
   if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
     const key = entryReadingKeyOf(state, view.model);
@@ -7612,6 +7621,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(
       ...workspaceHeadings(view, {
         transcript: !narrow || routed === "sessions",
+        sessionRows: context.sessions,
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
       }),
@@ -15486,23 +15496,29 @@ function workspaceHeadings(
   /** Which of the two headings this frame has a region for. */
   shown: {
     readonly transcript: boolean;
+    readonly sessionRows?: ReplSessionSequence;
     readonly work: boolean;
     readonly width?: number;
   },
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.transcript) {
+    const remembered =
+      view.state.conversationFocus?.[view.state.filtering ? "sessions" : "transcript"];
+    const listEntry =
+      remembered !== undefined && shown.sessionRows?.positions.has(remembered)
+        ? remembered
+        : shown.sessionRows?.rows.find((item) => item.action !== undefined)?.key;
     for (const tab of ["sessions", "transcript"] as const) {
       const active = view.state.filtering === (tab === "sessions");
-      items.push(
-        row(
-          `transcript:${tab}`,
-          tab === "sessions" ? "Sessions" : "Transcript",
-          { select: "conversation-tab", tab },
-          styleOf(active ? "focus-marker" : "metadata", { selected: active }),
-          { here: view.focused },
-        ),
+      const heading = row(
+        `transcript:${tab}`,
+        tab === "sessions" ? "Sessions" : "Transcript",
+        { select: "conversation-tab", tab },
+        styleOf(active ? "focus-marker" : "metadata", { selected: active }),
+        { here: view.focused },
       );
+      items.push(listEntry === undefined ? heading : revealing(heading, { ArrowDown: listEntry }));
     }
   }
   if (!shown.work) {
