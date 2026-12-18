@@ -180,7 +180,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[answer]" as="question" />
       <ReplBench.Click at={question} />
-      <ReplBench.WaitForText text="[submit]" />
+      <ReplBench.WaitForText text=" Submit " />
       <ReplBench.Type text="half typed" />
       <ReplBench.WaitForText text="half typed" />
       <File path="ask-B">go</File>
@@ -203,7 +203,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Type text=" release" />
       <ReplBench.WaitForText text="half typed release" />
       <ReplBench.WaitForText text="[Permission requested]" present={false} />
-      <ReplBench.WaitForText text="[submit]" as="finishQuestion" />
+      <ReplBench.WaitForText text=" Submit " as="finishQuestion" />
       <ReplBench.Click at={finishQuestion} />
       <ReplBench.WaitForText text="── Round 2 ──" as="heading" />
       <ReplBench.WaitForText text="decided by you" row={heading.row+1} as="dismissal" />
