@@ -1,7 +1,7 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { sleep } from "effection";
+import { scoped, sleep } from "effection";
 import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
@@ -16,7 +16,15 @@ import {
   SIDEKICK_PANE,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
-import { awaitedFact, OTHER_MOUNTED_AGENT } from "./support/mounted-repl.ts";
+import {
+  awaited,
+  awaitedFact,
+  mountedExecution,
+  OTHER_MOUNTED_AGENT,
+  useMountedHost,
+} from "./support/mounted-repl.ts";
+import { settledReading } from "./support/mounted-history.ts";
+import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 
 const OWNER = "packages/cli/tests/repl-wheel-migration.test.ts";
@@ -343,18 +351,59 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().shows("draft-retained!")).toBe(true);
     absentButtons(page);
   });
-  it("current Sidekick wheel scrolling stays independent of streaming and excludes Sidekick from Transcript", function* () {
-    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
-    page.repl.fake.script({
-      reply: `<Output>${Array.from({ length: 65 }, (_, at) => `Old row ${String(at).padStart(2, "0")}`).join("\n")}</Output>`,
+  it("previous chat wheel scrolling stays independent of current streaming", function* () {
+    const host = yield* useMountedHost();
+    const olderLocation = yield* scoped(function* () {
+      const first = yield* useReplPage({ host, size: { columns: 160, rows: 36 } });
+      host.fake.script({
+        reply: `<Output>${Array.from({ length: 65 }, (_, at) => `Old row ${String(at).padStart(2, "0")}`).join("\n")}</Output>`,
+      });
+      yield* sendMessage(first, "old-first");
+      yield* first.until("old tail", (one) => one.shows("Old row 64") && !sidekickStopShown(one));
+      yield* openConfigure(first);
+      yield* replaceAgent(first, OTHER_MOUNTED_AGENT);
+      yield* applyConfigure(first);
+      yield* first.until("new chat", (one) => one.shows("No messages yet."));
+      const execution = yield* mountedExecution(first.repl);
+      const projected = projectSidekick((yield* settledReading(first.repl)).chat);
+      if (!projected.ok) {
+        throw projected.error;
+      }
+      const olderId = projected.value.conversations[0]?.id ?? "";
+      yield* first.press("[exit]");
+      yield* awaited("first command returning", () => first.repl.outcome() !== undefined);
+      return `xmd://repl/${execution}/entries?view=sidekick&sidekick=${encodeURIComponent(olderId)}`;
     });
-    yield* sendMessage(page, "old-first");
-    yield* page.until("old tail", (one) => one.shows("Old row 64") && !sidekickStopShown(one));
-    yield* openConfigure(page);
-    yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-    yield* applyConfigure(page);
-    yield* page.until("new chat", (one) => one.shows("No messages yet."));
-    page.repl.fake.script({
+
+    const page = yield* useReplPage({
+      host,
+      size: { columns: 160, rows: 36 },
+      location: olderLocation,
+    });
+    yield* page.until(
+      "previous chat open read-only",
+      (one) => one.shows("[Back to current chat]") && one.found("Old row 64", SIDEKICK_PANE) > 0,
+    );
+    const oldTailCell = page.screen().locate("Old row 64", SIDEKICK_PANE);
+    yield* ticks(page, "up", oldTailCell, 30);
+    yield* page.until(
+      "older chat scrolled to top",
+      (one) => one.found("Old row 00", SIDEKICK_PANE) > 0,
+    );
+    const oldCell = page.screen().locate("Old row 00", SIDEKICK_PANE);
+    yield* wheel(page, "down", oldCell);
+    expect(page.screen().found("Old row 00", SIDEKICK_PANE)).toBe(0);
+    yield* wheel(page, "up", oldCell);
+    expect(page.screen().shows("Old row 00")).toBe(true);
+    yield* ticks(page, "down", oldCell, 30);
+    expect(page.screen().shows("Old row 64")).toBe(true);
+
+    yield* page.press("[Back to current chat]");
+    yield* page.until(
+      "current chat restored",
+      (one) => !one.shows("[Back to current chat]") && one.shows("No messages yet."),
+    );
+    host.fake.script({
       deltas: [
         `<Output>${Array.from({ length: 60 }, (_, at) => `New row ${String(at).padStart(2, "0")}`).join("\n")}`,
         "\nNew live tail</Output>",
@@ -362,7 +411,7 @@ describe("wheel remaining migration journeys", () => {
       holdsEachPiece: true,
     });
     yield* sendMessage(page, "new-current");
-    yield* page.repl.fake.streamingTurns(1);
+    yield* host.fake.streamingTurns(1);
     yield* page.until("new preview", (one) => one.shows("New row 59"));
     const newCell = page.screen().locate("New row 59");
     yield* ticks(page, "up", newCell, 3);
@@ -370,15 +419,8 @@ describe("wheel remaining migration journeys", () => {
       .screen()
       .rows.filter((row) => row.includes("New row"))
       .map((row) => row.slice(row.lastIndexOf("New row")));
-    // Under #1748, private Sidekick conversations stay out of Transcript.
-    yield* page.press("Transcript");
-    yield* page.until(
-      "Transcript stays separate from private Sidekick",
-      (one) => one.shows("> Transcript") && one.shows("(none retained)"),
-    );
-    expect(page.screen().shows("old-first")).toBe(false);
-    page.repl.fake.releaseDeltas();
-    yield* page.until("streaming settles while scrolled reading stays pinned", sidekickIdle);
+    host.fake.releaseDeltas();
+    yield* page.until("current settled without jumping scrolled reading", sidekickIdle);
     expect(
       page
         .screen()
@@ -386,7 +428,7 @@ describe("wheel remaining migration journeys", () => {
         .map((row) => row.slice(row.lastIndexOf("New row"))),
     ).toEqual(inspected);
     expect(page.screen().shows("New live tail")).toBe(false);
-    expect(page.repl.fake.prompts).toHaveLength(2);
+    expect(host.fake.prompts).toHaveLength(2);
     absentButtons(page);
   });
 });

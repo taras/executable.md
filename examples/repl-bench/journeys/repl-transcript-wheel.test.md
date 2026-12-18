@@ -48,6 +48,19 @@
         <Terminal.WaitForText text="[A] [north] turn-00" at={first} />
       </Terminal.Region>
 
+      {/* End-of-journey keyboard handoff from composer -> History -> Transcript */}
+      <Repl.Focus.Message />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text=">History" />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="> Sessions" />
+      <Terminal.Key key="ArrowRight" />
+      <Terminal.WaitForText text="> Transcript" />
+      <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="> ── Round 1" />
+      <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="> [A] [north] turn-00" />
+
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="message-kept" at={message} />
       </Terminal.Region>
