@@ -165,7 +165,7 @@ export function roundDocument(
     entered.push({ region: body, element: currentSite, call: current });
     const { opening, closing } = currentSite;
     const end = (closing ?? opening).end;
-    const matches = body.scope.scopes.filter(
+    const matches: ReplScope[] = body.scope.scopes.filter(
       (scope) =>
         scope.name === current.name &&
         scope.position?.offset === opening.start &&
@@ -191,13 +191,14 @@ export function roundDocument(
       source: imported?.source ?? body.source.slice(opening.start, end),
       inspection: imported ? "Markdown definition" : "Invocation",
     });
-    if (imported) {
-      body = document(sources, imported);
-    } else if (closing) {
-      body = pairedContent(body, opening.end, closing.start);
-    } else {
-      body = undefined;
-    }
+    const definition: Region | undefined = imported && document(sources, imported);
+    const next = chain[entered.length];
+    // A Markdown pair can execute its own instructions or project the caller’s
+    // children. Their recorded positions belong to different source regions.
+    body =
+      closing && !(definition && next && site(definition, next))
+        ? pairedContent(body, opening.end, closing.start)
+        : definition;
   }
 
   const last = crumbs[crumbs.length - 1];
