@@ -77,7 +77,7 @@
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="Ready for Round 2" />
     <ReplBench.WaitForText text="Source" as="output" />
-    <ReplBench.WaitForText text="Permission prompt completed." row={output.row+1} />
+    <ReplBench.WaitForText text="Permission prompt completed." row={output.row+2} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Expected one prompt and exactly one decision selecting Choice 99." present={false} />
   </ReplBench>

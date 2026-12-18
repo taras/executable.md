@@ -17,7 +17,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -156,7 +156,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -191,7 +191,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -258,7 +258,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -326,7 +326,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -380,14 +380,14 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
             <Terminal.WaitForText text="› Round 1" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -398,7 +398,7 @@
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
-    <AssertStringIncludes actual={screen} expected="line items match." />
+    <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Discard this draft?")} />
     <AssertFalse expr={screen.includes("New round draft")} />
   </Then>
@@ -420,7 +420,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -467,7 +467,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -522,7 +522,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -577,7 +577,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -597,7 +597,7 @@
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="› Round 1" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -609,7 +609,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="› Round 1" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
-    <AssertStringIncludes actual={screen} expected="line items match." />
+    <AssertStringIncludes actual={screen} expected="match." />
     <AssertStringIncludes actual={screen} expected="1 ✓  ── HEAD" />
   </Then>
 </Scenario>
@@ -631,7 +631,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -697,7 +697,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -714,7 +714,7 @@
             <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
             <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="Source" as="tax" />
-            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+1} />
+            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
@@ -724,7 +724,7 @@
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -736,7 +736,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="› Round 1 · ✓ completed" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
-    <AssertStringIncludes actual={screen} expected="line items match." />
+    <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
     <AssertStringIncludes actual={screen} expected="1 ✓  2 ✓" />
   </Then>
@@ -769,7 +769,7 @@
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Terminal.WaitForText text="1 ✓  ── HEAD" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
             <Terminal.WaitForText text="> New round draft" />
@@ -789,7 +789,7 @@
             <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
             <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="Source" as="tax" />
-            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+1} />
+            <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
             <Terminal.WaitForText text="Receipt A17" present={false} />
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
@@ -799,7 +799,7 @@
             <Terminal.WaitForText text="1. [ok] entry-1" as="firstRound" />
             <Terminal.Click at={firstRound} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
-            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items match." />
+            <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -811,7 +811,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="› Round 1 · ✓ completed" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
-    <AssertStringIncludes actual={screen} expected="line items match." />
+    <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
     <AssertStringIncludes actual={screen} expected="1 ✓  2 ✓" />
   </Then>

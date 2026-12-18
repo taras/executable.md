@@ -720,7 +720,7 @@ describe("1048 — generated retained output", () => {
         );
         const trail = selected.locate(`› Round ${entry}`);
         const tab = selected.locate("Source", { onRow: "Output" });
-        const cell = { column: tab.column - 2, row: tab.row + 1 };
+        const cell = { column: tab.column, row: tab.row + 2 };
         for (
           let step = 0;
           step < 100 &&

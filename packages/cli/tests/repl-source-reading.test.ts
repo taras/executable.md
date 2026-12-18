@@ -2383,7 +2383,7 @@ describe("incremental Markdown for a live preview", () => {
   });
 });
 
-describe("Settled Round documents fill the pane", () => {
+describe("Settled Round documents fill the padded body", () => {
   const COMPLETED_OUTPUT_LINE =
     "The parcel arrived at the north depot before the evening shift began.";
   const COMPLETED_OUTPUT = `${COMPLETED_OUTPUT_LINE}\n\nReceipt filed.`;
@@ -2411,7 +2411,7 @@ describe("Settled Round documents fill the pane", () => {
       }
       const { widths, reading } = prepared.value.context;
       expect(widths?.surface).toBe(76);
-      expect(widths?.surfaceBody).toBe(76);
+      expect(widths?.surfaceBody).toBe(72);
       expect(reading).toBeDefined();
       if (reading === undefined) {
         return;
@@ -2419,27 +2419,27 @@ describe("Settled Round documents fill the pane", () => {
       expect(reading.reservation.rail).toBe(0);
       expect(reading.reservation.separator).toBe(0);
       expect(reading.reservation.status).toBe(0);
-      expect(reading.reservation.content).toBe(76);
+      expect(reading.reservation.content).toBe(72);
       expect(reading.rows.map((one) => one.text)).toEqual([
         COMPLETED_OUTPUT_LINE,
         "",
         "Receipt filed.",
       ]);
       expect(reading.rows[0].width).toBe(69);
-      expect(runText(readingRuns(reading, reading.rows[0]))).toBe(COMPLETED_OUTPUT_LINE.padEnd(76));
+      expect(runText(readingRuns(reading, reading.rows[0]))).toBe(COMPLETED_OUTPUT_LINE.padEnd(72));
 
       const observed = yield* presenter.commit(outputView);
       const pane = observed.regionOf("box:transcript:content");
       const body = observed.regionOf(TRANSCRIPT_BODY);
       expect(pane?.width).toBe(76);
-      expect(body?.width).toBe(76);
+      expect(body?.width).toBe(72);
       if (pane === undefined || body === undefined) {
         return;
       }
-      expect(body.x - pane.x).toBe(0);
-      expect(pane.x + pane.width - (body.x + body.width)).toBe(0);
+      expect(body.x - pane.x).toBe(2);
+      expect(pane.x + pane.width - (body.x + body.width)).toBe(2);
       const drawn = presenter.grid.textIn(body).slice(0, 3);
-      expect(drawn[0]).toBe(COMPLETED_OUTPUT_LINE.padEnd(76));
+      expect(drawn[0]).toBe(COMPLETED_OUTPUT_LINE.padEnd(72));
       expect(drawn.map((row) => row.trimEnd())).toEqual([
         COMPLETED_OUTPUT_LINE,
         "",
@@ -2447,7 +2447,7 @@ describe("Settled Round documents fill the pane", () => {
       ]);
     }));
 
-  it("wraps overflowing completed Output at 76 cells while preserving blank lines and hard breaks", () =>
+  it("wraps overflowing completed Output at 72 cells while preserving blank lines and hard breaks", () =>
     scoped(function* () {
       const overflow = `${COMPLETED_OUTPUT_LINE.slice(0, -1)} tomorrow morning.`;
       const output = `${overflow}\n\nFirst line.\nSecond line.`;
@@ -2468,7 +2468,7 @@ describe("Settled Round documents fill the pane", () => {
         return;
       }
       expect(reading.reservation.status).toBe(0);
-      expect(reading.reservation.content).toBe(76);
+      expect(reading.reservation.content).toBe(72);
       expect(reading.rows.map((one) => one.text)).toEqual([
         "The parcel arrived at the north depot before the evening shift began ",
         "tomorrow morning.",
@@ -2502,7 +2502,7 @@ describe("Settled Round documents fill the pane", () => {
         return;
       }
       expect(sourceReading.reservation.status).toBe(0);
-      expect(sourceReading.reservation.content).toBe(76);
+      expect(sourceReading.reservation.content).toBe(72);
       expect(sourceReading.rows.map((one) => one.text)).toEqual([
         COMPLETED_OUTPUT_LINE,
         "",

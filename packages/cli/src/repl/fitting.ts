@@ -66,6 +66,7 @@ export class ReplFitRefusal extends Error {
  * what was prepared.
  */
 export interface ReplPreparedRow {
+  readonly joinBefore?: string;
   readonly sourceSlice?: (from: number, to: number) => string;
   readonly instruction?: boolean;
   readonly key: string;
@@ -301,7 +302,7 @@ export function createPlainFitStore(): ReplPlainFitStore {
 export function createFitStore(): ReplFitStore {
   let held:
     | {
-        readonly shape: readonly Pick<ReplReadingLine, "text" | "depth" | "table">[];
+        readonly shape: readonly Pick<ReplReadingLine, "text" | "depth" | "table" | "flowWords">[];
         readonly room: number;
         readonly columns: number;
         readonly rows: number;
@@ -325,7 +326,8 @@ export function createFitStore(): ReplFitStore {
       (one, at) =>
         one.text === lines[at].text &&
         one.depth === lines[at].depth &&
-        one.table === lines[at].table,
+        one.table === lines[at].table &&
+        one.flowWords === lines[at].flowWords,
     );
   return {
     formatted: createMarkdownStore(),
@@ -335,7 +337,12 @@ export function createFitStore(): ReplFitStore {
     },
     keep(lines, room, size, geometry, reserveStatus = true) {
       held = {
-        shape: lines.map(({ text, depth, table }) => ({ text, depth, table })),
+        shape: lines.map(({ text, depth, table, flowWords }) => ({
+          text,
+          depth,
+          table,
+          flowWords,
+        })),
         room,
         columns: size.columns,
         rows: size.rows,
@@ -724,6 +731,7 @@ function* fitGeometry(
   // off the pane it was measured against.
   const rooms = lines.map((line) => ({
     text: line.text,
+    flowWords: line.flowWords,
     room: reservation.content - Math.min(line.depth * 2, Math.max(0, reservation.content - 1)),
   }));
   let cuts = yield* cutTogether(renderer, size, rooms);
@@ -810,6 +818,7 @@ function decorate(
   const rows: ReplPreparedRow[] = [];
   for (const [at, one] of geometry.cuts.entries()) {
     const line = lines[at];
+    let end = 0;
     for (const cut of one) {
       rows.push(
         Object.freeze({
@@ -820,9 +829,11 @@ function decorate(
             cut.continuation,
             cut.indent,
           ),
+          ...(cut.from > end && { joinBefore: line.text.slice(end, cut.from) }),
           width: cut.width,
         }),
       );
+      end = cut.from + cut.length;
     }
   }
   return Object.freeze({ reservation: geometry.reservation, rows: Object.freeze(rows) });
@@ -975,6 +986,7 @@ export function* fitPlain(
 
 /** One logical line to cut, and the cells each of its rows may take. */
 interface ReplLineRoom {
+  readonly flowWords?: boolean;
   readonly text: string;
   readonly room: number;
 }
@@ -1188,9 +1200,18 @@ function* cutLines(
           ),
         );
       }
-      const length = rowLength(one.rest, one.stops[one.low]);
+      const longest = one.stops[one.low];
+      // A single inter-word space becomes the visual break after an exact-fit word.
+      const breakSpace =
+        lines[one.index].flowWords &&
+        one.rest[longest] === " " &&
+        /\S/u.test(one.rest[longest - 1]) &&
+        longest + 1 < one.rest.length &&
+        /\S/u.test(one.rest[longest + 1]) &&
+        one.stops[one.low + 1] === longest + 1;
+      const length = breakSpace ? longest : rowLength(one.rest, longest);
       one.cuts.push(piece(one.at, length, one.at > 0, one.at > 0 ? one.hanging : 0));
-      one.at += length;
+      one.at += length + (breakSpace ? 1 : 0);
       if (one.at >= one.text.length) {
         cut[one.index] = Object.freeze(one.cuts);
       }
