@@ -830,16 +830,20 @@ export interface ReplFormMessage {
   readonly message: string;
 }
 
+export interface ReplFieldHelp {
+  readonly pending: boolean;
+  readonly suggestion?: string;
+}
+
+export type ReplFieldChooser = "person" | "sidekick";
+
 /**
  * Form state is process-local and discarded when the question or drawer ends.
  * Values are keyed by field so editing one cannot overwrite another.
  */
 export interface ReplFormState {
-  readonly help?: {
-    readonly field: string;
-    readonly pending: boolean;
-    readonly suggestion?: string;
-  };
+  readonly help?: Readonly<Record<string, ReplFieldHelp>>;
+  readonly chosen?: Readonly<Record<string, ReplFieldChooser>>;
   readonly carets?: Readonly<Record<string, ReplCaret>>;
   /** What has been typed into each field so far, by field name. */
   readonly values: Readonly<Record<string, string>>;
@@ -1370,6 +1374,7 @@ export type ReplIntent =
       readonly kind: "answer";
       readonly question: ReplQuestion;
       readonly values: Readonly<Record<string, string>>;
+      readonly chosen?: Readonly<Record<string, ReplFieldChooser>>;
     }
   /**
    * Answer the Sidekick's own pending question, by the name this view gave it.
@@ -1892,7 +1897,7 @@ export function answered(
   model: ReplModel,
   answer: Json,
   question?: ReplQuestion,
-  decidedField?: string,
+  chosen?: Readonly<Record<string, ReplFieldChooser>>,
 ): ReplState {
   const entry = model.entries.at(-1);
   let questionReceipt: ReplState["questionReceipt"];
@@ -1904,12 +1909,15 @@ export function answered(
     !Array.isArray(answer) &&
     !question.form.fields.some((field) => field.secret)
   ) {
+    const choosers = chosen ?? state.form.chosen;
     const choices: string[] = [];
     const values: string[] = [];
     for (const field of question.form.fields) {
       const value = answer[field.name];
       if (typeof value === "string") {
-        choices.push(`${field.name === decidedField ? "Sidekick" : "You"} chose: ${value}`);
+        choices.push(
+          `${choosers?.[field.name] === "sidekick" ? "Sidekick" : "You"} chose: ${value}`,
+        );
         values.push(`  ${field.name}: ${value}`);
       }
     }
@@ -3623,33 +3631,45 @@ export function reduceRepl(
       ) {
         return refuse(state, "This question is no longer available for help.");
       }
-      const help = state.form.help;
-      if (
-        help?.pending ||
-        (action.choice !== "suggest" &&
-          (help?.field !== action.field || help.suggestion === undefined))
-      ) {
+      const help = state.form.help?.[action.field];
+      if (help?.pending || (action.choice !== "suggest" && help?.suggestion === undefined)) {
         return settled(state);
       }
       if (action.choice === "use" && help?.suggestion !== undefined) {
+        const choice = applyFieldChoice(
+          state.form,
+          question,
+          action.field,
+          help.suggestion,
+          "person",
+        );
+        if (choice.kind === "partial") {
+          return settled({ ...state, form: choice.form, refusal: undefined });
+        }
         return {
-          state,
+          state: Object.freeze({ ...state, refusal: undefined }),
           intent: {
             kind: "answer",
             question,
-            values: { ...state.form.values, [action.field]: help.suggestion },
+            values: choice.values,
+            chosen: choice.chosen,
           },
         };
       }
       const decide = action.choice === "decide";
+      const nextHelp: ReplFieldHelp = Object.freeze({
+        ...(decide && help?.suggestion !== undefined ? { suggestion: help.suggestion } : {}),
+        pending: true,
+      });
       return {
-        state: {
+        state: Object.freeze({
           ...state,
-          form: {
+          form: Object.freeze({
             ...state.form,
-            help: { ...(decide ? help : undefined), field: action.field, pending: true },
-          },
-        },
+            help: Object.freeze({ ...state.form.help, [action.field]: nextHelp }),
+          }),
+          refusal: undefined,
+        }),
         intent: { kind: "question-help", question, field: action.field, decide },
       };
     }
@@ -4548,13 +4568,132 @@ export function askingFor(state: ReplState, question: ReplSidekickQuestion | und
   });
 }
 
+export type ReplFieldChoiceResult =
+  | { readonly kind: "partial"; readonly form: ReplFormState }
+  | {
+      readonly kind: "submit";
+      readonly values: Readonly<Record<string, string>>;
+      readonly chosen: Readonly<Record<string, ReplFieldChooser>>;
+    };
+
+/**
+ * Resolve one field from Sidekick help, keeping the form open while another
+ * required field still needs a value and submitting once the whole object is ready.
+ */
+export function applyFieldChoice(
+  form: ReplFormState,
+  question: ReplQuestion,
+  fieldName: string,
+  value: string,
+  chooser: ReplFieldChooser,
+): ReplFieldChoiceResult {
+  const values: Readonly<Record<string, string>> = Object.freeze({
+    ...form.values,
+    [fieldName]: value,
+  });
+  const chosen: Readonly<Record<string, ReplFieldChooser>> = Object.freeze({
+    ...form.chosen,
+    [fieldName]: chooser,
+  });
+  const target = question.form.fields.find((one) => one.name === fieldName);
+  if (
+    target !== undefined &&
+    fieldValueSatisfies(question.form, values, target, value) &&
+    hasUnresolvedField(question.form, values, fieldName, form.help)
+  ) {
+    const carets = { ...form.carets };
+    delete carets[fieldName];
+    let help: Readonly<Record<string, ReplFieldHelp>> | undefined;
+    if (form.help !== undefined) {
+      const remaining = { ...form.help };
+      delete remaining[fieldName];
+      help = Object.keys(remaining).length === 0 ? undefined : Object.freeze(remaining);
+    }
+    return {
+      kind: "partial",
+      form: Object.freeze({
+        ...form,
+        carets,
+        help,
+        chosen,
+        values,
+        messages: Object.freeze([]),
+      }),
+    };
+  }
+  return { kind: "submit", values, chosen };
+}
+
+function effectiveMinLength(
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+  field: ReplFormField,
+): number | undefined {
+  const condition = form.condition;
+  const conditional =
+    condition !== undefined && values[condition.field] === condition.equals
+      ? condition.requires.find((one) => one.name === field.name)?.minLength
+      : undefined;
+  if (field.minLength === undefined) {
+    return conditional;
+  }
+  return conditional === undefined ? field.minLength : Math.max(field.minLength, conditional);
+}
+
+function fieldValueSatisfies(
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+  field: ReplFormField,
+  value: string,
+): boolean {
+  const minLength = effectiveMinLength(form, values, field);
+  if (minLength !== undefined && value.length < minLength) {
+    return false;
+  }
+  if (field.choices !== undefined && !field.choices.includes(value)) {
+    return false;
+  }
+  return true;
+}
+
+function hasUnresolvedField(
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+  exceptField: string,
+  help: Readonly<Record<string, ReplFieldHelp>> | undefined,
+): boolean {
+  return form.fields.some((one) => {
+    if (one.name === exceptField) {
+      return false;
+    }
+    if (help?.[one.name]?.pending === true) {
+      return true;
+    }
+    if (!requiredNow(form, values, one)) {
+      return false;
+    }
+    const current = values[one.name];
+    if (current === undefined) {
+      return true;
+    }
+    return !fieldValueSatisfies(form, values, one, current);
+  });
+}
+
 /** One field's value replaced, leaving every other field alone. */
 function written(form: ReplFormState, field: string, value: string): ReplFormState {
   const carets = { ...form.carets };
   delete carets[field];
+  let chosen = form.chosen;
+  if (chosen?.[field] !== undefined) {
+    const remaining = { ...chosen };
+    delete remaining[field];
+    chosen = Object.keys(remaining).length === 0 ? undefined : Object.freeze(remaining);
+  }
   return Object.freeze({
-    carets,
     ...form,
+    carets,
+    chosen,
     values: Object.freeze({ ...form.values, [field]: value }),
     // A value that has changed makes the last verdict about the old one stale,
     // so the messages go rather than sitting under a form they no longer
@@ -10608,6 +10747,7 @@ function drawerContent(
       undefined,
       offersQuestionHelp(view.state, view.live, question),
       details,
+      notices,
     );
     const owner = view.live.questionRound;
     title =
@@ -10678,6 +10818,7 @@ function formContent(
   asking: string | undefined,
   offersHelp = false,
   details?: readonly ReplFittedLine[],
+  notices?: ReplPreparedNotices,
 ): {
   readonly title: string;
   readonly titleStyle: ReplRowStyle;
@@ -10797,60 +10938,58 @@ function formContent(
       ),
       field: { name: one.name, value },
     });
-  }
-  if (offersHelp) {
-    for (const one of form.fields) {
-      const help = held.help?.field === one.name ? held.help : undefined;
+    if (offersHelp) {
+      const help = held.help?.[one.name];
+      const chosenBy = held.chosen?.[one.name];
       if (help?.pending) {
         content.push({
           described: drawerLine(
             `drawer:help-pending:${one.name}`,
-            "Waiting for Sidekick…",
+            "  Waiting for Sidekick…",
             width,
             styleOf("waiting"),
           ),
         });
       } else {
-        if (help?.suggestion !== undefined) {
-          const prefix = `drawer:help-suggestion:${one.name}:`;
-          const prepared = details?.filter((item) => item.line.startsWith(prefix));
-          const suggestionRows =
-            prepared !== undefined && prepared.length > 0
-              ? prepared
-              : `[S] suggests: ${help.suggestion}`.split("\n").map((text, offset) => ({
-                  key: `${prefix}${offset}`,
-                  text,
-                  indent: 0,
-                  runs: sourceRuns(text),
-                }));
-          for (const item of suggestionRows) {
-            const lead = " ".repeat(item.indent);
+        for (const detail of helpDetailLines(one.name, help, chosenBy, held.values[one.name])) {
+          const fitted = details?.filter((part) => part.line === detail.key);
+          if (fitted !== undefined && fitted.length > 0) {
+            for (const part of fitted) {
+              content.push({
+                described: drawerLine(
+                  part.key,
+                  " ".repeat(part.indent) + part.text,
+                  width,
+                  detail.style,
+                  part.indent === 0
+                    ? part.runs
+                    : tokenRuns([
+                        { text: " ".repeat(part.indent), token: detail.style.role },
+                        ...part.runs,
+                      ]),
+                ),
+              });
+            }
+          } else {
             content.push({
-              described: drawerLine(
-                item.key,
-                lead + item.text,
-                width,
-                styleOf("source"),
-                item.indent === 0
-                  ? item.runs
-                  : tokenRuns([{ text: lead, token: "punctuation" }, ...item.runs]),
-              ),
+              described: drawerLine(detail.key, detail.text, width, detail.style, detail.runs),
             });
           }
         }
-        const choices = help?.suggestion === undefined ? ["suggest"] : ["use", "decide"];
-        for (const choice of choices) {
-          const label =
-            choice === "suggest"
-              ? "Ask Sidekick"
-              : choice === "use"
-                ? "Use this answer"
-                : "Let Sidekick decide once";
+        for (const button of fieldHelpButtons(form, held, one)) {
+          const fitted =
+            notices?.get(button.key)?.lines[0] ??
+            fitControl(
+              button.title === undefined
+                ? [{ text: button.action, elide: true }]
+                : [{ text: `${button.action} · ` }, { text: button.title, elide: true }],
+              width < 1 ? undefined : width,
+            );
           content.push({
             described: row(
-              `drawer:help:${one.name}:${choice}`,
-              form.fields.length > 1 ? `${label} · ${one.title ?? one.name}` : label,
-              { select: "question-help", field: one.name, choice },
+              button.key,
+              fitted,
+              { select: "question-help", field: one.name, choice: button.choice },
               styleOf("button-title"),
               { here: focused, button: true },
             ),
@@ -10978,6 +11117,83 @@ export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
   }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
+}
+
+interface ReplQuestionHelpButton {
+  readonly key: string;
+  readonly choice: "suggest" | "use" | "decide";
+  readonly action: string;
+  readonly title: string | undefined;
+  readonly label: string;
+}
+
+function fieldHelpButtons(
+  form: ReplQuestionForm,
+  held: ReplFormState,
+  one: ReplQuestionForm["fields"][number],
+): readonly ReplQuestionHelpButton[] {
+  const help = held.help?.[one.name];
+  if (help?.pending) {
+    return [];
+  }
+  const title = form.fields.length > 1 ? (one.title ?? one.name) : undefined;
+  const suffix = title === undefined ? "" : ` · ${title}`;
+  if (help?.suggestion !== undefined) {
+    return [
+      {
+        key: `drawer:help:${one.name}:use`,
+        choice: "use",
+        action: "Use this answer",
+        title,
+        label: `Use this answer${suffix}`,
+      },
+      {
+        key: `drawer:help:${one.name}:decide`,
+        choice: "decide",
+        action: "Let Sidekick decide once",
+        title,
+        label: `Let Sidekick decide once${suffix}`,
+      },
+    ];
+  }
+  if (held.chosen?.[one.name] === undefined) {
+    return [
+      {
+        key: `drawer:help:${one.name}:suggest`,
+        choice: "suggest",
+        action: "Ask Sidekick",
+        title,
+        label: `Ask Sidekick${suffix}`,
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * The per-field Sidekick help buttons of an open live Round Answer drawer,
+ * before anything fits them to the drawer's measured width.
+ *
+ * One source for both readers: `prepareNotices` measures each label in terminal
+ * cells against the drawer interior less its leading focus marker and trailing
+ * button fill, and `formContent` draws the fitted label on the button surface.
+ */
+export function questionHelpButtonsOf(view: ReplView): readonly ReplDrawerNotice[] {
+  const open = view.selection.drawers[view.selection.drawers.length - 1];
+  const question = view.live.question;
+  if (
+    open?.kind !== "live-elicit" ||
+    question === undefined ||
+    !offersQuestionHelp(view.state, view.live, question)
+  ) {
+    return [];
+  }
+  return question.form.fields.flatMap((one) =>
+    fieldHelpButtons(question.form, view.state.form, one).map((button) => ({
+      key: button.key,
+      text: button.label,
+    })),
+  );
 }
 
 /** The same, for a caller that already has the drawer this view is holding. */
@@ -12014,6 +12230,53 @@ function detailLines(key: string, value: Json, style: ReplRowStyle) {
   }));
 }
 
+function helpDetailLines(
+  fieldName: string,
+  help: ReplFieldHelp | undefined,
+  chosenBy: ReplFieldChooser | undefined,
+  value: string | undefined,
+): readonly {
+  readonly key: string;
+  readonly text: string;
+  readonly style: ReplRowStyle;
+  readonly runs: readonly ReplTokenRun[];
+}[] {
+  if (help?.pending !== true && help?.suggestion !== undefined) {
+    return help.suggestion.split("\n").map((raw, offset) => {
+      const part = inertCommandText(raw);
+      const text = offset === 0 ? `  [S] suggests: ${part}` : `  ${part}`;
+      const runs =
+        offset === 0
+          ? tokenRuns([
+              { text: "  ", token: "source" },
+              { text: SIDEKICK_MARK.text, token: SIDEKICK_MARK.role },
+              { text: `suggests: ${part}`, token: "source" },
+            ])
+          : tokenRuns([{ text, token: "source" }]);
+      return {
+        key: `drawer:help-suggestion:${fieldName}:${offset}`,
+        text,
+        style: styleOf("source"),
+        runs,
+      };
+    });
+  }
+  if (chosenBy !== undefined && value !== undefined) {
+    const prefix = chosenBy === "sidekick" ? "Sidekick" : "You";
+    return value.split("\n").map((raw, offset) => {
+      const part = inertCommandText(raw);
+      const text = offset === 0 ? `  ${prefix} chose: ${part}` : `  ${part}`;
+      return {
+        key: `drawer:help-chosen:${fieldName}:${offset}`,
+        text,
+        style: styleOf("output"),
+        runs: tokenRuns([{ text, token: "output" }]),
+      };
+    });
+  }
+  return [];
+}
+
 export function retainedDetailsOf(view: ReplView) {
   const open = view.selection.drawers.at(-1);
   const inspection = presentedInspection(view);
@@ -12024,23 +12287,19 @@ export function retainedDetailsOf(view: ReplView) {
         : [],
     );
   }
-  if (open?.kind === "live-elicit") {
-    const question = view.live.question;
-    const help = view.state.form.help;
-    if (
-      question !== undefined &&
-      offersQuestionHelp(view.state, view.live, question) &&
-      help !== undefined &&
-      !help.pending &&
-      help.suggestion !== undefined
-    ) {
-      return `[S] suggests: ${help.suggestion}`.split("\n").map((text, offset) => ({
-        key: `drawer:help-suggestion:${help.field}:${offset}`,
-        text,
-        runs: sourceRuns(text),
-      }));
-    }
-    return [];
+  if (
+    open?.kind === "live-elicit" &&
+    view.live.question !== undefined &&
+    offersQuestionHelp(view.state, view.live, view.live.question)
+  ) {
+    return view.live.question.form.fields.flatMap((field) =>
+      helpDetailLines(
+        field.name,
+        view.state.form.help?.[field.name],
+        view.state.form.chosen?.[field.name],
+        view.state.form.values[field.name],
+      ).map(({ key, text, runs }) => ({ key, text, runs })),
+    );
   }
   if (open?.kind === "binding" || open?.kind === "entry-value") {
     return detailLines("drawer:value", open.binding.value, styleOf("field-value"));

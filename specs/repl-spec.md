@@ -562,23 +562,28 @@ question at **Round N › Elicit**. Activate **Answer** to edit the response.
 History’s **Answer Round N** returns to that same request and its unfinished
 draft after inspecting an earlier Round.
 
-In a public question from a person-submitted Round, the field action buttons
-(**Ask Sidekick**, **Use this answer** and **Let Sidekick decide once**) use
-the same filled button style below the fields and any displayed suggestion.
-**Ask Sidekick** requests wording for the selected
-field through ordinary Sidekick dispatch. An admitted request waits behind earlier messages.
-The field remains editable. **Use this answer** offers the displayed
-wording as the person's choice. **Let Sidekick decide once** asks for a fresh
-choice for that field. The REPL trims surrounding whitespace from the rendered
-Sidekick Output before presenting or using it. Each action targets the same
-pending question. A failed help turn or an invalid response leaves the typed
-draft available. Answering directly makes no help request. A new question
-starts with an empty form and needs its own choice.
+In a public question from a person-submitted Round, each field offers **Ask Sidekick** to request
+wording for that field through ordinary Sidekick dispatch. The field action buttons (**Ask Sidekick**,
+**Use this answer**, and **Let Sidekick decide once**) use the same filled button style below each
+field and any displayed suggestion. An admitted request waits behind earlier messages. The field
+remains editable, and its suggestion (`[S] suggests:`) and help actions stay with that field. **Use
+this answer** adopts the displayed wording as the person's choice; **Let Sidekick decide once**
+requests a fresh choice for that field. The REPL trims surrounding whitespace from the rendered
+Sidekick Output before presenting or using it. When a field choice satisfies its field while another
+required field still needs a valid value or another field has pending help, the form stays open: the
+resolved field keeps its value and replaces its suggestion and help actions with `You chose:` or
+`Sidekick chose:`, while remaining fields stay editable and actionable. Editing a resolved field
+directly clears its attribution, returns the field to the person, and offers **Ask Sidekick** again.
+When a choice fills the last required field and no other field has pending help, the form offers the
+whole object for schema validation. Each action targets the same pending question; closing or leaving
+the question drawer cancels pending help turns and clears their waiting state, and a failed help turn
+or an invalid response leaves the typed draft available. Answering directly makes no help request,
+and a new question starts with an empty form and needs its own choice.
 
 Selected work shows the latest public answer for the current Round with its
-question, chooser, submitted field names and values, and resumed Round number.
-This receipt belongs to the open REPL. Forms with password fields retain their
-protected presentation.
+question, per-field chooser attribution, submitted field names and values, and
+resumed Round number. This receipt belongs to the open REPL. Forms with password
+fields retain their protected presentation.
 
 For a Sidekick-submitted Round, chat shows the public question beneath the running Round. Activating it opens the requesting Round’s form for a direct answer. Submit waits for that Round to finish, so its form offers no provider help.
 

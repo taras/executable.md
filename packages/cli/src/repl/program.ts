@@ -57,6 +57,7 @@ import { testForSidekick } from "./sidekick/admission.ts";
 
 import {
   createQueue,
+  createSignal,
   ensure,
   Err,
   type Operation,
@@ -86,6 +87,7 @@ import {
   nextChatActivitySecond,
   answered,
   applied,
+  applyFieldChoice,
   askingFor,
   elicitWithdrawn,
   ENTRIES_WINDOW,
@@ -129,6 +131,7 @@ import {
   drawerNoticesOf,
   configurePanelHeight,
   configureRoomOf,
+  questionHelpButtonsOf,
   roundEditorVisible,
   NOTICE_INDENT,
   historyMapWidth,
@@ -169,6 +172,7 @@ import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
 import type { ReplQuestion } from "./elicitation.ts";
 import type {
   ReplAction,
+  ReplFieldHelp,
   ReplFormMessage,
   ReplIntent,
   ReplLive,
@@ -1990,6 +1994,43 @@ function* drive(
       canStartNewChat?: boolean;
       restoreMessage?: { readonly text: string; readonly held: Instruction };
     }[] = [];
+    const helpClosed = createSignal<void, never>();
+    let helpGeneration = 0;
+    function cancelPendingHelpIfLeft(before: ReplState): void {
+      if (
+        !before.route.drawers.some((drawer) => drawer.kind === "live-elicit") ||
+        state.route.drawers.some((drawer) => drawer.kind === "live-elicit") ||
+        before.form.help === undefined
+      ) {
+        return;
+      }
+      helpGeneration += 1;
+      helpClosed.send();
+      if (state.form.help === undefined) {
+        return;
+      }
+      const kept: Record<string, ReplFieldHelp> = {};
+      let changed = false;
+      for (const [field, entry] of Object.entries(state.form.help)) {
+        if (entry.pending) {
+          changed = true;
+          if (entry.suggestion !== undefined) {
+            kept[field] = Object.freeze({ suggestion: entry.suggestion, pending: false });
+          }
+        } else {
+          kept[field] = entry;
+        }
+      }
+      if (changed) {
+        state = Object.freeze({
+          ...state,
+          form: Object.freeze({
+            ...state.form,
+            help: Object.keys(kept).length === 0 ? undefined : Object.freeze(kept),
+          }),
+        });
+      }
+    }
     const sidekickReports: (
       | {
           readonly kind: "acknowledged";
@@ -2000,7 +2041,7 @@ function* drive(
       | {
           readonly kind: "question-help";
           readonly request: Extract<ReplIntent, { kind: "question-help" }>;
-          readonly token: NonNullable<ReplState["form"]["help"]>;
+          readonly token: ReplFieldHelp;
           readonly result: Result<string>;
         }
       | { readonly kind: "refused"; readonly refusal: string }
@@ -2063,28 +2104,57 @@ function* drive(
       for (const report of sidekickReports.splice(0)) {
         if (report.kind === "question-help") {
           const { request, token, result } = report;
-          if (current.overlay.question !== request.question || state.form.help !== token) {
+          if (
+            current.overlay.question !== request.question ||
+            state.form.help?.[request.field] !== token
+          ) {
             continue;
           }
-          state = { ...state, form: { ...state.form, help: { ...token, pending: false } } };
+          const clearedHelp = Object.freeze({
+            ...state.form.help,
+            [request.field]: Object.freeze({ ...token, pending: false }),
+          });
+          state = Object.freeze({
+            ...state,
+            form: Object.freeze({ ...state.form, help: clearedHelp }),
+          });
           if (!result.ok) {
-            state = { ...state, refusal: result.error.message };
+            state = Object.freeze({ ...state, refusal: result.error.message });
           } else if (request.decide) {
-            const values = { ...state.form.values, [request.field]: result.value };
-            const model = current.model;
-            const outcome = request.question.submit(values);
-            state =
-              outcome.kind === "answered"
-                ? answered(state, model, outcome.answer, request.question, request.field)
-                : { ...state, form: { ...state.form, messages: reported(outcome) } };
+            const choice = applyFieldChoice(
+              state.form,
+              request.question,
+              request.field,
+              result.value,
+              "sidekick",
+            );
+            if (choice.kind === "partial") {
+              state = Object.freeze({ ...state, form: choice.form, refusal: undefined });
+            } else {
+              const model = current.model;
+              const outcome = request.question.submit(choice.values);
+              state =
+                outcome.kind === "answered"
+                  ? answered(state, model, outcome.answer, request.question, choice.chosen)
+                  : Object.freeze({
+                      ...state,
+                      form: Object.freeze({
+                        ...state.form,
+                        messages: Object.freeze(reported(outcome)),
+                      }),
+                    });
+            }
           } else {
-            state = {
+            state = Object.freeze({
               ...state,
-              form: {
+              form: Object.freeze({
                 ...state.form,
-                help: { field: request.field, pending: false, suggestion: result.value },
-              },
-            };
+                help: Object.freeze({
+                  ...state.form.help,
+                  [request.field]: Object.freeze({ pending: false, suggestion: result.value }),
+                }),
+              }),
+            });
           }
           continue;
         }
@@ -3141,6 +3211,7 @@ function* drive(
           }),
         });
       }
+      cancelPendingHelpIfLeft(before);
       const performed = yield* perform(
         transition.intent,
         current,
@@ -3431,10 +3502,11 @@ function* drive(
             });
           },
           *questionHelp(request) {
-            const token = state.form.help;
+            const token = state.form.help?.[request.field];
             if (!token || current.overlay.question !== request.question) {
               return;
             }
+            const generation = helpGeneration;
             const field = request.question.form.fields.find((one) => one.name === request.field);
             const prompt = [
               request.decide
@@ -3454,23 +3526,42 @@ function* drive(
                 wakes.send({ kind: "session" });
               };
               const changes = yield* current.elicitation.changes;
+              const closed = yield* helpClosed;
+              const stale = (): boolean =>
+                current.overlay.question !== request.question || helpGeneration !== generation;
+              if (stale()) {
+                return;
+              }
               const admitted = yield* dispatch.send(prompt);
               if (!admitted.ok) {
                 finish(admitted);
                 return;
               }
               const exchange = admitted.value;
+              if (stale()) {
+                yield* exchange.cancel();
+                return;
+              }
               const reply = yield* race([
                 exchange.completion,
-                (function* () {
+                (function* (): Operation<undefined> {
                   while (current.overlay.question === request.question) {
                     yield* changes.next();
                   }
-                  yield* exchange.cancel();
+                  return undefined;
+                })(),
+                (function* (): Operation<undefined> {
+                  while (helpGeneration === generation) {
+                    yield* closed.next();
+                  }
                   return undefined;
                 })(),
               ]);
               if (reply === undefined) {
+                yield* exchange.cancel();
+                return;
+              }
+              if (stale()) {
                 return;
               }
               if (!reply.ok) {
@@ -3575,11 +3666,16 @@ function* drive(
         // The question took it, so the drawer that was asking is over. The model
         // here is the history without this answer in it yet, which is what makes
         // the record it adds recognisable.
+        const chosen =
+          transition.intent.kind === "answer"
+            ? (transition.intent.chosen ?? state.form.chosen)
+            : state.form.chosen;
         state = answered(
           state,
           reading.model,
           performed.answered,
           transition.intent.kind === "answer" ? transition.intent.question : undefined,
+          chosen,
         );
       }
       if (performed.settled !== undefined) {
@@ -3636,11 +3732,18 @@ function* drive(
       ) {
         state = { ...state, sidekickNotice: { ...state.sidekickNotice, decision: "retried" } };
       }
+      const focusedAnswerField =
+        event.kind === "pointer" &&
+        action?.kind === "reveal" &&
+        action.key.startsWith("drawer:value:");
       if (
         performed.remounted === true ||
         (tabs.length > 0 &&
           (state.sidekickTab !== before.sidekickTab || action?.kind === "select-sidekick-tab")) ||
-        (state.draftOpen === true) !== (before.draftOpen === true)
+        (state.draftOpen === true) !== (before.draftOpen === true) ||
+        state.form.help !== before.form.help ||
+        state.form.chosen !== before.form.chosen ||
+        focusedAnswerField
       ) {
         // Before this call returns, so the next event of the burst is dispatched
         // against the controls that are now offered rather than the ones that
@@ -3649,7 +3752,7 @@ function* drive(
         // Opening or closing the Round editor changes the offer in the
         // reduction alone, with nothing performed to report it.
         yield* remount();
-        if (tabs.length > 0) {
+        if (tabs.length > 0 || focusedAnswerField) {
           focused = keyOfFocus(tree);
         }
       } else if (wheeled !== undefined && geometry !== NOTHING_ADMITTED) {
@@ -4588,7 +4691,9 @@ function* drive(
       if (broken !== undefined) {
         state = Object.freeze({ ...standing, refusal: broken });
       } else if (built !== undefined && built.ok) {
+        const beforeAdopt = state;
         state = adopting;
+        cancelPendingHelpIfLeft(beforeAdopt);
         reading = candidate;
         // The readiness may have moved while that refusal was on the screen: the
         // entry it named has finished, or the teardown it named has completed.
@@ -7901,6 +8006,22 @@ function* prepareNotices(
   view: ReplView,
   width: number,
 ): Operation<Result<ReplPreparedNotices | undefined>> {
+  const helpButtons = questionHelpButtonsOf(view);
+  if (helpButtons.length > 0) {
+    if (width < 1) {
+      return Ok(undefined);
+    }
+    const buttonRoom = Math.max(0, width - FOCUS_MARKER);
+    const prepared = new Map<string, { lines: string[]; cells?: number }>();
+    for (const button of helpButtons) {
+      const fitted = yield* fitCells(renderer, view.size, button.text, "", buttonRoom);
+      if (!fitted.ok) {
+        return fitted;
+      }
+      prepared.set(button.key, { lines: [fitted.value.text], cells: fitted.value.cells });
+    }
+    return Ok(prepared);
+  }
   const notices = drawerNoticesOf(view);
   const room = width - NOTICE_INDENT.length;
   if (notices.length === 0 || room < 1) {

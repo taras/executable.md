@@ -633,9 +633,10 @@ export const FIELD: ReplComponent<ReplAction> = component<ReplAction>({
       const question = optional(node.input, "question");
       if (
         event.kind === "pointer" &&
-        (purpose === "draft" || purpose === "message") &&
-        fields(node.input)?.["block"] === true &&
-        textOf(node.input, "prompt") === ""
+        (purpose === "answer" ||
+          ((purpose === "draft" || purpose === "message") &&
+            fields(node.input)?.["block"] === true &&
+            textOf(node.input, "prompt") === ""))
       ) {
         return { kind: "reveal", key: node.key };
       }

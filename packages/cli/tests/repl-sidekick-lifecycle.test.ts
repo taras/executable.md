@@ -2510,9 +2510,12 @@ describe("Round question help", () => {
       (one) => !formOpen(one) && one.shows("[answer]"),
     );
     const receipt = page.screen();
-    expect(receipt.shows(`${chooser} chose: ${value}`)).toBe(true);
+    const chosen = receipt.locate(`${chooser} chose: ${value}`);
     const submitted = receipt.locate("Submitted");
-    expect(receipt.rows[submitted.row + 1]).toContain(`headline: ${value}`);
+    const resumed = receipt.locate("Round 1 resumed.");
+    expect(submitted.row - chosen.row).toBe(2);
+    expect(receipt.rows[submitted.row + 1]).toContain(`  headline: ${value}`);
+    expect(resumed.row - (submitted.row + 1)).toBe(2);
     yield* page.press("[answer]");
     yield* page.until(
       "the second question received the first answer",
@@ -2523,6 +2526,7 @@ describe("Round question help", () => {
     const scope = model.entries[0]!.scope;
     const answers = [...scope.elicitations, ...scope.scopes.flatMap((child) => child.elicitations)];
     expect(answers.map((answer) => answer.answer)).toEqual([{ headline: value }]);
+    expect(answers[0]!.marker.length).toBeGreaterThan(0);
     expect(page.screen().shows("Use this answer")).toBe(false);
     expect(page.screen().shows("Let Sidekick decide once")).toBe(false);
   }
@@ -2604,6 +2608,37 @@ describe("Round question help", () => {
     expect(page.repl.fake.prompts[1]).toContain("Choose the answer for this field once.");
     expect(page.repl.fake.prompts[1]).toContain(question);
     expect(page.repl.fake.prompts[1]).toContain("Field: headline");
+    yield* page.type("Order confirmed.");
+    yield* page.key("Enter");
+    yield* page.until("the Round completes after answering the second question", (one) =>
+      one.shows("Checkout confirmed."),
+    );
+    const { model } = yield* settledReading(page.repl);
+    const scope = model.entries[0]!.scope;
+    const answers = [...scope.elicitations, ...scope.scopes.flatMap((child) => child.elicitations)];
+    expect(answers.map((answer) => answer.answer)).toEqual([
+      { headline: "Your cart is empty. Add an item to get started." },
+      { headline: "Order confirmed." },
+    ]);
+    expect(answers[0]!.marker).not.toBe(answers[1]!.marker);
+    expect(answers[0]!.location).not.toBe(answers[1]!.location);
+    expect(page.repl.fake.prompts).toHaveLength(2);
+  });
+
+  it("repeatedly activating Let Sidekick decide once sends one decision turn and delivers once", function* () {
+    const page = yield* manualQuestion();
+    yield* suggested(page);
+    page.repl.fake.script({
+      held: true,
+      reply: "<Output>Your cart is empty. Add an item to get started.</Output>",
+    });
+    yield* page.press("Let Sidekick decide once");
+    yield* page.press("Let Sidekick decide once");
+    yield* page.repl.fake.holdingTurns(1);
+    expect(page.repl.fake.prompts).toHaveLength(2);
+    page.repl.fake.releaseTurn();
+    yield* received(page, "Your cart is empty. Add an item to get started.", "Sidekick");
+    expect(page.repl.fake.prompts).toHaveLength(2);
   });
 
   it("the person can finish their own wording while a suggestion is displayed", function* () {
@@ -2652,5 +2687,321 @@ describe("Round question help", () => {
     yield* page.until("help stopped", (one) => sidekickIdle(one));
     expect(page.repl.fake.prompts).toHaveLength(1);
     expect(page.screen().shows("Stale suggestion.")).toBe(false);
+  });
+
+  it("closing the question drawer while help is pending cancels the Sidekick turn", function* () {
+    const page = yield* manualQuestion();
+    page.repl.fake.script({ held: true, reply: "<Output>Cancelled suggestion.</Output>" });
+    yield* page.press("Ask Sidekick");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* closeDrawer(page);
+    yield* page.until(
+      "the form closed and Sidekick returned to idle",
+      (one) => !formOpen(one) && sidekickIdle(one),
+    );
+    page.repl.fake.script({ reply: "<Output>Fresh suggestion.</Output>" });
+    yield* page.press("[answer]");
+    yield* page.until(
+      "the reopened question form",
+      (one) => formOpen(one) && one.shows("Ask Sidekick"),
+    );
+    expect(page.screen().shows("Cancelled suggestion.")).toBe(false);
+    yield* page.press("Ask Sidekick");
+    yield* page.until("the fresh suggestion arrives", (one) =>
+      one.shows("[S] suggests: Fresh suggestion."),
+    );
+    expect(page.repl.fake.prompts).toHaveLength(2);
+  });
+
+  const twoFieldSchema = JSON.stringify({
+    type: "object",
+    properties: {
+      headline: { type: "string", minLength: 1 },
+      buttonLabel: { type: "string", minLength: 1 },
+    },
+    required: ["headline", "buttonLabel"],
+    additionalProperties: false,
+  });
+  const twoFieldSource = [
+    `<Elicit schema={${twoFieldSchema}} as="first">${question}</Elicit>`,
+    `<Elicit schema={${schema}} as="second">${next} Previous answer: <Json value={first} /></Elicit>`,
+    "<Output>Checkout confirmed.</Output>",
+  ].join("\n\n");
+
+  function* twoFieldQuestion(): Operation<ReplPage> {
+    const page = yield* useReplPage({ size: { columns: 320, rows: 60 } });
+    yield* pasteDraft(page, twoFieldSource);
+    yield* page.key("Tab");
+    yield* page.key("Tab");
+    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.key("Enter");
+    yield* page.until("the pending two-field Round question", (one) => one.shows("[answer]"));
+    yield* page.press("[answer]");
+    yield* page.until(
+      "the two-field form",
+      (one) => formOpen(one) && one.shows("*headline:") && one.shows("*buttonLabel:"),
+    );
+    expect(page.repl.fake.prompts).toHaveLength(0);
+    return page;
+  }
+
+  function* recordedAnswers(page: ReplPage): Operation<readonly unknown[]> {
+    const { model } = yield* settledReading(page.repl);
+    const scope = model.entries[0]!.scope;
+    return [...scope.elicitations, ...scope.scopes.flatMap((child) => child.elicitations)].map(
+      (answer) => answer.answer,
+    );
+  }
+
+  function* suggestTwoFields(page: ReplPage): Operation<void> {
+    page.repl.fake.script({ reply: "<Output>Your cart is empty.</Output>" });
+    page.repl.fake.script({ reply: "<Output>Continue shopping</Output>" });
+    yield* page.press("Ask Sidekick · headline");
+    yield* page.until("the headline suggestion", (one) =>
+      one.shows("[S] suggests: Your cart is empty."),
+    );
+    yield* page.press("Ask Sidekick · buttonLabel");
+    yield* page.until(
+      "both field suggestions are visible together",
+      (one) =>
+        one.shows("[S] suggests: Your cart is empty.") &&
+        one.shows("[S] suggests: Continue shopping"),
+    );
+    const screen = page.screen();
+    const headlineRow = screen.locate("*headline:").row;
+    const headlineSuggestion = screen.locate("[S] suggests: Your cart is empty.").row;
+    const headlineUse = screen.locate("Use this answer · headline").row;
+    const headlineDecide = screen.locate("Let Sidekick decide once · headline").row;
+    const buttonRow = screen.locate("*buttonLabel:").row;
+    const buttonSuggestion = screen.locate("[S] suggests: Continue shopping").row;
+    const buttonUse = screen.locate("Use this answer · buttonLabel").row;
+    const buttonDecide = screen.locate("Let Sidekick decide once · buttonLabel").row;
+    expect(headlineRow).toBeLessThan(headlineSuggestion);
+    expect(headlineSuggestion).toBeLessThan(headlineUse);
+    expect(headlineUse).toBeLessThan(headlineDecide);
+    expect(headlineDecide).toBeLessThan(buttonRow);
+    expect(buttonRow).toBeLessThan(buttonSuggestion);
+    expect(buttonSuggestion).toBeLessThan(buttonUse);
+    expect(buttonUse).toBeLessThan(buttonDecide);
+  }
+
+  function* receivedTwoFields(
+    page: ReplPage,
+    expected: { readonly headline: string; readonly buttonLabel: string },
+    choosers: { readonly headline: "You" | "Sidekick"; readonly buttonLabel: "You" | "Sidekick" },
+  ): Operation<void> {
+    yield* page.until(
+      "the next question announces itself after both fields resolve",
+      (one) => !formOpen(one) && one.shows("[answer]"),
+    );
+    const receipt = page.screen();
+    const firstChoice = receipt.locate(`${choosers.headline} chose: ${expected.headline}`);
+    const secondChoice = receipt.locate(`${choosers.buttonLabel} chose: ${expected.buttonLabel}`);
+    const submitted = receipt.locate("Submitted");
+    const resumed = receipt.locate("Round 1 resumed.");
+    expect(secondChoice.row).toBe(firstChoice.row + 1);
+    expect(submitted.row - secondChoice.row).toBe(2);
+    expect(receipt.rows[submitted.row + 1]).toContain(`  headline: ${expected.headline}`);
+    expect(receipt.rows[submitted.row + 2]).toContain(`  buttonLabel: ${expected.buttonLabel}`);
+    expect(resumed.row - (submitted.row + 2)).toBe(2);
+    yield* page.press("[answer]");
+    yield* page.until(
+      "the second question received the validated two-field object",
+      (one) =>
+        formOpen(one) &&
+        one.shows(next) &&
+        one.shows(expected.headline) &&
+        one.shows(expected.buttonLabel),
+    );
+    expect(yield* recordedAnswers(page)).toEqual([expected]);
+    expect(page.screen().shows("Use this answer")).toBe(false);
+    expect(page.screen().shows("Let Sidekick decide once")).toBe(false);
+  }
+
+  it("two-field manual help resolves headline first then delegates buttonLabel", function* () {
+    const page = yield* twoFieldQuestion();
+    yield* suggestTwoFields(page);
+    yield* page.press("Use this answer · headline");
+    yield* page.until(
+      "headline resolves while buttonLabel remains actionable",
+      (one) =>
+        formOpen(one) &&
+        one.shows("You chose: Your cart is empty.") &&
+        !one.shows("[S] suggests: Your cart is empty."),
+    );
+    expect(page.screen().shows("Use this answer · headline")).toBe(false);
+    expect(page.screen().shows("Let Sidekick decide once · headline")).toBe(false);
+    expect(page.screen().shows("[S] suggests: Continue shopping")).toBe(true);
+    expect(page.screen().shows("Use this answer · buttonLabel")).toBe(true);
+    expect(page.screen().shows("Let Sidekick decide once · buttonLabel")).toBe(true);
+    expect(yield* recordedAnswers(page)).toEqual([]);
+    page.repl.fake.script({ reply: "<Output>Browse the shop</Output>" });
+    yield* page.press("Let Sidekick decide once · buttonLabel");
+    yield* receivedTwoFields(
+      page,
+      { headline: "Your cart is empty.", buttonLabel: "Browse the shop" },
+      { headline: "You", buttonLabel: "Sidekick" },
+    );
+    expect(page.repl.fake.prompts).toHaveLength(3);
+  });
+
+  it("two-field manual help delegates buttonLabel first then uses headline", function* () {
+    const page = yield* twoFieldQuestion();
+    yield* suggestTwoFields(page);
+    page.repl.fake.script({ reply: "<Output>Browse the shop</Output>" });
+    yield* page.press("Let Sidekick decide once · buttonLabel");
+    yield* page.until(
+      "buttonLabel resolves while headline remains actionable",
+      (one) =>
+        formOpen(one) &&
+        one.shows("Sidekick chose: Browse the shop") &&
+        !one.shows("[S] suggests: Continue shopping"),
+    );
+    expect(page.screen().shows("Use this answer · buttonLabel")).toBe(false);
+    expect(page.screen().shows("Let Sidekick decide once · buttonLabel")).toBe(false);
+    expect(page.screen().shows("[S] suggests: Your cart is empty.")).toBe(true);
+    expect(page.screen().shows("Use this answer · headline")).toBe(true);
+    expect(page.screen().shows("Let Sidekick decide once · headline")).toBe(true);
+    expect(yield* recordedAnswers(page)).toEqual([]);
+    yield* page.press("Use this answer · headline");
+    yield* receivedTwoFields(
+      page,
+      { headline: "Your cart is empty.", buttonLabel: "Browse the shop" },
+      { headline: "You", buttonLabel: "Sidekick" },
+    );
+    expect(page.repl.fake.prompts).toHaveLength(3);
+  });
+
+  it("submitting a two-field form with one resolved field and one empty required field keeps the Round waiting", function* () {
+    const page = yield* twoFieldQuestion();
+    page.repl.fake.script({ reply: "<Output>Your cart is empty.</Output>" });
+    yield* page.press("Ask Sidekick · headline");
+    yield* page.until("the headline suggestion", (one) =>
+      one.shows("[S] suggests: Your cart is empty."),
+    );
+    yield* page.press("Use this answer · headline");
+    yield* page.until("headline resolved locally", (one) =>
+      one.shows("You chose: Your cart is empty."),
+    );
+    yield* submitForm(page);
+    yield* page.until(
+      "validation rejects the missing required buttonLabel",
+      (one) => formOpen(one) && one.shows("must have required property 'buttonLabel'"),
+    );
+    expect(page.screen().shows("= Your cart is empty.")).toBe(true);
+    expect(yield* recordedAnswers(page)).toEqual([]);
+    yield* page.press("  = ", { after: "*buttonLabel:" });
+    yield* page.type("Browse the shop");
+    yield* page.key("Enter");
+    yield* receivedTwoFields(
+      page,
+      { headline: "Your cart is empty.", buttonLabel: "Browse the shop" },
+      { headline: "You", buttonLabel: "You" },
+    );
+    expect(page.repl.fake.prompts).toHaveLength(1);
+  });
+
+  it("editing a Sidekick-decided field attributes the final answer to the person", function* () {
+    const page = yield* twoFieldQuestion();
+    yield* suggestTwoFields(page);
+    page.repl.fake.script({ reply: "<Output>Browse the shop</Output>" });
+    yield* page.press("Let Sidekick decide once · buttonLabel");
+    yield* page.until("buttonLabel decided by Sidekick", (one) =>
+      one.shows("Sidekick chose: Browse the shop"),
+    );
+    yield* page.press("= Browse the shop");
+    yield* page.key("End");
+    yield* page.type(" now");
+    yield* page.until(
+      "manual edit clears Sidekick attribution on buttonLabel",
+      (one) => one.shows("= Browse the shop now") && !one.shows("Sidekick chose: Browse the shop"),
+    );
+    yield* page.press("Use this answer · headline");
+    yield* receivedTwoFields(
+      page,
+      { headline: "Your cart is empty.", buttonLabel: "Browse the shop now" },
+      { headline: "You", buttonLabel: "You" },
+    );
+  });
+
+  it("resolving one field while another field's help turn is pending keeps the Round waiting", function* () {
+    const page = yield* twoFieldQuestion();
+    yield* page.press("  = ", { after: "*buttonLabel:" });
+    yield* page.type("Shop");
+    yield* page.until("buttonLabel holds its partial draft", (one) =>
+      one.shows("*buttonLabel: Shop"),
+    );
+    yield* suggestTwoFields(page);
+    page.repl.fake.script({ held: true, reply: "<Output>Browse the shop</Output>" });
+    yield* page.press("Let Sidekick decide once · buttonLabel");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* page.until("buttonLabel decision is pending", (one) =>
+      one.shows("Waiting for Sidekick…"),
+    );
+    yield* page.press("Use this answer · headline");
+    yield* page.until(
+      "headline resolves locally while buttonLabel help stays pending",
+      (one) =>
+        formOpen(one) &&
+        one.shows("You chose: Your cart is empty.") &&
+        !one.shows("[S] suggests: Your cart is empty.") &&
+        one.shows("Waiting for Sidekick…"),
+    );
+    expect(yield* recordedAnswers(page)).toEqual([]);
+    page.repl.fake.releaseTurn();
+    yield* receivedTwoFields(
+      page,
+      { headline: "Your cart is empty.", buttonLabel: "Browse the shop" },
+      { headline: "You", buttonLabel: "Sidekick" },
+    );
+    expect(page.repl.fake.prompts).toHaveLength(3);
+  });
+
+  it("leaving the question drawer via History cancels pending help and restores help actions on return", function* () {
+    const page = yield* useReplPage({ size: { columns: 320, rows: 60 } });
+    yield* pasteDraft(page, "<Output>Previous step.</Output>");
+    yield* page.key("Tab");
+    yield* page.key("Tab");
+    yield* page.until("Round 1 Submit focused", (one) => one.shows(">Submit"));
+    yield* page.key("Enter");
+    yield* page.until("Round 1 completes", (one) => one.shows("1 ✓"));
+    yield* pasteDraft(page, source);
+    yield* page.key("Tab");
+    yield* page.key("Tab");
+    yield* page.until("Round 2 Submit focused", (one) => one.shows(">Submit"));
+    yield* page.key("Enter");
+    yield* page.until("the pending Round 2 question", (one) => one.shows("[answer]"));
+    yield* page.press("[answer]");
+    yield* page.until("the Round 2 headline form", (one) => formOpen(one) && one.shows(question));
+    yield* page.type("Your basket");
+    yield* page.until("draft typed in Round 2", (one) => one.shows("= Your basket"));
+    page.repl.fake.script({ held: true, reply: "<Output>Cancelled suggestion.</Output>" });
+    yield* page.press("Ask Sidekick");
+    yield* page.repl.fake.holdingTurns(1);
+    yield* page.until("help waiting in Round 2", (one) => one.shows("Waiting for Sidekick…"));
+    yield* page.press("History", { onRow: "[exit]" });
+    yield* page.until("History drawer showing Round 1 output", (one) => one.shows("  out"));
+    yield* page.press("out", { onRow: "  out" });
+    yield* page.until(
+      "reading earlier Round 1 cancels pending help",
+      (one) => one.shows("reading earlier") && one.shows("Answer Round 2") && sidekickIdle(one),
+    );
+    page.repl.fake.script({ reply: "<Output>Fresh suggestion.</Output>" });
+    yield* page.press("Answer Round 2");
+    yield* page.until(
+      "returning to Round 2 preserves the draft and restores Ask Sidekick",
+      (one) =>
+        formOpen(one) &&
+        one.shows("= Your basket") &&
+        one.shows("Ask Sidekick") &&
+        !one.shows("Waiting for Sidekick…"),
+    );
+    expect(page.screen().shows("Cancelled suggestion.")).toBe(false);
+    yield* page.press("Ask Sidekick");
+    yield* page.until(
+      "a fresh suggestion arrives after returning from History",
+      (one) => one.shows("[S] suggests: Fresh suggestion.") && one.shows("= Your basket"),
+    );
+    expect(page.repl.fake.prompts).toHaveLength(2);
   });
 });
