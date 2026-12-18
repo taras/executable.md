@@ -1972,7 +1972,8 @@ keeps the source, focus, text selection and scroll through child return,
 selected component return and Round completion.
 
 The standard button at the top right shows a static cyan (`#7fd3e8`)
-**● running**. Activating it follows the instruction executing at that moment
+**● running**. Hovering over the button or focusing it with the keyboard displays
+**Follow running component** below it. Activating it follows the instruction executing at that moment
 and resumes automatic following. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
 final Output. The selected innermost breadcrumb opens the Entries catalog and

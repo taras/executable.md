@@ -551,6 +551,7 @@ retained session again to verify that the current viewport supplies the size.
 | `Terminal.Focus` | `target="sidekick-composer"` focuses the composer through visible controls and waits for its edge to show focus. |
 | `Terminal.Type` | `text` is pasted into the focused field, preserving punctuation and line breaks. |
 | `Terminal.Key` | `key` sends a named key to the current focus. |
+| `Terminal.Hover` | Moves the pointer to `at={{ row, column }}` in the production PTY without pressing a button. |
 | `Terminal.Click` | Sends a primary-button press at the viewport cell supplied as `at={{ row, column }}`. |
 | `Terminal.Resize` | `columns` and `rows` resize the viewport. During a launch this resizes both the PTY and its emulator. Between launches it sets the size of the next launch. |
 | `Repl.Panes.Round` | In the three-pane layout, waits for `text` in the visible Round body. `as` binds the pane’s `heading`, `body` and `bar` from one terminal frame. Reading leaves focus and selection alone. |

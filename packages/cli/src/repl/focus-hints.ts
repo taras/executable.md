@@ -1,7 +1,7 @@
 import { close, fixed, open, text } from "../../generated/tty/mod.js";
 import type { Op } from "../../generated/tty/mod.js";
 import { flatten } from "./layout.ts";
-import type { ReplBox, ReplBoxProps } from "./layout.ts";
+import type { ReplBounds, ReplBox, ReplBoxProps } from "./layout.ts";
 import { BOLD, REPL_PALETTE, terminalColour } from "./presentation-style.ts";
 import type { ReplMeasured } from "./renderer.ts";
 import type { ReplRoute } from "./route.ts";
@@ -182,4 +182,21 @@ export function focusHintOps(
   }
   ops.push(close());
   return ops;
+}
+
+export const FOLLOW_RUNNING_COMPONENT = "Follow running component";
+
+export function followTooltipOps(button: ReplBounds): Op[] {
+  const label = FOLLOW_RUNNING_COMPONENT;
+  return [
+    open("work:follow-tooltip", {
+      layout: { width: fixed(label.length), height: fixed(1) },
+      floating: floating(
+        Math.max(0, Math.floor(button.x + button.width) - label.length),
+        Math.ceil(button.y + button.height),
+      ),
+    }),
+    text(label, { color: PANEL_INK, bg: PANEL_COLOUR }),
+    close(),
+  ];
 }

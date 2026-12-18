@@ -471,6 +471,12 @@ export function useDriver(options: Launch) {
               send(input);
               return null;
             }
+            case "hover":
+              if (command.at.row >= size.rows || command.at.column >= size.columns) {
+                throw new Error("Hover cell is outside the viewport");
+              }
+              send(`\x1b[<35;${command.at.column + 1};${command.at.row + 1}M`);
+              return null;
             case "click":
               if (command.at.row >= size.rows || command.at.column >= size.columns) {
                 throw new Error("Click cell is outside the viewport");

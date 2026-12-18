@@ -151,19 +151,32 @@ export function roundDocument(
       inspection: "Markdown definition",
     },
   ];
-  const entered: { region: Region; element: SourceElement; call: ReplOccurrence }[] = [];
+  const catalogPaths = new Map([[entry.scope, crumbs[0].scopes]]);
+  const entered: {
+    region: Region;
+    element: SourceElement;
+    call: ReplOccurrence;
+    content?: Region;
+  }[] = [];
   let body: Region | undefined = document(sources, entry.scope);
-  for (const current of chain) {
-    if (body === undefined) {
+  for (const [index, current] of chain.entries()) {
+    // A definition can forward its caller's content through another pair.
+    // Resume at the authored slot while the breadcrumb keeps the full lineage.
+    let currentSite: SourceElement | undefined = body && site(body, current);
+    if (!currentSite) {
+      const owner = entered.findLastIndex((frame) => frame.content && site(frame.content, current));
+      if (owner >= 0) {
+        body = entered[owner].content;
+        currentSite = body && site(body, current);
+        entered.length = owner + 1;
+      }
+    }
+    if (!body || !currentSite) {
       return undefined;
     }
-    const currentSite = site(body, current);
-    if (currentSite === undefined) {
-      return undefined;
-    }
-    const parent = entered.at(-1)?.call;
-    entered.push({ region: body, element: currentSite, call: current });
     const { opening, closing } = currentSite;
+    const content: Region | undefined = closing && pairedContent(body, opening.end, closing.start);
+    entered.push({ region: body, element: currentSite, call: current, content });
     const end = (closing ?? opening).end;
     const matches: ReplScope[] = body.scope.scopes.filter(
       (scope) =>
@@ -173,7 +186,7 @@ export function roundDocument(
     );
     // Re-entering the same written site can record a fresh definition. Match
     // the retained admission in occurrence order within this caller.
-    const ordinal = (children.get(parent?.key) ?? [])
+    const ordinal = (children.get(current.parent) ?? [])
       .filter(
         (call) =>
           call.name === current.name &&
@@ -183,22 +196,23 @@ export function roundDocument(
       .indexOf(current);
     const admitted = matches[ordinal];
     const imported = admitted?.path.endsWith(".md") ? admitted : undefined;
-    const scopes = crumbs[crumbs.length - 1].scopes;
+    const scopePath = catalogPaths.get(body.scope) ?? crumbs[0].scopes;
+    const scopes = admitted ? [...scopePath, admitted.key] : scopePath;
+    if (admitted) {
+      catalogPaths.set(admitted, scopes);
+    }
     crumbs.push({
       key: current.key,
       name: current.name,
-      scopes: admitted ? [...scopes, admitted.key] : scopes,
+      scopes,
       source: imported?.source ?? body.source.slice(opening.start, end),
       inspection: imported ? "Markdown definition" : "Invocation",
     });
     const definition: Region | undefined = imported && document(sources, imported);
-    const next = chain[entered.length];
+    const next = chain[index + 1];
     // A Markdown pair can execute its own instructions or project the caller’s
     // children. Their recorded positions belong to different source regions.
-    body =
-      closing && !(definition && next && site(definition, next))
-        ? pairedContent(body, opening.end, closing.start)
-        : definition;
+    body = content && !(definition && next && site(definition, next)) ? content : definition;
   }
 
   const last = crumbs[crumbs.length - 1];
@@ -215,13 +229,22 @@ export function roundDocument(
     if (!region) {
       return;
     }
-    const parent = chain[depth - 1];
+    const parent = entered[depth - 1]?.call;
     const replacements = new Map<number, { end: number; text: string }>();
-    for (const call of children.get(parent?.key) ?? []) {
+    const siblings = children.get(parent?.key) ?? [];
+    const contributions = [...siblings];
+    for (const call of contributions) {
+      // A returned projected child may have run below an intervening
+      // definition. Only calls written in this paired interval replace text.
+      const element = site(region, call);
+      if (!element && entered[depth - 1]?.content === region) {
+        for (const child of children.get(call.key) ?? []) {
+          contributions.push(child);
+        }
+      }
       if (call.phase !== "settled") {
         continue;
       }
-      const element = site(region, call);
       if (element !== undefined) {
         replacements.set(element.opening.start, {
           end: (element.closing ?? element.opening).end,

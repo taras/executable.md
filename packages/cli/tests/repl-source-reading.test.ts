@@ -309,6 +309,69 @@ describe("inline Round reading", () => {
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
   });
 
+  it("reads the caller’s Markdown child through two forwarding definitions", function* () {
+    const source = "<C>\n  <B />\n</C>";
+    const content = "<Content />";
+    const c = scope({
+      kind: "component",
+      key: "C-1",
+      name: "C",
+      path: "C.md",
+      position: at(0),
+      source: "<D>\n  <Content />\n</D>",
+      scopes: [
+        scope({
+          kind: "component",
+          key: "D-1",
+          name: "D",
+          source: content,
+          path: "D.md",
+          position: { ...at(0), path: "C.md" },
+        }),
+      ],
+    });
+    const b = scope({
+      kind: "component",
+      key: "B-1",
+      name: "B",
+      path: "B.md",
+      position: at(source.indexOf("<B")),
+      source: "<CountParcel />",
+    });
+    const entry = entryOf(source, { scope: scope({ source, scopes: [c, b] }) });
+    const calls = [
+      { name: "C", position: c.position },
+      { name: "D", parent: "entry-1#1", position: c.scopes[0].position },
+      { name: "B", parent: "entry-1#2", position: b.position },
+      { name: "CountParcel", parent: "entry-1#3", position: { ...at(0), path: "B.md" } },
+    ];
+    const sources = roundSources();
+    const live = roundDocument(entry, observing(calls), undefined, undefined, sources);
+    expect(live?.crumbs.map((crumb) => crumb.name)).toEqual([
+      "Round 1",
+      "C",
+      "D",
+      "B",
+      "CountParcel",
+    ]);
+    expect(live?.crumbs.find((crumb) => crumb.name === "B")?.scopes).toEqual(["entry-1", "B-1"]);
+    expect(documentLines(live?.passages ?? []).map((line) => line.text)).toEqual([
+      "<C>",
+      "  <CountParcel />",
+      "</C>",
+    ]);
+    const returned = observing(
+      calls.map((call, i) =>
+        i === 0 ? call : { ...call, phase: "settled", rendered: "Parcel counted." },
+      ),
+    );
+    expect(
+      documentLines(
+        roundDocument(entry, returned, undefined, undefined, sources)?.passages ?? [],
+      ).map((line) => line.text),
+    ).toEqual(["<C>", "  Parcel counted.", "</C>"]);
+  });
+
   it("preserves the authored columns of a multiline delimiter at both sizes", () =>
     withRenderer(function* (renderer) {
       const text = '  <Sleep\n    duration="10s"\n  />';
@@ -582,6 +645,7 @@ describe("inline Round reading", () => {
     });
     expect(followInput(runningState, runningModel, runningLive)).toMatchObject({
       label: "● running",
+      name: "Follow running component",
       select: "live",
     });
 

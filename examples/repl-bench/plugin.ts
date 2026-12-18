@@ -785,6 +785,14 @@ const terminalActions = [
     ["name"],
   ),
   registration(
+    "Terminal.Hover",
+    function* (props) {
+      yield* action({ action: "hover", at: point.parse(props.at) });
+    },
+    { at: cell },
+    ["at"],
+  ),
+  registration(
     "Terminal.Click",
     function* (props) {
       yield* action({ action: "click", at: point.parse(props.at) });
