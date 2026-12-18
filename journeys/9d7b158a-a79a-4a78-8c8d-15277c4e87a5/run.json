@@ -1,0 +1,39 @@
+{
+  "id": "9d7b158a-a79a-4a78-8c8d-15277c4e87a5",
+  "revision": "a6cb73cceed1be5be590242852d81b5202c1842f",
+  "dirty": false,
+  "columns": 160,
+  "rows": 36,
+  "entry": "/private/tmp/ready-1745/packages/cli/src/deno.ts",
+  "worktree": "/private/tmp/ready-1745",
+  "command": [
+    "deno",
+    "run",
+    "--allow-all",
+    "--quiet",
+    "--cached-only",
+    "--frozen",
+    "--node-modules-dir=none",
+    "--config",
+    "/private/tmp/ready-1745/deno.json",
+    "/private/tmp/ready-1745/packages/cli/src/deno.ts",
+    "repl",
+    "--deny-all",
+    "--sidekick-agent",
+    "/private/tmp/ready-1745/examples/repl-bench/fixtures/dispatch-receipt.md",
+    "--sidekick-acp",
+    "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-zM1ws9/sidekick.json"
+  ],
+  "denoDir": "/Users/tarasmankovski/Library/Caches/deno",
+  "directory": "/private/tmp/ready-1745/.bench/9d7b158a-a79a-4a78-8c8d-15277c4e87a5",
+  "cwd": "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-tempdir-Qvfkub",
+  "home": "/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-zM1ws9",
+  "attachment": "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-zM1ws9/sidekick.json",
+  "args": [
+    "--deny-all",
+    "--sidekick-agent",
+    "/private/tmp/ready-1745/examples/repl-bench/fixtures/dispatch-receipt.md",
+    "--sidekick-acp",
+    "/private/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-zM1ws9/sidekick.json"
+  ]
+}

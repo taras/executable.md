@@ -1,0 +1,20 @@
+ XMD REPL session 550aa3928a494… Ready for Round 2  [ ] Show token usage
+     Sessions    * Rounds      Sidekick                                 
+ Receipt · turn 4                                             Round 1 › 
+> Source                              Output                            
+                                                                        
+                                                                        
+  <Let as="entry" select="code">                                        
+    ```xmd                                                              
+    <Output>Checkout output witness.</Output>                           
+    ```                                                                 
+  </Let>                                                                
+  <REPL.EntryInput>{entry}</REPL.EntryInput>                            
+  <REPL.Submit />                                                       
+  <REPL.Entry.Output entry={1} />                                       
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+  + New Round                                                           
+ History   1 ✓  ── HEAD · SETTLED                                 [exit]

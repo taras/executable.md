@@ -1,0 +1,20 @@
+ XMD REPL session f94e61231b3d6… Ready for Round 2  [ ] Show token usage
+     Sessions      Rounds    * Sidekick    + New Round                  
+   SIDEKICK    TODO                                                     
+                                                                        
+  │[U] Review checkout.                                                 
+       ↳ [X] REPL.Environment result sent to Sidekick                   
+                                                                        
+────────────────────────────────────────────────────────────────────────
+ XMD · automatic feedback                                               
+ Enter activates · Esc closes · Tab regions Alt↑↓ · In Content:         
+ PageUp/PageDown reads more content. Arrows and Home/End keep editing   
+ a field. · Wheel scrolls the reading under your pointer, three         
+ displayed rows per tick. It stops before hiding the focused control.   
+ REPL.EntryInput · REPL.Submit · REPL.Entry.Output                      
+   linked entry Round 1 ›                                               
+ Outcome · ✓ COMPLETED                                                  
+ Output · Checkout output witness.                                      
+ > Show recorded feedback                                               
+   [close]                                                              
+ History   1 ✓  ── HEAD · SETTLED                                 [exit]

@@ -1,0 +1,36 @@
+ XMD REPL  session 6b9607b80da918ee4b8b426037f6bf74 Ready for Round 2                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ ──────────────────────────────────────────────────────│   SIDEKICK    TODO    BINDINGS                                      
+                                     XMD · automatic feedback                             │                                                                     
+ ── Round 1 ──                       Round 1 result sent to Sidekick                      │  │[U] Initialize this Sidekick for an ACP attachment. Reply         
+   scripted · 23ad8662135439269d76…  REPL.EntryInput · REPL.Submit · REPL.Entry.Output    │  │    briefly in an Output region that you are ready, without       
+   [U] Initialize this Sidekick fo…    linked entry Round 1 ›                             │  │    submitting an entry or changing the draft.                    
+   [S] Conversation fixture ready.   Outcome · ✓ COMPLETED                                │                                                                     
+   [U] Review checkout.              Output · Checkout output witness.                    │   [S] Conversation fixture ready.                                   
+   [X] REPL.Environment result sen…  > Show recorded feedback                             │                                                                     
+   [X] Round 1 result sent to Side…                                                       │  │[U] Review checkout.                                              
+   [S] Checkout review complete.                                                          │       ↳ [X] REPL.Environment result sent to Sidekick                
+                                                                                          │                                                                     
+                                                                                          │   [R] Round 1 · ✓ completed ›                                       
+                                                                                          │       Checkout output witness.                                      
+                                                                                          │       ↳ [X] Round 1 result sent to Sidekick                         
+                                                                                          │                                                                     
+                                                                                          │   [S] Checkout review complete.                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │                                                                     
+                                                                                          │  scripted                                                  ∞  Send  
+                                                                                          │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                                                                          │ │ Send sidekick a message                                         │ 
+                                                                                          │ │                                                                 │ 
+                                                                                          │ │                                                                 │ 
+                                       [close]                                            │ └─────────────────────────────────────────────────────────────────┘ 
+ History   1 ✓  ── HEAD · SETTLED                                                                                                           [exit]   + New Round

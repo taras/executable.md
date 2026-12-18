@@ -1,0 +1,20 @@
+ XMD REPL session 1bdfc8362c6cc… Ready for Round 1  [ ] Show token usage
+     Sessions    * Rounds      Sidekick                                 
+ Receipt · turn 3                                       Recorded packet 
+  Source                            > Output                            
+                                                                        
+  barcode.txt                                                           
+  01234567890123456789012345678901234567890123456789012345678901234567  
+  890123456789                                                          
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+  + New Round                                                           
+ History   ── HEAD · EMPTY                                        [exit]

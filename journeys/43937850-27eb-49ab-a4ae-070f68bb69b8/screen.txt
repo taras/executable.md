@@ -1,0 +1,20 @@
+ XMD REPL session c4e22ece15175… Ready for Round 2  [ ] Show token usage
+     Sessions    * Rounds      Sidekick                                 
+ Receipt · turn 5                                       Recorded packet 
+  Source                            > Output                            
+                                                                        
+  labels/second.md                                                      
+  Second parcel: green ribbon.                                          
+                                                                        
+  Round submission declined                                             
+                                                                        
+  The draft was empty. No Round started.                                
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+  + New Round                                                           
+ History   1 ✓  ── HEAD · SETTLED                                 [exit]

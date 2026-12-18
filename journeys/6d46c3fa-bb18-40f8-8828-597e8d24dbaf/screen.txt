@@ -1,0 +1,20 @@
+ XMD REPL session ffbdcccffb83f… Ready for Round 8  [ ] Show token usage
+     Sessions    * Rounds      Sidekick                                 
+ Receipt · turn 3                         > Round 2 ›   Next link (2/7) 
+  Source                              Output                            
+                                                                        
+  REPL.EntryInput                                                       
+                                                                        
+  Entry input updated.                                                  
+                                                                        
+  REPL.Submit                                                           
+                                                                        
+  Entry entry-1 completed.                                              
+  Duration: 0.071 seconds.                                              
+  Output length: 11 Unicode code points.                                
+  Read what it printed with <REPL.Entry.Output entry={1} />.            
+                                                                        
+  REPL.EntryInput                                                       
+                                                                        
+  + New Round                                                           
+ History   1 ✓  3 ✓  4 ✓  5 ✓  6 ✓  7 ✓  ── HEAD · SETTLED        [exit]
