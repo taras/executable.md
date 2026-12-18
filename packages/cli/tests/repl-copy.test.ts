@@ -432,7 +432,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
-    const source = "<Output>\n<If condition={true}>\nParcel A17\n</If>\n</Output>";
+    const source = "<Output>\n<If condition={true}>\nParcel A17\n    \nLabel\tB\n</If>\n</Output>";
     yield* submitRoundSource(page, source);
     const screen = yield* openRoundSourceTab(page);
     const scope = roundPaneScope(screen);
