@@ -4,7 +4,8 @@
 <Test name="#971 layout keeps Sidekick visible at each supported width" timeout="40s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="› No Round yet" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
       <Terminal.WaitForText text="BINDINGS" row={1} as="bindingsWide" />
@@ -12,7 +13,8 @@
       <Terminal.WaitForText text="History" row={35} />
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+      <Terminal.WaitForText text="Sessions" row={1} />
+      <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} />
       <Terminal.WaitForText text="History" row={29} />
       <Terminal.Screenshot name="layout-medium" />
@@ -25,7 +27,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="No Round yet" as="round" />
       <AssertEquals actual={round.row > composer.row} expected={true} />
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} present={false} />
+      <Terminal.WaitForText text="Transcript" row={1} present={false} />
       <Terminal.WaitForText text="History" row={19} />
       <Terminal.Screenshot name="layout-narrow" />
     </XMD.Repl>

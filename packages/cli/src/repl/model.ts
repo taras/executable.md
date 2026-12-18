@@ -199,6 +199,8 @@ export interface ReplAgentTurn {
   readonly agent: string;
   /** The provider's name for the conversation, empty where none was reached. */
   readonly sessionKey: string;
+  /** The authored `<Session name>` for the conversation, when available. */
+  readonly sessionName?: string | undefined;
   readonly agentSessionId: string | undefined;
   readonly status: "completed" | "failed" | "cancelled";
   readonly stopReason: string | undefined;
@@ -1491,6 +1493,7 @@ function agentTurn(
     position: freeze({ ...position }),
     agent: record.agent,
     sessionKey: record.sessionKey,
+    ...(record.sessionName === undefined ? {} : { sessionName: record.sessionName }),
     agentSessionId: record.agentSessionId,
     status: record.status,
     usage: projectUsage(record.usage),

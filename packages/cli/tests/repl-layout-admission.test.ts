@@ -1891,7 +1891,7 @@ describe("Owned Transcript control geometry", () => {
     const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
     const state = reduceRepl(
       initialState("owned"),
-      { kind: "toggle-session-filter" },
+      { kind: "select-conversation-tab", tab: "sessions" },
       model,
       live,
     ).state;
@@ -1903,13 +1903,14 @@ describe("Owned Transcript control geometry", () => {
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const sidebar = observed.regionOf("box:sidebar");
-      expect(within(sidebar, observed.boundsOf("sessions:all"))).toBe(true);
+      expect(within(sidebar, observed.boundsOf("conversation:tab:sessions"))).toBe(true);
+      expect(within(sidebar, observed.boundsOf("conversation:tab:transcript"))).toBe(true);
       expect(observed.boundsOf("sessions:later")).toBeUndefined();
-      const target = observed.boundsOf("sessions:all");
+      const target = observed.boundsOf("conversation:tab:sessions");
       if (target === undefined) {
-        throw new Error("the Transcript placed no All choice");
+        throw new Error("the conversation pane placed no Sessions tab");
       }
-      expect(presenter.grid.textIn(target).join(" ")).toContain("All conversations");
+      expect(presenter.grid.textIn(target).join(" ")).toContain("Sessions");
     }
   });
 });

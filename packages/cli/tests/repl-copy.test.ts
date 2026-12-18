@@ -509,12 +509,15 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
 
     const fullEvent = "Receipt A17 reconciled. Three items matched.";
-    page.repl.fake.script({ reply: `<Output>${fullEvent}</Output>\n` });
-    yield* sendMessage(page, "reconcile status");
+    page.repl.fake.script({ reply: "Reconciled ok." });
+    yield* submitRoundSource(
+      page,
+      `<Session name="review"><Prompt text=${JSON.stringify(fullEvent)} /></Session>\n`,
+      1,
+    );
     yield* page.until(
       "truncated event row in Transcript",
-      (one) =>
-        sidekickIdle(one) && one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
+      (one) => one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
     );
 
     const beforeDrag = page.screen();
@@ -532,19 +535,17 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(rowStart, rowRightEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toHaveLength(1);
-    // Exact visible message prefix only: excludes `[S]`, the synthetic `…` cut
-    // mark and the hidden `"Three items matched."` suffix.
     expect(clipboard.writes[0]).toBe("Receipt A17 reconciled. Thr");
     expect(clipboard.writes[0]).not.toContain("\u2026");
     expect(clipboard.writes[0]).not.toContain("Three items matched.");
-    expect(clipboard.writes[0]).not.toContain("[S]");
+    expect(clipboard.writes[0]).not.toContain("[A]");
     const transcriptReceipt = yield* page.until(
       "Transcript copy receipt matching exact visible character count",
       (one) => one.shows("Copied 27 characters"),
     );
     assertLowerRightReceipt(transcriptReceipt, "Copied 27 characters");
     // Inspection drawer did NOT open; Transcript route stays selected.
-    expect(transcriptReceipt.shows("Sidekick · 1 saved turn")).toBe(false);
+    expect(transcriptReceipt.shows("Originating Round  Round 1")).toBe(false);
 
     // Scenario 4: press and release on that same Transcript row without dragging.
     const writesBeforeClick = clipboard.writes.length;
@@ -555,10 +556,10 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const opened = yield* page.until(
       "event details opened with hidden suffix",
       (one) =>
-        one.shows("Sidekick · 1 saved turn") &&
+        one.shows("Originating Round  Round 1") &&
         one.found("Three items matched.", roundPaneScope(one)) === 1,
     );
-    expect(opened.shows("Sidekick · 1 saved turn")).toBe(true);
+    expect(opened.shows("Originating Round  Round 1")).toBe(true);
     expect(clipboard.writes).toHaveLength(writesBeforeClick);
   });
 
@@ -567,14 +568,16 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
 
-    page.repl.fake.script({ failure: "provider timeout" });
-    yield* sendMessage(page, "Check ledger");
-    const ready = yield* page.until("failed turn row in Transcript", (one) => {
+    page.repl.fake.script({ held: true, reply: "Ledger checked." });
+    yield* intoDraft(page);
+    yield* page.type('<Session name="review"><Prompt text="Check ledger" /></Session>');
+    yield* page.until("draft holds prompt", (one) => one.shows("Check ledger"));
+    yield* page.press("Submit", { onRow: "Discard" });
+    const ready = yield* page.until("running turn row in Transcript", (one) => {
       const scope = transcriptPaneScope(one);
       return (
-        sidekickIdle(one) &&
         one.found("Check ledger", scope) === 1 &&
-        one.found("failed", scope) === 1
+        (one.found("queued", scope) === 1 || one.found("streaming", scope) === 1)
       );
     });
 
@@ -587,12 +590,14 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(start, pastRowEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toEqual(["Check ledger"]);
-    expect(clipboard.writes[0]).not.toContain("failed");
+    expect(clipboard.writes[0]).not.toContain("queued");
     expect(clipboard.writes[0]).not.toContain("\u2026");
-    const receipt = yield* page.until("failed turn copy receipt excluding status suffix", (one) =>
-      one.shows("Copied 12 characters"),
+    const receipt = yield* page.until(
+      "non-completed turn copy receipt excluding status suffix",
+      (one) => one.shows("Copied 12 characters"),
     );
     assertLowerRightReceipt(receipt, "Copied 12 characters");
+    page.repl.fake.releaseTurn();
   });
 
   it("Scenario 6: Round Output and receipt details use pane-local selection without cross-pane leakage", function* () {

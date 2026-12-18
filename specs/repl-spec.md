@@ -1020,15 +1020,37 @@ file that holds somebody's conversations is the one answer that cannot be
 corrected later. An execution with no Sidekick installation has one list and says
 so when it is empty.
 
-The **Transcript column** of the staged workspace — and its narrow outlet —
-shows the same work as **one displayed list**, with no section heading over
-either owner. That is what the person who accepted this screen asked for. It is a
-presentation and nothing more: the two owners keep their separate domains, each
-keeps its own recorded order, each row keeps its own destination, and every row
-says whose work it is and which conversation it was in. The two orders are shown
-one after the other and never interleaved, so this list still claims no order
-across the two files. Everything the sections say below about what each owner
-holds, what a row means and how a conversation filters is true of this list too.
+The **conversation pane** of the staged workspace — and its narrow outlet —
+offers two peer tabs, **Sessions** and **Transcript**, in place of an All
+sessions dropdown. Both tabs group entry-agent work strictly by each turn's
+recorded originating Round rather than by the currently selected Round, with
+inline actionable Round dividers that open that Round's Output in the shared
+Source/Output reader. Private Sidekick chat has no Round order and remains in
+the Sidekick conversation outside the Round timeline.
+
+**Sessions** lists each exact participating session once per Round, showing
+agent identity and the authored `<Session name>` where available (or `Unnamed
+session`) without raw opaque keys or `from` suffixes. Distinct sessions that
+share an authored name remain separate rows identified by their exact provider
+key. One blank row separates Round groups while session rows within a Round
+stay consecutive. Activating a session row opens **Transcript** with an active
+exact-session filter and a **Clear** control that restores the unfiltered feed.
+
+**Transcript** shows chronological Round-owned messages under their originating
+Round dividers, keeping all participating Round dividers in order under
+filtering including empty groups. The first item stays adjacent to its divider,
+independent messages are separated by one blank terminal row, and wrapped
+continuations, associated status and failure or interruption diagnostics stay
+adjacent to their owning message. Session headings, opaque identifiers and
+routine `stopped: end_turn` notices are omitted from the normal feed.
+
+Both tabs retain independent selection, keyboard position and scroll offset.
+Activating a message opens its recorded event for inspection (showing the
+originating Round and exact raw session key); **Back** or Escape restores the
+originating tab, filter, keyboard focus and terminal row. Transcript follows
+arrivals at the bottom; while scrolled up it keeps older text pinned through
+repeated arrivals, presents a single **jump to latest** control, and resumes
+following after activation.
 
 **Entry agents** shows every Agent turn the entries did, in one order: the turns
 the history retains, then the turns this process is watching, by the order they
@@ -1095,10 +1117,10 @@ writing usage.
 
 Conversations are the provider's own session keys, offered in Entry agents order
 and then Sidekick order, each owner earliest-observed first and a duplicate
-key offered once: above the Sessions surface's own list, and behind the **All
-sessions** selector at the head of the Transcript. A queued turn belongs to none of them yet, and the name the document
-gave its `<Session>` is not an answer to which conversation a provider opened, so
-a turn without one appears under **All sessions** and nowhere else. A Sidekick turn's key is the one its own saved record names — a failed or
+key offered once above the Sessions surface's own list, and by originating
+Round in the staged **Sessions** tab. A queued turn belongs to none of them yet, and the name the document
+gave its `<Session>` is retained for display rather than as a session key, so
+two sessions with the same authored name remain distinct by provider key. A Sidekick turn's key is the one its own saved record names — a failed or
 cancelled record included — and an earlier turn's key is never substituted for a
 later one's. The conversation a successful publication names belongs to its own
 live turn before anything is acknowledged, and it still does not make that turn
