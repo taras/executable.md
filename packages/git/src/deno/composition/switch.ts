@@ -91,13 +91,13 @@ export function* performSwitch(
     gitRefused(SWITCH, "invalid-branch");
   }
 
-  // Git runs where the element was written; what it answers about is the
-  // checkout that directory belongs to.
-  const { git, workingDirectory, directory } = checkout;
+  // Git runs at the selected checkout's root rather than where the element was
+  // written: a directory inside a nested repository would otherwise be the
+  // repository Git discovered.
+  const { git, directory } = checkout;
   if (yield* branchExists(git, directory, branch)) {
     yield* switchBranch(git, {
       operation: SWITCH,
-      workingDirectory,
       checkout: directory,
       branch,
       start: undefined,
@@ -114,7 +114,6 @@ export function* performSwitch(
   }
   yield* switchBranch(git, {
     operation: SWITCH,
-    workingDirectory,
     checkout: directory,
     branch,
     start,
