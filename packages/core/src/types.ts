@@ -23,6 +23,12 @@ export type Segment =
   | ExecOutputSegment
   | ErrorSegment;
 
+export interface RenderSource {
+  readonly start: SourcePosition;
+  readonly end: SourcePosition;
+  readonly lowercaseOutput?: SourcePosition;
+}
+
 export interface TextSegment {
   type: "text";
   content: string;

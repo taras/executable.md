@@ -433,3 +433,6 @@ export { searchProjectFiles, SearchProject } from "./src/project-search.ts";
 
 export { applyUnifiedDiff, sourceLines, UnifiedDiffError } from "./src/unified-diff.ts";
 export type { SourceLine } from "./src/unified-diff.ts";
+
+export { observeDocument } from "./src/document-observations.ts";
+export type { DocumentObservations } from "./src/document-observations.ts";

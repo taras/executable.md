@@ -15,6 +15,7 @@ import {
 import { asFilesFatal } from "@executablemd/runtime/files";
 import type { FilesFatalFailure } from "@executablemd/runtime/files";
 import { InvocationTeardownError } from "./invocation.ts";
+import { ExpansionObservations } from "./document-observations.ts";
 import type { ErrorSegment } from "./types.ts";
 
 /**
@@ -123,9 +124,16 @@ export function* documentationError(
   // Membership, not value: a component can throw `undefined`, and that is still
   // the exact value this failure was translated from. Only a segment with no
   // attribution has no own cause at all.
-  return causes?.has(segment)
+  const error = causes?.has(segment)
     ? new DocumentationError(segment, mode, { cause: causes.get(segment) })
     : new DocumentationError(segment, mode);
+  // A checked exit can settle from the same segment again after a printing boundary.
+  const failures = (yield* ExpansionObservations.get())?.failures;
+  const observation = failures?.get(segment);
+  if (observation !== undefined) {
+    failures?.set(error, observation);
+  }
+  return error;
 }
 
 /**

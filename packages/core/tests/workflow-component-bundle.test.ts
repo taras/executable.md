@@ -37,10 +37,10 @@ import type { DurableEvent, Json } from "@executablemd/durable-streams";
 import { Component } from "../src/component-api.ts";
 import { collect } from "../src/collect.ts";
 import { execute } from "../src/execute.ts";
-import { executeInstalled } from "../host.ts";
+import { executeInstalled, observeDocument } from "../host.ts";
 import type { ExecutionInstallation, WorkflowBundleComponent } from "../host.ts";
 import { registerComponents } from "../src/components/registration.ts";
-import { retainedSource } from "../src/root-source.ts";
+import { INLINE_SOURCE_PATH, inlineSource, retainedSource } from "../src/root-source.ts";
 import type { ComponentDefinition, FunctionComponentDefinition } from "../src/types.ts";
 
 const ROOT_PATH = "workflows/loop.md";
@@ -157,6 +157,25 @@ describe("Tier WB — a bundled name resolves to its pinned source", () => {
   beforeEach(journalBeforeEach("packages/core/tests/workflow-component-bundle.test.ts"));
   it("WB1: a declared name resolves with no component search path", function* () {
     expect(yield* run("<Discovery />\n")).toContain("Discovery ran.");
+  });
+
+  it("retains suppressed text locations when a bundle verifies the inline root", function* () {
+    const source = "<If condition={true}>\nHidden text.\n</If>\n<Output>Visible.</Output>";
+    const stream = yield* useJournalStream(INLINE_SOURCE_PATH);
+    const observations = observeDocument();
+    const execution = yield* executeInstalled(
+      { ...inlineSource(source), stream, includes: [] },
+      [installation(BUNDLE)],
+      { observations },
+    );
+
+    expect(yield* collect(execution)).toBe("Visible.");
+    expect(observations.suppressed).toEqual([
+      {
+        start: { path: INLINE_SOURCE_PATH, offset: 22, line: 2, column: 1 },
+        end: { path: INLINE_SOURCE_PATH, offset: 33, line: 2, column: 12 },
+      },
+    ]);
   });
 
   it("WB2: a bundled component may import another bundled component", function* () {

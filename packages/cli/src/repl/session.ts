@@ -89,9 +89,10 @@ import type { GeneratedSelection } from "@executablemd/core/api";
 import { API, Permissions } from "@executablemd/runtime";
 import { Stdio } from "@effectionx/process";
 import type { ReplCommandChunk, ReplCommandOutput } from "./command-output.ts";
-import { executeInstalled } from "@executablemd/core/host";
+import { executeInstalled, observeDocument } from "@executablemd/core/host";
 import { useGeneratedFallback } from "../evaluation-profile.ts";
 import type {
+  DocumentObservations,
   ExecutionDeclaration,
   ExecutionInstallation,
   HostExecution,
@@ -570,6 +571,7 @@ export interface ReplSubmission {
   join(): Operation<Result<unknown>>;
   /** Read this execution's final stream value after its consumer and cleanup join. */
   output(): Operation<Result<ReplPrinting>>;
+  observations?(): DocumentObservations | undefined;
 }
 
 /** What starting or reopening a session needs. */
@@ -673,6 +675,7 @@ interface ReplEntryTask {
   /** Resolves with how this entry's execution finished. */
   readonly finished: Operation<Result<unknown>>;
   output(): Result<ReplPrinting>;
+  observations(): DocumentObservations | undefined;
   stopped?: Operation<Result<void>>;
   admit(outcome: Result<void>): void;
   settle(outcome: Result<unknown>): void;
@@ -1506,6 +1509,7 @@ function* start(
       return {
         entry: held.key,
         startedAt: held.startedAt,
+        observations: held.observations,
         *join(): Operation<Result<unknown>> {
           const outcome = yield* held.finished;
           yield* held.task.halt();
@@ -1625,6 +1629,7 @@ function* start(
     ): ReplEntryTask {
       const admission = withResolvers<Result<void>>();
       const completion = withResolvers<Result<unknown>>();
+      const observations = observeDocument();
       let finalOutput: Result<ReplPrinting> = Err(
         new ReplLifecycleError(`this execution's ${key} supplied no joined output observation.`),
       );
@@ -1833,6 +1838,7 @@ function* start(
           (details) => {
             disclosed = details;
           },
+          observations,
           workspace,
         );
         if (!outcome.ok && !finalOutput.ok) {
@@ -1851,6 +1857,7 @@ function* start(
         admitted: admission.operation,
         finished: completion.operation,
         output: () => finalOutput,
+        observations: () => observations,
         stopping: stopping.operation,
         admit,
         settle,
@@ -1972,6 +1979,7 @@ function* start(
       supplyStop: (stop: ReplEntryStop) => void,
       observedOutput: (text: string) => void,
       observedFailure: (details: ReplEntryExecution["error"]) => void,
+      observations: ReturnType<typeof observeDocument>,
       workspace?: true | "project",
     ): Operation<Result<unknown>> {
       let hostExecution: HostExecution | undefined;
@@ -2145,7 +2153,7 @@ function* start(
           // observer and the permission policy are this session's, not the
           // process's, and the attachment carries the entry whose turns they are.
           [privacy, ...installations, lifecycle.installation, installation, ...owned, disclosure],
-          { initialBindings },
+          { initialBindings, observations },
         );
         // This entry's own stop, by value, as soon as there is an execution to
         // stop. The handle is this exact run's: it closes over that run's

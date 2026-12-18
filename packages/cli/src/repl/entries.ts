@@ -77,6 +77,10 @@ export function entryMarker(order: number, local: string): string {
   return order === 1 ? local : `${entryKey(order)}:${local}`;
 }
 
+export function yieldMarker(coroutineId: string, index: number): string {
+  return `yield:${coroutineId}:${index}`;
+}
+
 /** One entry's range of the physical stream. */
 export interface EntrySegment {
   readonly placement?: EntryPlacement;

@@ -41,7 +41,8 @@ Sidekick responses that write an entry, and the REPL entry program they write.
   fence, and leave `exec` and `eval` off the enclosing fence.
 - Add `<REPL.Submit />` after `<REPL.EntryInput>` only when the request calls
   for execution.
-- Capture the `REPL.Submit` receipt to see whether the round succeeded, how long it took, and how many characters it printed.
+- Read the `REPL.Submit` receipt for the entry status, elapsed time, rendered
+  output length and any diagnostics.
 
   ```xmd
   <REPL.Submit as="receipt" />
@@ -59,6 +60,15 @@ Sidekick responses that write an entry, and the REPL entry program they write.
   ```
 
   For a failed or cancelled entry, follow `read` to its journal.
+
+- When the receipt reports text suppressed by explicit Output selection, use
+  its Source reference to find the range. If that text belongs in the person's
+  output, put it inside `<Output>`. Keep intentional documentation and HTML
+  as authored.
+- Treat a captured exit as command data. Check it against the task's expected
+  statuses, and follow the journal reference if you need the retained stdout
+  or stderr. For a failed entry, check which effects completed before the
+  failure before deciding what work remains.
 
 To execute a round and see its result, submit it and ask for output.
 
