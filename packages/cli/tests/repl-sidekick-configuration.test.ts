@@ -45,7 +45,9 @@ import {
   awaited,
   awaitedFact,
   MOUNTED_AGENT,
+  mountedExecution,
   OTHER_MOUNTED_AGENT,
+  useMountedHost,
 } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
@@ -1820,32 +1822,44 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* conversed(page, "still there?", "Still the first.");
   });
 
-  it("SS4: a successful replacement returns to the new current chat", function* () {
+  /**
+   * Open a mounted REPL whose active Sidekick chat is explicitly pinned through
+   * its location URI (`?sidekick=<conversation>`), proving `[Back to current chat]`
+   * stands while the active composer remains usable.
+   */
+  function* openPinnedOwnChat(
+    title: string,
+    reply: string,
+  ): Operation<{ readonly page: ReplPage; readonly repl: MountedRepl }> {
     const host = yield* useMountedHost();
-    const { execution, conversation } = yield* scoped(function* () {
-      const page = yield* useReplPage({ host });
-      host.fake.configuration(ADVERTISED);
-      host.fake.script({ reply: "<Output>First agent.</Output>\n" });
-      yield* conversed(page, "hello", "First agent.");
-      const read = yield* settledReading(page.repl);
-      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
-      if (id === undefined) {
-        throw new Error("no saved conversation id");
+    host.fake.configuration(ADVERTISED);
+    const pinnedLocation = yield* scoped(function* () {
+      const first = yield* useReplPage({ host });
+      host.fake.script({ reply: `<Output>${reply}</Output>\n` });
+      yield* conversed(first, title, reply);
+      const execution = yield* mountedExecution(first.repl);
+      const read = yield* settledReading(first.repl);
+      const active = read.chat.find((record) => record.kind === "message")?.conversation;
+      if (active === undefined) {
+        throw new Error("expected an active Sidekick conversation to pin");
       }
-      yield* page.press("[exit]");
-      yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
-      return { execution: read.execution, conversation: id };
+      yield* first.press("[exit]");
+      yield* awaited("the first command returning", () => first.repl.outcome() !== undefined);
+      return `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(active)}`;
     });
-
-    const page = yield* useReplPage({
-      host,
-      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(conversation)}`,
-    });
-    const repl = page.repl;
-    repl.fake.configuration(ADVERTISED);
-    repl.fake.script({ reply: "<Output>Second agent.</Output>\n" });
-    yield* page.until("the chat selector standing", (one) => one.shows("[Back to current chat]"));
+    const page = yield* useReplPage({ host, location: pinnedLocation });
+    yield* page.until("the pinned chat selector standing", (one) =>
+      one.shows("[Back to current chat]"),
+    );
+    // The current chat keeps its usual controls even when it is the chat
+    // somebody explicitly selected: it *is* the active association.
     expect(composerShown(page.screen())).toBe(true);
+    return { page, repl: page.repl };
+  }
+
+  it("SS4: a successful replacement returns to the new current chat", function* () {
+    const { page, repl } = yield* openPinnedOwnChat("hello", "First agent.");
+    repl.fake.script({ reply: "<Output>Second agent.</Output>\n" });
 
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
@@ -1866,32 +1880,9 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
   });
 
   it("SS4: a failed replacement preserves the reading and the association", function* () {
-    const host = yield* useMountedHost();
-    const { execution, conversation } = yield* scoped(function* () {
-      const page = yield* useReplPage({ host });
-      host.fake.configuration(ADVERTISED);
-      host.fake.script({ reply: "<Output>First agent.</Output>\n" });
-      yield* conversed(page, "hello", "First agent.");
-      const read = yield* settledReading(page.repl);
-      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
-      if (id === undefined) {
-        throw new Error("no saved conversation id");
-      }
-      yield* page.press("[exit]");
-      yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
-      return { execution: read.execution, conversation: id };
-    });
-
-    const page = yield* useReplPage({
-      host,
-      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(conversation)}`,
-    });
-    const repl = page.repl;
-    repl.fake.configuration(ADVERTISED);
+    const { page, repl } = yield* openPinnedOwnChat("hello", "First agent.");
     repl.fake.script({ reply: "<Output>Still the first.</Output>\n" });
     repl.fake.unavailable(OTHER_MOUNTED_AGENT, new Error("that agent will not start here"));
-    yield* page.until("the chat selector standing", (one) => one.shows("[Back to current chat]"));
-    expect(composerShown(page.screen())).toBe(true);
 
     yield* openConfigure(page);
     yield* offeredChoice(page, NAMED["balanced"]);
@@ -1908,7 +1899,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     // The reading is exactly where it was, and so is the association: this
     // conversation still takes a real message under the agent it was opened
     // with.
-    expect(page.screen().shows("[Back to current chat]")).toBe(false);
+    expect(page.screen().shows("[Back to current chat]")).toBe(true);
     expect(headerNames(page.screen(), MOUNTED_AGENT)).toBe(true);
     yield* conversed(page, "still there?", "Still the first.");
   });

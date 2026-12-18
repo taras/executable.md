@@ -2843,6 +2843,9 @@ export function reduceRepl(
         state: Object.freeze({
           ...routed.state,
           draftOpen: true,
+          inspection:
+            routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
+          conversationReturn: undefined,
           restore: Object.freeze<NonNullable<ReplState["restore"]>>({
             kind: "reveal",
             key: "footer:input",
@@ -2962,8 +2965,12 @@ export function reduceRepl(
       // Explicitly asking for a surface is also asking to read it, so an
       // explicit Sidekick reading goes: the alternative is somebody activating
       // Entries and staying where they were.
+      const cleared =
+        state.inspection?.kind === "event"
+          ? { ...state, inspection: undefined, conversationReturn: undefined }
+          : state;
       return navigate(
-        hidingAsking(state),
+        hidingAsking(cleared),
         model,
         { ...state.route, surface: action.surface, drawers: [], view: undefined },
         live,
@@ -2982,8 +2989,12 @@ export function reduceRepl(
       // surface back in front of whoever was reading the Sidekick rather than
       // leaving them on a reading they just navigated away from.
       const sidekick = action.kind === "select-sidekick-tab" || action.pane !== "bindings";
+      const cleared =
+        state.inspection?.kind === "event"
+          ? { ...state, inspection: undefined, conversationReturn: undefined }
+          : state;
       const moved = navigate(
-        hidingAsking(state),
+        hidingAsking(cleared),
         model,
         {
           ...state.route,
@@ -3017,7 +3028,8 @@ export function reduceRepl(
         {
           ...state,
           pinnedDocument: undefined,
-          inspection: undefined,
+          inspection: state.inspection?.kind === "event" ? undefined : undefined,
+          conversationReturn: undefined,
           conversationOrigin:
             action.origin === undefined
               ? state.conversationOrigin
@@ -3136,6 +3148,7 @@ export function reduceRepl(
               pinnedDocument,
               catalog: false,
               inspection: undefined,
+              conversationReturn: undefined,
               draftOpen: false,
             }),
           }
@@ -3687,18 +3700,11 @@ export function reduceRepl(
           ...state,
           draftOpen: false,
           confirmingDiscard: false,
-          conversationReturn: origin,
           conversationSelected: Object.freeze({
             ...state.conversationSelected,
             [tab]: action.fromKey,
           }),
           conversationFocus: nextFocus,
-          inspection: Object.freeze({
-            kind: "event" as const,
-            key: action.turnKey,
-            entry: action.entry,
-            ...(action.marker === undefined ? {} : { marker: action.marker }),
-          }),
           restore: Object.freeze({ kind: "reveal" as const, key: "drawer:inspection:back" }),
         }),
         model,
@@ -3714,7 +3720,22 @@ export function reduceRepl(
         },
         live,
       );
-      return routed;
+      if (routed.state.refusal !== undefined) {
+        return routed;
+      }
+      return {
+        ...routed,
+        state: Object.freeze({
+          ...routed.state,
+          conversationReturn: origin,
+          inspection: Object.freeze({
+            kind: "event" as const,
+            key: action.turnKey,
+            entry: action.entry,
+            ...(action.marker === undefined ? {} : { marker: action.marker }),
+          }),
+        }),
+      };
     }
     case "return-from-conversation": {
       const origin = state.conversationReturn;
@@ -4123,6 +4144,8 @@ export function reduceRepl(
       // the only place the answer exists.
       return settled({
         ...state,
+        inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+        conversationReturn: undefined,
         route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
         refusal: undefined,
       });
@@ -4131,6 +4154,8 @@ export function reduceRepl(
       return settled({
         ...state,
         pinnedDocument: undefined,
+        inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+        conversationReturn: undefined,
         viewports: { ...state.viewports, roundAnchor: undefined },
         route: Object.freeze({
           ...state.route,
@@ -6742,10 +6767,22 @@ function navigate(
   if (!resolved.ok) {
     return refuse(state, resolved.error.message);
   }
+  const leavingEvent =
+    state.inspection?.kind === "event" &&
+    (route.surface !== state.route.surface ||
+      route.view !== state.route.view ||
+      route.right !== state.route.right ||
+      route.scopes[0] !== state.route.scopes[0] ||
+      route.tab !== state.route.tab ||
+      route.step !== state.route.step ||
+      route.at !== state.route.at ||
+      route.sidekick !== state.route.sidekick);
   return settled({
     ...state,
     route,
-    inspection: route.sidekick === state.route.sidekick ? state.inspection : undefined,
+    inspection:
+      route.sidekick !== state.route.sidekick || leavingEvent ? undefined : state.inspection,
+    ...(leavingEvent ? { conversationReturn: undefined } : {}),
     refusal: undefined,
   });
 }
@@ -16330,7 +16367,7 @@ function workspaceChatComposed(
           SIDEKICK_MARK,
         ),
       );
-      if (item.kind === "incomplete" ? item.text !== "" : item.hasOutput) {
+      if (item.kind === "incomplete" && item.text !== "") {
         items.push(
           chatBody(
             formatted,
@@ -16338,6 +16375,17 @@ function workspaceChatComposed(
             "",
             chatBlockBody(item.text),
             styleOf("source"),
+            `${CONTROL_ROOM}${MARKER_ROOM}`,
+          ),
+        );
+      } else if (item.kind !== "incomplete" && item.hasOutput) {
+        items.push(
+          chatBody(
+            formatted,
+            `${key}:said`,
+            "",
+            chatBlockBody(item.text),
+            styleOf("output"),
             `${CONTROL_ROOM}${MARKER_ROOM}`,
           ),
         );

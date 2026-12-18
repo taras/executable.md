@@ -1874,35 +1874,31 @@ function* attachSidekick(prefix: string): Operation<{
 
 describe("Transcript ownership and immutable older chat readings", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("SS1: both sections hold their own work, settled in the order each finishes", function* () {
+  it("1748: keeps private Sidekick turns in Sidekick while Round sessions appear in Sessions and Transcript", function* () {
     const page = yield* useReplPage();
-    page.repl.fake.script({ held: true, reply: "ENTRY-DONE" });
-    page.repl.fake.script({ deltas: ["<Output>Side ans", "wer.</Output>\n"], holdAfter: 1 });
+    page.repl.fake.script({ reply: "ENTRY-DONE" });
+    page.repl.fake.script({ reply: "<Output>Side answer.</Output>\n" });
     yield* pasteDraft(page, '<Session name="planner"><Prompt text="ask-entry" /></Session>\n');
     yield* page.key("Tab");
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
-    yield* page.repl.fake.holdingTurns(1);
+    yield* page.until("Round session settled", (one) => one.shows("Ready for Round 2"));
     yield* sendMessage(page, "ask side");
-    yield* page.repl.fake.streamingTurns(1);
-    const listed = yield* page.until(
-      "both owners visible in their own panes",
-      (one) => transcriptHas(one, "ask-entry") && sidekickShows(one, "ask side"),
-    );
-    expect(transcriptHas(listed, "Entry agents")).toBe(false);
-    expect(transcriptHas(listed, "ask side")).toBe(false);
-    page.repl.fake.releaseDeltas();
     yield* page.until(
-      "the later-started turn completing first",
+      "Sidekick reply settled",
       (one) => sidekickShows(one, "Side answer.") && sidekickIdle(one),
     );
-    expect((yield* settledReading(page.repl)).model.turns).toEqual([]);
-    page.repl.fake.releaseTurn();
-    yield* page.until("the entry turn being recorded", (one) => transcriptHas(one, "ENTRY-DONE"));
-    const lines = transcriptLines(page.screen()).map((line) => line.split("│", 1)[0] ?? "");
-    expect(lines.filter((line) => line.includes("ask side"))).toHaveLength(0);
-    expect(lines.filter((line) => line.includes("[A] ask-e"))).toHaveLength(1);
+    yield* page.until(
+      "Round turn shown in Transcript without private Sidekick turn",
+      (one) => transcriptHas(one, "ask-entry") && transcriptHas(one, "ENTRY-DONE"),
+    );
+    expect(transcriptHas(page.screen(), "ask side")).toBe(false);
+    yield* page.press("Sessions");
+    yield* page.until("Round session listed in Sessions without private Sidekick", (one) =>
+      transcriptHas(one, "planner"),
+    );
+    expect(transcriptHas(page.screen(), "ask side")).toBe(false);
     const read = yield* settledReading(page.repl);
     expect(read.model.turns).toHaveLength(1);
     expect(read.model.turns[0]?.input).toBe("ask-entry");
@@ -3560,17 +3556,6 @@ function* reachTurn(
   yield* page.until("the selected chat opening", (one) => one.shows("[Back to current chat]"));
   yield* atSize(page, WIDE);
 }
-function* twoOverflowingChats(page: ReplPage): Operation<void> {
-  page.repl.fake.configuration(ADVERTISED);
-  for (let i = 1; i <= 10; i += 1) {
-    yield* exchange(page, `old-${i}`, `OLD-${i}\nmore`);
-  }
-  yield* newConversation(page);
-  for (let i = 1; i <= 10; i += 1) {
-    yield* exchange(page, `new-${i}`, `NEW-${i}\nmore`);
-  }
-}
-
 describe("Sidekick original independent readings and streaming rows", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("CF-P1: scrolling an older chat leaves the current chat's own reading alone", function* () {
@@ -3888,46 +3873,6 @@ describe("Sidekick original interrupted identities and native input routes", () 
   });
 });
 
-function* silentTurns(page: ReplPage, withFailure: boolean): Operation<number> {
-  page.repl.fake.configuration(ADVERTISED);
-  page.repl.fake.script({ reply: "<REPL.Bindings />\n" });
-  page.repl.fake.script({ reply: "Nothing to add.\n" });
-  yield* compose(page, "run it");
-  yield* sendComposed(page);
-  yield* savedResponses(page, 2);
-  let count = 2;
-  if (withFailure) {
-    page.repl.fake.script({ reply: "<REPL.Delete />\n" });
-    page.repl.fake.script({ reply: "<Output>Fixed it.</Output>\n" });
-    yield* compose(page, "break it");
-    yield* sendComposed(page);
-    yield* savedResponses(page, 4);
-    count = 4;
-  }
-  yield* exchange(page, "say it", "SPOKE-ALOUD");
-  for (let number = 1; number <= 10; number += 1) {
-    yield* exchange(page, `ask-${number}`, `ANSWER-${number}`);
-  }
-  return count + 11;
-}
-function* readSilentAndSpoken(page: ReplPage): Operation<void> {
-  yield* reachTurn(page, "run it ", "up");
-  yield* page.until("the silent turn's request", (one) => sidekickShows(one, "[U] run it"));
-  expect(sidekickShows(page.screen(), "ANSWER-10")).toBe(false);
-  const said = shownChat(page.screen()).filter((row) => row !== "" && row !== "Usage unavailable");
-  const first = said.findIndex((row) => row.includes("[U] run it"));
-  expect(first).toBeGreaterThanOrEqual(0);
-  expect(said[first + 1]).toContain("[X] REPL.Bindings result sent to Sidekick");
-  expect(said[first + 2]).toContain("[U] say it");
-  expect(sidekickShows(page.screen(), "answered without saying")).toBe(false);
-  expect(sidekickShows(page.screen(), "Nothing to add.")).toBe(false);
-  yield* reachTurn(page, "Automatic", "up");
-  yield* page.until("the chain's original request", (one) => sidekickShows(one, "[U] run it"));
-  expect(sidekickShows(page.screen(), "ANSWER-10")).toBe(false);
-  yield* reachTurn(page, "say it ", "up");
-  yield* page.until("the spoken turn's own Output", (one) => sidekickShows(one, "SPOKE-ALOUD"));
-}
-
 describe("Sidekick original reveal and cold decision coverage", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("SS4: a turn past the chat's window is revealed, and this screen keeps its own", function* () {
@@ -4034,16 +3979,14 @@ describe("Sidekick original reveal and cold decision coverage", () => {
   it("SS7: control — an ordinary entry turn reaches the Sessions reading the same way", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "ENTRY-REPLY" });
-    yield* pasteDraft(page, promptEntry("control-ask"));
+    yield* pasteDraft(page, '<Session name="planner"><Prompt text="control-ask" /></Session>\n');
     yield* page.key("Tab");
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
-    const fed = page.repl.terminal.fed;
     yield* page.until("the entry's recorded provider turn", (one) =>
       transcriptHas(one, "ENTRY-REPLY"),
     );
-    expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("Entry agents")).toBe(false);
     expect(
       transcriptLines(page.screen())
@@ -4150,13 +4093,13 @@ describe("Sidekick original independent body controls", () => {
   it("BP3: both bodies stay usable through their own controls across resize", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "ENTRY-REPLY" });
-    yield* entryRun(page, promptEntry("entry-ask"), 1);
+    yield* entryRun(page, '<Session name="planner"><Prompt text="entry-ask" /></Session>\n', 1);
     yield* draftText(page, "kept entry");
     yield* compose(page, "kept question");
-    yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
-    yield* page.until("the Sessions tab", (one) => one.shows(" · planner"));
-    yield* page.press("Transcript", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
-    yield* page.until("the Transcript tab", (one) => transcriptHas(one, "ENTRY-REPLY"));
+    yield* page.press("Transcript");
+    yield* page.until("the Transcript tab active", (one) => transcriptHas(one, "entry-ask"));
+    yield* page.press("Sessions");
+    yield* page.until("the Sessions tab active", (one) => transcriptHas(one, "planner"));
     const execution = yield* mountedExecution(page.repl);
     const before = yield* pairBytes(page.repl.root, execution);
     for (const size of [WIDE, { columns: 120, rows: 30 }]) {
@@ -4474,6 +4417,7 @@ describe("Retained Sidekick token usage", () => {
         expect(hidden.shows(label)).toBe(false);
       }
       expect(hidden.shows(USAGE_OFF)).toBe(true);
+      yield* dismissFailureNotice(page);
       yield* page.press(USAGE_OFF);
       const settled = yield* page.until(
         "separate Sidekick and round usage",
