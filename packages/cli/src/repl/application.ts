@@ -3322,7 +3322,8 @@ export function reduceRepl(
     }
     case "toggle-session-filter":
     case "conversation-tab": {
-      const sessions = action.kind === "conversation-tab" ? action.tab === "sessions" : !state.filtering;
+      const sessions =
+        action.kind === "conversation-tab" ? action.tab === "sessions" : !state.filtering;
       if (sessions === state.filtering) {
         return settled(state);
       }
@@ -8998,9 +8999,20 @@ function sessionRows(
     }
     if (!state.filtering && filter !== undefined) {
       const selected = turns.find((turn) => turn.sessionKey === filter);
-      items.push(sessionControl("sessions:all",
-        fitControl([{ text: "Clear · " }, { text: selected?.sessionName ?? "Unnamed session", elide: true }], width),
-        { select: "all-sessions" }, styleOf("output")));
+      items.push(
+        sessionControl(
+          "sessions:all",
+          fitControl(
+            [
+              { text: "Clear · " },
+              { text: selected?.sessionName ?? "Unnamed session", elide: true },
+            ],
+            width,
+          ),
+          { select: "all-sessions" },
+          styleOf("output"),
+        ),
+      );
     }
     for (const round of rounds) {
       const group = groups.get(round.key) ?? [];
@@ -9011,8 +9023,14 @@ function sessionRows(
       if (state.filtering && entries.length > 0) {
         entries.push(sessionLine(`sessions:gap:${round.key}`, "", styleOf("metadata")));
       }
-      entries.push(sessionControl(`sessions:round:${round.key}`, `── Round ${round.order} ──`,
-        { select: "read-round", entry: round.key, tab: "output" }, styleOf("metadata")));
+      entries.push(
+        sessionControl(
+          `sessions:round:${round.key}`,
+          `── Round ${round.order} ──`,
+          { select: "read-round", entry: round.key, tab: "output" },
+          styleOf("metadata"),
+        ),
+      );
       const seen = new Set<string>();
       let messages = 0;
       for (const turn of group) {
@@ -9023,10 +9041,24 @@ function sessionRows(
           }
           seen.add(key);
           const prefix = `${turn.agent ?? "Agent"} · `;
-          const label = fitControl([{ text: prefix }, {text: turn.sessionName ?? "Unnamed session", elide: true}], width);
-          entries.push(sessionControl(`sessions:participant:${round.key}:${key}`,label,
-            {select: "session", session: key}, styleOf("output"),
-            {runs: tokenRuns([{text: label.slice(0,prefix.length),token:"metadata"},{text:label.slice(prefix.length),token:"output"}])}));
+          const label = fitControl(
+            [{ text: prefix }, { text: turn.sessionName ?? "Unnamed session", elide: true }],
+            width,
+          );
+          entries.push(
+            sessionControl(
+              `sessions:participant:${round.key}:${key}`,
+              label,
+              { select: "session", session: key },
+              styleOf("output"),
+              {
+                runs: tokenRuns([
+                  { text: label.slice(0, prefix.length), token: "metadata" },
+                  { text: label.slice(prefix.length), token: "output" },
+                ]),
+              },
+            ),
+          );
         } else if (filter === undefined || turn.sessionKey === filter) {
           if (messages++ > 0) {
             entries.push(sessionLine(`sessions:gap:${turn.key}`, "", styleOf("metadata")));
@@ -9036,7 +9068,13 @@ function sessionRows(
       }
       if (!state.filtering) {
         for (const decision of ownDecisions) {
-          entries.push(sessionLine(`sessions:decision:${decision.request}`, permissionReceipt(decision, width), styleOf("metadata")));
+          entries.push(
+            sessionLine(
+              `sessions:decision:${decision.request}`,
+              permissionReceipt(decision, width),
+              styleOf("metadata"),
+            ),
+          );
         }
       }
     }
@@ -9047,124 +9085,124 @@ function sessionRows(
         continue;
       }
       const entryPrompt = fittedMessage(
-      [{ text: "  " }],
-      turn.prompt,
-      [{ text: " · " }, { text: stateOf(turn), keep: true }],
-      width,
-      FOCUS_MARKER,
-    );
-    entries.push(
-      sessionControl(
-        `sessions:turn:${turn.key}`,
-        // The state comes last and stays: it is why this row is on the screen,
-        // and a prompt nobody bounded must not be what takes it off.
-        entryPrompt.label,
-        // A turn is read at the position its record holds; a live one has none
-        // to go to yet, so it selects the surface it is already on.
-        turn.marker === undefined
-          ? { select: "surface", surface: "sessions" }
-          : { select: "marker", marker: turn.marker },
-        // What was asked and how far it got, which is what this row exists to
-        // say. The provider's session key, the path and the stop reason are the
-        // subordinate rows below it.
-        turnStyle(turn),
-        // A settled permission sends focus back to the turn that was waiting, so
-        // this is the row that may be claimed.
-        { claim: true, message: entryPrompt.message },
-      ),
-    );
-    if (turn.agent !== undefined || turn.sessionKey !== undefined) {
-      const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
+        [{ text: "  " }],
+        turn.prompt,
+        [{ text: " · " }, { text: stateOf(turn), keep: true }],
+        width,
+        FOCUS_MARKER,
+      );
       entries.push(
-        sessionLine(
-          `sessions:turn:${turn.key}:whose`,
-          fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
-          styleOf("metadata"),
+        sessionControl(
+          `sessions:turn:${turn.key}`,
+          // The state comes last and stays: it is why this row is on the screen,
+          // and a prompt nobody bounded must not be what takes it off.
+          entryPrompt.label,
+          // A turn is read at the position its record holds; a live one has none
+          // to go to yet, so it selects the surface it is already on.
+          turn.marker === undefined
+            ? { select: "surface", surface: "sessions" }
+            : { select: "marker", marker: turn.marker },
+          // What was asked and how far it got, which is what this row exists to
+          // say. The provider's session key, the path and the stop reason are the
+          // subordinate rows below it.
+          turnStyle(turn),
+          // A settled permission sends focus back to the turn that was waiting, so
+          // this is the row that may be claimed.
+          { claim: true, message: entryPrompt.message },
         ),
       );
-    }
-    entries.push(...inputResultRows(turn, width));
-    if (turn.text.length > 0) {
-      const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
-      entries.push(
-        sessionLine(
-          `sessions:turn:${turn.key}:text`,
-          entryText.label,
-          styleOf("output"),
-          undefined,
-          entryText.message,
-        ),
-      );
-    }
-    if (turn.stopReason !== undefined) {
-      entries.push(
-        sessionLine(
-          `sessions:turn:${turn.key}:stop`,
-          fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
-          styleOf("metadata"),
-        ),
-      );
-    }
-    if (turn.failure !== undefined) {
-      entries.push(
-        sessionLine(
-          `sessions:turn:${turn.key}:failed`,
-          fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
-          styleOf("failed-outcome"),
-        ),
-      );
-    }
-    const request = turn.request;
-    if (request !== undefined) {
-      // Inline, on the turn that is waiting. Focusable where it can be answered
-      // and a plain fact where it cannot: the grammar answers a request on the
-      // Sessions surface, and a control that refused when activated would be a
-      // target that does nothing. Either way, arriving here opens nothing —
-      // somebody activates it.
-      const asks: readonly ReplLabelPart[] = [
-        { text: "    asks: " },
-        {
-          text: headline(request.command ?? permissionMessage(request)),
-          elide: true,
-        },
-      ];
-      entries.push(
-        state.route.surface === "sessions"
-          ? sessionControl(
-              `sessions:request:${request.key}`,
-              fitControl(asks, width),
-              { select: "permission", request: request.key },
-              styleOf("waiting"),
-              {},
-            )
-          : sessionLine(
-              `sessions:request:${request.key}`,
-              fitLine(asks, width),
-              styleOf("waiting"),
-            ),
-      );
-    }
-    for (const [at, audit] of turn.audits.entries()) {
-      // Read, never answered: a record is what a turn was granted, and offering
-      // a control here would invite somebody to answer a question nobody asked.
-      entries.push(
-        sessionLine(
-          `sessions:audit:${turn.key}:${at}`,
-          // The outcome comes last and stays, for the same reason a turn's state
-          // does: it is the whole of what a retained audit says.
-          fitLine(
-            [
-              { text: "    granted: " },
-              { text: headline(audit.title ?? audit.toolCallId), elide: true },
-              { text: " — " },
-              { text: outcomeOf(audit), keep: true },
-            ],
-            width,
+      if (turn.agent !== undefined || turn.sessionKey !== undefined) {
+        const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
+        entries.push(
+          sessionLine(
+            `sessions:turn:${turn.key}:whose`,
+            fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
+            styleOf("metadata"),
           ),
-          styleOf("metadata"),
-        ),
-      );
-    }
+        );
+      }
+      entries.push(...inputResultRows(turn, width));
+      if (turn.text.length > 0) {
+        const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
+        entries.push(
+          sessionLine(
+            `sessions:turn:${turn.key}:text`,
+            entryText.label,
+            styleOf("output"),
+            undefined,
+            entryText.message,
+          ),
+        );
+      }
+      if (turn.stopReason !== undefined) {
+        entries.push(
+          sessionLine(
+            `sessions:turn:${turn.key}:stop`,
+            fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
+            styleOf("metadata"),
+          ),
+        );
+      }
+      if (turn.failure !== undefined) {
+        entries.push(
+          sessionLine(
+            `sessions:turn:${turn.key}:failed`,
+            fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
+            styleOf("failed-outcome"),
+          ),
+        );
+      }
+      const request = turn.request;
+      if (request !== undefined) {
+        // Inline, on the turn that is waiting. Focusable where it can be answered
+        // and a plain fact where it cannot: the grammar answers a request on the
+        // Sessions surface, and a control that refused when activated would be a
+        // target that does nothing. Either way, arriving here opens nothing —
+        // somebody activates it.
+        const asks: readonly ReplLabelPart[] = [
+          { text: "    asks: " },
+          {
+            text: headline(request.command ?? permissionMessage(request)),
+            elide: true,
+          },
+        ];
+        entries.push(
+          state.route.surface === "sessions"
+            ? sessionControl(
+                `sessions:request:${request.key}`,
+                fitControl(asks, width),
+                { select: "permission", request: request.key },
+                styleOf("waiting"),
+                {},
+              )
+            : sessionLine(
+                `sessions:request:${request.key}`,
+                fitLine(asks, width),
+                styleOf("waiting"),
+              ),
+        );
+      }
+      for (const [at, audit] of turn.audits.entries()) {
+        // Read, never answered: a record is what a turn was granted, and offering
+        // a control here would invite somebody to answer a question nobody asked.
+        entries.push(
+          sessionLine(
+            `sessions:audit:${turn.key}:${at}`,
+            // The outcome comes last and stays, for the same reason a turn's state
+            // does: it is the whole of what a retained audit says.
+            fitLine(
+              [
+                { text: "    granted: " },
+                { text: headline(audit.title ?? audit.toolCallId), elide: true },
+                { text: " — " },
+                { text: outcomeOf(audit), keep: true },
+              ],
+              width,
+            ),
+            styleOf("metadata"),
+          ),
+        );
+      }
     }
   }
   items.push(...entries);
@@ -15454,16 +15492,17 @@ function workspaceHeadings(
 ): readonly Described[] {
   const items: Described[] = [];
   if (shown.transcript) {
-
     for (const tab of ["sessions", "transcript"] as const) {
       const active = view.state.filtering === (tab === "sessions");
-      items.push(row(
-        `transcript:${tab}`,
-        tab === "sessions" ? "Sessions" : "Transcript",
-        { select: "conversation-tab", tab },
-        styleOf(active ? "focus-marker" : "metadata", { selected: active }),
-        { here: view.focused },
-      ));
+      items.push(
+        row(
+          `transcript:${tab}`,
+          tab === "sessions" ? "Sessions" : "Transcript",
+          { select: "conversation-tab", tab },
+          styleOf(active ? "focus-marker" : "metadata", { selected: active }),
+          { here: view.focused },
+        ),
+      );
     }
   }
   if (!shown.work) {
@@ -17402,7 +17441,10 @@ function workspacePresentation(input: {
    * the name — the label is fitted to what is left once they have theirs.
    */
   const statedCells = (one: ReplCandidate): number | undefined =>
-    (one.key.startsWith("draft:") || one.key === "transcript:sessions" || one.key === "transcript:transcript") && typeof one.text === "string"
+    (one.key.startsWith("draft:") ||
+      one.key === "transcript:sessions" ||
+      one.key === "transcript:transcript") &&
+    typeof one.text === "string"
       ? one.text.length
       : undefined;
   const parts = (keys: readonly string[], region: ReplRegion, surface?: number): ReplBox[] =>

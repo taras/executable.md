@@ -505,7 +505,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (select === "conversation-tab") {
     const tab = named["tab"];
-    return tab === "sessions" || tab === "transcript" ? { kind: "conversation-tab", tab } : undefined;
+    return tab === "sessions" || tab === "transcript"
+      ? { kind: "conversation-tab", tab }
+      : undefined;
   }
   if (select === "session-filter") {
     return { kind: "toggle-session-filter" };
