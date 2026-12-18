@@ -838,7 +838,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         "both replies",
         (frame) => frame.shows("ONE-DONE") && frame.shows("TWO-DONE"),
       );
-      expect(page.screen().shows("All sessions")).toBe(true);
+      expect(page.screen().shows("Transcript")).toBe(true);
       turnRows = sessionTurns(page.screen());
       expect(turnRows).toHaveLength(2);
       expect(turnRows.some((row) => shownPrompt(row, "ask-one"))).toBe(true);
@@ -895,7 +895,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         "both replies",
         (frame) => frame.shows("ONE-DONE") && frame.shows("TWO-DONE"),
       );
-      expect(page.screen().shows("All sessions")).toBe(true);
+      expect(page.screen().shows("Transcript")).toBe(true);
       expect(sessionTurns(page.screen())).toEqual(turnRows);
 
       const roundHeader = page.screen().locate("› Round 2");
@@ -1107,30 +1107,21 @@ describe("J2 — three conversations at once, through the terminal", () => {
           ] as const
         ).every(([asked, state]) => sessionTurns(frame).some((row) => saying(row, asked, state))),
       );
-      expect(page.screen().shows("All sessions")).toBe(true);
+      expect(page.screen().shows("Transcript")).toBe(true);
 
       held.deltas(BUILD_IT);
-      yield* openSelector(page);
-      yield* page.until(
-        "a conversation offered",
-        (frame) => offeredConversations(frame).length > 0,
-      );
-      expect(sessionTurns(page.screen()).some((row) => saying(row, PLAN_IT, "queued"))).toBe(true);
-
-      const keys = [PLAN_IT, REVIEW_IT, BUILD_IT].map(
-        (asked) => fake.turns.find((turn) => turn.text.includes(asked))?.handle.sessionKey ?? "",
-      );
+      yield* showParticipants(page);
       const unfiltered = conversationFilter(page.screen());
       const offered = offeredConversations(page.screen());
       const first = offered[0] ?? "";
-      expect(keys.some((key) => key.startsWith(first.replace(/…$/, "")))).toBe(true);
+      expect(["reviewer", "implementer"]).toContain(first);
       yield* chooseConversation(page, first);
       yield* page.until(
         "the reading narrowed to one conversation",
         (frame) => childrenShown(frame).length === 1,
       );
       const marked = conversationFilter(page.screen()) ?? "";
-      expect(keys.some((key) => key.startsWith(marked.replace(/…$/, "")))).toBe(true);
+      expect(marked).toBe(first);
       expect(childrenShown(page.screen())).toHaveLength(1);
       expect(unfiltered).toBeUndefined();
       expect(conversationFilter(page.screen())).toBeDefined();
@@ -1150,8 +1141,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       expect(conversationFilter(page.screen())).toBe(standing);
       expect(childrenShown(page.screen())).toHaveLength(1);
 
-      yield* openSelector(page);
-      yield* chooseEveryConversation(page);
+      yield* page.press("Clear ·");
       const everyone = yield* page.until("all three turns completed", (frame) =>
         [PLAN_IT, REVIEW_IT, BUILD_IT].every((asked) =>
           sessionTurns(frame).some((row) => saying(row, asked, "completed")),
@@ -1159,9 +1149,9 @@ describe("J2 — three conversations at once, through the terminal", () => {
       );
       expect(conversationFilter(everyone)).toBeUndefined();
       expect(childrenShown(everyone)).toEqual([PLAN_IT, REVIEW_IT, BUILD_IT]);
-      yield* openSelector(page);
+      yield* showParticipants(page);
       expect(offeredConversations(page.screen()).length).toBeGreaterThan(offered.length);
-      yield* closeSelector(page);
+      yield* page.press("Transcript");
 
       yield* awaitedFact("the three turns were never all retained", function* () {
         return (
@@ -1206,19 +1196,9 @@ describe("J2 — a filter and a draft across a resize (#875 R1)", () => {
         );
       });
 
-      yield* openSelector(page);
-      yield* page.until(
-        "a conversation offered",
-        (frame) => offeredConversations(frame).length > 0,
-      );
+      yield* showParticipants(page);
       chosen = offeredConversations(page.screen())[0];
       expect(chosen).toBeDefined();
-      expect(
-        live.turns.some((turn) =>
-          turn.handle.sessionKey.startsWith((chosen ?? "").replace(/…$/, "")),
-        ),
-      ).toBe(true);
-
       yield* chooseConversation(page, chosen ?? "");
       yield* page.until(
         "the reading narrowed to one conversation",
@@ -1946,53 +1926,27 @@ function settledAgentTurns(one: ScreenReading): string[] {
   return sessionTurns(one).filter((row) => !row.includes(" · "));
 }
 
-function conversationSelector(one: ScreenReading): string {
-  const row = one.rows.find((line) => /(?:All sessions|xmd:v1:\S+) ▾/.test(line));
-  if (row === undefined) {
-    throw new Error("the Transcript has no conversation selector");
-  }
-  return row;
-}
-
 function conversationFilter(one: ScreenReading): string | undefined {
-  const label = one.rows.find((row) => row.includes(" ▾")) ?? "";
-  return label.includes("All sessions") ? undefined : label.match(/xmd:v1:[a-z0-9:]+…?/)?.[0];
+  return one.rows
+    .map((row) => row.split("│", 1)[0]?.match(/Clear · ([^│]+)/)?.[1]?.trim())
+    .find((label) => label !== undefined);
 }
 
-function* openSelector(page: ReplPage): Operation<void> {
-  yield* page.press(" ▾", { onRow: conversationSelector(page.screen()) });
-  yield* page.until("the conversation choices", (one) => one.shows("All conversations"));
+function* showParticipants(page: ReplPage): Operation<void> {
+  yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+  yield* page.until("the Round participants", (frame) => offeredConversations(frame).length > 0);
 }
 
 function offeredConversations(one: ScreenReading): string[] {
-  return one.rows
-    .filter((row) => row.trimStart().startsWith("xmd:v1:"))
-    .flatMap((row) => {
-      const match = row.match(/xmd:v1:[a-z0-9:]+…?/);
-      return match === null ? [] : [match[0]];
-    });
+  return one.rows.flatMap((row) => {
+    const name = row.split("│", 1)[0]?.match(/ · (planner|reviewer|implementer)\s*$/)?.[1];
+    return name === undefined ? [] : [name];
+  });
 }
 
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {
-  const screen = page.screen();
-  const row = screen.rows.findIndex((one) => one.trimStart().startsWith(name));
-  if (row < 0) {
-    throw new Error(`no visible choice begins with ${name}`);
-  }
-  yield* page.press(name, {
-    within: { top: row, bottom: row + 1, left: 0, right: screen.size.columns },
-  });
-  yield* page.until("the chosen conversation", (one) => !one.shows("All conversations"));
-}
-
-function* chooseEveryConversation(page: ReplPage): Operation<void> {
-  yield* page.press("All conversations");
-  yield* page.until("the whole chronology", (one) => !one.shows("All conversations"));
-}
-
-function* closeSelector(page: ReplPage): Operation<void> {
-  yield* page.press(" ▾", { onRow: conversationSelector(page.screen()) });
-  yield* page.until("the choices closing", (one) => !one.shows("All conversations"));
+  yield* page.press(" · " + name);
+  yield* page.until("the named Transcript filter", (one) => conversationFilter(one) === name);
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
