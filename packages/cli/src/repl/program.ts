@@ -7573,7 +7573,11 @@ export function* prepareFrame(
     return details;
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
-  const sessionSequence = sessions.prepare(view, widths.listBody);
+  const fittedSessions = yield* sessions.fit(view, renderer, widths.listBody);
+  if (!fittedSessions.ok) {
+    return fittedSessions;
+  }
+  const sessionSequence = fittedSessions.value;
   const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
     admissionFor({
       sessions: sessionSequence,

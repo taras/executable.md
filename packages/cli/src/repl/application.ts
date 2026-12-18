@@ -165,7 +165,14 @@ import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
-import { fitCells, layoutTableAt, readingRuns, fitPlain, slicedRuns } from "./fitting.ts";
+import {
+  createPlainFitStore,
+  fitCells,
+  layoutTableAt,
+  readingRuns,
+  fitPlain,
+  slicedRuns,
+} from "./fitting.ts";
 import { createMarkdownStore, markdownLines } from "./markdown.ts";
 import type { ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
@@ -1167,7 +1174,7 @@ interface ReplSidekickNotice {
 }
 
 interface ReplInspection {
-  readonly kind: "exchange" | "person";
+  readonly kind: "exchange" | "person" | "prompt" | "reply";
   readonly key: string;
   readonly turn?: number;
   readonly offset?: number;
@@ -1184,6 +1191,12 @@ export interface ReplState {
   readonly linkedEntry?: string;
   readonly showUsage?: boolean;
   readonly inspection?: ReplInspection;
+  /** Route, item and viewport from which a recorded event was opened. */
+  readonly conversationOrigin?: {
+    readonly route: ReplRoute;
+    readonly key: string;
+    readonly from: number;
+  };
   readonly sidekickNotice?: ReplSidekickNotice;
   readonly sidekickTab?: string;
   readonly lastSidekickTab?: string;
@@ -2872,7 +2885,19 @@ export function reduceRepl(
         {
           ...state,
           pinnedDocument: undefined,
-          restore: { kind: "reveal", key: `round-tab:${action.tab}` },
+          inspection: undefined,
+          conversationOrigin:
+            action.origin === undefined
+              ? state.conversationOrigin
+              : {
+                  route: state.route,
+                  key: action.origin,
+                  from: admission.windows.get(SESSIONS_WINDOW)?.from ?? state.viewports.sessions,
+                },
+          restore: {
+            kind: "reveal",
+            key: action.origin === undefined ? `round-tab:${action.tab}` : "work:back",
+          },
         },
         model,
         {
@@ -2881,6 +2906,8 @@ export function reduceRepl(
           scopes: [action.entry],
           receipt: undefined,
           tab: action.tab,
+          at: undefined,
+          inspect: false,
           step: undefined,
           view: undefined,
           drawers: [],
@@ -3100,6 +3127,39 @@ export function reduceRepl(
         live,
       );
     }
+    case "return-conversation":
+      return settled(returnToConversation(state));
+    case "inspect-round-event": {
+      const turn = model.turns.find((candidate) => candidate.marker === action.marker);
+      if (turn === undefined) {
+        return refuse(state, "The recorded event is unavailable.");
+      }
+      const route = {
+        ...state.route,
+        surface: "entries" as const,
+        scopes: [turn.entry],
+        view: undefined,
+        tab: "output" as const,
+        step: undefined,
+        drawers: [],
+      };
+      const opened = navigate(state, model, route, live);
+      if (opened.state.refusal !== undefined) {
+        return opened;
+      }
+      return settled({
+        ...opened.state,
+        draftOpen: false,
+        pinnedDocument: undefined,
+        inspection: { kind: action.role, key: turn.marker },
+        conversationOrigin: {
+          route: state.route,
+          key: action.origin,
+          from: admission.windows.get(SESSIONS_WINDOW)?.from ?? state.viewports.sessions,
+        },
+        restore: { kind: "reveal", key: "drawer:inspection:back" },
+      });
+    }
     case "inspect-sidekick": {
       if (action.target === "feedback") {
         return navigate(
@@ -3182,6 +3242,14 @@ export function reduceRepl(
           );
     }
     case "close-drawer": {
+      const origin = state.conversationOrigin;
+      if (
+        origin !== undefined &&
+        state.route.drawers.length === 0 &&
+        (state.inspection?.kind === "prompt" || state.inspection?.kind === "reply")
+      ) {
+        return settled(returnToConversation(state));
+      }
       if (state.confirmingDiscard && state.route.drawers.length === 0) {
         return settled({
           ...state,
@@ -4727,6 +4795,20 @@ function revealedAt(
     return undefined;
   }
   return Math.min(Math.max(0, at - capacity + 1), at);
+}
+
+function returnToConversation(state: ReplState): ReplState {
+  const origin = state.conversationOrigin;
+  return origin === undefined
+    ? state
+    : {
+        ...state,
+        route: origin.route,
+        inspection: undefined,
+        conversationOrigin: undefined,
+        restore: { kind: "reveal", key: origin.key },
+        viewports: { ...state.viewports, sessions: origin.from },
+      };
 }
 
 /** Selecting a participant opens its Transcript and retains the Sessions reading. */
@@ -8661,6 +8743,7 @@ interface ReplSessionMessage {
 interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
+  readonly body?: { readonly text: string; readonly prompt: boolean };
   readonly style: ReplRowStyle;
   readonly action?: Readonly<Record<string, Json>>;
   readonly claim?: boolean;
@@ -8723,6 +8806,7 @@ function sessionControl(
   action: Readonly<Record<string, Json>>,
   style: ReplRowStyle,
   options: {
+    readonly body?: ReplSessionRow["body"];
     readonly claim?: boolean;
     readonly runs?: readonly ReplTokenRun[];
     readonly message?: ReplSessionMessage;
@@ -8746,6 +8830,11 @@ function materializeSessionRow(
 }
 
 interface ReplSessionPreparationStore {
+  fit(
+    view: ReplView,
+    renderer: ReplRenderer,
+    width: number,
+  ): Operation<Result<ReplSessionSequence>>;
   prepare(view: ReplView, width: number): ReplSessionSequence;
   materialize: typeof materializeSessionRow;
 }
@@ -8757,24 +8846,98 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         readonly sequence: ReplSessionSequence;
       }
     | undefined;
+  let fitted:
+    | {
+        logical: ReplSessionSequence;
+        sequence: ReplSessionSequence;
+        renderer: ReplRenderer;
+        columns: number;
+        rows: number;
+      }
+    | undefined;
+  const cuts = createPlainFitStore();
   return {
     materialize: materializeSessionRow,
+    *fit(view, renderer, width) {
+      const logical = this.prepare(view, width);
+      if (
+        fitted?.logical === logical &&
+        fitted.renderer === renderer &&
+        fitted.columns === view.size.columns &&
+        fitted.rows === view.size.rows
+      ) {
+        return Ok(fitted.sequence);
+      }
+      const owners = new Map<string, string>();
+      const lines = logical.rows.flatMap((row) =>
+        (row.body?.text.split("\n") ?? []).map((text, index) => {
+          const key = `${row.key}:line:${index}`;
+          owners.set(key, row.key);
+          return { key, text };
+        }),
+      );
+      if (lines.length === 0) {
+        return Ok(logical);
+      }
+      const result = yield* fitPlain(
+        renderer,
+        view.size,
+        lines,
+        Math.max(1, width - FOCUS_MARKER - MARKER_ROOM.length),
+        cuts,
+      );
+      if (!result.ok) {
+        return result;
+      }
+      const pieces = new Map<string, ReplFittedLine[]>();
+      for (const piece of result.value) {
+        const owner = owners.get(piece.line);
+        if (owner === undefined) {
+          continue;
+        }
+        const group = pieces.get(owner);
+        if (group === undefined) {
+          pieces.set(owner, [piece]);
+        } else {
+          group.push(piece);
+        }
+      }
+      const rows = logical.rows.flatMap((row) => {
+        const body = pieces.get(row.key);
+        if (body === undefined || body.length === 0) {
+          return [row];
+        }
+        return body.map((piece, index): ReplSessionRow => {
+          const marked = index === 0 && row.body?.prompt === true;
+          const prefix =
+            (row.action === undefined ? CONTROL_ROOM : "") +
+            (marked ? AGENT_MARK.text : MARKER_ROOM);
+          const key = index === 0 ? row.key : piece.key;
+          const label = prefix + " ".repeat(piece.indent) + piece.text;
+          return {
+            ...row,
+            key,
+            label,
+            runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
+            action:
+              row.action?.["select"] === "inspect-round-event"
+                ? { ...row.action, origin: key }
+                : row.action,
+            message: { prefix: prefix.length + piece.indent, text: piece.text },
+          };
+        });
+      });
+      const sequence = { rows, positions: new Map(rows.map((row, index) => [row.key, index])) };
+      fitted = { logical, renderer, sequence, columns: view.size.columns, rows: view.size.rows };
+      return Ok(sequence);
+    },
     prepare(view, width) {
       const turns = chronology(view.model, view.live);
-      const entry =
-        view.state.route.at === undefined && view.state.route.session === undefined
-          ? (workspaceEntry(view) ??
-            view.model.entries.find((one) => one.key === view.state.humanRound))
-          : undefined;
       const rounds: readonly ReplSessionRound[] = view.model.entries.map((one) => ({
         key: one.key,
         order: one.order,
       }));
-      const humanEntry = entry?.key;
-      const decisions =
-        entry !== undefined && entry.key === view.state.humanRound
-          ? view.live.agent.decisions.filter((one) => one.entry === entry.key)
-          : [];
+      const decisions = view.live.agent.decisions;
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
       const facts: (string | number | boolean | null | undefined)[] = [
@@ -8789,7 +8952,6 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.route.surface,
         view.state.filtering,
         turns.length,
-        humanEntry,
         rounds.length,
       ];
       for (const round of rounds) {
@@ -8867,7 +9029,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       if (compact) {
         for (const item of view.workspace?.feedback ?? []) {
-          facts.push(item.key, item.source, item.label);
+          facts.push(item.key, item.source, item.label, ...item.entries.map((entry) => entry.key));
         }
         for (const item of sidekick?.chat ?? []) {
           if (item.kind === "person") {
@@ -8890,7 +9052,6 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         compact,
         view.workspace?.feedback ?? [],
         rounds,
-        humanEntry,
         decisions,
       );
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
@@ -8938,8 +9099,6 @@ function sessionRows(
    * empty.
    */
   rounds: readonly ReplSessionRound[] = [],
-  /** The Round whose live permission decisions belong under its own divider. */
-  humanEntry: string | undefined = undefined,
   decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
@@ -9024,10 +9183,22 @@ function sessionRows(
         ),
       );
     }
+    const receipts = new Map<string, ReplRecordedFeedback[]>();
+    for (const packet of feedback) {
+      for (const entry of packet.entries) {
+        const list = receipts.get(entry.key);
+        if (list === undefined) {
+          receipts.set(entry.key, [packet]);
+        } else {
+          list.push(packet);
+        }
+      }
+    }
     for (const round of rounds) {
       const group = groups.get(round.key) ?? [];
-      const ownDecisions = round.key === humanEntry ? decisions : [];
-      if (group.length === 0 && ownDecisions.length === 0) {
+      const ownDecisions = decisions.filter((decision) => decision.entry === round.key);
+      const roundReceipts = receipts.get(round.key) ?? [];
+      if (group.length === 0 && ownDecisions.length === 0 && roundReceipts.length === 0) {
         continue;
       }
       if (state.filtering && entries.length > 0) {
@@ -9037,7 +9208,12 @@ function sessionRows(
         sessionControl(
           `sessions:round:${round.key}`,
           `── Round ${round.order} ──`,
-          { select: "read-round", entry: round.key, tab: "output" },
+          {
+            select: "read-round",
+            entry: round.key,
+            tab: "output",
+            origin: `sessions:round:${round.key}`,
+          },
           styleOf("metadata"),
         ),
       );
@@ -9076,7 +9252,22 @@ function sessionRows(
           entries.push(...compactTurn(turn, width));
         }
       }
-      if (!state.filtering) {
+      if (!state.filtering && filter === undefined) {
+        for (const packet of roundReceipts) {
+          const label = fitControl(
+            [{ text: FEEDBACK_MARK.text }, { text: packet.label, elide: true }],
+            width,
+          );
+          entries.push(
+            sessionControl(
+              `sessions:feedback:${round.key}:${packet.key}`,
+              label,
+              inspectionAction("feedback", packet.key),
+              styleOf("output"),
+              { runs: markedRuns(FEEDBACK_MARK, label, "output") },
+            ),
+          );
+        }
         for (const decision of ownDecisions) {
           entries.push(
             sessionLine(
@@ -9087,6 +9278,11 @@ function sessionRows(
           );
         }
       }
+    }
+    if (entries.length === 0) {
+      entries.push(
+        sessionLine("sessions:none", CONTROL_ROOM + "(none retained)", styleOf("metadata")),
+      );
     }
     return [...items, ...entries];
   } else {
@@ -9248,98 +9444,9 @@ function sessionRows(
   }
   const chat = sidekick.turns.filter((turn) => filter === undefined || turn.sessionKey === filter);
   if (chat.length === 0) {
-    if (compact) {
-      // One list, so one placeholder, and only where the whole list is empty.
-      // A Transcript that said "no Sidekick turns" under an entry turn it is
-      // already showing would be naming a section this reading does not have.
-      if (entries.length === 0) {
-        items.push(
-          sessionLine("sessions:none", `${CONTROL_ROOM}(none retained)`, styleOf("metadata")),
-        );
-      }
-      return items;
-    }
     items.push(
       sessionLine("sessions:sidekick:none", "    No Sidekick turns.", styleOf("metadata")),
     );
-    return items;
-  }
-  if (compact) {
-    const origins = new Map<string, Map<number, ReplOriginMark>>();
-    for (const item of sidekick.chat) {
-      if (item.kind !== "person" || item.turn === null) {
-        continue;
-      }
-      let turns = origins.get(item.conversation);
-      if (turns === undefined) {
-        turns = new Map();
-        origins.set(item.conversation, turns);
-      }
-      if (!turns.has(item.turn)) {
-        turns.set(item.turn, messageOrigin(item.origin));
-      }
-    }
-    const received = new Set<string>();
-    const packets = new Map<string, ReplRecordedFeedback[]>();
-    for (const packet of feedback) {
-      received.add(`${packet.conversation}:${packet.turn}`);
-      const key = `${packet.conversation}:${packet.source}`;
-      const listed = packets.get(key);
-      if (listed === undefined) {
-        packets.set(key, [packet]);
-      } else {
-        listed.push(packet);
-      }
-    }
-    let label: string | undefined;
-    for (const turn of chat) {
-      const whose = [turn.agent, turn.conversation, turn.sessionKey]
-        .filter((fact) => fact !== undefined)
-        .join(" \u00b7 ");
-      if (whose !== label) {
-        items.push(
-          sessionLine(
-            `sessions:${turn.key}:whose`,
-            fitLine([{ text: CONTROL_ROOM }, { text: whose, elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
-      }
-      label = whose;
-      const sent = packets.get(`${turn.conversation}:${turn.turn}`) ?? [];
-      const person = origins.get(turn.conversation)?.get(turn.turn ?? -1);
-      items.push(
-        ...compactSidekickTurn(
-          turn,
-          width,
-          person ?? PERSON_MARK,
-          state.showUsage === true,
-          (sent.length === 0 &&
-            (turn.text === "" || !received.has(`${turn.conversation}:${turn.turn}`))) ||
-            person !== undefined ||
-            turn.state !== "completed" ||
-            turn.running,
-          state.inspection?.kind === "exchange" && state.inspection.key === turn.key,
-        ),
-      );
-      for (const packet of sent) {
-        const label = fitControl(
-          [{ text: FEEDBACK_MARK.text }, { text: packet.label, elide: true }],
-          width,
-        );
-        items.push(
-          sessionControl(
-            `sessions:feedback:${packet.key}`,
-            label,
-            inspectionAction("feedback", packet.key),
-            styleOf("action", {
-              selected: state.route.receipt === packet.key,
-            }),
-            { runs: markedRuns(FEEDBACK_MARK, label, "action") },
-          ),
-        );
-      }
-    }
     return items;
   }
   for (const turn of chat) {
@@ -10143,7 +10250,19 @@ function inspectionReading(
   };
   const sidekick = view.live.sidekick;
   let title: string;
-  if (inspection.kind === "person") {
+  if (inspection.kind === "prompt" || inspection.kind === "reply") {
+    const turn = view.model.turns.find((record) => record.marker === inspection.key);
+    const entry = view.model.entries.find((record) => record.key === turn?.entry);
+    if (turn === undefined || entry === undefined) {
+      return undefined;
+    }
+    title = `Round ${entry.order} · ${inspection.kind === "prompt" ? "Component-generated Prompt" : "Agent reply"}`;
+    choose("back", "Back", { select: "return-conversation" });
+    block("message", inspection.kind === "prompt" ? turn.input : turn.text);
+    say("agent", turn.agent + " · " + (turn.sessionName ?? "Unnamed session"));
+    block("identity", "Session identity · " + turn.sessionKey);
+    block("event", turn.marker);
+  } else if (inspection.kind === "person") {
     const person = sidekick?.chat.find(
       (item) => item.kind === "person" && item.key === inspection.key,
     );
@@ -12889,6 +13008,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key.startsWith("work:crumb:") ||
     key === "work:state" ||
     key === "work:follow" ||
+    key === "work:back" ||
     key.startsWith("work:receipt:") ||
     key === "work:compact" ||
     key.startsWith("draft:") ||
@@ -15578,6 +15698,13 @@ function workspaceHeadings(
       }),
     );
   }
+  if (view.state.conversationOrigin !== undefined && view.state.inspection === undefined) {
+    items.push(
+      row("work:back", "Back", { select: "return-conversation" }, styleOf("action"), {
+        here: view.focused,
+      }),
+    );
+  }
   const entry = workspaceEntry(view);
   if (entry === undefined) {
     items.push(
@@ -15753,9 +15880,15 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
       prompt.label,
       turn.marker === undefined
         ? { select: "surface", surface: "sessions" }
-        : { select: "marker", marker: turn.marker },
+        : {
+            select: "inspect-round-event",
+            marker: turn.marker,
+            role: "prompt",
+            origin: `sessions:turn:${turn.key}`,
+          },
       style,
       {
+        body: inFlight ? undefined : { text: turn.prompt, prompt: true },
         claim: true,
         runs: markedRuns(AGENT_MARK, prompt.label, style.role),
         message: prompt.message,
@@ -15771,14 +15904,25 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
       width,
       0,
     );
+    const key = `sessions:turn:${turn.key}:text`;
     rows.push(
-      sessionLine(
-        `sessions:turn:${turn.key}:text`,
-        reply.label,
-        styleOf("output"),
-        undefined,
-        reply.message,
-      ),
+      sessionLine(`${key}:gap`, "", styleOf("metadata")),
+      turn.marker === undefined
+        ? {
+            ...sessionLine(key, reply.label, styleOf("output"), undefined, reply.message),
+            body: { text: trimLeadingBlankLines(turn.text), prompt: false },
+          }
+        : sessionControl(
+            key,
+            reply.label.slice(FOCUS_MARKER),
+            { select: "inspect-round-event", marker: turn.marker, role: "reply", origin: key },
+            styleOf("output"),
+            {
+              claim: true,
+              message: reply.message,
+              body: { text: trimLeadingBlankLines(turn.text), prompt: false },
+            },
+          ),
     );
   }
   if (turn.stopReason !== undefined && turn.stopReason !== "end_turn") {
@@ -15815,6 +15959,15 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
       ),
     );
   }
+  if (turn.status === "cancelled" && turn.stopReason === undefined) {
+    rows.push(
+      sessionLine(
+        `sessions:turn:${turn.key}:interrupted`,
+        CONTROL_ROOM + MARKER_ROOM + "Interrupted",
+        styleOf("interrupted-outcome"),
+      ),
+    );
+  }
   const request = turn.request;
   if (request !== undefined) {
     // Focusable, because this list is where the request is drawn. The ordinary
@@ -15837,102 +15990,6 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
         { select: "permission", request: request.key },
         styleOf("waiting"),
         {},
-      ),
-    );
-  }
-  return rows;
-}
-
-/**
- * One Sidekick turn as the staged Transcript reads it: the message, marked with
- * where it came from, then the reply, marked as the Sidekick's.
- *
- * The origin is the saved message's own, found by its conversation and turn; a
- * turn whose message this reading does not hold is marked as a person's, which
- * is what every message without an attachment is.
- */
-function compactSidekickTurn(
-  turn: ReplSidekickTurnRow,
-  width: number | undefined,
-  mark: ReplOriginMark,
-  showUsage: boolean,
-  showRequest: boolean,
-  selected: boolean,
-): readonly ReplSessionRow[] {
-  const rows: ReplSessionRow[] = [];
-  const style = turn.running
-    ? styleOf("waiting")
-    : turn.failed
-      ? styleOf("failed-outcome")
-      : styleOf("source");
-  const status: readonly ReplLabelPart[] =
-    turn.state === "completed" ? [] : [{ text: " · " }, { text: turn.state, keep: true }];
-  const title = fittedMessage([{ text: mark.text }], turn.title, status, width, FOCUS_MARKER);
-  if (showRequest) {
-    rows.push(
-      sessionControl(
-        `sessions:${turn.key}`,
-        title.label,
-        {
-          select: "sidekick-turn",
-          conversation: turn.conversation,
-          ...(turn.turn === null ? {} : { turn: turn.turn }),
-        },
-        style,
-        { runs: markedRuns(mark, title.label, style.role), message: title.message },
-      ),
-    );
-  }
-  if (showUsage && turn.usageLine !== undefined) {
-    rows.push(...usageSessionRows(`sessions:${turn.key}:usage`, turn.usageLine, width));
-  }
-  if (turn.text.length > 0) {
-    const raw = trimLeadingBlankLines(turn.text);
-    if (turn.answer !== undefined && !turn.running && !turn.failed) {
-      const reply = fittedMessage([{ text: SIDEKICK_MARK.text }], raw, [], width, FOCUS_MARKER);
-      rows.push(
-        sessionControl(
-          `sessions:${turn.key}:text`,
-          reply.label,
-          inspectionAction("exchange", turn.key),
-          styleOf("output", { selected }),
-          { runs: markedRuns(SIDEKICK_MARK, reply.label, "output"), message: reply.message },
-        ),
-      );
-    } else {
-      const reply = fittedMessage(
-        [{ text: CONTROL_ROOM }, { text: SIDEKICK_MARK.text }],
-        raw,
-        [],
-        width,
-        0,
-      );
-      rows.push(
-        sessionLine(
-          `sessions:${turn.key}:text`,
-          reply.label,
-          styleOf("output"),
-          tokenRuns([
-            { text: CONTROL_ROOM, token: "output" },
-            ...markedRuns(SIDEKICK_MARK, reply.label.slice(CONTROL_ROOM.length), "output"),
-          ]),
-          reply.message,
-        ),
-      );
-    }
-  }
-  if (turn.failure !== undefined) {
-    rows.push(
-      sessionLine(
-        `sessions:${turn.key}:failed`,
-        fitLine(
-          [
-            { text: `${CONTROL_ROOM}${MARKER_ROOM}` },
-            { text: headline(turn.failure), elide: true },
-          ],
-          width,
-        ),
-        styleOf("failed-outcome"),
       ),
     );
   }
@@ -17097,7 +17154,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "work",
     gap: 1,
     left: Object.freeze(["work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state", "work:follow", "work:receipt:*"]),
+    right: Object.freeze(["work:state", "work:back", "work:follow", "work:receipt:*"]),
   }),
   Object.freeze({
     id: "conversation",
