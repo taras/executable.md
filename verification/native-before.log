@@ -1,0 +1,218 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/issue-native.test.md'
+[xmd test] start test "The wide conversation pane offers Sessions directly beside Transcript" at /private/tmp/story-1748-evidence/issue-native.test.md:1:1
+[xmd test] start test "List participating sessions under their own Rounds" at /private/tmp/story-1748-evidence/issue-native.test.md:13:1
+[xmd test] fail test "The wide conversation pane offers Sessions directly beside Transcript" at /private/tmp/story-1748-evidence/issue-native.test.md:1:1 (error)
+[xmd test] start test "Filter the second duplicate by exact identity" at /private/tmp/story-1748-evidence/issue-native.test.md:25:1
+[xmd test] fail test "List participating sessions under their own Rounds" at /private/tmp/story-1748-evidence/issue-native.test.md:13:1 (error)
+[xmd test] start test "Clear the exact-session filter" at /private/tmp/story-1748-evidence/issue-native.test.md:33:1
+[xmd test] fail test "Filter the second duplicate by exact identity" at /private/tmp/story-1748-evidence/issue-native.test.md:25:1 (error)
+[xmd test] start test "Inspect an event by origin" at /private/tmp/story-1748-evidence/issue-native.test.md:40:1
+[xmd test] fail test "Clear the exact-session filter" at /private/tmp/story-1748-evidence/issue-native.test.md:33:1 (error)
+[xmd test] start test "Keep journal ownership when the selected Round changes" at /private/tmp/story-1748-evidence/issue-native.test.md:47:1
+[xmd test] fail test "Inspect an event by origin" at /private/tmp/story-1748-evidence/issue-native.test.md:40:1 (error)
+[xmd test] start test "Read messages and their associated observations" at /private/tmp/story-1748-evidence/issue-native.test.md:55:1
+[xmd test] fail test "Keep journal ownership when the selected Round changes" at /private/tmp/story-1748-evidence/issue-native.test.md:47:1 (error)
+[xmd test] start test "Preserve the reader’s place between tabs" at /private/tmp/story-1748-evidence/issue-native.test.md:68:1
+[xmd test] fail test "Read messages and their associated observations" at /private/tmp/story-1748-evidence/issue-native.test.md:55:1 (error)
+[xmd test] start test "Return to the exact narrow message" at /private/tmp/story-1748-evidence/issue-native.test.md:76:1
+[xmd test] fail test "Preserve the reader’s place between tabs" at /private/tmp/story-1748-evidence/issue-native.test.md:68:1 (error)
+[xmd test] start test "Keep an older message pinned through another arrival" at /private/tmp/story-1748-evidence/issue-native.test.md:84:1
+[xmd test] fail test "Return to the exact narrow message" at /private/tmp/story-1748-evidence/issue-native.test.md:76:1 (error)
+[xmd test] start test "Resume following new messages" at /private/tmp/story-1748-evidence/issue-native.test.md:91:1
+[xmd test] fail test "Keep an older message pinned through another arrival" at /private/tmp/story-1748-evidence/issue-native.test.md:84:1 (error)
+[xmd test] start test "Follow a subsequent arrival" at /private/tmp/story-1748-evidence/issue-native.test.md:98:1
+
+> ❌ Test **The wide conversation pane offers Sessions directly beside Transcript** failed (error): Function component TempDir error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Sessions" in viewport at row 1
+Evidence: /private/tmp/story-1748-round-sessions/.bench/b586650c-3c9a-47fb-bb2c-f1ff9597895e
+ XMD REPL  session f0672a3a206aedaad70e029b608eba4c Ready for Round 1                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ │   › No Round yet                                    │   SIDEKICK    TODO    BINDINGS                                      
+                                    │                                                     │                                                                     
+   (none retained)                  │                                                     │   [S] No messages yet.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  codex                                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │  Send sidekick a message                                        │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   ── HEAD · EMPTY                                                                                                                  [exit]   + New Round
+
+Scenario: List participating sessions under their own Rounds
+  Given: Parcel Rounds 473–479 reuse Codex and Claude sessions. Round 475 uses two different Codex sessions named route review.
+  When: Open Sessions.
+  Then: Each participating Round has its own inline divider.
+  Then: The reused session appears under every Round it joined.
+  Then: Both distinct 475 rows read Codex · route review.
+  Then: The normal list contains no opaque key.
+  Then: The normal list has no from-number suffix.
+  Then: Session rows in one group are consecutive.
+  Then: Adjacent Round groups have one blank row between them.
+
+> ❌ Test **List participating sessions under their own Rounds** failed (error): Missing step implementation: Given: Parcel Rounds 473–479 reuse Codex and Claude sessions. Round 475 uses two different Codex sessions named route review.; When: Open Sessions.; Then 1: Each participating Round has its own inline divider.; Then 2: The reused session appears under every Round it joined.; Then 3: Both distinct 475 rows read Codex · route review.; Then 4: The normal list contains no opaque key.; Then 5: The normal list has no from-number suffix.; Then 6: Session rows in one group are consecutive.; Then 7: Adjacent Round groups have one blank row between them.
+
+Scenario: Filter the second duplicate by exact identity
+  Given: Round 475 lists distinct north and south Codex sessions with the same authored name.
+  When: Activate the south session with Enter.
+  Then: Transcript opens with its active named filter.
+  Then: Only the south session’s messages remain across Rounds 474, 475 and 478.
+  Then: Round dividers with zero matching messages remain navigable.
+
+> ❌ Test **Filter the second duplicate by exact identity** failed (error): Missing step implementation: Given: Round 475 lists distinct north and south Codex sessions with the same authored name.; When: Activate the south session with Enter.; Then 1: Transcript opens with its active named filter.; Then 2: Only the south session’s messages remain across Rounds 474, 475 and 478.; Then 3: Round dividers with zero matching messages remain navigable.
+
+Scenario: Clear the exact-session filter
+  Given: The south session is the visible filter.
+  When: Click Clear.
+  Then: Both duplicate sessions’ events return in their original Round order.
+  Then: The unfiltered header has no filter dropdown.
+
+> ❌ Test **Clear the exact-session filter** failed (error): Missing step implementation: Given: The south session is the visible filter.; When: Click Clear.; Then 1: Both duplicate sessions’ events return in their original Round order.; Then 2: The unfiltered header has no filter dropdown.
+
+Scenario: Inspect an event by origin
+  Given: The north session is selected by pointer and its wrapped reply is visible.
+  When: Open that reply.
+  Then: Inspection identifies the north session by its exact key.
+  Then: Inspection identifies the originating Round.
+
+> ❌ Test **Inspect an event by origin** failed (error): Missing step implementation: Given: The north session is selected by pointer and its wrapped reply is visible.; When: Open that reply.; Then 1: Inspection identifies the north session by its exact key.; Then 2: Inspection identifies the originating Round.
+
+Scenario: Keep journal ownership when the selected Round changes
+  Given: At wide size the reader shows 473 and retained agent prompts belong to earlier and later Rounds.
+  When: Open Round 479 from its divider.
+  Then: The reader shows Round 479 Output.
+  Then: Earlier prompts remain under their own dividers.
+  Then: The independent Sidekick chat stays outside the Round timeline.
+
+> ❌ Test **Keep journal ownership when the selected Round changes** failed (error): Missing step implementation: Given: At wide size the reader shows 473 and retained agent prompts belong to earlier and later Rounds.; When: Open Round 479 from its divider.; Then 1: The reader shows Round 479 Output.; Then 2: Earlier prompts remain under their own dividers.; Then 3: The independent Sidekick chat stays outside the Round timeline.
+
+Scenario: Read messages and their associated observations
+  Given: A generated Prompt has a multiline reply with associated status details; later Rounds fail and are interrupted.
+  When: Open Transcript.
+  Then: The generated Prompt carries its agent marker.
+  Then: Independent messages are separated by exactly one blank row.
+  Then: Wrapped continuation lines stay adjacent.
+  Then: Associated status and diagnostic rows stay adjacent to the owning message.
+  Then: The failure remains visible.
+  Then: The interruption remains visible.
+  Then: Routine stopped: end_turn metadata is absent.
+  Then: Session headers are absent from the message list.
+
+> ❌ Test **Read messages and their associated observations** failed (error): Missing step implementation: Given: A generated Prompt has a multiline reply with associated status details; later Rounds fail and are interrupted.; When: Open Transcript.; Then 1: The generated Prompt carries its agent marker.; Then 2: Independent messages are separated by exactly one blank row.; Then 3: Wrapped continuation lines stay adjacent.; Then 4: Associated status and diagnostic rows stay adjacent to the owning message.; Then 5: The failure remains visible.; Then 6: The interruption remains visible.; Then 7: Routine stopped: end_turn metadata is absent.; Then 8: Session headers are absent from the message list.
+
+Scenario: Preserve the reader’s place between tabs
+  Given: Sessions and Transcript were scrolled to different anchors with independently selected rows.
+  When: Return to the other tab.
+  Then: Its selected row is preserved.
+  Then: Its saved vertical position is restored.
+  Then: Keyboard navigation resumes from its remembered row.
+
+> ❌ Test **Preserve the reader’s place between tabs** failed (error): Missing step implementation: Given: Sessions and Transcript were scrolled to different anchors with independently selected rows.; When: Return to the other tab.; Then 1: Its selected row is preserved.; Then 2: Its saved vertical position is restored.; Then 3: Keyboard navigation resumes from its remembered row.
+
+Scenario: Return to the exact narrow message
+  Given: At 72×20 a scrolled exact-session Transcript opened a recorded message inside its Round.
+  When: Activate Back.
+  Then: The same exact-session filter is active.
+  Then: The originating message has keyboard focus.
+  Then: It occupies its previous screen row.
+
+> ❌ Test **Return to the exact narrow message** failed (error): Missing step implementation: Given: At 72×20 a scrolled exact-session Transcript opened a recorded message inside its Round.; When: Activate Back.; Then 1: The same exact-session filter is active.; Then 2: The originating message has keyboard focus.; Then 3: It occupies its previous screen row.
+
+Scenario: Keep an older message pinned through another arrival
+  Given: An older Round message is scrolled into view and one jump to latest control already exists.
+  When: Release a second acknowledged agent event.
+  Then: The older message remains at the same terminal cell.
+  Then: Exactly one jump to latest control remains visible.
+
+> ❌ Test **Keep an older message pinned through another arrival** failed (error): Missing step implementation: Given: An older Round message is scrolled into view and one jump to latest control already exists.; When: Release a second acknowledged agent event.; Then 1: The older message remains at the same terminal cell.; Then 2: Exactly one jump to latest control remains visible.
+
+Scenario: Resume following new messages
+  Given: Repeated arrivals have exposed jump to latest.
+  When: Activate jump to latest.
+  Then: The most recent message is visible.
+  Then: The cue disappears.
+
+> ❌ Test **Resume following new messages** failed (error): Missing step implementation: Given: Repeated arrivals have exposed jump to latest.; When: Activate jump to latest.; Then 1: The most recent message is visible.; Then 2: The cue disappears.
+
+Scenario: Follow a subsequent arrival
+  Given: The reader returned to the bottom with jump to latest.
+  When: Release another acknowledged agent event.
+  Then: That event is visible without scrolling.
+
+> ❌ Test **Follow a subsequent arrival** failed (error): Missing step implementation: Given: The reader returned to the bottom with jump to latest.; When: Release another acknowledged agent event.; Then: That event is visible without scrolling.
+[xmd test] fail test "Resume following new messages" at /private/tmp/story-1748-evidence/issue-native.test.md:91:1 (error)
+[xmd test] fail test "Follow a subsequent arrival" at /private/tmp/story-1748-evidence/issue-native.test.md:98:1 (error)
+[xmd test] journal saved: /private/tmp/story-1748-round-sessions/.xmd/test-artifacts/2026-12-18T02-43-29.693Z-1ffecb41-1ee7-4397-83d9-69ee90acf7d3/root-1.jsonl (root 1 /private/tmp/story-1748-evidence/issue-native.test.md)
+
+tests failed: 12 of 12 tests failed
+  The wide conversation pane offers Sessions directly beside Transcript: Function component TempDir error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Sessions" in viewport at row 1
+Evidence: /private/tmp/story-1748-round-sessions/.bench/b586650c-3c9a-47fb-bb2c-f1ff9597895e
+ XMD REPL  session f0672a3a206aedaad70e029b608eba4c Ready for Round 1                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ │   › No Round yet                                    │   SIDEKICK    TODO    BINDINGS                                      
+                                    │                                                     │                                                                     
+   (none retained)                  │                                                     │   [S] No messages yet.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  codex                                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │  Send sidekick a message                                        │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   ── HEAD · EMPTY                                                                                                                  [exit]   + New Round
+  List participating sessions under their own Rounds: Missing step implementation: Given: Parcel Rounds 473–479 reuse Codex and Claude sessions. Round 475 uses two different Codex sessions named route review.; When: Open Sessions.; Then 1: Each participating Round has its own inline divider.; Then 2: The reused session appears under every Round it joined.; Then 3: Both distinct 475 rows read Codex · route review.; Then 4: The normal list contains no opaque key.; Then 5: The normal list has no from-number suffix.; Then 6: Session rows in one group are consecutive.; Then 7: Adjacent Round groups have one blank row between them.
+  Filter the second duplicate by exact identity: Missing step implementation: Given: Round 475 lists distinct north and south Codex sessions with the same authored name.; When: Activate the south session with Enter.; Then 1: Transcript opens with its active named filter.; Then 2: Only the south session’s messages remain across Rounds 474, 475 and 478.; Then 3: Round dividers with zero matching messages remain navigable.
+  Clear the exact-session filter: Missing step implementation: Given: The south session is the visible filter.; When: Click Clear.; Then 1: Both duplicate sessions’ events return in their original Round order.; Then 2: The unfiltered header has no filter dropdown.
+  Inspect an event by origin: Missing step implementation: Given: The north session is selected by pointer and its wrapped reply is visible.; When: Open that reply.; Then 1: Inspection identifies the north session by its exact key.; Then 2: Inspection identifies the originating Round.
+  Keep journal ownership when the selected Round changes: Missing step implementation: Given: At wide size the reader shows 473 and retained agent prompts belong to earlier and later Rounds.; When: Open Round 479 from its divider.; Then 1: The reader shows Round 479 Output.; Then 2: Earlier prompts remain under their own dividers.; Then 3: The independent Sidekick chat stays outside the Round timeline.
+  Read messages and their associated observations: Missing step implementation: Given: A generated Prompt has a multiline reply with associated status details; later Rounds fail and are interrupted.; When: Open Transcript.; Then 1: The generated Prompt carries its agent marker.; Then 2: Independent messages are separated by exactly one blank row.; Then 3: Wrapped continuation lines stay adjacent.; Then 4: Associated status and diagnostic rows stay adjacent to the owning message.; Then 5: The failure remains visible.; Then 6: The interruption remains visible.; Then 7: Routine stopped: end_turn metadata is absent.; Then 8: Session headers are absent from the message list.
+  Preserve the reader’s place between tabs: Missing step implementation: Given: Sessions and Transcript were scrolled to different anchors with independently selected rows.; When: Return to the other tab.; Then 1: Its selected row is preserved.; Then 2: Its saved vertical position is restored.; Then 3: Keyboard navigation resumes from its remembered row.
+  Return to the exact narrow message: Missing step implementation: Given: At 72×20 a scrolled exact-session Transcript opened a recorded message inside its Round.; When: Activate Back.; Then 1: The same exact-session filter is active.; Then 2: The originating message has keyboard focus.; Then 3: It occupies its previous screen row.
+  Keep an older message pinned through another arrival: Missing step implementation: Given: An older Round message is scrolled into view and one jump to latest control already exists.; When: Release a second acknowledged agent event.; Then 1: The older message remains at the same terminal cell.; Then 2: Exactly one jump to latest control remains visible.
+  Resume following new messages: Missing step implementation: Given: Repeated arrivals have exposed jump to latest.; When: Activate jump to latest.; Then 1: The most recent message is visible.; Then 2: The cue disappears.
+  Follow a subsequent arrival: Missing step implementation: Given: The reader returned to the bottom with jump to latest.; When: Release another acknowledged agent event.; Then: That event is visible without scrolling.

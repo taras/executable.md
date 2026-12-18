@@ -1,0 +1,83 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/attribution.test.md'
+[xmd test] start test "A completed later Round cannot own an earlier parcel prompt" at /private/tmp/story-1748-evidence/attribution.test.md:1:1
+[xmd test] fail test "A completed later Round cannot own an earlier parcel prompt" at /private/tmp/story-1748-evidence/attribution.test.md:1:1 (error)
+
+> ❌ Test **A completed later Round cannot own an earlier parcel prompt** failed (error): Function component TempDir error: Function component XMD.Repl error: Function component Terminal.Region error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Count north parcels" in transcript
+Evidence: /private/tmp/story-1748-round-sessions/.bench/b3fac2c9-0cd2-4a99-a231-87edb82bd303
+ XMD REPL  session ad9c6b9e3d6ae72846c42a0d9a2a07ea Ready for Round 3                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ │   › Round 2                               completed │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+ ── Round 2 ──                      │                                                     │   [S] No messages yet.                                              
+   fixture · xmd:v1:01617d028a70e4… │  South manifest                                     │                                                                     
+   [A] Count no… · failed, recorded │                                                     │                                                                     
+       Permission prompt completed. │                                                     │                                                                     
+       Expected one prompt and exa… │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  codex                                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   1 ✓  2 ✓  ── HEAD · SETTLED                                                                                                      [exit] > + New Round
+[xmd test] journal saved: /private/tmp/story-1748-round-sessions/.xmd/test-artifacts/2026-12-18T02-41-39.981Z-aa903b5b-3965-4204-ae60-e753d418b808/root-1.jsonl (root 1 /private/tmp/story-1748-evidence/attribution.test.md)
+
+tests failed: 1 of 1 tests failed
+  A completed later Round cannot own an earlier parcel prompt: Function component TempDir error: Function component XMD.Repl error: Function component Terminal.Region error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for "Count north parcels" in transcript
+Evidence: /private/tmp/story-1748-round-sessions/.bench/b3fac2c9-0cd2-4a99-a231-87edb82bd303
+ XMD REPL  session ad9c6b9e3d6ae72846c42a0d9a2a07ea Ready for Round 3                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ │   › Round 2                               completed │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+ ── Round 2 ──                      │                                                     │   [S] No messages yet.                                              
+   fixture · xmd:v1:01617d028a70e4… │  South manifest                                     │                                                                     
+   [A] Count no… · failed, recorded │                                                     │                                                                     
+       Permission prompt completed. │                                                     │                                                                     
+       Expected one prompt and exa… │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  codex                                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   1 ✓  2 ✓  ── HEAD · SETTLED                                                                                                      [exit] > + New Round
