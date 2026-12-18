@@ -1,0 +1,36 @@
+ XMD REPL  session 7b971c783c1e76bee9c1b82cc566fa7f Ready for Round 1                                                                       [ ] Show token usage
+ TRANSCRIPT          All sessions ▾ │   › No Round yet                                    │   SIDEKICK    TODO    BINDINGS                                      
+                                    │                                                     │                                                                     
+   scripted · f59bb427233d8437e3d1… │                                                     │  │[U] Initialize this Sidekick for an ACP attachment. Reply         
+   [U] Initialize this Sidekick fo… │                                                     │  │    briefly in an Output region that you are ready, without       
+   [S] Conversation fixture ready.  │                                                     │  │    submitting an entry or changing the draft.                    
+   [U] First question.              │                                                     │                                                                     
+   [S] Earlier reply                │                                                     │   [S] Conversation fixture ready.                                   
+   [U] Review this now.             │                                                     │                                                                     
+   [S] Checking now                 │                                                     │  │[U] First question.                                               
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Earlier reply                                                 
+                                    │                                                     │                                                                     
+                                    │                                                     │  │[U] Review this now.                                              
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] Checking now                                                  
+                                    │                                                     │                                                                     
+                                    │                                                     │   [S] working · 3s ⠸                                                
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  scripted                                         Stop  ∞  Enqueue  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │  Send sidekick a message                                        │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   ── HEAD · EMPTY                                                                                                                  [exit]   + New Round

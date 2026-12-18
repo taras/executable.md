@@ -1,0 +1,32 @@
+{
+  "id": "fc6c3613-0215-4484-b2e9-e6f61d0eb4c5",
+  "revision": "fe61352157bc2b318db7b84ac1452882f73871ff",
+  "dirty": false,
+  "columns": 160,
+  "rows": 36,
+  "entry": "/private/tmp/ready-930-checkpoints-dec17/packages/cli/src/deno.ts",
+  "worktree": "/private/tmp/ready-930-checkpoints-dec17",
+  "command": [
+    "deno",
+    "run",
+    "--allow-all",
+    "--quiet",
+    "--cached-only",
+    "--frozen",
+    "--node-modules-dir=none",
+    "--config",
+    "/private/tmp/ready-930-checkpoints-dec17/deno.json",
+    "/private/tmp/ready-930-checkpoints-dec17/packages/cli/src/deno.ts",
+    "repl",
+    "xmd://repl/534b4dd7e23622b2e30958b405005060/entries",
+    "--deny-all"
+  ],
+  "denoDir": "/Users/tarasmankovski/Library/Caches/deno",
+  "directory": "/private/tmp/ready-930-checkpoints-dec17/.bench/fc6c3613-0215-4484-b2e9-e6f61d0eb4c5",
+  "cwd": "/private/tmp/ready-930-checkpoints-dec17",
+  "home": "/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-aCXMU6",
+  "args": [
+    "xmd://repl/534b4dd7e23622b2e30958b405005060/entries",
+    "--deny-all"
+  ]
+}

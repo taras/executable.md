@@ -1,0 +1,673 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="720" viewBox="0 0 1536 720" preserveAspectRatio="xMidYMid meet">
+<rect width="100%" height="100%" fill="#1e1e1e"/>
+<rect x="0" y="0" width="1324.8" height="20" fill="#11171b"/>
+<rect x="1324.8" y="0" width="211.2" height="20" fill="#0a0d0f"/>
+<rect x="0" y="20" width="345.59999999999997" height="20" fill="#0e1215"/>
+<rect x="345.59999999999997" y="20" width="9.6" height="20" fill="#0b0d0f"/>
+<rect x="355.2" y="20" width="508.79999999999995" height="20" fill="#0e1215"/>
+<rect x="864" y="20" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="873.6" y="20" width="662.4" height="20" fill="#0e1215"/>
+<rect x="0" y="40" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="40" width="9.6" height="20" fill="#0b0d0f"/>
+<rect x="355.2" y="40" width="393.59999999999997" height="20" fill="#0e1215"/>
+<rect x="748.8" y="40" width="105.6" height="20" fill="#151d21"/>
+<rect x="854.4" y="40" width="9.6" height="20" fill="#0e1215"/>
+<rect x="864" y="40" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="60" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="60" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="60" width="38.4" height="20" fill="#0a0c0e"/>
+<rect x="902.4" y="60" width="28.799999999999997" height="20" fill="#282b2d"/>
+<rect x="931.1999999999999" y="60" width="604.8" height="20" fill="#0a0c0e"/>
+<rect x="0" y="80" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="80" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="80" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="100" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="100" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="100" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="120" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="120" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="120" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="140" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="140" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="140" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="160" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="160" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="160" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="180" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="180" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="180" width="38.4" height="20" fill="#0a0c0e"/>
+<rect x="902.4" y="180" width="28.799999999999997" height="20" fill="#282b2d"/>
+<rect x="931.1999999999999" y="180" width="604.8" height="20" fill="#0a0c0e"/>
+<rect x="0" y="200" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="200" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="200" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="220" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="220" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="220" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="240" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="240" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="240" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="260" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="260" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="260" width="38.4" height="20" fill="#0a0c0e"/>
+<rect x="902.4" y="260" width="28.799999999999997" height="20" fill="#282b2d"/>
+<rect x="931.1999999999999" y="260" width="604.8" height="20" fill="#0a0c0e"/>
+<rect x="0" y="280" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="280" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="280" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="300" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="300" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="300" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="320" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="320" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="320" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="340" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="340" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="340" width="38.4" height="20" fill="#0a0c0e"/>
+<rect x="902.4" y="340" width="28.799999999999997" height="20" fill="#1f2824"/>
+<rect x="931.1999999999999" y="340" width="604.8" height="20" fill="#0a0c0e"/>
+<rect x="0" y="360" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="360" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="360" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="380" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="380" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="380" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="400" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="400" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="400" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="420" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="420" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="420" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="440" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="440" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="440" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="460" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="460" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="460" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="480" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="480" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="480" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="500" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="500" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="500" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="520" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="520" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="520" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="540" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="540" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="540" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="560" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="560" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="560" width="672" height="20" fill="#0a0c0e"/>
+<rect x="0" y="580" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="580" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="580" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="580" width="96" height="20" fill="#151d21"/>
+<rect x="979.1999999999999" y="580" width="374.4" height="20" fill="#0a0c0e"/>
+<rect x="1353.6" y="580" width="57.599999999999994" height="20" fill="#151d21"/>
+<rect x="1411.2" y="580" width="28.799999999999997" height="20" fill="#0a0c0e"/>
+<rect x="1440" y="580" width="86.39999999999999" height="20" fill="#151d21"/>
+<rect x="1526.3999999999999" y="580" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="600" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="600" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="600" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="600" width="643.1999999999999" height="20" fill="#0a0d0f"/>
+<rect x="1526.3999999999999" y="600" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="620" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="620" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="620" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="620" width="19.2" height="20" fill="#0a0d0f"/>
+<rect x="902.4" y="620" width="9.6" height="20" fill="#7fd3e8"/>
+<rect x="912" y="620" width="614.4" height="20" fill="#0a0d0f"/>
+<rect x="1526.3999999999999" y="620" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="640" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="640" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="640" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="640" width="643.1999999999999" height="20" fill="#0a0d0f"/>
+<rect x="1526.3999999999999" y="640" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="660" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="660" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="660" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="660" width="643.1999999999999" height="20" fill="#0a0d0f"/>
+<rect x="1526.3999999999999" y="660" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="680" width="345.59999999999997" height="20" fill="#0c1014"/>
+<rect x="345.59999999999997" y="680" width="518.4" height="20" fill="#0b0d0f"/>
+<rect x="864" y="680" width="19.2" height="20" fill="#0a0c0e"/>
+<rect x="883.1999999999999" y="680" width="643.1999999999999" height="20" fill="#0a0d0f"/>
+<rect x="1526.3999999999999" y="680" width="9.6" height="20" fill="#0a0c0e"/>
+<rect x="0" y="700" width="86.39999999999999" height="20" fill="#151d21"/>
+<rect x="86.39999999999999" y="700" width="1142.3999999999999" height="20" fill="#08090b"/>
+<rect x="1228.8" y="700" width="76.8" height="20" fill="#0a0d0f"/>
+<rect x="1305.6" y="700" width="9.6" height="20" fill="#08090b"/>
+<rect x="1315.2" y="700" width="86.39999999999999" height="20" fill="#0a0d0f"/>
+<rect x="1401.6" y="700" width="9.6" height="20" fill="#08090b"/>
+<rect x="1411.2" y="700" width="124.8" height="20" fill="#0a0d0f"/>
+<text x="0" y="16" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8" fill="#e6ecf1"> XMD REPL</tspan>
+<tspan x="86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8" fill="#8b959c" font-weight="bold">  session </tspan>
+<tspan x="182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480" fill="#c8d2d9">e4ea5ab4c747f697e6afce0cb79884a1</tspan>
+<tspan x="489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2 844.8 854.4 864 873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8" fill="#8b959c" font-weight="bold"> Round 1 running · Send unavailable until it finishes</tspan>
+<tspan x="998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2">                                  </tspan>
+<tspan x="1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4" fill="#cfe0ea">  [ ] Show token usage</tspan>
+</text>
+<text x="0" y="36" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96" fill="#cfe0ea" font-weight="bold">TRANSCRIPT</tspan>
+<tspan x="105.6 115.2 124.8 134.4 144 153.6 163.2 172.8">        </tspan>
+<tspan x="182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#8b959c" font-weight="bold">  All sessions ▾</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2"> </tspan>
+<tspan x="364.8 374.4" fill="#7b858d">  </tspan>
+<tspan x="384 393.6" fill="#7c868d">› </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8" fill="#7b858d">Round 1</tspan>
+<tspan x="470.4"> </tspan>
+<tspan x="480 489.6" fill="#7b858d">  </tspan>
+<tspan x="499.2 508.8" fill="#7c868d">› </tspan>
+<tspan x="518.4 528 537.6 547.2 556.8" fill="#7b858d">Agent</tspan>
+<tspan x="566.4"> </tspan>
+<tspan x="576 585.6" fill="#7b858d">  </tspan>
+<tspan x="595.2 604.8" fill="#7c868d">› </tspan>
+<tspan x="614.4 624 633.6 643.2 652.8 662.4 672" fill="#7b858d">Session</tspan>
+<tspan x="681.6"> </tspan>
+<tspan x="691.2 700.8" fill="#7b858d">  </tspan>
+<tspan x="710.4 720" fill="#7c868d">› </tspan>
+<tspan x="729.6 739.2 748.8 758.4 768 777.6" fill="#7fd3e8">Prompt</tspan>
+<tspan x="787.2 796.8 806.4 816 825.6 835.2 844.8 854.4">        </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6" fill="#cfe0ea" font-weight="bold">  SIDEKICK</tspan>
+<tspan x="979.2 988.8">  </tspan>
+<tspan x="998.4 1008 1017.6 1027.2 1036.8 1046.4" fill="#7b858d">  TODO</tspan>
+<tspan x="1056 1065.6">  </tspan>
+<tspan x="1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6" fill="#7b858d">  BINDINGS</tspan>
+<tspan x="1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                      </tspan>
+</text>
+<text x="0" y="56" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4">                                 </tspan>
+<tspan x="672 681.6 691.2 700.8 710.4 720 729.6" fill="#7fd3e8">Working</tspan>
+<tspan x="739.2"> </tspan>
+<tspan x="748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7fd3e8"> ● running</tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="76" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8" fill="#cfe0ea" font-weight="bold">── Round 1 ──</tspan>
+<tspan x="134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                      </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2 844.8 854.4">                                                     </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#e6ecf1"> </tspan>
+<tspan x="892.8" fill="#606467">│</tspan>
+<tspan x="902.4 912 921.6" fill="#e1e9ed">[U]</tspan>
+<tspan x="931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6" fill="#e6ecf1"> Initialize this Sidekick for an ACP attachment. Reply </tspan>
+<tspan x="1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">        </tspan>
+</text>
+<text x="0" y="96" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#7b858d">  codex · xmd:v1:c091d04795b5681b…</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#2f6272">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6" fill="#c8d2d9">&lt;Agent name=&quot;codex&quot;&gt;</tspan>
+<tspan x="595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4" fill="#7c868d">                  </tspan>
+<tspan x="768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7fd3e8">● ACTIVE</tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#e6ecf1"> </tspan>
+<tspan x="892.8" fill="#606467">│</tspan>
+<tspan x="902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8" fill="#e6ecf1">    briefly in an Output region that you are ready, without </tspan>
+<tspan x="1478.4 1488 1497.6 1507.2 1516.8 1526.4">      </tspan>
+</text>
+<text x="0" y="116" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#c99a3f">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#ebb890">[A] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#c99a3f">Observe activit… · streaming</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#2f6272">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480" fill="#c8d2d9">&lt;Session </tspan>
+<tspan x="489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4" fill="#7c868d">                             </tspan>
+<tspan x="768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7fd3e8">● ACTIVE</tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#e6ecf1"> </tspan>
+<tspan x="892.8" fill="#606467">│</tspan>
+<tspan x="902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4" fill="#e6ecf1">    submitting an entry or changing the draft.</tspan>
+<tspan x="1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                    </tspan>
+</text>
+<text x="0" y="136" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#7b858d">  scripted · a171a08aeabb469378e2…</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#2f6272">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4" fill="#c8d2d9">name={&quot;review\nnotes&quot;}&gt;</tspan>
+<tspan x="624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                       </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="156" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#c8d2d9">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#e1e9ed">[U] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#c8d2d9">Initialize this Sidekick fo…</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                                </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8" fill="#e6ecf1">  </tspan>
+<tspan x="902.4 912 921.6 931.2" fill="#8dceee">[S] </tspan>
+<tspan x="940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4" fill="#e6ecf1">Conversation fixture ready.</tspan>
+<tspan x="1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                   </tspan>
+</text>
+<text x="0" y="176" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#e6ecf1">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#8dceee">[S] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8" fill="#e6ecf1">Conversation fixture ready.</tspan>
+<tspan x="326.4 336">  </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">  ```python3 exec                               </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="196" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#c8d2d9">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#e1e9ed">[U] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6" fill="#c8d2d9">First question.</tspan>
+<tspan x="211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">              </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576" fill="#d6b477">import pathlib,time</tspan>
+<tspan x="585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                           </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#e6ecf1"> </tspan>
+<tspan x="892.8" fill="#606467">│</tspan>
+<tspan x="902.4 912 921.6" fill="#e1e9ed">[U]</tspan>
+<tspan x="931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2" fill="#e6ecf1"> First question.</tspan>
+<tspan x="1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                               </tspan>
+</text>
+<text x="0" y="216" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#e6ecf1">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#8dceee">[S] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4" fill="#e6ecf1">Earlier reply</tspan>
+<tspan x="192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6" fill="#d6b477">while not </tspan>
+<tspan x="499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                    </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="236" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0"> </tspan>
+<tspan x="9.6 19.2" fill="#c8d2d9">  </tspan>
+<tspan x="28.8 38.4 48 57.6" fill="#e1e9ed">[U] </tspan>
+<tspan x="67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4" fill="#c8d2d9">Inspect active work: multili</tspan>
+<tspan x="336"> </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2" fill="#d6b477">pathlib.Path(&quot;prompt-enter</tspan>
+<tspan x="652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                    </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8" fill="#e6ecf1">  </tspan>
+<tspan x="902.4 912 921.6 931.2" fill="#8dceee">[S] </tspan>
+<tspan x="940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056" fill="#e6ecf1">Earlier reply</tspan>
+<tspan x="1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                 </tspan>
+</text>
+<text x="0" y="256" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4" fill="#d6b477">&quot;).exists(): </tspan>
+<tspan x="528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                 </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="276" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2" fill="#d6b477">time.sleep(0.02)</tspan>
+<tspan x="556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                              </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#e6ecf1"> </tspan>
+<tspan x="892.8" fill="#606467">│</tspan>
+<tspan x="902.4 912 921.6" fill="#e1e9ed">[U]</tspan>
+<tspan x="931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8" fill="#e6ecf1"> Inspect active work: multiline.</tspan>
+<tspan x="1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                               </tspan>
+</text>
+<text x="0" y="296" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">  ```                                           </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="316" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                                </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8" fill="#7b858d">  </tspan>
+<tspan x="902.4 912 921.6 931.2" fill="#8dceee">[S] </tspan>
+<tspan x="940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2" fill="#7b858d">Turn saved; no evaluated reply recorded.</tspan>
+<tspan x="1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                      </tspan>
+</text>
+<text x="0" y="336" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#2f6272">▶</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8" fill="#c8d2d9">&lt;Prompt text=&quot;Observe </tspan>
+<tspan x="614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4" fill="#7c868d">                </tspan>
+<tspan x="768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7fd3e8">● ACTIVE</tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="356" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#2f6272">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4" fill="#c8d2d9">activity.&quot; /&gt;</tspan>
+<tspan x="528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                 </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8" fill="#7fd3e8">  </tspan>
+<tspan x="902.4 912 921.6 931.2" fill="#9fd3a9">[R] </tspan>
+<tspan x="940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6" fill="#7fd3e8">Round 1 · ● running</tspan>
+<tspan x="1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                           </tspan>
+</text>
+<text x="0" y="376" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6" fill="#e6ecf1">Reply</tspan>
+<tspan x="451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                         </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6" fill="#7b858d">      codex · review · Working · 3s</tspan>
+<tspan x="1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                 </tspan>
+</text>
+<text x="0" y="396" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                                </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4" fill="#7b858d">      Agent (codex) › Session (review notes) › Prompt · 4s</tspan>
+<tspan x="1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">          </tspan>
+</text>
+<text x="0" y="416" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2" fill="#e6ecf1">▍</tspan>
+<tspan x="412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                             </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8" fill="#c99a3f">      waiting for Round 1 · 5s ⠙</tspan>
+<tspan x="1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                    </tspan>
+</text>
+<text x="0" y="436" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                                </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="456" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">  ```python3 exec                               </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="476" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576" fill="#d6b477">import pathlib,time</tspan>
+<tspan x="585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                           </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="496" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6" fill="#d6b477">while not </tspan>
+<tspan x="499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                    </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="516" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2" fill="#d6b477">pathlib.Path(&quot;session-rele</tspan>
+<tspan x="652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                    </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="536" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2" fill="#d6b477">ase&quot;).exists(): </tspan>
+<tspan x="556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                              </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="556" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2" fill="#d6b477">time.sleep(0.02)</tspan>
+<tspan x="556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                              </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="576" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">  ```                                           </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4">                                                                     </tspan>
+</text>
+<text x="0" y="596" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                                </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960" fill="#e6ecf0"> scripted</tspan>
+<tspan x="969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344">                                        </tspan>
+<tspan x="1353.6 1363.2 1372.8 1382.4 1392" fill="#c3756e"> Stop</tspan>
+<tspan x="1401.6"> </tspan>
+<tspan x="1411.2 1420.8" fill="#7ed3e8"> ∞</tspan>
+<tspan x="1430.4"> </tspan>
+<tspan x="1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2" fill="#495259"> Enqueue</tspan>
+<tspan x="1516.8 1526.4">  </tspan>
+</text>
+<text x="0" y="616" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6" fill="#e6ecf1">&lt;/Session&gt;</tspan>
+<tspan x="499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                    </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8" fill="#7fd3e8">┌─────────────────────────────────────────────────────────────────┐</tspan>
+<tspan x="1526.4"> </tspan>
+</text>
+<text x="0" y="636" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4" fill="#e6ecf1">&lt;/Agent&gt;</tspan>
+<tspan x="480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                                      </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#7fd3e8">│</tspan>
+<tspan x="892.8"> </tspan>
+<tspan x="902.4" fill="#0d1215"> </tspan>
+<tspan x="912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2" fill="#7b858d">Send sidekick a message</tspan>
+<tspan x="1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2">                                        </tspan>
+<tspan x="1516.8" fill="#7fd3e8">│</tspan>
+<tspan x="1526.4"> </tspan>
+</text>
+<text x="0" y="656" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6" fill="#7b858d">No entry output recorded </tspan>
+<tspan x="643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                     </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#7fd3e8">│</tspan>
+<tspan x="892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2">                                                                 </tspan>
+<tspan x="1516.8" fill="#7fd3e8">│</tspan>
+<tspan x="1526.4"> </tspan>
+</text>
+<text x="0" y="676" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8">  </tspan>
+<tspan x="374.4" fill="#252b30">│</tspan>
+<tspan x="384 393.6" fill="#7c868d">  </tspan>
+<tspan x="403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576" fill="#7b858d">at this checkpoint.</tspan>
+<tspan x="585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2" fill="#7c868d">                           </tspan>
+<tspan x="844.8 854.4">  </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2" fill="#7fd3e8">│</tspan>
+<tspan x="892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2">                                                                 </tspan>
+<tspan x="1516.8" fill="#7fd3e8">│</tspan>
+<tspan x="1526.4"> </tspan>
+</text>
+<text x="0" y="696" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2 76.8 86.4 96 105.6 115.2 124.8 134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4 288 297.6 307.2 316.8 326.4 336">                                    </tspan>
+<tspan x="345.6" fill="#1c252b">│</tspan>
+<tspan x="355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432" fill="#7fd3e8">● running</tspan>
+<tspan x="441.6"> </tspan>
+<tspan x="451.2 460.8 470.4 480 489.6 499.2" fill="#c2766e">  Stop</tspan>
+<tspan x="508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2 844.8 854.4">                                     </tspan>
+<tspan x="864" fill="#1c252b">│</tspan>
+<tspan x="873.6"> </tspan>
+<tspan x="883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2 1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296 1305.6 1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392 1401.6 1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8" fill="#7fd3e8">└─────────────────────────────────────────────────────────────────┘</tspan>
+<tspan x="1526.4"> </tspan>
+</text>
+<text x="0" y="716" xml:space="preserve" font-family="&apos;TermlessMono&apos;, &apos;TermlessSymbols&apos;, &apos;TermlessNerd&apos;, &apos;TermlessEmoji&apos;, &apos;Menlo&apos;, &apos;Monaco&apos;, monospace" font-size="16" fill="#d4d4d4">
+<tspan x="0 9.6 19.2 28.8 38.4 48 57.6 67.2" fill="#e6ecf0"> History</tspan>
+<tspan x="76.8"> </tspan>
+<tspan x="86.4 96 105.6 115.2 124.8" fill="#7fd3e8">  1 ●</tspan>
+<tspan x="134.4 144 153.6 163.2 172.8 182.4 192 201.6 211.2 220.8 230.4 240 249.6 259.2 268.8 278.4" fill="#c9a86a">  ── HEAD · LIVE</tspan>
+<tspan x="288 297.6 307.2 316.8 326.4 336 345.6 355.2 364.8 374.4 384 393.6 403.2 412.8 422.4 432 441.6 451.2 460.8 470.4 480 489.6 499.2 508.8 518.4 528 537.6 547.2 556.8 566.4 576 585.6 595.2 604.8 614.4 624 633.6 643.2 652.8 662.4 672 681.6 691.2 700.8 710.4 720 729.6 739.2 748.8 758.4 768 777.6 787.2 796.8 806.4 816 825.6 835.2 844.8 854.4 864 873.6 883.2 892.8 902.4 912 921.6 931.2 940.8 950.4 960 969.6 979.2 988.8 998.4 1008 1017.6 1027.2 1036.8 1046.4 1056 1065.6 1075.2 1084.8 1094.4 1104 1113.6 1123.2 1132.8 1142.4 1152 1161.6 1171.2 1180.8 1190.4 1200 1209.6 1219.2">                                                                                                  </tspan>
+<tspan x="1228.8 1238.4 1248 1257.6 1267.2 1276.8 1286.4 1296" fill="#cfe0ea">  [exit]</tspan>
+<tspan x="1305.6"> </tspan>
+<tspan x="1315.2 1324.8 1334.4 1344 1353.6 1363.2 1372.8 1382.4 1392" fill="#cfe0ea">  [pause]</tspan>
+<tspan x="1401.6"> </tspan>
+<tspan x="1411.2 1420.8 1430.4 1440 1449.6 1459.2 1468.8 1478.4 1488 1497.6 1507.2 1516.8 1526.4" fill="#cfe0ea">  + New Round</tspan>
+</text>
+</svg>

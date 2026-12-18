@@ -1,0 +1,32 @@
+{
+  "id": "243eea8b-5858-4202-842c-1085da9271e3",
+  "revision": "6789adad6329b8fe64b134d288fae4738d573fa0",
+  "dirty": false,
+  "columns": 160,
+  "rows": 36,
+  "entry": "/private/tmp/ready-1631-930-dec17/packages/cli/src/deno.ts",
+  "worktree": "/private/tmp/ready-1631-930-dec17",
+  "command": [
+    "deno",
+    "run",
+    "--allow-all",
+    "--quiet",
+    "--cached-only",
+    "--frozen",
+    "--node-modules-dir=none",
+    "--config",
+    "/private/tmp/ready-1631-930-dec17/deno.json",
+    "/private/tmp/ready-1631-930-dec17/packages/cli/src/deno.ts",
+    "repl",
+    "xmd://repl/fb1de1eca1d9b115e60d38429796c0e5/entries",
+    "--deny-all"
+  ],
+  "denoDir": "/Users/tarasmankovski/Library/Caches/deno",
+  "directory": "/private/tmp/ready-1631-930-dec17/.bench/243eea8b-5858-4202-842c-1085da9271e3",
+  "cwd": "/private/tmp/ready-1631-930-dec17",
+  "home": "/var/folders/6_/pc0hwbg54xsgfstv9nwq5qpc0000gn/T/xmd-repl-test-PIkJOy",
+  "args": [
+    "xmd://repl/fb1de1eca1d9b115e60d38429796c0e5/entries",
+    "--deny-all"
+  ]
+}

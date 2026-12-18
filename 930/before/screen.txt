@@ -1,0 +1,20 @@
+ XMD REPL session fb1de1eca1d… Ready for Round 156  [ ] Show token usage
+     Sessions    * Rounds      Sidekick                                 
+   › Round 145 · ✓ completed                                    145/155 
+  Source                              Output                            
+                                                                        
+  │  Step 2 · File                                                      
+  │  read cart.md · 31 lines                                            
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+                                                                        
+  + New Round                                                           
+ Round 145   source> File  return                                 [exit]
