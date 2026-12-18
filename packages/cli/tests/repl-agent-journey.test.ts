@@ -190,7 +190,8 @@ describe("J1 — the Story, from one entry to one README", () => {
       held.start(AUTHORSHIP);
       yield* page.until("the authorship turn streaming", (frame) => frame.shows("· streaming"));
       held.deltas(AUTHORSHIP);
-      yield* page.until("the turn's stop reason", (frame) => frame.shows("stopped: end_turn"));
+      // The Transcript omits the routine `stopped: end_turn` notice, so the turn
+      // reaching its record is the terminal milestone to wait on here.
       yield* page.until("the turn recorded", (frame) => settledAgentTurns(frame).length === 1);
       yield* awaitedFact("the turn was never retained", function* () {
         return (
@@ -919,9 +920,14 @@ describe("J3 — durable truth, and a cold process over it", () => {
   });
 
   it("J3: a failed and a cancelled turn restore terminally, with the text they had", function* () {
-    for (const [what, scripted, status, stopped] of [
-      ["failed", { reply: PARTIAL, stopReason: "refusal" }, "failed, recorded", "stopped: refusal"],
-      ["cancelled", { reply: PARTIAL, cancelled: true }, "cancelled, recorded", undefined],
+    // The Transcript no longer labels a terminal turn with an inline
+    // `· <outcome>, recorded` suffix: a failure and a cancellation each keep
+    // their own diagnostic row below the message. Each `terminal` here is a
+    // string that row shows, which the new presentation displays in place of
+    // the old suffix.
+    for (const [what, scripted, terminal] of [
+      ["failed", { reply: PARTIAL, stopReason: "refusal" }, "stopped: refusal"],
+      ["cancelled", { reply: PARTIAL, cancelled: true }, "agent prompt cancelled"],
     ] as const) {
       const hostRoot = yield* untilResolved(mkdtemp(join(tmpdir(), "xmd-repl-journey-")));
       const live = createFakeAcp();
@@ -932,7 +938,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         const { page } = yield* beginJourney({ fake: live, hostRoot, size: TALL });
         yield* submitted(page, ASKING, 1);
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
-        yield* page.until(`the turn ${what}`, (frame) => frame.shows(`· ${status}`));
+        yield* page.until(`the turn ${what}`, (frame) => frame.shows(terminal));
         location = yield* leave(page);
       });
 
@@ -950,10 +956,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* scoped(function* (): Operation<void> {
         const { page } = yield* beginJourney({ fake: cold, hostRoot, size: TALL, location });
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
-        yield* page.until(`the turn ${what}`, (frame) => frame.shows(`· ${status}`));
-        if (stopped !== undefined) {
-          yield* page.until(`${stopped} shown`, (frame) => frame.shows(stopped));
-        }
+        yield* page.until(`the turn ${what}`, (frame) => frame.shows(terminal));
         expect([what, page.screen().shows("· queued")]).toEqual([what, false]);
         expect([what, page.screen().shows("· streaming")]).toEqual([what, false]);
         expect([what, cold.prompts]).toEqual([what, []]);
