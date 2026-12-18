@@ -1550,6 +1550,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     const before = repl.fake.prompts.length;
 
     yield* openConfigure(page);
+    yield* page.until("initial Configure inspection settled", (one) => offered(one, "Balanced"));
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     // The control says what it will do, because a different agent is a
     // different conversation and somebody has to know that before pressing it.
@@ -1804,6 +1805,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     yield* conversed(page, "hello", "First agent.");
 
     yield* openConfigure(page);
+    yield* page.until("initial Configure inspection settled", (one) => offered(one, "Balanced"));
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the control saying it starts a new conversation", (one) =>
       applyReads(one, "starts a new conversation"),

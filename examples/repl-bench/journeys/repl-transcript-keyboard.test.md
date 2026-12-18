@@ -21,19 +21,25 @@
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
-      <Terminal.Click at={transcriptTab} />
+      {/* Keyboard-only entry into Transcript: Tab -> History -> Tab -> Sessions -> ArrowRight -> Transcript */}
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text=">History" />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="> Sessions" />
+      <Terminal.Key key="ArrowRight" />
+      <Terminal.WaitForText text="> Transcript" />
       <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[A] [north] turn-12" as="tail" />
+        <Terminal.WaitForText text="[A] [north] turn-12" />
         <Terminal.WaitForText text="[A] [north] turn-00" present={false} />
-        <Terminal.Scroll delta={-30} at={tail} />
-        <Terminal.WaitForText text="── Round 1" />
       </Terminal.Region>
 
-      <Terminal.Click at={transcriptTab} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> ── Round 1" />
-      <Each in={["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"]} let="turn">
+      <Terminal.WaitForText text="> [A] [north] turn-07" />
+      <Each in={["06", "05", "04", "03", "02", "01", "00"]} let="turn">
+        <Terminal.Key key="ArrowUp" />
+        <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
+      </Each>
+      <Each in={["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"]} let="turn">
         <Terminal.Key key="ArrowDown" />
         <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
       </Each>

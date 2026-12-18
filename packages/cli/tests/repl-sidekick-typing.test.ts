@@ -45,7 +45,12 @@ import type { ReplMarkdownLine, ReplMarkdownStore } from "../src/repl/markdown.t
 import { initialState } from "../src/repl/application.ts";
 import { prepareFrame } from "../src/repl/program.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
-import { OTHER_MOUNTED_AGENT, awaited } from "./support/mounted-repl.ts";
+import {
+  OTHER_MOUNTED_AGENT,
+  awaited,
+  mountedExecution,
+  useMountedHost,
+} from "./support/mounted-repl.ts";
 import { decodeLocation } from "../src/repl/route.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { settledReading } from "./support/mounted-history.ts";
@@ -691,7 +696,8 @@ describe("1048 — selected chat preparation", () => {
 describe("1048 — generated retained output", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("reads early, middle and tail output after resizing without consuming either draft", function* () {
-    const page = yield* useReplPage({ size: WIDE });
+    const host = yield* useMountedHost();
+    const page = yield* useReplPage({ host, size: WIDE });
     const read = yield* generateTypingHistory(page, 2, 32, true);
     yield* intoComposer(page);
     yield* typed(page, "ab界");
@@ -792,6 +798,12 @@ describe("1048 — generated retained output", () => {
       (one) => one.shows("No messages yet.") && !one.shows("[refresh]"),
     );
     const replaced = yield* settledReading(page.repl);
+    const projected = projectSidekick(replaced.chat);
+    if (!projected.ok) {
+      throw projected.error;
+    }
+    const olderId = projected.value.conversations[0]?.id ?? "";
+    const execution = yield* mountedExecution(page.repl);
     yield* intoComposer(page);
     yield* page.type("?");
     yield* page.until("the Message caret after replacing agent", (one) => one.shows("ab!?界"));
@@ -811,6 +823,26 @@ describe("1048 — generated retained output", () => {
     expect(location.value.draft).toBe("draf!t");
     expect(location.value.at).toBeUndefined();
     expect(location.value.scopes).toEqual(["entry-2"]);
+    // Reopen the older saved chat read-only through the live ?sidekick= route,
+    // verify its evaluated reply is visible without a composer, and return home.
+    const olderPage = yield* useReplPage({
+      host,
+      size: WIDE,
+      location: `xmd://repl/${execution}/entries/entry-2?view=sidekick&sidekick=${encodeURIComponent(olderId)}`,
+    });
+    yield* olderPage.until(
+      "the saved chat read-only",
+      (one) => one.shows("[Back to current chat]") && !composerShown(one),
+    );
+    expect(olderPage.screen().shows("Submitted.")).toBe(true);
+    yield* olderPage.press("[Back to current chat]");
+    yield* olderPage.until(
+      "back to current empty chat",
+      (one) => !one.shows("[Back to current chat]") && one.shows("No messages yet."),
+    );
+    expect(composerShown(olderPage.screen())).toBe(true);
+    expect(yield* settledReading(olderPage.repl)).toEqual(replaced);
+    expect(host.fake.prompts).toHaveLength(4);
   });
 });
 
@@ -891,39 +923,59 @@ describe("1048 — reuse Transcript facts", () => {
         },
       },
     });
-    const cases: ReplView[] = [
-      withAgentTurn({}),
-      withAgentTurn({ prompt: "changed entry request" }),
-      withAgentTurn({ text: "streaming entry update", state: "active" }),
-      withAgentTurn({ status: "failed", failure: "entry failed" }),
-      withAgentTurn({ key: "replacement-entry-key" }),
-      withAgentTurn({ agent: "different agent", sessionKey: "other-entry-session" }),
+    const agentBase = withAgentTurn({});
+    const cases: readonly { readonly base: ReplView; readonly changed: ReplView }[] = [
+      { base: original, changed: agentBase },
+      { base: agentBase, changed: withAgentTurn({ prompt: "changed entry request" }) },
       {
-        ...original,
-        state: { ...original.state, conversationTab: "transcript" },
+        base: agentBase,
+        changed: withAgentTurn({ text: "streaming entry update", state: "active" }),
+      },
+      { base: agentBase, changed: withAgentTurn({ status: "failed", failure: "entry failed" }) },
+      { base: agentBase, changed: withAgentTurn({ key: "replacement-entry-key" }) },
+      {
+        base: agentBase,
+        changed: withAgentTurn({ agent: "different agent", sessionKey: "other-entry-session" }),
       },
       {
-        ...original,
-        state: {
-          ...original.state,
-          conversationTab: "transcript",
-          route: { ...original.state.route, session: "absent" },
+        base: original,
+        changed: {
+          ...original,
+          state: { ...original.state, conversationTab: "sessions" },
         },
       },
-      { ...original, live: { ...original.live, running: true } },
-      { ...original, workspace: undefined },
+      {
+        base: original,
+        changed: {
+          ...original,
+          state: {
+            ...original.state,
+            conversationTab: "transcript",
+            route: { ...original.state.route, session: "absent" },
+          },
+        },
+      },
+      { base: original, changed: { ...original, live: { ...original.live, running: true } } },
+      { base: original, changed: { ...original, workspace: undefined } },
     ];
-    for (const [at, changed] of cases.entries()) {
-      const width = at % 2 === 0 ? 48 : 31;
-      const cached = store.prepare(changed, width);
-      const fresh = createChatPreparationStore(createPlainFitStore()).sessions.prepare(
-        changed,
-        width,
-      );
+    for (const { base, changed } of cases) {
+      const primed = store.prepare(base, 48);
+      const cached = store.prepare(changed, 48);
+      const fresh = createChatPreparationStore(createPlainFitStore()).sessions.prepare(changed, 48);
       expect(cached).toEqual(fresh);
-      expect(cached).not.toBe(first);
-      expect(store.prepare(changed, width)).toBe(cached);
+      expect(cached).not.toBe(primed);
+      expect(store.prepare(changed, 48)).toBe(cached);
     }
+    // Width change is verified as its own explicit invalidation case.
+    const wideAgent = store.prepare(agentBase, 48);
+    const narrowAgent = store.prepare(agentBase, 31);
+    const freshNarrow = createChatPreparationStore(createPlainFitStore()).sessions.prepare(
+      agentBase,
+      31,
+    );
+    expect(narrowAgent).toEqual(freshNarrow);
+    expect(narrowAgent).not.toBe(wideAgent);
+    expect(store.prepare(agentBase, 31)).toBe(narrowAgent);
     const liveTurn = {
       key: "entry-turn",
       entry: "entry-1",
