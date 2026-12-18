@@ -1,40 +1,47 @@
-<Test name="Transcript keyboard reaches every presented turn" timeout="90s">
-  <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-transcript.md" columns={160} rows={30} waitTimeout="30s">
-    <ReplBench.Focus target="sidekick-composer" />
-    <Each in={["00","01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
-      <ReplBench.Type text={"turn-"+turn} />
-      <ReplBench.Region name="sidekick-composer">
-        <ReplBench.WaitForText text={"turn-"+turn} />
-      </ReplBench.Region>
-      <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text={"Reply witness "+turn+"."} />
-      <ReplBench.WaitForText text=" Stop " present={false} />
-    </Each>
+<Cwd as="checkout" />
+<Let as="fixtures" value={checkout + "/examples/repl-bench/fixtures"} />
 
-    <ReplBench.Type text="message-kept" />
-    <ReplBench.WaitForText text="message-kept" as="message" />
-    <ReplBench.Region name="transcript">
-      <ReplBench.WaitForText text="turn-12" present={false} />
-    </ReplBench.Region>
-    <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">History" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="> All sessions" />
-    <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="> [U] Initialize this" />
-    <ReplBench.Key key="ArrowDown" />
-    <ReplBench.WaitForText text="> [U] turn-00" />
-    <Each in={["01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
-      <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text={"> [U] turn-"+turn} />
-    </Each>
-    <ReplBench.Region name="sidekick-composer">
-      <ReplBench.WaitForText text="message-kept" at={message} />
-    </ReplBench.Region>
-    <ReplBench.WaitForText text="[Back to current chat]" present={false} />
-    <ReplBench.SidekickStatus as="sidekick" />
-    <AssertEquals actual={sidekick.messages.length} expected={14} />
-    <AssertEquals actual={sidekick.canonical[0].attempted.length} expected={14} />
-    <AssertEquals actual={sidekick.canonical[0].completed.length} expected={14} />
-  </ReplBench>
+<Test name="Transcript keyboard reaches every presented turn" timeout="90s">
+  <Terminal columns={160} rows={30}>
+    <XMD.Repl
+      scenario={fixtures + "/repl-sidekick-transcript.md"}
+      plugins={[fixtures + "/parcel-sessions.ts"]}
+      waitTimeout="30s"
+    >
+      <Repl.Focus.Draft />
+      <Terminal.Key key="Enter" />
+      <Terminal.Type
+        text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Each in={["00","01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn"><Prompt text={"[north] turn-"+turn} /></Each></Session></AgentProvider>'}
+      />
+      <Terminal.WaitForText text="Submit" as="submit" />
+      <Terminal.Click at={submit} />
+      <Terminal.WaitForText text="1 ✓" row={29} />
+
+      <Repl.Focus.Message />
+      <Terminal.Type text="message-kept" />
+      <Terminal.WaitForText text="message-kept" as="message" />
+
+      <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+      <Terminal.Click at={transcriptTab} />
+      <Terminal.Region name="transcript">
+        <Terminal.WaitForText text="[A] [north] turn-12" as="tail" />
+        <Terminal.WaitForText text="[A] [north] turn-00" present={false} />
+        <Terminal.Scroll delta={-30} at={tail} />
+        <Terminal.WaitForText text="── Round 1" />
+      </Terminal.Region>
+
+      <Terminal.Click at={transcriptTab} />
+      <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="> ── Round 1" />
+      <Each in={["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"]} let="turn">
+        <Terminal.Key key="ArrowDown" />
+        <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
+      </Each>
+
+      <Terminal.Region name="sidekick-composer">
+        <Terminal.WaitForText text="message-kept" at={message} />
+      </Terminal.Region>
+      <Terminal.WaitForText text="[Back to current chat]" present={false} />
+    </XMD.Repl>
+  </Terminal>
 </Test>

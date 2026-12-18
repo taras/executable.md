@@ -343,7 +343,7 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().shows("draft-retained!")).toBe(true);
     absentButtons(page);
   });
-  it("previous chat and explicit turn reveal stay independent of current streaming", function* () {
+  it("current Sidekick wheel scrolling stays independent of streaming and excludes Sidekick from Transcript", function* () {
     const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
     page.repl.fake.script({
       reply: `<Output>${Array.from({ length: 65 }, (_, at) => `Old row ${String(at).padStart(2, "0")}`).join("\n")}</Output>`,
@@ -370,33 +370,15 @@ describe("wheel remaining migration journeys", () => {
       .screen()
       .rows.filter((row) => row.includes("New row"))
       .map((row) => row.slice(row.lastIndexOf("New row")));
-    yield* page.press("old-first", { rightOf: "TRANSCRIPT" });
+    // Under #1748, private Sidekick conversations stay out of Transcript.
+    yield* page.press("Transcript");
     yield* page.until(
-      "previous chat reveal",
-      (one) => one.shows("[Back to current chat]") && one.found("Old row 00", SIDEKICK_PANE) > 0,
+      "Transcript stays separate from private Sidekick",
+      (one) => one.shows("> Transcript") && one.shows("(none retained)"),
     );
-    const oldCell = page.screen().locate("Old row 00", SIDEKICK_PANE);
-    yield* wheel(page, "down", oldCell);
-    expect(page.screen().found("Old row 00", SIDEKICK_PANE)).toBe(0);
-    yield* wheel(page, "up", oldCell);
-    expect(page.screen().shows("Old row 00")).toBe(true);
-    yield* ticks(page, "down", oldCell, 30);
-    expect(page.screen().shows("Old row 64")).toBe(true);
+    expect(page.screen().shows("old-first")).toBe(false);
     page.repl.fake.releaseDeltas();
-    yield* sleep(90);
-    expect(page.screen().shows("Old row 64")).toBe(true);
-    expect(page.screen().shows("New live tail")).toBe(false);
-    yield* page.press("old-first", { rightOf: "TRANSCRIPT" });
-    yield* page.until(
-      "turn explicitly revealed again",
-      (one) => one.found("Old row 00", SIDEKICK_PANE) > 0,
-    );
-    yield* page.press("[Back to current chat]");
-    yield* page.until(
-      "current restored and joined",
-      (one) => !one.shows("[Back to current chat]") && sidekickIdle(one),
-    );
-    // Stop and the remaining controls share one row at this width.
+    yield* page.until("streaming settles while scrolled reading stays pinned", sidekickIdle);
     expect(
       page
         .screen()

@@ -774,14 +774,16 @@ describe("1048 — generated retained output", () => {
     const after = yield* settledReading(page.repl);
     expect(after).toEqual(read);
     expect(page.repl.fake.prompts).toHaveLength(4);
+    // Under #1748, private Sidekick turns stay in Sidekick rather than appearing
+    // in Sessions or Transcript.
     yield* selectPane(page, "bindings");
-    yield* page.press("Ask R000");
+    yield* page.press("Transcript");
     yield* page.until(
-      "the requested evaluated reply revealed",
-      (one) =>
-        one.shows("[Back to current chat]") && one.found("Submitted.", SIDEKICK_CONTROLS) > 0,
+      "Transcript stays separate from private Sidekick",
+      (one) => one.shows("> Transcript") && one.shows("(none retained)"),
     );
-    yield* page.press("[Back to current chat]");
+    expect(page.screen().shows("Ask R000")).toBe(false);
+    yield* selectPane(page, "sidekick");
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* applyConfigure(page);
@@ -790,16 +792,9 @@ describe("1048 — generated retained output", () => {
       (one) => one.shows("No messages yet.") && !one.shows("[refresh]"),
     );
     const replaced = yield* settledReading(page.repl);
-    yield* page.press("Ask R000");
-    yield* page.until(
-      "the saved chat read-only",
-      (one) => one.shows("[Back to current chat]") && !composerShown(one),
-    );
-    expect(page.screen().shows("Submitted.")).toBe(true);
-    yield* page.press("[Back to current chat]");
     yield* intoComposer(page);
     yield* page.type("?");
-    yield* page.until("the Message caret after returning to current", (one) => one.shows("ab!?界"));
+    yield* page.until("the Message caret after replacing agent", (one) => one.shows("ab!?界"));
     expect(page.screen().shows("draf!t")).toBe(true);
     expect(yield* settledReading(page.repl)).toEqual(replaced);
     expect(page.repl.fake.prompts).toHaveLength(4);
@@ -843,59 +838,81 @@ describe("1048 — reuse Transcript facts", () => {
     if (sidekick === undefined) {
       throw new Error("The generated fixture has no Sidekick.");
     }
-    const cases: ReplView[] = [];
-    for (const change of [
-      { title: "changed request" },
-      { text: "streaming update", running: true },
-      { state: "failed", failure: "failed update", failed: true },
-      { key: "replacement-key" },
-      { agent: "different agent", conversation: "another chat", turn: null },
-      { sessionKey: "provider-session" },
-    ]) {
-      cases.push({
-        ...original,
-        live: {
-          ...original.live,
-          sidekick: {
-            ...sidekick,
-            turns: sidekick.turns.map((one, at) => (at === 0 ? { ...one, ...change } : one)),
+    // In staged compact mode (#1748), unrelated Sidekick turn edits do not
+    // invalidate the Round Sessions/Transcript cache.
+    expect(
+      store.prepare(
+        {
+          ...original,
+          live: {
+            ...original.live,
+            sidekick: {
+              ...sidekick,
+              turns: sidekick.turns.map((one, at) =>
+                at === 0 ? { ...one, text: "unrelated sidekick stream" } : one,
+              ),
+            },
           },
         },
-      });
-    }
-    cases.push(
-      { ...original, live: { ...original.live, sidekick: { ...sidekick, refusal: "unreadable" } } },
+        48,
+      ),
+    ).toBe(first);
+    type LiveTurn = ReplView["live"]["agent"]["turns"][number];
+    const baseAgentTurn: LiveTurn = {
+      key: "entry-turn-0",
+      entry: "entry-1",
+      prompt: "entry request",
+      state: "active",
+      text: "entry reply",
+      agent: "entry agent",
+      sessionKey: "entry-session",
+      agentSessionId: undefined,
+      status: undefined,
+      stopReason: undefined,
+      failure: undefined,
+    };
+    const withAgentTurn = (overrides: Partial<LiveTurn>): ReplView => ({
+      ...original,
+      state: { ...original.state, conversationTab: "transcript" },
+      live: {
+        ...original.live,
+        agent: {
+          ...original.live.agent,
+          turns: [{ ...baseAgentTurn, ...overrides }],
+          slots: [
+            {
+              key: overrides.key ?? baseAgentTurn.key,
+              entry: baseAgentTurn.entry,
+              order: 1,
+              durable: undefined,
+              last: undefined,
+            },
+          ],
+        },
+      },
+    });
+    const cases: ReplView[] = [
+      withAgentTurn({}),
+      withAgentTurn({ prompt: "changed entry request" }),
+      withAgentTurn({ text: "streaming entry update", state: "active" }),
+      withAgentTurn({ status: "failed", failure: "entry failed" }),
+      withAgentTurn({ key: "replacement-entry-key" }),
+      withAgentTurn({ agent: "different agent", sessionKey: "other-entry-session" }),
       {
         ...original,
-        live: {
-          ...original.live,
-          sidekick: {
-            ...sidekick,
-            availability: { ...sidekick.availability, sessions: ["filter-choice"] },
-          },
-        },
+        state: { ...original.state, conversationTab: "transcript" },
       },
       {
         ...original,
-        live: {
-          ...original.live,
-          sidekick: {
-            ...sidekick,
-            chat: sidekick.chat.map((one) =>
-              one.kind === "person"
-                ? { ...one, origin: { kind: "acp", attachment: "attachment" } }
-                : one,
-            ),
-          },
+        state: {
+          ...original.state,
+          conversationTab: "transcript",
+          route: { ...original.state.route, session: "absent" },
         },
       },
-      { ...original, state: { ...original.state, filtering: true } },
-      {
-        ...original,
-        state: { ...original.state, route: { ...original.state.route, session: "absent" } },
-      },
+      { ...original, live: { ...original.live, running: true } },
       { ...original, workspace: undefined },
-    );
+    ];
     for (const [at, changed] of cases.entries()) {
       const width = at % 2 === 0 ? 48 : 31;
       const cached = store.prepare(changed, width);

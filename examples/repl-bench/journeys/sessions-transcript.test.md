@@ -166,6 +166,16 @@
         <Terminal.Screenshot name="event-inspection-wide" format="png" as="inspectWideShot" />
         <Terminal.Click at={inspectBack} />
         <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
+        {/* Navigating away from an open event overlay at 160x36 clears it */}
+        <Terminal.Click at={northWrappedReply} />
+        <Terminal.WaitForText text="Originating Round  Round 1" />
+        <Terminal.WaitForText text="+ New Round" as="wideNewRound" />
+        <Terminal.Click at={wideNewRound} />
+        <Terminal.WaitForText text="New round draft" />
+        <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
+        <Terminal.WaitForText text="Discard" as="wideDiscard" />
+        <Terminal.Click at={wideDiscard} />
+        <Terminal.WaitForText text="New round draft" present={false} />
 
         {/* Scenario: Clear the exact-session filter & Read messages and their associated observations */}
         <Terminal.Region name="transcript">
@@ -256,6 +266,17 @@
         <Terminal.WaitForText text="Clear" />
         <Terminal.WaitForText text="── Round 1" present={false} />
         <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
+        {/* Navigating away from an open event overlay at 72x20 clears it */}
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Originating Round  Round 3" />
+        <Terminal.WaitForText text="Sidekick" row={1} as="narrowSidekickTab" />
+        <Terminal.Click at={narrowSidekickTab} />
+        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="Private dispatch note." />
+        <Terminal.WaitForText text="Originating Round  Round 3" present={false} />
+        <Terminal.WaitForText text="Sessions" row={1} as="narrowBackToSessions" />
+        <Terminal.Click at={narrowBackToSessions} />
+        <Terminal.WaitForText text="Clear" />
         {/* Narrow divider opens its Round's Output */}
         <Terminal.WaitForText text="── Round 6" as="narrowR6Div" />
         <Terminal.Click at={narrowR6Div} />
@@ -331,7 +352,7 @@
           <Terminal.WaitForText text="3 acknowledged." />
         </Terminal.Region>
         <Terminal.WaitForText text="jump to latest" present={false} />
-        <Terminal.WaitForText text="Live arrivals settled." />
+        <Terminal.WaitForText text="2 ✓" row={29} />
         <Terminal.Screenshot name="transcript-followed-arrival" format="png" as="followedShot" />
 
         <Output><Json value={{ pinnedShot, followedShot }} /></Output>
