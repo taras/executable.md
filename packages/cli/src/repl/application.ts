@@ -33,7 +33,7 @@ import type { ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
-import { boundaries, caretFor, eraseAt, insertAt } from "./caret.ts";
+import { boundaries, caretFor, eraseAt, insertAt, selectedText } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
@@ -1309,6 +1309,7 @@ export interface ReplState {
 export type ReplIntent =
   | { readonly kind: "start-new-chat"; readonly conversation: string; readonly decision: string }
   | { readonly kind: "recovery-reference"; readonly accept: boolean; readonly reference: string }
+  | { readonly kind: "copy-text"; readonly text: string }
   | { readonly kind: "none" }
   /**
    * Admit this exact source as the next entry.
@@ -2608,6 +2609,8 @@ export function reduceRepl(
     case "erase":
     case "move-caret":
       return editCaret(state, live, action, configuring, asking, answering, presented);
+    case "copy-selection":
+      return copyCaretSelection(state, action, configuring, asking, presented);
     case "reveal":
       return settled({ ...state, restore: Object.freeze({ kind: "reveal", key: action.key }) });
     case "open-round-draft": {
@@ -2927,7 +2930,7 @@ export function reduceRepl(
       if (chosen.state.refusal !== undefined) {
         return chosen;
       }
-      const entry = model.entries[action.order - 1];
+      const entry = model.entries.find((one) => one.order === action.order);
       const first = entry && roundSteps(entry)[0];
       return settled({
         ...chosen.state,
@@ -4091,6 +4094,32 @@ function editCaret(
   return settled({ ...next, draftCaret: caret });
 }
 
+function copyCaretSelection(
+  state: ReplState,
+  action: Extract<ReplAction, { readonly kind: "copy-selection" }>,
+  configuring: boolean,
+  asking: ReturnType<typeof openAsking>,
+  presented: ReplPresented | undefined,
+): ReplTransition {
+  if (
+    state.heldHistory ||
+    state.catalog ||
+    state.route.drawers.length > 0 ||
+    presented !== undefined ||
+    asking !== undefined ||
+    configuring
+  ) {
+    return settled(state);
+  }
+  const text =
+    action.purpose === "message"
+      ? selectedText(caretFor(state.message, state.messageCaret))
+      : action.purpose === "draft"
+        ? selectedText(caretFor(state.draft, state.draftCaret))
+        : "";
+  return text.length === 0 ? settled(state) : { state, intent: { kind: "copy-text", text } };
+}
+
 /**
  * The same state with the Sidekick's form hidden, keeping everything in it.
  *
@@ -5060,6 +5089,8 @@ type ReplChatPreparedRow =
       readonly runs: readonly ReplTokenRun[];
       readonly item: Extract<ReplChatComposed, { kind: "text" }>;
       readonly first: boolean;
+      readonly continuation?: boolean;
+      readonly indent?: number;
     };
 
 interface SettledChatPrefix {
@@ -5170,6 +5201,8 @@ function chatSequence(
             runs: tokenRuns([{ text: indent, token: one.style.role }, ...piece.runs]),
             item: one,
             first: own.key === one.key && !piece.continuation,
+            continuation: piece.continuation,
+            indent: piece.indent,
           });
         }
       }
@@ -8445,6 +8478,11 @@ function livesHere(model: ReplModel, selection: ReplSelection): boolean {
  * beneath it as lines. A turn's control is keyed by its slot, so a turn that
  * publishes keeps the node — and the focus — it already had.
  */
+interface ReplSessionMessage {
+  readonly prefix: number;
+  readonly text: string;
+}
+
 interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
@@ -8452,6 +8490,7 @@ interface ReplSessionRow {
   readonly action?: Readonly<Record<string, Json>>;
   readonly claim?: boolean;
   readonly runs?: readonly ReplTokenRun[];
+  readonly message?: ReplSessionMessage;
 }
 
 interface ReplSessionSequence {
@@ -8464,8 +8503,15 @@ function sessionLine(
   label: string,
   style: ReplRowStyle,
   runs?: readonly ReplTokenRun[],
+  message?: ReplSessionMessage,
 ): ReplSessionRow {
-  return Object.freeze({ key, label, style, runs });
+  return Object.freeze({
+    key,
+    label,
+    style,
+    runs,
+    ...(message === undefined ? {} : { message }),
+  });
 }
 
 function usageSessionRows(
@@ -8495,7 +8541,11 @@ function sessionControl(
   label: string,
   action: Readonly<Record<string, Json>>,
   style: ReplRowStyle,
-  options: { readonly claim?: boolean; readonly runs?: readonly ReplTokenRun[] } = {},
+  options: {
+    readonly claim?: boolean;
+    readonly runs?: readonly ReplTokenRun[];
+    readonly message?: ReplSessionMessage;
+  } = {},
 ): ReplSessionRow {
   return Object.freeze({ key, label, action: Object.freeze({ ...action }), style, ...options });
 }
@@ -8782,20 +8832,19 @@ function sessionRows(
       entries.push(...compactTurn(turn, width));
       continue;
     }
+    const entryPrompt = fittedMessage(
+      [{ text: "  " }],
+      turn.prompt,
+      [{ text: " · " }, { text: stateOf(turn), keep: true }],
+      width,
+      FOCUS_MARKER,
+    );
     entries.push(
       sessionControl(
         `sessions:turn:${turn.key}`,
         // The state comes last and stays: it is why this row is on the screen,
         // and a prompt nobody bounded must not be what takes it off.
-        fitControl(
-          [
-            { text: "  " },
-            { text: headline(turn.prompt), elide: true },
-            { text: " · " },
-            { text: stateOf(turn), keep: true },
-          ],
-          width,
-        ),
+        entryPrompt.label,
         // A turn is read at the position its record holds; a live one has none
         // to go to yet, so it selects the surface it is already on.
         turn.marker === undefined
@@ -8807,7 +8856,7 @@ function sessionRows(
         turnStyle(turn),
         // A settled permission sends focus back to the turn that was waiting, so
         // this is the row that may be claimed.
-        { claim: true },
+        { claim: true, message: entryPrompt.message },
       ),
     );
     if (turn.agent !== undefined || turn.sessionKey !== undefined) {
@@ -8822,11 +8871,14 @@ function sessionRows(
     }
     entries.push(...inputResultRows(turn, width));
     if (turn.text.length > 0) {
+      const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
       entries.push(
         sessionLine(
           `sessions:turn:${turn.key}:text`,
-          fitLine([{ text: "    " }, { text: headline(turn.text), elide: true }], width),
+          entryText.label,
           styleOf("output"),
+          undefined,
+          entryText.message,
         ),
       );
     }
@@ -9029,18 +9081,17 @@ function sessionRows(
     return items;
   }
   for (const turn of chat) {
+    const sidekickTitle = fittedMessage(
+      [{ text: "    " }],
+      turn.title,
+      [{ text: " \u00b7 " }, { text: turn.state, keep: true }],
+      width,
+      FOCUS_MARKER,
+    );
     items.push(
       sessionControl(
         `sessions:${turn.key}`,
-        fitControl(
-          [
-            { text: "    " },
-            { text: headline(turn.title), elide: true },
-            { text: " \u00b7 " },
-            { text: turn.state, keep: true },
-          ],
-          width,
-        ),
+        sidekickTitle.label,
         // Activating it opens the chat that contains it and brings it into
         // view. Never a History marker: a Sidekick turn is in no entry
         // position, and navigating to a guessed one would freeze the entry
@@ -9058,7 +9109,7 @@ function sessionRows(
           : turn.failed
             ? styleOf("failed-outcome")
             : styleOf("output"),
-        {},
+        { message: sidekickTitle.message },
       ),
     );
     if (state.showUsage === true && turn.usageLine !== undefined) {
@@ -9080,11 +9131,14 @@ function sessionRows(
       ),
     );
     if (turn.text.length > 0) {
+      const sidekickText = fittedMessage([{ text: "      " }], turn.text, [], width, 0);
       items.push(
         sessionLine(
           `sessions:${turn.key}:text`,
-          fitLine([{ text: "      " }, { text: headline(turn.text), elide: true }], width),
+          sidekickText.label,
           styleOf("output"),
+          undefined,
+          sidekickText.message,
         ),
       );
     }
@@ -11552,6 +11606,60 @@ function elided(text: string, room: number): string {
     return text;
   }
   return room < 1 ? "" : `${text.slice(0, room - 1)}\u2026`;
+}
+
+/**
+ * Fit one Transcript or Sessions message row and record the exact visible
+ * message substring (excluding origin/indent chrome, any synthetic `…` cut
+ * mark, and any trailing ` · <state>` status suffix).
+ */
+function fittedMessage(
+  prefixParts: readonly ReplLabelPart[],
+  rawMessage: string,
+  suffixParts: readonly ReplLabelPart[],
+  width: number | undefined,
+  reserved: number,
+): { readonly label: string; readonly message: ReplSessionMessage | undefined } {
+  const fullFirstLine = rawMessage.split("\n")[0] ?? "";
+  const displayMessage = headline(rawMessage);
+  const parts: readonly ReplLabelPart[] = [
+    ...prefixParts,
+    { text: displayMessage, elide: true },
+    ...suffixParts,
+  ];
+  const label = fitLabel(parts, width, reserved);
+  const stripCut = (shown: string): string =>
+    shown.endsWith("\u2026") && !fullFirstLine.startsWith(shown) ? shown.slice(0, -1) : shown;
+  const prefixText = prefixParts.map((part) => part.text).join("");
+  const suffixText = suffixParts.map((part) => part.text).join("");
+  const room = width === undefined || width < 1 ? Infinity : width - reserved;
+  const bounded = prefixText.length + suffixText.length;
+  if (bounded < room) {
+    const end = suffixText.length === 0 ? label.length : label.length - suffixText.length;
+    const text = stripCut(label.slice(prefixText.length, Math.max(prefixText.length, end)));
+    return {
+      label,
+      message: text.length === 0 ? undefined : { prefix: reserved + prefixText.length, text },
+    };
+  }
+  const kept = suffixParts
+    .filter((part) => part.keep === true)
+    .map((part) => part.text)
+    .join("");
+  if (kept !== "" && kept.length < room && label.endsWith(` ${kept}`)) {
+    const text = stripCut(label.slice(0, label.length - kept.length - 1));
+    return { label, message: text.length === 0 ? undefined : { prefix: reserved, text } };
+  }
+  const text = stripCut(
+    label.slice(
+      prefixText.length,
+      Math.min(label.length, prefixText.length + displayMessage.length),
+    ),
+  );
+  return {
+    label,
+    message: text.length === 0 ? undefined : { prefix: reserved + prefixText.length, text },
+  };
 }
 
 /** A selectable row's label, fitted to its measured row behind the marker. */
@@ -14343,10 +14451,10 @@ function totalOf(
  * them, so the text is measured and wrapped at exactly the width it is drawn
  * at, and its continuation rows are set in to the same column as its first.
  */
-const MARKER_ROOM = "    ";
+export const MARKER_ROOM = "    ";
 
 /** The two cells in front of a control's label that its focus marker takes. */
-const CONTROL_ROOM = "  ";
+export const CONTROL_ROOM = "  ";
 
 /** Who one marked row came from: the marker it shows and the colour it takes. */
 interface ReplOriginMark {
@@ -15352,34 +15460,44 @@ function compactTurn(turn: ReplSessionTurn, width: number | undefined): readonly
     turn.state === "retained" && turn.status === "completed" && turn.failure === undefined
       ? []
       : [{ text: " · " }, { text: stateOf(turn), keep: true }];
-  const label = fitControl(
-    [{ text: AGENT_MARK.text }, { text: headline(turn.prompt), elide: true }, ...status],
+  const prompt = fittedMessage(
+    [{ text: AGENT_MARK.text }],
+    turn.prompt,
+    status,
     width,
+    FOCUS_MARKER,
   );
   rows.push(
     sessionControl(
       `sessions:turn:${turn.key}`,
-      label,
+      prompt.label,
       turn.marker === undefined
         ? { select: "surface", surface: "sessions" }
         : { select: "marker", marker: turn.marker },
       style,
-      { claim: true, runs: markedRuns(AGENT_MARK, label, style.role) },
+      {
+        claim: true,
+        runs: markedRuns(AGENT_MARK, prompt.label, style.role),
+        message: prompt.message,
+      },
     ),
   );
   rows.push(...inputResultRows(turn, width));
   if (turn.text.length > 0) {
+    const reply = fittedMessage(
+      [{ text: `${CONTROL_ROOM}${MARKER_ROOM}` }],
+      trimLeadingBlankLines(turn.text),
+      [],
+      width,
+      0,
+    );
     rows.push(
       sessionLine(
         `sessions:turn:${turn.key}:text`,
-        fitLine(
-          [
-            { text: `${CONTROL_ROOM}${MARKER_ROOM}` },
-            { text: headline(trimLeadingBlankLines(turn.text)), elide: true },
-          ],
-          width,
-        ),
+        reply.label,
         styleOf("output"),
+        undefined,
+        reply.message,
       ),
     );
   }
@@ -15471,22 +15589,19 @@ function compactSidekickTurn(
       : styleOf("source");
   const status: readonly ReplLabelPart[] =
     turn.state === "completed" ? [] : [{ text: " · " }, { text: turn.state, keep: true }];
-  const label = fitControl(
-    [{ text: mark.text }, { text: headline(turn.title), elide: true }, ...status],
-    width,
-  );
+  const title = fittedMessage([{ text: mark.text }], turn.title, status, width, FOCUS_MARKER);
   if (showRequest) {
     rows.push(
       sessionControl(
         `sessions:${turn.key}`,
-        label,
+        title.label,
         {
           select: "sidekick-turn",
           conversation: turn.conversation,
           ...(turn.turn === null ? {} : { turn: turn.turn }),
         },
         style,
-        { runs: markedRuns(mark, label, style.role) },
+        { runs: markedRuns(mark, title.label, style.role), message: title.message },
       ),
     );
   }
@@ -15494,33 +15609,36 @@ function compactSidekickTurn(
     rows.push(...usageSessionRows(`sessions:${turn.key}:usage`, turn.usageLine, width));
   }
   if (turn.text.length > 0) {
-    const value = headline(trimLeadingBlankLines(turn.text));
-    const parts: readonly ReplLabelPart[] = [
-      { text: SIDEKICK_MARK.text },
-      { text: value, elide: true },
-    ];
+    const raw = trimLeadingBlankLines(turn.text);
     if (turn.answer !== undefined && !turn.running && !turn.failed) {
-      const label = fitControl(parts, width);
+      const reply = fittedMessage([{ text: SIDEKICK_MARK.text }], raw, [], width, FOCUS_MARKER);
       rows.push(
         sessionControl(
           `sessions:${turn.key}:text`,
-          label,
+          reply.label,
           inspectionAction("exchange", turn.key),
           styleOf("output", { selected }),
-          { runs: markedRuns(SIDEKICK_MARK, label, "output") },
+          { runs: markedRuns(SIDEKICK_MARK, reply.label, "output"), message: reply.message },
         ),
       );
     } else {
-      const label = fitLine([{ text: CONTROL_ROOM }, ...parts], width);
+      const reply = fittedMessage(
+        [{ text: CONTROL_ROOM }, { text: SIDEKICK_MARK.text }],
+        raw,
+        [],
+        width,
+        0,
+      );
       rows.push(
         sessionLine(
           `sessions:${turn.key}:text`,
-          label,
+          reply.label,
           styleOf("output"),
           tokenRuns([
             { text: CONTROL_ROOM, token: "output" },
-            ...markedRuns(SIDEKICK_MARK, label.slice(CONTROL_ROOM.length), "output"),
+            ...markedRuns(SIDEKICK_MARK, reply.label.slice(CONTROL_ROOM.length), "output"),
           ]),
+          reply.message,
         ),
       );
     }
@@ -16426,17 +16544,19 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
       used + size + (index < items.length - 1 ? 4 : 0) > width
     ) {
       const last = end - (index - 1) * 10;
-      visible.push({
-        key: "rail:older",
-        label: "‹",
-        style: styleOf("action"),
-        action: {
-          select: "history-level",
-          level: "ranges",
-          end: last,
-          focus: "rail:range:" + last,
-        },
-      });
+      if (used + 3 <= width) {
+        visible.push({
+          key: "rail:older",
+          label: "‹",
+          style: styleOf("action"),
+          action: {
+            select: "history-level",
+            level: "ranges",
+            end: last,
+            focus: "rail:range:" + last,
+          },
+        });
+      }
       break;
     }
     if (used + size > width) {
@@ -16449,13 +16569,13 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
 }
 
 /**
- * The compact History map: one mark per entry, in admission order, then the head.
+ * The compact History map: inline Round controls on live readings, or inert
+ * entry marks and head status when reading a frozen prefix or modal screen.
  *
- * Built from the whole-file navigation, so it shows positions after the
- * selection too — but only that they exist. An entry inside the selected prefix
- * carries the outcome that prefix holds; a later one carries its number alone.
- * Every exact position, an entry's and every minor one, is reached through the
- * History drawer, which is what the action beside this map opens.
+ * Built from the whole-file navigation, so frozen readings still show positions
+ * after the selection without revealing their later outcomes. On live screens,
+ * activating History opens inline ranges and the Positions control that opens
+ * the History drawer; on frozen prefixes, History opens that drawer directly.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (

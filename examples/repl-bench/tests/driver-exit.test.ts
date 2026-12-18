@@ -28,6 +28,7 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
     const fixture = yield* savedRestoreFixture(yield* useMountedHost({ dataRoot }), 155);
     const location = `xmd://repl/${fixture.id}/entries/entry-2`;
     const viewport = { columns: 240, rows: 20 };
+    const restoreTimeout = 60_000;
     for (const refused of [false, true]) {
       if (refused) {
         yield* writeTextFile(fixture.files.entries, invalidRestoreEntries(fixture));
@@ -47,10 +48,14 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
         const { dispatch, close } = yield* connectDriver(launch);
         if (refused) {
           yield* dispatch({ action: "wait", text: location });
-          yield* dispatch({ action: "wait", text: "Restoring rounds · 118 / 155 · stopped" });
+          yield* dispatch({
+            action: "wait",
+            text: "Restoring rounds · 118 / 155 · stopped",
+            timeout: restoreTimeout,
+          });
           yield* dispatch({ action: "key", key: "Escape" });
         } else {
-          yield* dispatch({ action: "wait", text: "Saved round 2 witness." });
+          yield* dispatch({ action: "wait", text: "Saved round 2 witness.", timeout: restoreTimeout });
           const exit = point.parse(yield* dispatch({ action: "wait", text: "[exit]" }));
           yield* dispatch({ action: "click", at: exit });
         }

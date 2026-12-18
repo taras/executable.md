@@ -279,6 +279,21 @@ import {
 } from "./screen-regions.ts";
 import type { ReplDescribedView, ReplDescription, ReplInputEvent } from "./description.ts";
 import { FIELD, fieldLabel } from "./components/rows.ts";
+import { COPY_RECEIPT_SECONDS, copyReceiptLabel, ReplClipboard } from "./clipboard.ts";
+import type { ReplPointerAt } from "./input.ts";
+import {
+  clampReadablePoint,
+  copyReceiptOps,
+  editorCellAt,
+  extractSelectedText,
+  hitEditor,
+  hitReadablePane,
+  readableHighlights,
+  type ReplCommittedFrame,
+  type ReplEditorHit,
+  type ReplReadableHit,
+  type ReplSelectionPoint,
+} from "./selection.ts";
 import { caretFor } from "./caret.ts";
 import { useReplTree } from "./reconcile.ts";
 import type { ReplTree } from "./reconcile.ts";
@@ -2394,6 +2409,7 @@ function* drive(
         cwd: options.profile.projectCwd ?? workspace,
       });
     }
+    let cancelWaitingOnExit: (() => Operation<void>) | undefined;
     if (options.sidekickAcp !== undefined) {
       try {
         if (ending) {
@@ -2443,13 +2459,14 @@ function* drive(
     }
     if (options.sidekickAcp !== undefined) {
       try {
-        yield* useSidekickAttachment(options.sidekickAcp, {
+        const attachment = yield* useSidekickAttachment(options.sidekickAcp, {
           owner: sidekick,
           dispatch,
           reads: sidekickRoot,
           execution: execution.id,
           cwd: options.profile.projectCwd ?? workspace,
         });
+        cancelWaitingOnExit = attachment.cancelWaitingOnExit;
       } catch (error) {
         return Err(error instanceof Error ? error : new Error("Sidekick attachment refused."));
       }
@@ -3463,6 +3480,7 @@ function* drive(
         (refusal: string): void => {
           sidekickReports.push({ kind: "refused", refusal });
         },
+        requestClipboardCopy,
       );
       if (performed.answered !== undefined) {
         // The question took it, so the drawer that was asking is over. The model
@@ -3601,6 +3619,108 @@ function* drive(
     }
 
     let focused: string | undefined;
+    let committedFrame: ReplCommittedFrame | undefined;
+    type ActiveDrag =
+      | {
+          readonly kind: "readable";
+          readonly hit: ReplReadableHit;
+          readonly anchorAt: ReplPointerAt;
+          current: ReplSelectionPoint;
+          moved: boolean;
+          readonly pendingTarget: ReplInputEvent | undefined;
+        }
+      | {
+          readonly kind: "editor";
+          readonly hit: ReplEditorHit;
+          readonly anchorAt: ReplPointerAt;
+          moved: boolean;
+        };
+    let activeDrag: ActiveDrag | undefined;
+    let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
+    let copyGeneration = 0;
+    let copyTask: Task<void> | undefined;
+    function* cancelClipboardCopy(): Operation<void> {
+      copyGeneration += 1;
+      copyReceipt = undefined;
+      const running = copyTask;
+      copyTask = undefined;
+      if (running !== undefined) {
+        yield* running.halt();
+      }
+    }
+    function* requestClipboardCopy(text: string): Operation<void> {
+      if (text.length === 0) {
+        return;
+      }
+      yield* cancelClipboardCopy();
+      const token = copyGeneration;
+      copyTask = yield* renderingOwner.spawn(function* () {
+        try {
+          const outcome = yield* ReplClipboard.operations.write(text);
+          if (token !== copyGeneration) {
+            return;
+          }
+          if (outcome.ok && outcome.value.kind === "confirmed") {
+            const now = yield* ReplClock.operations.now();
+            if (token !== copyGeneration) {
+              return;
+            }
+            copyReceipt = {
+              label: copyReceiptLabel(text),
+              expiresAt: now + COPY_RECEIPT_SECONDS,
+            };
+            wakes.send({ kind: "session" });
+          }
+        } finally {
+          if (token === copyGeneration) {
+            copyTask = undefined;
+          }
+        }
+      });
+    }
+    function updateEditorSelection(hit: ReplEditorHit, at: ReplPointerAt): void {
+      const currentCell = editorCellAt(hit.editor, hit.firstRow, hit.left, hit.bounds, at);
+      const forward = currentCell.start >= hit.cell.start;
+      const anchor = forward ? hit.cell.start : hit.cell.end;
+      const offset = forward ? currentCell.end : currentCell.start;
+      if (hit.purpose === "draft") {
+        state = Object.freeze({
+          ...state,
+          draftCaret: caretFor(state.draft, { value: state.draft, offset, anchor }),
+        });
+      } else {
+        state = Object.freeze({
+          ...state,
+          messageCaret: caretFor(state.message, { value: state.message, offset, anchor }),
+        });
+      }
+    }
+    function currentOverlay(): ReplFrameOverlay | undefined {
+      const highlights =
+        activeDrag?.kind === "readable" && activeDrag.moved
+          ? readableHighlights(activeDrag.hit.rows, activeDrag.hit.anchor, activeDrag.current)
+          : undefined;
+      const receipt = copyReceipt?.label;
+      if (highlights === undefined && receipt === undefined) {
+        return undefined;
+      }
+      return {
+        ...(highlights === undefined ? {} : { highlights }),
+        ...(receipt === undefined ? {} : { copyReceipt: receipt }),
+      };
+    }
+    function rememberCommitted(painted: ReplPainted | undefined): void {
+      committedFrame =
+        painted === undefined
+          ? undefined
+          : {
+              view: painted.view,
+              context: painted.context,
+              manifest: painted.manifest,
+              rendered: painted.rendered,
+              nodeByKey: painted.nodeByKey,
+            };
+    }
     // Composed per frame: every branch below leaves `state` and `reading` such
     // that this reproduces the view it resolved, at whatever size the terminal
     // turns out to be when the frame is drawn. It recomposes from the reading
@@ -3680,6 +3800,7 @@ function* drive(
         draftFits,
         queueFits,
         draftWindow,
+        currentOverlay(),
       );
     }
     let firstPresentation = true;
@@ -3764,6 +3885,7 @@ function* drive(
       presentedAt = showing();
     }
     rendered = first?.rendered;
+    rememberCommitted(first);
     presenting = first === undefined ? undefined : presentedDrawer(first.view);
     // The first frame has the same obligation as every other one: draw again
     // only if the tree settled focus somewhere the frame did not mark.
@@ -3775,6 +3897,7 @@ function* drive(
         focused = keyOfFocus(tree);
       }
       rendered = marked?.rendered;
+      rememberCommitted(marked);
       presenting = marked === undefined ? undefined : presentedDrawer(marked.view);
     }
     if (observer !== undefined && rendered !== undefined && liveScreen?.connected) {
@@ -3788,7 +3911,13 @@ function* drive(
     let activitySecond =
       first === undefined ? undefined : nextChatActivitySecond(first.view, first.admission);
     while (true) {
-      const second = activitySecond;
+      const receiptExpiry = copyReceipt?.expiresAt;
+      const second =
+        activitySecond === undefined
+          ? receiptExpiry
+          : receiptExpiry === undefined
+            ? activitySecond
+            : Math.min(activitySecond, receiptExpiry);
       const taken = yield* second === undefined
         ? wakes.take()
         : race([
@@ -3802,6 +3931,14 @@ function* drive(
       if (taken?.length === 0) {
         return Ok({ location: exitLocation(state), refusal: undefined });
       }
+      let expiredReceipt = false;
+      if (
+        copyReceipt !== undefined &&
+        (yield* ReplClock.operations.now()) >= copyReceipt.expiresAt
+      ) {
+        copyReceipt = undefined;
+        expiredReceipt = true;
+      }
       if (observer !== undefined) {
         observedPass++;
         observedEvents = [];
@@ -3809,10 +3946,13 @@ function* drive(
       }
 
       if (liveScreen !== undefined && generation !== liveScreen.generation) {
+        yield* cancelClipboardCopy();
         yield* releaseRenderer();
         generation = liveScreen.generation;
         focusPrefix = false;
         rendered = undefined;
+        committedFrame = undefined;
+        activeDrag = undefined;
         presenting = undefined;
         wheelGeometry = undefined;
       }
@@ -3827,6 +3967,7 @@ function* drive(
       let ended = false;
       /** Whether the person asked to leave, as opposed to input having ended. */
       let departing = false;
+      let skipFrame = taken !== undefined && !expiredReceipt;
       for (const wake of taken ?? []) {
         // Leaving was decided earlier in this batch, and everything after it is
         // input that arrived before the decision. A wake reader hands over
@@ -3848,10 +3989,13 @@ function* drive(
             observedEvents.push({ event: wake.event, accepted });
           }
           if (!accepted) {
+            // An unsourced disconnect resize must still reach liveScreen cleanup.
+            skipFrame = false;
             continue;
           }
         }
         if (wake.kind === "session") {
+          skipFrame = false;
           if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
             yield* consultArrivals(wake.arrivals);
           }
@@ -3864,19 +4008,22 @@ function* drive(
             }
           }
         } else if (wake.event.kind === "eof") {
+          skipFrame = false;
+          activeDrag = undefined;
           ended = true;
         } else if (wake.event.kind === "resize") {
+          skipFrame = false;
+          activeDrag = undefined;
           renderer?.resize(wake.event.size);
           // The new drawer width can place the same option on a different row.
           if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
             state = { ...state, restore: { kind: "reveal", key: focused } };
           }
-        } else if (wake.event.kind === "pointer" || wake.event.kind === "wheel") {
+        } else if (wake.event.kind === "wheel") {
+          skipFrame = false;
+          activeDrag = undefined;
           restorationNotice = undefined;
           focusPrefix = false;
-          // Resolved only against the frame that produced these coordinates. A
-          // stale frame, a node the tree has removed and a target behind a drawer
-          // all reach nothing, and the drop happens without an action.
           const size = yield* screen.size();
           const valid =
             rendered !== undefined &&
@@ -3885,15 +4032,137 @@ function* drive(
           const aimed =
             !valid || rendered === undefined
               ? undefined
-              : wake.event.kind === "wheel"
-                ? resolveWheel(rendered, wake.event.at, wake.event.direction)
-                : resolvePointer(rendered, wake.event.at);
+              : resolveWheel(rendered, wake.event.at, wake.event.direction);
           if (aimed !== undefined) {
             if (yield* act(aimed)) {
               departing = true;
             }
           }
+        } else if (wake.event.kind === "pointer") {
+          skipFrame = false;
+          restorationNotice = undefined;
+          focusPrefix = false;
+          // Resolved only against the frame that produced these coordinates. A
+          // stale frame, a node the tree has removed and a target behind a drawer
+          // all reach nothing, and the drop happens without an action.
+          const size = yield* screen.size();
+          const valid =
+            rendered !== undefined &&
+            committedFrame !== undefined &&
+            size.columns === rendered.size.columns &&
+            size.rows === rendered.size.rows;
+          const aimed =
+            !valid || rendered === undefined ? undefined : resolvePointer(rendered, wake.event.at);
+          const editorHit =
+            !valid || committedFrame === undefined
+              ? undefined
+              : hitEditor(committedFrame, wake.event.at);
+          if (editorHit !== undefined) {
+            activeDrag = {
+              kind: "editor",
+              hit: editorHit,
+              anchorAt: wake.event.at,
+              moved: false,
+            };
+            if (aimed !== undefined && focused !== editorHit.key) {
+              if (yield* act(aimed)) {
+                departing = true;
+              }
+            }
+            continue;
+          }
+          const readableHit =
+            !valid || committedFrame === undefined
+              ? Ok(undefined)
+              : yield* hitReadablePane(yield* rendering(), committedFrame, wake.event.at);
+          if (readableHit.ok && readableHit.value !== undefined) {
+            activeDrag = {
+              kind: "readable",
+              hit: readableHit.value,
+              anchorAt: wake.event.at,
+              current: readableHit.value.anchor,
+              moved: false,
+              pendingTarget: aimed,
+            };
+            continue;
+          }
+          activeDrag = undefined;
+          if (aimed !== undefined) {
+            if (yield* act(aimed)) {
+              departing = true;
+            }
+          }
+        } else if (wake.event.kind === "pointer-move") {
+          if (activeDrag === undefined) {
+            continue;
+          }
+          skipFrame = false;
+          restorationNotice = undefined;
+          focusPrefix = false;
+          if (
+            wake.event.at.column !== activeDrag.anchorAt.column ||
+            wake.event.at.row !== activeDrag.anchorAt.row
+          ) {
+            activeDrag.moved = true;
+          }
+          if (!activeDrag.moved) {
+            continue;
+          }
+          if (activeDrag.kind === "readable") {
+            activeDrag.current = clampReadablePoint(activeDrag.hit.rows, wake.event.at);
+          } else {
+            updateEditorSelection(activeDrag.hit, wake.event.at);
+          }
+        } else if (wake.event.kind === "pointer-up") {
+          if (activeDrag === undefined) {
+            continue;
+          }
+          skipFrame = false;
+          const drag = activeDrag;
+          activeDrag = undefined;
+          if (
+            !drag.moved &&
+            (wake.event.at.column !== drag.anchorAt.column ||
+              wake.event.at.row !== drag.anchorAt.row)
+          ) {
+            drag.moved = true;
+          }
+          if (drag.kind === "readable") {
+            if (!drag.moved) {
+              if (drag.pendingTarget !== undefined && (yield* act(drag.pendingTarget))) {
+                departing = true;
+              }
+            } else {
+              const finalPoint = clampReadablePoint(drag.hit.rows, wake.event.at);
+              const copied = extractSelectedText(drag.hit.rows, drag.hit.anchor, finalPoint);
+              if (copied.length > 0) {
+                yield* requestClipboardCopy(copied);
+              }
+            }
+          } else if (!drag.moved) {
+            if (drag.hit.purpose === "draft" && state.draftCaret?.anchor !== undefined) {
+              state = Object.freeze({
+                ...state,
+                draftCaret: caretFor(state.draft, {
+                  value: state.draft,
+                  offset: state.draftCaret.offset,
+                }),
+              });
+            } else if (drag.hit.purpose === "message" && state.messageCaret?.anchor !== undefined) {
+              state = Object.freeze({
+                ...state,
+                messageCaret: caretFor(state.message, {
+                  value: state.message,
+                  offset: state.messageCaret.offset,
+                }),
+              });
+            }
+          } else {
+            updateEditorSelection(drag.hit, wake.event.at);
+          }
         } else if (wake.event.kind === "input") {
+          skipFrame = false;
+          activeDrag = undefined;
           const delivered = wake.event.event;
           if (delivered === undefined) {
             continue;
@@ -3958,7 +4227,14 @@ function* drive(
         }
       }
 
+      if (skipFrame && !ended && !departing) {
+        continue;
+      }
+
       if (departing && liveScreen === undefined) {
+        if (cancelWaitingOnExit !== undefined) {
+          yield* cancelWaitingOnExit();
+        }
         departingQueue = dispatch.closeQueue();
       }
 
@@ -4029,24 +4305,31 @@ function* drive(
       state = askingFor(state, askingNow());
 
       if (liveScreen !== undefined && generation !== liveScreen.generation) {
+        yield* cancelClipboardCopy();
         yield* releaseRenderer();
         generation = liveScreen.generation;
         focusPrefix = false;
         rendered = undefined;
+        committedFrame = undefined;
+        activeDrag = undefined;
         presenting = undefined;
       }
 
       if (departing && liveScreen !== undefined) {
+        yield* cancelClipboardCopy();
         liveScreen.detach();
         visibleWindows = undefined;
         activitySecond = undefined;
         yield* releaseRenderer();
         rendered = undefined;
+        committedFrame = undefined;
+        activeDrag = undefined;
         presenting = undefined;
         continue;
       }
 
       if (departing) {
+        yield* cancelClipboardCopy();
         // The configuration job first, before the return below unwinds the scope
         // that owns the writer and the provider. A save already reaching the
         // file is seen through to its record and this writer's memory of it; one
@@ -4145,8 +4428,11 @@ function* drive(
       }
 
       if (liveScreen !== undefined && !liveScreen.connected) {
+        yield* cancelClipboardCopy();
         yield* releaseRenderer();
         rendered = undefined;
+        committedFrame = undefined;
+        activeDrag = undefined;
         presenting = undefined;
         visibleWindows = undefined;
         activitySecond = undefined;
@@ -4239,6 +4525,7 @@ function* drive(
       }
       presentedAt = showing();
       rendered = painted.rendered;
+      rememberCommitted(painted);
       presenting = presentedDrawer(painted.view);
       let committed = painted;
       // Focus is read against the view that was committed, which a resize may
@@ -4261,6 +4548,7 @@ function* drive(
           continue;
         }
         rendered = again.rendered;
+        rememberCommitted(again);
         presenting = presentedDrawer(again.view);
         settledFocus = keyOfFocus(tree);
         state = focusSettled(again.view, settledFocus, again.admission);
@@ -5546,6 +5834,7 @@ function* perform(
    * `Performed` left to travel on.
    */
   refuse: (refusal: string) => void,
+  copyText: (text: string) => Operation<void>,
 ): Operation<Performed> {
   switch (intent.kind) {
     case "start-new-chat":
@@ -5553,6 +5842,9 @@ function* perform(
       return {};
     case "recovery-reference":
       chat.reference(intent.accept, intent.reference);
+      return {};
+    case "copy-text":
+      yield* copyText(intent.text);
       return {};
     case "none":
       return {};
@@ -5935,6 +6227,11 @@ function* perform(
  * again from the size that is there. Nothing presents geometry measured for a
  * terminal that has already changed, and nothing ends because a window moved.
  */
+interface ReplFrameOverlay {
+  readonly highlights?: ReadonlyMap<string, { readonly from: number; readonly to: number }>;
+  readonly copyReceipt?: string;
+}
+
 function* paint(
   frames: ReplFrames,
   tree: ReplTree<ReplAction>,
@@ -5948,6 +6245,7 @@ function* paint(
   draft?: ReplPlainFitStore,
   queue?: ReplPlainFitStore,
   draftWindow?: ReplDraftWindow,
+  overlay?: ReplFrameOverlay,
 ): Operation<ReplPainted> {
   while (true) {
     const painted = yield* prepared(
@@ -5963,6 +6261,7 @@ function* paint(
       draft,
       queue,
       draftWindow,
+      overlay,
     );
     if (painted !== undefined) {
       return painted;
@@ -5993,6 +6292,7 @@ function* prepared(
   draft?: ReplPlainFitStore,
   queue?: ReplPlainFitStore,
   draftWindow?: ReplDraftWindow,
+  overlay?: ReplFrameOverlay,
 ): Operation<ReplPainted | undefined> {
   return yield* scoped(function* (): Operation<ReplPainted | undefined> {
     const held = yield* frames.subscribe({ owner: "repl", participants: [["repl"]] });
@@ -6037,6 +6337,7 @@ function* prepared(
         draft,
         queue,
         draftWindow,
+        overlay,
       );
       if (committed.ok) {
         // 5. Present the copied bytes. 6. The caller retains the returned map.
@@ -6054,6 +6355,9 @@ function* prepared(
           rendered: committed.value.rendered,
           view,
           admission: committed.value.admission,
+          context: committed.value.context,
+          manifest: committed.value.manifest,
+          nodeByKey: committed.value.nodeByKey,
         };
       }
       if (!isStaleFrame(committed.error)) {
@@ -6093,6 +6397,9 @@ interface ReplPainted {
    * before the request is spent.
    */
   readonly admission: ReplAdmission;
+  readonly context: ReplPresentationContext;
+  readonly manifest: ReplLayoutManifest;
+  readonly nodeByKey: ReadonlyMap<string, string>;
 }
 
 /**
@@ -6137,6 +6444,8 @@ export interface ReplCommitted {
   readonly rendered: ReplRendered;
   readonly manifest: ReplLayoutManifest;
   readonly admission: ReplAdmission;
+  readonly context: ReplPresentationContext;
+  readonly nodeByKey: ReadonlyMap<string, string>;
 }
 
 /**
@@ -6172,6 +6481,7 @@ export function* commitReplFrame(
   draft?: ReplPlainFitStore,
   queue?: ReplPlainFitStore,
   draftWindow?: ReplDraftWindow,
+  overlay?: ReplFrameOverlay,
 ): Operation<Result<ReplCommitted>> {
   // Measure before anything is mounted: this asks the engine how much room each
   // region has, so what a window shows is the frame's answer rather than this
@@ -6245,9 +6555,12 @@ export function* commitReplFrame(
   // tree owns focus, and decoration is the one thing that needs to know where it
   // ended up. A row's own `>` cue is the view's and is therefore a frame behind;
   // this is the frame's own answer.
-  const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused());
+  const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused(), overlay?.highlights);
   if (hintGeometry !== undefined) {
     ops.splice(-1, 0, ...focusHintOps(root, hintGeometry.value, view.size, offered));
+  }
+  if (overlay?.copyReceipt !== undefined) {
+    ops.splice(-1, 0, ...copyReceiptOps(view.size, prepared.value.footerTop, overlay.copyReceipt));
   }
   const drawn = yield* renderer.draw({
     ops,
@@ -6273,7 +6586,13 @@ export function* commitReplFrame(
   if (!drawn.ok) {
     return drawn;
   }
-  return Ok({ rendered: drawn.value, manifest: presentation.manifest, admission });
+  return Ok({
+    rendered: drawn.value,
+    manifest: presentation.manifest,
+    admission,
+    context: prepared.value.context,
+    nodeByKey,
+  });
 }
 
 /** Which boxes this frame may publish a target for, and under which node. */
@@ -6301,6 +6620,7 @@ export interface ReplPrepared {
   readonly context: ReplPresentationContext;
   readonly presentation: ReplPresentation;
   readonly admission: ReplAdmission;
+  readonly footerTop: number | undefined;
 }
 
 const MESSAGE_MIN_ROWS = 3;
@@ -7451,7 +7771,9 @@ export function* prepareFrame(
       return edited;
     }
   }
-  return Ok({ context, admission, presentation: presentationFor(view, context) });
+  const footerBounds = geometry.boundsOf("box:footer") ?? geometry.boundsOf("box:round-bar");
+  const footerTop = footerBounds === undefined ? undefined : Math.floor(footerBounds.y);
+  return Ok({ context, admission, presentation: presentationFor(view, context), footerTop });
 }
 
 /**

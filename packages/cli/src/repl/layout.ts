@@ -37,7 +37,8 @@
 
 import { close, fixed, fit, grow, open, text } from "../../generated/tty/mod.js";
 import type { Op, OpenElement, SizingAxis } from "../../generated/tty/mod.js";
-import { runText } from "./description.ts";
+import { runText, tokenRuns } from "./description.ts";
+import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
 import {
@@ -987,6 +988,7 @@ export function skeletonOps(root: ReplBox): Op[] {
     (box) => box.id,
     () => undefined,
     undefined,
+    undefined,
   );
 }
 
@@ -1017,6 +1019,7 @@ export function committedOps(
    * discarded with the ops it decorated.
    */
   focused: string | undefined,
+  highlights?: ReadonlyMap<string, { readonly from: number; readonly to: number }>,
 ): Op[] {
   return opsOf(
     [root],
@@ -1029,6 +1032,7 @@ export function committedOps(
     },
     (id) => cells.get(id),
     focused,
+    highlights,
   );
 }
 
@@ -1037,6 +1041,7 @@ function opsOf(
   idOf: (box: ReplBox) => string | undefined,
   textOf: (id: string) => string | undefined,
   focused: string | undefined,
+  highlights: ReadonlyMap<string, { readonly from: number; readonly to: number }> | undefined,
 ): Op[] {
   const ops: Op[] = [];
   for (const box of boxes) {
@@ -1048,9 +1053,10 @@ function opsOf(
     ops.push(open(id, decorated(box, here)));
     const content = textOf(id) ?? box.text;
     if (content !== undefined && content !== "") {
-      appendWritten(ops, content, box, here);
+      const highlight = box.key === undefined ? undefined : highlights?.get(box.key);
+      appendWritten(ops, content, box, here, highlight);
     }
-    ops.push(...opsOf(box.children, idOf, textOf, focused));
+    ops.push(...opsOf(box.children, idOf, textOf, focused, highlights));
     ops.push(close());
   }
   return ops;
@@ -1092,7 +1098,13 @@ function decorated(box: ReplBox, focused: boolean): ReplBoxProps {
  * stretches at the room keeps every character the row can show, in order, in
  * the role it has; what is past the edge was never on the screen either way.
  */
-function appendWritten(ops: Op[], content: string, box: ReplBox, focused: boolean): void {
+function appendWritten(
+  ops: Op[],
+  content: string,
+  box: ReplBox,
+  focused: boolean,
+  highlight?: { readonly from: number; readonly to: number },
+): void {
   const style = box.style;
   if (style === undefined) {
     ops.push(text(content));
@@ -1102,17 +1114,46 @@ function appendWritten(ops: Op[], content: string, box: ReplBox, focused: boolea
   const padded = box.control && style.role === "history";
   const { runs } = box;
   const room = roomOf(box.props);
-  if (runs === undefined || runs.length === 0 || runText(runs) !== content || room === "unknown") {
+  const highlighted =
+    highlight !== undefined &&
+    highlight.to > highlight.from &&
+    highlight.from < content.length &&
+    highlight.to > 0;
+  const baseRuns =
+    runs !== undefined && runs.length > 0 && runText(runs) === content ? runs : undefined;
+  if (!highlighted && (baseRuns === undefined || room === "unknown")) {
     const { colour, attrs } = textStyleOf(style, focused);
     appendDrawn(ops, content, colour, attrs, padded);
     return;
   }
-  for (const run of bounded(runs, room)) {
+  const effectiveRuns = highlighted
+    ? (() => {
+        const base = baseRuns ?? [{ text: content, token: style.role }];
+        const from = Math.max(0, highlight.from);
+        const to = Math.min(content.length, highlight.to);
+        return tokenRuns([
+          ...slicedRuns(base, 0, from),
+          { text: content.slice(from, to), token: "selection" },
+          ...slicedRuns(base, to, content.length),
+        ]);
+      })()
+    : (baseRuns ?? []);
+  const drawnRuns = room === "unknown" ? effectiveRuns : bounded(effectiveRuns, room);
+  for (const run of drawnRuns) {
     if (run.token === "caret") {
       ops.push(
         text(run.text, {
           color: terminalColour(REPL_PALETTE.composerSurface),
           bg: terminalColour(REPL_PALETTE.focus),
+        }),
+      );
+      continue;
+    }
+    if (run.token === "selection") {
+      ops.push(
+        text(run.text, {
+          color: terminalColour(REPL_PALETTE.output),
+          bg: terminalColour(REPL_PALETTE.selectionSurface),
         }),
       );
       continue;

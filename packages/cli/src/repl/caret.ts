@@ -3,8 +3,14 @@ import type { ReplCaretKey } from "./components/actions.ts";
 export interface ReplCaret {
   readonly value: string;
   readonly offset: number;
+  readonly anchor?: number;
   readonly column?: number;
   readonly backward?: true;
+}
+
+export interface ReplCaretRange {
+  readonly from: number;
+  readonly to: number;
 }
 
 export interface ReplCaretRow {
@@ -17,39 +23,75 @@ export function boundaries(value: string): readonly number[] {
   return [...GRAPHEMES.segment(value)].map((one) => one.index).concat(value.length);
 }
 
-export function caretFor(value: string, held: ReplCaret | undefined): ReplCaret {
-  if (held === undefined || held.value !== value) {
-    return { value, offset: value.length };
+function snapOffset(value: string, raw: number): number {
+  if (raw <= 0) {
+    return 0;
   }
-  if (held.offset >= value.length) {
-    return { ...held, offset: value.length };
+  if (raw >= value.length) {
+    return value.length;
   }
-  const segment = GRAPHEMES.segment(value).containing(held.offset);
+  const segment = GRAPHEMES.segment(value).containing(raw);
   let offset = 0;
-  if (segment !== undefined && segment.index === Math.trunc(held.offset)) {
+  if (segment !== undefined && segment.index === Math.trunc(raw)) {
     offset = segment.index;
   } else if (segment !== undefined) {
     // Bun can include the preceding grapheme at an emoji boundary. Iteration
     // resolves that small segment without scanning the whole draft.
     for (const one of GRAPHEMES.segment(segment.segment)) {
       const at = segment.index + one.index;
-      if (at > held.offset) {
+      if (at > raw) {
         break;
       }
       offset = at;
     }
   }
-  return { ...held, offset };
+  return offset;
+}
+
+export function selectionRange(caret: ReplCaret): ReplCaretRange | undefined {
+  if (caret.anchor === undefined || caret.anchor === caret.offset) {
+    return undefined;
+  }
+  return caret.anchor < caret.offset
+    ? { from: caret.anchor, to: caret.offset }
+    : { from: caret.offset, to: caret.anchor };
+}
+
+export function selectedText(caret: ReplCaret): string {
+  const range = selectionRange(caret);
+  return range === undefined ? "" : caret.value.slice(range.from, range.to);
+}
+
+export function caretFor(value: string, held: ReplCaret | undefined): ReplCaret {
+  if (held === undefined || held.value !== value) {
+    return { value, offset: value.length };
+  }
+  const offset = snapOffset(value, held.offset);
+  const anchor = held.anchor === undefined ? undefined : snapOffset(value, held.anchor);
+  const { anchor: _ignored, ...rest } = held;
+  return anchor !== undefined && anchor !== offset
+    ? { ...rest, offset, anchor }
+    : { ...rest, offset };
 }
 
 export function insertAt(caret: ReplCaret, text: string): ReplCaret {
-  const value = caret.value.slice(0, caret.offset) + text + caret.value.slice(caret.offset);
-  const after = caret.offset + text.length;
+  const range = selectionRange(caret);
+  const start = range?.from ?? caret.offset;
+  const end = range?.to ?? caret.offset;
+  const value = caret.value.slice(0, start) + text + caret.value.slice(end);
+  const after = start + text.length;
   const offset = boundaries(value).find((at) => at >= after) ?? value.length;
   return { value, offset };
 }
 
 export function eraseAt(caret: ReplCaret): ReplCaret {
+  const range = selectionRange(caret);
+  if (range !== undefined) {
+    return {
+      value: caret.value.slice(0, range.from) + caret.value.slice(range.to),
+      offset: range.from,
+    };
+  }
   const before =
     boundaries(caret.value)
       .filter((at) => at < caret.offset)
@@ -147,7 +189,12 @@ export function moveCaret(
   const column = caret.column ?? row.stops.find((one) => one.offset === caret.offset)?.column ?? 0;
   const destination = rows[rowIndex + (key === "ArrowUp" ? -1 : 1)];
   if (destination === undefined) {
-    return { ...caret, column };
+    return {
+      value: caret.value,
+      offset: caret.offset,
+      column,
+      ...(caret.backward ? { backward: true } : {}),
+    };
   }
   const closest = destination.stops.reduce((best, one) =>
     Math.abs(one.column - column) < Math.abs(best.column - column) ? one : best,

@@ -22,6 +22,7 @@ import { until, type Operation } from "effection";
 import { installReplHost, platformDataRoot, replHostFacts } from "./repl-assembly.ts";
 import { XMD_VERSION } from "./cli.ts";
 import { useCompiledReplTerminal } from "./compiled-repl-terminal.ts";
+import { useNodeReplClipboard } from "./node-repl-clipboard.ts";
 
 function* canUseBareXmd(): Operation<boolean> {
   if (process.argv0 !== "xmd") {
@@ -77,4 +78,5 @@ export function* useCompiledRepl(command: readonly string[], interactive = true)
     appendRecord: (path, record) => appendFile(path, record),
   });
   yield* useCompiledReplTerminal();
+  yield* useNodeReplClipboard();
 }

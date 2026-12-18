@@ -58,6 +58,7 @@ export type ReplPresentationRole =
   /** The cue in front of the row a keystroke reaches. */
   | "focus-marker"
   | "caret"
+  | "selection"
   /** What a run produced: the thing a reader came for. */
   | "output"
   /** Facts about an event rather than its result. */
@@ -231,6 +232,11 @@ export const REPL_PALETTE = Object.freeze({
   configureSelected: 0x515151,
   focusSurface: 0x243747,
   selectedFocusSurface: 0x264853,
+  /** Highlight surface for selected text inside a readable pane or editor. */
+  selectionSurface: 0x2a4f66,
+  /** Surface and ink for the transient confirmed-copy receipt overlay. */
+  copyReceiptSurface: 0x1a303d,
+  copyReceiptInk: 0xe6ecf1,
   /** A retained reading, and the band that holds the positions. */
   historical: 0xc9a86a,
   historySurface: 0x08090b,
@@ -490,6 +496,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "markdown-strong":
     case "markdown-em":
     case "output":
+    case "selection":
     case "field-value":
     case "configure-agent-value":
       return REPL_PALETTE.output;

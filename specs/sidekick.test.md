@@ -1158,41 +1158,52 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: plain." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: plain." />
+        <Terminal.WaitForText text="│[U] Inspect active work: plain." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
 
-        The activity line follows the active component under the running Round. The Session appears at its entry time.
+        The activity line follows the active component under the running Round while the earlier exchange stays unchanged. The Session appears at its entry time.
 
         <Terminal.WaitForText text="Agent › Session · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent › Session · 1s" />
+        <Terminal.WaitForText text="Agent › Session · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
 
         When the Prompt enters, the path extends to it and its timer starts at zero. The deepest active component supplies the elapsed time as the clock advances.
 
         <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 0s" endOfLine={true} />
         <Terminal.Screenshot name="activity-prompt-entry" />
         <File path="generic">release</File>
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 1s" endOfLine={true} />
         <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
         <File path="clock-5">advance</File>
-        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" />
+        <Terminal.WaitForText text="Agent › Session › Prompt · 4s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="beforeExit" />
         <Terminal.WaitForText text="Agent › Session › Prompt › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
 
-        When the Prompt exits, the activity line returns to the still-active Session and includes the time spent in the Prompt.
+        When the Prompt exits, the same activity line returns to the still-active Session and includes the time spent in the Prompt.
 
         <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent › Session · 5s" />
+        <Terminal.WaitForText text="Agent › Session · 5s" at={beforeExit} endOfLine={true} />
+        <Terminal.WaitForText text="Agent › Session › Prompt" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-after-prompt-exit" />
       </XMD.Repl>
     </XMD.Build>
@@ -1208,23 +1219,29 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: shell." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: shell." />
+        <Terminal.WaitForText text="│[U] Inspect active work: shell." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
-        <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} />
+        <Terminal.WaitForText text="Round · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Round · 1s" />
+        <Terminal.WaitForText text="Round · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Round · 2s" />
+        <Terminal.WaitForText text="Round · 2s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="shell-enter">release</File>
-        <Terminal.WaitForText text="Round › Shell · 0s" />
+        <Terminal.WaitForText text="Round › Shell · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <Terminal.Resize columns={160} rows={160} />
         <Terminal.WaitForText text="› Round 1" row={1} as="catalog" />
         <Terminal.Click at={catalog} />
@@ -1233,18 +1250,35 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="Round › Shell · 3s" />
         <Terminal.WaitForText text="entry-1" />
         <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="entry-1" present={false} />
+
+        In the single-surface Sidekick view, command, arguments and output stay out of the Round shell activity row.
+
+        <Terminal.Resize columns={72} rows={30} />
+        <Repl.Focus.Message />
+        <Terminal.WaitForText text="* Sidekick" row={1} />
+        <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="narrowShell" />
+        <Terminal.WaitForText text="COMMAND_WITNESS" row={narrowShell.row} present={false} />
+        <Terminal.WaitForText text="ARGUMENT_WITNESS" row={narrowShell.row} present={false} />
+        <Terminal.WaitForText text="OUTPUT_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.Resize columns={160} rows={36} />
-        <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
+        <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Round › Shell · 3s"} at={{row: work.row + 1, column: earlierBefore.column}} endOfLine={true} />
+        <Terminal.WaitForText text="Round › Shell · 3s" at={{row: work.row + 1, column: work.column}} endOfLine={true} as="line" />
+        <Terminal.WaitForText text="waiting for Round 1 · 5s" at={{row: line.row + 1, column: work.column}} />
         <Terminal.Screenshot name="activity-round-shell" />
-        The activity begins at the Sidekick Round's column and ends after its elapsed time.
-        The Round reading shows the command's stdout while the shell is still running.
+
+        The full Sidekick activity row holds only the Round shell label and elapsed time while the Round reading shows the command's stdout. When the shell exits, the same row returns to Round with its original elapsed time.
 
         <Terminal.WaitForText text="Command stdout" as="runningStdout" />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={runningStdout.row + 1} />
         <File path="shell-exit">release</File>
-        <Terminal.WaitForText text="Round · 5s" />
+        <Terminal.WaitForText text="Round · 5s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Round › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-round-parent" />
         <Terminal.WaitForText text="Command stdout" as="stdout" />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={stdout.row + 1} />
@@ -1262,28 +1296,34 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
         <Terminal.WaitForText text="Activity" row={1} present={false} />
         <Repl.Focus.Message />
+        <Terminal.Type text="First question." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Repl.Focus.Message />
         <Terminal.Type text="Inspect active work: multiline." />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="[U] Inspect active work: multiline." />
+        <Terminal.WaitForText text="│[U] Inspect active work: multiline." endOfLine={true} as="active" />
         <XMD.Repl.SidekickStatus as="chat" />
         <XMD.Repl.Entry entry={1} status="running" during={chat.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Round 1 · ● running" as="work" />
-        <AssertEquals actual={work.row > chatTab.row && work.column > chatTab.column} expected={true} />
+        <AssertEquals actual={work.row > active.row && active.row > earlierBefore.row && earlierBefore.row > questionBefore.row && questionBefore.row > chatTab.row && work.column > chatTab.column} expected={true} />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
 
-        The Agent and Session names appear in parentheses under the running Round.
+        The Agent and Session names appear in parentheses under the running Round while the earlier exchange stays unchanged.
         A line break in the Session name appears as a space, keeping the path on one line.
 
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <File path="clock-1">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 1s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 1s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
 
         When the Prompt enters, it extends the named path and starts its own timer at zero.
 
         <File path="prompt-enter">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 0s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 0s" endOfLine={true} />
         <Terminal.Screenshot name="activity-prompt-entry" />
 
         Generic provider activity leaves the Prompt active as its timer advances.
@@ -1291,34 +1331,41 @@ before allowing their replies to stream.
 
         <File path="generic">release</File>
         <File path="clock-2">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 1s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 1s" endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 4s" endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
         <Terminal.Screenshot name="activity-before-provider-shell" />
         <File path="provider-shell">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 0s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 0s" endOfLine={true} />
 
         The Shell row shows its label and elapsed time at the end of the activity path. Command, arguments and output stay out of that row.
 
         <File path="clock-8">advance</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" endOfLine={true} as="line" />
-        <AssertEquals actual={line.column === work.column && line.row > work.row} expected={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="line" />
+        <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Agent (codex) › Session (review notes) › Prompt › Shell · 3s"} at={{row: line.row, column: earlierBefore.column}} endOfLine={true} />
         <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-provider-shell" />
         <Terminal.WaitForText text="COMMAND_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={line.row} present={false} />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={line.row} present={false} />
 
-        When the Shell exits, the Prompt clock resumes from its original entry time. When the Prompt exits, the Session clock does the same.
+        When the Shell exits, the same line returns to Prompt from its original entry time. When the Prompt exits, that same line returns to Session from its original entry time.
 
         <File path="provider-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 7s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt · 7s" at={line} endOfLine={true} />
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-before-prompt-exit" />
         <File path="prompt-exit">release</File>
-        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 8s" />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) · 8s" at={line} endOfLine={true} />
+        <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt" present={false} />
+        <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
+        <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-after-prompt-exit" />
       </XMD.Repl>
     </XMD.Build>
@@ -2543,3 +2590,264 @@ waiting in Submit.
     </ReplBench>
   </TempDir>
 </Test>
+
+## Cancelling waiting ACP prompts
+
+<Cwd as="checkout" />
+<Let as="journalReader" select="code">
+  ```python
+  import json
+  from pathlib import Path
+
+  frame = Path(Path("frame-path").read_text().strip())
+  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
+  logs = list(home.rglob("sidekick.jsonl"))
+  assert len(logs) == 1, logs
+  requests = []
+  exchanges = []
+  for line in logs[0].read_text().splitlines():
+      event = json.loads(json.loads(line).get("event", "{}"))
+      call = event.get("description", {})
+      if call.get("type") == "agent_prompt":
+          requests.append(call["input"])
+          exchanges.append(event)
+  assert requests and "Initialize this Sidekick for an ACP attachment." in requests[0]
+  frame.with_suffix(".exchanges.json").write_text(json.dumps(exchanges, indent=2))
+  frame.with_suffix(".requests.json").write_text(json.dumps(requests, indent=2))
+  Path("exchanges.json").write_text(json.dumps(exchanges))
+  Path("persons.json").write_text(json.dumps([text.rsplit("The person says:\n\n", 1)[-1] for text in requests[1:]]))
+  ```
+</Let>
+
+<Let as="admissionReader" select="code">
+  ```python
+  import json
+  from pathlib import Path
+  frame = Path(Path("frame-path").read_text().strip())
+  home = Path(json.loads((frame.parent / "run.json").read_text())["home"])
+  journal, = home.rglob("sidekick.jsonl")
+  records = map(json.loads, journal.read_text().splitlines())
+  messages = [row["text"] for row in records if row["kind"] == "message"]
+  frame.with_suffix(".admitted.json").write_text(json.dumps(messages))
+  Path("admitted.json").write_text(json.dumps(messages))
+  ```
+</Let>
+<Let as="attachmentSetup" select="code">
+  ~~~~xmd
+  <WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+  <Let as="ready" select="code">
+  ```xmd
+  <Output>Attachment fixture ready.</Output>
+  ```
+  </Let>
+  {ready}
+  ~~~~
+</Let>
+<Let as="queueClient" select="code">
+  ```python
+  import json
+  import os
+  from pathlib import Path
+  import queue
+  import subprocess
+  import sys
+  import threading
+
+  number = int(sys.argv[1])
+  text = {411: "Client amber.", 412: "Client jade."}[number]
+  frame = Path(Path("client-frame").read_text().strip())
+  run = json.loads((frame.parent / "run.json").read_text())
+  descriptor = str(Path(run["home"]).resolve() / "sidekick.json")
+  command = run["command"][:run["command"].index("repl")] + ["sidekick", "acp", "--attach", descriptor]
+  proc = subprocess.Popen(command, cwd=run["cwd"], env={**os.environ,"DENO_DIR":run["denoDir"],"HOME":run["home"]}, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=(frame.parent / f"client-{number}.stderr").open("w"), text=True)
+  traffic = frame.parent / f"client-{number}.jsonl"
+  inbox = queue.Queue()
+  def read():
+      for line in proc.stdout:
+          inbox.put(json.loads(line))
+      inbox.put(None)
+  threading.Thread(target=read, daemon=True).start()
+  def record(direction, value):
+      with traffic.open("a") as log:
+          print(json.dumps([direction, value]), file=log)
+  def request(i, method, params):
+      body = dict(jsonrpc="2.0", id=i, method=method, params=params)
+      record("sent", body)
+      print(json.dumps(body), file=proc.stdin, flush=True)
+      while True:
+          reply = inbox.get(timeout=35)
+          record("received", reply)
+          if reply is None:
+              return {"transport": "EOF before reply"}
+          if reply.get("id") == i:
+              return reply
+  try:
+      assert "result" in request(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+      session = request(2, "session/new", {"cwd": run["cwd"], "mcpServers": []})["result"]["sessionId"]
+      Path(f"session-{number}.txt").write_text(session)
+      reply = request(number, "session/prompt", {"sessionId": session, "prompt": [{"type":"text","text":text}]})
+  except queue.Empty:
+      reply = {"transport": "unanswered at 35 seconds"}
+  finally:
+      proc.stdin.close()
+      try:
+          proc.wait(timeout=3)
+      except subprocess.TimeoutExpired:
+          proc.terminate()
+          proc.wait()
+  Path(f"reply-{number}.json").write_text(json.dumps(reply))
+  (frame.parent / f"reply-{number}.json").write_text(json.dumps(reply))
+  ```
+</Let>
+<Let as="clientHold" select="code">
+  ~~~~xmd
+  <WhenPrompt template={"{?context}The person says:\n\nHold queue."} />
+  <Loop max={1200}>
+    <Try>
+      <File path="release.md" as="release" />
+      <Break />
+      <Catch>
+        ```js eval
+        yield* sleep(50);
+        return "";
+        ```
+      </Catch>
+    </Try>
+  </Loop>
+  <Let as="done" value={"<Output>Gate released.</Output>"} />
+  {done}
+  ~~~~
+</Let>
+<Let as="clientAck" select="code">
+  ~~~~xmd
+  <WhenPrompt template="{?context}" as="call" />
+  <Let as="reply" value={"<Output>Received " + call.context.split("\n").at(-1) + "</Output>"} />
+  {reply}
+  ~~~~
+</Let>
+<Each in={["remove", "exit", "Control-C"]} let="path">
+  <Test name={"A queued ACP request belongs to its connected client (" + path + ")"} timeout="130s">
+    <TempDir>
+      <Cwd as="scratch" />
+      <File path="admitted.py">{admissionReader}</File>
+      <File path="client.py">{queueClient}</File>
+      <File path="requests.py">{journalReader}</File>
+      <Let as="peer" value={[attachmentSetup,clientHold,clientAck,clientAck,clientAck].join("\n")} />
+      <File path="peer.md">{peer}</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl sidekick-agent={scratch + "/peer.md"} columns={160} rows={36} waitTimeout="15s" expectExit={true} as="closed">
+          <Terminal.Type text="Hold queue." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[S] working" />
+          <Terminal.Type text="Local cobalt." />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="[U] Local cobalt." />
+          <Terminal.Screenshot name="connected" as="clientFrame" />
+          <File path="client-frame">{clientFrame}</File>
+          <All>
+            <Spawn>
+              ```sh exec
+              python3 client.py 411
+              ```
+            </Spawn>
+            <Spawn>
+              <Terminal.WaitForText text="[C] Client amber." />
+              <Terminal.Type text="Local violet." />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="[U] Local violet." />
+              <All>
+                <Spawn>
+                  ```sh exec
+                  python3 client.py 412
+                  ```
+                </Spawn>
+                <Spawn>
+                  <Terminal.WaitForText text="[C] Client jade." />
+                  <Terminal.WaitForText text="[U] Local cobalt." as="head" />
+                  <Terminal.WaitForText text="[C] Client amber." row={head.row + 1} />
+                  <Terminal.WaitForText text="[U] Local violet." row={head.row + 2} />
+                  <Terminal.WaitForText text="[C] Client jade." row={head.row + 3} />
+                  <Terminal.Screenshot name={path === "Control-C" ? "interrupt-queued" : "interleaved"} />
+                  <If condition={path === "remove"}>
+                    <Terminal.WaitForText text="[C] Client amber." as="amber" />
+                    <Terminal.WaitForText text="X" row={amber.row} as="remove" />
+                    <Terminal.Click at={remove} />
+                    <Terminal.WaitForText text="[C] Client amber." present={false} />
+                    <Terminal.Screenshot name="removed" />
+                    ```sh exec
+                    python3 - <<'PYTHON'
+                    import time
+                    from pathlib import Path
+                    deadline = time.monotonic() + 15
+                    while not Path("reply-411.json").exists():
+                        assert time.monotonic() < deadline, "client 411 did not settle while the provider was held"
+                        time.sleep(0.05)
+                    PYTHON
+                    ```
+                    <File path="release.md">release</File>
+                    ```sh exec
+                    python3 - <<'PYTHON'
+                    import time
+                    from pathlib import Path
+                    deadline = time.monotonic() + 45
+                    while not Path("reply-412.json").exists():
+                        assert time.monotonic() < deadline, "client 412 did not settle"
+                        time.sleep(0.05)
+                    PYTHON
+                    ```
+                    <Terminal.WaitForText text="[S] working" present={false} />
+                    <Terminal.Screenshot name="delivered" as="frame" />
+                    <File path="frame-path">{frame}</File>
+                    ```sh exec
+                    python3 requests.py
+                    ```
+                    <Terminal.WaitForText text="[C] Client jade." count={2} />
+                    <Terminal.WaitForText text=" X " present={false} />
+                  </If>
+                  <If condition={path === "Control-C"}>
+                    <Terminal.Key key="Ctrl+C" />
+                    <Else>
+                      <Terminal.WaitForText text="[exit]" as="exit" />
+                      <Terminal.Click at={exit} />
+                    </Else>
+                  </If>
+                </Spawn>
+              </All>
+            </Spawn>
+          </All>
+        </XMD.Repl>
+        <AssertEquals actual={closed.exitCode} expected={0} />
+        <If condition={path !== "remove"}>
+          <XMD.Repl resume={closed.resume}>
+            <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.Screenshot name={path === "Control-C" ? "restored-client-interrupt" : "restored-client"} as="frame" />
+            <File path="frame-path">{frame}</File>
+            ```sh exec
+            python3 requests.py
+            python3 admitted.py
+            ```
+            <File path="admitted.json" as="history" />
+            <AssertEquals actual={JSON.parse(history).filter(t => t === "Client amber." || t === "Client jade.")} expected={[]} />
+            <Terminal.WaitForText text="Client amber." present={false} />
+            <Terminal.WaitForText text="Client jade." present={false} />
+          </XMD.Repl>
+        </If>
+        <File path="persons.json" as="log" />
+        <Let as="waiting" value={JSON.parse(log).filter(q => !q.endsWith("Hold queue."))} />
+        <AssertEquals actual={waiting} expected={path === "remove" ? ["Local cobalt.","Local violet.","Client jade."] : []} />
+        <File path="session-411.txt" as="amberSession" />
+        <File path="session-412.txt" as="jadeSession" />
+        <AssertEquals actual={amberSession === jadeSession} expected={false} />
+        <File path="reply-411.json" as="amberReply" />
+        <File path="reply-412.json" as="jadeReply" />
+        <Let as="responses" value={[amberReply, jadeReply].map(raw => JSON.parse(raw))} />
+        <Let as="outcomes" value={responses.map(r => [r.id, r.result?.stopReason ?? {error:r.error, transport:r.transport}])} />
+        <AssertEquals actual={outcomes} expected={[[411,"cancelled"],[412,path === "remove" ? "end_turn" : "cancelled"]]} />
+        <Let as="exchanges" value={responses.map(r => r.result._meta["executablemd.sidekick-exchange/v1"])} />
+        <AssertEquals actual={exchanges.map(exchange => [exchange.joined, exchange.message === null])} expected={[[true, true], [true, path !== "remove"]]} />
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>

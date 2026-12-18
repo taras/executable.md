@@ -1848,6 +1848,40 @@ history, so a location naming one is a location nobody could reopen. The
 location keeps the history position, the surface, the selected entry, the
 conversation filter and the Round draft.
 
+## Copying readable text
+
+Dragging with the primary pointer across readable text within a single pane
+highlights only that pane's logical text while the pointer is held and requests
+one clipboard write on release. Readable panes cover Round Source, Round Output,
+receipt and inspection details, person and Sidekick chat messages, and visible
+Transcript message text. Selection stays clamped to the originating pane when
+the pointer crosses a pane edge, joins visual soft wraps, preserves source
+indentation, spaces and hard line feeds (`\n`), and excludes chrome, origin
+chips, gutters, guide lines and truncated hidden suffixes.
+
+Pressing and releasing without movement on a linked row opens its destination
+without requesting a clipboard write. Once dragging selects text, releasing
+copies once and leaves the selected reading unchanged. On a truncated Transcript
+row, dragging copies only the visible text; clicking opens the underlying event
+details with its full text. Buttons, tabs and History chips keep their
+existing click activation with no copy write.
+
+Dragging inside Round Draft or Sidekick Message selects text for editing
+without requesting a drag-to-copy write; typing replaces the selection and
+Backspace removes it. Explicit copy uses `Ctrl+Shift+C` or `Ctrl+Insert` to
+write the focused editor's selected substring to the clipboard, leaving plain
+`Control-C` with its existing clear-Message or exit contract.
+
+After the host confirms a clipboard write, one transient **Copied N characters**
+receipt (singular **Copied 1 character** for one cluster) appears at the
+lower-right edge of the terminal immediately above the footer, with Sidekick
+open or closed and at wide and narrow sizes. The count measures the exact
+written payload in extended grapheme clusters, including one cluster for each
+logical LF. Refused writes and request-only terminal transports such as OSC 52
+show no success receipt. Receipt expiry removes only the overlay and leaves
+content bounds, scroll position, focus, unsent drafts and footer controls
+unchanged.
+
 ## What the screen does at each size
 
 | terminal | what it shows |
@@ -2011,6 +2045,7 @@ While messages wait, a list above the composer shows them in admission order.
 Each message shows its origin, text and `X`, accessible as *Remove message*.
 X withdraws its exact still-pending message. The list collapses when the final
 message leaves. The queue has no tab or count.
+An attached client receives an ACP `cancelled` result for its withdrawn prompt.
 
 At 160, 120 and 72 columns the queue shows up to five, four and three fitted
 rows respectively, as constrained by the available height. Overflow scrolls
@@ -3589,6 +3624,13 @@ answer or bare `end_turn` does not prove joined completion. Acceptance metadata
 marks the actual saved message; completing-RPC metadata separately names the
 joined exchange. Neither resolves uncertain underlying-provider feedback or
 supplies a product verdict.
+
+Removing a waiting attached prompt or ending the REPL with `[exit]` or
+Control-C settles that exact `session/prompt` with `stopReason: "cancelled"`
+on its originating connection.
+The prompt has no saved message or provider turn. Exit closes queue admission
+and sends each waiting prompt’s result before closing the attachment transport.
+Already-started exchanges keep their existing lifecycle.
 
 EOF and bridge loss detach observation while the live producer retains its
 reservation. Explicit ACP cancel captures and joins only that attachment's exact

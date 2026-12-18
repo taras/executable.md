@@ -18,7 +18,7 @@ import {
   readEntrySource,
   statusOf,
 } from "../repl/sidekick/entry-inspection.ts";
-import type { SidekickOwner } from "../repl/sidekick/owner.ts";
+import { type SidekickOwner, WaitingAttachmentCancelled } from "../repl/sidekick/owner.ts";
 import type {
   SidekickDispatch,
   SidekickDispatchSnapshot,
@@ -56,6 +56,11 @@ interface AttachmentRoot {
   readonly execution: string;
   readonly cwd: string;
 }
+function waitingCancelled(snapshot: SidekickDispatchSnapshot): boolean {
+  const end = snapshot.terminal;
+  return end !== undefined && !end.ok && end.error instanceof WaitingAttachmentCancelled;
+}
+
 function publicExchange(
   snapshot: SidekickDispatchSnapshot,
   cancelled = false,
@@ -105,7 +110,12 @@ function publicExchange(
         ? null
         : {
             joined: true,
-            outcome: cancelled ? "cancelled" : end.ok ? "completed" : "failed",
+            outcome:
+              cancelled || waitingCancelled(snapshot)
+                ? "cancelled"
+                : end.ok
+                  ? "completed"
+                  : "failed",
             error: end.ok ? null : end.error.message,
           },
     output,
@@ -637,7 +647,7 @@ export function* useSidekickAttachment(
   path: string,
   root: AttachmentRoot,
   prepared?: string,
-): Operation<Descriptor> {
+): Operation<{ descriptor: Descriptor; cancelWaitingOnExit(): Operation<void> }> {
   const host = yield* SidekickTransport.expect();
   if (!host.supported()) {
     throw new Error("Sidekick ACP requires a same-user POSIX Unix socket.");
@@ -667,6 +677,7 @@ export function* useSidekickAttachment(
   const descriptor = listener.descriptor;
   const scope = yield* useScope();
   const cancelled = new WeakSet<SidekickExchange>();
+  const promptReplies = new Map<SidekickExchange, Operation<void>>();
   const inputs =
     root.child === undefined
       ? undefined
@@ -766,6 +777,8 @@ export function* useSidekickAttachment(
                 refused = error instanceof Error ? error : new Error(String(error));
               }
               yield* spawn(function* () {
+                let prompt: SidekickExchange | undefined;
+                const replied = withResolvers<void>();
                 try {
                   const request = envelope.request;
                   if (refused !== undefined) {
@@ -870,7 +883,8 @@ export function* useSidekickAttachment(
                       if (!sent.ok) {
                         throw sent.error;
                       }
-                      held.exchange = sent.value;
+                      held.exchange = prompt = sent.value;
+                      promptReplies.set(prompt, replied.operation);
                       value = yield* observe(
                         sent.value,
                         wire,
@@ -907,6 +921,10 @@ export function* useSidekickAttachment(
                   }
                 } finally {
                   pending.delete(envelope.id);
+                  if (prompt !== undefined) {
+                    promptReplies.delete(prompt);
+                    replied.resolve();
+                  }
                 }
               });
             }
@@ -917,5 +935,16 @@ export function* useSidekickAttachment(
       });
     }
   });
-  return descriptor;
+  return {
+    descriptor,
+    *cancelWaitingOnExit() {
+      root.dispatch.cancelWaitingAttachmentsOnExit();
+      // Each request handler owns its final write on the original wire.
+      for (const [exchange, replied] of promptReplies) {
+        if (waitingCancelled(exchange.snapshot)) {
+          yield* replied;
+        }
+      }
+    },
+  };
 }

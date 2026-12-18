@@ -101,7 +101,31 @@
           <Terminal.WaitForText text="> 143" row={size.rows-1} />
         </Each>
         <Terminal.WaitForText text="> 143" row={19} />
-        <Terminal.WaitForText text="145" row={19} as="cart" />
+        <Repl.Focus.History />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="56–65" row={19} present={false} />
+        <Terminal.WaitForText text="‹" row={19} as="olderPage1" />
+        <Terminal.Click at={olderPage1} />
+        <Terminal.WaitForText text="> 106–115" row={19} />
+        <Terminal.WaitForText text="‹" row={19} as="olderPage2" />
+        <Terminal.Click at={olderPage2} />
+        <Terminal.WaitForText text="> 56–65" row={19} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="> 65" row={19} />
+        <Terminal.WaitForText text="56" row={19} as="oldChip" />
+        <Terminal.Click at={oldChip} />
+        <Terminal.WaitForText text="Round 56 · ✓ completed" />
+        <Terminal.WaitForText text="Cart review 56" />
+        <Terminal.WaitForText text="56/155" />
+        <Terminal.WaitForText text="Round 56" row={19} />
+        <Repl.Focus.History />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="> 56" row={19} />
+        <Repl.Focus.History />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="136–145" row={19} as="backRange" />
+        <Terminal.Click at={backRange} />
+        <Terminal.WaitForText text="> 145" row={19} as="cart" />
         <Terminal.Click at={cart} />
         <Terminal.WaitForText text="> source" row={19} />
         <Terminal.Key key="ArrowRight" />
@@ -280,6 +304,130 @@
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>
+    </TempDir>
+  </XMD.Build>
+</Test>
+
+<Test name="Return to live head and cold reopen without provider calls or repeated effects" timeout="180s">
+  <Cwd as="checkout" />
+  <XMD.Build checkout={checkout}>
+    <TempDir>
+      ```sh exec silent
+      git init -q
+      ```
+      <Let as="cartText" value={"Line 1: alpha\nLine 2: beta\nLine 3: gamma\n"} />
+      <File path="cart.md">{cartText}</File>
+      <ReplBench.SidekickProvider.Record>
+        <Terminal columns={160} rows={36}>
+          <XMD.Repl sidekick-agent="bench-session-peer" expectExit={true} as="closed">
+            <Terminal.Focus target="sidekick-composer" />
+            <Terminal.Type text="Check the subtotal." />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="Check the subtotal." />
+            </Terminal.Region>
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] working" present={false} />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="Send sidekick a message" />
+            </Terminal.Region>
+            <Terminal.Focus target="sidekick-composer" />
+            <Terminal.Type text="keep sidekick note" />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="keep sidekick note" />
+            </Terminal.Region>
+            <Let as="doc1" value={'<File path="cart.md" as="cart" />\n```sh exec\necho ran >> effect.log\n```\n<Output>Saved {cart}</Output>'} />
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.Type text={doc1} />
+            <Terminal.WaitForText text="</Output>" />
+            <Terminal.WaitForText text="Discard" as="bar1" />
+            <Terminal.WaitForText text="Submit" row={bar1.row} as="submit1" />
+            <Terminal.Click at={submit1} />
+            <Terminal.WaitForText text="1 ✓" row={35} />
+            <Terminal.WaitForText text="Saved Line 1: alpha" />
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.Type text="<Output>Second round receipt.</Output>" />
+            <Terminal.WaitForText text="</Output>" />
+            <Terminal.WaitForText text="Discard" as="bar2" />
+            <Terminal.WaitForText text="Submit" row={bar2.row} as="submit2" />
+            <Terminal.Click at={submit2} />
+            <Terminal.WaitForText text="2 ✓" row={35} />
+            <Terminal.WaitForText text="Second round receipt." />
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.Type text="keep round draft" />
+            <Terminal.WaitForText text="keep round draft" />
+            <Repl.Focus.SelectedWork />
+            <Terminal.WaitForText text="Second round receipt." />
+            <Repl.Focus.History />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Positions" row={35} as="inlinePositions" />
+            <Terminal.Click at={inlinePositions} />
+            <Terminal.WaitForText text="[Positions]" as="drawerPositions" />
+            <Terminal.Click at={drawerPositions} />
+            <Terminal.WaitForText text="1 · Entry 1 admitted" as="firstCheckpoint" />
+            <Terminal.Click at={firstCheckpoint} />
+            <Terminal.WaitForText text="[live]" row={35} />
+            <Terminal.WaitForText text="reading earlier" row={35} />
+            <Terminal.Key key="Escape" />
+            <Terminal.WaitForText text=">History" row={35} />
+            <Terminal.WaitForText text="[live]" row={35} as="liveControl" />
+            <Terminal.Click at={liveControl} />
+            <Terminal.WaitForText text="[live]" row={35} present={false} />
+            <Terminal.WaitForText text="reading earlier" row={35} present={false} />
+            <Terminal.WaitForText text="HEAD · SETTLED" row={35} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.Region name="sidekick-composer">
+              <Terminal.WaitForText text="keep sidekick note" />
+            </Terminal.Region>
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="keep round draft" />
+            <Repl.Focus.SelectedWork />
+            <ReplBench.SidekickProvider.Requests includeSetup={true} as="beforeReopen" />
+            <AssertEquals actual={beforeReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />
+            <Terminal.WaitForText text="1 ✓" row={35} as="roundOne" />
+            <Terminal.Click at={roundOne} />
+            <Terminal.WaitForText text="> source" row={35} />
+            <Terminal.Key key="ArrowRight" />
+            <Terminal.WaitForText text="> File" row={35} />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Step 2 · File" />
+            <Terminal.WaitForText text="read cart.md · 3 lines" />
+            <Terminal.Key key="Ctrl+C" />
+          </XMD.Repl>
+          <AssertStringIncludes actual={new URL(closed.location).pathname} expected="/entries/entry-1" />
+          <AssertEquals actual={new URL(closed.location).searchParams.get("draft")} expected="keep round draft" />
+          <AssertEquals actual={new URL(closed.location).searchParams.get("step") !== null} expected={true} />
+          <File path="effect.log" as="effectBefore" />
+          <AssertEquals actual={effectBefore} expected={"ran\n"} />
+          <File path="cart.md">MUTATED AFTER RUN</File>
+          <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
+            <Terminal.WaitForText text="Step 2 · File" />
+            <Terminal.WaitForText text="read cart.md · 3 lines" />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="1 ✓" row={35} as="reopenOne" />
+            <Terminal.Click at={reopenOne} />
+            <Terminal.WaitForText text="Round 1 · ✓ completed" />
+            <Terminal.WaitForText text="Saved Line 1: alpha" />
+            <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
+            <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickTab" />
+            <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
+            <Terminal.Click at={sourceTab} />
+            <Terminal.WaitForText text={'<File path="cart.md"'} as="filePathRow" />
+            <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row + 1} as="fileAsRow" />
+            <AssertEquals actual={filePathRow.row > sourceTab.row && filePathRow.column >= sourceTab.column && filePathRow.column < sidekickTab.column} expected={true} />
+            <AssertEquals actual={fileAsRow.column >= sourceTab.column && fileAsRow.column < sidekickTab.column} expected={true} />
+            <ReplBench.SidekickProvider.Requests includeSetup={true} as="afterReopen" />
+            <AssertEquals actual={afterReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />
+            <Terminal.Key key="Ctrl+C" />
+          </XMD.Repl>
+          <File path="effect.log" as="effectAfter" />
+          <AssertEquals actual={effectAfter} expected={"ran\n"} />
+        </Terminal>
+      </ReplBench.SidekickProvider.Record>
     </TempDir>
   </XMD.Build>
 </Test>
