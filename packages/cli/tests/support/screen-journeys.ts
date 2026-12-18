@@ -412,23 +412,13 @@ export function* openEntryCatalog(page: ReplPage): Operation<void> {
 }
 
 /** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
-export function* openHistoryRounds(page: ReplPage): Operation<void> {
+export function* openHistoryPositions(page: ReplPage): Operation<void> {
   yield* page.press("History", { onRow: "[exit]" });
   const opened = yield* page.until("History opens", (one) => one.shows("Positions"));
-  if (!opened.shows("[Positions]")) {
+  if (!drawerOpen(opened)) {
     yield* page.press("Positions", { onRow: "[exit]" });
   }
-}
-
-/** Open the History drawer and wait for the positions it offers. */
-export function* openHistoryPositions(page: ReplPage): Operation<void> {
-  yield* openHistoryRounds(page);
-  yield* page.until(
-    "the History drawer owning its keys",
-    (one) => drawerOpen(one) && one.shows("[Positions]") && !one.shows("Enter opens"),
-  );
-  yield* page.press("[Positions]");
-  yield* page.until("all retained positions", (one) => one.shows("[Rounds]"));
+  yield* page.until("retained positions", (one) => drawerOpen(one) && one.shows("Positions"));
 }
 
 /** Put the open drawer away with its own Close. */
@@ -754,7 +744,7 @@ function drawerEdge(reading: ScreenReading): number {
     return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
   }
   return Math.min(
-    ...["[submit]", "[stop]", "[Rounds]", "[Positions]", "[close]"]
+    ...["[submit]", "[stop]", "[close]"]
       .filter((label) => reading.found(label, { onRow: "[close]" }) === 1)
       .map((label) => reading.locate(label, { onRow: "[close]" }).column),
   );

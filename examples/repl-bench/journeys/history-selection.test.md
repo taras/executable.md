@@ -27,8 +27,18 @@
           <Terminal.Resize columns={size.cols} rows={size.rows} />
           <Repl.Focus.History />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="146–155" row={size.rows-1} as="latestRange" />
-          <Terminal.Click at={latestRange} />
+          <Terminal.WaitForText text="146–155" row={size.rows-1} />
+          <Terminal.WaitForText text="Positions" row={size.rows-1} as="positions" />
+          <Terminal.Click at={positions} />
+          <Terminal.WaitForText text="Entry 155 admitted" />
+          <Terminal.WaitForText text="[Rounds]" present={false} />
+          <Terminal.Screenshot name={"positions-"+size.cols} format="png" />
+          <Terminal.Key key="Escape" />
+          <Terminal.WaitForText text="[close]" present={false} />
+          <Repl.Focus.History />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="146–155" row={size.rows-1} as="restoredRange" />
+          <Terminal.Click at={restoredRange} />
           <Terminal.WaitForText text="> 155" row={size.rows-1} as="latestChip" />
           <Terminal.Click at={latestChip} />
           <Terminal.WaitForText text="155/155" />
@@ -365,8 +375,6 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Positions" row={35} as="inlinePositions" />
             <Terminal.Click at={inlinePositions} />
-            <Terminal.WaitForText text="[Positions]" as="drawerPositions" />
-            <Terminal.Click at={drawerPositions} />
             <Terminal.WaitForText text="1 · Entry 1 admitted" as="firstCheckpoint" />
             <Terminal.Click at={firstCheckpoint} />
             <Terminal.WaitForText text="[live]" row={35} />

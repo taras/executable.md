@@ -574,7 +574,7 @@ location a second process can be handed — and exits zero.
 Press Enter on `[pause]` to stop expansion at its next boundary. `[continue]`
 exists only while a continuation is actually held — not while a pause is still
 being taken — and releases the holds. Pausing cancels nothing: the execution is
-suspended, not abandoned. Open the History drawer to select an
+suspended, not abandoned. Open the Positions drawer to select an
 earlier position; the whole view freezes there and is read only. `[live]` returns
 to the head.
 
@@ -2136,29 +2136,16 @@ only that it exists.
 
 An entry's mark is a way to go to that entry, not a checkpoint. Every exact
 retained position — an entry's and every minor one between them — is still
-reached through the History drawer, so a compact row never costs a reader a
+reached through the Positions drawer, so a compact row never costs a reader a
 position, and `[live]` returns from any of them to the head. The selected
 position keeps its own surface and the head its own colour, so the two can sit
 side by side.
 
-The History drawer shows one row per admitted round, newest first. The `in` and `out` buttons use the action button surface, with the white, right-aligned round number between them. A missing `out` leaves its column empty. Each row ends with its lifecycle glyph in the existing status color: `●` active, `✓` completed, `×` failed, `-` interrupted, or the neutral `·` unfinished. Lifecycle words are omitted in History only; state is read from the selected reading. Rounds beyond a selected historical prefix retain their destinations without revealing later lifecycle outcomes. The History heading is followed directly
-by the list, with no instructional row reserved beneath it. Each row
-has distinct Input and Output controls. Input selects that round's retained
-entry-admission marker; Output selects its retained root-outcome marker. An
-unfinished round has Input but no Output control until its outcome is retained.
-Neither a live head nor an intermediate marker substitutes for an absent outcome.
-Keyboard and pointer activation use the same retained markers. Left and Right
-move between the two controls; Up and Down move between rounds, and Home and
-End reach the newest and oldest rounds. At either end, vertical arrows keep
-the current control. Alt+Down traverses Input, Output, then
-the next older round's Input; Alt+Up reverses that order. Missing Output
-controls are skipped. These paths reveal controls beyond either viewport edge
-without selecting a historical position.
-
-Positions opens every retained position in descending journal order, including
-component, binding, generated, answer and Agent positions. Rounds returns to the
-round list. These views share the existing measured viewport and preserve the
-journal's order and entry identities.
+Inline History is the only Round chooser. Its Positions control opens the
+checkpoint drawer directly. Each row selects one exact retained marker,
+including entry admission, root outcome, component, binding, generated,
+answer and Agent positions. The drawer lists markers in descending journal
+order. Keyboard and pointer activation use the same retained markers.
 Wheel and trackpad scrolling over the list moves three displayed rows per tick
 through the existing viewport, including batched ticks, clamped at both ends.
 Scrolling down reaches older positions and scrolling up returns to newer ones.

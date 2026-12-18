@@ -1,4 +1,4 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
+import { openHistoryPositions } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -169,7 +169,7 @@ describe("wheel real consumers", () => {
     yield* key(page, "Backtab");
     yield* page.type("X");
     yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
-    yield* openHistoryRounds(page);
+    yield* openHistoryPositions(page);
     yield* page.until(
       "nested History",
       (one) => one.shows("History") && !one.shows("Agent  scribXe"),

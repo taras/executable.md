@@ -197,7 +197,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
         case "transcript":
           return transcript;
         case "history":
-          return drawer(" History ");
+          return drawer(" Positions ");
         default:
           return full;
       }
