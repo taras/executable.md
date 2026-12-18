@@ -1,0 +1,11 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' '--plugin' './examples/repl-bench/plugin.ts' '/private/tmp/story-1748-evidence/clean-journey.test.md'
+[xmd test] start test "Browse the two depot manifests across Rounds 473–479" at /private/tmp/story-1748-evidence/clean-journey.test.md:1:1
+[xmd test] pass test "Browse the two depot manifests across Rounds 473–479" at /private/tmp/story-1748-evidence/clean-journey.test.md:1:1
+
+
+/private/tmp/story-1748-captures/.bench/b9f5e4fb-08cf-4a00-a794-f63e00cd2c7d/parcel-wide.png
+
+> ✅ **AssertEquals** passed
+> actual: true
+> expected: true
+/private/tmp/story-1748-captures/.bench/b9f5e4fb-08cf-4a00-a794-f63e00cd2c7d/parcel-compact.png

@@ -1,0 +1,83 @@
+Task xmd XMD_REPL_DENO_PROFILE=repository-task deno run --allow-all packages/cli/src/deno.ts 'test' 'examples/repl-bench/journeys/parcel-sessions.test.md'
+[xmd test] start test "Browse the two depot manifests across Rounds 473–479" at examples/repl-bench/journeys/parcel-sessions.test.md:1:1
+[xmd test] fail test "Browse the two depot manifests across Rounds 473–479" at examples/repl-bench/journeys/parcel-sessions.test.md:1:1 (error)
+
+> ❌ Test **Browse the two depot manifests across Rounds 473–479** failed (error): Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for absence of "Private loading code confirmed." in viewport
+Evidence: /private/tmp/story-1748-round-sessions/.bench/d6f1a54e-13b1-4ebc-834e-534cd04e5a29
+ XMD REPL  session 78bbeedac841a49ac8aa313e581b8cd2 Ready for Round 480                                                                     [ ] Show token usage
+   Sessions              Transcript │   › Round 479                             completed │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+   Clear · route review             │                                                     │  │[U] Initialize this Sidekick for an ACP attachment. Reply         
+   ── Round 473 ──                  │  Dispatch receipt                                   │  │    briefly in an Output region that you are ready, without       
+   ── Round 474 ──                  │                                                     │  │    submitting an entry or changing the draft.                    
+   [A] south Read the south manife… │  Dispatch receipt signed.                           │                                                                     
+       south reported on south Rea… │                                                     │   [S] Scripted Sidekick ready.                                      
+   ── Round 475 ──                  │                                                     │                                                                     
+   [A] south Compare the two dispa… │                                                     │   [C] Keep the loading code private.                                
+       south reported on south Com… │                                                     │                                                                     
+   ── Round 476 ──                  │                                                     │   [S] Private loading code confirmed.                               
+   ── Round 477 ──                  │                                                     │                                                                     
+   ── Round 478 ──                  │                                                     │                                                                     
+   [A] south Confirm the pickup wi… │                                                     │                                                                     
+       south reported on south Con… │                                                     │                                                                     
+   ── Round 479 ──                  │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  xmd-test-4rGEi-4HK8SW                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   1 ✓  471 ✓  472 ✓  473 ✓  474 ✓  475 ✓  476 ✓  477 ×  478 -  479 ✓  ── HEAD · SETTLED                                            [exit] > + New Round
+[xmd test] journal saved: /private/tmp/story-1748-round-sessions/.xmd/test-artifacts/2026-12-18T03-19-58.264Z-1af82e41-031e-4b5f-8969-bc464f6c5a74/root-1.jsonl (root 1 examples/repl-bench/journeys/parcel-sessions.test.md)
+
+tests failed: 1 of 1 tests failed
+  Browse the two depot manifests across Rounds 473–479: Function component TempDir error: Function component Terminal error: Function component XMD.Repl error: Function component Terminal.WaitForText error: wait failed: Timed out waiting for absence of "Private loading code confirmed." in viewport
+Evidence: /private/tmp/story-1748-round-sessions/.bench/d6f1a54e-13b1-4ebc-834e-534cd04e5a29
+ XMD REPL  session 78bbeedac841a49ac8aa313e581b8cd2 Ready for Round 480                                                                     [ ] Show token usage
+   Sessions              Transcript │   › Round 479                             completed │   SIDEKICK    TODO    BINDINGS                                      
+                                    │  Source                    Output                   │                                                                     
+   Clear · route review             │                                                     │  │[U] Initialize this Sidekick for an ACP attachment. Reply         
+   ── Round 473 ──                  │  Dispatch receipt                                   │  │    briefly in an Output region that you are ready, without       
+   ── Round 474 ──                  │                                                     │  │    submitting an entry or changing the draft.                    
+   [A] south Read the south manife… │  Dispatch receipt signed.                           │                                                                     
+       south reported on south Rea… │                                                     │   [S] Scripted Sidekick ready.                                      
+   ── Round 475 ──                  │                                                     │                                                                     
+   [A] south Compare the two dispa… │                                                     │   [C] Keep the loading code private.                                
+       south reported on south Com… │                                                     │                                                                     
+   ── Round 476 ──                  │                                                     │   [S] Private loading code confirmed.                               
+   ── Round 477 ──                  │                                                     │                                                                     
+   ── Round 478 ──                  │                                                     │                                                                     
+   [A] south Confirm the pickup wi… │                                                     │                                                                     
+       south reported on south Con… │                                                     │                                                                     
+   ── Round 479 ──                  │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │                                                                     
+                                    │                                                     │  xmd-test-4rGEi-4HK8SW                                     ∞  Send  
+                                    │                                                     │ ┌─────────────────────────────────────────────────────────────────┐ 
+                                    │                                                     │ │ Send sidekick a message                                         │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ │                                                                 │ 
+                                    │                                                     │ └─────────────────────────────────────────────────────────────────┘ 
+ History   1 ✓  471 ✓  472 ✓  473 ✓  474 ✓  475 ✓  476 ✓  477 ×  478 -  479 ✓  ── HEAD · SETTLED                                            [exit] > + New Round

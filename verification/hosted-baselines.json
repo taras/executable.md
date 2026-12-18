@@ -1,0 +1,22 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/0be2969d0bf4dd3de997c55e656ef60a59efec67/baseline/before-attribution-compact.png",
+    "bytes": 64363,
+    "sha256": "7eeb909fb6977762fd49a9850a91d21b7006a3b61363d1f2ff39cbd43f988843"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/0be2969d0bf4dd3de997c55e656ef60a59efec67/baseline/before-round-attribution.png",
+    "bytes": 75037,
+    "sha256": "81ba4e31f2e16d62be4ef36250c1b63f1ec94c3f6dbf577b8658c14967eb4493"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/0be2969d0bf4dd3de997c55e656ef60a59efec67/baseline/parcels/parcel-compact.png",
+    "bytes": 153476,
+    "sha256": "b61e345618a8ff2cbc580fa4ec274a5b62472f1755e3fd4e3d976e6c204297ff"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/taras/executable.md/0be2969d0bf4dd3de997c55e656ef60a59efec67/baseline/parcels/parcel-wide.png",
+    "bytes": 233451,
+    "sha256": "5e400344fe8a11ad73c19c278305364b50b7221d2dfb9e46c56afad4194dbf45"
+  }
+]
