@@ -2,7 +2,7 @@ import { installTodoSource } from "../src/node-todo-source.ts";
 import { beforeAll, beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, sleep, spawn, suspend, until as untilResolved, withResolvers } from "effection";
+import { scoped, spawn, suspend, until as untilResolved, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { INLINE_SOURCE_PATH, useTempFileCompiler } from "@executablemd/core";
 import { captureReplEntry } from "./fixtures/repl/failure-journal.ts";
@@ -1884,10 +1884,7 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
         ? "One-sentence description:"
         : "feedback:";
   if (name !== "project") {
-    yield* page.key("Alt+ArrowDown");
-    yield* sleep(30);
-    yield* page.key("Alt+ArrowDown");
-    yield* sleep(30);
+    yield* page.press("  = ", { after: `*${label}` });
   }
   yield* page.type(value);
   yield* page.until(`${name} taking the answer`, (one) => one.shows(`${label} ${value}`));

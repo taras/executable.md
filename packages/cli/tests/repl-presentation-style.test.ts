@@ -6755,9 +6755,10 @@ describe("live Round Answer drawer presentation", () => {
         ...EMPTY_FORM,
         values: Object.freeze({ headline: "Your basket" }),
         help: Object.freeze({
-          field: "headline",
-          pending: false,
-          suggestion: "Your cart is empty.",
+          headline: Object.freeze({
+            pending: false,
+            suggestion: "Your cart is empty.",
+          }),
         }),
       }),
     });
@@ -6788,7 +6789,7 @@ describe("live Round Answer drawer presentation", () => {
     const close = placed(observed, "drawer:close");
 
     expect(textOf(grid, questionRow).trimEnd()).toBe("Which empty-cart message should I use?");
-    expect(textOf(grid, suggestionRow).trimEnd()).toBe("[S] suggests: Your cart is empty.");
+    expect(textOf(grid, suggestionRow).trimEnd()).toBe("  [S] suggests: Your cart is empty.");
     expect(title.y).toBeLessThan(questionRow.y);
     expect(questionRow.y).toBeLessThan(fieldRow.y);
     expect(fieldRow.y).toBeLessThan(valueRow.y);
@@ -6797,6 +6798,245 @@ describe("live Round Answer drawer presentation", () => {
     expect(useButton.y).toBeLessThan(decideButton.y);
     expect(decideButton.y).toBeLessThan(submit.y);
     expect(submit.y).toBe(close.y);
+  });
+
+  it("keeps multi-field help attribution, pending rows, and filled field buttons together without drawer help", function* () {
+    const model = yield* settledAndFailed();
+    const multiFieldSchema: { readonly [key: string]: Json } = {
+      type: "object",
+      properties: {
+        headline: { type: "string", minLength: 1 },
+        buttonLabel: { type: "string", minLength: 1 },
+        note: { type: "string" },
+      },
+      required: ["headline", "buttonLabel"],
+      additionalProperties: false,
+    };
+    const question = yield* askingWith(multiFieldSchema, "Which empty-cart copy should I use?");
+    const live: ReplLive = Object.freeze({
+      ...asking(question),
+      sidekick: SIDEKICK_QUIET,
+      questionRound: { entry: "entry-1", order: 1, request: 1 },
+    });
+
+    const presenter = yield* usePresenter(WIDE);
+    const mixed = Object.freeze({
+      ...answering(stateWith({ humanRound: "entry-1" }), { headline: "Your cart is empty." }),
+      form: Object.freeze({
+        ...EMPTY_FORM,
+        values: Object.freeze({ headline: "Your cart is empty." }),
+        chosen: Object.freeze({ headline: "person" as const }),
+        help: Object.freeze({
+          buttonLabel: Object.freeze({
+            pending: false,
+            suggestion: "Continue shopping",
+          }),
+          note: Object.freeze({
+            pending: true,
+          }),
+        }),
+      }),
+    });
+    const first = yield* presenter.commit(
+      withWorkspace(reading(mixed, model, live, WIDE), workspaceOf(model)),
+    );
+    expect(first.regionOf("box:drawer:help:0")).toBeUndefined();
+    const chosenHeadline = placed(first, "drawer:help-chosen:headline:0");
+    expect(textOf(presenter.grid, chosenHeadline).trimEnd()).toBe(
+      "  You chose: Your cart is empty.",
+    );
+    expect(first.boundsOf("drawer:help:headline:suggest")).toBeUndefined();
+    expect(first.boundsOf("drawer:help:headline:use")).toBeUndefined();
+    expect(first.boundsOf("drawer:help:headline:decide")).toBeUndefined();
+
+    const suggestedButton = placed(first, "drawer:help-suggestion:buttonLabel:0");
+    expect(textOf(presenter.grid, suggestedButton).trimEnd()).toBe(
+      "  [S] suggests: Continue shopping",
+    );
+    const useButton = expectFilledButton(
+      first,
+      presenter.grid,
+      "drawer:help:buttonLabel:use",
+      "Use this answer · buttonLabel",
+      false,
+    );
+    const decideButton = expectFilledButton(
+      first,
+      presenter.grid,
+      "drawer:help:buttonLabel:decide",
+      "Let Sidekick decide once · buttonLabel",
+      false,
+    );
+    const pendingNote = placed(first, "drawer:help-pending:note");
+    expect(textOf(presenter.grid, pendingNote).trimEnd()).toBe("  Waiting for Sidekick…");
+    expect(first.boundsOf("drawer:help:note:suggest")).toBeUndefined();
+    expect(chosenHeadline.y).toBeLessThan(suggestedButton.y);
+    expect(suggestedButton.y).toBeLessThan(useButton.y);
+    expect(useButton.y).toBeLessThan(decideButton.y);
+    expect(decideButton.y).toBeLessThan(pendingNote.y);
+    expectFilledButton(first, presenter.grid, "drawer:form:submit", "Submit", false);
+    expectFilledButton(first, presenter.grid, "drawer:close", "Close", false);
+
+    const sidekickChosen = Object.freeze({
+      ...answering(stateWith({ humanRound: "entry-1" }), { buttonLabel: "Browse the shop" }),
+      form: Object.freeze({
+        ...EMPTY_FORM,
+        values: Object.freeze({ buttonLabel: "Browse the shop" }),
+        chosen: Object.freeze({ buttonLabel: "sidekick" as const }),
+      }),
+    });
+    const second = yield* presenter.commit(
+      withWorkspace(reading(sidekickChosen, model, live, WIDE), workspaceOf(model)),
+    );
+    expect(second.regionOf("box:drawer:help:0")).toBeUndefined();
+    expectFilledButton(
+      second,
+      presenter.grid,
+      "drawer:help:headline:suggest",
+      "Ask Sidekick · headline",
+      false,
+    );
+    const chosenButton = placed(second, "drawer:help-chosen:buttonLabel:0");
+    expect(textOf(presenter.grid, chosenButton).trimEnd()).toBe(
+      "  Sidekick chose: Browse the shop",
+    );
+    expect(second.boundsOf("drawer:help:buttonLabel:suggest")).toBeUndefined();
+    expectFilledButton(
+      second,
+      presenter.grid,
+      "drawer:help:note:suggest",
+      "Ask Sidekick · note",
+      false,
+    );
+  });
+
+  it("keeps per-field help buttons inside the drawer viewport at medium and narrow widths", function* () {
+    const model = yield* settledAndFailed();
+    const twoFieldSchema: { readonly [key: string]: Json } = {
+      type: "object",
+      properties: {
+        buttonLabel: { type: "string", minLength: 1 },
+        headline: { type: "string", minLength: 1 },
+      },
+      required: ["buttonLabel", "headline"],
+      additionalProperties: false,
+    };
+    const question = yield* askingWith(twoFieldSchema, "Which copy?");
+    const live: ReplLive = Object.freeze({
+      ...asking(question),
+      sidekick: SIDEKICK_QUIET,
+      questionRound: { entry: "entry-1", order: 1, request: 1 },
+    });
+    const withSuggestion = Object.freeze({
+      ...answering(stateWith({ humanRound: "entry-1" }), {}),
+      form: Object.freeze({
+        ...EMPTY_FORM,
+        help: Object.freeze({
+          buttonLabel: Object.freeze({
+            pending: false,
+            suggestion: "Continue shopping",
+          }),
+        }),
+      }),
+    });
+
+    const expectInsideViewport = (bounds: ReplBounds, viewport: ReplBounds): void => {
+      expect(bounds.x).toBeGreaterThanOrEqual(viewport.x);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.x + viewport.width);
+      expect(bounds.y).toBeGreaterThanOrEqual(viewport.y);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+    };
+
+    const cases: readonly {
+      readonly size: ReplTerminalSize;
+      readonly expectedDecide: string;
+    }[] = [
+      { size: MEDIUM, expectedDecide: "Let Sidekick decide once · buttonLa…" },
+      { size: SMALL, expectedDecide: "Let Sidekick decide once · buttonLabel" },
+    ];
+
+    for (const { size, expectedDecide } of cases) {
+      const presenter = yield* usePresenter(size);
+      const initial = yield* presenter.commit(
+        withWorkspace(reading(withSuggestion, model, live, size), workspaceOf(model)),
+      );
+      const viewport = initial.regionOf("box:drawer:viewport");
+      if (viewport === undefined) {
+        throw new Error("live Round Answer drawer published no viewport");
+      }
+      const expectedButtons: readonly { readonly key: string; readonly label: string }[] = [
+        { key: "drawer:help:buttonLabel:use", label: "Use this answer · buttonLabel" },
+        { key: "drawer:help:buttonLabel:decide", label: expectedDecide },
+        { key: "drawer:help:headline:suggest", label: "Ask Sidekick · headline" },
+      ];
+      for (const { key, label } of expectedButtons) {
+        if (initial.boundsOf(key) !== undefined) {
+          const bounds = expectFilledButton(initial, presenter.grid, key, label, false);
+          expectInsideViewport(bounds, viewport);
+        } else {
+          const revealing = Object.freeze({
+            ...withSuggestion,
+            restore: Object.freeze({ kind: "reveal" as const, key }),
+          });
+          yield* presenter.commit(
+            withWorkspace(
+              reading(revealing, model, live, size, focusKeyOf(presenter)),
+              workspaceOf(model),
+            ),
+          );
+          const revealed = yield* presenter.commit(
+            withWorkspace(
+              reading(revealing, model, live, size, focusKeyOf(presenter)),
+              workspaceOf(model),
+            ),
+          );
+          const revealedViewport = revealed.regionOf("box:drawer:viewport");
+          if (revealedViewport === undefined) {
+            throw new Error("live Round Answer drawer published no viewport after reveal");
+          }
+          const bounds = expectFilledButton(revealed, presenter.grid, key, label, true);
+          expectInsideViewport(bounds, revealedViewport);
+        }
+      }
+    }
+
+    const longTitleSchema: { readonly [key: string]: Json } = {
+      type: "object",
+      properties: {
+        buttonLabel: {
+          type: "string",
+          title: "Primary call to action button label",
+          minLength: 1,
+        },
+        headline: { type: "string", minLength: 1 },
+      },
+      required: ["buttonLabel", "headline"],
+      additionalProperties: false,
+    };
+    const longQuestion = yield* askingWith(longTitleSchema, "Which copy?");
+    const longLive: ReplLive = Object.freeze({
+      ...asking(longQuestion),
+      sidekick: SIDEKICK_QUIET,
+      questionRound: { entry: "entry-1", order: 1, request: 1 },
+    });
+    const smallPresenter = yield* usePresenter(SMALL);
+    const smallObserved = yield* smallPresenter.commit(
+      withWorkspace(reading(withSuggestion, model, longLive, SMALL), workspaceOf(model)),
+    );
+    const smallViewport = smallObserved.regionOf("box:drawer:viewport");
+    if (smallViewport === undefined) {
+      throw new Error("live Round Answer drawer published no viewport at small width");
+    }
+    for (const key of ["drawer:help:buttonLabel:use", "drawer:help:buttonLabel:decide"]) {
+      const bounds = placed(smallObserved, key);
+      const rendered = textOf(smallPresenter.grid, bounds);
+      expect(rendered.startsWith(" ") && rendered.endsWith(" ")).toBe(true);
+      const label = rendered.slice(1, -1);
+      expect(label.endsWith("…")).toBe(true);
+      expectFilledButton(smallObserved, smallPresenter.grid, key, label, false);
+      expectInsideViewport(bounds, smallViewport);
+      expect(bounds.width).toBe(smallViewport.width);
+    }
   });
 
   it("renders Submit and Close with button padding, gap, focus without shift, and hit targets", function* () {
