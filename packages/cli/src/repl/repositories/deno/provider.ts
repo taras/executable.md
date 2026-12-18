@@ -467,14 +467,28 @@ function* initializeReplRepository(
     return acquire();
   }
 
-  // Everything a Repository identity needs, and only a root `<Worktree>` needs
-  // it. An entry that writes files and selects nothing keeps PR 1's smaller
-  // discovery and never asks these questions.
-  const useAmbientRepository = lazily(entry, function* (): Operation<
-    AmbientRepository | undefined
-  > {
-    return yield* operations.ambientRepository(directory);
-  });
+  // Everything a Repository identity needs, asked only by a Git element outside
+  // a lexical Repository. An entry that writes files and selects nothing keeps
+  // PR 1's smaller discovery and never asks these questions.
+  //
+  // Which checkout a directory is in is asked every time, because a directory
+  // can become a checkout partway through an entry. The identity is then fixed
+  // once per checkout, so a commit between two elements does not give one
+  // checkout two identities and leave the earlier selection routing nowhere.
+  const repositories = new Map<string, () => Operation<AmbientRepository | undefined>>();
+  function* useAmbientRepository(from: string): Operation<AmbientRepository | undefined> {
+    const found = yield* operations.ambientCheckout(from);
+    if (found === undefined) {
+      return undefined;
+    }
+    const root = found.checkoutRoot;
+    let discover = repositories.get(root);
+    if (discover === undefined) {
+      discover = lazily(entry, () => operations.ambientRepository(root));
+      repositories.set(root, discover);
+    }
+    return yield* discover();
+  }
 
   // One lazy acquisition per managed slot, so a slot taken by a live selection
   // is the same hold the first new file operation inside a restored placement
@@ -507,6 +521,11 @@ function* initializeReplRepository(
     operations,
     root: useRoot,
     ambient: useAmbientRepository,
+    managed(checkoutRoot: string): ReplPlacementRegistration | undefined {
+      return gitCheckouts.find(
+        (held) => held.checkout.root === checkoutRoot && held.registration.slot !== undefined,
+      )?.registration;
+    },
     holdSlot,
     serialize,
     selections,
@@ -607,8 +626,14 @@ function* initializeReplRepository(
         WorktreeRequest,
       ]): Operation<RepositorySelection> => selectReplWorktree(selectionEntry, repository, request),
 
-      ambient: (): Operation<RepositorySelection | undefined> =>
-        selectReplAmbientOwner(selectionEntry, directory),
+      // The element's own directory, read in the element's scope: a `<Dir>` or
+      // `<TempDir>` around it decides which checkout it acts on.
+      *ambient(): Operation<RepositorySelection | undefined> {
+        return yield* selectReplAmbientOwner(
+          selectionEntry,
+          yield* canonicalDirectory(yield* cwd()),
+        );
+      },
     },
     { at: "min" },
   );
@@ -643,4 +668,18 @@ function* initializeReplRepository(
     selections,
     checkouts: () => gitCheckouts,
   });
+}
+
+/**
+ * The canonical spelling of a working directory, or the spelling it was given.
+ *
+ * A record names the directory an element was found from, and `/var` on macOS
+ * is `/private/var`: two spellings of one directory would be two requests.
+ */
+function* canonicalDirectory(directory: string): Operation<string> {
+  try {
+    return yield* until(realpath(directory));
+  } catch {
+    return directory;
+  }
 }
