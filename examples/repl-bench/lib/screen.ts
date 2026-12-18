@@ -44,9 +44,10 @@ export function viewport(backend: TerminalBackend, size: Size) {
   // The bordered input, found from its edge rather than from what it holds.
   const input = composerInput(cells, (row, column) => foreground({ row, column }), bodyBottom);
   const sidebar = rows.slice(0, 4).map((row) => row.split("│", 1)[0]?.trim() ?? "");
-  const transcriptTitle = sidebar.findIndex((heading, index) =>
-    /^(?:> )?Sessions\s+(?:> )?Transcript$/.test(heading) ||
-    (/^(?:> )?Sessions$/.test(heading) && /^(?:> )?Transcript$/.test(sidebar[index + 1] ?? ""))
+  const transcriptTitle = sidebar.findIndex(
+    (heading, index) =>
+      /^(?:> )?Sessions\s+(?:> )?Transcript$/.test(heading) ||
+      (/^(?:> )?Sessions$/.test(heading) && /^(?:> )?Transcript$/.test(sidebar[index + 1] ?? "")),
   );
   const tabsBottom = transcriptTitle + (sidebar[transcriptTitle]?.endsWith("Transcript") ? 1 : 2);
   const composer = input && {
