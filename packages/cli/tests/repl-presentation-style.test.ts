@@ -6331,15 +6331,17 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
           const grid = page.repl.terminal.screen;
           const rows = grid?.rows() ?? [];
           const footer = rows.findIndex((row) => row.includes("History") && row.includes("HEAD"));
-          if (!grid || footer < 0)
+          if (!grid || footer < 0) {
             throw new Error(
               "The settled Round did not expose its History footer: " + rows.join("\n"),
             );
+          }
           for (const [order, label] of OUTCOMES.entries()) {
             const glyph = label.split(" ")[0];
             const position = rows[footer].indexOf(`${order + 1} ${glyph}`);
-            if (position >= 0)
+            if (position >= 0) {
               inks.set(label, grid.styleAt(position + String(order + 1).length + 1, footer));
+            }
           }
         }
         yield* page.press("Sidekick", { onRow: "Rounds" });

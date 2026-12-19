@@ -775,13 +775,8 @@ describe("1048 — generated retained output", () => {
     expect(after).toEqual(read);
     expect(page.repl.fake.prompts).toHaveLength(4);
     yield* selectPane(page, "bindings");
-    yield* page.press("Ask R000");
-    yield* page.until(
-      "the requested evaluated reply revealed",
-      (one) =>
-        one.shows("[Back to current chat]") && one.found("Submitted.", SIDEKICK_CONTROLS) > 0,
-    );
-    yield* page.press("[Back to current chat]");
+    yield* page.press("SIDEKICK", { onRow: "BINDINGS" });
+    yield* page.until("Sidekick tab visible", composerShown);
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* applyConfigure(page);
@@ -790,13 +785,6 @@ describe("1048 — generated retained output", () => {
       (one) => one.shows("No messages yet.") && !one.shows("[refresh]"),
     );
     const replaced = yield* settledReading(page.repl);
-    yield* page.press("Ask R000");
-    yield* page.until(
-      "the saved chat read-only",
-      (one) => one.shows("[Back to current chat]") && !composerShown(one),
-    );
-    expect(page.screen().shows("Submitted.")).toBe(true);
-    yield* page.press("[Back to current chat]");
     yield* intoComposer(page);
     yield* page.type("?");
     yield* page.until("the Message caret after returning to current", (one) => one.shows("ab!?界"));

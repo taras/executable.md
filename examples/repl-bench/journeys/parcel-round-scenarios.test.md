@@ -371,6 +371,8 @@
               <Terminal.WaitForText text="── Round 478" as="stopped" />
               <Terminal.WaitForText text="Claude · copy edit" row={stopped.row+2} as="copy" />
               <Terminal.Click at={copy} />
+              <Terminal.WaitForText text="Clear · copy edit" as="clearCopy" />
+              <Terminal.Scroll at={clearCopy} delta={36} />
               <Terminal.WaitForText text="agent prompt cancelled" />
               <Terminal.WaitForText text="Interrupted" />
               <Terminal.Screenshot name="observed" />

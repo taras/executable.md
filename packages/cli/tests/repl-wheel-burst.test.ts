@@ -267,22 +267,22 @@ describe("wheel bursts in one input chunk", () => {
     yield* sleep(60);
     const cell = transcriptCell(page);
     const chat = paneLines(page.screen());
-    const top = page.screen().rows;
+    const bottom = page.screen().rows;
 
-    yield* burst(page, "down", cell, 10);
+    yield* burst(page, "up", cell, 10);
     const burstEnd = page.screen().rows;
-    expect(burstEnd).not.toEqual(top);
+    expect(burstEnd).not.toEqual(bottom);
     expect(paneLines(page.screen())).toEqual(chat);
 
-    yield* ticked(page, "up", cell, 10);
-    expect(page.screen().rows).toEqual(top);
     yield* ticked(page, "down", cell, 10);
+    expect(page.screen().rows).toEqual(bottom);
+    yield* ticked(page, "up", cell, 10);
     expect(page.screen().rows).toEqual(burstEnd);
     expect(paneLines(page.screen())).toEqual(chat);
 
-    // Overrunning the top lands on the exact first page.
-    yield* burst(page, "up", cell, 20);
-    expect(page.screen().rows).toEqual(top);
+    // Overrunning the bottom lands on the exact latest page.
+    yield* burst(page, "down", cell, 20);
+    expect(page.screen().rows).toEqual(bottom);
     expect(paneLines(page.screen())).toEqual(chat);
     expect(page.screen().shows("> Sessions")).toBe(true);
   });

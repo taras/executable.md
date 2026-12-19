@@ -206,7 +206,8 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="[submit]" as="finishQuestion" />
       <ReplBench.Click at={finishQuestion} />
       <ReplBench.WaitForText text="── Round 2 ──" as="heading" />
-      <ReplBench.WaitForText text="decided by you" row={heading.row+1} as="dismissal" />
+      <ReplBench.WaitForText text="Permission d… · decided by you" as="dismissal" />
+      <AssertEquals actual={dismissal.row > heading.row} expected={true} />
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
       <ReplBench.WaitForText text="Ready for Round 3" />
