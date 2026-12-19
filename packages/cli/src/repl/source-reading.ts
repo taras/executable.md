@@ -39,7 +39,7 @@
  * wrong bytes of somebody else's file.
  */
 
-import { inspectSource } from "@executablemd/core";
+import { formatSource, inspectSource } from "@executablemd/core";
 import type { SourceElement } from "@executablemd/core";
 import type { RoundPassage } from "./round-document.ts";
 import type { ReplEntry, ReplGenerated, ReplScope } from "./model.ts";
@@ -48,7 +48,7 @@ import { styleOf } from "./presentation-style.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { tokenRuns } from "./description.ts";
 import type { ReplTokenRun } from "./description.ts";
-import { sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
+import { sourceDocumentRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { inertCommandText } from "./command-output.ts";
 import { markdownLines } from "./markdown.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
@@ -92,6 +92,7 @@ export const READING_STATUSES: readonly string[] = Object.freeze([
 export interface ReplReadingLine extends ReplMarkdownLine {
   /** Stable within one reading, so a window and a target agree on a row. */
   readonly key: string;
+  readonly sourceSlice?: (from: number, to: number) => string;
   readonly instruction?: boolean;
   /** Which region this line is in, as a rail role. */
   readonly rail: ReplPresentationRole;
@@ -151,7 +152,9 @@ export function readingLines(reading: ReplReading): readonly ReplReadingLine[] {
     return reading.source.lines;
   }
   return Object.freeze([
-    caption("output", reading.output),
+    ...(reading.tab === "output" && reading.output.caption === "Output"
+      ? []
+      : [caption("output", reading.output)]),
     ...reading.output.lines,
     ...(reading.commands ?? []).flatMap((section, index) => [
       caption(`command:${index}`, section),
@@ -185,7 +188,16 @@ function caption(key: string, section: ReplReadingSection): ReplReadingLine {
 export function createSourceInspectionStore() {
   let previous = new Map<string, ReturnType<typeof inspectSource>>();
   let current = new Map<string, ReturnType<typeof inspectSource>>();
+  let document:
+    | { source: string; style: ReplRowStyle; lines: readonly ReplReadingLine[] }
+    | undefined;
   return {
+    settledSource(source: string, style: ReplRowStyle) {
+      if (document?.source !== source || document.style.inspected !== style.inspected) {
+        document = { source, style, lines: settledSource(source, style) };
+      }
+      return document.lines;
+    },
     inspect(text: string, kind: Parameters<typeof inspectSource>[1]) {
       const key = `${kind}\u0000${text}`;
       const read = current.get(key) ?? previous.get(key) ?? inspectSource(text, kind);
@@ -246,9 +258,8 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
         ? {
             caption: "Source",
             captionStyle: styleOf("pane-heading"),
-            lines: plain(
+            lines: (request.sourceInspections?.settledSource ?? settledSource)(
               request.entry.source,
-              "src",
               styleOf("source", { inspected: request.inspected }),
             ),
           }
@@ -299,6 +310,7 @@ function outputSection(request: ReplReadingRequest): ReplReadingSection {
         "output",
         styleOf("output", { inspected }),
         formatted,
+        request.tab === "output",
       ),
     });
   }
@@ -374,18 +386,21 @@ function written(
   prefix: string,
   style: ReplRowStyle,
   formatted: ReplMarkdownStore | undefined,
+  settledDocument = false,
 ): readonly ReplReadingLine[] {
   return Object.freeze(
-    (formatted?.lines(text, style.role, true) ?? markdownLines(text, style.role, true)).map(
-      (one, index) =>
-        Object.freeze({
-          key: `${prefix}:${index}`,
-          ...one,
-          rail: "rail-pending" as const,
-          depth: 0,
-          badge: undefined,
-          style,
-        }),
+    (
+      formatted?.lines(text, style.role, true, undefined, settledDocument) ??
+      markdownLines(text, style.role, true, settledDocument)
+    ).map((one, index) =>
+      Object.freeze({
+        key: `${prefix}:${index}`,
+        ...one,
+        rail: "rail-pending" as const,
+        depth: 0,
+        badge: undefined,
+        style,
+      }),
     ),
   );
 }
@@ -401,6 +416,54 @@ export function stepReading(label: string, text: string): ReplReading {
     },
     source: NO_READING.source,
   };
+}
+
+/** Display formatter indentation while keeping selections in the admitted text. */
+function settledSource(source: string, style: ReplRowStyle): readonly ReplReadingLine[] {
+  const formatted = formatSource(source);
+  const original = source.split("\n");
+  const lines = (formatted.ok ? formatted.value : source).split("\n");
+  const display = lines.map(inertCommandText);
+  const highlight = sourceDocumentRuns(display);
+  return lines.map((line, index) => {
+    const admitted = original[index];
+    const text = display[index];
+    const sourceSlice = text === admitted ? undefined : originalSlice(line, text, admitted);
+    return {
+      key: `src:${index}`,
+      text,
+      runs: highlight[index],
+      ...(sourceSlice && { sourceSlice }),
+      rail: "rail-pending",
+      depth: 0,
+      badge: undefined,
+      style,
+    };
+  });
+}
+
+/** A formatter edit changes a line's prefix; an escaped control expands one code unit. */
+function originalSlice(formatted: string, display: string, original: string) {
+  // A structural prefix can format to an empty row. Selecting that row
+  // still includes the admitted spaces, even though it has no glyph offsets.
+  if (formatted.length === 0) {
+    return () => original;
+  }
+  const added = formatted.length - original.length;
+  const offsets: number[] = [];
+  if (display !== formatted) {
+    for (let at = 0; at < formatted.length; at++) {
+      const cells = inertCommandText(formatted[at]).length;
+      for (let cell = 0; cell < cells; cell++) {
+        offsets.push(at);
+      }
+    }
+    offsets.push(formatted.length);
+  }
+  function offset(at: number) {
+    return at === 0 ? 0 : Math.max(0, (offsets[at] ?? at) - added);
+  }
+  return (from: number, to: number) => original.slice(offset(from), offset(to));
 }
 
 /** Text as lines nothing has been observed in. */

@@ -2383,7 +2383,7 @@ describe("incremental Markdown for a live preview", () => {
   });
 });
 
-describe("1704 completed Round Output uses available width past the rail and its gap", () => {
+describe("Settled Round documents fill the padded body", () => {
   const COMPLETED_OUTPUT_LINE =
     "The parcel arrived at the north depot before the evening shift began.";
   const COMPLETED_OUTPUT = `${COMPLETED_OUTPUT_LINE}\n\nReceipt filed.`;
@@ -2416,20 +2416,17 @@ describe("1704 completed Round Output uses available width past the rail and its
       if (reading === undefined) {
         return;
       }
-      expect(reading.reservation.rail).toBe(1);
-      expect(reading.reservation.separator).toBe(2);
+      expect(reading.reservation.rail).toBe(0);
+      expect(reading.reservation.separator).toBe(0);
       expect(reading.reservation.status).toBe(0);
-      expect(reading.reservation.content).toBe(69);
+      expect(reading.reservation.content).toBe(72);
       expect(reading.rows.map((one) => one.text)).toEqual([
-        "Output",
         COMPLETED_OUTPUT_LINE,
         "",
         "Receipt filed.",
       ]);
-      expect(reading.rows[1].width).toBe(69);
-      expect(runText(readingRuns(reading, reading.rows[1]))).toBe(
-        `\u2502  ${COMPLETED_OUTPUT_LINE}`,
-      );
+      expect(reading.rows[0].width).toBe(69);
+      expect(runText(readingRuns(reading, reading.rows[0]))).toBe(COMPLETED_OUTPUT_LINE.padEnd(72));
 
       const observed = yield* presenter.commit(outputView);
       const pane = observed.regionOf("box:transcript:content");
@@ -2441,19 +2438,18 @@ describe("1704 completed Round Output uses available width past the rail and its
       }
       expect(body.x - pane.x).toBe(2);
       expect(pane.x + pane.width - (body.x + body.width)).toBe(2);
-      const drawn = presenter.grid.textIn(body).slice(0, 4);
-      expect(drawn[1]).toBe(`\u2502  ${COMPLETED_OUTPUT_LINE}`);
+      const drawn = presenter.grid.textIn(body).slice(0, 3);
+      expect(drawn[0]).toBe(COMPLETED_OUTPUT_LINE.padEnd(72));
       expect(drawn.map((row) => row.trimEnd())).toEqual([
-        "\u2502  Output",
-        `\u2502  ${COMPLETED_OUTPUT_LINE}`,
-        "\u2502",
-        "\u2502  Receipt filed.",
+        COMPLETED_OUTPUT_LINE,
+        "",
+        "Receipt filed.",
       ]);
     }));
 
-  it("wraps overflowing completed Output at 69 cells while preserving blank lines and hard breaks", () =>
+  it("wraps overflowing completed Output at 72 cells while preserving blank lines and hard breaks", () =>
     scoped(function* () {
-      const overflow = `${COMPLETED_OUTPUT_LINE.slice(0, -1)} today.`;
+      const overflow = `${COMPLETED_OUTPUT_LINE.slice(0, -1)} tomorrow morning.`;
       const output = `${overflow}\n\nFirst line.\nSecond line.`;
       const view = stagedRoundView({
         source: output,
@@ -2472,11 +2468,10 @@ describe("1704 completed Round Output uses available width past the rail and its
         return;
       }
       expect(reading.reservation.status).toBe(0);
-      expect(reading.reservation.content).toBe(69);
+      expect(reading.reservation.content).toBe(72);
       expect(reading.rows.map((one) => one.text)).toEqual([
-        "Output",
         "The parcel arrived at the north depot before the evening shift began ",
-        "today.",
+        "tomorrow morning.",
         "",
         "First line.",
         "Second line.",
@@ -2487,7 +2482,7 @@ describe("1704 completed Round Output uses available width past the rail and its
       }
     }));
 
-  it("keeps the status column and existing wrapping for Source and live readings at 157x70", () =>
+  it("reserves the status column only while live at 157x70", () =>
     scoped(function* () {
       const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
       const sourceView = stagedRoundView({
@@ -2495,7 +2490,7 @@ describe("1704 completed Round Output uses available width past the rail and its
         output: COMPLETED_OUTPUT,
         tab: "source",
       });
-      expect(readingReservesStatus(sourceView)).toBe(true);
+      expect(readingReservesStatus(sourceView)).toBe(false);
       const sourceFrame = yield* prepareFrame(renderer, sourceView);
       expect(sourceFrame.ok).toBe(true);
       if (!sourceFrame.ok) {
@@ -2506,11 +2501,10 @@ describe("1704 completed Round Output uses available width past the rail and its
       if (sourceReading === undefined) {
         return;
       }
-      expect(sourceReading.reservation.status).toBeGreaterThan(0);
-      expect(sourceReading.reservation.content).toBe(49);
+      expect(sourceReading.reservation.status).toBe(0);
+      expect(sourceReading.reservation.content).toBe(72);
       expect(sourceReading.rows.map((one) => one.text)).toEqual([
-        "The parcel arrived at the north depot before the ",
-        "evening shift began.",
+        COMPLETED_OUTPUT_LINE,
         "",
         "Receipt filed.",
       ]);
@@ -2566,9 +2560,8 @@ describe("1704 completed Round Output uses available width past the rail and its
         return;
       }
       expect(completed.value.reservation.status).toBe(0);
-      expect(completed.value.reservation.content).toBe(69);
+      expect(completed.value.reservation.content).toBe(72);
       expect(completed.value.rows.map((one) => one.text)).toEqual([
-        "Output",
         COMPLETED_OUTPUT_LINE,
         "",
         "Receipt filed.",
@@ -2591,7 +2584,6 @@ describe("1704 completed Round Output uses available width past the rail and its
       expect(reserved.value.reservation.status).toBeGreaterThan(0);
       expect(reserved.value.reservation.content).toBe(49);
       expect(reserved.value.rows.map((one) => one.text)).toEqual([
-        "Output",
         "The parcel arrived at the north depot before the ",
         "evening shift began.",
         "",

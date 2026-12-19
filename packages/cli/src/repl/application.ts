@@ -8372,9 +8372,8 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
 /**
  * Whether the selected work reading reserves the lifecycle status column.
  *
- * Completed Round Output omits the status column so prose uses the full body
- * width past the rail and its gap. Source, step, nested-scope and live readings
- * keep the status column reserved.
+ * Settled document tabs use the entire padded body. Live and inspected steps
+ * keep their lifecycle columns.
  */
 export function readingReservesStatus(view: ReplView): boolean {
   if (view.roundDocument !== undefined) {
@@ -8387,7 +8386,7 @@ export function readingReservesStatus(view: ReplView): boolean {
   if (selectedStepOf(view, entry) !== undefined) {
     return true;
   }
-  return readingTabOf(view, entry) !== "output";
+  return readingTabOf(view, entry) === undefined;
 }
 
 /**

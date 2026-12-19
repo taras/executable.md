@@ -6463,7 +6463,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       const stacked = (one: ScreenReading) =>
         one.rows.some(
           (row, at) =>
-            /│  Work item\s*$/.test(row) && /│    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
+            /^  Work item\s*$/.test(row) && /^    Ship it\s*$/.test(one.rows[at + 1] ?? ""),
         );
       for (let step = 0; step < 10 && !stacked(page.screen()); step += 1) {
         const index = page.screen().index;

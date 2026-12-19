@@ -231,7 +231,7 @@ function* openRoundSourceTab(page: ReplPage): Operation<ScreenReading> {
   }
   return yield* page.until(
     "Round Source visible",
-    (one) => one.found("│  Output", roundPaneScope(one)) === 0,
+    (one) => one.found("> Source", roundPaneScope(one)) === 1,
   );
 }
 
@@ -412,6 +412,43 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     // Wait one paint cycle and confirm no receipt is shown while held.
     yield* sleep(30);
     expect(page.screen().shows("Copied ")).toBe(false);
+  });
+
+  it("copies the space between words when a full Output row ends at a word", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+    const line = "1234567890 ".repeat(4) + "ABCDE";
+    yield* submitRoundSource(page, line + " F");
+    const screen = yield* page.until("full-width Output", (one) => one.shows(line));
+    const start = screen.locate("ABCDE", roundPaneScope(screen));
+    const end = { column: screen.locate(line, roundPaneScope(screen)).column, row: start.row + 1 };
+    yield* page.drag(start, end);
+    yield* clipboard.waitForWrites(1);
+    expect(clipboard.writes).toEqual(["ABCDE F"]);
+  });
+
+  it("copies whole and partial formatted Source in admitted coordinates", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+    const source = "<Output>\n<If condition={true}>\nParcel A17\n    \nLabel\tB\n</If>\n</Output>";
+    yield* submitRoundSource(page, source);
+    const screen = yield* openRoundSourceTab(page);
+    const scope = roundPaneScope(screen);
+    const first = screen.locate("<Output>", scope);
+    const last = cellEnd(screen, "</Output>", scope);
+    yield* page.pointerDown(first);
+    yield* page.pointerMove(last);
+    yield* page.pointerUp(last);
+    yield* clipboard.waitForWrites(1);
+    const indent = screen.locate("  <If", scope);
+    const parcel = cellEnd(screen, "Parcel", scope);
+    yield* page.pointerDown(indent);
+    yield* page.pointerMove(parcel);
+    yield* page.pointerUp(parcel);
+    yield* clipboard.waitForWrites(2);
+    expect(clipboard.writes).toEqual([source, "<If condition={true}>\nParcel"]);
   });
 
   it("Scenario 3: Person and Sidekick messages copy without chat decoration and leave the unsent composer draft unchanged", function* () {

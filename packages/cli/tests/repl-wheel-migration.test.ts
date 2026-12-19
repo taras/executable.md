@@ -308,7 +308,7 @@ describe("wheel remaining migration journeys", () => {
     page.repl.terminal.feed(`\x1b[<65;${cell.column + 1};${cell.row + 1}M`.repeat(3));
     yield* page.until(
       "burst moved nine rows",
-      (one) => one.index > before && one.shows("Resize work 08") && !one.shows("Resize work 07"),
+      (one) => one.index > before && one.shows("Resize work 09") && !one.shows("Resize work 08"),
     );
     for (const size of [
       { columns: 120, rows: 30 },
@@ -327,7 +327,7 @@ describe("wheel remaining migration journeys", () => {
         yield* page.until("selected work", (one) => !one.shows("New round draft"));
       }
     }
-    expect(page.screen().shows("Resize work 08")).toBe(true);
+    expect(page.screen().shows("Resize work 09")).toBe(true);
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
@@ -338,7 +338,7 @@ describe("wheel remaining migration journeys", () => {
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");
     yield* page.until("work returns", (one) => !one.shows("[close]"));
-    expect(page.screen().shows("Resize work 08")).toBe(true);
+    expect(page.screen().shows("Resize work 09")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("draft-retained!")).toBe(true);
     absentButtons(page);
