@@ -50,8 +50,8 @@
           <Terminal.WaitForText text="15 ✓" row={35} as="newest" />
           <Terminal.Click at={newest} />
           <Terminal.WaitForText text="15/15" />
-          <Terminal.WaitForText text="Output" row={4} as="output" />
-          <Terminal.WaitForText text="Parcel 15 verified." at={{row: output.row + 1, column: output.column}} />
+          <Terminal.WaitForText text="Output" row={2} />
+          <Terminal.WaitForText text="Parcel 15 verified." at={{row: 4, column: source.column}} />
           <Terminal.WaitForText text="File" row={35} />
 
           <XMD.Repl.SidekickPrompt text="Check parcel 16." />

@@ -897,9 +897,11 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(page.screen().shows("All sessions")).toBe(true);
       expect(sessionTurns(page.screen())).toEqual(turnRows);
 
+      const roundHeader = page.screen().locate("› Round 2");
+      const paneLeft = page.screen().rows[roundHeader.row].lastIndexOf("│", roundHeader.column) + 1;
       const transcript = page
         .screen()
-        .rows.map((row) => row.slice(page.screen().locate("› Round 2").column))
+        .rows.map((row) => row.slice(paneLeft))
         .join("\n");
       expect(transcript).toContain("TWO-DONE");
       expect(transcript).not.toContain("ONE-DONE");

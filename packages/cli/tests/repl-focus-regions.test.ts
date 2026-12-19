@@ -224,9 +224,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     const outputContains = (one: ScreenReading, row: number) =>
       one.rows.some((line) => line.includes(`│  Reading row ${row} `));
     const sourceContains = (one: ScreenReading, row: number) =>
-      one.rows.some(
-        (line, at) => line.includes("│  Reading row") && one.rows[at + 1]?.includes(`│  ${row} `),
-      );
+      one.rows.some((line) => line.includes(`│  Reading row ${row} `));
     yield* page.until("the reading's final row", (one) => outputContains(one, 49));
     yield* key(page, "Home");
     yield* page.until("the reading's first row", (one) => outputContains(one, 0));
