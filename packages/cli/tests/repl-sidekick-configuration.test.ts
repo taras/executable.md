@@ -1848,9 +1848,8 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
   });
 
   it("SS4: a successful replacement returns to the new current chat", function* () {
-    const dataRoot = yield* useTemporary("xmd-cfg-ss4-ok-");
+    const host = yield* useMountedHost();
     const { execution, conversation } = yield* scoped(function* () {
-      const host = yield* useMountedHost({ dataRoot });
       const page = yield* useReplPage({ host });
       host.fake.configuration(ADVERTISED);
       host.fake.script({ reply: "<Output>First agent.</Output>\n" });
@@ -1865,7 +1864,6 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       return { execution: read.execution, conversation: id };
     });
 
-    const host = yield* useMountedHost({ dataRoot });
     const page = yield* useReplPage({
       host,
       location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(conversation)}`,
@@ -1877,6 +1875,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     expect(composerShown(page.screen())).toBe(true);
 
     yield* openConfigure(page);
+    yield* offeredChoice(page, NAMED["balanced"]);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the replacement control", (one) =>
       applyReads(one, "starts a new conversation"),
@@ -1922,6 +1921,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
     expect(composerShown(page.screen())).toBe(true);
 
     yield* openConfigure(page);
+    yield* offeredChoice(page, NAMED["balanced"]);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
     yield* page.until("the replacement control", (one) =>
       applyReads(one, "starts a new conversation"),
