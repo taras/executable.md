@@ -481,13 +481,13 @@ function* initializeReplRepository(
     if (found === undefined) {
       return undefined;
     }
-    const root = found.checkoutRoot;
-    let discover = repositories.get(root);
-    if (discover === undefined) {
-      discover = lazily(entry, () => operations.ambientRepository(root));
-      repositories.set(root, discover);
+    const checkoutRoot = found.checkoutRoot;
+    let identify = repositories.get(checkoutRoot);
+    if (identify === undefined) {
+      identify = lazily(entry, () => operations.ambientRepository(checkoutRoot));
+      repositories.set(checkoutRoot, identify);
     }
-    return yield* discover();
+    return yield* identify();
   }
 
   // One lazy acquisition per managed slot, so a slot taken by a live selection

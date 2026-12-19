@@ -832,6 +832,12 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
       "drives the production per-entry capability, which only Deno and the compiled binary select: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, and its rows publish to a real bare remote with real `git` children. That a runtime selecting no entry capability reports no Git provider for <Git.Push /> is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
     issue: DERIVED_SCOPE,
   },
+  {
+    path: "packages/cli/tests/repl-directory-repository.test.ts",
+    reason:
+      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which checkout a REPL Git element's directory selects: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load, and its managed Repository and Worktree rows hold slots under a kernel-released exclusive advisory lock taken through the Deno runtime, which Node refuses. That a runtime selecting no entry capability reports no Git provider is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
+    issue: "https://github.com/taras/executable.md/issues/1720",
+  },
 ];
 
 const BUN_MISSING_NODE_SQLITE: RuntimeExclusion[] = [
