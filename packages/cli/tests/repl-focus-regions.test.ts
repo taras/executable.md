@@ -341,8 +341,9 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
     yield* page.until("catalog closed by Actions", (one) => !one.shows("[close]"));
     yield* page.type("\x079");
     yield* page.key("Enter");
-    yield* page.until("fixed Sessions entry routes without reopening catalog", (one) =>
-      one.shows("All sessions"),
+    yield* page.until(
+      "fixed Sessions entry routes without reopening catalog",
+      (one) => one.shows("Sessions") && one.shows("Transcript"),
     );
     expect(page.screen().shows("[close]")).toBe(false);
   });
@@ -458,7 +459,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "sidekick:anchor",
         "sidekick:message",
         "footer:history",
-        "transcript:selector",
+        "conversation:tab:sessions",
         "work:crumbs",
         "draft:new",
       ];
@@ -475,7 +476,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       }
       expect(back).toEqual([
         "work:crumbs",
-        "transcript:selector",
+        "conversation:tab:sessions",
         "footer:history",
         "sidekick:message",
         "sidekick:anchor",

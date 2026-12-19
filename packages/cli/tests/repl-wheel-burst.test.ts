@@ -257,26 +257,29 @@ describe("wheel bursts in one input chunk", () => {
 
   it("Transcript reaches the sequential endpoint and leaves the chat alone", function* () {
     const page = yield* useReplPage({ size: SIZE });
-    yield* intoComposer(page);
-    for (let at = 0; at < 18; at += 1) {
+    const prompts = Array.from({ length: 18 }, (_, at) => {
       const label = `turn-${String(at).padStart(2, "0")}`;
       page.repl.fake.script({
         reply: `<Output>Reply witness ${at}\nsecond ${at}\nthird ${at}</Output>`,
       });
-      yield* typed(page, label);
-      yield* page.key("Enter");
-      yield* page.until(
-        `turn ${at} completed`,
-        (one) => one.shows(`third ${at}`) && !sidekickStopShown(one),
-      );
-    }
-    yield* page.key("Tab");
-    yield* page.until("History focused", (one) => one.shows(">History"));
-    yield* page.key("Tab");
-    yield* page.until("Transcript selector focused", (one) => one.shows("> All sessions"));
+      return `<Prompt text="${label}" />`;
+    }).join("");
+    yield* intoDraft(page);
+    yield* page.type(`<Session name="wheel">${prompts}</Session>`);
+    yield* page.until("draft holds prompts", (one) => one.shows('text="turn-17"'));
+    yield* page.press("Submit", { onRow: "Discard" });
+    yield* page.until(
+      "all 18 turns settled in Transcript",
+      (one) => one.shows("Ready for Round 2") && one.shows("third 17"),
+    );
+    yield* page.press("Sessions", { onRow: "Transcript" });
+    yield* page.press("Transcript", { onRow: "Sessions" });
+    yield* page.until("Transcript tab focused", (one) => one.shows("> Transcript"));
     yield* sleep(60);
     const cell = transcriptCell(page);
     const chat = paneLines(page.screen());
+    // Scroll to the top first so down/up bursts exercise the full range.
+    yield* burst(page, "up", cell, 60);
     const top = page.screen().rows;
 
     yield* burst(page, "down", cell, 10);
@@ -294,6 +297,6 @@ describe("wheel bursts in one input chunk", () => {
     yield* burst(page, "up", cell, 20);
     expect(page.screen().rows).toEqual(top);
     expect(paneLines(page.screen())).toEqual(chat);
-    expect(page.screen().shows("> All sessions")).toBe(true);
+    expect(page.screen().shows("> Transcript")).toBe(true);
   });
 });

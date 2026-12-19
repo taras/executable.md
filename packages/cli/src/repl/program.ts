@@ -158,7 +158,6 @@ import {
   FOCUS_MARKER,
   selectorName,
   selectorRoomOf,
-  SELECTOR_MARK,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -2953,6 +2952,7 @@ function* drive(
         event.kind === "key" &&
         event.key === "Escape" &&
         state.inspection !== undefined &&
+        state.conversationReturn === undefined &&
         inlineInspectionOpen(yield* inputView(state, yield* screen.size()))
       ) {
         state = { ...state, inspection: undefined };
@@ -6938,17 +6938,10 @@ export function* prepareFrame(
   // declared more than they used and published a target over the column beside
   // them.
   const selectorRoom = selectorRoomOf(widths);
+  const filterName = selectorName(view);
   let selector: ReplFittedLabel | undefined;
-  if (selectorRoom !== undefined && selectorRoom > 0) {
-    const fitted = yield* fitCells(
-      renderer,
-      view.size,
-      selectorName(view),
-      SELECTOR_MARK,
-      // What is left once this screen's own marker room in front of every
-      // control's label has had its two cells.
-      Math.max(0, selectorRoom - FOCUS_MARKER),
-    );
+  if (selectorRoom !== undefined && selectorRoom > 0 && filterName.length > 0) {
+    const fitted = yield* fitCells(renderer, view.size, filterName, "", selectorRoom);
     if (!fitted.ok) {
       return fitted;
     }

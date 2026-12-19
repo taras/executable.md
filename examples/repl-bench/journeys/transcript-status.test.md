@@ -49,7 +49,7 @@
       <XMD.Repl.SidekickPrompt text="Show the formatting fixture." as="turn" />
       <AssertStringIncludes actual={turn.output} expected="Reading cart.md." />
       <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[S] Reading cart.md." />
+        <Terminal.WaitForText text="[S] Reading cart.md." present={false} />
         <Terminal.WaitForText text="· completed" present={false} />
       </Terminal.Region>
       <Terminal.WaitForText text="items.reduce" as="indented" />

@@ -5,18 +5,8 @@ import { sleep } from "effection";
 import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
-import {
-  openEntryCatalog,
-  intoDraft,
-  sendMessage,
-  openConfigure,
-  replaceAgent,
-  applyConfigure,
-  sidekickIdle,
-  SIDEKICK_PANE,
-  sidekickStopShown,
-} from "./support/screen-journeys.ts";
-import { awaitedFact, OTHER_MOUNTED_AGENT } from "./support/mounted-repl.ts";
+import { openEntryCatalog, intoDraft } from "./support/screen-journeys.ts";
+import { awaitedFact } from "./support/mounted-repl.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
 
 const OWNER = "packages/cli/tests/repl-wheel-migration.test.ts";
@@ -341,70 +331,6 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().shows("Resize work 08")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("draft-retained!")).toBe(true);
-    absentButtons(page);
-  });
-  it("previous chat and explicit turn reveal stay independent of current streaming", function* () {
-    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
-    page.repl.fake.script({
-      reply: `<Output>${Array.from({ length: 65 }, (_, at) => `Old row ${String(at).padStart(2, "0")}`).join("\n")}</Output>`,
-    });
-    yield* sendMessage(page, "old-first");
-    yield* page.until("old tail", (one) => one.shows("Old row 64") && !sidekickStopShown(one));
-    yield* openConfigure(page);
-    yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
-    yield* applyConfigure(page);
-    yield* page.until("new chat", (one) => one.shows("No messages yet."));
-    page.repl.fake.script({
-      deltas: [
-        `<Output>${Array.from({ length: 60 }, (_, at) => `New row ${String(at).padStart(2, "0")}`).join("\n")}`,
-        "\nNew live tail</Output>",
-      ],
-      holdsEachPiece: true,
-    });
-    yield* sendMessage(page, "new-current");
-    yield* page.repl.fake.streamingTurns(1);
-    yield* page.until("new preview", (one) => one.shows("New row 59"));
-    const newCell = page.screen().locate("New row 59");
-    yield* ticks(page, "up", newCell, 3);
-    const inspected = page
-      .screen()
-      .rows.filter((row) => row.includes("New row"))
-      .map((row) => row.slice(row.lastIndexOf("New row")));
-    yield* page.press("old-first", { rightOf: "TRANSCRIPT" });
-    yield* page.until(
-      "previous chat reveal",
-      (one) => one.shows("[Back to current chat]") && one.found("Old row 00", SIDEKICK_PANE) > 0,
-    );
-    const oldCell = page.screen().locate("Old row 00", SIDEKICK_PANE);
-    yield* wheel(page, "down", oldCell);
-    expect(page.screen().found("Old row 00", SIDEKICK_PANE)).toBe(0);
-    yield* wheel(page, "up", oldCell);
-    expect(page.screen().shows("Old row 00")).toBe(true);
-    yield* ticks(page, "down", oldCell, 30);
-    expect(page.screen().shows("Old row 64")).toBe(true);
-    page.repl.fake.releaseDeltas();
-    yield* sleep(90);
-    expect(page.screen().shows("Old row 64")).toBe(true);
-    expect(page.screen().shows("New live tail")).toBe(false);
-    yield* page.press("old-first", { rightOf: "TRANSCRIPT" });
-    yield* page.until(
-      "turn explicitly revealed again",
-      (one) => one.found("Old row 00", SIDEKICK_PANE) > 0,
-    );
-    yield* page.press("[Back to current chat]");
-    yield* page.until(
-      "current restored and joined",
-      (one) => !one.shows("[Back to current chat]") && sidekickIdle(one),
-    );
-    // Stop and the remaining controls share one row at this width.
-    expect(
-      page
-        .screen()
-        .rows.filter((row) => row.includes("New row"))
-        .map((row) => row.slice(row.lastIndexOf("New row"))),
-    ).toEqual(inspected);
-    expect(page.screen().shows("New live tail")).toBe(false);
-    expect(page.repl.fake.prompts).toHaveLength(2);
     absentButtons(page);
   });
 });

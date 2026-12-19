@@ -699,6 +699,7 @@ describe("TODO background task focus", () => {
     yield* awaitedFact("local action removes target", function* () {
       return (yield* readTextFile(file)) === "- [ ] inserted-before\n- [ ] first\n- [ ] last\n";
     });
+    yield* page.press("SIDEKICK", { onRow: "TODO" });
     yield* page.until("human removal wake joined", (one) => one.shows("reviewed removal"));
     page.repl.terminal.end();
     yield* awaitedFact("background focus command joined", function* () {
