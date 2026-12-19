@@ -272,6 +272,17 @@ export function* draftText(
   yield* typed(page, text);
 }
 
+/** Submit enough recorded agent prompts to scroll the Round Transcript. */
+export function* submitTranscriptTurns(page: ReplPage, count: number): Operation<void> {
+  const prompts = Array.from({ length: count }, (_, index) => {
+    page.repl.fake.script({ reply: "Reply witness " + index });
+    return '<Prompt text="turn-' + String(index).padStart(2, "0") + '" />';
+  });
+  yield* pasteDraft(page, ['<Session name="manifest">', ...prompts, "</Session>"].join("\n"));
+  yield* page.press("Submit");
+  yield* page.until("the retained Transcript", (one) => one.shows("Ready for Round 2"));
+}
+
 /** Submit the composer's text with the Sidekick action shown in the tray. */
 export function* sendMessage(page: ReplPage, text: string): Operation<void> {
   yield* intoComposer(page);

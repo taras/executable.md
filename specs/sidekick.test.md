@@ -224,7 +224,7 @@
         <File path="finish-second">release</File>
         <XMD.Repl.Sidekick.AwaitMessageHandled message={chat.messages.at(-1)} as="review" />
         <AssertStringIncludes actual={review.output} expected="Checkout review complete." />
-        <Terminal.WaitForText text="[S] Checkout review complete." count={2} />
+        <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
         <Terminal.WaitForText text="Round 1 · ✓ completed ›" as="settled" />
         <Terminal.WaitForText text="claude · first · Completed · " at={{row: settled.row + 1, column: settled.column}} />
         <Terminal.WaitForText text="claude · second · Completed · " at={{row: settled.row + 2, column: settled.column}} />
@@ -253,7 +253,7 @@
         <XMD.Repl columns={160} rows={36} sidekick-agent={agent} expectExit={true} as="closed">
           <Terminal.Type text="Check saved exchange." />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={1} />
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Send sidekick a message" />
           </Terminal.Region>
@@ -281,9 +281,9 @@
           <Terminal.WaitForText text="SIDEKICK" row={1} />
           <Terminal.WaitForText text={"Round draft &?="} />
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
-          <Terminal.WaitForText text="[U] Check saved exchange." count={2} />
-          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
-          <Terminal.WaitForText text="[U]" count={2} />
+          <Terminal.WaitForText text="[U] Check saved exchange." count={1} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={1} />
+          <Terminal.WaitForText text="[U]" count={1} />
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="  Local draft A &?=" as="firstLine" />
             <Terminal.WaitForText text="Local draft B #%+" row={firstLine.row + 2} as="lastLine" />
@@ -297,7 +297,7 @@
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Local draft B #%+  !" />
           </Terminal.Region>
-          <Terminal.WaitForText text="[U]" count={2} />
+          <Terminal.WaitForText text="[U]" count={1} />
           <Terminal.Screenshot name={"exit-draft-restored-" + checkpoint} />
           <Terminal.Key key="Backspace" />
           <If condition={branch.action === "clear"}>
@@ -305,7 +305,7 @@
           </If>
           <If condition={branch.action === "send"}>
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[S] Draft received." count={2} />
+            <Terminal.WaitForText text="[S] Draft received." count={1} />
           </If>
           <Terminal.Region name="sidekick-composer">
             <Terminal.WaitForText text="Send sidekick a message" />
@@ -324,8 +324,8 @@
           <Terminal.WaitForText text={"session " + closed.location.split("/")[3]} row={0} />
           <Repl.Sidekick.ReadComposer as="reopened" />
           <AssertEquals actual={reopened.rows.map(row => row.trim())} expected={["Send sidekick a message", "", ""]} msg={checkpoint} />
-          <Terminal.WaitForText text="[U]" count={branch.action === "clear" ? 2 : 4} />
-          <Terminal.WaitForText text="[S] Draft received." count={branch.action === "clear" ? 0 : 2} />
+          <Terminal.WaitForText text="[U]" count={branch.action === "clear" ? 1 : 2} />
+          <Terminal.WaitForText text="[S] Draft received." count={branch.action === "clear" ? 0 : 1} />
           <Terminal.Screenshot name={"exit-draft-removed-" + checkpoint} />
         </XMD.Repl>
       </Each>
@@ -342,7 +342,7 @@
     <File path="agent.cjs">{peer}</File>
     <XMD.Build checkout={checkout}>
       <Each in={[
-        {columns: 160, rows: 36, copies: 2, landing: "entries"},
+        {columns: 160, rows: 36, copies: 1, landing: "entries"},
         {columns: 72, rows: 20, copies: 1, landing: "entries?view=sidekick"}
       ]} let="viewport">
         <XMD.Repl columns={viewport.columns} rows={viewport.rows} sidekick-agent="node ./agent.cjs" expectExit={true} as="closed">
@@ -404,7 +404,7 @@
           </If>
           <Terminal.Type text="Check saved exchange." />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={1} />
           <Terminal.WaitForText text="Stop" present={false} />
           <Terminal.Region name="sidekick-composer" focused={true}>
             <Terminal.WaitForText text="Send sidekick a message" />
@@ -412,7 +412,7 @@
           <If condition={reason === "interrupted"}>
             <Terminal.Type text="Hold this exchange." />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[U] Hold this" count={2} />
+            <Terminal.WaitForText text="[U] Hold this" count={1} />
             <Terminal.WaitForText text="[U] Hold this exchange." />
             <Terminal.WaitForText text="[S] working" />
             <Terminal.WaitForText text="Stop" />
@@ -429,7 +429,7 @@
         <AssertEquals actual={closed.exitCode} expected={0} />
         <AssertEquals actual={closed.location.split("/").slice(4).join("/")} expected={reason === "selected-entry" ? "entries/entry-1" : "entries"} />
         <XMD.Repl resume={closed.resume}>
-          <Terminal.WaitForText text="[S] Saved reply confirmed." count={2} />
+          <Terminal.WaitForText text="[S] Saved reply confirmed." count={1} />
           <If condition={reason === "interrupted"}>
             <Terminal.WaitForText text="[U] Hold this exchange." />
           </If>
@@ -555,7 +555,7 @@
       <Terminal.WaitForText text="No messages yet." />
       <Terminal.Screenshot name="message-resize-narrow-continued" />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+      <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Resize witness B!" as="second" />
         <Terminal.WaitForText text="Resize witness A." row={second.row - 1} />
@@ -833,7 +833,7 @@
         <Terminal.Click at={removeTax} />
         <Terminal.Screenshot name="queue-after-remove-last" />
         <Terminal.WaitForText text="[U] Check the tax." present={false} />
-        <Terminal.WaitForText text="[U] Hello World!" count={2} />
+        <Terminal.WaitForText text="[U] Hello World!" count={1} />
         <Terminal.WaitForText text="[S] working" />
         <Terminal.WaitForText text="Stop" row={controls.row} />
         <Terminal.WaitForText text="Enqueue" row={controls.row} />
@@ -1129,7 +1129,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="Send" row={controls.row} as="send" />
             <Terminal.Click at={send} />
           </If>
-          <Terminal.WaitForText text="[S] Next message acknowledged." count={2} />
+          <Terminal.WaitForText text="[S] Next message acknowledged." count={1} />
           <Terminal.WaitForText text="Send" row={controls.row} />
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <File path="provider-records.json" as="after" />
@@ -1835,7 +1835,7 @@ before allowing their replies to stream.
           <Terminal.WaitForText text="[Resume queue]" present={false} />
           <Terminal.WaitForText text={"[U] " + subtotal} present={false} />
           <Terminal.WaitForText text="(unfinished): Invoice provider failure." as="failedReply" />
-          <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 1} />
+          <Terminal.WaitForText text={"[U] " + invoice} row={failedReply.row - 2} />
           <Terminal.WaitForText text=" Retry " row={failedReply.row + 1} as="retry" />
           <Terminal.Screenshot name="failed-entry-after-shipping" />
 
@@ -2613,8 +2613,7 @@ waiting in Submit.
       <AssertEquals actual={enter} expected="" msg="Enter on the opened reading decides nothing" />
       <ReplBench.Click at={{row:button.row,column:button.column + "Allow once".length}} />
       <ReplBench.Resize columns={120} rows={30} />
-      <ReplBench.WaitForText text="decided by you" as="by" />
-      <AssertEquals actual={by.column >= pane.column} expected={true} />
+      <ReplBench.WaitForText text="decided by you" count={2} />
       <ReplBench.WaitForText text="Allow once chosen" />
       <ReplBench.WaitForText text="audit A complete" />
       <ReplBench.WaitForText text="Round 1 completed · not sent" />
@@ -2932,7 +2931,7 @@ waiting in Submit.
       <File path="permission-peer.log" as="held" />
       <AssertEquals actual={held} expected="" />
       <ReplBench.Resize columns={160} rows={36} />
-      <ReplBench.WaitForText text="TRANSCRIPT" />
+      <ReplBench.WaitForText text="Transcript" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="firstChat" />
       <ReplBench.WaitForText text="git log -1 --oneline" row={firstChat.row + 2} as="commandB" />
       <ReplBench.WaitForText text="Let Sidekick decide" row={commandB.row + 1} as="delegateB" />
@@ -3188,7 +3187,7 @@ waiting in Submit.
                     ```sh exec
                     python3 requests.py
                     ```
-                    <Terminal.WaitForText text="[C] Client jade." count={2} />
+                    <Terminal.WaitForText text="[C] Client jade." count={1} />
                     <Terminal.WaitForText text=" X " present={false} />
                   </If>
                   <If condition={path === "Control-C"}>

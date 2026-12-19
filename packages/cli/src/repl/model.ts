@@ -200,6 +200,7 @@ export interface ReplAgentTurn {
   readonly agent: string;
   /** The provider's name for the conversation, empty where none was reached. */
   readonly sessionKey: string;
+  readonly sessionName?: string;
   readonly agentSessionId: string | undefined;
   readonly status: "completed" | "failed" | "cancelled";
   readonly stopReason: string | undefined;
@@ -1494,6 +1495,7 @@ function agentTurn(
     position: freeze({ ...position }),
     agent: record.agent,
     sessionKey: record.sessionKey,
+    sessionName: record.sessionName,
     agentSessionId: record.agentSessionId,
     status: record.status,
     usage: projectUsage(record.usage),

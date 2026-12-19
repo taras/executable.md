@@ -11,9 +11,9 @@
       <XMD.Repl.EntryOutput entry={1} as="entry" />
       <AssertEquals actual={entry.status} expected="completed" />
       <AssertStringIncludes actual={entry.text} expected="Checkout output witness." />
+      <Terminal.WaitForText text="[U] Review checkout." />
+      <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
       <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[U] Review checkout." />
-        <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
         <Terminal.WaitForText text="[X] Round 1 result sent" as="feedback" />
       </Terminal.Region>
       <Terminal.Screenshot name="finished-exchange" />
@@ -22,9 +22,7 @@
       <Terminal.WaitForText text="Entry entry-1 completed." />
       <Terminal.Screenshot name="recorded-feedback" />
 
-      <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[S] Checkout review complete." as="reply" />
-      </Terminal.Region>
+      <Terminal.WaitForText text="[S] Checkout review complete." as="reply" />
       <Terminal.Click at={reply} />
       <Terminal.WaitForText text="linked entry Round 1" as="wholeLink" />
       <Terminal.WaitForText text="Checkout review complete." row={wholeLink.row + 2} as="shownOutput" />
@@ -52,9 +50,8 @@
 
       <Terminal.Resize columns={120} rows={30} />
       <Terminal.WaitForText text="Discard" row={29} />
-      <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[S] Checkout review" as="mediumReply" />
-      </Terminal.Region>
+      <Terminal.WaitForText text="visible-draft-witness" />
+      <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
       <Terminal.Click at={mediumReply} />
       <Terminal.WaitForText text="Turn 2 · prompted by [X]" as="mediumTurn" />
       <Terminal.WaitForText text="REPL.Environment result" row={mediumTurn.row + 1} />
@@ -84,9 +81,7 @@
     </XMD.Repl>
     <AssertEquals actual={closed.exitCode} expected={0} />
     <XMD.Repl resume={closed.resume}>
-      <Terminal.Region name="transcript">
-        <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
-      </Terminal.Region>
+      <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
       <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="2 ✓" present={false} />
       <Terminal.Region name="transcript">

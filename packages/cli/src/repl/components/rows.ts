@@ -297,7 +297,12 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const tab = named["tab"];
     const entry = named["entry"];
     return (tab === "source" || tab === "output") && typeof entry === "string"
-      ? { kind: "read-round", tab, entry }
+      ? {
+          kind: "read-round",
+          tab,
+          entry,
+          ...(typeof named["origin"] === "string" ? { origin: named["origin"] } : {}),
+        }
       : undefined;
   }
   if (select === "bindings-view") {
@@ -326,6 +331,17 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (select === "continue") {
     return { kind: "continue" };
+  }
+  if (select === "return-conversation") {
+    return { kind: "return-conversation" };
+  }
+  if (select === "inspect-round-event") {
+    const { marker, role, origin } = named;
+    return typeof marker === "string" &&
+      typeof origin === "string" &&
+      (role === "prompt" || role === "reply")
+      ? { kind: "inspect-round-event", marker, role, origin }
+      : undefined;
   }
   if (select === "inspect-sidekick") {
     const target = named["target"];
@@ -503,8 +519,14 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
-  if (select === "session-filter") {
-    return { kind: "toggle-session-filter" };
+  if (select === "jump-transcript") {
+    return { kind: "jump-transcript" };
+  }
+  if (select === "conversation-tab") {
+    const tab = named["tab"];
+    return tab === "sessions" || tab === "transcript"
+      ? { kind: "conversation-tab", tab }
+      : undefined;
   }
   if (
     select === "open-round-draft" ||

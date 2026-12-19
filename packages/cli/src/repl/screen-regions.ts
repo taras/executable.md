@@ -255,8 +255,12 @@ function screenPlacement(
     return { region: SURFACE_HOME, ...(key === "sessions:heading" ? { entry: 0 } : {}) };
   }
   const transcript = outlet(TRANSCRIPT_REGION, facts);
-  if (key === "transcript:selector") {
-    return { region: transcript, groups: [CHOICES], anchor: true, entry: 0 };
+  if (key === "transcript:sessions" || key === "transcript:transcript") {
+    return {
+      region: transcript,
+      groups: [horizontal("conversation-tabs")],
+      ...(key === "transcript:sessions" ? { anchor: true, entry: 0 } : {}),
+    };
   }
   if (key === "sessions:all" || key.startsWith("sessions:conversation:")) {
     return { region: transcript, groups: [CHOICES] };
@@ -276,7 +280,7 @@ function screenPlacement(
   if (key === "work:crumbs") {
     return { region: selected, groups: [CRUMBS], ...(facts.narrow ? {} : { entry: -1 }) };
   }
-  if (key === "work:follow" || key.startsWith("work:receipt:")) {
+  if (key === "work:follow" || key === "work:back" || key.startsWith("work:receipt:")) {
     return { region: selected, groups: [CRUMBS] };
   }
   if (key.startsWith("work:crumb:")) {

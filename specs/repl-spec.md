@@ -1010,25 +1010,55 @@ instead of being replaced.
 
 ## Sessions: two owners, and which conversation you are reading
 
-The **Sessions surface** shows the agent work this execution has, in two
-labelled sections: **Entry agents**, then **Sidekick**. Two, because the two
-histories are two files with two owners and no shared scheduling number — one
-*interleaved* list would have to claim an order neither file establishes. Each
-section keeps its own order, and an empty one says it holds no turns. A Sidekick
-history this version cannot read says why instead, because an empty section for a
-file that holds somebody's conversations is the one answer that cannot be
-corrected later. An execution with no Sidekick installation has one list and says
-so when it is empty.
+The staged workspace offers **Sessions** and **Transcript** as peer tabs in
+the left pane and in its full-width narrow outlet. Sessions answers who
+participated. Transcript shows the messages those participants exchanged.
 
-The **Transcript column** of the staged workspace — and its narrow outlet —
-shows the same work as **one displayed list**, with no section heading over
-either owner. That is what the person who accepted this screen asked for. It is a
-presentation and nothing more: the two owners keep their separate domains, each
-keeps its own recorded order, each row keeps its own destination, and every row
-says whose work it is and which conversation it was in. The two orders are shown
-one after the other and never interleaved, so this list still claims no order
-across the two files. Everything the sections say below about what each owner
-holds, what a row means and how a conversation filters is true of this list too.
+Both tabs group their rows by the originating Round in admission order. A
+retained turn belongs to the entry whose journal range holds its Prompt. A
+live turn belongs to the entry that started it. Selecting another Round in
+the reader leaves these associations intact. Each inline divider opens that
+Round's recorded Output in the shared Source/Output reader by click or Enter.
+
+Sessions lists each exact participating session once within a Round, in order
+of first participation. The same session can appear in several Rounds. Two
+sessions with equal authored names have separate rows, even when both use the
+same agent. Rows show the agent and authored name, or **Unnamed session** when
+the name is unavailable. The raw provider key is available during inspection.
+Neighboring sessions occupy consecutive rows. One blank row separates groups.
+
+Selecting a session opens Transcript filtered by its exact key, with a visible
+filter label and **Clear**. All participating Round dividers retain their
+original order and actions, including Rounds with zero matching messages.
+Clear restores the unfiltered journal order. The first message sits directly
+below its divider. Independent messages have exactly one blank terminal row
+between them. Wrapped text, associated status and diagnostics remain adjacent.
+
+Transcript uses the recorded origin and role. A component-generated Prompt
+carries the agent mark. Actual failure and interruption stay with the message.
+Routine end-turn notices, repeated session headings and provider metadata
+stay out of the ordinary feed. The private Sidekick conversation remains in
+its own pane and journal. It has no implicit Round or ordering among entry
+events. Explicitly recorded Round feedback retains its existing association
+and receipt navigation.
+
+Session names and message text use normal foreground. Agent names and Round
+dividers use muted grey. Active tabs, focus and applicable active states use
+cyan. Origin marks and exceptional outcomes retain their semantic colors.
+A clickable row has a neutral resting appearance and visible keyboard focus.
+
+Each tab retains its selection, keyboard position and scroll independently.
+A message opens its recorded event in the center at wide sizes and inside its
+owning Round at narrow sizes. Back restores the originating filter, focused
+item and physical terminal row. Enter reopens the same event. At the bottom,
+Transcript follows new messages. While reading earlier text, repeated arrivals
+leave that text pinned at the same cell and expose a single **jump to latest**.
+Activating it reveals the newest message, hides the cue and resumes following.
+
+Outside the staged workspace the Sessions surface presents its two owners in
+separate sections, Entry agents followed by Sidekick. Each section keeps its
+own history order and identifies an empty or unreadable history. An execution
+without a Sidekick installation has only the entry list.
 
 **Entry agents** shows every Agent turn the entries did, in one order: the turns
 the history retains, then the turns this process is watching, by the order they
@@ -1068,7 +1098,7 @@ unchecked, including when it opens a saved location. The checkbox changes the
 presentation without starting provider work or writing history.
 
 When checked, saved Sidekick turns show reported token usage beside their
-recording and outcome in Sessions, Transcript and chat. A failed or cancelled Prompt, a
+recording and outcome in the Sidekick conversation and its saved turn readings. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token
@@ -1093,29 +1123,16 @@ the selected prefix. The same counter rules apply to that summary. Reopening,
 replay and presentation read retained facts without starting provider work or
 writing usage.
 
-Conversations are the provider's own session keys, offered in Entry agents order
-and then Sidekick order, each owner earliest-observed first and a duplicate
-key offered once: above the Sessions surface's own list, and behind the **All
-sessions** selector at the head of the Transcript. A queued turn belongs to none of them yet, and the name the document
-gave its `<Session>` is not an answer to which conversation a provider opened, so
-a turn without one appears under **All sessions** and nowhere else. A Sidekick turn's key is the one its own saved record names — a failed or
-cancelled record included — and an earlier turn's key is never substituted for a
-later one's. The conversation a successful publication names belongs to its own
-live turn before anything is acknowledged, and it still does not make that turn
-saved.
+A conversation is identified by the provider's exact session key. A queued
+turn whose provider has yet to name a conversation appears in the unfiltered
+reading. The optional authored name reported when a Prompt starts is saved
+alongside the key. Older Prompt records remain readable without this name.
 
-Selecting a conversation filters both owners' rows — both sections on the
-Sessions surface, the one list in the Transcript — and changes nothing else: the
-route gains a session and keeps its surface, its scopes and its history
-position, and the selected Round, the Draft, the composer and focus stay where
-they were. Clearing it back to All restores both whole. The Sidekick's facts are
-applicable beside any entry position, because freezing a prefix freezes *entry*
-facts and a chat has no position in that history — so a Sidekick conversation
-can be selected where the frozen prefix contains no such conversation, while an
-entry-only key absent from that prefix is still refused. Work in the
-conversations you are not reading — a turn starting, text streaming, a record
-appending — moves neither the route, the history position nor the focused
-control.
+On the separate two-owner Sessions surface, a conversation filter applies to
+both sections. Each owner supplies its own keys in earliest-observed order.
+Sidekick facts remain available beside a historical entry prefix because they
+have their own journal. Changes in other conversations preserve the reader's
+route and focus.
 
 A conversation filter key must have applicable evidence from its own owner.
 A key this live owner genuinely observed remains known for that owner's
@@ -1891,17 +1908,10 @@ unchanged.
 | `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
-The **Transcript** on the left is the agent work this execution has, read as
-requests and replies, as **one list**: the entry agents' turns and the
-Sidekick's in the same list, neither of them under a heading of its own. Each
-row says whose work it is and which conversation it was in, which is how the two
-owners are told apart here — they keep their own authority and their own
-recorded order, and one displayed list does not merge their histories.
-A recorded successful turn has no status suffix in the Transcript. Queued,
-streaming, unrecorded, failed, and interrupted turns keep their status. Output
-previews start at the first nonblank line. Entry output and Sidekick replies
-omit leading blank lines on screen while preserving indentation, internal
-spacing, and recorded output.
+The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
+share the left pane at wide sizes and the Sessions outlet at narrow sizes.
+Output previews start at the first nonblank line. Entry output and Sidekick
+replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
 Output from its saved replies. A control result or entry result that reached a
@@ -1934,14 +1944,6 @@ is marked **this turn**. Turn labels wrap at narrower widths and include
 their usage when enabled. Escape and the close control dismiss inspection. The Round and Draft focus shortcuts close a centre
 inspection and reveal their requested controls. These readings can be opened
 again after reopening the execution.
-
-The **All sessions** selector at its head is the filter for that list. It is a
-control: activating it shows the conversations this reading holds — the same
-choices [Sessions](#sessions-two-owners-and-which-conversation-you-are-reading)
-offers, each named by what the provider actually opened — and choosing one
-leaves only that conversation's rows, whichever owner did them. **All sessions**
-brings them all back. The choices are put away again by choosing one or by
-activating the selector a second time, and putting them away chooses nothing.
 
 The **Round pane** in the centre names the entry and the scopes you are
 reading as breadcrumbs and

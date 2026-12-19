@@ -4436,7 +4436,7 @@ describe("PV2: Transcript groups and logical reveal", () => {
       ...onSessions(session),
       draft: "kept draft",
       message: "kept message",
-      restore: { kind: "reveal", key: "transcript:selector" },
+      restore: { kind: "reveal", key: "transcript:sessions" },
     };
     function currentKey() {
       const node = presenter.tree.focused();
@@ -4469,13 +4469,15 @@ describe("PV2: Transcript groups and logical reveal", () => {
     }
     yield* commit();
     yield* send("Enter");
-    yield* send("ArrowRight");
-    expect(currentKey()).toBe("sessions:all");
     yield* send("ArrowDown");
-    expect(currentKey()?.startsWith("sessions:conversation:")).toBe(true);
-    yield* send("ArrowLeft");
-    expect(currentKey()).toBe("transcript:selector");
+    expect(currentKey()).toBe("sessions:round:entry-1");
+    yield* send("ArrowDown");
+    expect(currentKey()?.startsWith("sessions:participant:entry-1:")).toBe(true);
+    state = { ...state, restore: { kind: "reveal", key: "transcript:transcript" } };
+    yield* commit();
     yield* send("Enter");
+    yield* send("ArrowDown");
+    expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
     const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
     expect(currentKey()).toBe(turns[0]);
@@ -4528,7 +4530,7 @@ describe("PV2: Transcript groups and logical reveal", () => {
     const presenter = yield* usePresenter(NARROW);
     let state: ReplState = {
       ...onSessions(session),
-      restore: { kind: "reveal", key: "transcript:selector" },
+      restore: { kind: "reveal", key: "transcript:transcript" },
     };
     function currentKey() {
       const node = presenter.tree.focused();
@@ -4562,6 +4564,8 @@ describe("PV2: Transcript groups and logical reveal", () => {
     yield* commit();
     yield* send("Enter");
     yield* send("ArrowDown");
+    expect(currentKey()).toBe("sessions:round:entry-1");
+    yield* send("ArrowDown");
     const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
     const request = session.agent.requests[0];
     if (request === undefined) {
@@ -4570,8 +4574,11 @@ describe("PV2: Transcript groups and logical reveal", () => {
     const child = `sessions:request:${request.key}`;
     expect(turns.indexOf(`sessions:turn:${request.turn}`)).toBe(turns.length - 1);
     expect(currentKey()).toBe(turns[0]);
-    for (const expected of turns.slice(1, -1)) {
+    for (const [index, expected] of turns.slice(1, -1).entries()) {
       yield* send("ArrowDown");
+      if (currentKey() === turns[index] + ":text") {
+        yield* send("ArrowDown");
+      }
       expect(currentKey()).toBe(expected);
     }
     expect(presenter.last()?.keys).not.toContain(child);
@@ -4579,6 +4586,9 @@ describe("PV2: Transcript groups and logical reveal", () => {
     expect(currentKey()).toBe(turns.at(-2));
     expect(presenter.last()?.keys).not.toContain(child);
     yield* send("ArrowDown");
+    if (currentKey() === turns.at(-2) + ":text") {
+      yield* send("ArrowDown");
+    }
     expect(currentKey()).toBe(turns.at(-1));
     expect(presenter.last()?.keys).not.toContain(child);
     yield* send("ArrowRight");

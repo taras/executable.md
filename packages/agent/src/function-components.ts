@@ -404,6 +404,7 @@ export function* Prompt(props: Record<string, Json>): Operation<Json> {
 interface ConsumedTurn {
   agent?: string;
   sessionKey?: string;
+  sessionName?: string;
   agentSessionId?: string;
   /** Whether the provider said this turn started. */
   started?: true;
@@ -988,6 +989,7 @@ export function* runPrompt(
           result.started = true;
           result.agent = event.agent;
           result.sessionKey = event.session.sessionKey;
+          result.sessionName = event.sessionName;
           // The value the provider named as the conversation this turn ran in.
           // For a configured turn that is the authentic use it was verified
           // under, which is what the record is written from.
@@ -1099,6 +1101,9 @@ export function* runPrompt(
     status,
     text: consumed.text,
   };
+  if (consumed.sessionName !== undefined) {
+    record.sessionName = consumed.sessionName;
+  }
   if (consumed.agentSessionId !== undefined) {
     record.agentSessionId = consumed.agentSessionId;
   }

@@ -121,6 +121,8 @@ export interface PromptRecord {
   sequence: number;
   agent: string;
   sessionKey: string;
+  /** Authored display name reported when the provider started this turn. */
+  sessionName?: string;
   agentSessionId?: string;
   status: "completed" | "failed" | "cancelled";
   stopReason?: string;
@@ -778,6 +780,9 @@ function serializePromptRecord(record: PromptRecord): Json {
     status: record.status,
     text: record.text,
   };
+  if (record.sessionName !== undefined) {
+    payload.sessionName = record.sessionName;
+  }
   if (record.agentSessionId !== undefined) {
     payload.agentSessionId = record.agentSessionId;
   }
@@ -985,6 +990,12 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     return undefined;
   }
   const record: PromptRecord = { sequence, agent, sessionKey, status, text };
+  if (value.sessionName !== undefined) {
+    if (typeof value.sessionName !== "string") {
+      return undefined;
+    }
+    record.sessionName = value.sessionName;
+  }
   if (typeof agentSessionId === "string") {
     record.agentSessionId = agentSessionId;
   }
