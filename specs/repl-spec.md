@@ -1189,8 +1189,13 @@ control belongs to the individual request that is eligible for it. The live exch
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.
 
-Activating a Sidekick turn opens the chat that contains it and brings that turn
-into view. It sets `view=sidekick`, `right=sidekick` and that chat's own
+Older Sidekick chats are currently reachable only through a cold
+`?sidekick=<conversation>` launch; there is no mid-session path to open an older
+chat or activate a Sidekick turn while current work is live (tracked in
+[#1758](https://github.com/taras/executable.md/issues/1758)). When a mid-session
+turn-activation path is present, activating a Sidekick turn opens the chat that
+contains it and brings that turn into view. It sets `view=sidekick`,
+`right=sidekick` and that chat's own
 identifier, and preserves the conversation filter, the saved surface, the
 selected entry and its scopes, the history position and both texts. Bringing the
 turn into view is ordinary process-local window navigation: a copied location
@@ -1231,12 +1236,17 @@ reading to that chat, and it has the usual controls only while it *is* the
 active association. Every other saved chat is read-only: no composer, no
 Send, no Retry, no Configure, no pending question, no Follow, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
-rather than drawn and refused. A current-chat question or Configure drawer is
-hidden while an older chat is read and keeps every value already typed into it.
+rather than drawn and refused. When a mid-session path to an older chat exists
+([#1758](https://github.com/taras/executable.md/issues/1758)), a current-chat
+question or Configure drawer is hidden while an older chat is read and keeps
+every value already typed into it.
 Root actions still check the actual current conversation, so the selector can
 never redirect an operation into old work.
 
-**[Back to current chat]** sits outside the scrolling transcript. It clears only
+**[Back to current chat]** sits outside the scrolling transcript (currently
+reachable only after a cold `?sidekick=` launch; mid-session return to live
+unsent composer text or in-flight work awaits
+[#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
 the chat selector: the Sidekick stays the selected reading, and the current
 message comes back exactly as it was. Selecting Entries, Sessions or Bindings
 keeps the selection available for returning. Background work and resizing never
