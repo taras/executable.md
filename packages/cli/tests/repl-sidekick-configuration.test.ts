@@ -48,6 +48,7 @@ import {
   OTHER_MOUNTED_AGENT,
 } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
+import { useMountedHost } from "./support/mounted-repl.ts";
 import type { MountedRepl } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
@@ -1847,14 +1848,33 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
   });
 
   it("SS4: a successful replacement returns to the new current chat", function* () {
-    const page = yield* useReplPage();
+    const dataRoot = yield* useTemporary("xmd-cfg-ss4-ok-");
+    const { execution, conversation } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      host.fake.configuration(ADVERTISED);
+      host.fake.script({ reply: "<Output>First agent.</Output>\n" });
+      yield* conversed(page, "hello", "First agent.");
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved conversation id");
+      }
+      yield* page.press("[exit]");
+      yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
+      return { execution: read.execution, conversation: id };
+    });
+
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(conversation)}`,
+    });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
-    repl.fake.script({ reply: "<Output>First agent.</Output>\n" });
     repl.fake.script({ reply: "<Output>Second agent.</Output>\n" });
-
-    yield* conversed(page, "hello", "First agent.");
-    yield* readOwnChat(page, "hello");
+    yield* page.until("the chat selector standing", (one) => one.shows("[Back to current chat]"));
+    expect(composerShown(page.screen())).toBe(true);
 
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
@@ -1874,15 +1894,32 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
   });
 
   it("SS4: a failed replacement preserves the reading and the association", function* () {
-    const page = yield* useReplPage();
+    const host = yield* useMountedHost();
+    const { execution, conversation } = yield* scoped(function* () {
+      const page = yield* useReplPage({ host });
+      host.fake.configuration(ADVERTISED);
+      host.fake.script({ reply: "<Output>First agent.</Output>\n" });
+      yield* conversed(page, "hello", "First agent.");
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved conversation id");
+      }
+      yield* page.press("[exit]");
+      yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
+      return { execution: read.execution, conversation: id };
+    });
+
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(conversation)}`,
+    });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
-    repl.fake.script({ reply: "<Output>First agent.</Output>\n" });
     repl.fake.script({ reply: "<Output>Still the first.</Output>\n" });
     repl.fake.unavailable(OTHER_MOUNTED_AGENT, new Error("that agent will not start here"));
-
-    yield* conversed(page, "hello", "First agent.");
-    yield* readOwnChat(page, "hello");
+    yield* page.until("the chat selector standing", (one) => one.shows("[Back to current chat]"));
+    expect(composerShown(page.screen())).toBe(true);
 
     yield* openConfigure(page);
     yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
@@ -2392,6 +2429,7 @@ describe("Configure notice fitting", () => {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
+    repl.fake.script({ reply: "<Output>Ready.</Output>\n" });
     yield* page.until("the Sidekick at rest", sidekickIdle);
     yield* sendMessage(page, "hello");
     yield* page.until(
@@ -2437,6 +2475,7 @@ describe("Configure notice fitting", () => {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     const repl = page.repl;
     repl.fake.configuration(ADVERTISED);
+    repl.fake.script({ reply: "<Output>Ready.</Output>\n" });
     // One message first, so this conversation has an agent of its own: the
     // notice these rows are about is the one that says a *replacement* would
     // start another conversation, and there is nothing to replace until then.

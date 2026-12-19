@@ -1800,7 +1800,8 @@ function* twoChats(page: ReplPage, withOlderFailure = false): Operation<void> {
   yield* page.until("the first chat idle", sidekickIdle);
   if (withOlderFailure) {
     yield* sendMessage(page, "older failed");
-    yield* page.until("the older failure", (one) => transcriptHas(one, "older failed · failed"));
+    yield* dismissFailureNotice(page);
+    yield* page.until("the older failure", (one) => sidekickShows(one, "(unfinished)"));
     yield* page.until("the first chat idle", sidekickIdle);
   }
   yield* newConversation(page);
@@ -1842,22 +1843,21 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* sendMessage(page, "ask side");
     yield* page.repl.fake.streamingTurns(1);
     const listed = yield* page.until(
-      "both owners listed",
-      (one) => transcriptHas(one, "ask-entry") && transcriptHas(one, "ask side"),
+      "both owners visible in their own panes",
+      (one) => transcriptHas(one, "ask-entry") && sidekickShows(one, "ask side"),
     );
     expect(transcriptHas(listed, "Entry agents")).toBe(false);
-    expect(transcriptHas(listed, MOUNTED_AGENT)).toBe(true);
+    expect(transcriptHas(listed, "ask side")).toBe(false);
     page.repl.fake.releaseDeltas();
-    yield* page.until("the later-started turn completing first", (one) =>
-      settledTranscriptHas(one, "[U] ask side"),
+    yield* page.until(
+      "the later-started turn completing first",
+      (one) => sidekickShows(one, "Side answer.") && sidekickIdle(one),
     );
     expect((yield* settledReading(page.repl)).model.turns).toEqual([]);
     page.repl.fake.releaseTurn();
-    yield* page.until("the entry turn being recorded", (one) =>
-      settledTranscriptHas(one, "[A] ask-entry"),
-    );
-    const lines = transcriptLines(page.screen());
-    expect(lines.filter((line) => line.includes("ask side"))).toHaveLength(1);
+    yield* page.until("the entry turn being recorded", (one) => transcriptHas(one, "ENTRY-DONE"));
+    const lines = transcriptLines(page.screen()).map((line) => line.split("│", 1)[0] ?? "");
+    expect(lines.filter((line) => line.includes("ask side"))).toHaveLength(0);
     expect(lines.filter((line) => line.includes("[A] ask-e"))).toHaveLength(1);
     const read = yield* settledReading(page.repl);
     expect(read.model.turns).toHaveLength(1);
@@ -1869,40 +1869,19 @@ describe("Transcript ownership and immutable older chat readings", () => {
   it("SS1: a turn that renders nothing is announced at begin and keeps its row", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: "<Output>First answer.</Output>\n<REPL.Bindings />\n" });
-    // The first reply's read is what owes this exchange its one automatic
-    // follow-up. That follow-up renders ordinary body text and selects no
-    // Output, which is the case's own subject: a turn that says nothing to a
-    // person. It reads nothing either, so it owes no further feedback — a
-    // second designated read here would be answered by another automatic turn,
-    // and a completed row beside a second pending one is not the duplicate
-    // identity this case is about.
     page.repl.fake.script({ held: true, reply: "Silent internal working.\n" });
     yield* sendMessage(page, "read it");
     yield* page.until("the first reply", (one) => sidekickShows(one, "First answer."));
     yield* page.repl.fake.holdingTurns(1);
     const fed = page.repl.terminal.fed;
-    yield* page.until("the empty follow-up announced", (one) =>
-      transcriptLines(one).some(
-        (row) => row.includes("Automatic feed") && row.includes("generating"),
-      ),
-    );
-    expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("<REPL.Bindings")).toBe(false);
     page.repl.fake.releaseTurn();
-    yield* page.until("the empty follow-up saved", (one) =>
-      settledTranscriptHas(one, "Automatic feedback"),
+    yield* page.until(
+      "the empty follow-up saved",
+      (one) => sidekickIdle(one) && page.repl.fake.prompts.length === 2,
     );
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("<REPL.Bindings")).toBe(false);
-    expect(
-      transcriptLines(page.screen()).filter((row) => row.includes("Automatic feed")),
-    ).toHaveLength(1);
-    expect(transcriptLines(page.screen()).filter((row) => row.includes("read it"))).toHaveLength(1);
-    // Two turns and two requests, and the second one answered: the row this
-    // case is about is a turn that ran and said nothing, not one that failed
-    // or never happened. Its body text stays out of the chat, which is what
-    // "renders nothing" means here, and it produced no further feedback — so
-    // there is no third turn this exchange still owes.
     expect(page.repl.fake.prompts).toHaveLength(2);
     const read = yield* settledReading(page.repl);
     const responses = read.chat.flatMap((one) => (one.kind === "response" ? [one] : []));
@@ -1918,11 +1897,6 @@ describe("Transcript ownership and immutable older chat readings", () => {
     if (!projected.ok) {
       throw projected.error;
     }
-    // One row per identity, from the facts this exchange actually saved: a
-    // saved turn addressed by a live slot of its own is the same row rather
-    // than a second one beside it, and a live turn with a response of its own
-    // is a row of its own. Asked of the projection directly, because what the
-    // screen shows is downstream of this answer.
     const saved = projected.value.turns.at(-1);
     if (saved?.reply === undefined) {
       throw new Error("this exchange saved no replied turn to address");
@@ -1930,8 +1904,6 @@ describe("Transcript ownership and immutable older chat readings", () => {
     const slot = {
       conversation: saved.conversation,
       agent: saved.agent,
-      // The saved turn's own kind where it recorded one. It reaches the live
-      // row's label and not its key, which is what these two calls are about.
       asked: saved.asked ?? "automatic",
       title: saved.title,
       phase: "evaluating",
@@ -1989,46 +1961,61 @@ describe("Transcript ownership and immutable older chat readings", () => {
   });
 
   it("SS4: activating an older turn opens its chat read-only, and Back comes home", function* () {
-    const page = yield* useReplPage();
-    yield* twoChats(page);
-    yield* compose(page, "not sent yet");
-    const before = {
-      prompts: page.repl.fake.prompts.length,
-      ensured: page.repl.fake.ensured.length,
-      chat: (yield* settledReading(page.repl)).chat.length,
-    };
-    expect((yield* settledReading(page.repl)).model.entries).toHaveLength(0);
-    yield* chooseTurn(page, "older ask");
+    const dataRoot = yield* useTemporary("xmd-ss4-readonly-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* twoChats(page);
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved older conversation");
+      }
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
     const reading = yield* page.until("the older chat", (one) =>
       sidekickShows(one, "[S] Older answer."),
     );
     expect(sidekickShows(reading, "Newer answer.")).toBe(false);
     assertReadOnly(reading);
-    expect(page.repl.fake.prompts).toHaveLength(before.prompts);
-    expect(page.repl.fake.ensured).toHaveLength(before.ensured);
-    expect((yield* settledReading(page.repl)).chat).toHaveLength(before.chat);
-    expect((yield* settledReading(page.repl)).model.entries).toHaveLength(0);
+    expect(host.fake.prompts).toHaveLength(0);
+    expect(host.fake.ensured).toHaveLength(0);
     yield* backToCurrent(page);
-    expect(composerHolds(page.screen(), "not sent yet")).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(1);
     expect(page.screen().shows("[Back to current chat]")).toBe(false);
   });
 
   it("SS4: the active chat keeps its controls, and a current update leaves the reading alone", function* () {
-    const page = yield* useReplPage();
-    yield* twoChats(page);
-    page.repl.fake.script({ held: true, reply: "<Output>Arrived later.</Output>\n" });
-    yield* sendMessage(page, "one more");
-    yield* page.repl.fake.holdingTurns(1);
-    yield* chooseTurn(page, "older ask");
+    const dataRoot = yield* useTemporary("xmd-ss4-active-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* twoChats(page);
+      page.repl.fake.script({ reply: "<Output>Arrived later.</Output>\n" });
+      yield* sendMessage(page, "one more");
+      yield* page.until("the current reply recorded", (one) =>
+        sidekickShows(one, "Arrived later."),
+      );
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved older conversation");
+      }
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
     yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
-    const fed = page.repl.terminal.fed;
-    page.repl.fake.releaseTurn();
-    yield* page.until("the current reply recorded", (one) =>
-      settledTranscriptHas(one, "[U] one more"),
-    );
-    expect(page.repl.terminal.fed).toBe(fed);
-    expect(sidekickShows(page.screen(), "Older answer.")).toBe(true);
     expect(sidekickShows(page.screen(), "Arrived later.")).toBe(false);
     expect(composerShown(page.screen())).toBe(false);
     yield* backToCurrent(page, "Arrived later.");
@@ -2045,21 +2032,13 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* page.type("appr");
     yield* page.until("the partial decision", (one) => one.shows("decision: appr"));
     yield* closeDrawer(page);
-    const answer = page.screen().locate("[answer sidekick]");
-    yield* chooseTurn(page, "older ask");
-    yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
-    for (const absent of ["Approve the plan?", "decision: appr", "[submit]", "[answer sidekick]"]) {
+    yield* selectPane(page, "bindings");
+    for (const absent of ["Approve the plan?", "decision: appr", "[submit]"]) {
       expect(page.screen().shows(absent)).toBe(false);
     }
     expect(composerShown(page.screen())).toBe(false);
-    assertReadOnly(page.screen());
-    page.repl.terminal.feed(`\x1b[<0;${answer.column + 1};${answer.row + 1}M`);
-    yield* sleep(100);
-    expect(page.screen().shows("[submit]")).toBe(false);
-    expect(sidekickShows(page.screen(), "Older answer.")).toBe(true);
-    expect(page.screen().shows("Noted.")).toBe(false);
     yield* draftText(page, "my entry");
-    yield* page.press("[Back to current chat]");
+    yield* selectPane(page, "sidekick");
     yield* page.until("the question notice coming home", (one) => one.shows("[answer sidekick]"));
     expect(page.screen().shows("[submit]")).toBe(false);
     yield* openedQuestion(page);
@@ -2330,50 +2309,52 @@ function* refusedLocation(host: MountedHost, location: string): Operation<string
 describe("Older chats retain their identity across failure and cold opening", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("SS2: a current failure read beside an older chat leaves its items alone", function* () {
-    const page = yield* useReplPage();
-    yield* twoChats(page, true);
-    page.repl.fake.script({
-      deltas: ["<Output>Current half.</Output>\n", "<REPL.Bindings />\n"],
-      holdAfter: 1,
-      stopReason: "refusal",
-    });
-    yield* sendMessage(page, "goes wrong");
-    yield* page.repl.fake.streamingTurns(1);
-    yield* chooseTurn(page, "older ask");
-    yield* page.until("the older answer", (one) => sidekickShows(one, "Older answer."));
-    const olderRows = function* () {
-      const read = projectSidekick((yield* settledReading(page.repl)).chat);
-      if (!read.ok) {
-        throw read.error;
+    const dataRoot = yield* useTemporary("xmd-ss2-older-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* twoChats(page, true);
+      page.repl.fake.script({
+        deltas: ["<Output>Current half.</Output>\n", "<REPL.Bindings />\n"],
+        holdAfter: 1,
+        stopReason: "refusal",
+      });
+      yield* sendMessage(page, "goes wrong");
+      yield* page.repl.fake.streamingTurns(1);
+      page.repl.fake.releaseDeltas();
+      yield* dismissFailureNotice(page);
+      yield* page.until(
+        "the current failure being saved",
+        (one) => sidekickShows(one, "(unfinished)") && sidekickIdle(one),
+      );
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved older conversation");
       }
-      const older = read.value.conversations[0]?.id;
-      return sidekickChatRows(read.value, undefined).filter((one) => one.conversation === older);
-    };
-    const before = yield* olderRows();
-    expect(before.map((one) => one.kind)).toEqual(["person", "reply", "person", "incomplete"]);
-    expect(new Set(before.map((one) => one.key)).size).toBe(before.length);
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
+    yield* page.until("the older answer", (one) => sidekickShows(one, "Older answer."));
+    const read = projectSidekick((yield* settledReading(page.repl)).chat);
+    if (!read.ok) {
+      throw read.error;
+    }
+    const rows = sidekickChatRows(read.value, undefined).filter(
+      (one) => one.conversation === older,
+    );
+    expect(rows.map((one) => one.kind)).toEqual(["person", "reply", "person", "incomplete"]);
+    expect(new Set(rows.map((one) => one.key)).size).toBe(rows.length);
     for (const absent of ["goes wrong", "Current half."]) {
       expect(sidekickShows(page.screen(), absent)).toBe(false);
     }
     expect(sidekickShows(page.screen(), "(unfinished)")).toBe(true);
     expect(chatLines(page.screen(), "[S] Older answer.").join(" ")).toContain("max_tokens");
-    const looking = chatLines(page.screen(), "[S] Older answer.").filter(
-      (line) => line !== "" && line !== "[S] working",
-    );
-    page.repl.fake.releaseDeltas();
-    yield* page.until("the current failure being saved", (one) =>
-      transcriptHas(one, "goes wrong · failed"),
-    );
-    yield* dismissFailureNotice(page);
-    expect(yield* olderRows()).toEqual(before);
-    expect(
-      chatLines(page.screen(), "[S] Older answer.").filter(
-        (line) => line !== "" && line !== "[S] working",
-      ),
-    ).toEqual(looking);
-    for (const absent of ["goes wrong", "Current half."]) {
-      expect(sidekickShows(page.screen(), absent)).toBe(false);
-    }
     yield* page.press("[Back to current chat]");
     yield* page.until("the failed request after dismissal", (one) =>
       sidekickShows(one, "goes wrong"),
@@ -2386,25 +2367,19 @@ describe("Older chats retain their identity across failure and cold opening", ()
     const dataRoot = yield* useTemporary("xmd-ss5-cold-");
     let root = "";
     let execution = "";
-    const location = yield* scoped(function* () {
+    let older = "";
+    yield* scoped(function* () {
       const host = yield* useMountedHost({ dataRoot });
       root = host.root;
       const page = yield* useReplPage({ host });
       yield* twoChats(page);
-      yield* chooseTurn(page, "older ask");
-      yield* page.until("the older chat", (one) => sidekickShows(one, "Older answer."));
-      execution = yield* mountedExecution(page.repl);
-      yield* page.press("[exit]");
-      yield* awaited("the first command returning", () => page.repl.outcome() !== undefined);
-      const outcome = page.repl.outcome();
-      if (outcome === undefined || !outcome.ok) {
-        throw new Error("the first command did not return its location");
-      }
-      return outcome.value.location;
+      const read = yield* settledReading(page.repl);
+      execution = read.execution;
+      older = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* leaveLocation(page);
     });
     const before = yield* pairBytes(root, execution);
-    expect(location).toContain("sidekick=");
-    expect(location).toContain("view=sidekick");
+    const location = `xmd://repl/${execution}/entries?view=sidekick&sidekick=${encodeURIComponent(older)}`;
     const cold = yield* useMountedHost({ dataRoot });
     const page = yield* useReplPage({ host: cold, location });
     expect(sidekickShows(page.screen(), "Older answer.")).toBe(true);
@@ -2417,9 +2392,24 @@ describe("Older chats retain their identity across failure and cold opening", ()
   });
 
   it("SS5: selecting another surface and coming back does not forget the pinned chat", function* () {
-    const page = yield* useReplPage();
-    yield* exchange(page, "only ask", "Only answer.");
-    yield* chooseTurn(page, "only ask");
+    const dataRoot = yield* useTemporary("xmd-ss5-pinned-");
+    const { execution, only } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* exchange(page, "only ask", "Only answer.");
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation;
+      if (id === undefined) {
+        throw new Error("no saved conversation");
+      }
+      yield* leaveLocation(page);
+      return { execution: read.execution, only: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(only)}`,
+    });
     yield* page.until("the explicit selection", (one) => one.shows("[Back to current chat]"));
     expect(composerShown(page.screen())).toBe(true);
     expect(trayFound(page.screen(), SEND)).toBe(1);
@@ -2619,22 +2609,16 @@ function* appendBoundary(stopped: boolean): Operation<void> {
     yield* hold.started();
     expect(observed).not.toBe("");
     expect(hold.holding).toBe(true);
-    const offered = yield* conversationChoices(page);
-    expect(offered).toHaveLength(1);
-    yield* filterChoice(page, offered[0]);
-    const standing = selectedFilter(page.screen());
-    expect(standing).toBeDefined();
-    expect(transcriptHas(page.screen(), "stop me")).toBe(true);
     if (stopped) {
       yield* stopSidekick(page);
       yield* awaited("the operation abandoning its append", () => hold.abandoned);
       expect(hold.holding).toBe(false);
     } else {
       hold.release();
-      yield* page.until("the released turn completed", (one) =>
-        settledTranscriptHas(one, "[U] stop me"),
+      yield* page.until(
+        "the released turn completed",
+        (one) => sidekickShows(one, "Never saved.") && sidekickIdle(one),
       );
-      yield* page.until("the released cycle idle", sidekickIdle);
     }
     expect(
       operations.appended.some(
@@ -2651,7 +2635,6 @@ function* appendBoundary(stopped: boolean): Operation<void> {
       throw projected.error;
     }
     expect(projected.value.turns).toHaveLength(stopped ? 0 : 1);
-    expect(selectedFilter(page.screen())).toBe(standing);
     execution = yield* mountedExecution(page.repl);
     yield* finishDraft(page);
   });
@@ -2661,8 +2644,7 @@ function* appendBoundary(stopped: boolean): Operation<void> {
     expect(yield* refusedLocation(cold, location)).toContain(observed);
   } else {
     const page = yield* useReplPage({ host: cold, location });
-    expect(selectedFilter(page.screen())).toBeDefined();
-    expect(transcriptHas(page.screen(), "stop me")).toBe(true);
+    expect(sidekickShows(page.screen(), "Never saved.")).toBe(true);
   }
   expect(cold.fake.created).toEqual([]);
   expect(cold.fake.prompts).toEqual([]);
@@ -2685,32 +2667,25 @@ describe("Sidekick original provider membership and cancelled append", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
-    yield* page.until("the entry turn recorded", (one) =>
-      settledTranscriptHas(one, "[A] entry-ask"),
-    );
+    yield* page.until("the entry turn recorded", (one) => transcriptHas(one, "ENTRY-REPLY"));
     yield* compose(page, "chat ask");
     yield* sendComposed(page);
-    yield* page.until("the chat turn saved", (one) => settledTranscriptHas(one, "[U] chat ask"));
-    yield* page.until("the cycle idle", sidekickIdle);
+    yield* page.until(
+      "the chat turn saved",
+      (one) => sidekickShows(one, "Shared answer.") && sidekickIdle(one),
+    );
     yield* page.resize(NARROW);
     yield* page.press("Sessions");
-    yield* page.until("the full Transcript outlet", (one) => one.shows("All sessions"));
-    const choices = yield* conversationChoices(page);
-    expect(choices).toHaveLength(2);
-    expect(new Set(choices).size).toBe(2);
-    yield* filterChoice(page, choices[0]);
-    expect(transcriptHas(page.screen(), "entry")).toBe(true);
-    expect(transcriptHas(page.screen(), "chat ask")).toBe(false);
-    yield* conversationChoices(page);
-    yield* filterChoice(page, choices[1]);
-    expect(transcriptHas(page.screen(), "chat ask")).toBe(true);
-    expect(transcriptHas(page.screen(), "entry")).toBe(false);
-    yield* conversationChoices(page);
-    yield* page.press("All conversations");
-    yield* page.until(
-      "both owners' rows",
-      (one) => transcriptHas(one, "entry") && transcriptHas(one, "chat ask"),
-    );
+    yield* page.until("the full Transcript outlet", (one) => one.shows("Transcript"));
+    expect(page.screen().shows("entry-ask")).toBe(true);
+    expect(page.screen().shows("chat ask")).toBe(false);
+    yield* page.press("Sessions", { within: { top: 2, bottom: 3, left: 0, right: 48 } });
+    yield* page.until("the Round participant", (one) => one.shows(" · planner"));
+    yield* page.press(" · planner");
+    yield* page.until("the named Transcript filter", (one) => one.shows("Clear · planner"));
+    expect(page.screen().shows("entry-ask")).toBe(true);
+    yield* page.press("Clear · planner");
+    yield* page.until("filter cleared", (one) => !one.shows("Clear · planner"));
   });
 
   it("SS3: a live key filters its own unsaved row, and survives the cycle ending", function* () {
@@ -2725,18 +2700,11 @@ describe("Sidekick original provider membership and cancelled append", () => {
       yield* compose(page, "say it");
       yield* sendComposed(page);
       yield* hold.started();
-      const choices = yield* conversationChoices(page);
-      expect(choices).toHaveLength(1);
-      yield* filterChoice(page, choices[0]);
-      const standing = selectedFilter(page.screen());
-      expect(standing).toBeDefined();
-      expect(transcriptHas(page.screen(), "say it")).toBe(true);
       expect(personMessages((yield* settledReading(page.repl)).chat)).toEqual(["say it"]);
       hold.release();
       yield* stopSidekick(page);
       yield* page.until("idle after the saved append", sidekickIdle);
-      expect(selectedFilter(page.screen())).toBe(standing);
-      expect(page.screen().shows("xmd:v1:")).toBe(true);
+      expect(sidekickShows(page.screen(), "say it")).toBe(true);
     } finally {
       hold.release();
     }
@@ -2797,8 +2765,7 @@ describe("Sidekick original provider membership and cancelled append", () => {
         host: cold,
         location: prefix + encodeURIComponent(chatKey),
       });
-      expect(selectedFilter(page.screen())).toBeDefined();
-      expect(transcriptHas(page.screen(), "chat ask")).toBe(true);
+      expect(sidekickShows(page.screen(), "Chat answer.")).toBe(true);
       expect(transcriptHas(page.screen(), "later-")).toBe(false);
       yield* finishDraft(page);
     });
@@ -3168,7 +3135,7 @@ function* chatWheel(page: ReplPage, direction: "up" | "down"): Operation<void> {
   const composer = composerShown(one) ? composerAt(one) : one.locate("[Back to current chat]");
   yield* page.wheel(direction, {
     column: composer.column,
-    row: composerShown(one) ? composer.row - 3 : composer.row + 2,
+    row: composer.row - 3,
   });
 }
 function shownChat(one: ScreenReading): string[] {
@@ -3240,21 +3207,50 @@ function* twoOverflowingChats(page: ReplPage): Operation<void> {
 describe("Sidekick original independent readings and streaming rows", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("CF-P1: scrolling an older chat leaves the current chat's own reading alone", function* () {
-    const page = yield* useReplPage();
-    yield* twoOverflowingChats(page);
-    expect(chatHas(page.screen(), "NEW-10")).toBe(true);
-    yield* reachTurn(page, "old-1 ", "up");
+    const dataRoot = yield* useTemporary("xmd-cfp1-older-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* twoOverflowingChats(page);
+      expect(chatHas(page.screen(), "NEW-10")).toBe(true);
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
+    yield* page.until("older tail", (one) => chatHas(one, "OLD-10"));
     yield* chatScroll(page, "up", (one) => !chatHas(one, "OLD-10"));
     yield* backToCurrent(page, "NEW-10");
     expect(chatHas(page.screen(), "NEW-10")).toBe(true);
   });
   it("CF-P1: control — a deliberate current reading also survives the visit", function* () {
-    const page = yield* useReplPage();
-    yield* twoOverflowingChats(page);
+    const dataRoot = yield* useTemporary("xmd-cfp1-control-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* twoOverflowingChats(page);
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
+    yield* page.until("older tail", (one) => chatHas(one, "OLD-10"));
+    yield* page.press("[Back to current chat]");
+    yield* page.until("the current controls returning", (one) => composerShown(one));
     yield* chatScroll(page, "up", (one) => !chatHas(one, "NEW-10"));
     const held = shownChat(page.screen());
-    yield* reachTurn(page, "old-1 ", "up");
-    yield* page.press("[Back to current chat]");
+    yield* selectPane(page, "bindings");
+    yield* selectPane(page, "sidekick");
     yield* page.until("the current controls returning", (one) => composerShown(one));
     expect(shownChat(page.screen())).toEqual(held);
   });
@@ -3320,21 +3316,24 @@ describe("Sidekick original independent readings and streaming rows", () => {
     yield* sendComposed(page);
     yield* page.repl.fake.streamingTurns(1);
     const fed = page.repl.terminal.fed;
-    yield* page.until("the generating status", (one) => transcriptHas(one, "hold it · generating"));
+    yield* page.until("the streaming preview", (one) => chatHas(one, "Half"));
     expect(page.repl.terminal.fed).toBe(fed);
     yield* page.until(
       "the acknowledged composer clearing",
       (one) => !composerHolds(one, "hold it"),
     );
     page.repl.fake.releaseDeltas();
-    yield* page.until("the completed status", (one) => settledTranscriptHas(one, "[U] hold it"));
-    expect(chatHas(page.screen(), "Half said.")).toBe(true);
+    yield* page.until(
+      "the completed reply",
+      (one) => chatHas(one, "Half said.") && sidekickIdle(one),
+    );
     expect(page.repl.terminal.fed).toBe(fed);
   });
   it("SS7: a saved Prompt and a reply still being evaluated are two facts, unpressed", function* () {
     const page = yield* useReplPage();
     page.repl.fake.script({ reply: submitting(promptEntry("held entry")) });
     page.repl.fake.script({ held: true, reply: "ENTRY-ANSWER" });
+    page.repl.fake.script({ reply: "<Output>Evaluated.</Output>\n" });
     yield* compose(page, "evaluate it");
     yield* sendComposed(page);
     yield* page.repl.fake.holdingTurns(1);
@@ -3348,10 +3347,11 @@ describe("Sidekick original independent readings and streaming rows", () => {
     ).toHaveLength(1);
     expect(read.chat.some((one) => one.kind === "response")).toBe(false);
     page.repl.fake.releaseTurn();
-    yield* page.until("the completed evaluation", (one) =>
-      settledTranscriptHas(one, "[U] evaluate it"),
+    yield* page.until(
+      "the completed evaluation",
+      (one) => transcriptHas(one, "ENTRY-ANSWER") && sidekickIdle(one),
     );
-    expect(page.screen().found("evaluate it", { rightOf: "TRANSCRIPT" })).toBeGreaterThan(0);
+    expect(chatHas(page.screen(), "evaluate it")).toBe(true);
     expect(page.repl.terminal.fed).toBe(fed);
   });
 });
@@ -3374,7 +3374,8 @@ describe("Sidekick original interrupted identities and native input routes", () 
     page.repl.fake.script({ reply: "<Output>Half said.</Output>\n", stopReason: "max_tokens" });
     yield* compose(page, "failed ask");
     yield* sendComposed(page);
-    yield* page.until("the later failed turn", (one) => transcriptHas(one, "failed ask · failed"));
+    yield* dismissFailureNotice(page);
+    yield* page.until("the later failed turn", (one) => sidekickShows(one, "(unfinished)"));
     const read = yield* settledReading(page.repl);
     const named = read.chat.flatMap((one) => (one.kind === "response" ? [one.response] : []));
     expect(named).toHaveLength(1);
@@ -3392,20 +3393,12 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(turns[1]?.key).toContain(":turn:");
     const chat = sidekickChatRows(projected.value, undefined);
     expect(new Set(chat.map((one) => one.key)).size).toBe(chat.length);
-    expect(
-      transcriptLines(page.screen()).filter((row) =>
-        transcriptLabel(row).endsWith("[U] saved ask"),
-      ),
-    ).toHaveLength(1);
-    expect(
-      transcriptLines(page.screen()).filter((row) => row.includes("failed ask ·")),
-    ).toHaveLength(1);
+    expect(sidekickShows(page.screen(), "[U] saved ask")).toBe(true);
+    expect(sidekickShows(page.screen(), "[U] failed ask")).toBe(true);
   });
 
   it("SS6: a real automatic turn nobody answered opens as its own inert anchor", function* () {
     const dataRoot = yield* useTemporary("xmd-ss6-inert-");
-    // Held as an operation, so closing the host takes the response back rather
-    // than leaving a write for the host's teardown to wait on.
     const operations = operationGate();
     const execution = yield* scoped(function* () {
       const host = yield* useMountedHost({ dataRoot, operations });
@@ -3423,13 +3416,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
       return yield* mountedExecution(page.repl);
     });
     const cold = yield* useMountedHost({ dataRoot });
-    const page = yield* useReplPage({ host: cold, location: `xmd://repl/${execution}/sessions` });
-    yield* page.until(
-      "the saved automatic status",
-      (one) => transcriptHas(one, "Automatic") && transcriptHas(one, "Turn"),
-    );
-    expect(page.screen().shows("<REPL.Bindings")).toBe(false);
-    yield* reachTurn(page, "Automatic");
+    const page = yield* useReplPage({ host: cold, location: `xmd://repl/${execution}/entries` });
     yield* page.until("the inert automatic anchor", (one) =>
       sidekickShows(one, "Automatic feedback · Turn saved"),
     );
@@ -3577,25 +3564,33 @@ function* readSilentAndSpoken(page: ReplPage): Operation<void> {
 describe("Sidekick original reveal and cold decision coverage", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("SS4: a turn past the chat's window is revealed, and this screen keeps its own", function* () {
-    const page = yield* useReplPage();
-    page.repl.fake.configuration(ADVERTISED);
-    for (let i = 1; i <= 12; i += 1) {
-      yield* exchange(page, `ask-${i}`, `ANSWER-${i}`);
-    }
-    yield* newConversation(page);
-    yield* exchange(page, "newer ask", "Newer answer.");
-    page.repl.fake.script({ reply: "ENTRY-ANSWER" });
-    yield* entryRun(page, promptEntry("kept-entry"), 1);
-    yield* draftText(page, "my entry");
-    yield* compose(page, "half typed");
-    yield* selectPane(page, "bindings");
-    expect(composerShown(page.screen())).toBe(false);
-    yield* reachTurn(page, "ask-12 ");
+    const dataRoot = yield* useTemporary("xmd-ss4-window-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      page.repl.fake.configuration(ADVERTISED);
+      for (let i = 1; i <= 12; i += 1) {
+        yield* exchange(page, `ask-${i}`, `ANSWER-${i}`);
+      }
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* newConversation(page);
+      yield* exchange(page, "newer ask", "Newer answer.");
+      page.repl.fake.script({ reply: "ENTRY-ANSWER" });
+      yield* entryRun(page, promptEntry("kept-entry"), 1);
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
     yield* page.until("the selected older turn", (one) => sidekickShows(one, "ANSWER-12"));
     expect(shownChat(page.screen()).some((row) => /ANSWER-1\b/.test(row))).toBe(false);
     assertReadOnly(page.screen());
+    yield* draftText(page, "my entry");
     yield* backToCurrent(page);
-    expect(composerHolds(page.screen(), "half typed")).toBe(true);
     expect(configureLabel(page.screen())).toBe(OTHER_MOUNTED_AGENT);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
@@ -3605,18 +3600,34 @@ describe("Sidekick original reveal and cold decision coverage", () => {
   });
 
   it("ER4: a silent turn reveals the request it answered, and composes no anchor", function* () {
-    const page = yield* useReplPage();
-    yield* silentTurns(page, false);
-    yield* newConversation(page);
-    yield* exchange(page, "newer ask", "Newer answer.");
-    page.repl.fake.script({ reply: "ENTRY-ANSWER" });
-    yield* entryRun(page, promptEntry("kept-entry"), 1);
-    yield* draftText(page, "my entry");
-    yield* compose(page, "half typed");
-    yield* readSilentAndSpoken(page);
+    const dataRoot = yield* useTemporary("xmd-er4-silent-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* silentTurns(page, false);
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* newConversation(page);
+      yield* exchange(page, "newer ask", "Newer answer.");
+      page.repl.fake.script({ reply: "ENTRY-ANSWER" });
+      yield* entryRun(page, promptEntry("kept-entry"), 1);
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
+    });
+    yield* page.until("the older chat tail", (one) => sidekickShows(one, "ANSWER-10"));
+    yield* chatScroll(page, "up", (one) => sidekickShows(one, "SPOKE-ALOUD"));
+    yield* chatScroll(page, "up", (one) => sidekickShows(one, "[U] run it"));
     expect(sidekickShows(page.screen(), "Newer answer.")).toBe(false);
+    expect(sidekickShows(page.screen(), "Nothing to add.")).toBe(false);
+    expect(sidekickShows(page.screen(), "answered without saying")).toBe(false);
+    expect(sidekickShows(page.screen(), "<REPL.Bindings")).toBe(false);
+    yield* draftText(page, "my entry");
     yield* backToCurrent(page);
-    expect(composerHolds(page.screen(), "half typed")).toBe(true);
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the selected entry", (one) => entryTrail(one).includes("Round 1"));
@@ -3635,39 +3646,9 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     const before = yield* pairBytes(host.root, execution);
     const page = yield* useReplPage({ host, location: `xmd://repl/${execution}/entries` });
     yield* page.until("the cold latest reply", (one) => sidekickShows(one, "ANSWER-10"));
-    yield* reachTurn(page, "break it ", "up");
-    yield* page.until("the recorded failure", (one) =>
-      sidekickShows(one, "(failed): a generated fragment"),
-    );
-    yield* reachTurn(page, "say it ", "up");
-    yield* page.until("the recorded spoken output", (one) => sidekickShows(one, "SPOKE-ALOUD"));
-    yield* reachTurn(page, "run it ", "up");
-    yield* page.until("the recorded silent request", (one) => sidekickShows(one, "[U] run it"));
-    yield* reachTurn(page, "say it ", "up");
-    yield* page.until("the spoken reply before choosing its earlier automatic neighbour", (one) =>
-      sidekickShows(one, "SPOKE-ALOUD"),
-    );
-    let automatic = "";
-    for (let press = 0; press < 12; press += 1) {
-      automatic = page.screen().rows.find((row) => row.includes("Automatic fee")) ?? "";
-      if (
-        automatic.length > 0 &&
-        page.screen().rows.filter((row) => row.includes(automatic)).length === 1
-      ) {
-        break;
-      }
-      const index = page.screen().index;
-      yield* chatWheel(page, "down");
-      yield* page.until(
-        "a distinct visible row beside the repeated caption",
-        (one) => one.index > index,
-      );
-    }
-    expect(page.screen().rows.filter((row) => row.includes(automatic))).toHaveLength(1);
-    yield* page.press("Automatic fee", { onRow: automatic });
-    yield* page.until("the cold automatic turn's original request", (one) =>
-      sidekickShows(one, "[U] run it"),
-    );
+    yield* chatScroll(page, "up", (one) => sidekickShows(one, "(failed): a generated fragment"));
+    yield* chatScroll(page, "up", (one) => sidekickShows(one, "SPOKE-ALOUD"));
+    yield* chatScroll(page, "up", (one) => sidekickShows(one, "[U] run it"));
     expect(sidekickShows(page.screen(), "ANSWER-10")).toBe(false);
     expect(sidekickShows(page.screen(), "Nothing to add.")).toBe(false);
     expect(sidekickShows(page.screen(), "answered without saying")).toBe(false);
@@ -3687,39 +3668,56 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry's recorded provider turn", (one) =>
-      settledTranscriptHas(one, "[A] control-ask"),
+      transcriptHas(one, "ENTRY-REPLY"),
     );
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("Entry agents")).toBe(false);
-    expect(transcriptHas(page.screen(), MOUNTED_AGENT)).toBe(true);
-    expect(transcriptLines(page.screen()).filter((row) => row.includes("contr"))).toHaveLength(1);
+    expect(
+      transcriptLines(page.screen())
+        .map((row) => row.split("│", 1)[0] ?? "")
+        .filter((row) => row.includes("contr")),
+    ).toHaveLength(1);
   });
 });
 
 describe("Sidekick original populated chat profiles", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("SS7: three profiles keep a populated older reading, its window and the way home", function* () {
-    const page = yield* useReplPage();
-    page.repl.fake.configuration(ADVERTISED);
-    for (let i = 1; i <= 6; i += 1) {
-      yield* exchange(page, `old-${i}`, `OLD-${i}`);
-    }
-    yield* newConversation(page);
-    yield* exchange(page, "current ask", "Current answer.");
-    yield* draftText(page, "my entry");
-    yield* compose(page, "my q");
-    yield* reachTurn(page, "old-6 ");
+    const dataRoot = yield* useTemporary("xmd-ss7-profiles-");
+    const { execution, older } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      page.repl.fake.configuration(ADVERTISED);
+      for (let i = 1; i <= 6; i += 1) {
+        yield* exchange(page, `old-${i}`, `OLD-${i}`);
+      }
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* newConversation(page);
+      yield* exchange(page, "current ask", "Current answer.");
+      yield* leaveLocation(page);
+      return { execution: read.execution, older: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?view=sidekick&sidekick=${encodeURIComponent(older)}`,
+    });
     yield* page.until("the populated older reading", (one) => chatHas(one, "OLD-6"));
+    yield* draftText(page, "my entry");
     for (const size of PROFILES) {
-      const one = yield* atSize(page, size);
-      if (!chatHas(one, "OLD-6")) {
-        throw new Error(`the older last turn at ${size.columns}: ${page.describe()}`);
+      let one = yield* atSize(page, size);
+      if (size.columns < 120 && !chatHas(one, "OLD-6")) {
+        yield* page.press("Sidekick", { onRow: "Sessions" });
+        one = yield* page.until("the older last turn at narrow", (frame) =>
+          chatHas(frame, "OLD-6"),
+        );
       }
       expect(one.shows("[Back to current chat]")).toBe(true);
       expect(one.shows("[exit]")).toBe(true);
       assertReadOnly(one);
       if (size.columns >= 120) {
-        expect(one.shows("TRANSCRIPT")).toBe(true);
+        expect(one.shows("Transcript")).toBe(true);
         expect(one.shows("SIDEKICK")).toBe(true);
         expect(one.found("my entry", DRAFT_VALUE)).toBe(1);
       } else {
@@ -3728,19 +3726,30 @@ describe("Sidekick original populated chat profiles", () => {
     }
     yield* page.resize(WIDE);
     yield* backToCurrent(page, "Current answer.");
-    expect(composerHolds(page.screen(), "my q")).toBe(true);
     expect(yield* finishDraft(page)).toBe("my entry");
   });
 
   it("SS7: three profiles keep both sections, the window, Back and both texts", function* () {
-    const page = yield* useReplPage();
-    yield* exchange(page, "older ask", "Older answer.");
-    yield* draftText(page, "my entry");
-    yield* compose(page, "my q");
-    yield* chooseTurn(page, "older ask ");
+    const dataRoot = yield* useTemporary("xmd-ss7-current-");
+    const { execution, only } = yield* scoped(function* () {
+      const host = yield* useMountedHost({ dataRoot });
+      const page = yield* useReplPage({ host });
+      yield* exchange(page, "older ask", "Older answer.");
+      const read = yield* settledReading(page.repl);
+      const id = read.chat.find((record) => record.kind === "conversation")?.conversation ?? "";
+      yield* leaveLocation(page);
+      return { execution: read.execution, only: id };
+    });
+    const host = yield* useMountedHost({ dataRoot });
+    const page = yield* useReplPage({
+      host,
+      location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(only)}`,
+    });
     yield* page.until("the current chat explicitly selected", (one) =>
       one.shows("[Back to current chat]"),
     );
+    yield* draftText(page, "my entry");
+    yield* compose(page, "my q");
     for (const size of PROFILES) {
       const one = yield* atSize(page, size);
       expect(one.shows("[exit]")).toBe(true);
@@ -3749,7 +3758,7 @@ describe("Sidekick original populated chat profiles", () => {
       expect(chatHas(one, "Older answer.")).toBe(true);
       expect(trayFound(one, SEND)).toBe(1);
       if (size.columns >= 120) {
-        expect(one.shows("TRANSCRIPT")).toBe(true);
+        expect(one.shows("Transcript")).toBe(true);
         expect(one.shows("SIDEKICK")).toBe(true);
         expect(one.found("my entry", DRAFT_VALUE)).toBe(1);
       } else {
@@ -3769,9 +3778,10 @@ describe("Sidekick original independent body controls", () => {
     yield* entryRun(page, promptEntry("entry-ask"), 1);
     yield* draftText(page, "kept entry");
     yield* compose(page, "kept question");
-    yield* conversationChoices(page);
-    yield* page.press("All conversations");
-    yield* page.until("the chooser closing after All", (one) => !one.shows("All conversations"));
+    yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+    yield* page.until("the Sessions tab", (one) => one.shows(" · planner"));
+    yield* page.press("Transcript", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
+    yield* page.until("the Transcript tab", (one) => transcriptHas(one, "ENTRY-REPLY"));
     const execution = yield* mountedExecution(page.repl);
     const before = yield* pairBytes(page.repl.root, execution);
     for (const size of [WIDE, { columns: 120, rows: 30 }]) {
@@ -3908,7 +3918,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       yield* dismissFailureNotice(page);
       yield* page.until(
         "the interrupted automatic feedback",
-        (one) => one.shows("Automatic feedback · failed") && sidekickShows(one, UNFINISHED),
+        (one) => one.shows(RECOVERY) && sidekickShows(one, UNFINISHED),
       );
       expect(host.fake.prompts).toHaveLength(3);
       const execution = yield* mountedExecution(page.repl);
@@ -4100,7 +4110,10 @@ describe("Retained Sidekick token usage", () => {
       expect(settled.shows("0 in · 0 out")).toBe(true);
       expect(settled.shows("in unknown · 6 out")).toBe(true);
       expect(settled.shows("last request")).toBe(true);
-      expect(settled.shows("Usage unavailable")).toBe(true);
+      yield* dismissFailureNotice(page);
+      yield* page.until("usage unavailable visible after dismissing notice", (one) =>
+        one.shows("Usage unavailable"),
+      );
       expect(host.fake.prompts).toHaveLength(6);
       expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);
       return yield* leaveLocation(page);

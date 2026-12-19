@@ -9040,7 +9040,11 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
               row.action?.["select"] === "inspect-round-event"
                 ? { ...row.action, origin: key }
                 : row.action,
-            message: { prefix: prefix.length + piece.indent, text: piece.text },
+            message: {
+              prefix:
+                (row.action === undefined ? 0 : CONTROL_ROOM.length) + prefix.length + piece.indent,
+              text: piece.text.trimEnd(),
+            },
           };
         });
       });

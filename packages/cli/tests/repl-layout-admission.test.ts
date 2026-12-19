@@ -1904,10 +1904,14 @@ describe("Owned Transcript control geometry", () => {
       const observed = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const sidebar = observed.regionOf("box:sidebar");
       const participant = observed.keys.find((key) => key.startsWith("sessions:participant:"));
-      if (!participant) throw new Error("The Sessions tab did not place a participant");
+      if (!participant) {
+        throw new Error("The Sessions tab did not place a participant");
+      }
       const target = observed.boundsOf(participant);
       expect(within(sidebar, target)).toBe(true);
-      if (!target) throw new Error("The participant did not publish a target");
+      if (!target) {
+        throw new Error("The participant did not publish a target");
+      }
       expect(presenter.grid.textIn(target).join(" ")).toContain(" · ");
     }
   });

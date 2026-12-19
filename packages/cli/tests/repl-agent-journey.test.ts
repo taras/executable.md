@@ -190,9 +190,13 @@ describe("J1 — the Story, from one entry to one README", () => {
       held.start(AUTHORSHIP);
       yield* page.until("the authorship turn streaming", (frame) => frame.shows("· streaming"));
       held.deltas(AUTHORSHIP);
-      // The Transcript omits the routine `stopped: end_turn` notice, so the turn
-      // reaching its record is the terminal milestone to wait on here.
-      yield* page.until("the turn recorded", (frame) => settledAgentTurns(frame).length === 1);
+      // The Transcript omits the routine `stopped: end_turn` notice and follows
+      // arrivals at the bottom, so a long reply scrolls its `[A]` prompt header
+      // above the fold; wait for streaming to end with the settled draft visible.
+      yield* page.until(
+        "the turn recorded",
+        (frame) => !frame.shows("· streaming") && frame.shows("# A first draft"),
+      );
       yield* awaitedFact("the turn was never retained", function* () {
         return (
           recorded(yield* journal(hostRoot)).filter((kind) => kind === "agent_prompt").length > 0
@@ -254,12 +258,12 @@ describe("J1 — the Story, from one entry to one README", () => {
         expect([line, page.screen().shows(line)]).toEqual([line, true]);
       }
       expect(yield* untilResolved(readdir(workspace))).toEqual([]);
-      expect(page.screen().occurrences(CREATED)).toBe(0);
+      expect(roundPaneOccurrences(page.screen(), CREATED)).toBe(0);
 
       yield* chooseOption(page, "decision", "Approve");
       const output = yield* entrySettles(page, 1, "ok");
-      expect(output.occurrences(CREATED)).toBe(1);
-      expect(output.occurrences(STOPPED)).toBe(0);
+      expect(roundPaneOccurrences(output, CREATED)).toBe(1);
+      expect(roundPaneOccurrences(output, STOPPED)).toBe(0);
       expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
       expect(yield* untilResolved(readFile(join(workspace, "README.md"), "utf8"))).toBe(WRITTEN);
 
@@ -327,8 +331,8 @@ describe("J1 — the Story, from one entry to one README", () => {
 
       yield* chooseOption(page, "decision", "Decline");
       const output = yield* entrySettles(page, 1, "ok");
-      expect(output.occurrences(STOPPED)).toBe(1);
-      expect(output.occurrences(CREATED)).toBe(0);
+      expect(roundPaneOccurrences(output, STOPPED)).toBe(1);
+      expect(roundPaneOccurrences(output, CREATED)).toBe(0);
       yield* awaitedFact("the entry never settled", function* () {
         return (yield* journal(hostRoot)).some((event) => event.type === "close");
       });
@@ -1446,7 +1450,7 @@ function* takeTheJourney(
   yield* page.until("the confirmation", (frame) => entryDrawerShows(frame, "Write this README?"));
   yield* chooseOption(page, "decision", "Approve");
   const output = yield* entrySettles(page, 1, "ok");
-  expect(output.occurrences(CREATED)).toBe(1);
+  expect(roundPaneOccurrences(output, CREATED)).toBe(1);
   yield* awaitedFact("the entry never settled", function* () {
     return (yield* journal(hostRoot)).some((event) => event.type === "close");
   });
@@ -1975,6 +1979,16 @@ function offeredConversations(one: ScreenReading): string[] {
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {
   yield* page.press(" · " + name);
   yield* page.until("the named Transcript filter", (one) => conversationFilter(one) === name);
+}
+
+function roundPaneOccurrences(one: ScreenReading, text: string): number {
+  const divider = one.rows.find((row) => row.includes("│"))?.indexOf("│") ?? 0;
+  return (
+    one.rows
+      .map((row) => row.slice(divider + 1))
+      .join("\n")
+      .split(text).length - 1
+  );
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
