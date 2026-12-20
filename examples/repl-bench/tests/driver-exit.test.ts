@@ -92,18 +92,16 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
     assert.ok(failure instanceof Error, "the wait outlived the REPL");
     // The refusal is printed after the alternate buffer is released, so it is
     // on no screen the driver reads; the action's failure has to carry it.
-    const [headline, ...said] = failure.message.split("\n");
-    assert.equal(
-      headline,
-      'wait failed: REPL exited while waiting for "never shown" in viewport:',
-    );
-    assert.deepEqual(said.slice(0, 8), [
-      "xmd repl: the engine placed target at a fractional position " +
-        "(x=0, y=8.5, width=12, height=12); a cell there would name a row and column " +
-        "that do not exist",
-      "  non-whole: y",
-      "  requested viewport: 60x40",
-      "  layout, innermost first:",
+    // The action, the child's exit code, the child's own diagnostic, then the
+    // evidence the run kept.
+    assert.deepEqual(failure.message.split("\n").slice(0, 11), [
+      'wait failed: REPL exited (1) while waiting for "never shown" in viewport',
+      "xmd repl: Layout error · a frame requires whole terminal cells",
+      "  Element: target",
+      "  Bounds: x=0, y=8.5, width=12, height=12",
+      "  Fraction: y=8.5",
+      "  Viewport: 60x40 (requested)",
+      "  Enclosing layout, nearest first:",
       "    target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
       "    parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
       "    root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",

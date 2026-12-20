@@ -57,7 +57,7 @@ import { useGrid, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 import { referenceEvents } from "./fixtures/repl/reference.ts";
 import { useTerminalScreen } from "./support/terminal-screen.ts";
-import { close, fit, fixed, grow, open, percent, text } from "../generated/tty/mod.js";
+import { close, fit, fixed, grow, open, percent, snapshot, text } from "../generated/tty/mod.js";
 import type { Op } from "../generated/tty/mod.js";
 import { nearestCommonAncestor, ReplClock, useReplFrames } from "../src/repl/frame.ts";
 import type { ReplFrameSubscription } from "../src/repl/frame.ts";
@@ -2979,7 +2979,8 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
   const SHAPES: readonly {
     readonly name: string;
     readonly ops: readonly Op[];
-    readonly nonWhole: string;
+    readonly bounds: string;
+    readonly fraction: string;
     readonly layout: readonly string[];
   }[] = Object.freeze([
     {
@@ -3002,7 +3003,8 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         close(),
         close(),
       ],
-      nonWhole: "y",
+      bounds: "x=0, y=8.5, width=12, height=12",
+      fraction: "y=8.5",
       layout: [
         "target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
         "parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
@@ -3026,7 +3028,8 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         close(),
         close(),
       ],
-      nonWhole: "width, height",
+      bounds: "x=0, y=0, width=3.3333334922790527, height=3.3333334922790527",
+      fraction: "width=3.3333334922790527, height=3.3333334922790527",
       layout: [
         "target (0, 0) 3.3333334922790527x3.3333334922790527 · " +
           `width percent(${1 / 3}) · height percent(${1 / 3})`,
@@ -3051,7 +3054,8 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         close(),
         close(),
       ],
-      nonWhole: "x",
+      bounds: "x=26.5, y=0, width=7, height=1",
+      fraction: "x=26.5",
       layout: [
         "target (26.5, 0) 7x1 · width fit(max 7) · height fixed(1)",
         "parent (0, 0) 60x3 · width grow · height fit(min 3) · alignX center",
@@ -3099,17 +3103,18 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         expect([shape.name, drawn.ok]).toEqual([shape.name, false]);
         if (!drawn.ok) {
           expect(drawn.error.name).toBe("ReplRenderError");
-          // The refusal locates itself: the fields that are not whole, the
-          // size the frame was attempted at, and the refused element's
+          // The refusal locates itself: the element, the fields that are not
+          // whole, the size the frame requested, and the refused element's
           // enclosing elements as the engine actually placed them.
-          const [reason, ...detail] = drawn.error.message.split("\n");
-          expect(reason).toContain("the engine placed target at a fractional position");
-          expect([shape.name, detail]).toEqual([
+          expect([shape.name, drawn.error.message.split("\n")]).toEqual([
             shape.name,
             [
-              `  non-whole: ${shape.nonWhole}`,
-              "  requested viewport: 60x40",
-              "  layout, innermost first:",
+              "Layout error · a frame requires whole terminal cells",
+              "  Element: target",
+              `  Bounds: ${shape.bounds}`,
+              `  Fraction: ${shape.fraction}`,
+              "  Viewport: 60x40 (requested)",
+              "  Enclosing layout, nearest first:",
               ...shape.layout.map((line) => `    ${line}`),
             ],
           ]);
@@ -3137,13 +3142,58 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
     });
     expect(drawn.ok).toBe(false);
     if (!drawn.ok) {
-      const [reason, nonWhole, viewport] = drawn.error.message.split("\n");
-      expect(reason).toContain("the engine placed target at a fractional position");
-      expect(nonWhole).toBe("  non-whole: y");
-      expect(viewport).toBe("  requested viewport: 60x40");
+      expect(drawn.error.message.split("\n").slice(0, 5)).toEqual([
+        "Layout error · a frame requires whole terminal cells",
+        "  Element: target",
+        "  Bounds: x=0, y=8.5, width=12, height=12",
+        "  Fraction: y=8.5",
+        "  Viewport: 60x40 (requested)",
+      ]);
       expect(drawn.error.message).not.toContain("80x24");
     }
     expect(renderer.last()).toBeUndefined();
+  });
+
+  it("TL8: a refused element inside a snapshot has no enclosing layout to name", function* () {
+    // A snapshot carries its ops packed, so the element the engine measured
+    // inside one is not opened by any op this frame can walk.
+    const size = { columns: 60, rows: 40 };
+    const renderer = yield* useReplRenderer(size);
+    const drawn = yield* renderer.draw({
+      ops: [
+        open("root", {
+          layout: { width: fixed(60), height: fixed(40), direction: "ttb" },
+        }),
+        open("parent", {
+          layout: { width: fixed(29), height: fixed(29), direction: "ttb", alignY: "center" },
+        }),
+        snapshot([
+          open("target", { layout: { width: fixed(12), height: fixed(12) } }),
+          text(TYPED),
+          close(),
+        ]),
+        close(),
+        close(),
+      ],
+      scrolls: [],
+      boxes: [{ id: "target", node: "target", control: true }],
+      regions: ["parent"],
+      tree: 1,
+      size,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    expect(drawn.ok).toBe(false);
+    if (!drawn.ok) {
+      expect(drawn.error.message.split("\n")).toEqual([
+        "Layout error · a frame requires whole terminal cells",
+        "  Element: target",
+        "  Bounds: x=0, y=8.5, width=12, height=12",
+        "  Fraction: y=8.5",
+        "  Viewport: 60x40 (requested)",
+        "  Enclosing layout unavailable",
+      ]);
+    }
   });
 });
 

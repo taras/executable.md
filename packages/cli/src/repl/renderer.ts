@@ -549,8 +549,11 @@ function integral(
 
 const FIELDS: readonly (keyof ReplBounds)[] = ["x", "y", "width", "height"];
 
-function nonWhole(bounds: ReplBounds): readonly string[] {
-  return FIELDS.filter((field) => !Number.isInteger(bounds[field]));
+/** Each field that is not a whole cell, with the exact value the engine gave it. */
+function fractions(bounds: ReplBounds): readonly string[] {
+  return FIELDS.filter((field) => !Number.isInteger(bounds[field])).map(
+    (field) => `${field}=${bounds[field]}`,
+  );
 }
 
 /** The enclosing elements a refusal names, counting the refused element itself. */
@@ -562,9 +565,10 @@ const ID_LIMIT = 64;
  *
  * Built only once a frame is refused, from the ops and geometry of the render
  * that was refused, so it costs a committed frame nothing. It names the
- * non-whole fields, the size the frame requested, and the refused
- * element's enclosing elements with their raw bounds and the props that decide
- * placement. Text content is never quoted: a frame carries what a person typed.
+ * element, its bounds, the fields that are not whole, the size the frame
+ * requested, and the refused element's enclosing elements nearest first with
+ * their raw bounds and the props that decide placement. Text content is never
+ * quoted: a frame carries what a person typed.
  *
  * Only the requested size is reported. The engine exposes no size of its own,
  * and the size last told to the engines is not the size of one rebuilt to fit
@@ -578,17 +582,17 @@ function fractionalRefusal(
 ): ReplRenderError {
   const { x, y, width, height } = bounds;
   const lines = [
-    `the engine placed ${id} at a fractional position ` +
-      `(x=${x}, y=${y}, width=${width}, height=${height}); a cell there would name ` +
-      `a row and column that do not exist`,
-    `  non-whole: ${nonWhole(bounds).join(", ")}`,
-    `  requested viewport: ${input.size.columns}x${input.size.rows}`,
+    "Layout error · a frame requires whole terminal cells",
+    `  Element: ${id}`,
+    `  Bounds: x=${x}, y=${y}, width=${width}, height=${height}`,
+    `  Fraction: ${fractions(bounds).join(", ")}`,
+    `  Viewport: ${input.size.columns}x${input.size.rows} (requested)`,
   ];
   const ancestry = ancestryOf(input.ops, id);
   if (ancestry === undefined) {
-    lines.push(`  layout: ${id} is not opened by this frame's ops`);
+    lines.push("  Enclosing layout unavailable");
   } else {
-    lines.push("  layout, innermost first:");
+    lines.push("  Enclosing layout, nearest first:");
     const nearest = ancestry.slice(-ANCESTRY_LIMIT).toReversed();
     for (const element of nearest) {
       lines.push(`    ${describeElement(element, geometry)}`);
