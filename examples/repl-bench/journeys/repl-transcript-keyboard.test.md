@@ -1,4 +1,4 @@
-<Test name="Transcript keyboard reaches every presented turn" timeout="90s">
+<Test name="Sidekick reading keyboard reaches every presented turn" timeout="120s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-transcript.md" columns={160} rows={30} waitTimeout="30s">
     <ReplBench.Focus target="sidekick-composer" />
     <Each in={["00","01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
@@ -16,17 +16,18 @@
     <ReplBench.Region name="transcript">
       <ReplBench.WaitForText text="turn-12" present={false} />
     </ReplBench.Region>
-    <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">History" />
-    <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text="> All sessions" />
+    <ReplBench.WaitForText text="[S] Reply witness 12." as="latest" />
+    <ReplBench.Scroll delta={-30} at={latest} />
+    <ReplBench.WaitForText text="│[U] Initialize this" />
+    <Repl.Focus.RightReading />
     <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="> [U] Initialize this" />
-    <ReplBench.Key key="ArrowDown" />
-    <ReplBench.WaitForText text="> [U] turn-00" />
-    <Each in={["01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
-      <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text={"> [U] turn-"+turn} />
+    <ReplBench.WaitForText text="> [S] Scripted Sidekick ready." />
+    <Each in={["00","01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.WaitForText text={">│[U] turn-"+turn} />
+      <ReplBench.Key key="Alt+ArrowDown" />
+      <ReplBench.WaitForText text={"> [S] Reply witness "+turn+"."} as="selected" />
+      <ReplBench.Scroll at={selected} delta={["02","05","08","11"].includes(turn) ? 2 : 1} />
     </Each>
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />

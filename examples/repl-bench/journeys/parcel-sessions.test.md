@@ -70,7 +70,7 @@
           <Terminal.WaitForText text="Codex · route review" row={group.row+2} as="south" />
           <Terminal.WaitForText text="Claude · label proof" row={group.row+3} />
           <Terminal.WaitForText text="Unnamed session" />
-          <Terminal.Screenshot name="parcel-wide" format="png" />
+          <Terminal.Screenshot name="parcel-wide" />
           <Terminal.Click at={south} />
           <Terminal.WaitForText text="Clear" />
           <Terminal.WaitForText text="south Read the south" />
@@ -88,7 +88,7 @@
           <Terminal.Click at={sessions} />
           <Terminal.WaitForText text="north Count" />
           <Terminal.WaitForText text="Private loading code confirmed." present={false} />
-          <Terminal.Screenshot name="parcel-compact" format="png" />
+          <Terminal.Screenshot name="parcel-compact" />
         </XMD.Repl>
       </Terminal>
     </TempDir>
