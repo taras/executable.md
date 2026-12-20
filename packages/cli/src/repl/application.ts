@@ -564,6 +564,8 @@ export interface ReplSidekickReading {
     readonly started: number;
     readonly response?: string;
     readonly evaluating: boolean;
+    readonly asked?: "person" | "automatic";
+    readonly phase?: "pending" | "generating" | "evaluating";
   };
   /** The agent the chat being read was held with. */
   readonly agent: string;
@@ -15151,9 +15153,15 @@ function pendingSidekickStatus(view: ReplView, workspace: ReplWorkspace): string
       ? "waiting for your answer"
       : entry !== undefined
         ? `waiting for Round ${entry.order}`
-        : pending?.evaluating === true
-          ? "evaluating reply"
-          : "working";
+        : pending?.asked === "automatic"
+          ? pending.phase === "pending"
+            ? "Automatic feedback · asking"
+            : pending.phase === "generating"
+              ? "Automatic feedback · generating"
+              : "Automatic feedback · evaluating reply"
+          : pending?.evaluating === true
+            ? "evaluating reply"
+            : "working";
   const started = pending?.started ?? view.frameAt ?? 0;
   const elapsed = elapsedSeconds(started, view.frameAt ?? started);
   return `${phase} · ${elapsed}s ${SIDEKICK_SPINNER[elapsed % SIDEKICK_SPINNER.length]}`;
@@ -15628,6 +15636,18 @@ function workspaceChatComposed(
           SIDEKICK_MARK,
         ),
       );
+      if (item.kind === "incomplete" ? item.text !== "" : item.hasOutput) {
+        items.push(
+          chatBody(
+            formatted,
+            `${key}:said`,
+            "",
+            chatBlockBody(item.text),
+            styleOf("source"),
+            `${CONTROL_ROOM}${MARKER_ROOM}`,
+          ),
+        );
+      }
       // And the way to ask for the same thing again, which is the one thing a
       // reader can do about an attempt that did not finish. The ordinary pane
       // offers it on the same condition — a request this history can name, in
@@ -15665,6 +15685,8 @@ function workspaceChatComposed(
           },
         ),
       );
+    } else if (item.kind === "reply" && item.automatic === true && !item.hasOutput) {
+      items.push(text(key, "Automatic feedback", styleOf("metadata"), SIDEKICK_MARK));
     }
     if (staging.showUsage && item.usageLine !== undefined) {
       items.push({

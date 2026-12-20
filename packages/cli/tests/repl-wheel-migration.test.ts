@@ -1,8 +1,13 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, sleep } from "effection";
+import { readTextFile } from "@effectionx/fs";
+import { chmod, realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { scoped, sleep, spawn, until } from "effection";
 import type { Operation } from "effection";
+import { requestAttachment } from "../src/sidekick-acp/client.ts";
+import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
@@ -369,40 +374,19 @@ describe("wheel remaining migration journeys", () => {
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* applyConfigure(page);
       yield* page.until("new chat", (one) => one.shows("No messages yet."));
-      page.repl.fake.script({
-        deltas: [
-          `<Output>${Array.from({ length: 60 }, (_, at) => `New row ${String(at).padStart(2, "0")}`).join("\n")}`,
-          "\nNew live tail</Output>",
-        ],
-        holdsEachPiece: true,
-      });
-      yield* sendMessage(page, "new-current");
-      yield* page.repl.fake.streamingTurns(1);
-      yield* page.until("new preview", (one) => one.shows("New row 59"));
-      const newCell = page.screen().locate("New row 59");
-      yield* ticks(page, "up", newCell, 3);
-      const inspected = page
-        .screen()
-        .rows.filter((row) => row.includes("New row"))
-        .map((row) => row.slice(row.lastIndexOf("New row")));
-      page.repl.fake.releaseDeltas();
-      yield* page.until("current streaming settled", sidekickIdle);
-      expect(
-        page
-          .screen()
-          .rows.filter((row) => row.includes("New row"))
-          .map((row) => row.slice(row.lastIndexOf("New row"))),
-      ).toEqual(inspected);
-      expect(page.screen().shows("New live tail")).toBe(false);
-      expect(page.repl.fake.prompts).toHaveLength(2);
       yield* page.press("[exit]");
       yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
       return { execution: read.execution, older: id };
     });
 
+    yield* usePosixSidekickTransport(process.platform);
+    const acpHome = yield* until(realpath(yield* useTemporary("xmd-wheel-prev-acp-")));
+    yield* until(chmod(acpHome, 0o700));
+    const acpPath = join(acpHome, "attachment.json");
     const host = yield* useMountedHost({ dataRoot });
     const page = yield* useReplPage({
       host,
+      sidekickAcp: acpPath,
       size: { columns: 160, rows: 36 },
       location: `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(older)}`,
     });
@@ -418,6 +402,42 @@ describe("wheel remaining migration journeys", () => {
     expect(page.screen().found("Old row 00", SIDEKICK_PANE)).toBe(0);
     yield* wheel(page, "up", oldCell);
     expect(page.screen().shows("Old row 00")).toBe(true);
+    const inspected = page
+      .screen()
+      .rows.filter((row) => row.includes("Old row"))
+      .map((row) => row.slice(row.lastIndexOf("Old row")));
+    // Current chat streams in the background while the older chat stays pinned.
+    host.fake.script({
+      deltas: [
+        `<Output>${Array.from({ length: 60 }, (_, at) => `New row ${String(at).padStart(2, "0")}`).join("\n")}`,
+        "\nNew live tail</Output>",
+      ],
+      holdsEachPiece: true,
+    });
+    const descriptor = JSON.parse(yield* readTextFile(acpPath)) as { readonly cwd: string };
+    const attached = (yield* requestAttachment(acpPath, {
+      method: "attach",
+      cwd: descriptor.cwd,
+    })) as { readonly attachment: string };
+    const streaming = yield* spawn(() =>
+      requestAttachment(acpPath, {
+        method: "prompt",
+        attachment: attached.attachment,
+        text: "new-current",
+      }),
+    );
+    yield* host.fake.streamingTurns(1);
+    host.fake.releaseDeltas();
+    yield* streaming;
+    expect(
+      page
+        .screen()
+        .rows.filter((row) => row.includes("Old row"))
+        .map((row) => row.slice(row.lastIndexOf("Old row"))),
+    ).toEqual(inspected);
+    expect(page.screen().shows("New row 59")).toBe(false);
+    expect(page.screen().shows("New live tail")).toBe(false);
+    expect(page.screen().shows("[Back to current chat]")).toBe(true);
     yield* ticks(page, "down", oldCell, 30);
     expect(page.screen().shows("Old row 64")).toBe(true);
     yield* page.press("[Back to current chat]");
@@ -425,6 +445,7 @@ describe("wheel remaining migration journeys", () => {
       "current restored",
       (one) => !one.shows("[Back to current chat]") && one.shows("New live tail"),
     );
+    expect(host.fake.prompts).toHaveLength(1);
     absentButtons(page);
   });
 });

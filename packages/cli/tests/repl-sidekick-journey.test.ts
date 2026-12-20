@@ -5163,8 +5163,9 @@ describe("993 mounted nested Output journeys", () => {
     page.repl.fake.script({ reply: "<Output />" });
     yield* sendMessage(page, "fail after the prefix");
     yield* savedReplies(page.repl, 1);
-    yield* page.until("the failed selected response", (reading) =>
-      reading.shows("DefinitelyMissing"),
+    yield* page.until(
+      "the failed selected response",
+      (reading) => reading.shows("DefinitelyMissing") && reading.shows("Before."),
     );
     const saved = yield* settledReading(page.repl);
     expect(saved.chat.filter((record) => record.kind === "response" && record.turn === 1)).toEqual([

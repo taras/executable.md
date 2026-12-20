@@ -4790,6 +4790,8 @@ function sidekickReadingOf(
             started: owner.busyStarted,
             response: live?.response,
             evaluating: live?.phase === "evaluating",
+            asked: live?.asked,
+            phase: live?.phase,
           },
     inspectUsage: selected !== undefined,
     busy: owner.busy,
@@ -5283,6 +5285,7 @@ function savedChatRows(
         // reply that says nothing to a person draws no row of its own, and the
         // request is the visible thing a reader sent to that turn can be shown.
         ...(item.kind === "reply" ? requestOf(known, item.conversation, item.turn) : {}),
+        ...(item.kind === "reply" && turn?.asked === "automatic" ? { automatic: true } : {}),
       });
     });
   return Object.freeze(chat);

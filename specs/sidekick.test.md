@@ -2614,7 +2614,9 @@ waiting in Submit.
       <ReplBench.Click at={{row:button.row,column:button.column + "Allow once".length}} />
       <ReplBench.Resize columns={120} rows={30} />
       <ReplBench.WaitForText text="decided by you" count={2} />
-      <ReplBench.WaitForText text="Allow once chosen" />
+      <ReplBench.WaitForText text="Allow once chosen" as="chosen" />
+      <ReplBench.WaitForText text="decided by you" row={chosen.row} as="by" />
+      <AssertEquals actual={by.column >= pane.column} expected={true} />
       <ReplBench.WaitForText text="audit A complete" />
       <ReplBench.WaitForText text="Round 1 completed · not sent" />
       <File path="permission-peer.log" as="decided" />
