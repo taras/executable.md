@@ -713,14 +713,6 @@ export class GeneratedXmdRootError extends Error {
 }
 
 /**
- * The names a refused root wrote that its admitted table does not hold.
- *
- * Keyed by the refusal itself, and private, because the refusal a fragment
- * raises is the same class and a fragment's diagnostic names nothing.
- */
-const UNKNOWN_SYNTAX = new WeakMap<Error, readonly string[]>();
-
-/**
  * Every component name in `source` the walk would refuse as not admitted.
  *
  * The walk checks every component at every depth — structural bodies, branch
@@ -751,6 +743,13 @@ interface RootRendering {
   readonly owner: Segment[];
   /** Called once, with what the admitted source declared. */
   readonly declared: (hasOutput: boolean) => void;
+  /**
+   * Called once, for a root refused for unknown syntax, with every such name.
+   *
+   * A root's alone: a fragment is handed no rendering, and its diagnostic
+   * names nothing.
+   */
+  readonly unknownSyntax: (names: readonly string[]) => void;
 }
 
 /**
@@ -2639,8 +2638,8 @@ function* evaluateGenerated(
     );
     // Read from this request's source, which the retained refusal was decided
     // about, and handed back to a root's host alone.
-    if (language === "root" && decided.construct === "component") {
-      UNKNOWN_SYNTAX.set(refusal, unknownSyntax(request.source, table));
+    if (rendering !== undefined && decided.construct === "component") {
+      rendering.unknownSyntax(unknownSyntax(request.source, table));
     }
     throw refusal;
   }
@@ -2765,6 +2764,7 @@ function* evaluateRoot(
   const owner: Segment[] = [];
   let hasOutput = false;
   let admitted = false;
+  let unknown: readonly string[] | undefined;
   try {
     // Resolved inside the boundary, and once. Once, because the tables this
     // root is admitted from and the entries its vocabulary is described with
@@ -2796,6 +2796,9 @@ function* evaluateRoot(
             admitted = true;
             hasOutput = value;
           },
+          unknownSyntax: (names) => {
+            unknown = names;
+          },
         },
         {
           describing: selected.describing,
@@ -2818,7 +2821,6 @@ function* evaluateRoot(
     const partial: GeneratedXmdRootResult | undefined = admitted
       ? { output: renderSegments(owner), hasOutput }
       : undefined;
-    const unknown = error instanceof Error ? UNKNOWN_SYNTAX.get(error) : undefined;
     return Err(new GeneratedXmdRootError(safeDiagnostic(error), partial, unknown));
   }
 }
