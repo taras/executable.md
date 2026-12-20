@@ -93,7 +93,7 @@
           {/* One blank row between adjacent Round groups, none between session rows */}
           <AssertEquals actual={r4Div.row - r3Proof.row} expected={2} />
         </Terminal.Region>
-        <Terminal.Screenshot name="sessions-wide" format="png" as="sessionsWideShot" />
+        <Terminal.Screenshot name="sessions-wide" as="sessionsWideShot" />
 
         {/* Scenario: Filter the second duplicate by exact identity (south) with keyboard Enter */}
         <Terminal.Key key="ArrowDown" />
@@ -121,7 +121,7 @@
           <Terminal.WaitForText text="stopped: end_turn" present={false} />
           <Terminal.WaitForText text="fixture:codex:" present={false} />
         </Terminal.Region>
-        <Terminal.Screenshot name="transcript-filtered-south-wide" format="png" as="filteredWideShot" />
+        <Terminal.Screenshot name="transcript-filtered-south-wide" as="filteredWideShot" />
 
         {/* Scenario: Empty filtered divider opens Round Output through settled reader */}
         <Terminal.Click at={filteredR1} />
@@ -163,7 +163,7 @@
         <Terminal.WaitForText text="Session identity  fixture:codex:route-north" />
         <Terminal.WaitForText text="[close]" present={false} />
         <Terminal.WaitForText text="‹ Back" as="inspectBack" />
-        <Terminal.Screenshot name="event-inspection-wide" format="png" as="inspectWideShot" />
+        <Terminal.Screenshot name="event-inspection-wide" as="inspectWideShot" />
         <Terminal.Click at={inspectBack} />
         <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
         {/* Navigating away from an open event overlay at 160x36 clears it */}
@@ -191,7 +191,7 @@
           <Terminal.WaitForText text="Private sidekick reply" present={false} />
           <Terminal.WaitForText text="── Round 6" as="r6Visible" />
         </Terminal.Region>
-        <Terminal.Screenshot name="transcript-unfiltered-wide" format="png" as="transcriptWideShot" />
+        <Terminal.Screenshot name="transcript-unfiltered-wide" as="transcriptWideShot" />
 
         {/* Scroll up to Round 1 to verify [A] agent marker, 1-blank-row separation, multiline adjacency */}
         <Terminal.Scroll at={r6Visible} delta={-48} />
@@ -244,7 +244,7 @@
         <Terminal.Scroll at={narrowScrollAnchor} delta={4} />
         <Terminal.WaitForText text="── Round 1" present={false} />
         <Terminal.WaitForText text="Compare south depot label." as="narrowSouthMsg" />
-        <Terminal.Screenshot name="transcript-filtered-compact" format="png" as="compactBeforeBack" />
+        <Terminal.Screenshot name="transcript-filtered-compact" as="compactBeforeBack" />
         {/* Open recorded message in its owning Round with NO lower-screen details drawer */}
         <Terminal.Click at={narrowSouthMsg} />
         <Terminal.WaitForText text="* Rounds" row={1} />
@@ -257,7 +257,7 @@
         <Terminal.WaitForText text="Clear" />
         <Terminal.WaitForText text="── Round 1" present={false} />
         <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
-        <Terminal.Screenshot name="transcript-restored-compact" format="png" as="compactAfterBack" />
+        <Terminal.Screenshot name="transcript-restored-compact" as="compactAfterBack" />
         {/* Keyboard Enter reopens the exact same event; Escape returns to exact scrolled row */}
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Originating Round  Round 3" />
@@ -337,7 +337,7 @@
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Parcel check 01." at={pinnedOld} />
         </Terminal.Region>
-        <Terminal.Screenshot name="transcript-pinned-jump" format="png" as="pinnedShot" />
+        <Terminal.Screenshot name="transcript-pinned-jump" as="pinnedShot" />
 
         {/* Activate jump to latest -> most recent message visible and cue disappears */}
         <Terminal.Click at={jumpCue} />
@@ -353,7 +353,7 @@
         </Terminal.Region>
         <Terminal.WaitForText text="jump to latest" present={false} />
         <Terminal.WaitForText text="2 ✓" row={29} />
-        <Terminal.Screenshot name="transcript-followed-arrival" format="png" as="followedShot" />
+        <Terminal.Screenshot name="transcript-followed-arrival" as="followedShot" />
 
         <Output><Json value={{ pinnedShot, followedShot }} /></Output>
       </XMD.Repl>

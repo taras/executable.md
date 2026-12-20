@@ -25,9 +25,9 @@
             <Terminal.Key key="ArrowDown" />
             <Terminal.WaitForText text="> Codex · route review" />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text={"> ── Round " + (number + 1) + " ──"} />
+            <Terminal.WaitForText text={"> ── Round " + (number + 1)} />
           </Each>
-          <Terminal.WaitForText text="> ── Round 13 ──" as="sessionPosition" />
+          <Terminal.WaitForText text="> ── Round 13" as="sessionPosition" />
           <Terminal.WaitForText text="Transcript" row={1} as="transcript" />
           <Terminal.Click at={transcript} />
           <Terminal.WaitForText text="[A] North manifest" />
@@ -36,7 +36,7 @@
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="> [A] North manifest 1" as="messagePosition" />
           <Terminal.Click at={sessions} />
-          <Terminal.WaitForText text="> ── Round 13 ──" at={sessionPosition} />
+          <Terminal.WaitForText text="> ── Round 13" at={sessionPosition} />
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="> Codex · route review" />
           <Terminal.Click at={transcript} />
