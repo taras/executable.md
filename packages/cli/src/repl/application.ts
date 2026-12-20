@@ -9559,10 +9559,8 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       for (const item of view.model.entries) {
         facts.push(item.key, item.order, item.terminal?.status);
       }
-      if (!compact) {
-        for (const decision of decisions) {
-          facts.push(decision.request, decision.choice, decision.by);
-        }
+      for (const decision of decisions) {
+        facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
       }
       for (const turn of turns) {
         facts.push(
@@ -9774,6 +9772,23 @@ function stagedConversationRows(
       const rows = compactTurn(turn, width, view.state.conversationSelected?.transcript);
       items.push(...rows);
       if (rows.length > 0) {
+        previousWasDivider = false;
+      }
+    }
+    // Who settled each of this Round's permission requests, in the unfiltered
+    // reading where every message of the Round is shown above it.
+    if (filter === undefined) {
+      for (const decision of view.live.agent.decisions) {
+        if (decision.entry !== entry.key) {
+          continue;
+        }
+        items.push(
+          sessionLine(
+            `sessions:decision:${decision.request}`,
+            permissionReceipt(decision, width),
+            styleOf("metadata"),
+          ),
+        );
         previousWasDivider = false;
       }
     }

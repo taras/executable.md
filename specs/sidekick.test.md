@@ -2815,7 +2815,7 @@ waiting in Submit.
         <If condition={ending === "timed"}>
           <ReplBench.WaitForText text="fixture · audit · Failed" as="timedOut" />
           <AssertEquals actual={timedOut.column >= pane.column} expected={true} />
-          <ReplBench.WaitForText text="Timed out after" />
+          <ReplBench.WaitForText text="× Timed out" />
         </If>
         <If condition={ending === "answered"}>
           <ReplBench.WaitForText text="Allow once" as="allow" />
@@ -2910,7 +2910,7 @@ waiting in Submit.
       <ReplBench.WaitForText text="Answer permission   Let Sidekick decide" count={2} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[U] still typing" />
-      <ReplBench.WaitForText text="Round 1 · ● running" as="round" />
+      <ReplBench.WaitForText text="[R] Round 1 · ● running" as="round" />
       <ReplBench.WaitForText text="git rev-parse HEAD && git status --short" as="command" />
       <AssertEquals actual={command.row > round.row} expected={true} msg="The first request stays below its running Round" />
       <Each in={[{columns:160,rows:36}, {columns:120,rows:30}, {columns:72,rows:20}]} let="size">
