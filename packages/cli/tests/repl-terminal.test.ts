@@ -57,7 +57,7 @@ import { useGrid, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 import { referenceEvents } from "./fixtures/repl/reference.ts";
 import { useTerminalScreen } from "./support/terminal-screen.ts";
-import { close, fixed, open, percent, text } from "../generated/tty/mod.js";
+import { close, fit, fixed, grow, open, percent, text } from "../generated/tty/mod.js";
 import type { Op } from "../generated/tty/mod.js";
 import { nearestCommonAncestor, ReplClock, useReplFrames } from "../src/repl/frame.ts";
 import type { ReplFrameSubscription } from "../src/repl/frame.ts";
@@ -3047,6 +3047,30 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
       ],
     },
+    {
+      // A zero fit or grow bound is the engine's "none", which is what the
+      // constructors default to: only a positive bound is a constraint.
+      name: "a capped fit centred in a growing band",
+      ops: [
+        open("root", {
+          layout: { width: fixed(60), height: fixed(40), direction: "ttb" },
+        }),
+        open("parent", {
+          layout: { width: grow(), height: fit(3), alignX: "center" },
+        }),
+        open("target", { layout: { width: fit(0, 7), height: fixed(1) } }),
+        text(TYPED),
+        close(),
+        close(),
+        close(),
+      ],
+      nonWhole: "x",
+      layout: [
+        "target (26.5, 0) 7x1 · width fit(max 7) · height fixed(1)",
+        "parent (0, 0) 60x3 · width grow · height fit(min 3) · alignX center",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
+      ],
+    },
   ]);
 
   it("TL8: a fractional layout is refused, not rounded into a hit box", function* () {
@@ -3097,7 +3121,7 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
             shape.name,
             [
               `  non-whole: ${shape.nonWhole}`,
-              "  viewport: 60x40",
+              "  requested viewport: 60x40",
               "  layout, innermost first:",
               ...shape.layout.map((line) => `    ${line}`),
             ],
@@ -3106,6 +3130,33 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         }
       });
     }
+  });
+
+  it("TL8: a refusal names the size the frame requested, not one the engine was told", function* () {
+    // Built for one size and asked to draw a frame for another, as a frame
+    // drawn after a rebuild or an unannounced resize is. The engine exposes no
+    // size of its own, so the refusal names only what the frame requested.
+    const renderer = yield* useReplRenderer({ columns: 80, rows: 24 });
+    const size = { columns: 60, rows: 40 };
+    const drawn = yield* renderer.draw({
+      ops: SHAPES[0].ops,
+      scrolls: [],
+      boxes: [{ id: "target", node: "target", control: true }],
+      regions: ["parent"],
+      tree: 1,
+      size,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    expect(drawn.ok).toBe(false);
+    if (!drawn.ok) {
+      const [reason, nonWhole, viewport] = drawn.error.message.split("\n");
+      expect(reason).toContain("the engine placed target at a fractional position");
+      expect(nonWhole).toBe("  non-whole: y");
+      expect(viewport).toBe("  requested viewport: 60x40");
+      expect(drawn.error.message).not.toContain("80x24");
+    }
+    expect(renderer.last()).toBeUndefined();
   });
 });
 

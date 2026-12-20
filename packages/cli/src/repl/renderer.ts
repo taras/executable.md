@@ -273,15 +273,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
             : {
                 get: (id) => published.get(id) ?? info.get(id),
               };
-        const engine = current;
-        const map = mapOf(input.boxes, scrolls, input.regions, geometry, (id, bounds) =>
-          fractionalRefusal(id, bounds, {
-            ops: input.ops,
-            frame: input.size,
-            engine,
-            geometry,
-          }),
-        );
+        const map = mapOf(input, scrolls, geometry);
         if (!map.ok) {
           return map;
         }
@@ -436,12 +428,11 @@ function idsOf(ops: readonly Op[]): readonly string[] {
  * whole cells is a hit box that disagrees with the text underneath it.
  */
 function mapOf(
-  boxes: readonly ReplDrawnBox[],
+  input: ReplDrawRequest,
   scrolls: readonly Pick<ReplTarget, "id" | "node">[],
-  regions: readonly string[],
   info: Geometry,
-  refuse: (id: string, bounds: ReplBounds) => ReplRenderError,
 ): Result<ReplFrameMap> {
+  const { boxes, regions } = input;
   const targets: ReplTarget[] = [];
   const placed = new Map<string, ReplBounds>();
   for (const box of boxes) {
@@ -449,7 +440,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(box.id, measured.bounds, refuse);
+    const checked = integral(box.id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -469,7 +460,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(id, measured.bounds, refuse);
+    const checked = integral(id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -482,7 +473,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(scroll.id, measured.bounds, refuse);
+    const checked = integral(scroll.id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -554,7 +545,8 @@ function mapOf(
 function integral(
   id: string,
   bounds: ReplBounds,
-  refuse: (id: string, bounds: ReplBounds) => ReplRenderError,
+  input: ReplDrawRequest,
+  geometry: Geometry,
 ): Result<ReplBounds> {
   const { x, y, width, height } = bounds;
   if (
@@ -563,7 +555,7 @@ function integral(
     !Number.isInteger(width) ||
     !Number.isInteger(height)
   ) {
-    return Err(refuse(id, bounds));
+    return Err(fractionalRefusal(id, bounds, input, geometry));
   }
   return Ok(Object.freeze({ x, y, width, height }));
 }
@@ -572,16 +564,6 @@ const FIELDS: readonly (keyof ReplBounds)[] = ["x", "y", "width", "height"];
 
 function nonWhole(bounds: ReplBounds): readonly string[] {
   return FIELDS.filter((field) => !Number.isInteger(bounds[field]));
-}
-
-/** What a fractional refusal is explained from: the render that produced it. */
-interface FractionalInputs {
-  readonly ops: readonly Op[];
-  /** The size the frame was laid out for. */
-  readonly frame: ReplTerminalSize;
-  /** The size the engines were last told. */
-  readonly engine: ReplTerminalSize;
-  readonly geometry: Geometry;
 }
 
 /** The enclosing elements a refusal names, counting the refused element itself. */
@@ -593,35 +575,36 @@ const ID_LIMIT = 64;
  *
  * Built only once a frame is refused, from the ops and geometry of the render
  * that was refused, so it costs a committed frame nothing. It names the
- * non-whole fields, the size the frame was laid out for, and the refused
+ * non-whole fields, the size the frame requested, and the refused
  * element's enclosing elements with their raw bounds and the props that decide
  * placement. Text content is never quoted: a frame carries what a person typed.
+ *
+ * Only the requested size is reported. The engine exposes no size of its own,
+ * and the size last told to the engines is not the size of one rebuilt to fit
+ * this frame, so naming it would describe an engine that may not have drawn.
  */
 function fractionalRefusal(
   id: string,
   bounds: ReplBounds,
-  inputs: FractionalInputs,
+  input: ReplDrawRequest,
+  geometry: Geometry,
 ): ReplRenderError {
   const { x, y, width, height } = bounds;
-  const { frame, engine } = inputs;
   const lines = [
     `the engine placed ${id} at a fractional position ` +
       `(x=${x}, y=${y}, width=${width}, height=${height}); a cell there would name ` +
       `a row and column that do not exist`,
     `  non-whole: ${nonWhole(bounds).join(", ")}`,
-    `  viewport: ${frame.columns}x${frame.rows}` +
-      (engine.columns === frame.columns && engine.rows === frame.rows
-        ? ""
-        : ` (engines sized ${engine.columns}x${engine.rows})`),
+    `  requested viewport: ${input.size.columns}x${input.size.rows}`,
   ];
-  const ancestry = ancestryOf(inputs.ops, id);
+  const ancestry = ancestryOf(input.ops, id);
   if (ancestry === undefined) {
     lines.push(`  layout: ${id} is not opened by this frame's ops`);
   } else {
     lines.push("  layout, innermost first:");
     const nearest = ancestry.slice(-ANCESTRY_LIMIT).toReversed();
     for (const element of nearest) {
-      lines.push(`    ${describeElement(element, inputs.geometry)}`);
+      lines.push(`    ${describeElement(element, geometry)}`);
     }
     const above = ancestry.length - nearest.length;
     if (above > 0) {
@@ -692,16 +675,27 @@ function describeElement(element: OpenElement, geometry: Geometry): string {
   return parts.join(" · ");
 }
 
+/**
+ * One sizing axis as the engine reads it.
+ *
+ * A fit or grow bound of zero is the engine's "none": `fit()` and `grow()`
+ * default both bounds to zero and the engine encodes an absent maximum as zero,
+ * so only a positive bound constrains anything and only a positive bound is
+ * named.
+ */
 function describeAxis(axis: SizingAxis): string {
   switch (axis.type) {
     case "fixed":
     case "percent":
       return `${axis.type}(${axis.value})`;
     case "fit":
-    case "grow":
-      return axis.min === undefined && axis.max === undefined
-        ? axis.type
-        : `${axis.type}(${axis.min ?? 0}..${axis.max ?? "∞"})`;
+    case "grow": {
+      const bounds = [
+        ...(axis.min !== undefined && axis.min > 0 ? [`min ${axis.min}`] : []),
+        ...(axis.max !== undefined && axis.max > 0 ? [`max ${axis.max}`] : []),
+      ];
+      return bounds.length === 0 ? axis.type : `${axis.type}(${bounds.join(", ")})`;
+    }
   }
 }
 

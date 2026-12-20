@@ -102,7 +102,7 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
         "(x=0, y=8.5, width=12, height=12); a cell there would name a row and column " +
         "that do not exist",
       "  non-whole: y",
-      "  viewport: 60x40",
+      "  requested viewport: 60x40",
       "  layout, innermost first:",
       "    target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
       "    parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
