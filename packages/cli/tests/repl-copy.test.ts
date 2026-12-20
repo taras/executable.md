@@ -503,7 +503,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(composerHolds(page.screen(), unsentDraft)).toBe(true);
   });
 
-  it("Scenario 4 & 5: Clicking a truncated Transcript link opens full event details with zero writes, while dragging copies only visible text and stays on Transcript", function* () {
+  it("Scenario 4 & 5: Clicking a wrapped Transcript link opens full event details with zero writes, while dragging copies only the dragged line and stays on Transcript", function* () {
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
@@ -561,7 +561,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(clipboard.writes).toHaveLength(writesBeforeClick);
   });
 
-  it("Transcript drag on a non-completed turn excludes its state suffix from the payload and receipt", function* () {
+  it("Transcript drag on a failed turn copies only the prompt text and excludes the failure row", function* () {
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
@@ -585,7 +585,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(start, pastRowEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toEqual(["Check ledger"]);
-    expect(clipboard.writes[0]).not.toContain("failed");
+    expect(clipboard.writes[0]).not.toContain("provider timeout");
     expect(clipboard.writes[0]).not.toContain("\u2026");
     const receipt = yield* page.until("failed turn copy receipt excluding status suffix", (one) =>
       one.shows("Copied 12 characters"),

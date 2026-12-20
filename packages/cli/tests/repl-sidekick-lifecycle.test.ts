@@ -92,6 +92,7 @@ import {
   dismissFailureNotice,
   sendMessage,
   sidekickIdle,
+  sidekickShows,
   stopSidekick,
   submitForm,
   typed,
@@ -1027,8 +1028,10 @@ describe("Tier PV — generation that ended without a reply", () => {
     // The saved failed turn is the account now: said as unfinished, with the
     // literal Output it had managed and the reason it stopped.
     yield* dismissFailureNotice(page);
-    yield* page.until("the unfinished attempt", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* page.until(
+      "the unfinished attempt with its literal said text in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     yield* page.until("the preview replaced by the attempt", (one) => !one.shows("(preview)"));
 
@@ -1056,7 +1059,8 @@ describe("Tier PV — generation that ended without a reply", () => {
       "the next reply, with no preview left",
       (one) => one.shows("A fresh start.") && !one.shows("(preview)"),
     );
-    expect(page.screen().shows(`${MOUNTED_AGENT} (unfinished)`)).toBe(true);
+    expect(sidekickShows(page.screen(), `${MOUNTED_AGENT} (unfinished)`)).toBe(true);
+    expect(sidekickShows(page.screen(), "As far as I")).toBe(true);
   });
 
   /** An entry of this person's own, which says something and then closes. */
@@ -1206,9 +1210,12 @@ describe("Tier PV — generation that ended without a reply", () => {
     // Both items stand: the reply that was answered and the attempt that was
     // not. Drawing them is what a duplicated row would have crashed.
     yield* dismissFailureNotice(page);
-    yield* page.until("the failed successor", (one) => one.shows("(unfinished)"));
+    yield* page.until(
+      "the failed successor with its literal said text in the Sidekick pane",
+      (one) => sidekickShows(one, "(unfinished)") && sidekickShows(one, "Second attempt."),
+    );
     expect(repl.outcome()).toBe(undefined);
-    expect(page.screen().shows("First reply.")).toBe(true);
+    expect(sidekickShows(page.screen(), "First reply.")).toBe(true);
     // And the attempt is addressed by the turn it really became, which is the
     // one its own record holds.
     const read = yield* settledReading(repl);
@@ -1244,8 +1251,10 @@ describe("Tier PV — generation that ended without a reply", () => {
 
     yield* sendMessage(firstPage, "try it");
     yield* dismissFailureNotice(firstPage);
-    yield* firstPage.until("the unfinished attempt", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* firstPage.until(
+      "the unfinished attempt with its literal said text in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     const execution = yield* mountedExecution(first);
     // What this host's provider was asked for by the command that really ran.
@@ -1263,8 +1272,10 @@ describe("Tier PV — generation that ended without a reply", () => {
       host,
       location: `xmd://repl/${execution}/entries`,
     });
-    yield* againPage.until("the attempt as this history holds it", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* againPage.until(
+      "the attempt as this history holds it in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     // Its literal Output, projected from the saved source — and nothing a live
     // process remembered: this command never saw that generation.
