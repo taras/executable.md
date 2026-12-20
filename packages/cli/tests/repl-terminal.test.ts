@@ -2961,6 +2961,9 @@ describe("REPL terminal: a measurement that does not commit", () => {
 });
 
 describe("REPL terminal: a frame that cannot be placed on cell boundaries", () => {
+  /** What a person typed into the refused element, which no refusal may quote. */
+  const TYPED = "typed-in-the-refused-box";
+
   /**
    * The shapes this engine answers with half a cell.
    *
@@ -2968,10 +2971,16 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
    * at `y=8.5`; a four-column element centred in nine columns lands at `x=2.5`;
    * and a third of ten columns is `3.3333334922790527` wide. Each of them is a
    * bound naming a row or column that does not exist.
+   *
+   * Each shape also states what its refusal has to say to be located without
+   * the tree in hand: which fields are not whole, and the refused element's
+   * enclosing elements with their raw bounds and placement props.
    */
   const SHAPES: readonly {
     readonly name: string;
     readonly ops: readonly Op[];
+    readonly nonWhole: string;
+    readonly layout: readonly string[];
   }[] = Object.freeze([
     {
       name: "a centred odd span",
@@ -2988,10 +2997,16 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
           },
         }),
         open("target", { layout: { width: fixed(12), height: fixed(12) } }),
-        text("x"),
+        text(TYPED),
         close(),
         close(),
         close(),
+      ],
+      nonWhole: "y",
+      layout: [
+        "target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
+        "parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
       ],
     },
     {
@@ -3006,10 +3021,17 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         open("target", {
           layout: { width: percent(1 / 3), height: percent(1 / 3) },
         }),
-        text("x"),
+        text(TYPED),
         close(),
         close(),
         close(),
+      ],
+      nonWhole: "width, height",
+      layout: [
+        "target (0, 0) 3.3333334922790527x3.3333334922790527 · " +
+          `width percent(${1 / 3}) · height percent(${1 / 3})`,
+        "parent (0, 0) 10x10 · width fixed(10) · height fixed(10) · ttb",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
       ],
     },
   ]);
@@ -3052,8 +3074,22 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         });
         expect([shape.name, drawn.ok]).toEqual([shape.name, false]);
         if (!drawn.ok) {
-          expect(drawn.error.message).toContain("fractional position");
           expect(drawn.error.name).toBe("ReplRenderError");
+          // The refusal locates itself: the fields that are not whole, the
+          // size the frame was attempted at, and the refused element's
+          // enclosing elements as the engine actually placed them.
+          const [reason, ...detail] = drawn.error.message.split("\n");
+          expect(reason).toContain("the engine placed target at a fractional position");
+          expect([shape.name, detail]).toEqual([
+            shape.name,
+            [
+              `  non-whole: ${shape.nonWhole}`,
+              "  viewport: 60x40",
+              "  layout, innermost first:",
+              ...shape.layout.map((line) => `    ${line}`),
+            ],
+          ]);
+          expect(drawn.error.message).not.toContain(TYPED);
         }
       });
     }

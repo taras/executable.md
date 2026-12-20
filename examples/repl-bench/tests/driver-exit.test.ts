@@ -13,7 +13,7 @@ import {
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { connectDriver } from "../lib/driver-client.ts";
 import { exitResult, point } from "../lib/protocol.ts";
-import { prepareRun, root } from "../lib/run.ts";
+import { denoCommand, prepareRun, root } from "../lib/run.ts";
 
 Deno.test("driver reports the final CLI hint and ignores the cold restore command on refusal", () =>
   run(function* () {
@@ -67,4 +67,47 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
         );
       });
     }
+  }));
+
+Deno.test("driver quotes the REPL's own failure when it exits during an action", () =>
+  run(function* () {
+    const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
+    const { launch } = yield* prepareRun(cwd, { columns: 60, rows: 40 }, [], {
+      command: denoCommand([], root, "examples/repl-bench/tests/fixtures/fractional-repl.ts"),
+    });
+    yield* Stdio.around(
+      {
+        // deno-lint-ignore require-yield
+        *stdout() {},
+      },
+      { at: "min" },
+    );
+    const { dispatch, close } = yield* connectDriver(launch);
+    let failure: unknown;
+    try {
+      yield* dispatch({ action: "wait", text: "never shown", timeout: 60_000 });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof Error, "the wait outlived the REPL");
+    // The refusal is printed after the alternate buffer is released, so it is
+    // on no screen the driver reads; the action's failure has to carry it.
+    const [headline, ...said] = failure.message.split("\n");
+    assert.equal(
+      headline,
+      'wait failed: REPL exited while waiting for "never shown" in viewport:',
+    );
+    assert.deepEqual(said.slice(0, 8), [
+      "xmd repl: the engine placed target at a fractional position " +
+        "(x=0, y=8.5, width=12, height=12); a cell there would name a row and column " +
+        "that do not exist",
+      "  non-whole: y",
+      "  viewport: 60x40",
+      "  layout, innermost first:",
+      "    target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
+      "    parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
+      "    root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
+      `Evidence: ${launch.directory}`,
+    ]);
+    assert.equal((yield* close()).code, 0);
   }));
