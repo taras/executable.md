@@ -161,6 +161,7 @@ import {
 } from "./source-reading.ts";
 import { roundDocument, roundSources, scopeOccurrence } from "./round-document.ts";
 import type { SidekickFeedback } from "./sidekick/model.ts";
+import { replyFailureText } from "./sidekick/model.ts";
 import type { SidekickRoundDelivery } from "./sidekick/history.ts";
 import { inertCommandText } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
@@ -391,6 +392,8 @@ export interface ReplSidekickChatRow {
   readonly hasOutput: boolean;
   /** Why an incomplete attempt stopped, in the terms its record holds. */
   readonly failure: string | undefined;
+  /** On a failed `reply`: how many programs in a row, this one included, failed the check. */
+  readonly refused?: number;
   /**
    * A live candidate whose generation ended with nothing saved.
    *
@@ -5149,7 +5152,7 @@ function sidekickComposedRows(
       items.push(
         text(
           `sidekick:${item.key}`,
-          `  ${reading.agent} (failed): ${item.failure}`,
+          `  ${replyFailureText(reading.agent, item.failure, item.refused)}`,
           styleOf("failed-outcome"),
         ),
       );
@@ -15629,8 +15632,10 @@ function workspaceChatComposed(
       items.push(
         text(
           key,
-          `${reading.agent} (${item.kind === "incomplete" ? "unfinished" : "failed"}): ${
-            item.failure ?? "this turn did not complete"
+          `${
+            item.kind === "incomplete" || item.failure === undefined
+              ? `${reading.agent} (unfinished): ${item.failure ?? "this turn did not complete"}`
+              : replyFailureText(reading.agent, item.failure, item.refused)
           }${noticeLabel}`,
           styleOf("failed-outcome"),
           SIDEKICK_MARK,

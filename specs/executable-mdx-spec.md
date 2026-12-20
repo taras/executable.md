@@ -8585,8 +8585,13 @@ declares Output. Declaration presence stays true when no output-bearing branch
 executes. Sidekick replaces the same preview item with the acknowledged
 evaluated selected result, including ordinary selected partial output; a root
 with no declaration supplies no fallback chat. An admission refusal has no
-partial rendering, and fatal storage, Files, disclosure and cleanup outcomes
-keep their existing classification.
+partial rendering; every root that passed admission has one, empty when it failed
+before rendering anything, so its presence is what tells a host that the root
+began. A root refused for naming components its admitted selection does not
+hold also carries every such name, once each in the order first written, as
+data beside the fixed diagnostic; the diagnostic itself still names nothing.
+Fatal storage, Files, disclosure and cleanup outcomes keep their existing
+classification.
 
 Selection itself adds no durable event. Partial replay rebuilds it through
 ordinary expansion while completed effects restore; completed root replay

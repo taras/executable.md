@@ -5281,6 +5281,7 @@ function savedChatRows(
         // so it cannot depend on whether the response that failed happened to
         // select any Output.
         failure: item.kind === "reply" ? item.failure : undefined,
+        ...(item.kind === "reply" && item.refused !== undefined ? { refused: item.refused } : {}),
         // And the request it answered, where this history establishes one: a
         // reply that says nothing to a person draws no row of its own, and the
         // request is the visible thing a reader sent to that turn can be shown.

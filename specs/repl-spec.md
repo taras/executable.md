@@ -5080,9 +5080,34 @@ the live preview rule under [Who owns what](#who-owns-what) states, and the chat
 then shows the saved turn with this account. The next message from the composer continues the same native
 conversation. A turn that names a native conversation other than the one this
 chat established is not withheld: it keeps the refusal any other credential in
-a record receives, records no completion and delivers nothing. There is no
-limit on how many turns one message may take: each one costs a provider turn, a
-response that asks for nothing ends it, and a provider failure pauses.
+a record receives, records no completion and delivers nothing. One message may
+take any number of turns: each one costs a provider turn, a response that asks
+for nothing ends it, and a provider failure pauses. The one count is of
+refusals.
+
+A response's program is checked whole before anything in it runs. A program
+that fails the check is **refused**: nothing in it ran, and nothing is cut out
+or run partway. The person's row reads `<agent> program refused: <reason>`,
+where a program naming syntax this response may not write gives
+`unknown syntax A, B, C` — every such name, decided only by which syntax is
+admitted and never by guessing at what the agent meant. The agent is told
+`Generated program was refused - nothing ran, because <reason>. Try again using
+only syntax listed by <Syntax />.` Three refusals in a row end the turn: the
+agent is told nothing more, and the row reads `<agent> failed to make progress.
+Program refused 3 times in a row. Last failure was <reason>`. A program that
+passes the check, and a message of the person's own, start the count again.
+The saved reply records how many refusals in a row it makes, so a reopened chat
+reads the same rows.
+
+A program that passes the check and then stops while running has **failed**,
+and the steps before the failure ran; it does not count toward the limit. The
+row reads `<agent> program failed: <reason>`. The agent is told
+`Last step did not finish because of <failure>, it executed up to line <N>.`,
+where `<N>` is the line of the program on which the last step that finished
+was written — each control's intent records that line — or, when no step
+finished, `Last step did not finish because of <failure>, nothing executed
+before it.` After that comes `Output produced by program that executed:` and
+the results of its steps, when it has any.
 
 A delivery is claimed before it is sent, claiming nothing, and established
 afterwards against the turn that carried it: a completed turn whose canonical

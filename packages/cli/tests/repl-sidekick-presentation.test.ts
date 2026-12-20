@@ -4017,7 +4017,9 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     const before = yield* pairBytes(host.root, execution);
     const page = yield* useReplPage({ host, location: `xmd://repl/${execution}/entries` });
     yield* page.until("the cold latest reply", (one) => sidekickShows(one, "ANSWER-10"));
-    yield* chatScroll(page, "up", (one) => sidekickShows(one, "(failed): a generated fragment"));
+    yield* chatScroll(page, "up", (one) =>
+      sidekickShows(one, "program refused: unknown syntax REPL.Delete"),
+    );
     yield* chatScroll(page, "up", (one) => sidekickShows(one, "SPOKE-ALOUD"));
     yield* chatScroll(page, "up", (one) => sidekickShows(one, "[U] run it"));
     expect(sidekickShows(page.screen(), "ANSWER-10")).toBe(false);

@@ -909,11 +909,11 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     // Two turns for one message: the reply, then the correction it was given.
     expect(held.fake.prompts).toHaveLength(2);
     const correction = held.fake.prompts[1] ?? "";
-    expect(correction).toContain("Your response did not finish");
+    expect(correction).toContain("Last step did not finish");
     expect(correction).toContain("controlled ordinary fill failure");
-    // And it is told that what already happened stands, so it continues rather
-    // than repeating effects.
-    expect(correction).toContain("Continue from there rather than repeating it.");
+    // The failing fill is the first step, so no step finished before it.
+    expect(correction).toContain("nothing executed before it");
+    expect(correction).not.toContain("Continue from there rather than repeating it.");
 
     // The answer is the corrected reply, and the partial one is still in the
     // chat beside it.
@@ -945,7 +945,7 @@ describe("Tier R5 — one message becomes one turn, and its reply runs", () => {
     // result there is no heading, because the reply asked one question.
     expect(delivered).toContain("# Entries");
     expect(delivered).not.toContain("## Guide.Entries");
-    expect(delivered).not.toContain("Your response did not finish");
+    expect(delivered).not.toContain("Last step did not finish");
 
     expect(answered.value.turn).toBe(2);
     expect(answered.value.output).toContain("Now I know how to prepare one.");
@@ -2036,7 +2036,9 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     repl.fake.script({ reply: "<Output>Fixed it.</Output>\n" });
 
     yield* sendMessage(page, "remove it");
-    yield* page.until("the recorded reason", (one) => one.shows(`${MOUNTED_AGENT} (failed):`));
+    yield* page.until("the recorded reason", (one) =>
+      one.shows(`${MOUNTED_AGENT} program refused:`),
+    );
     // Its own recorded reason, and not a status this screen composed: what the
     // row says is what the history holds.
     const read = yield* settledReading(repl);
@@ -2056,7 +2058,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     yield* page.until("the corrected reply", (one) => saidBySidekick(one, "Fixed it."));
     expect(yield* composedChat(repl)).toEqual([
       "  you: remove it",
-      `  ${MOUNTED_AGENT} (failed): ${failed.failure}`,
+      `  ${MOUNTED_AGENT} program refused: ${failed.failure}`,
       "  Usage unavailable",
       `  ${MOUNTED_AGENT}: Fixed it.`,
       "  Usage unavailable",
@@ -5540,7 +5542,7 @@ describe("Contributed Sidekick controls", () => {
     expect(outcomes[0]).not.toHaveProperty("observed");
     expect(held.host.fake.prompts).toHaveLength(2);
     expect(held.host.fake.prompts[1]).toBe("null");
-    expect(held.host.fake.prompts[1]).not.toContain("Your response did not finish");
+    expect(held.host.fake.prompts[1]).not.toContain("Last step did not finish");
     expect(saved.filter((record) => record.kind === "response")).toEqual([
       expect.objectContaining({ outcome: { status: "ok" }, hasOutput: false }),
       expect.objectContaining({ outcome: { status: "ok" }, output: "Effect completed." }),

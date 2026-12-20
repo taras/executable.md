@@ -1,4 +1,5 @@
 import { submitObservation } from "./controls.ts";
+import { REFUSAL_LIMIT } from "./feedback.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
 import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
@@ -247,7 +248,29 @@ export type SidekickChatItem =
       readonly hasOutput: boolean;
       /** Why it failed, when it did. A failed reply still shows what it had. */
       readonly failure: string | undefined;
+      /** How many programs in a row, this one included, failed the check. */
+      readonly refused?: number;
     };
+
+/**
+ * What the person's row says about an evaluated reply that failed.
+ *
+ * A refused program failed the check and ran nothing; one refused the limit's
+ * number of times in a row is the turn that gave up. Any other failure stopped
+ * a program while it was running.
+ */
+export function replyFailureText(agent: string, failure: string, refused?: number): string {
+  if (refused === undefined) {
+    return `${agent} program failed: ${failure}`;
+  }
+  if (refused >= REFUSAL_LIMIT) {
+    return (
+      `${agent} failed to make progress. Program refused ${refused} times in a row. ` +
+      `Last failure was ${failure}`
+    );
+  }
+  return `${agent} program refused: ${failure}`;
+}
 
 /**
  * One saved Sidekick turn, as a reading of the work this execution has done.
@@ -1377,6 +1400,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           text: record.output,
           hasOutput: record.hasOutput,
           failure: record.outcome.status === "err" ? record.outcome.error.message : undefined,
+          ...(record.refused === undefined ? {} : { refused: record.refused }),
         });
         break;
       }
