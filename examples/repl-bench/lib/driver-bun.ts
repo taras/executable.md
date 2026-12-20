@@ -219,16 +219,18 @@ export function useDriver(options: Launch) {
     });
 
     /**
-     * A child that exited mid-action, with what it printed on the way out.
+     * A child that exited mid-action: its exit code, then what it printed on
+     * the way out.
      *
      * The REPL reports its own failure on stderr after releasing the alternate
      * buffer, so that text is in the PTY stream but never on a screen this
      * driver reads.
      */
-    function* exitedDuring(description: string): Operation<Error> {
-      yield* eof.operation;
+    function* exitedDuring(during: string): Operation<Error> {
+      const [code] = yield* all([until(owned.exited), eof.operation]);
+      const headline = `REPL exited (${code}) ${during}`;
       const said = finalOutput(Buffer.concat(chunks).toString("utf8"));
-      return new Error(said === "" ? description : `${description}:\n${said}`);
+      return new Error(said === "" ? headline : `${headline}\n${said}`);
     }
 
     function send(input: string | Uint8Array): void {
@@ -249,7 +251,7 @@ export function useDriver(options: Launch) {
           while (true) {
             const next = changed;
             if (exited || ptyEnded) {
-              throw yield* exitedDuring(`REPL exited while waiting for ${label}`);
+              throw yield* exitedDuring(`while waiting for ${label}`);
             }
             const found = read(lastFrame());
             if (found !== undefined) {
@@ -345,10 +347,8 @@ export function useDriver(options: Launch) {
                   return null;
                 })(),
                 (function* () {
-                  const code = yield* until(owned.exited);
-                  throw yield* exitedDuring(
-                    `REPL exited (${code}) before publishing its Sidekick attachment`,
-                  );
+                  yield* until(owned.exited);
+                  throw yield* exitedDuring("before publishing its Sidekick attachment");
                 })(),
                 (function* () {
                   yield* sleep(START_TIMEOUT);
