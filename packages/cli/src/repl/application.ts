@@ -15983,9 +15983,10 @@ function workspaceHeadings(
     head &&
     entry.terminal?.status === "ok" &&
     (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
-  if (activity?.toolCallId !== undefined && activity.finished === undefined) {
-    items.push(line("work:state", activity.label, state.style));
-  }
+  const toolAt =
+    activity?.toolCallId !== undefined && activity.finished === undefined
+      ? items.length
+      : undefined;
   if (runningControl || (completed && view.roundDocument?.inspection !== undefined)) {
     items.push(
       row(
@@ -16001,7 +16002,41 @@ function workspaceHeadings(
       line("work:state", completed && !readingRound ? "completed" : position, state.style),
     );
   }
+  if (toolAt !== undefined && activity !== undefined) {
+    items.splice(
+      toolAt,
+      0,
+      line("work:state", activityLabel(activity.label, items, shown.width), state.style),
+    );
+  }
   return items;
+}
+
+/**
+ * A running tool call's name, in the cells its header row leaves it.
+ *
+ * The name is the agent's — a whole shell command, often — and nothing else
+ * bounds it. The header's trailing group can take a row of its own, but that
+ * row is still `width` cells: what the name may use is what the group's other
+ * parts and the gaps between them leave over, and a name longer than that would
+ * have the engine squeeze it onto a fraction of a cell.
+ */
+function activityLabel(label: string, items: readonly Described[], width?: number): string {
+  if (width === undefined) {
+    return label;
+  }
+  const spec = WORKSPACE_HEADERS.find((header) => header.id === "work");
+  const trailing = new Set(headerKeysOf(spec?.right ?? [], items));
+  const gap = spec?.gap ?? 1;
+  // The gap the engine puts between the spacer and the group, then each part
+  // with the gap after it. Follow is drawn one cell wider than its text.
+  let room = width - gap;
+  for (const one of items.filter((item) => trailing.has(item.key))) {
+    const read = readDescription(one.description);
+    const text = measurementTextOf(read.component, read.input);
+    room -= text.length + (one.key === "work:follow" ? 1 : 0) + gap;
+  }
+  return elided(label, room);
 }
 
 /**
