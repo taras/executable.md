@@ -4,6 +4,7 @@
 <Test name="#971 layout keeps Sidekick visible at each supported width" timeout="40s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
+      <Terminal.WaitForText text="Sessions" row={1} />
       <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="› No Round yet" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
@@ -13,7 +14,7 @@
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
       <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="SIDEKICK" row={1} />
       <Terminal.WaitForText text="History" row={29} />
       <Terminal.Screenshot name="layout-medium" />

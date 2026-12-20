@@ -1891,7 +1891,7 @@ describe("Owned Transcript control geometry", () => {
     const live: ReplLive = { ...IDLE, sidekick: KERNEL_SIDEKICK };
     const state = reduceRepl(
       initialState("owned"),
-      { kind: "conversation-tab", tab: "sessions" },
+      { kind: "select-conversation-tab", tab: "sessions" },
       model,
       live,
     ).state;
@@ -1903,16 +1903,14 @@ describe("Owned Transcript control geometry", () => {
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const sidebar = observed.regionOf("box:sidebar");
-      const participant = observed.keys.find((key) => key.startsWith("sessions:participant:"));
-      if (!participant) {
-        throw new Error("The Sessions tab did not place a participant");
+      expect(within(sidebar, observed.boundsOf("conversation:tab:sessions"))).toBe(true);
+      expect(within(sidebar, observed.boundsOf("conversation:tab:transcript"))).toBe(true);
+      expect(observed.boundsOf("sessions:later")).toBeUndefined();
+      const target = observed.boundsOf("conversation:tab:sessions");
+      if (target === undefined) {
+        throw new Error("the conversation pane placed no Sessions tab");
       }
-      const target = observed.boundsOf(participant);
-      expect(within(sidebar, target)).toBe(true);
-      if (!target) {
-        throw new Error("The participant did not publish a target");
-      }
-      expect(presenter.grid.textIn(target).join(" ")).toContain(" · ");
+      expect(presenter.grid.textIn(target).join(" ")).toContain("Sessions");
     }
   });
 });

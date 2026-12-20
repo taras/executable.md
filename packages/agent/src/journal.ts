@@ -780,7 +780,7 @@ function serializePromptRecord(record: PromptRecord): Json {
     status: record.status,
     text: record.text,
   };
-  if (record.sessionName !== undefined) {
+  if (record.sessionName !== undefined && record.sessionKey.length > 0) {
     payload.sessionName = record.sessionName;
   }
   if (record.agentSessionId !== undefined) {
@@ -963,6 +963,7 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     sequence,
     agent,
     sessionKey,
+    sessionName,
     agentSessionId,
     status,
     stopReason,
@@ -994,7 +995,9 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     if (typeof value.sessionName !== "string") {
       return undefined;
     }
-    record.sessionName = value.sessionName;
+    if (value.sessionName.length > 0) {
+      record.sessionName = value.sessionName;
+    }
   }
   if (typeof agentSessionId === "string") {
     record.agentSessionId = agentSessionId;

@@ -72,16 +72,17 @@ function* nextTurn(page: ReplPage, turn: number): Operation<void> {
   }
 }
 
-// Enter the Transcript from the composer and move past its Round divider.
+// Message -> History -> Transcript; its fixed entry is the Sessions tab.
 function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
   yield* page.until("History focused", (one) => one.shows(">History"));
   yield* page.key("Tab");
   yield* page.until("Sessions tab focused", (one) => one.shows("> Sessions"));
-  yield* page.key("Alt+ArrowDown");
-  yield* page.until("Transcript tab focused", (one) => one.shows("> Transcript"));
+  for (let tick = 0; tick < 30 && !page.screen().shows("── Round 1"); tick += 1) {
+    yield* wheel(page, "up", { row: 6, column: 4 });
+  }
   yield* page.key("ArrowDown");
-  yield* page.until("Round divider focused", (one) => one.shows("> ── Round 1"));
+  yield* page.until("Round 1 divider focused", (one) => one.shows("> ── Round 1"));
   yield* page.key("ArrowDown");
   yield* page.until("first real turn focused", (one) => one.shows(`> [A] ${turnLabel(0)}`));
   for (let turn = 1; turn <= last; turn += 1) {

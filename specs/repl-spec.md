@@ -1020,30 +1020,37 @@ participated. Transcript shows the messages those participants exchanged.
 Both tabs group their rows by the originating Round in admission order. A
 retained turn belongs to the entry whose journal range holds its Prompt. A
 live turn belongs to the entry that started it. Selecting another Round in
-the reader leaves these associations intact. Each inline divider opens that
-Round's recorded Output in the shared Source/Output reader by click or Enter.
+the reader leaves these associations intact. Each inline divider reads
+`── Round n`. A failed, interrupted or running Round adds its status after a
+middle dot: `── Round n · × failed`, `── Round n · ■ interrupted` or
+`── Round n · ● running`. A divider opens that Round's recorded Output in the
+shared Source/Output reader by click or Enter.
 
 Sessions lists each exact participating session once within a Round, in order
 of first participation. The same session can appear in several Rounds. Two
 sessions with equal authored names have separate rows, even when both use the
 same agent. Rows show the agent and authored name, or **Unnamed session** when
-the name is unavailable. The raw provider key is available during inspection.
+the name is unavailable, without raw opaque keys or `from` suffixes. The raw
+provider key and originating Round are available during inspection.
 Neighboring sessions occupy consecutive rows. One blank row separates groups.
 
 Selecting a session opens Transcript filtered by its exact key, with a visible
 filter label and **Clear**. All participating Round dividers retain their
 original order and actions, including Rounds with zero matching messages.
-Clear restores the unfiltered journal order. The first message sits directly
-below its divider. Independent messages have exactly one blank terminal row
-between them. Wrapped text, associated status and diagnostics remain adjacent.
+Clear restores the unfiltered journal order at the unfiltered Transcript's
+saved position: where the reader left it after scrolling away from the latest
+Round, and the latest Round otherwise. The first frame Clear draws is already
+at that position. The first message sits directly below its divider.
+Independent messages have exactly one blank terminal row between them.
+Wrapped text, associated status and diagnostics remain adjacent.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
-Routine end-turn notices, repeated session headings and provider metadata
-stay out of the ordinary feed. The private Sidekick conversation remains in
-its own pane and journal. It has no implicit Round or ordering among entry
-events. Explicitly recorded Round feedback retains its existing association
-and receipt navigation.
+Routine `stopped: end_turn` notices, repeated session headings and provider
+metadata stay out of the ordinary feed. The private Sidekick conversation
+remains in its own pane and journal. It has no implicit Round or ordering among
+entry events. Explicitly recorded Round feedback retains its existing
+association and receipt navigation.
 
 Session names and message text use normal foreground. Agent names and Round
 dividers use muted grey. Active tabs, focus and applicable active states use
@@ -1052,11 +1059,13 @@ A clickable row has a neutral resting appearance and visible keyboard focus.
 
 Each tab retains its selection, keyboard position and scroll independently.
 A message opens its recorded event in the center at wide sizes and inside its
-owning Round at narrow sizes. Back restores the originating filter, focused
-item and physical terminal row. Enter reopens the same event. At the bottom,
-Transcript follows new messages. While reading earlier text, repeated arrivals
-leave that text pinned at the same cell and expose a single **jump to latest**.
-Activating it reveals the newest message, hides the cue and resumes following.
+owning Round at narrow sizes. **Back** or Escape restores the originating tab,
+filter, focused item and physical terminal row. Enter reopens the same event.
+At the bottom, Transcript follows new messages. While reading earlier text,
+repeated arrivals leave that text pinned at the same cell and expose a single
+**jump to latest**. Activating it reveals the newest message, hides the cue and
+resumes following. A REPL that starts or reopens a location opens Transcript
+at its latest Round, following new messages.
 
 Outside the staged workspace the Sessions surface presents its two owners in
 separate sections, Entry agents followed by Sidekick. Each section keeps its
@@ -1126,10 +1135,18 @@ the selected prefix. The same counter rules apply to that summary. Reopening,
 replay and presentation read retained facts without starting provider work or
 writing usage.
 
-A conversation is identified by the provider's exact session key. A queued
-turn whose provider has yet to name a conversation appears in the unfiltered
-reading. The optional authored name reported when a Prompt starts is saved
-alongside the key. Older Prompt records remain readable without this name.
+A conversation is identified by the provider's exact session key, offered in
+Entry agents order and then Sidekick order on the non-staged Sessions surface
+(each owner earliest-observed first) and by originating Round in the staged
+**Sessions** tab. A queued turn whose provider has yet to name a conversation
+appears in the unfiltered reading. The optional authored `<Session name>`
+reported when a Prompt starts is saved alongside the key for display rather than
+as a session key, so two sessions with the same authored name remain distinct by
+provider key; older Prompt records remain readable without this name. A Sidekick
+turn's key is the one its own saved record names — a failed or cancelled record
+included — and an earlier turn's key is never substituted for a later one's.
+The conversation a successful publication names belongs to its own live turn
+before anything is acknowledged, and it still does not make that turn saved.
 
 On the separate two-owner Sessions surface, a conversation filter applies to
 both sections. Each owner supplies its own keys in earliest-observed order.
@@ -1179,8 +1196,13 @@ control belongs to the individual request that is eligible for it. The live exch
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.
 
-Activating a Sidekick turn opens the chat that contains it and brings that turn
-into view. It sets `view=sidekick`, `right=sidekick` and that chat's own
+Older Sidekick chats are currently reachable only through a cold
+`?sidekick=<conversation>` launch; there is no mid-session path to open an older
+chat or activate a Sidekick turn while current work is live (tracked in
+[#1758](https://github.com/taras/executable.md/issues/1758)). When a mid-session
+turn-activation path is present, activating a Sidekick turn opens the chat that
+contains it and brings that turn into view. It sets `view=sidekick`,
+`right=sidekick` and that chat's own
 identifier, and preserves the conversation filter, the saved surface, the
 selected entry and its scopes, the history position and both texts. Bringing the
 turn into view is ordinary process-local window navigation: a copied location
@@ -1221,12 +1243,17 @@ reading to that chat, and it has the usual controls only while it *is* the
 active association. Every other saved chat is read-only: no composer, no
 Send, no Retry, no Configure, no pending question, no Follow, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
-rather than drawn and refused. A current-chat question or Configure drawer is
-hidden while an older chat is read and keeps every value already typed into it.
+rather than drawn and refused. When a mid-session path to an older chat exists
+([#1758](https://github.com/taras/executable.md/issues/1758)), a current-chat
+question or Configure drawer is hidden while an older chat is read and keeps
+every value already typed into it.
 Root actions still check the actual current conversation, so the selector can
 never redirect an operation into old work.
 
-**[Back to current chat]** sits outside the scrolling transcript. It clears only
+**[Back to current chat]** sits outside the scrolling transcript (currently
+reachable only after a cold `?sidekick=` launch; mid-session return to live
+unsent composer text or in-flight work awaits
+[#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
 the chat selector: the Sidekick stays the selected reading, and the current
 message comes back exactly as it was. Selecting Entries, Sessions or Bindings
 keeps the selection available for returning. Background work and resizing never
@@ -2012,7 +2039,7 @@ header. At 72×20 they sit to the left of the draft actions while editing.
 The running bar offers **Stop** for that Round. Output appears on the same
 Round as it arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
-shows the round's `── Round n ──` separator alongside the conversation rows.
+shows the round's `── Round n` divider alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick

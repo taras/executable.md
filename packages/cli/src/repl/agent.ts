@@ -127,7 +127,7 @@ export interface ReplLiveTurn {
   >[];
   readonly agent: string | undefined;
   readonly sessionKey: string | undefined;
-  readonly sessionName?: string;
+  readonly sessionName?: string | undefined;
   readonly agentSessionId: string | undefined;
   readonly status: "completed" | "failed" | "cancelled" | undefined;
   readonly stopReason: string | undefined;
@@ -348,6 +348,7 @@ interface LiveTurn {
   >[];
   agent: string | undefined;
   sessionKey: string | undefined;
+  sessionName: string | undefined;
   agentSessionId: string | undefined;
   status: "completed" | "failed" | "cancelled" | undefined;
   stopReason: string | undefined;
@@ -395,7 +396,9 @@ function frozenTurn(turn: LiveTurn): ReplLiveTurn {
     inputResults: Object.freeze([...turn.inputResults]),
     agent: turn.agent,
     sessionKey: turn.sessionKey,
-    sessionName: turn.slot.activity.sessionName,
+    ...((turn.sessionName ?? turn.slot.activity.sessionName) === undefined
+      ? {}
+      : { sessionName: turn.sessionName ?? turn.slot.activity.sessionName }),
     agentSessionId: turn.agentSessionId,
     status: turn.status,
     stopReason: turn.stopReason,
@@ -708,6 +711,7 @@ export function useReplAgent(
         inputResults: [],
         agent: undefined,
         sessionKey: undefined,
+        sessionName: undefined,
         agentSessionId: undefined,
         status: undefined,
         stopReason: undefined,
@@ -738,6 +742,7 @@ export function useReplAgent(
           ...(event.sessionName === undefined ? {} : { sessionName: event.sessionName }),
         };
         turn.sessionKey = event.session.sessionKey;
+        turn.sessionName = event.sessionName;
         turn.agentSessionId = event.session.agentSessionId;
       } else if (event.type === "tool_activity") {
         const at = yield* ReplClock.operations.now();

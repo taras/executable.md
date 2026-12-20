@@ -516,7 +516,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
       1,
     );
     yield* page.until(
-      "event row in Transcript",
+      "wrapped reply row in Transcript",
       (one) => one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
     );
 
@@ -543,7 +543,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     );
     assertLowerRightReceipt(transcriptReceipt, "Copied 23 characters");
     // Inspection drawer did NOT open; Transcript route stays selected.
-    expect(transcriptReceipt.shows("Round 1 · Agent reply")).toBe(false);
+    expect(transcriptReceipt.shows("Originating Round  Round 1")).toBe(false);
 
     // Scenario 4: press and release on that same Transcript row without dragging.
     const writesBeforeClick = clipboard.writes.length;
@@ -554,11 +554,41 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const opened = yield* page.until(
       "event details opened with full reply text",
       (one) =>
-        one.shows("Round 1 · Agent reply") &&
+        one.shows("Originating Round  Round 1") &&
         one.found("Three items matched.", roundPaneScope(one)) === 1,
     );
-    expect(opened.shows("Round 1 · Agent reply")).toBe(true);
+    expect(opened.shows("Originating Round  Round 1")).toBe(true);
     expect(clipboard.writes).toHaveLength(writesBeforeClick);
+  });
+
+  it("Clicking an in-flight Transcript turn inspects its observed live state, never a completed outcome", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+
+    page.repl.fake.script({ held: true, reply: "Ledger checked." });
+    yield* intoDraft(page);
+    yield* page.type('<Session name="review"><Prompt text="Check ledger" /></Session>');
+    yield* page.until("draft holds prompt", (one) => one.shows("Check ledger"));
+    yield* page.press("Submit", { onRow: "Discard" });
+    const running = yield* page.until("in-flight turn row in Transcript", (one) => {
+      const scope = transcriptPaneScope(one);
+      return (
+        one.found("Check ledger", scope) === 1 &&
+        (one.found("queued", scope) === 1 || one.found("streaming", scope) === 1)
+      );
+    });
+    const live =
+      running.found("streaming", transcriptPaneScope(running)) === 1 ? "streaming" : "queued";
+
+    yield* page.click(running.locate("Check ledger", transcriptPaneScope(running)));
+    const opened = yield* page.until("live turn inspection", (one) =>
+      one.shows("Originating Round  Round 1"),
+    );
+    expect(opened.shows("Round 1 · ✓ completed")).toBe(false);
+    expect(opened.shows(`Round 1 · ● ${live}`)).toBe(true);
+    expect(clipboard.writes).toHaveLength(0);
+    page.repl.fake.releaseTurn();
   });
 
   it("Transcript drag on a failed turn copies only the prompt text and excludes the failure row", function* () {

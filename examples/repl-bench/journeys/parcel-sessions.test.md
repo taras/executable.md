@@ -82,11 +82,14 @@
           <Terminal.WaitForText text="Six blue cartons are ready." />
           <Terminal.WaitForText text="Clear" as="clear" />
           <Terminal.Click at={clear} />
-          <Terminal.WaitForText text="north Count" />
+          <Terminal.WaitForText text="── Round 479" />
+          <Terminal.WaitForText text="north Prepare the final" />
+          <Terminal.WaitForText text="north Count" present={false} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
           <Terminal.Click at={sessions} />
-          <Terminal.WaitForText text="north Count" />
+          <Terminal.WaitForText text="── Round 479" />
+          <Terminal.WaitForText text="north Prepare the final" />
           <Terminal.WaitForText text="Private loading code confirmed." present={false} />
           <Terminal.Screenshot name="parcel-compact" />
         </XMD.Repl>

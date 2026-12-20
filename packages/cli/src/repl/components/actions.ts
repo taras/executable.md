@@ -388,9 +388,25 @@ export type ReplAction =
    * names a conversation at all, is the root's to resolve against the reading it
    * holds.
    */
-  | { readonly kind: "select-session"; readonly session: string }
+  | { readonly kind: "select-session"; readonly session: string; readonly fromKey?: string }
   /** Show every conversation again. Distinct from selecting one, so it cannot be a key nobody has. */
   | { readonly kind: "all-sessions" }
+  /** Switch between the peer Sessions and Transcript tabs. */
+  | { readonly kind: "select-conversation-tab"; readonly tab: "sessions" | "transcript" }
+  /** Open a Round's Output in the shared Source/Output reader from a Round divider. */
+  | { readonly kind: "open-round-output"; readonly entry: string; readonly fromKey?: string }
+  /** Open a recorded Transcript event for inspection in the center pane or owning Round. */
+  | {
+      readonly kind: "inspect-transcript-event";
+      readonly turnKey: string;
+      readonly entry: string;
+      readonly marker?: string;
+      readonly fromKey: string;
+    }
+  /** Return from a conversation-opened Round or event inspection to the originating tab, filter, focus and row. */
+  | { readonly kind: "return-from-conversation" }
+  /** Jump the Transcript feed to the newest message and resume following arrivals. */
+  | { readonly kind: "jump-transcript-latest" }
   /**
    * Show the Transcript's conversation choices, or put them away again.
    *
@@ -399,8 +415,6 @@ export type ReplAction =
    * chosen exactly as it stands, because dismissing a chooser is not a choice.
    */
   | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
-  /** Return the Transcript feed to its newest event and resume following it. */
-  | { readonly kind: "jump-transcript" }
   /** Open the drawer over the one pending permission request this key names. */
   | { readonly kind: "select-permission"; readonly request: string }
   /** Answer the selected request with one option the provider offered. */
