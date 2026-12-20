@@ -9,6 +9,7 @@
         <Let as="edge" value={size[0] === 160 ? "│   " : "   "} />
         <Terminal.WaitForText text={edge+"[S] Label checked."} />
         <Terminal.WaitForText text="Stop" present={false} />
+        <Terminal.WaitForText text={edge+"[S] Automatic feedback"} />
         <Terminal.WaitForText text={edge+"[S] Label checked."} as="settled" />
         <Let as="left" value={size[0] === 160 ? settled.column + 1 : 0} />
         <Let as="blank" value={" ".repeat(size[0] - left)} />

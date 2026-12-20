@@ -49,8 +49,9 @@
       <XMD.Repl.SidekickPrompt text="Show the formatting fixture." as="turn" />
       <AssertStringIncludes actual={turn.output} expected="Reading cart.md." />
       <Terminal.WaitForText text="items.reduce" as="indented" />
-      <Terminal.WaitForText text="[S] Reading cart.md." row={indented.row - 2} as="preview" />
-      <Terminal.WaitForText text="· completed" row={preview.row} present={false} />
+      <Terminal.WaitForText text="[S] Reading cart.md." row={indented.row - 2} />
+      <Terminal.WaitForText text="› No Round yet" row={1} />
+      <Terminal.WaitForText text="· completed" present={false} />
       <Terminal.Screenshot name="trimmed-output" />
 
       <Repl.Focus.Message />

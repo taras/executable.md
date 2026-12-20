@@ -17,6 +17,7 @@
       <ReplBench.WaitForText text="turn-12" present={false} />
     </ReplBench.Region>
     <ReplBench.WaitForText text="[S] Reply witness 12." as="latest" />
+    <ReplBench.WaitForText text="turn-00" present={false} />
     <ReplBench.Scroll delta={-30} at={latest} />
     <ReplBench.WaitForText text="turn-00" as="first" />
     <ReplBench.WaitForText text="turn-01" as="second" />

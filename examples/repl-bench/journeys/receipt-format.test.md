@@ -16,24 +16,23 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Repl.Focus.Message />
       <If condition={size[0] === 72}>
-        <Try>
-          <Terminal.WaitForText text="jump to latest" as="latest" timeout="2s" />
-          <Terminal.Click at={latest} />
-          <Catch></Catch>
-        </Try>
+        <Terminal.WaitForText text="jump to latest" present={false} />
         <Terminal.WaitForText text="[S] Parcel lines recorded." as="newest" />
         <Terminal.Scroll at={newest} delta={-1} />
       </If>
       <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
       <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+3,column: round.column+4}} />
-      <Terminal.WaitForText text="[S] Automatic feedback" at={{row:round.row+5,column:round.column}} />
-      <If condition={size[0] === 72}>
-        <Terminal.Scroll at={round} delta={1} />
-        <Terminal.WaitForText text="[S] Parcel lines recorded." />
+      <Terminal.WaitForText text="[S] Automatic feedback" at={{row:round.row+5,column:round.column}} as="automatic" />
+      <If condition={size[0] === 160}>
+        <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:automatic.row+1,column:automatic.column+4}} />
+        <Else>
+          <Terminal.Scroll at={round} delta={1} />
+          <Terminal.WaitForText text="[S] Parcel lines recorded." />
+          <Terminal.WaitForText text="[S] Automatic feedback" as="scrolled" />
+          <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:scrolled.row+1,column:scrolled.column+4}} />
+        </Else>
       </If>
-      <Terminal.WaitForText text="[S] Automatic feedback" as="automatic" />
-      <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:automatic.row+1,column:automatic.column+4}} />
       <If condition={size[0] === 72}>
         <Terminal.WaitForText text="Round 7 · ✓ completed" row={18} />
       </If>
