@@ -66,7 +66,7 @@ import type { ElicitationRequest } from "@executablemd/core";
 
 import { useReplElicitation } from "../elicitation.ts";
 import type { ReplElicitations } from "../elicitation.ts";
-import { ELICIT_CONTROL } from "./controls.ts";
+import { ELICIT_CONTROL, writtenAt } from "./controls.ts";
 import type { ControlJournal } from "./controls.ts";
 
 /** The Sidekick's questions, and the seam that files each one. */
@@ -116,7 +116,9 @@ export function* useSidekickQuestions(): Operation<SidekickAsking> {
       // Before the asking. A question waiting when a process stops has an
       // intent and no outcome, which is exactly what an interrupted operation
       // looks like everywhere else in this history.
+      const position = yield* writtenAt();
       const order = yield* journal.began({
+        ...(position === undefined ? {} : { position }),
         component: ELICIT_CONTROL,
         // The rendered request and nothing else. The schema is the reply's own
         // and the answer is retained by the outcome below; what a person or a
@@ -131,7 +133,7 @@ export function* useSidekickQuestions(): Operation<SidekickAsking> {
         // told, because it wrote the schema and the refusal says what the form
         // language accepts.
         const failure = error instanceof Error ? error : new Error(String(error));
-        yield* journal.settled(order, { ok: false, error: failure });
+        yield* journal.failed(order, failure);
         throw failure;
       }
       // Deliberately not in a `finally`. A halted question resolved nothing, so
@@ -139,7 +141,7 @@ export function* useSidekickQuestions(): Operation<SidekickAsking> {
       // the absence of a completed operation rather than a receipt saying so.
       const projected = projectElicitationAnswer(request.schema, answer);
       if (!projected.ok) {
-        yield* journal.settled(order, projected);
+        yield* journal.failed(order, projected.error);
         throw projected.error;
       }
       yield* journal.settled(order, Ok(projected.value), projected.value);

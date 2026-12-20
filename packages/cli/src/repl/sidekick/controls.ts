@@ -59,8 +59,8 @@ import type { ReplTesting, ReplTestReport } from "./testing.ts";
 
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
-import { content, hasBinding } from "@executablemd/core";
-import type { InvocationForm } from "@executablemd/core";
+import { content, getExpansion, hasBinding } from "@executablemd/core";
+import type { InvocationForm, SourcePosition } from "@executablemd/core";
 import type {
   FunctionComponentDefinition,
   GeneratedEffect,
@@ -219,6 +219,23 @@ export function submitReceipt(
 export interface ControlOccurrence {
   readonly component: string;
   readonly arguments: Json;
+  /** Where the invoking element was written, when it carries a position. */
+  readonly position?: Readonly<SourcePosition>;
+}
+
+/**
+ * Where the control running now was written.
+ *
+ * Read inside the control's own body, which is where core has published that
+ * element's expansion; a read anywhere else answers for some other element.
+ * Outside an expansion there is no element and so no position.
+ */
+export function* writtenAt(): Operation<Readonly<SourcePosition> | undefined> {
+  try {
+    return (yield* getExpansion()).position;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -243,6 +260,14 @@ export interface ControlJournal {
    */
   began(occurrence: ControlOccurrence, reserved?: ReservedSlot): Operation<number>;
   settled(order: number, outcome: Result<unknown>, observed?: Json): Operation<void>;
+  /**
+   * Record that this control raised `error` and did not finish.
+   *
+   * The same durable outcome as settling with that failure. Kept apart because
+   * a control that answered with a failure finished and the program went on,
+   * while one that raised is the step a failed program stopped at.
+   */
+  failed(order: number, error: Error): Operation<void>;
 }
 
 /** The entry slot a Submit intent binds, so a dead process can be reconciled. */
@@ -484,13 +509,17 @@ function* settled<T>(
   work: () => Operation<Result<T>>,
   observed?: (value: T) => Json,
 ): Operation<Result<T>> {
-  const order = yield* journal.began(occurrence);
+  const position = yield* writtenAt();
+  const order = yield* journal.began({
+    ...occurrence,
+    ...(position === undefined ? {} : { position }),
+  });
   let answer: Result<T>;
   try {
     answer = yield* work();
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error));
-    yield* journal.settled(order, Err(failure));
+    yield* journal.failed(order, failure);
     throw failure;
   }
   yield* journal.settled(
@@ -890,9 +919,11 @@ export function sidekickMutations(
         if (typeof source !== "string" || typeof destination !== "string") {
           throw new Error("REPL.ImportAsset requires source and destination");
         }
+        const position = yield* writtenAt();
         const order = yield* journal.began({
           component: "REPL.ImportAsset",
           arguments: { source, destination },
+          ...(position === undefined ? {} : { position }),
         });
         const answer = yield* requests.importAsset(source, destination);
         yield* journal.settled(order, answer, answer.ok ? answer.value : undefined);

@@ -366,7 +366,9 @@ function journalOf(asked: Asked): ControlJournal {
   return {
     // deno-lint-ignore require-yield
     *began(occurrence): Operation<number> {
-      asked.began.push(occurrence);
+      // What the element asked for. Where it was written is the response
+      // journal's concern, proved where that journal records it.
+      asked.began.push({ component: occurrence.component, arguments: occurrence.arguments });
       return asked.began.length - 1;
     },
     // deno-lint-ignore require-yield
@@ -376,6 +378,10 @@ function journalOf(asked: Asked): ControlJournal {
         ok: outcome.ok,
         ...(observed === undefined ? {} : { observed }),
       });
+    },
+    // deno-lint-ignore require-yield
+    *failed(order): Operation<void> {
+      asked.settled.push({ order, ok: false });
     },
   };
 }

@@ -8629,8 +8629,11 @@ only its declared identity implementations selected by canonical resolution.
 Core captures callbacks before install. `before(observation)` runs after input
 validation; `after(observation, outcome, cancelled)` runs after ordered invocation
 cleanup and declared return acceptance, before caller binding/rendering. Observation
-is a detached deeply frozen `{ component, props }` snapshot of validated ordinary
-inputs with defaults, excluding as, slot, captures and content. The same fresh
+is a detached deeply frozen `{ component, props, position? }` snapshot of validated
+ordinary inputs with defaults, excluding as, slot, captures and content, and of
+where the invoked element was written — the same position its own expansion
+carries (§5.6), absent for an element with none. `before` runs before the body
+publishes that expansion, so the observation is where its location is read. The same fresh
 object correlates both independently optional callbacks for that call.
 
 Before rejection prevents body work and still reaches after. After observes the

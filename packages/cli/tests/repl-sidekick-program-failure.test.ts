@@ -20,6 +20,9 @@ import { sidekickChatRows } from "../src/repl/program.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import type { SidekickReading } from "../src/repl/sidekick/model.ts";
 import { AGENT, records, useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import { content, formDispatcher } from "@executablemd/core";
+import { Plugin } from "@executablemd/core/api";
+import type { ReplPluginInstallation } from "../api.ts";
 import type { Harness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const FILE = "packages/cli/tests/repl-sidekick-program-failure.test.ts";
@@ -214,7 +217,12 @@ describe("#1759 — a refused program is named, limited and never called partial
     // The step that finished, after the stop.
     const output = told.indexOf("Output produced by program that executed:");
     expect(output).toBeGreaterThan(told.indexOf(STOPPED));
-    expect(told.indexOf("## REPL.Bindings")).toBeGreaterThan(output);
+    // One completed step, so its result stands alone after the heading — and
+    // the step that raised is the stop above, not a result beside it.
+    // Exactly the one completed result — the empty binding map — with no
+    // heading, because there is one.
+    expect(told.slice(output)).toBe("Output produced by program that executed:\n\n{}");
+    expect(told.split("controlled ordinary fill failure")).toHaveLength(2);
     expect(told).not.toContain("Continue from there rather than repeating it.");
 
     const [failed] = yield* replies(held);
@@ -237,10 +245,108 @@ describe("#1759 — a refused program is named, limited and never called partial
     expect(told).toContain("nothing executed before it");
     expect(told).not.toMatch(/up to line \d+/);
     expect(told).not.toContain(REFUSED);
+    // No step completed, so there is no output section and the raised step is
+    // told once, as the stop.
+    expect(told).not.toContain("Output produced by program that executed:");
+    expect(told).not.toContain("REPL.EntryInput");
+    expect(told.split("controlled ordinary fill failure")).toHaveLength(2);
 
     const [failed] = yield* replies(held);
     expect(failed?.refused).toBe(undefined);
     const rows = yield* chatRows(held);
     expect(rows.some((one) => one.startsWith(`${AGENT} program failed:`))).toBe(true);
   });
+
+  it("PF7: a contributed control records the line it was written on, nested or not, before a runtime failure", function* () {
+    const calls: string[] = [];
+    const held = yield* useHarness("fail-here", { plugins: [notedPlugin(calls)] });
+    held.fake.script({
+      reply: [
+        "<Noted>",
+        "<Noted />",
+        "</Noted>",
+        "",
+        "<Noted />",
+        "<REPL.EntryInput>fail-here</REPL.EntryInput>",
+        "",
+      ].join("\n"),
+    });
+    held.fake.script({ reply: "<Output>Recovered.</Output>\n" });
+
+    yield* send(held, "go");
+
+    // Each intent carries its own element's line: the nested one is not its
+    // enclosing element's, and none is missing.
+    const intents = (yield* records(held.execution)).flatMap((one) =>
+      one.kind === "control" ? [{ component: one.component, line: one.line }] : [],
+    );
+    expect(intents).toEqual([
+      { component: "Noted", line: 1 },
+      { component: "Noted", line: 2 },
+      { component: "Noted", line: 5 },
+      { component: "REPL.EntryInput", line: 6 },
+    ]);
+    // All three contributed bodies finished before the fill raised.
+    expect(calls).toEqual(["read", "write", "read"]);
+
+    expect(held.fake.prompts).toHaveLength(2);
+    const told = held.fake.prompts[1] ?? "";
+    expect(told).toContain(STOPPED);
+    expect(told.match(/up to line (\d+)/)?.[1]).toBe("5");
+    const produced = told.slice(told.indexOf("Output produced by program that executed:"));
+    expect(produced).toContain("## Noted");
+    expect(produced).not.toContain("REPL.EntryInput");
+  });
 });
+
+/**
+ * One contributed Sidekick control with both forms and no state of its own.
+ *
+ * The paired form renders its content, so a control written inside it is
+ * invoked while the outer element is still expanding.
+ */
+function notedPlugin(calls: string[]) {
+  return Plugin({
+    name: "noted-witness",
+    // deno-lint-ignore require-yield
+    *install(): Operation<ReplPluginInstallation> {
+      return {
+        repl: {
+          components: [
+            {
+              name: "Noted",
+              origin: "test://noted",
+              props: { type: "object", properties: {}, additionalProperties: false },
+              generated: {
+                "self-closing": {
+                  identity: "https://executable.md/test/noted/read",
+                  effect: "read",
+                },
+                paired: { identity: "https://executable.md/test/noted/write", effect: "write" },
+              },
+              factory(claim) {
+                const body = (form: string) =>
+                  function* (
+                    _props: unknown,
+                    invocation: Parameters<typeof claim>[0],
+                  ): Operation<unknown> {
+                    yield* claim(invocation);
+                    if (form === "write") {
+                      yield* content();
+                    }
+                    calls.push(form);
+                    return `noted ${form}`;
+                  };
+                return formDispatcher({
+                  forms: "both",
+                  "self-closing": body("read"),
+                  paired: body("write"),
+                });
+              },
+            },
+          ],
+        },
+      };
+    },
+  });
+}

@@ -331,6 +331,9 @@ function control(root: Root, source: string, stream = new InMemoryStream()) {
       *settled(_order, _outcome, observed) {
         observations.push(observed);
       },
+      *failed() {
+        observations.push(undefined);
+      },
     };
     const requests = sidekickRequests(root.reads, function* () {
       throw new Error("Inspection submitted an entry.");

@@ -218,6 +218,8 @@ describe("Tier R6 — Stop ends the asking and nothing else", () => {
       },
       // deno-lint-ignore require-yield
       *settled(): Operation<void> {},
+      // deno-lint-ignore require-yield
+      *failed(): Operation<void> {},
     };
     const session: AdmittingSession = {
       entries: () => Ok([]),
@@ -963,12 +965,15 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     // be presented fails the reply that asked it.
     expect(replied(held, 1).failure).toContain("bounded form language");
 
-    // And the reply was told, labelled with the component that failed, so its
+    // And the reply was told the question is the step it stopped at, so its
     // next response can ask something this surface can draw. The refusal names
-    // the subset, which is the teaching.
+    // the subset, which is the teaching; the step that raised is that stop and
+    // not a completed result beside it.
     const told = held.fake.prompts[1] ?? "";
-    expect(told).toContain("Elicit");
+    expect(told).toContain("Last step did not finish because of");
     expect(told).toContain("a closed object of string fields");
+    expect(told).toContain("nothing executed before it");
+    expect(told).not.toContain("Output produced by program that executed:");
   });
 });
 
