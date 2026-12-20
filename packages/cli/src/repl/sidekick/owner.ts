@@ -803,6 +803,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           *settled(order, outcome, observed): Operation<void> {
             yield* servingNow().journal.settled(order, outcome, observed);
           },
+          *failed(order, error): Operation<void> {
+            yield* servingNow().journal.failed(order, error);
+          },
         },
         assembly.repl ?? [],
         (error) => servingNow().failed(error),
@@ -2608,6 +2611,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       let pairs = 0;
       let importFailure: Error | undefined;
       const imports = new Set<number>();
+      /** The controls of this response that raised rather than answered. */
+      const raised = new Set<number>();
       let submitOrder: number | undefined;
       const journal: ControlJournal = {
         *began(occurrence, reserved): Operation<number> {
@@ -2642,6 +2647,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             }
             throw error;
           }
+        },
+        *failed(order, error): Operation<void> {
+          // Held for this response alone: the record is the same failure either
+          // way, and only this response's feedback asks which step it stopped at.
+          raised.add(order);
+          yield* journal.settled(order, Err(error));
         },
       };
       /**
@@ -3204,7 +3215,19 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // more: another try is another guess, and the turn ends with the row
       // saying so.
       const retained = yield* paired.writer.readAll();
-      const results = designatedResults(retained, at, refused, designated);
+      // A failed program is told what its completed steps produced. The step it
+      // stopped at is the failure itself, stated once, ahead of them.
+      const completed =
+        program?.kind === "failed"
+          ? retained.filter(
+              (record) =>
+                record.kind !== "control-outcome" ||
+                record.conversation !== at.conversation ||
+                record.response !== at.response ||
+                !raised.has(record.order),
+            )
+          : retained;
+      const results = designatedResults(completed, at, refused, designated);
       const next =
         refusals >= REFUSAL_LIMIT
           ? undefined
