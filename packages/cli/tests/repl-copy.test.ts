@@ -509,14 +509,14 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const page = yield* useReplPage({ size: WIDE });
 
     const fullEvent = "Receipt A17 reconciled. Three items matched.";
-    page.repl.fake.script({ reply: "Reconciled ok." });
+    page.repl.fake.script({ reply: fullEvent });
     yield* submitRoundSource(
       page,
-      `<Session name="review"><Prompt text=${JSON.stringify(fullEvent)} /></Session>\n`,
+      '<Session name="reconcile"><Prompt text="reconcile status" /></Session>\n',
       1,
     );
     yield* page.until(
-      "truncated event row in Transcript",
+      "wrapped reply row in Transcript",
       (one) => one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
     );
 
@@ -533,15 +533,15 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(rowStart, rowRightEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toHaveLength(1);
-    expect(clipboard.writes[0]).toBe("Receipt A17 reconciled. Thr");
+    expect(clipboard.writes[0]).toBe("Receipt A17 reconciled.");
     expect(clipboard.writes[0]).not.toContain("\u2026");
     expect(clipboard.writes[0]).not.toContain("Three items matched.");
     expect(clipboard.writes[0]).not.toContain("[A]");
     const transcriptReceipt = yield* page.until(
       "Transcript copy receipt matching exact visible character count",
-      (one) => one.shows("Copied 27 characters"),
+      (one) => one.shows("Copied 23 characters"),
     );
-    assertLowerRightReceipt(transcriptReceipt, "Copied 27 characters");
+    assertLowerRightReceipt(transcriptReceipt, "Copied 23 characters");
     // Inspection drawer did NOT open; Transcript route stays selected.
     expect(transcriptReceipt.shows("Originating Round  Round 1")).toBe(false);
 
@@ -561,7 +561,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(clipboard.writes).toHaveLength(writesBeforeClick);
   });
 
-  it("Transcript drag on a failed turn copies only the prompt text and excludes the failure row", function* () {
+  it("Clicking an in-flight Transcript turn inspects its observed live state, never a completed outcome", function* () {
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
@@ -571,12 +571,39 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.type('<Session name="review"><Prompt text="Check ledger" /></Session>');
     yield* page.until("draft holds prompt", (one) => one.shows("Check ledger"));
     yield* page.press("Submit", { onRow: "Discard" });
-    const ready = yield* page.until("running turn row in Transcript", (one) => {
+    const running = yield* page.until("in-flight turn row in Transcript", (one) => {
       const scope = transcriptPaneScope(one);
       return (
         one.found("Check ledger", scope) === 1 &&
         (one.found("queued", scope) === 1 || one.found("streaming", scope) === 1)
       );
+    });
+    const live =
+      running.found("streaming", transcriptPaneScope(running)) === 1 ? "streaming" : "queued";
+
+    yield* page.click(running.locate("Check ledger", transcriptPaneScope(running)));
+    const opened = yield* page.until("live turn inspection", (one) =>
+      one.shows("Originating Round  Round 1"),
+    );
+    expect(opened.shows("Round 1 · ✓ completed")).toBe(false);
+    expect(opened.shows(`Round 1 · ● ${live}`)).toBe(true);
+    expect(clipboard.writes).toHaveLength(0);
+    page.repl.fake.releaseTurn();
+  });
+
+  it("Transcript drag on a failed turn copies only the prompt text and excludes the failure row", function* () {
+    const clipboard = createControlledClipboard("confirm");
+    yield* clipboard.install();
+    const page = yield* useReplPage({ size: WIDE });
+
+    page.repl.fake.script({ failure: "provider timeout" });
+    yield* intoDraft(page);
+    yield* page.type('<Session name="ledger"><Prompt text="Check ledger" /></Session>');
+    yield* page.until("ledger source", (one) => one.shows("</Session>"));
+    yield* page.press("Submit", { onRow: "Discard" });
+    const ready = yield* page.until("failed turn row in Transcript", (one) => {
+      const scope = transcriptPaneScope(one);
+      return one.found("Check ledger", scope) === 1 && one.found("provider timeout", scope) === 1;
     });
 
     const tScope = transcriptPaneScope(ready);
@@ -588,14 +615,12 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(start, pastRowEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toEqual(["Check ledger"]);
-    expect(clipboard.writes[0]).not.toContain("queued");
+    expect(clipboard.writes[0]).not.toContain("provider timeout");
     expect(clipboard.writes[0]).not.toContain("\u2026");
-    const receipt = yield* page.until(
-      "non-completed turn copy receipt excluding status suffix",
-      (one) => one.shows("Copied 12 characters"),
+    const receipt = yield* page.until("failed turn copy receipt excluding status suffix", (one) =>
+      one.shows("Copied 12 characters"),
     );
     assertLowerRightReceipt(receipt, "Copied 12 characters");
-    page.repl.fake.releaseTurn();
   });
 
   it("Scenario 6: Round Output and receipt details use pane-local selection without cross-pane leakage", function* () {

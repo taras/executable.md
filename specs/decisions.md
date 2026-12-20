@@ -1100,5 +1100,10 @@ latest Round otherwise. The first frame Clear draws is already at that
 position. Clear and a tab change restored focus to a tab heading, and the
 window kept its stored offset for any focus restore. Without a saved position
 that offset was the top of the reading, so the first frame showed the first
-Round and the next frame jumped to the latest. A focus restore now holds the
-window only for a row the reading draws.
+Round and the next frame jumped to the latest. The same held offset applied
+when Clear or a tab return restored a row the reader had focused while
+following, so growth or a resize while away drew an older Round and stopped
+following. Only **Back**, which returns a row to its physical terminal row,
+now holds a following reading at its stored offset. Clear and a tab return
+still restore focus to the remembered row when the latest Round's frame
+draws it.

@@ -4689,4 +4689,122 @@ describe("PV3: Clear lands where the unfiltered Transcript belongs on its first 
     expect(transcriptWindow(restored).from).toBe(saved);
     expect(transcriptWindow(yield* commit()).from).toBe(saved);
   });
+  it("follows the latest Round on Clear and on returning to the tab after a row was focused while following, through resizes", function* () {
+    const scripts = Object.fromEntries(
+      Array.from({ length: 16 }, (_, at): [string, Script] => [`turn-${at}`, {}]),
+    );
+    const source = Array.from(
+      { length: 16 },
+      (_, at) => `<Session name="person-${at}"><Prompt text="turn-${at}" /></Session>`,
+    ).join("");
+    const { session } = yield* asking(scripts, "approve-reads", source);
+    yield* until(session, "sixteen recorded turns", () => recorded(session) === 16);
+    let size = WIDE;
+    const presenter = yield* usePresenter(size);
+    let state: ReplState = {
+      ...onSessions(session),
+      restore: { kind: "focus", key: "conversation:tab:transcript" },
+    };
+    function currentKey() {
+      const node = presenter.tree.focused();
+      return node === undefined ? undefined : presenter.tree.keyOf(node);
+    }
+    function* commit() {
+      const view = withWorkspace(
+        reading(state, session, size, currentKey()),
+        workspaceOf(session.model),
+      );
+      const frame = yield* presenter.commit(view);
+      state = focusSettled(view, currentKey(), frame.committed.admission);
+      return frame;
+    }
+    function* act(action: ReplAction) {
+      state = reduceRepl(
+        state,
+        action,
+        session.model,
+        liveReading(session),
+        presenter.last()?.committed.admission,
+      ).state;
+      return yield* commit();
+    }
+    function* send(key: ReplKey) {
+      const result = yield* presenter.tree.dispatch({ kind: "key", key });
+      if (!result.ok) {
+        throw result.error;
+      }
+      if (result.value.outcome === "action") {
+        state = reduceRepl(
+          state,
+          result.value.action,
+          session.model,
+          liveReading(session),
+          presenter.last()?.committed.admission,
+        ).state;
+      }
+      return yield* commit();
+    }
+    function* resized(next: { readonly columns: number; readonly rows: number }) {
+      size = next;
+      presenter.resize(next);
+      return yield* commit();
+    }
+    function transcriptWindow(frame: {
+      readonly committed: { readonly admission: ReplAdmission };
+    }) {
+      const window = frame.committed.admission.windows.get(SESSIONS_WINDOW);
+      if (window === undefined) {
+        throw new Error("the frame measured no Transcript window");
+      }
+      return window;
+    }
+    const latestOf = (window: { readonly total: number; readonly capacity: number }) =>
+      Math.max(0, window.total - window.capacity);
+    // A row focused in place: the reader moved into the following reading
+    // without scrolling it away from its latest Round.
+    function* focusRowWhileFollowing() {
+      const opened = transcriptWindow(yield* commit());
+      expect(opened.from).toBe(latestOf(opened));
+      expect(currentKey()).toBe("conversation:tab:transcript");
+      const moved = transcriptWindow(yield* send("ArrowDown"));
+      expect(currentKey()?.startsWith("sessions:turn:")).toBe(true);
+      expect(state.conversationFocus?.transcript?.["*"]).toBe(currentKey());
+      expect(moved.from).toBe(latestOf(moved));
+      expect(state.viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
+    }
+
+    yield* focusRowWhileFollowing();
+    const listed = yield* act({ kind: "select-conversation-tab", tab: "sessions" });
+    const participant = listed.keys.find((key) => key.startsWith("sessions:participant:entry-1:"));
+    if (participant === undefined) {
+      throw new Error("the Sessions tab listed no participant");
+    }
+    yield* act({
+      kind: "select-session",
+      session: participant.slice("sessions:participant:entry-1:".length),
+    });
+    // The latest Round moves while filtered: a narrower, shorter terminal
+    // holds fewer rows of the same reading.
+    yield* resized(MEDIUM);
+    const cleared = transcriptWindow(yield* act({ kind: "all-sessions" }));
+    expect(state.route.session).toBeUndefined();
+    expect(latestOf(cleared)).toBeGreaterThan(0);
+    expect(cleared.from).toBe(latestOf(cleared));
+    const settledClear = transcriptWindow(yield* commit());
+    expect(settledClear.from).toBe(latestOf(settledClear));
+    expect(state.viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
+
+    // The same through a tab return instead of Clear.
+    state = { ...state, restore: { kind: "focus", key: "conversation:tab:transcript" } };
+    yield* focusRowWhileFollowing();
+    yield* act({ kind: "select-conversation-tab", tab: "sessions" });
+    yield* resized(NARROW);
+    const returned = transcriptWindow(
+      yield* act({ kind: "select-conversation-tab", tab: "transcript" }),
+    );
+    expect(returned.from).toBe(latestOf(returned));
+    const settledReturn = transcriptWindow(yield* commit());
+    expect(settledReturn.from).toBe(latestOf(settledReturn));
+    expect(state.viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
+  });
 });

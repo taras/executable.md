@@ -1157,7 +1157,15 @@ export type ReplFocusRestore =
    * moves to show it in the frame that focuses it, and keeps that position.
    */
   | { readonly kind: "reveal"; readonly key: string }
-  | { readonly kind: "focus"; readonly key: string };
+  /**
+   * A control to focus where the window already is.
+   *
+   * `pinned` holds a following Transcript at its stored offset for the row,
+   * which **Back** asks for to return that row to its physical terminal row.
+   * Otherwise a following reading stays at its latest Round, and the control is
+   * focused when that frame draws it.
+   */
+  | { readonly kind: "focus"; readonly key: string; readonly pinned?: true };
 
 /**
  * The saved turn a selection asked to be shown, until a frame can show it.
@@ -3774,7 +3782,7 @@ export function reduceRepl(
           conversationReturn: undefined,
           inspection: undefined,
           viewports: nextViewports,
-          restore: Object.freeze({ kind: "focus" as const, key: origin.focus }),
+          restore: Object.freeze({ kind: "focus" as const, key: origin.focus, pinned: true }),
         },
         model,
         {
@@ -11092,12 +11100,15 @@ function inspectionReading(
     }
     const entry = view.model.entries.find((candidate) => candidate.key === turn.entry);
     const roundNumber = entry?.order;
+    // A turn with no outcome yet names only what has been observed of it.
     const statusWord =
       turn.status === "cancelled"
         ? "■ interrupted"
         : turn.status === "failed" || turn.failure !== undefined
           ? "× failed"
-          : "✓ completed";
+          : turn.status === undefined
+            ? `● ${stateOf(turn)}`
+            : "✓ completed";
     title =
       roundNumber === undefined
         ? `Recorded event · ${statusWord}`
@@ -15534,15 +15545,20 @@ function offsetFor(
     }
     return held;
   }
-  // A focus restore holds the window only for a row this reading draws. Clear
-  // and a tab change restore focus to a heading outside it, so a following
-  // reading is at its latest Round from the first frame they draw.
+  // Only Back's pinned row holds a following reading at its stored offset.
+  // Clear and a tab change restore focus to a heading or a remembered row, and
+  // a following reading is at its latest Round from the first frame they draw,
+  // however it grew or the terminal resized meanwhile.
   if (
     window === SESSIONS_WINDOW &&
     staged(view) !== undefined &&
     conversationTabOf(view.state) === "transcript" &&
     view.state.restore?.kind !== "reveal" &&
-    !(view.state.restore?.kind === "focus" && sessions.positions.has(view.state.restore.key)) &&
+    !(
+      view.state.restore?.kind === "focus" &&
+      view.state.restore.pinned === true &&
+      sessions.positions.has(view.state.restore.key)
+    ) &&
     transcriptFollowingOf(view.state)
   ) {
     return Math.max(0, total - capacity);
@@ -16884,90 +16900,6 @@ function inputResultRows(
   });
 }
 
-const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-function graphemeCellWidth(grapheme: string): number {
-  const cp = grapheme.codePointAt(0);
-  if (cp === undefined || cp < 0x20 || (cp >= 0x7f && cp < 0xa0)) {
-    return 0;
-  }
-  if (grapheme.includes("\u200d") || /\p{Extended_Pictographic}/u.test(grapheme)) {
-    return 2;
-  }
-  if (
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe10 && cp <= 0xfe6f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x20000 && cp <= 0x3fffd)
-  ) {
-    return 2;
-  }
-  return 1;
-}
-
-function wrapIndentedLines(
-  text: string,
-  indent: string,
-  width: number | undefined,
-): readonly string[] {
-  const clean = trimLeadingBlankLines(inertCommandText(text));
-  if (clean.length === 0) {
-    return [];
-  }
-  const room = width === undefined ? undefined : Math.max(12, width - indent.length);
-  const out: string[] = [];
-  for (const raw of clean.split("\n")) {
-    const trimmed = raw.trimEnd();
-    if (room === undefined) {
-      out.push(`${indent}${trimmed}`);
-      continue;
-    }
-    const clusters = [...GRAPHEME_SEGMENTER.segment(trimmed)].map((seg) => ({
-      text: seg.segment,
-      cells: graphemeCellWidth(seg.segment),
-    }));
-    let index = 0;
-    if (clusters.length === 0) {
-      out.push(`${indent}`);
-      continue;
-    }
-    while (index < clusters.length) {
-      let cells = 0;
-      let end = index;
-      let lastSpace = -1;
-      while (end < clusters.length) {
-        const nextCells = cells + clusters[end]!.cells;
-        if (nextCells > room && end > index) {
-          break;
-        }
-        cells = nextCells;
-        if (clusters[end]!.text === " ") {
-          lastSpace = end;
-        }
-        end += 1;
-      }
-      if (end < clusters.length && lastSpace > index) {
-        end = lastSpace;
-      }
-      const lineText = clusters
-        .slice(index, end)
-        .map((c) => c.text)
-        .join("")
-        .trimEnd();
-      out.push(`${indent}${lineText}`);
-      index = end;
-      while (index < clusters.length && clusters[index]!.text === " ") {
-        index += 1;
-      }
-    }
-  }
-  return out;
-}
-
 function compactTurn(
   turn: ReplSessionTurn,
   width: number | undefined,
@@ -17005,32 +16937,21 @@ function compactTurn(
     }),
   );
   rows.push(...inputResultRows(turn, width));
-  if (turn.text.length > 0) {
-    const wrapped = wrapIndentedLines(
-      turn.text,
-      MARKER_ROOM,
-      width === undefined ? undefined : Math.max(12, width - FOCUS_MARKER),
+  const reply = trimLeadingBlankLines(inertCommandText(turn.text));
+  if (reply.length > 0) {
+    // One row standing for the whole reply. The fitted preparation cuts its
+    // body with the engine's widths into rows that each keep this action and
+    // carry their own copyable text, so a click inspects and a drag copies.
+    const first = fittedMessage([{ text: MARKER_ROOM }], reply, [], width, FOCUS_MARKER);
+    rows.push(
+      sessionControl(
+        `sessions:turn:${turn.key}:text`,
+        first.label,
+        { ...inspectAction, pointerOnly: true },
+        styleOf("output", { selected: selectedKey === rowKey }),
+        { claim: true, message: first.message, body: { text: reply, prompt: false } },
+      ),
     );
-    for (const [index, lineText] of wrapped.entries()) {
-      const replyKey =
-        index === 0 ? `sessions:turn:${turn.key}:text` : `sessions:turn:${turn.key}:text:${index}`;
-      rows.push(
-        sessionControl(
-          replyKey,
-          lineText,
-          {
-            select: "inspect-transcript-event",
-            turnKey: turn.key,
-            entry: turn.entry,
-            ...(turn.marker === undefined ? {} : { marker: turn.marker }),
-            fromKey: rowKey,
-            pointerOnly: true,
-          },
-          styleOf("output", { selected: selectedKey === rowKey }),
-          { claim: true },
-        ),
-      );
-    }
   }
   if (
     turn.stopReason !== undefined &&
