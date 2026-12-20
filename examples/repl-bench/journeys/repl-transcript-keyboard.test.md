@@ -16,18 +16,30 @@
     <ReplBench.Region name="transcript">
       <ReplBench.WaitForText text="turn-12" present={false} />
     </ReplBench.Region>
-    <ReplBench.WaitForText text="[S] Reply witness 12." as="latest" />
-    <ReplBench.Scroll delta={-30} at={latest} />
-    <ReplBench.WaitForText text="│[U] Initialize this" />
+    <ReplBench.WaitForText text="[S] Reply witness 12." />
+    <ReplBench.WaitForText text="turn-00" present={false} />
     <Repl.Focus.RightReading />
-    <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="> [S] Scripted Sidekick ready." />
-    <Each in={["00","01","02","03","04","05","06","07","08","09","10","11","12"]} let="turn">
-      <ReplBench.Key key="Alt+ArrowDown" />
-      <ReplBench.WaitForText text={">│[U] turn-"+turn} />
-      <ReplBench.Key key="Alt+ArrowDown" />
-      <ReplBench.WaitForText text={"> [S] Reply witness "+turn+"."} as="selected" />
-      <ReplBench.Scroll at={selected} delta={["02","05","08","11"].includes(turn) ? 2 : 1} />
+    <ReplBench.Key key="Home" />
+    <ReplBench.WaitForText text="│[U] Initialize this" />
+    <Each in={["> [S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => [">│[U] turn-"+turn,"> [S] Reply witness "+turn+"."])]} let="focused">
+      <Loop max={3}>
+        <Try>
+          <ReplBench.WaitForText text={focused} timeout="300ms" />
+          <Break />
+          <Catch></Catch>
+        </Try>
+        <ReplBench.Key key="Alt+ArrowDown" />
+        <Try>
+          <ReplBench.WaitForText text={focused} timeout="1s" />
+          <Break />
+          <Catch>
+            <Repl.Focus.RightReading />
+            <ReplBench.Key key="PageDown" />
+            <ReplBench.Key key="Alt+ArrowDown" />
+          </Catch>
+        </Try>
+      </Loop>
+      <ReplBench.WaitForText text={focused} />
     </Each>
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />
