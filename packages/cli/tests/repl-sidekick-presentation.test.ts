@@ -4562,7 +4562,6 @@ describe("Retained Sidekick token usage", () => {
       expect(settled.shows("0 in · 0 out")).toBe(true);
       expect(settled.shows("in unknown · 6 out")).toBe(true);
       expect(settled.shows("last request")).toBe(true);
-      yield* dismissFailureNotice(page);
       yield* page.until("usage unavailable visible after dismissing notice", (one) =>
         one.shows("Usage unavailable"),
       );

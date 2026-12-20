@@ -50,7 +50,6 @@ import {
   useMountedHost,
 } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import { useMountedHost } from "./support/mounted-repl.ts";
 import type { MountedRepl } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";

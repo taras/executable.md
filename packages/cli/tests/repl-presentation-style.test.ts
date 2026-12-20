@@ -51,6 +51,7 @@ import {
   NO_AGENT,
   reduceRepl,
   refusedView,
+  SELECTOR_MARK,
   workspaceOf,
   viewFor,
   withWorkspace,
@@ -6384,7 +6385,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       // Each work row this screen carries is an entry this history holds, after
       // the message that admitted it. The entry the person submitted from the
       // Draft was admitted by no message and has none.
-      const works = size === SMALL ? receiptOwners : walk.works;
+      const works = walk.works;
       expect({ where, works: [...works].sort() }).toEqual({ where, works: [1, 2, 3] });
       for (const order of works) {
         expect({ where, entry: model.entries.some((one) => one.key === `entry-${order}`) }).toEqual(

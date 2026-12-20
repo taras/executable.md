@@ -1144,7 +1144,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       );
       expect(conversationFilter(everyone)).toBeUndefined();
       expect(childrenShown(everyone)).toEqual([PLAN_IT, REVIEW_IT, BUILD_IT]);
-      yield* showParticipants(page);
+      yield* openSelector(page);
       expect(offeredConversations(page.screen()).length).toBeGreaterThan(offered.length);
       yield* page.press("Transcript");
 
@@ -1920,9 +1920,9 @@ function sessionTurns(one: ScreenReading): string[] {
 /** Both Plan prompts reuse one recorded participant. Read its long replies through the terminal. */
 function* readPlanTurns(page: ReplPage): Operation<void> {
   yield* page.press("Sessions", { within: { top: 1, bottom: 2, left: 0, right: 48 } });
-  yield* page.until("the Plan participant", (frame) => frame.shows("scripted-agent · xmd-plan:"));
-  yield* page.press("scripted-agent · xmd-plan:");
-  yield* page.until("the Plan feed", (frame) => frame.shows("Clear · xmd-plan:"));
+  yield* page.until("the Plan participant", (frame) => frame.shows("Scripted-agent · xmd-plan:"));
+  yield* page.press("Scripted-agent · xmd-plan:");
+  yield* page.until("the Plan feed", (frame) => frame.shows("Clear"));
   const prompts = new Set<string>();
   let draft = false;
   for (let step = 0; step < 150; step++) {

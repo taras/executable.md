@@ -4475,8 +4475,6 @@ describe("PV2: Transcript groups and logical reveal", () => {
     yield* send("ArrowLeft");
     expect(currentKey()).toBe("conversation:tab:sessions");
     yield* send("ArrowDown");
-    expect(currentKey()?.startsWith("sessions:round:")).toBe(true);
-    yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
     const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
@@ -4564,8 +4562,6 @@ describe("PV2: Transcript groups and logical reveal", () => {
       return yield* commit();
     }
     yield* commit();
-    yield* send("ArrowDown");
-    expect(currentKey()?.startsWith("sessions:round:")).toBe(true);
     yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");

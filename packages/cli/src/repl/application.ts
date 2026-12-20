@@ -1438,8 +1438,6 @@ export interface ReplState {
   readonly takenOver: boolean;
   /** The Sessions tab is active when true. The initial tab is Transcript. */
   readonly filtering: boolean;
-  /** Last focused list item on each conversation tab, independent of header focus. */
-  readonly conversationFocus?: { readonly sessions?: string; readonly transcript?: string };
   readonly otherConversationOffset?: number;
   /** The footer controls currently visible in this process. */
   readonly historyLevel?: {
@@ -7084,39 +7082,6 @@ export function focusSettled(
   admission?: ReplAdmission,
 ): ReplState {
   let state = view.state;
-  const transcript = admission?.windows.get(SESSIONS_WINDOW);
-  if (
-    staged(view) !== undefined &&
-    !state.filtering &&
-    transcript?.transcriptTail &&
-    transcript.capacity > 0
-  ) {
-    const keyboardItem =
-      state.restore?.kind === "reveal" &&
-      state.restore.key === focused &&
-      focused?.startsWith("sessions:") &&
-      focused !== "sessions:latest";
-    if (state.viewports.sessionsFollowing === undefined || keyboardItem) {
-      const following = !transcript.more;
-      if (state.viewports.sessionsFollowing !== following) {
-        state = {
-          ...state,
-          viewports: {
-            ...state.viewports,
-            sessionsFollowing: following,
-            sessionsSeen: transcript.transcriptTail,
-          },
-        };
-      }
-    }
-  }
-
-  if (staged(view) !== undefined && focused?.startsWith("sessions:")) {
-    const tab = state.filtering ? "sessions" : "transcript";
-    if (state.conversationFocus?.[tab] !== focused) {
-      state = { ...state, conversationFocus: { ...state.conversationFocus, [tab]: focused } };
-    }
-  }
   const readingWindow = admission?.windows.get(READING_WINDOW);
   if (readingWindow?.round !== undefined && readingWindow.capacity > 0) {
     const key = entryReadingKeyOf(state, view.model);
@@ -8296,6 +8261,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         work: showEntry && !(narrow && roundEditorVisible(view)),
         width: context.widths && headerRoomOf("work", context.widths),
         transcriptWidth: context.widths && headerRoomOf("transcript", context.widths),
+        selector: context.selector,
       }),
     );
   }
@@ -13283,6 +13249,7 @@ export interface ReplMeasuredWidths {
  */
 export interface ReplPresentationContext {
   readonly configureDrawer?: ReplBounds;
+  readonly selector?: ReplFittedLabel;
   readonly historyRuns?: (width?: number) => readonly ReplTokenRun[];
   readonly editors?: ReadonlyMap<string, ReplEditor>;
   readonly draftFrom?: number;
@@ -15509,18 +15476,6 @@ function offsetFor(
     return Math.max(0, total - capacity);
   }
   const requested = view.state.restore;
-  if (
-    window === SESSIONS_WINDOW &&
-    !view.state.filtering &&
-    requested?.kind !== "reveal" &&
-    (view.state.viewports.sessionsFollowing ?? false)
-  ) {
-    // The Transcript feed following its newest row, recomputed from the rows
-    // this frame fitted. A reveal restoring a focused row wins first — that is
-    // somebody asking to see one row, not whatever arrived since; absent one, a
-    // following feed asks for the bottom and anything else keeps its offset.
-    return Math.max(0, total - capacity);
-  }
   if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
     if (requested?.kind === "reveal" && capacity > 0) {
       const rounds = historyRounds(view);
@@ -16541,6 +16496,7 @@ function workspaceHeadings(
     readonly work: boolean;
     readonly width?: number;
     readonly transcriptWidth?: number;
+    readonly selector?: ReplFittedLabel;
   },
 ): readonly Described[] {
   const items: Described[] = [];
@@ -16578,7 +16534,8 @@ function workspaceHeadings(
           ? undefined
           : Math.max(8, shown.transcriptWidth - "Clear".length - FOCUS_MARKER - TAB_GAP);
       const fitted =
-        selector?.text ?? fitLine([{ text: prefix }, { text: display.name, elide: true }], room);
+        shown.selector?.text ??
+        fitLine([{ text: prefix }, { text: display.name, elide: true }], room);
       const prefixText = fitted.slice(0, Math.min(prefix.length, fitted.length));
       const nameText = fitted.slice(prefixText.length);
       const runs = tokenRuns([

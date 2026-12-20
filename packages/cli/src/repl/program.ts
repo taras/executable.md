@@ -7035,6 +7035,7 @@ export function* prepareFrame(
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
     ...(configure === undefined ? {} : { configure }),
+    ...(selector === undefined ? {} : { selector }),
     ...(showJumpToLatest ? { jumpToLatest: true } : {}),
     ...(showTranscriptLatest ? { transcriptJumpToLatest: true } : {}),
   });
@@ -7618,33 +7619,6 @@ export function* prepareFrame(
       admission = admitFrom(placed.manifest, geometry);
     }
   }
-  // The Transcript feed's own cue, reserved the same way: once admission proves
-  // newer events lie below the viewport while the reader is holding an older
-  // row, its control joins the column and the feed is re-admitted one row
-  // shorter, so drawing the cue never pushes the pinned row.
-  const transcriptWindow = admission.windows.get(SESSIONS_WINDOW);
-  const seen = view.state.viewports.sessionsSeen;
-  const latest = transcriptWindow?.transcriptTail;
-  if (
-    workspace &&
-    !view.state.filtering &&
-    view.state.viewports.sessionsFollowing === false &&
-    transcriptWindow?.more === true &&
-    (seen?.key !== latest?.key || seen?.text !== latest?.text)
-  ) {
-    showTranscriptLatest = true;
-    const nextPlacement = yield* placeAt(height);
-    if (!nextPlacement.ok) {
-      return nextPlacement;
-    }
-    placed = nextPlacement.value.presentation;
-    geometry = nextPlacement.value.measured;
-    configureDrawer = nextPlacement.value.configureDrawer;
-    if (nextPlacement.value.rows !== initialPlacement.value.rows) {
-      shown = messageSlice(nextPlacement.value.rows);
-    }
-    admission = admitFrom(placed.manifest, geometry);
-  }
   const context: ReplPresentationContext = {
     historyRuns,
     widths,
@@ -7675,6 +7649,7 @@ export function* prepareFrame(
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
     ...(configure === undefined ? {} : { configure }),
+    ...(selector === undefined ? {} : { selector }),
     draft: draftRows,
     draftFrom,
     editors,

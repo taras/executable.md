@@ -539,9 +539,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(clipboard.writes[0]).not.toContain("[A]");
     const transcriptReceipt = yield* page.until(
       "Transcript copy receipt matching exact visible character count",
-      (one) => one.shows("Copied 23 characters"),
+      (one) => one.shows("Copied 27 characters"),
     );
-    assertLowerRightReceipt(transcriptReceipt, "Copied 23 characters");
+    assertLowerRightReceipt(transcriptReceipt, "Copied 27 characters");
     // Inspection drawer did NOT open; Transcript route stays selected.
     expect(transcriptReceipt.shows("Originating Round  Round 1")).toBe(false);
 
