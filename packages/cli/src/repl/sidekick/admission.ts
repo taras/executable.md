@@ -56,6 +56,7 @@ import type { EntryPlacement } from "../entry-placement.ts";
 import type { ReplTesting, ReplTestReport } from "./testing.ts";
 
 import { ensure, Err, Ok } from "effection";
+import { getExpansion } from "@executablemd/core";
 import type { Operation, Result } from "effection";
 
 import { admissible, AdmissionRefused, reserve, resolved, stillAdmissible } from "./gate.ts";
@@ -427,6 +428,7 @@ export function controlJournal(
     *began(occurrence, reserved): Operation<number> {
       const order = next;
       next += 1;
+      const line = yield* writtenOn();
       yield* writer.append({
         kind: "control",
         conversation: at.conversation,
@@ -434,6 +436,7 @@ export function controlJournal(
         order,
         component: occurrence.component,
         arguments: occurrence.arguments,
+        ...(line === undefined ? {} : { line }),
         ...(reserved === undefined ? {} : { submit: reserved }),
       });
       return order;
@@ -449,6 +452,21 @@ export function controlJournal(
       });
     },
   };
+}
+
+/**
+ * The line of the response program the running control was written on.
+ *
+ * Read from the element core is expanding, which is the control itself: a
+ * control's intent is written from inside its own invocation. Outside an
+ * expansion there is no element and so no line.
+ */
+function* writtenOn(): Operation<number | undefined> {
+  try {
+    return (yield* getExpansion()).position?.line;
+  } catch {
+    return undefined;
+  }
 }
 
 /* ------------------------------------------------- reopening a reservation */

@@ -283,6 +283,11 @@ export interface ResponseRecord {
   readonly hasOutput: boolean;
   /** The actual rendered text, partial renderings included. */
   readonly output: string;
+  /**
+   * How many programs in a row, this one included, failed the check before
+   * anything ran. Absent for a program that passed it.
+   */
+  readonly refused?: number;
 }
 
 /**
@@ -304,6 +309,8 @@ export interface ControlRecord {
   readonly order: number;
   readonly component: string;
   readonly arguments: unknown;
+  /** The line of the response program this control was written on, when known. */
+  readonly line?: number;
   /** Submit alone binds the slot it reserved, so a crash can be reconciled. */
   readonly submit?: {
     /**
@@ -690,8 +697,16 @@ function eventRecord(value: Record<string, unknown>): EventRecord | undefined {
 
 function response(value: Record<string, unknown>): ResponseRecord | undefined {
   if (
-    !exactly(value, ["kind", "conversation", "turn", "response", "outcome", "hasOutput", "output"])
+    !exactly(
+      value,
+      ["kind", "conversation", "turn", "response", "outcome", "hasOutput", "output"],
+      ["refused"],
+    )
   ) {
+    return undefined;
+  }
+  const refused = Object.hasOwn(value, "refused") ? whole(value.refused) : undefined;
+  if (Object.hasOwn(value, "refused") && (refused === undefined || refused === 0)) {
     return undefined;
   }
   const held = str(value.conversation);
@@ -717,6 +732,7 @@ function response(value: Record<string, unknown>): ResponseRecord | undefined {
     outcome,
     hasOutput: value.hasOutput,
     output,
+    ...(refused === undefined ? {} : { refused }),
   };
 }
 
@@ -725,9 +741,13 @@ function control(value: Record<string, unknown>): ControlRecord | undefined {
     !exactly(
       value,
       ["kind", "conversation", "response", "order", "component", "arguments"],
-      ["submit"],
+      ["submit", "line"],
     )
   ) {
+    return undefined;
+  }
+  const line = Object.hasOwn(value, "line") ? whole(value.line) : undefined;
+  if (Object.hasOwn(value, "line") && (line === undefined || line === 0)) {
     return undefined;
   }
   const held = str(value.conversation);
@@ -793,6 +813,7 @@ function control(value: Record<string, unknown>): ControlRecord | undefined {
     order,
     component,
     arguments: value.arguments,
+    ...(line === undefined ? {} : { line }),
     ...(submit === undefined ? {} : { submit }),
   };
 }

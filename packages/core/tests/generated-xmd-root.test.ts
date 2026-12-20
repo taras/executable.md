@@ -483,7 +483,9 @@ function rendered(attempt: Attempt): GeneratedXmdRootResult {
   return answer.value;
 }
 
-function failed(attempt: Attempt): Error & { partial?: GeneratedXmdRootResult } {
+function failed(
+  attempt: Attempt,
+): Error & { partial?: GeneratedXmdRootResult; unknownSyntax?: readonly string[] } {
   const answer = answered(attempt);
   if (answer.ok) {
     throw new Error(`the root succeeded, rendering ${JSON.stringify(answer.value)}`);
@@ -608,7 +610,49 @@ describe("Tier GR — an ordinary failure keeps what the root rendered", () => {
     const error = failed(attempt);
     expect(error.message).toContain("did not admit");
     expect(error.partial).toBe(undefined);
+    expect(error.unknownSyntax).toEqual(["Unknown"]);
     expect(observations(attempt.events)).toHaveLength(0);
+  });
+
+  it("GR8a: a refusal for unknown syntax names every unknown name, nested ones included, once each", function* () {
+    const performed: string[] = [];
+    const attempt = yield* evaluateRoot(
+      request(
+        [
+          "<Boom />",
+          "<USER_REQUEST>",
+          "<Nested />",
+          "</USER_REQUEST>",
+          "<If condition={false}>",
+          "<Else>",
+          "<Untaken />",
+          "</Else>",
+          "</If>",
+          "<Nested />",
+          "",
+        ].join("\n"),
+        { observations: [failing(performed)] },
+      ),
+    );
+
+    const error = failed(attempt);
+    expect(error.partial).toBe(undefined);
+    expect(error.unknownSyntax).toEqual(["USER_REQUEST", "Nested", "Untaken"]);
+    // The diagnostic stays fixed; the names travel as data alone.
+    expect(error.message).not.toContain("USER_REQUEST");
+    expect(performed).toEqual([]);
+  });
+
+  it("GR8b: an admitted root that fails before rendering anything still began", function* () {
+    const performed: string[] = [];
+    const attempt = yield* evaluateRoot(
+      request("<Boom />\n", { observations: [failing(performed)] }),
+    );
+
+    const error = failed(attempt);
+    expect(error.partial).toEqual({ output: "", hasOutput: false });
+    expect(error.unknownSyntax).toBe(undefined);
+    expect(performed).toEqual(["boomed"]);
   });
 });
 
