@@ -24,7 +24,9 @@
  * So there are exactly two instances, acquired once with the resource and reused
  * for every frame. Both are told the same size. Only the drawing instance owns
  * committed display state, and only a capacity refusal replaces an instance —
- * the one that refused, at the size the frame was laid out for.
+ * the one that refused, at the size the frame was laid out for. That state is
+ * discarded whenever the terminal may no longer show it: a resize notification,
+ * even one that returns to the same size, and a frame drawn but not presented.
  *
  * ## Why the geometry is copied
  *
@@ -169,6 +171,11 @@ export interface ReplRenderer {
   draw(input: ReplDrawRequest): Operation<Result<ReplRendered>>;
   /** Tell both engines the terminal changed size. */
   resize(size: ReplTerminalSize): void;
+  /**
+   * Say the terminal no longer shows the last committed frame, so the next
+   * committed frame repaints every cell rather than its difference from it.
+   */
+  invalidate(): void;
   /** The last frame committed, for a caller that wants to read it back. */
   last(): ReplRendered | undefined;
   /** How many engines exist, which is two unless a capacity refusal replaced one. */
@@ -292,6 +299,12 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
         current = { columns: next.columns, rows: next.rows };
         drawing.update({ width: next.columns, height: next.rows });
         measuring.update({ width: next.columns, height: next.rows });
+      },
+      invalidate() {
+        // The engine has no other way to drop its front buffer: an update to
+        // another size and back is what makes its next render a complete one.
+        drawing.update({ width: current.columns, height: current.rows + 1 });
+        drawing.update({ width: current.columns, height: current.rows });
       },
       last() {
         return committed;
