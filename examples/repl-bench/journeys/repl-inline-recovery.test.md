@@ -10,7 +10,7 @@
     <ReplBench.WaitForText text="= keep-answer" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[answer sidekick]" present={false} />
-    <ReplBench.WaitForText text="Automatic feed… · generating" />
+    <ReplBench.WaitForText text="Automatic feedback · generating" />
     <ReplBench.Focus target="sidekick-composer" />
     <ReplBench.Key key="Alt+ArrowUp" />
     <ReplBench.WaitForText text=">Enqueue" bold={true} />
