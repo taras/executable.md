@@ -9562,6 +9562,14 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       for (const decision of decisions) {
         facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
       }
+      if (compact) {
+        for (const item of view.workspace?.feedback ?? []) {
+          facts.push(item.key, item.source, item.label, item.entries.length);
+          for (const one of item.entries) {
+            facts.push(one.key, one.round);
+          }
+        }
+      }
       for (const turn of turns) {
         facts.push(
           turn.key,
@@ -9657,18 +9665,37 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
   };
 }
 
-function roundDividerLabel(entry: ReplEntry, view: ReplView): string {
+/**
+ * A Round divider fitted to its row. The divider itself is muted, and the
+ * outcome it names keeps that outcome's own ink, as it does everywhere else.
+ */
+function roundDivider(
+  entry: ReplEntry,
+  view: ReplView,
+  width: number | undefined,
+  style: ReplRowStyle,
+): { readonly label: string; readonly runs: readonly ReplTokenRun[] } {
+  const head = `── Round ${entry.order}`;
   const outcome = workState(entry, view.model, view.live);
-  if (entry.terminal?.status === "err") {
-    return `── Round ${entry.order} · × failed`;
-  }
-  if (entry.terminal?.status === "cancelled") {
-    return `── Round ${entry.order} · ■ interrupted`;
-  }
-  if (entry.terminal === undefined && outcome.style.role === "lifecycle-active") {
-    return `── Round ${entry.order} · ● running`;
-  }
-  return `── Round ${entry.order}`;
+  const word =
+    entry.terminal?.status === "err"
+      ? "× failed"
+      : entry.terminal?.status === "cancelled"
+        ? "■ interrupted"
+        : entry.terminal === undefined && outcome.style.role === "lifecycle-active"
+          ? "● running"
+          : undefined;
+  const lead = word === undefined ? head : `${head} · `;
+  const label = fitControl([{ text: word === undefined ? head : lead + word, elide: true }], width);
+  const end = lead.length + (word?.length ?? 0);
+  return {
+    label,
+    runs: tokenRuns([
+      { text: label.slice(0, lead.length), token: style.role },
+      { text: label.slice(lead.length, end), token: outcome.style.role },
+      { text: label.slice(end), token: style.role },
+    ]),
+  };
 }
 
 function stagedConversationRows(
@@ -9687,7 +9714,37 @@ function stagedConversationRows(
       group.push(turn);
     }
   }
-  const rounds = view.model.entries.filter((entry) => turnsByEntry.has(entry.key));
+  // What the unfiltered Transcript records under each Round besides its
+  // messages: delivered feedback and who settled each permission request. A
+  // Round with only these still has its divider there.
+  const receiptsByEntry = new Map<string, ReplRecordedFeedback[]>();
+  const decisionsByEntry = new Map<string, ReplAgentReading["decisions"][number][]>();
+  if (tab === "transcript" && filter === undefined) {
+    for (const packet of view.workspace?.feedback ?? []) {
+      for (const one of packet.entries) {
+        const list = receiptsByEntry.get(one.key);
+        if (list === undefined) {
+          receiptsByEntry.set(one.key, [packet]);
+        } else {
+          list.push(packet);
+        }
+      }
+    }
+    for (const decision of view.live.agent.decisions) {
+      const list = decisionsByEntry.get(decision.entry);
+      if (list === undefined) {
+        decisionsByEntry.set(decision.entry, [decision]);
+      } else {
+        list.push(decision);
+      }
+    }
+  }
+  const rounds = view.model.entries.filter(
+    (entry) =>
+      turnsByEntry.has(entry.key) ||
+      receiptsByEntry.has(entry.key) ||
+      decisionsByEntry.has(entry.key),
+  );
   const items: ReplSessionRow[] = [];
   if (rounds.length === 0) {
     items.push(sessionLine("sessions:none", `${CONTROL_ROOM}(none retained)`, styleOf("metadata")));
@@ -9699,15 +9756,17 @@ function stagedConversationRows(
         items.push(sessionLine(`sessions:gap:${entry.key}`, "", styleOf("metadata")));
       }
       const dividerKey = `sessions:round:${entry.key}`;
+      const dividerStyle = styleOf("metadata", {
+        selected: view.state.conversationSelected?.sessions === dividerKey,
+      });
+      const divider = roundDivider(entry, view, width, dividerStyle);
       items.push(
         sessionControl(
           dividerKey,
-          fitControl([{ text: roundDividerLabel(entry, view), elide: true }], width),
+          divider.label,
           { select: "round-output", entry: entry.key, fromKey: dividerKey },
-          styleOf("metadata", {
-            selected: view.state.conversationSelected?.sessions === dividerKey,
-          }),
-          { claim: true },
+          dividerStyle,
+          { claim: true, runs: divider.runs },
         ),
       );
       const seen = new Set<string>();
@@ -9750,15 +9809,17 @@ function stagedConversationRows(
       items.push(sessionLine(`sessions:gap:round:${entry.key}`, "", styleOf("metadata")));
     }
     const dividerKey = `sessions:round:${entry.key}`;
+    const dividerStyle = styleOf("metadata", {
+      selected: view.state.conversationSelected?.transcript === dividerKey,
+    });
+    const divider = roundDivider(entry, view, width, dividerStyle);
     items.push(
       sessionControl(
         dividerKey,
-        fitControl([{ text: roundDividerLabel(entry, view), elide: true }], width),
+        divider.label,
         { select: "round-output", entry: entry.key, fromKey: dividerKey },
-        styleOf("metadata", {
-          selected: view.state.conversationSelected?.transcript === dividerKey,
-        }),
-        { claim: true },
+        dividerStyle,
+        { claim: true, runs: divider.runs },
       ),
     );
     previousWasDivider = true;
@@ -9775,22 +9836,31 @@ function stagedConversationRows(
         previousWasDivider = false;
       }
     }
-    // Who settled each of this Round's permission requests, in the unfiltered
-    // reading where every message of the Round is shown above it.
-    if (filter === undefined) {
-      for (const decision of view.live.agent.decisions) {
-        if (decision.entry !== entry.key) {
-          continue;
-        }
-        items.push(
-          sessionLine(
-            `sessions:decision:${decision.request}`,
-            permissionReceipt(decision, width),
-            styleOf("metadata"),
-          ),
-        );
-        previousWasDivider = false;
-      }
+    for (const packet of receiptsByEntry.get(entry.key) ?? []) {
+      const label = fitControl(
+        [{ text: FEEDBACK_MARK.text }, { text: packet.label, elide: true }],
+        width,
+      );
+      items.push(
+        sessionControl(
+          `sessions:feedback:${entry.key}:${packet.key}`,
+          label,
+          inspectionAction("feedback", packet.key),
+          styleOf("output"),
+          { runs: markedRuns(FEEDBACK_MARK, label, "output") },
+        ),
+      );
+      previousWasDivider = false;
+    }
+    for (const decision of decisionsByEntry.get(entry.key) ?? []) {
+      items.push(
+        sessionLine(
+          `sessions:decision:${decision.request}`,
+          permissionReceipt(decision, width),
+          styleOf("metadata"),
+        ),
+      );
+      previousWasDivider = false;
     }
   }
   return items;
