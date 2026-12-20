@@ -1200,8 +1200,6 @@ export interface ReplViewports {
   readonly roundAnchor?: { readonly reading: string; readonly row: string; readonly top: number };
   /** Rows the non-staged Sessions reading is scrolled by. */
   readonly sessions: number;
-  readonly sessionsFollowing?: boolean;
-  readonly sessionsSeen?: ReplWindow["transcriptTail"];
   /** Rows the staged Sessions tab is scrolled by. */
   readonly sessionsTab?: number;
   /** Rows the Transcript tab is scrolled by, keyed by exact session filter or "*". */
@@ -2615,7 +2613,11 @@ export function readsGeometry(action: ReplAction): boolean {
     action.kind === "scroll-sidekick-question" ||
     action.kind === "scroll-sidekick" ||
     action.kind === "jump-to-latest" ||
-    action.kind === "jump-transcript" ||
+    // The Transcript window a reader is leaving or jumping within, whose
+    // followed bottom no stored offset records.
+    action.kind === "jump-transcript-latest" ||
+    action.kind === "inspect-transcript-event" ||
+    action.kind === "open-round-output" ||
     action.kind === "scroll-configure" ||
     action.kind === "scroll-sessions" ||
     action.kind === "scroll-entries" ||
@@ -3026,7 +3028,7 @@ export function reduceRepl(
         {
           ...state,
           pinnedDocument: undefined,
-          inspection: state.inspection?.kind === "event" ? undefined : undefined,
+          inspection: undefined,
           conversationReturn: undefined,
           conversationOrigin:
             action.origin === undefined
@@ -3525,36 +3527,40 @@ export function reduceRepl(
       const savedScroll = state.viewports.transcript?.[filterKey];
       const turns = chronology(model, live);
       const routed = navigate(
-        chosen({
-          ...state,
-          conversationTab: "transcript",
-          conversationReturn: undefined,
-          inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
-          conversationSelected: Object.freeze({
-            ...state.conversationSelected,
-            ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
-          }),
-          conversationFocus: Object.freeze({
-            ...state.conversationFocus,
-            ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
-          }),
-          viewports: Object.freeze({
-            ...state.viewports,
-            sessions: 0,
-            transcript: Object.freeze({
-              ...state.viewports.transcript,
-              [filterKey]: savedScroll ?? 0,
+        chosen(
+          {
+            ...state,
+            conversationTab: "transcript",
+            conversationReturn: undefined,
+            inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+            restore: undefined,
+            conversationSelected: Object.freeze({
+              ...state.conversationSelected,
+              ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
             }),
-            transcriptFollowing: Object.freeze({
-              ...state.viewports.transcriptFollowing,
-              [filterKey]: state.viewports.transcriptFollowing?.[filterKey] ?? true,
+            conversationFocus: Object.freeze({
+              ...state.conversationFocus,
+              ...(action.fromKey === undefined ? {} : { sessions: action.fromKey }),
             }),
-            transcriptSeenTurns: Object.freeze({
-              ...state.viewports.transcriptSeenTurns,
-              [filterKey]: transcriptRevisionOf(turns, action.session),
+            viewports: Object.freeze({
+              ...state.viewports,
+              sessions: 0,
+              transcript: Object.freeze({
+                ...state.viewports.transcript,
+                [filterKey]: savedScroll ?? 0,
+              }),
+              transcriptFollowing: Object.freeze({
+                ...state.viewports.transcriptFollowing,
+                [filterKey]: state.viewports.transcriptFollowing?.[filterKey] ?? true,
+              }),
+              transcriptSeenTurns: Object.freeze({
+                ...state.viewports.transcriptSeenTurns,
+                [filterKey]: transcriptRevisionOf(turns, action.session),
+              }),
             }),
-          }),
-        }),
+          },
+          action.session,
+        ),
         model,
         { ...state.route, session: action.session },
         live,
@@ -3565,25 +3571,28 @@ export function reduceRepl(
       const savedScroll = state.viewports.transcript?.["*"];
       const turns = chronology(model, live);
       return navigate(
-        chosen({
-          ...state,
-          conversationTab: "transcript",
-          conversationReturn: undefined,
-          inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
-          restore: Object.freeze({ kind: "focus" as const, key: "conversation:tab:transcript" }),
-          viewports: Object.freeze({
-            ...state.viewports,
-            sessions: 0,
-            transcript: Object.freeze({
-              ...state.viewports.transcript,
-              "*": savedScroll ?? 0,
+        chosen(
+          {
+            ...state,
+            conversationTab: "transcript",
+            conversationReturn: undefined,
+            inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
+            restore: Object.freeze({ kind: "focus" as const, key: "conversation:tab:transcript" }),
+            viewports: Object.freeze({
+              ...state.viewports,
+              sessions: 0,
+              transcript: Object.freeze({
+                ...state.viewports.transcript,
+                "*": savedScroll ?? 0,
+              }),
+              transcriptSeenTurns: Object.freeze({
+                ...state.viewports.transcriptSeenTurns,
+                "*": transcriptRevisionOf(turns, undefined),
+              }),
             }),
-            transcriptSeenTurns: Object.freeze({
-              ...state.viewports.transcriptSeenTurns,
-              "*": transcriptRevisionOf(turns, undefined),
-            }),
-          }),
-        }),
+          },
+          undefined,
+        ),
         model,
         { ...state.route, session: undefined },
         live,
@@ -3879,25 +3888,6 @@ export function reduceRepl(
           }),
         }),
         revealing: undefined,
-        refusal: undefined,
-      });
-    }
-    case "jump-transcript": {
-      // The newest end of the Transcript feed, recomputed from the rows this
-      // frame fitted, and following resumed: a reader at the bottom is asking
-      // for wherever the bottom is now, which is why no stored number for it
-      // would stay true once another event arrived.
-      const window = admission.windows.get(SESSIONS_WINDOW);
-      if (window === undefined) {
-        return settled({ ...state, refusal: undefined });
-      }
-      return settled({
-        ...state,
-        viewports: Object.freeze({
-          ...state.viewports,
-          sessions: Math.max(0, window.total - window.capacity),
-          sessionsFollowing: true,
-        }),
         refusal: undefined,
       });
     }
@@ -5263,16 +5253,24 @@ function returnToConversation(state: ReplState): ReplState {
       };
 }
 
-/** Selecting a participant opens its Transcript and retains the Sessions reading. */
-function chosen(state: ReplState): ReplState {
+/**
+ * Selecting a participant opens its Transcript and retains the Sessions reading.
+ *
+ * Focus returns to the item the chosen filter's Transcript last held, which each
+ * filter keeps independently, and otherwise to wherever the caller asked.
+ */
+function chosen(state: ReplState, filter: string | undefined): ReplState {
+  const remembered = state.conversationFocus?.transcript?.[filter ?? "*"];
   return {
     ...state,
     filtering: false,
     otherConversationOffset: state.filtering
       ? state.viewports.sessions
       : state.otherConversationOffset,
-    conversationFocus: { sessions: state.conversationFocus?.sessions },
-    restore: undefined,
+    restore:
+      remembered === undefined
+        ? state.restore
+        : Object.freeze({ kind: "focus" as const, key: remembered }),
   };
 }
 
@@ -5288,7 +5286,7 @@ function atFirstEntry(state: ReplState): ReplState {
 function atFirstRow(state: ReplState): ReplState {
   return Object.freeze({
     ...state,
-    viewports: Object.freeze({ ...state.viewports, sessions: 0, sessionsFollowing: undefined }),
+    viewports: Object.freeze({ ...state.viewports, sessions: 0 }),
   });
 }
 
@@ -7211,9 +7209,9 @@ export function focusSettled(
       ? admission?.windows.get(presentedCatalog(view) ? DRAWER_WINDOW : ENTRIES_WINDOW)?.from
       : undefined;
   const entries =
-    revealed === undefined || revealed === state.viewports.entries
-      ? state.viewports
-      : Object.freeze({ ...state.viewports, entries: revealed });
+    revealed === undefined || revealed === nextState.viewports.entries
+      ? nextState.viewports
+      : Object.freeze({ ...nextState.viewports, entries: revealed });
   const moved =
     slotOf(claim) === "bindings" ? admission?.windows.get(BINDINGS_WINDOW)?.from : undefined;
   const viewports =
@@ -7221,12 +7219,15 @@ export function focusSettled(
       ? entries
       : Object.freeze({
           ...entries,
-          readings: Object.freeze({ ...entries.readings, [bindingsReadingKeyOf(state)]: moved }),
+          readings: Object.freeze({
+            ...entries.readings,
+            [bindingsReadingKeyOf(nextState)]: moved,
+          }),
         });
   if (nextState.restore.kind === "reveal" && admission !== undefined) {
     if (claim.startsWith("queue:")) {
       return Object.freeze({
-        ...state,
+        ...nextState,
         restore: undefined,
         viewports: {
           ...viewports,
@@ -7272,17 +7273,17 @@ export function focusSettled(
     if (claim.startsWith("drawer:")) {
       const from = admission.windows.get(DRAWER_WINDOW)?.from;
       if (from !== undefined) {
-        const open = state.route.drawers.at(-1);
-        const key = open === undefined ? undefined : readingKeyOf(state, open);
+        const open = nextState.route.drawers.at(-1);
+        const key = open === undefined ? undefined : readingKeyOf(nextState, open);
         return Object.freeze({
-          ...state,
+          ...nextState,
           restore: undefined,
           inspection:
             open === undefined &&
             presentedInspection(view) !== undefined &&
-            state.inspection !== undefined
-              ? { ...state.inspection, offset: from }
-              : state.inspection,
+            nextState.inspection !== undefined
+              ? { ...nextState.inspection, offset: from }
+              : nextState.inspection,
           viewports: {
             ...viewports,
             configure: presentedConfiguring(view) === undefined ? viewports.configure : from,
@@ -8316,16 +8317,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
   }
-  // The Transcript feed's own jump-to-latest cue, below its window and outside
-  // it, so an older message a reader is holding stays where it is. Reserved the
-  // same pass it is drawn, because adding it takes one row from the feed.
-  if (showSessions && context.transcriptJumpToLatest === true) {
-    items.push(
-      row("sessions:latest", "jump to latest", { select: "jump-transcript" }, styleOf("navigate"), {
-        here: view.focused,
-      }),
-    );
-  }
   if (workspace === undefined && !narrow) {
     items.push(toEntries);
   }
@@ -9319,7 +9310,6 @@ interface ReplSessionRow {
 }
 
 interface ReplSessionSequence {
-  readonly tail?: ReplWindow["transcriptTail"];
   readonly rows: readonly ReplSessionRow[];
   readonly positions: ReadonlyMap<string, number>;
 }
@@ -9523,10 +9513,6 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
             key,
             label,
             runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
-            action:
-              row.action?.["select"] === "inspect-round-event"
-                ? { ...row.action, origin: key }
-                : row.action,
             message: {
               prefix:
                 (row.action === undefined ? 0 : CONTROL_ROOM.length) + prefix.length + piece.indent,
@@ -9537,7 +9523,6 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       });
       const sequence = {
         rows,
-        tail: logical.tail,
         positions: new Map(rows.map((row, index) => [row.key, index])),
       };
       fitted = { logical, renderer, sequence, columns: view.size.columns, rows: view.size.rows };
@@ -9667,9 +9652,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
             rounds,
             decisions,
           );
-      const last = rows.at(-1);
-      const tail = last && { key: last.key, text: last.body?.text ?? last.label };
-      const sequence = { rows, tail, positions: new Map(rows.map((one, at) => [one.key, at])) };
+      const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
       return sequence;
     },
@@ -12264,13 +12247,29 @@ function flatReveals(
   return found;
 }
 
+/**
+ * Which admitted Sessions or Transcript rows have a neighbour outside the window.
+ *
+ * Up and Down reach the adjacent focusable row in reading order, so a staged
+ * Transcript message reaches its Round dividers and a pointer-only wrapped
+ * reply line is never a target. A permission request is nested beneath its
+ * turn: Up and Down pass over it, the turn's Right reaches it and its Left
+ * reaches the turn. On the Sessions surface a turn's Up and Down reach the
+ * neighbouring turn, passing over its nested rows.
+ */
 function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count: number) {
+  const shown = (at: number): boolean => at >= from && at < from + count;
   const controls = rows
     .map((one, at) => ({ one, at }))
-    .filter(({ one }) => one.action !== undefined);
+    .filter(
+      ({ one }) =>
+        one.action !== undefined &&
+        one.action["pointerOnly"] !== true &&
+        !one.key.startsWith("sessions:request:"),
+    );
   const found = new Map<string, Readonly<Record<string, string>>>();
   for (const [index, row] of controls.entries()) {
-    if (row.at < from || row.at >= from + count) {
+    if (!shown(row.at)) {
       continue;
     }
     const targets: Record<string, string> = {};
@@ -12279,40 +12278,32 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
       [1, "ArrowDown", "Alt+ArrowDown"],
     ] satisfies readonly (readonly [number, string, string])[]) {
       const other = controls[index + step];
-      if (
-        other !== undefined &&
-        (row.one.action?.["select"] === "inspect-round-event" ||
-          other.at < from ||
-          other.at >= from + count)
-      ) {
+      if (other !== undefined && !shown(other.at)) {
         targets[arrow] = other.one.key;
         targets[alt] = other.one.key;
       }
     }
     found.set(row.one.key, targets);
   }
-  const turns = rows
-    .map((one, at) => ({ one, at }))
-    .filter(
-      ({ one }) =>
-        one.action !== undefined &&
-        ((one.key.startsWith("sessions:turn:") && !one.key.includes(":text")) ||
-          one.action["select"] === "sidekick-turn"),
-    );
+  const turns = controls.filter(
+    ({ one }) => one.key.startsWith("sessions:turn:") || one.action?.["select"] === "sidekick-turn",
+  );
   for (const [index, row] of turns.entries()) {
-    if (row.at < from || row.at >= from + count) {
+    if (!shown(row.at)) {
       continue;
     }
     const targets = { ...found.get(row.one.key) };
-    delete targets["ArrowUp"];
-    delete targets["ArrowDown"];
-    for (const [step, key] of [
-      [-1, "ArrowUp"],
-      [1, "ArrowDown"],
-    ] satisfies readonly (readonly [number, string])[]) {
-      const other = turns[index + step];
-      if (other !== undefined && (other.at < from || other.at >= from + count)) {
-        targets[key] = other.one.key;
+    if (row.one.action?.["select"] !== "inspect-transcript-event") {
+      delete targets["ArrowUp"];
+      delete targets["ArrowDown"];
+      for (const [step, key] of [
+        [-1, "ArrowUp"],
+        [1, "ArrowDown"],
+      ] satisfies readonly (readonly [number, string])[]) {
+        const other = turns[index + step];
+        if (other !== undefined && !shown(other.at)) {
+          targets[key] = other.one.key;
+        }
       }
     }
     const end = turns[index + 1]?.at ?? rows.length;
@@ -12321,20 +12312,20 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
       childAt += 1;
     }
     const child = childAt < end ? rows[childAt] : undefined;
-    if (child !== undefined && (childAt < from || childAt >= from + count)) {
+    if (child !== undefined && !shown(childAt)) {
       targets["ArrowRight"] = child.key;
     }
     found.set(row.one.key, targets);
   }
   for (const [at, row] of rows.entries()) {
-    if (!row.key.startsWith("sessions:request:") || at < from || at >= from + count) {
+    if (!row.key.startsWith("sessions:request:") || !shown(at)) {
       continue;
     }
     const targets = { ...found.get(row.key) };
     delete targets["ArrowUp"];
     delete targets["ArrowDown"];
     const parent = turns.findLast((one) => one.at < at);
-    if (parent !== undefined && (parent.at < from || parent.at >= from + count)) {
+    if (parent !== undefined && !shown(parent.at)) {
       targets["ArrowLeft"] = parent.one.key;
     }
     found.set(row.key, targets);
@@ -13457,7 +13448,6 @@ export interface ReplPresentationContext {
    * same pass it is drawn in. Beside {@link jumpToLatest}, which is the Sidekick
    * chat's own cue: the two feeds overflow independently.
    */
-  readonly transcriptJumpToLatest?: boolean | undefined;
   /**
    * The drawer's notices, each fitted onto the rows this frame's measured
    * interior has room for. None before the frame has measured one.
@@ -13719,13 +13709,10 @@ function slotOf(key: string): ReplSlot | undefined {
   if (key === "transcript:heading") {
     return "pane-heading";
   }
-  // The empty placeholder and both window controls stay put around the window
-  // rather than inside it, so a measured viewport is the moving part alone.
+  // The empty placeholder stays put beside the window rather than inside it, so
+  // a measured viewport is the moving part alone.
   if (key === "sessions:empty") {
     return "sessions-fixed";
-  }
-  if (key === "sessions:latest") {
-    return "sessions-below";
   }
   if (key.startsWith("sessions:")) {
     return "sessions";
@@ -15348,9 +15335,6 @@ export function admissionFor(input: {
         total,
         capacity,
       }),
-      ...(slot.window === SESSIONS_WINDOW && sessions.tail
-        ? { transcriptTail: sessions.tail }
-        : {}),
       ...(focused < 0 ? {} : { focus: { from: focused, to: focused + 1 } }),
     });
   }

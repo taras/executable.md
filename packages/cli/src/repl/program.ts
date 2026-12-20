@@ -6999,7 +6999,6 @@ export function* prepareFrame(
     }
   }
   let showJumpToLatest = false;
-  let showTranscriptLatest = false;
   let messageText: number | undefined;
   let historyRoom: number | undefined;
   let historySpace: number | undefined;
@@ -7037,7 +7036,6 @@ export function* prepareFrame(
     ...(configure === undefined ? {} : { configure }),
     ...(selector === undefined ? {} : { selector }),
     ...(showJumpToLatest ? { jumpToLatest: true } : {}),
-    ...(showTranscriptLatest ? { transcriptJumpToLatest: true } : {}),
   });
 
   // The catalog without its controls: if it fits, it keeps its natural footprint
@@ -7661,7 +7659,6 @@ export function* prepareFrame(
     recovery: recovery.value,
     queueStatus: queueStatus.value,
     headers: wrapped.size === 0 ? undefined : wrapped,
-    transcriptJumpToLatest: showTranscriptLatest,
   };
   const prepareField = function* (
     field: ReplDescribedView<ReplAction>,

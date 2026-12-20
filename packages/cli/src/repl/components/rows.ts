@@ -524,9 +524,6 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
-  if (select === "jump-transcript") {
-    return { kind: "jump-transcript" };
-  }
   if (select === "conversation-tab") {
     const tab = named["tab"];
     return tab === "sessions" || tab === "transcript"

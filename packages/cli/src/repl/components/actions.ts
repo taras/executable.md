@@ -415,8 +415,6 @@ export type ReplAction =
    * chosen exactly as it stands, because dismissing a chooser is not a choice.
    */
   | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
-  /** Return the Transcript feed to its newest event and resume following it. */
-  | { readonly kind: "jump-transcript" }
   /** Open the drawer over the one pending permission request this key names. */
   | { readonly kind: "select-permission"; readonly request: string }
   /** Answer the selected request with one option the provider offered. */
