@@ -4,7 +4,6 @@ import { ensure, run, scoped } from "effection";
 import assert from "node:assert/strict";
 import { join, sep } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
 import { platformDataRoot } from "../../../packages/cli/src/repl-assembly.ts";
 import { useMountedHost } from "../../../packages/cli/tests/support/mounted-repl.ts";
 import {
@@ -14,7 +13,17 @@ import {
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { connectDriver } from "../lib/driver-client.ts";
 import { exitResult, point } from "../lib/protocol.ts";
-import { denoCommand, prepareRun, root } from "../lib/run.ts";
+import { prepareRun, root } from "../lib/run.ts";
+
+// prepareRun adds the source flags to a bare `deno run --allow-all` command.
+const fractionalRepl = [
+  "deno",
+  "run",
+  "--allow-all",
+  "--config",
+  join(root, "deno.json"),
+  join(root, "examples/repl-bench/tests/fixtures/fractional-repl.ts"),
+];
 
 Deno.test("driver reports the final CLI hint and ignores the cold restore command on refusal", () =>
   run(function* () {
@@ -56,7 +65,11 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
           });
           yield* dispatch({ action: "key", key: "Escape" });
         } else {
-          yield* dispatch({ action: "wait", text: "Saved round 2 witness.", timeout: restoreTimeout });
+          yield* dispatch({
+            action: "wait",
+            text: "Saved round 2 witness.",
+            timeout: restoreTimeout,
+          });
           const exit = point.parse(yield* dispatch({ action: "wait", text: "[exit]" }));
           yield* dispatch({ action: "click", at: exit });
         }
@@ -74,7 +87,7 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
   run(function* () {
     const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
     const { launch } = yield* prepareRun(cwd, { columns: 60, rows: 40 }, [], {
-      command: denoCommand([], root, "examples/repl-bench/tests/fixtures/fractional-repl.ts"),
+      command: fractionalRepl,
     });
     yield* Stdio.around(
       {
@@ -111,8 +124,6 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
     assert.equal((yield* close()).code, 0);
   }));
 
-const gate = fileURLToPath(new URL("./fixtures/lifecycle-gate.ts", import.meta.url));
-
 /** Hold one end signal back in the real driver for the rest of this scope. */
 function* holding(signal: "eof" | "exit", ms: number) {
   const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS"];
@@ -126,7 +137,9 @@ function* holding(signal: "eof" | "exit", ms: number) {
       }
     }
   });
-  Deno.env.set("BUN_OPTIONS", `--preload ${gate}`);
+  // Bun splits BUN_OPTIONS at spaces, so the preload is named relative to the
+  // driver's working directory, the checkout root, whose path may have spaces.
+  Deno.env.set("BUN_OPTIONS", "--preload=./examples/repl-bench/tests/fixtures/lifecycle-gate.ts");
   Deno.env.set("REPL_BENCH_HOLD", signal);
   Deno.env.set("REPL_BENCH_HOLD_MS", String(ms));
 }
@@ -147,7 +160,7 @@ for (const { held, headline } of HELD) {
     run(function* () {
       const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
       const { launch } = yield* prepareRun(cwd, { columns: 60, rows: 40 }, [], {
-        command: denoCommand([], root, "examples/repl-bench/tests/fixtures/fractional-repl.ts"),
+        command: fractionalRepl,
       });
       yield* Stdio.around(
         {
