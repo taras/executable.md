@@ -780,13 +780,18 @@ describe("1048 — generated retained output", () => {
     const after = yield* settledReading(page.repl);
     expect(after).toEqual(read);
     expect(page.repl.fake.prompts).toHaveLength(4);
-    // Under #1748, private Sidekick turns stay in Sidekick rather than appearing
-    // in Sessions or Transcript.
+    // Private Sidekick turns stay in Sidekick rather than appearing in Sessions
+    // or Transcript; the Transcript keeps only each Round's recorded feedback
+    // receipt under that Round.
     yield* selectPane(page, "bindings");
     yield* page.press("Transcript");
     yield* page.until(
       "Transcript stays separate from private Sidekick",
-      (one) => one.shows("> Transcript") && one.shows("(none retained)"),
+      (one) =>
+        one.shows("> Transcript") &&
+        one.shows("── Round 1") &&
+        one.shows("Round 1 result sent to") &&
+        one.shows("Round 2 result sent to"),
     );
     expect(page.screen().shows("Ask R000")).toBe(false);
     yield* selectPane(page, "sidekick");

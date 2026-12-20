@@ -15534,12 +15534,15 @@ function offsetFor(
     }
     return held;
   }
+  // A focus restore holds the window only for a row this reading draws. Clear
+  // and a tab change restore focus to a heading outside it, so a following
+  // reading is at its latest Round from the first frame they draw.
   if (
     window === SESSIONS_WINDOW &&
     staged(view) !== undefined &&
     conversationTabOf(view.state) === "transcript" &&
     view.state.restore?.kind !== "reveal" &&
-    view.state.restore?.kind !== "focus" &&
+    !(view.state.restore?.kind === "focus" && sessions.positions.has(view.state.restore.key)) &&
     transcriptFollowingOf(view.state)
   ) {
     return Math.max(0, total - capacity);

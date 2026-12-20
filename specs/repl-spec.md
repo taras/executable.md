@@ -1020,8 +1020,11 @@ participated. Transcript shows the messages those participants exchanged.
 Both tabs group their rows by the originating Round in admission order. A
 retained turn belongs to the entry whose journal range holds its Prompt. A
 live turn belongs to the entry that started it. Selecting another Round in
-the reader leaves these associations intact. Each inline divider opens that
-Round's recorded Output in the shared Source/Output reader by click or Enter.
+the reader leaves these associations intact. Each inline divider reads
+`── Round n`. A failed, interrupted or running Round adds its status after a
+middle dot: `── Round n · × failed`, `── Round n · ■ interrupted` or
+`── Round n · ● running`. A divider opens that Round's recorded Output in the
+shared Source/Output reader by click or Enter.
 
 Sessions lists each exact participating session once within a Round, in order
 of first participation. The same session can appear in several Rounds. Two
@@ -1034,9 +1037,12 @@ Neighboring sessions occupy consecutive rows. One blank row separates groups.
 Selecting a session opens Transcript filtered by its exact key, with a visible
 filter label and **Clear**. All participating Round dividers retain their
 original order and actions, including Rounds with zero matching messages.
-Clear restores the unfiltered journal order. The first message sits directly
-below its divider. Independent messages have exactly one blank terminal row
-between them. Wrapped text, associated status and diagnostics remain adjacent.
+Clear restores the unfiltered journal order at the unfiltered Transcript's
+saved position: where the reader left it after scrolling away from the latest
+Round, and the latest Round otherwise. The first frame Clear draws is already
+at that position. The first message sits directly below its divider.
+Independent messages have exactly one blank terminal row between them.
+Wrapped text, associated status and diagnostics remain adjacent.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
@@ -1058,7 +1064,8 @@ filter, focused item and physical terminal row. Enter reopens the same event.
 At the bottom, Transcript follows new messages. While reading earlier text,
 repeated arrivals leave that text pinned at the same cell and expose a single
 **jump to latest**. Activating it reveals the newest message, hides the cue and
-resumes following.
+resumes following. A REPL that starts or reopens a location opens Transcript
+at its latest Round, following new messages.
 
 Outside the staged workspace the Sessions surface presents its two owners in
 separate sections, Entry agents followed by Sidekick. Each section keeps its
@@ -2032,7 +2039,7 @@ header. At 72×20 they sit to the left of the draft actions while editing.
 The running bar offers **Stop** for that Round. Output appears on the same
 Round as it arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
-shows the round's `── Round n ──` separator alongside the conversation rows.
+shows the round's `── Round n` divider alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick

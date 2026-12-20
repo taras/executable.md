@@ -22,6 +22,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Workspace Search file disclosure | [DEC-020](#dec-020-match-authorized-project-files-before-disclosure) records the timing tradeoff. The [REPL specification](repl-spec.md#workspace-search) owns the order. |
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
 | Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
+| Transcript Round dividers and where Clear lands | [DEC-024](#dec-024-transcript-clear-lands-at-the-saved-unfiltered-position-from-its-first-frame); [the REPL specification](repl-spec.md#sessions-two-owners-and-which-conversation-you-are-reading) owns current behavior. |
 
 ---
 
@@ -1076,3 +1077,28 @@ The change is limited to the REPL. Lexical Repository and Worktree routing,
 file retention coverage, commit identity and an ordinary `xmd run`'s
 once-per-execution discovery are unchanged. Whether `xmd run` should adopt the
 same rule is a separate decision.
+
+## DEC-024: Transcript Clear lands at the saved unfiltered position from its first frame
+
+[Issue #1748](https://github.com/taras/executable.md/issues/1748) replaces the
+`All sessions` menu with peer Sessions and Transcript tabs grouped by
+originating Round. Three presentation choices were open, and the maintainer
+settled them.
+
+Round dividers are compact: `── Round n`, followed by the Round's status after
+a middle dot when it failed, was interrupted or is running. The earlier
+`── Round n ──` separator's trailing rule carried nothing, while the status
+makes an exceptional Round findable while scrolling.
+
+A REPL that starts or reopens a location opens Transcript at its latest Round,
+following new messages. This is the follow rule the reading already has at its
+bottom, so a reopened reading and a live one agree.
+
+Clearing an exact-session filter restores the unfiltered Transcript's saved
+position when the reader scrolled away from the latest Round, and lands at the
+latest Round otherwise. The first frame Clear draws is already at that
+position. Clear and a tab change restored focus to a tab heading, and the
+window kept its stored offset for any focus restore. Without a saved position
+that offset was the top of the reading, so the first frame showed the first
+Round and the next frame jumped to the latest. A focus restore now holds the
+window only for a row the reading draws.

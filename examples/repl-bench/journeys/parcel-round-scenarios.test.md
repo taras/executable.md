@@ -49,7 +49,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0].trim())} />
     <Let as="groups" value={left.slice(left.findIndex(row => row.includes("Round 473")),left.lastIndexOf("Claude · copy edit")+1)} />
-    <AssertEquals actual={groups} expected={["── Round 473 ──","Codex · route review","Claude · label proof","","── Round 474 ──","Codex · route review","Claude · copy edit","","── Round 475 ──","Codex · route review","Codex · route review","Claude · label proof","","── Round 476 ──","Claude · label proof","Claude · copy edit","Codex · Unnamed session","","── Round 477 ──","Codex · route review","Claude · label proof","","── Round 478 ──","Codex · route review","Claude · copy edit","","── Round 479 ──","Codex · route review","Claude · label proof","Claude · copy edit"]} />
+    <AssertEquals actual={groups} expected={["── Round 473","Codex · route review","Claude · label proof","","── Round 474","Codex · route review","Claude · copy edit","","── Round 475","Codex · route review","Codex · route review","Claude · label proof","","── Round 476","Claude · label proof","Claude · copy edit","Codex · Unnamed session","","── Round 477 · × failed","Codex · route review","Claude · label proof","","── Round 478 · ■ interrupted","Codex · route review","Claude · copy edit","","── Round 479","Codex · route review","Claude · label proof","Claude · copy edit"]} />
   </Then>
 </Scenario>
 
@@ -88,7 +88,10 @@
               </Each>
               <Terminal.WaitForText text="> Codex · route review" row={group.row+2} />
               <Terminal.Key key="Enter" />
-              <Terminal.WaitForText text="Clear · route review" />
+              <Terminal.WaitForText text="Clear" as="clear" />
+              <Terminal.WaitForText text="Codex · route review" row={clear.row} />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="south Read the south" />
               <Terminal.WaitForText text="south Compare" />
               <Terminal.WaitForText text="Round 473" as="empty" />
@@ -106,7 +109,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0]).join("\n")} />
     <AssertStringIncludes actual={left} expected="south Confirm" />
-    <AssertStringIncludes actual={left} expected="── Round 479 ──" />
+    <AssertStringIncludes actual={left} expected="── Round 479" />
     <AssertFalse expr={left.includes("north ")} />
   </Then>
 </Scenario>
@@ -115,7 +118,7 @@
   <Given description="South is selected from the two route reviewers in Round 475.">
     <Cwd as="checkout" />
   </Given>
-  <When description="Clear the filter and open the formerly empty first Round.">
+  <When description="Clear the filter at the latest Round, read the first Round, then filter and clear again and open the formerly empty first Round.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
@@ -140,10 +143,21 @@
               <Terminal.WaitForText text="Round 475" as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+2} as="participant" />
               <Terminal.Click at={participant} />
-              <Terminal.WaitForText text="Clear · route review" />
               <Terminal.WaitForText text="Clear" as="clear" />
+              <Terminal.WaitForText text="Codex · route review" row={clear.row} />
               <Terminal.Click at={clear} />
-              <Terminal.WaitForText text="north Count" />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.WaitForText text="[A] north Prepare the final" />
+              <Terminal.WaitForText text="north Count" present={false} />
+              <Terminal.Scroll at={latest} delta={-200} />
+              <Terminal.WaitForText text="[A] north Count" as="saved" />
+              <Terminal.Click at={sessions} />
+              <Terminal.WaitForText text="Codex · route review" at={participant} />
+              <Terminal.Click at={participant} />
+              <Terminal.WaitForText text="Codex · route review" row={clear.row} />
+              <Terminal.WaitForText text="Clear" at={clear} />
+              <Terminal.Click at={clear} />
+              <Terminal.WaitForText text="[A] north Count" at={saved} />
               <Terminal.WaitForText text="Round 473" as="first" />
               <Terminal.Click at={first} />
               <Terminal.WaitForText text="Six blue cartons are ready." />
@@ -154,12 +168,13 @@
       </XMD.Build>
     </Let>
   </When>
-  <Then description="North returns under 473 and its recorded Output opens alongside the unfiltered feed.">
+  <Then description="North returns under 473 at the saved position and its recorded Output opens alongside the unfiltered feed.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
+    <Let as="left" value={screen.split("\n").map(line => line.split("│")[0])} />
     <AssertStringIncludes actual={screen} expected="north Count" />
     <AssertStringIncludes actual={screen} expected="Six blue cartons are ready." />
-    <AssertFalse expr={screen.includes("Clear ·") || screen.includes("All sessions")} />
+    <AssertFalse expr={left.some(line => line.includes("Clear") || line.includes("route review")) || screen.includes("All sessions")} />
   </Then>
 </Scenario>
 
@@ -167,7 +182,7 @@
   <Given description="The two depots have independent histories and the Sidekick holds a private exchange.">
     <Cwd as="checkout" />
   </Given>
-  <When description="Read Round 473, then activate the Round 479 divider and return to Transcript.">
+  <When description="Read Round 473, then activate the Round 479 divider, return to Transcript at its latest Round and read back to the first.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
@@ -193,11 +208,14 @@
               <Terminal.WaitForText text="Round 473" as="first" />
               <Terminal.Click at={first} />
               <Terminal.WaitForText text="Six blue cartons are ready." />
-              <Terminal.WaitForText text="── Round 479 ──" as="last" />
+              <Terminal.WaitForText text="── Round 479" as="last" />
               <Terminal.Click at={last} />
               <Terminal.WaitForText text="Dispatch receipt signed." />
               <Terminal.WaitForText text="Transcript" row={1} as="feed" />
               <Terminal.Click at={feed} />
+              <Terminal.WaitForText text="[A] north Prepare the final" />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.Scroll at={latest} delta={-200} />
               <Terminal.WaitForText text="[A] north Count" />
               <Terminal.Screenshot name="observed" />
             </XMD.Repl>
@@ -247,11 +265,14 @@
               <Terminal.WaitForText text="Round 475" as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+1} as="participant" />
               <Terminal.Click at={participant} />
-              <Terminal.WaitForText text="Clear · route review" />
+              <Terminal.WaitForText text="Clear" as="clear" />
+              <Terminal.WaitForText text="Codex · route review" row={clear.row} />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="[A] north Count" as="prompt" />
-              <Terminal.WaitForText text="north reported" row={prompt.row+4} as="reply" />
+              <Terminal.WaitForText text="north reported" row={prompt.row+1} as="reply" />
               <Terminal.Click at={reply} />
-              <Terminal.WaitForText text="Agent reply" />
+              <Terminal.WaitForText text="Originating Round  Round 473" />
               <Terminal.WaitForText text="Session identity" />
               <Terminal.Screenshot name="observed" />
             </XMD.Repl>
@@ -299,20 +320,24 @@
               <Terminal.WaitForText text="Round 475" as="group" />
               <Terminal.WaitForText text="Codex · route review" row={group.row+1} as="participant" />
               <Terminal.Click at={participant} />
-              <Terminal.WaitForText text="Clear · route review" />
+              <Terminal.WaitForText text="Clear" as="clear" />
+              <Terminal.WaitForText text="Codex · route review" row={clear.row} />
               <Terminal.Resize columns={72} rows={20} />
               <Terminal.WaitForText text="Sessions" row={1} as="surface" />
               <Terminal.Click at={surface} />
-              <Terminal.WaitForText text="Clear · route review" />
+              <Terminal.WaitForText text="Clear" as="narrowClear" />
+              <Terminal.WaitForText text="Codex · route review" row={narrowClear.row} />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.Scroll at={latest} delta={-48} />
               <Terminal.WaitForText text="north reported on north Count" as="reply" />
               <Terminal.Click at={reply} />
-              <Terminal.WaitForText text="Agent reply" />
+              <Terminal.WaitForText text="Originating Round  Round 473" />
               <Terminal.WaitForText text="Back" as="back" />
               <Terminal.Click at={back} />
-              <Terminal.WaitForText text="Clear · route review" />
+              <Terminal.WaitForText text="Codex · route review" row={narrowClear.row} />
               <Terminal.WaitForText text="north reported" at={reply} />
               <Terminal.Key key="Enter" />
-              <Terminal.WaitForText text="Agent reply" />
+              <Terminal.WaitForText text="Originating Round  Round 473" />
               <Terminal.Screenshot name="observed" />
             </XMD.Repl>
           </Terminal>
@@ -325,7 +350,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="Round 473" />
     <AssertStringIncludes actual={screen} expected="north reported on north" />
-    <AssertStringIncludes actual={screen} expected="Agent reply" />
+    <AssertStringIncludes actual={screen} expected="Originating Round  Round 473" />
   </Then>
 </Scenario>
 
@@ -333,7 +358,7 @@
   <Given description="The parcel document generates agent prompts, multiline replies and two exceptional outcomes.">
     <Cwd as="checkout" />
   </Given>
-  <When description="Read the adjacent prompt and reply blocks, then inspect the failed and interrupted participant feeds.">
+  <When description="Read back from the latest Round to the adjacent prompt and reply blocks, then inspect the failed and interrupted participant feeds.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
@@ -352,10 +377,12 @@
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="[A] north Prepare the final" />
+              <Terminal.WaitForText text="── Round 479" as="latest" />
+              <Terminal.Scroll at={latest} delta={-200} />
               <Terminal.WaitForText text="[A] north Count" as="prompt" />
-              <Terminal.WaitForText text="parcels. Use the dispatch" row={prompt.row+1} />
-              <Terminal.WaitForText text="copy." row={prompt.row+2} />
-              <Terminal.WaitForText text="north reported" row={prompt.row+4} />
+              <Terminal.WaitForText text="north reported on north" row={prompt.row+1} />
+              <Terminal.WaitForText text="Count the northbound" row={prompt.row+2} />
               <Terminal.Screenshot name="message-spacing" as="spacing" />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
@@ -363,16 +390,19 @@
               <Terminal.WaitForText text="── Round 477" as="failed" />
               <Terminal.WaitForText text="Claude · label proof" row={failed.row+2} as="proof" />
               <Terminal.Click at={proof} />
-              <Terminal.WaitForText text="Clear · label proof" as="clear" />
-              <Terminal.Scroll at={clear} delta={36} />
-              <Terminal.WaitForText text="Barcode reader unavailable." />
+              <Terminal.WaitForText text="Clear" as="clear" />
+              <Terminal.WaitForText text="Claude · label proof" row={clear.row} />
+              <Terminal.WaitForText text="── Round 479" as="proofLatest" />
+              <Terminal.Scroll at={proofLatest} delta={36} />
+              <Terminal.WaitForText text="× Barcode reader unavailab" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Codex · Unnamed session" />
               <Terminal.WaitForText text="── Round 478" as="stopped" />
               <Terminal.WaitForText text="Claude · copy edit" row={stopped.row+2} as="copy" />
               <Terminal.Click at={copy} />
-              <Terminal.WaitForText text="Clear · copy edit" as="clearCopy" />
-              <Terminal.Scroll at={clearCopy} delta={36} />
+              <Terminal.WaitForText text="Claude · copy edit" row={clear.row} />
+              <Terminal.WaitForText text="── Round 479" as="copyLatest" />
+              <Terminal.Scroll at={copyLatest} delta={36} />
               <Terminal.WaitForText text="agent prompt cancelled" />
               <Terminal.WaitForText text="Interrupted" />
               <Terminal.Screenshot name="observed" />
@@ -388,6 +418,6 @@
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0].trim())} />
     <Let as="diagnostic" value={left.findIndex(line => line.includes("agent prompt cancelled"))} />
     <AssertEquals actual={left[diagnostic+1]} expected="Interrupted" />
-    <AssertFalse expr={left.some(line => line.includes("end_turn") || line.includes("Claude · copy edit") || line.includes("xmd:v1:"))} />
+    <AssertFalse expr={left.some(line => line.includes("end_turn") || (line.includes("Claude · copy edit") && !line.endsWith("Clear")) || line.includes("xmd:v1:"))} />
   </Then>
 </Scenario>

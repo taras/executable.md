@@ -4597,3 +4597,96 @@ describe("PV2: Transcript groups and logical reveal", () => {
     expect(stub.outcomes.size).toBe(0);
   });
 });
+
+describe("PV3: Clear lands where the unfiltered Transcript belongs on its first frame", () => {
+  beforeAll(() => useTempFileCompiler());
+  beforeEach(journalBeforeEach(OWNER));
+  it("shows the latest Round without a saved unfiltered position, and the saved one with it", function* () {
+    const scripts = Object.fromEntries(
+      Array.from({ length: 10 }, (_, at): [string, Script] => [`turn-${at}`, {}]),
+    );
+    const source = Array.from(
+      { length: 10 },
+      (_, at) => `<Session name="person-${at}"><Prompt text="turn-${at}" /></Session>`,
+    ).join("");
+    const { session } = yield* asking(scripts, "approve-reads", source);
+    yield* until(session, "ten recorded turns", () => recorded(session) === 10);
+    const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
+    const presenter = yield* usePresenter(NARROW);
+    let state: ReplState = onSessions(session);
+    function currentKey() {
+      const node = presenter.tree.focused();
+      return node === undefined ? undefined : presenter.tree.keyOf(node);
+    }
+    function* commit() {
+      const view = withWorkspace(
+        reading(state, session, NARROW, currentKey()),
+        workspaceOf(session.model),
+      );
+      const frame = yield* presenter.commit(view);
+      state = focusSettled(view, currentKey(), frame.committed.admission);
+      return frame;
+    }
+    function* act(action: ReplAction) {
+      state = reduceRepl(
+        state,
+        action,
+        session.model,
+        liveReading(session),
+        presenter.last()?.committed.admission,
+      ).state;
+      return yield* commit();
+    }
+    function transcriptWindow(frame: {
+      readonly committed: { readonly admission: ReplAdmission };
+    }) {
+      const window = frame.committed.admission.windows.get(SESSIONS_WINDOW);
+      if (window === undefined) {
+        throw new Error("the frame measured no Transcript window");
+      }
+      return window;
+    }
+
+    // Any one participant does: what is under test is the unfiltered reading
+    // the filter returns to.
+    const listed = yield* act({ kind: "select-conversation-tab", tab: "sessions" });
+    const participant = listed.keys.find((key) => key.startsWith("sessions:participant:entry-1:"));
+    if (participant === undefined) {
+      throw new Error("the Sessions tab listed no participant");
+    }
+    const filter = participant.slice("sessions:participant:entry-1:".length);
+    // Returning to a Transcript nobody scrolled shows the latest Round from its
+    // first frame, and it overflows, so the latest Round and the top of the
+    // reading are different frames.
+    const opened = transcriptWindow(
+      yield* act({ kind: "select-conversation-tab", tab: "transcript" }),
+    );
+    const latest = Math.max(0, opened.total - opened.capacity);
+    expect(latest).toBeGreaterThan(0);
+    expect(opened.from).toBe(latest);
+
+    // Nobody scrolled the unfiltered reading, so Clear has no saved position to
+    // restore. The very first frame Clear draws is already the latest Round; a
+    // frame at the top before following resumes is the jump this guards.
+    yield* act({ kind: "select-session", session: filter });
+    expect(state.route.session).toBe(filter);
+    const fallback = yield* act({ kind: "all-sessions" });
+    expect(state.route.session).toBeUndefined();
+    expect(transcriptWindow(fallback).from).toBe(latest);
+    expect(fallback.keys).toContain(turns.at(-1));
+    expect(fallback.keys).not.toContain(turns[0]);
+    expect(presenter.grid.rows().join("\n")).toContain("turn-9");
+    expect(presenter.grid.rows().join("\n")).not.toContain("turn-0");
+
+    // A reader who scrolled the unfiltered reading up saved that position, and
+    // Clear's first frame is that position rather than the latest Round.
+    const scrolled = yield* act({ kind: "scroll-sessions", delta: -3 });
+    const saved = transcriptWindow(scrolled).from;
+    expect(saved).toBe(latest - 3);
+    yield* act({ kind: "select-session", session: filter });
+    const restored = yield* act({ kind: "all-sessions" });
+    expect(state.route.session).toBeUndefined();
+    expect(transcriptWindow(restored).from).toBe(saved);
+    expect(transcriptWindow(yield* commit()).from).toBe(saved);
+  });
+});
