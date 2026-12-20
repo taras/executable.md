@@ -2373,6 +2373,7 @@ describe("F3 — one committed frame, in the one order this product allows", () 
         resize: (size) => renderer.resize(size),
         last: () => renderer.last(),
         engines: () => renderer.engines(),
+        invalidate: () => renderer.invalidate(),
       },
       release() {
         open = false;
@@ -2475,6 +2476,7 @@ describe("F3 — one committed frame, in the one order this product allows", () 
       resize: (size) => renderer.resize(size),
       last: () => renderer.last(),
       engines: () => renderer.engines(),
+      invalidate: () => renderer.invalidate(),
     };
 
     const outcome = yield* commitReplFrame(tree, refusing, view, 0, undefined);

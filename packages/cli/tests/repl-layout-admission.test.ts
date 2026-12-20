@@ -863,6 +863,7 @@ describe("REPL layout: what the application admits at each size", () => {
       resize: (next) => delegate.resize(next),
       last: () => delegate.last(),
       engines: () => delegate.engines(),
+      invalidate: () => delegate.invalidate(),
     };
     const prepared = yield* prepareFrame(watching, view);
     if (!prepared.ok) {

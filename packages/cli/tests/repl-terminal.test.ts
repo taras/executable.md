@@ -2503,9 +2503,14 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
       });
       expect(yield* screen.size()).toEqual({ columns: 72, rows: 20 });
 
-      // The same size again is the same frame again, and says nothing new.
+      // A notification at the same size is still reported: the terminal may
+      // have moved and come back, which its emulator does not survive intact.
       terminal.log.resized({ columns: 72, rows: 20 });
       terminal.log.feed(BYTES.encode("\r"));
+      expect(yield* reported(events)).toEqual({
+        kind: "resize",
+        size: { columns: 72, rows: 20 },
+      });
       expect(yield* reported(events)).toEqual({
         kind: "input",
         event: { kind: "key", key: "Enter" },
@@ -2875,6 +2880,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
         resize: (size) => renderer.resize(size),
         last: () => renderer.last(),
         engines: () => renderer.engines(),
+        invalidate: () => renderer.invalidate(),
       },
       release() {
         holdingNow = false;
@@ -2945,6 +2951,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
       resize: (next) => renderer.resize(next),
       last: () => renderer.last(),
       engines: () => renderer.engines(),
+      invalidate: () => renderer.invalidate(),
     };
 
     let raised: Error | undefined;

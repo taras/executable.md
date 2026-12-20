@@ -755,6 +755,8 @@ function* restoreScreen(
       if (change === "draw" || change.kind === "resize") {
         if (change === "draw") {
           queued = false;
+        } else {
+          renderer.invalidate();
         }
         const focused = keyOfFocus(tree);
         shown = yield* paint(frames, tree, renderer, screen, compose);
@@ -1007,6 +1009,7 @@ function offerProject(
         return false;
       }
       if (next.value.kind === "resize") {
+        renderer.invalidate();
         continue;
       }
       const input =
@@ -1391,6 +1394,7 @@ function* refuse(
         // A refusal recovers on resize like any other screen: the terminal
         // growing is the remedy for the one refusal that has no other. The
         // frame reads the size itself, so there is nothing to hand it here.
+        renderer.invalidate();
         shown = (yield* paint(frames, tree, renderer, screen, compose)).rendered;
         continue;
       }
@@ -4015,6 +4019,7 @@ function* drive(
           skipFrame = false;
           activeDrag = undefined;
           renderer?.resize(wake.event.size);
+          renderer?.invalidate();
           // The new drawer width can place the same option on a different row.
           if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
             state = { ...state, restore: { kind: "reveal", key: focused } };
@@ -6352,6 +6357,9 @@ function* prepared(
           yield* screen.present(committed.value.rendered.output, committed.value.rendered.size);
         } catch (error) {
           if (error instanceof Error && isStaleFrame(error)) {
+            // Drawn but never shown: the retry is compared against the screen,
+            // not against this frame.
+            renderer.invalidate();
             continue;
           }
           throw error;
