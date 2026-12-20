@@ -37,7 +37,14 @@
  */
 
 import { Err, Ok, type Operation, resource, type Result, until } from "effection";
-import { createTerm, type Op, type PointerEvent, type Term } from "../../generated/tty/mod.js";
+import {
+  createTerm,
+  type Op,
+  type OpenElement,
+  type PointerEvent,
+  type SizingAxis,
+  type Term,
+} from "../../generated/tty/mod.js";
 import type { ReplInputEvent } from "./description.ts";
 import type { ReplBounds } from "./layout.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
@@ -260,15 +267,20 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           return scroll === undefined ? [] : [scroll];
         });
         const info = attempt.result.info;
-        const map = mapOf(
-          input.boxes,
-          scrolls,
-          input.regions,
+        const geometry: Geometry =
           published === undefined
             ? info
             : {
                 get: (id) => published.get(id) ?? info.get(id),
-              },
+              };
+        const engine = current;
+        const map = mapOf(input.boxes, scrolls, input.regions, geometry, (id, bounds) =>
+          fractionalRefusal(id, bounds, {
+            ops: input.ops,
+            frame: input.size,
+            engine,
+            geometry,
+          }),
         );
         if (!map.ok) {
           return map;
@@ -328,6 +340,9 @@ type Attempted =
   | { readonly kind: "refused"; readonly capacity: boolean; readonly reason: string };
 
 type PublishedGeometry = Map<string, { bounds: ReplBounds } | undefined>;
+
+/** Where the engine placed each element of the frame just rendered. */
+type Geometry = Pick<ReturnType<Term["render"]>["info"], "get">;
 
 function publishedGeometry(input: ReplDrawRequest): PublishedGeometry | undefined {
   if (input.boxes.length === 0 && input.regions.length === 0 && input.scrolls.length === 0) {
@@ -424,7 +439,8 @@ function mapOf(
   boxes: readonly ReplDrawnBox[],
   scrolls: readonly Pick<ReplTarget, "id" | "node">[],
   regions: readonly string[],
-  info: ReturnType<Term["render"]>["info"],
+  info: Geometry,
+  refuse: (id: string, bounds: ReplBounds) => ReplRenderError,
 ): Result<ReplFrameMap> {
   const targets: ReplTarget[] = [];
   const placed = new Map<string, ReplBounds>();
@@ -433,7 +449,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(box.id, measured.bounds);
+    const checked = integral(box.id, measured.bounds, refuse);
     if (!checked.ok) {
       return checked;
     }
@@ -453,7 +469,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(id, measured.bounds);
+    const checked = integral(id, measured.bounds, refuse);
     if (!checked.ok) {
       return checked;
     }
@@ -466,7 +482,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(scroll.id, measured.bounds);
+    const checked = integral(scroll.id, measured.bounds, refuse);
     if (!checked.ok) {
       return checked;
     }
@@ -535,7 +551,11 @@ function mapOf(
  * cells is a hit box that disagrees with the text underneath it — so a frame
  * that cannot be placed on cell boundaries is a frame this product does not draw.
  */
-function integral(id: string, bounds: ReplBounds): Result<ReplBounds> {
+function integral(
+  id: string,
+  bounds: ReplBounds,
+  refuse: (id: string, bounds: ReplBounds) => ReplRenderError,
+): Result<ReplBounds> {
   const { x, y, width, height } = bounds;
   if (
     !Number.isInteger(x) ||
@@ -543,15 +563,146 @@ function integral(id: string, bounds: ReplBounds): Result<ReplBounds> {
     !Number.isInteger(width) ||
     !Number.isInteger(height)
   ) {
-    return Err(
-      new ReplRenderError(
-        `the engine placed ${id} at a fractional position ` +
-          `(x=${x}, y=${y}, width=${width}, height=${height}); a cell there would name ` +
-          `a row and column that do not exist`,
-      ),
-    );
+    return Err(refuse(id, bounds));
   }
   return Ok(Object.freeze({ x, y, width, height }));
+}
+
+const FIELDS: readonly (keyof ReplBounds)[] = ["x", "y", "width", "height"];
+
+function nonWhole(bounds: ReplBounds): readonly string[] {
+  return FIELDS.filter((field) => !Number.isInteger(bounds[field]));
+}
+
+/** What a fractional refusal is explained from: the render that produced it. */
+interface FractionalInputs {
+  readonly ops: readonly Op[];
+  /** The size the frame was laid out for. */
+  readonly frame: ReplTerminalSize;
+  /** The size the engines were last told. */
+  readonly engine: ReplTerminalSize;
+  readonly geometry: Geometry;
+}
+
+/** The enclosing elements a refusal names, counting the refused element itself. */
+const ANCESTRY_LIMIT = 6;
+const ID_LIMIT = 64;
+
+/**
+ * The fractional refusal, with what locating it needs.
+ *
+ * Built only once a frame is refused, from the ops and geometry of the render
+ * that was refused, so it costs a committed frame nothing. It names the
+ * non-whole fields, the size the frame was laid out for, and the refused
+ * element's enclosing elements with their raw bounds and the props that decide
+ * placement. Text content is never quoted: a frame carries what a person typed.
+ */
+function fractionalRefusal(
+  id: string,
+  bounds: ReplBounds,
+  inputs: FractionalInputs,
+): ReplRenderError {
+  const { x, y, width, height } = bounds;
+  const { frame, engine } = inputs;
+  const lines = [
+    `the engine placed ${id} at a fractional position ` +
+      `(x=${x}, y=${y}, width=${width}, height=${height}); a cell there would name ` +
+      `a row and column that do not exist`,
+    `  non-whole: ${nonWhole(bounds).join(", ")}`,
+    `  viewport: ${frame.columns}x${frame.rows}` +
+      (engine.columns === frame.columns && engine.rows === frame.rows
+        ? ""
+        : ` (engines sized ${engine.columns}x${engine.rows})`),
+  ];
+  const ancestry = ancestryOf(inputs.ops, id);
+  if (ancestry === undefined) {
+    lines.push(`  layout: ${id} is not opened by this frame's ops`);
+  } else {
+    lines.push("  layout, innermost first:");
+    const nearest = ancestry.slice(-ANCESTRY_LIMIT).toReversed();
+    for (const element of nearest) {
+      lines.push(`    ${describeElement(element, inputs.geometry)}`);
+    }
+    const above = ancestry.length - nearest.length;
+    if (above > 0) {
+      lines.push(`    … ${above} more enclosing`);
+    }
+  }
+  return new ReplRenderError(lines.join("\n"));
+}
+
+/** The open elements enclosing one id, outermost first and ending with it. */
+function ancestryOf(ops: readonly Op[], id: string): readonly OpenElement[] | undefined {
+  const open: OpenElement[] = [];
+  for (const op of ops) {
+    if ("id" in op) {
+      open.push(op);
+      if (op.id === id) {
+        return open;
+      }
+    } else if (!("content" in op) && !("data" in op)) {
+      open.pop();
+    }
+  }
+  return undefined;
+}
+
+function describeElement(element: OpenElement, geometry: Geometry): string {
+  const name = element.id.length > ID_LIMIT ? `${element.id.slice(0, ID_LIMIT)}…` : element.id;
+  const measured = geometry.get(element.id)?.bounds;
+  const parts = [
+    measured === undefined
+      ? `${name} unmeasured`
+      : `${name} (${measured.x}, ${measured.y}) ${measured.width}x${measured.height}`,
+  ];
+  const layout = element.layout;
+  if (layout !== undefined) {
+    if (layout.width !== undefined) {
+      parts.push(`width ${describeAxis(layout.width)}`);
+    }
+    if (layout.height !== undefined) {
+      parts.push(`height ${describeAxis(layout.height)}`);
+    }
+    if (layout.direction !== undefined) {
+      parts.push(layout.direction);
+    }
+    if (layout.alignX !== undefined) {
+      parts.push(`alignX ${layout.alignX}`);
+    }
+    if (layout.alignY !== undefined) {
+      parts.push(`alignY ${layout.alignY}`);
+    }
+    const padding = layout.padding;
+    if (padding !== undefined) {
+      const { top = 0, right = 0, bottom = 0, left = 0 } = padding;
+      if (top !== 0 || right !== 0 || bottom !== 0 || left !== 0) {
+        parts.push(`padding ${top} ${right} ${bottom} ${left}`);
+      }
+    }
+    if (layout.gap !== undefined && layout.gap !== 0) {
+      parts.push(`gap ${layout.gap}`);
+    }
+  }
+  const floating = element.floating;
+  if (floating !== undefined) {
+    parts.push(
+      `floating ${floating.attachTo ?? "none"} offset (${floating.x ?? 0}, ${floating.y ?? 0})`,
+    );
+  }
+  return parts.join(" · ");
+}
+
+function describeAxis(axis: SizingAxis): string {
+  switch (axis.type) {
+    case "fixed":
+    case "percent":
+      return `${axis.type}(${axis.value})`;
+    case "fit":
+    case "grow":
+      return axis.min === undefined && axis.max === undefined
+        ? axis.type
+        : `${axis.type}(${axis.min ?? 0}..${axis.max ?? "∞"})`;
+  }
 }
 
 /** The pointer member of the normalized union, which is all this can produce. */

@@ -16,6 +16,7 @@ import {
 } from "effection";
 import process from "node:process";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { decodeLocation } from "../../../packages/cli/src/repl/route.ts";
 import {
   privateDataEnvironment,
@@ -61,12 +62,27 @@ const ACTION_TIMEOUT = 5_000;
 // Give ACPX's bounded active-turn and agent retirement time to finish before forcing REPL exit.
 const SCRIPTED_STOP_GRACE = 10_000;
 
-function reopenLocation(raw: string): string | null {
+// How much of a child's final words an exit report quotes.
+const FINAL_OUTPUT_LIMIT = 4_000;
+
+/** What the child printed after releasing the alternate buffer. */
+function afterRestore(raw: string): string {
   // The restore screen previews the command in the alternate buffer. The
-  // CLI prints the labelled reopen hint after releasing that buffer.
+  // CLI prints the labelled reopen hint, or the reason it failed, after
+  // releasing that buffer.
   const restoreBuffer = "\u001b[?1049l";
   const restoredAt = raw.lastIndexOf(restoreBuffer);
-  const output = restoredAt === -1 ? raw : raw.slice(restoredAt + restoreBuffer.length);
+  return restoredAt === -1 ? raw : raw.slice(restoredAt + restoreBuffer.length);
+}
+
+/** Why the child says it exited, as plain text, or nothing. */
+function finalOutput(raw: string): string {
+  const said = stripVTControlCharacters(afterRestore(raw)).replaceAll("\r", "").trim();
+  return said.length > FINAL_OUTPUT_LIMIT ? `…${said.slice(-FINAL_OUTPUT_LIMIT)}` : said;
+}
+
+function reopenLocation(raw: string): string | null {
+  const output = afterRestore(raw);
   const hint =
     /(?:^|\n)(?:Reopen this view with:\r?\n  .+ repl |Reopen command unavailable\. Saved view location:\r?\n  )'(xmd:\/\/repl\/[^'\r\n]+)'(?:\r?\n)?$/u;
   const location = hint.exec(output)?.[1];
@@ -202,6 +218,19 @@ export function useDriver(options: Launch) {
       update();
     });
 
+    /**
+     * A child that exited mid-action, with what it printed on the way out.
+     *
+     * The REPL reports its own failure on stderr after releasing the alternate
+     * buffer, so that text is in the PTY stream but never on a screen this
+     * driver reads.
+     */
+    function* exitedDuring(description: string): Operation<Error> {
+      yield* eof.operation;
+      const said = finalOutput(Buffer.concat(chunks).toString("utf8"));
+      return new Error(said === "" ? description : `${description}:\n${said}`);
+    }
+
     function send(input: string | Uint8Array): void {
       owned.terminal.write(input);
     }
@@ -220,7 +249,7 @@ export function useDriver(options: Launch) {
           while (true) {
             const next = changed;
             if (exited || ptyEnded) {
-              throw new Error(`REPL exited while waiting for ${label}`);
+              throw yield* exitedDuring(`REPL exited while waiting for ${label}`);
             }
             const found = read(lastFrame());
             if (found !== undefined) {
@@ -317,8 +346,7 @@ export function useDriver(options: Launch) {
                 })(),
                 (function* () {
                   const code = yield* until(owned.exited);
-                  yield* eof.operation;
-                  throw new Error(
+                  throw yield* exitedDuring(
                     `REPL exited (${code}) before publishing its Sidekick attachment`,
                   );
                 })(),
