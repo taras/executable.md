@@ -64,6 +64,9 @@ const SCRIPTED_STOP_GRACE = 10_000;
 
 // How much of a child's final words an exit report quotes.
 const FINAL_OUTPUT_LIMIT = 4_000;
+// How long an exit report waits for the end it has not yet seen, so a late
+// exit code or final output can join it without either end being required.
+const EXIT_DRAIN = 500;
 
 /** What the child printed after releasing the alternate buffer. */
 function afterRestore(raw: string): string {
@@ -98,6 +101,7 @@ export function useDriver(options: Launch) {
     let child: PtyChild | undefined;
     let screen = "";
     let exited = false;
+    let exitCode: number | undefined;
     let ptyEnded = false;
     let step = "launch REPL";
     const chunks: Uint8Array[] = [];
@@ -213,7 +217,7 @@ export function useDriver(options: Launch) {
     }
     const owned = child;
     yield* spawn(function* () {
-      yield* until(owned.exited);
+      exitCode = yield* until(owned.exited);
       exited = true;
       update();
     });
@@ -227,8 +231,22 @@ export function useDriver(options: Launch) {
      * driver reads.
      */
     function* exitedDuring(during: string): Operation<Error> {
-      const [code] = yield* all([until(owned.exited), eof.operation]);
-      const headline = `REPL exited (${code}) ${during}`;
+      // Bounded, and either end may never come: the end already seen is the
+      // failure, and the other only adds what it brings in time.
+      yield* race([
+        (function* () {
+          while (true) {
+            const next = changed;
+            if (exited && ptyEnded) {
+              return;
+            }
+            yield* next.operation;
+          }
+        })(),
+        sleep(EXIT_DRAIN),
+      ]);
+      const headline =
+        exitCode === undefined ? `REPL exited ${during}` : `REPL exited (${exitCode}) ${during}`;
       const said = finalOutput(Buffer.concat(chunks).toString("utf8"));
       return new Error(said === "" ? headline : `${headline}\n${said}`);
     }
@@ -246,16 +264,16 @@ export function useDriver(options: Launch) {
       /** Why the last frame failed, where that is something other than the label. */
       missing?: (frame: ReturnType<typeof viewport>) => string | undefined,
     ): Operation<T> {
-      return yield* race([
-        (function* (): Operation<T> {
+      const outcome = yield* race([
+        (function* (): Operation<{ readonly found: T } | undefined> {
           while (true) {
             const next = changed;
             if (exited || ptyEnded) {
-              throw yield* exitedDuring(`while waiting for ${label}`);
+              return undefined;
             }
             const found = read(lastFrame());
             if (found !== undefined) {
-              return found;
+              return { found };
             }
             yield* next.operation;
           }
@@ -265,6 +283,12 @@ export function useDriver(options: Launch) {
           throw new Error(missing?.(lastFrame()) ?? `Timed out waiting for ${label}`);
         })(),
       ]);
+      if (outcome === undefined) {
+        // Reported after the action's own deadline has been left behind, so a
+        // child that has gone is never reported as a timeout.
+        throw yield* exitedDuring(`while waiting for ${label}`);
+      }
+      return outcome.found;
     }
     function waitFor(query: WaitOptions) {
       const {
@@ -339,22 +363,26 @@ export function useDriver(options: Launch) {
                 START_TIMEOUT,
               );
             case "attachment-ready": {
-              return yield* race([
+              const published = yield* race([
                 (function* () {
                   while (!(yield* exists(command.path))) {
                     yield* sleep(25);
                   }
-                  return null;
+                  return true;
                 })(),
                 (function* () {
                   yield* until(owned.exited);
-                  throw yield* exitedDuring("before publishing its Sidekick attachment");
+                  return false;
                 })(),
-                (function* () {
+                (function* (): Operation<never> {
                   yield* sleep(START_TIMEOUT);
                   throw new Error("Timed out waiting for the Sidekick attachment");
                 })(),
               ]);
+              if (!published) {
+                throw yield* exitedDuring("before publishing its Sidekick attachment");
+              }
+              return null;
             }
             case "read-round-pane": {
               const read = (frame: ReturnType<typeof viewport>) => {
