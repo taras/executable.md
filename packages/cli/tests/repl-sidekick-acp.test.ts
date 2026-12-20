@@ -837,6 +837,9 @@ describe("minimal live Sidekick ACP attachment", () => {
               }
               observed = value;
             },
+            *failed(_order, error) {
+              throw error;
+            },
           },
         );
         const ready = withResolvers<void>();
