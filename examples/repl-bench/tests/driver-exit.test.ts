@@ -1,9 +1,10 @@
 import { writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
-import { run, scoped } from "effection";
+import { ensure, run, scoped } from "effection";
 import assert from "node:assert/strict";
 import { join, sep } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { platformDataRoot } from "../../../packages/cli/src/repl-assembly.ts";
 import { useMountedHost } from "../../../packages/cli/tests/support/mounted-repl.ts";
 import {
@@ -109,3 +110,71 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
     ]);
     assert.equal((yield* close()).code, 0);
   }));
+
+const gate = fileURLToPath(new URL("./fixtures/lifecycle-gate.ts", import.meta.url));
+
+/** Hold one end signal back in the real driver for the rest of this scope. */
+function* holding(signal: "eof" | "exit", ms: number) {
+  const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS"];
+  const saved: [string, string | undefined][] = names.map((name) => [name, Deno.env.get(name)]);
+  yield* ensure(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) {
+        Deno.env.delete(name);
+      } else {
+        Deno.env.set(name, value);
+      }
+    }
+  });
+  Deno.env.set("BUN_OPTIONS", `--preload ${gate}`);
+  Deno.env.set("REPL_BENCH_HOLD", signal);
+  Deno.env.set("REPL_BENCH_HOLD_MS", String(ms));
+}
+
+const HELD: readonly { readonly held: "eof" | "exit"; readonly headline: string }[] = [
+  {
+    held: "eof",
+    headline: 'wait failed: REPL exited (1) while waiting for "never shown" in viewport',
+  },
+  {
+    held: "exit",
+    headline: 'wait failed: REPL exited while waiting for "never shown" in viewport',
+  },
+];
+
+for (const { held, headline } of HELD) {
+  Deno.test(`driver reports an exit seen before the held ${held} signal, not a timeout`, () =>
+    run(function* () {
+      const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
+      const { launch } = yield* prepareRun(cwd, { columns: 60, rows: 40 }, [], {
+        command: denoCommand([], root, "examples/repl-bench/tests/fixtures/fractional-repl.ts"),
+      });
+      yield* Stdio.around(
+        {
+          // deno-lint-ignore require-yield
+          *stdout() {},
+        },
+        { at: "min" },
+      );
+      // Held past the action's deadline, so a driver that needs both signals
+      // to report an exit reports a timeout instead.
+      yield* holding(held, 4_000);
+      const { dispatch, close } = yield* connectDriver(launch);
+      let failure: unknown;
+      try {
+        yield* dispatch({ action: "wait", text: "never shown", timeout: 2_000 });
+      } catch (error) {
+        failure = error;
+      }
+      assert.ok(failure instanceof Error, "the wait outlived the REPL");
+      // The signal seen first is the failure, with the output already read;
+      // an exit code is named only once the exit itself has been seen.
+      const lines = failure.message.split("\n");
+      assert.deepEqual(lines.slice(0, 2), [
+        headline,
+        "xmd repl: Layout error · a frame requires whole terminal cells",
+      ]);
+      assert.ok(lines.includes(`Evidence: ${launch.directory}`));
+      assert.equal((yield* close()).code, 0);
+    }));
+}
