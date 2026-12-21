@@ -620,6 +620,104 @@ export function* fitCells(
   return Ok(Object.freeze({ text, cells: final.value[0] }));
 }
 
+/** One line to fit, and the tail that never gives up its cells. */
+export interface ReplCellLine {
+  readonly text: string;
+  /** As `fitCells` keeps it: drawn whole after the text, or not at all. */
+  readonly keep: string;
+}
+
+/** One line as its row draws it, and how much of the line itself is shown. */
+export interface ReplFittedCells {
+  /** The line's shown part, any cut mark and the tail, as the row draws them. */
+  readonly text: string;
+  /** The line's own characters on the row, without the cut mark or the tail. */
+  readonly visible: string;
+}
+
+/**
+ * Many lines fitted into one cell budget, each cut as `fitCells` cuts a name.
+ *
+ * The searches advance together: every line still being narrowed asks its next
+ * question in the same render, so the renders follow the longest search rather
+ * than the number of lines. Every render is held to the search budget, because
+ * a long feed asks one question per line and a small terminal's engine refuses
+ * a render the default budget would still send it. Nothing to fit measures
+ * nothing.
+ */
+export function* fitCellsTogether(
+  renderer: ReplRenderer,
+  size: ReplTerminalSize,
+  lines: readonly ReplCellLine[],
+  room: number,
+): Operation<Result<readonly ReplFittedCells[]>> {
+  if (lines.length === 0) {
+    return Ok([]);
+  }
+  if (room < 1) {
+    return Ok(lines.map(() => Object.freeze({ text: "", visible: "" })));
+  }
+  const prefixes = lines.map((line) =>
+    room + 2 <= WORDS_PER_RENDER ? line.text.slice(0, windowOf(line.text, room)) : line.text,
+  );
+  const keeps = [...new Set(lines.map(({ keep }) => keep))];
+  const measured = yield* widths(
+    renderer,
+    size,
+    [ELISION, ...keeps, ...prefixes.map((prefix, at) => `${prefix}${lines[at].keep}`)],
+    SEARCH_WORDS_PER_RENDER,
+  );
+  if (!measured.ok) {
+    return measured;
+  }
+  const markCells = measured.value[0];
+  const keepCells = new Map(keeps.map((keep, at) => [keep, measured.value[1 + at]]));
+  const wholeCells = measured.value.slice(1 + keeps.length);
+  const fitted: ReplFittedCells[] = lines.map(({ keep }, at) => {
+    if (wholeCells[at] <= room) {
+      return { text: `${prefixes[at]}${keep}`, visible: prefixes[at] };
+    }
+    // Where the tail and the mark leave the line nothing, the row says the tail
+    // alone, as `fitCells` does: what was named survives whole.
+    const tail = keepCells.get(keep) ?? 0;
+    return { text: tail <= room ? keep : "", visible: "" };
+  });
+  const searches = prefixes.flatMap((prefix, at) => {
+    const budget = room - (keepCells.get(lines[at].keep) ?? 0) - markCells;
+    if (wholeCells[at] <= room || budget < 1) {
+      return [];
+    }
+    const stops = graphemeStops(prefix);
+    return [{ at, budget, stops, low: 0, high: stops.length - 1 }];
+  });
+  let narrowing = searches.filter((one) => one.low < one.high);
+  while (narrowing.length > 0) {
+    const middles = narrowing.map((one) => Math.ceil((one.low + one.high) / 2));
+    const answer = yield* widths(
+      renderer,
+      size,
+      narrowing.map((one, step) => prefixes[one.at].slice(0, one.stops[middles[step]])),
+      SEARCH_WORDS_PER_RENDER,
+    );
+    if (!answer.ok) {
+      return answer;
+    }
+    for (const [step, one] of narrowing.entries()) {
+      if (answer.value[step] <= one.budget) {
+        one.low = middles[step];
+      } else {
+        one.high = middles[step] - 1;
+      }
+    }
+    narrowing = narrowing.filter((one) => one.low < one.high);
+  }
+  for (const one of searches) {
+    const visible = prefixes[one.at].slice(0, one.stops[one.low]);
+    fitted[one.at] = { text: `${visible}${ELISION}${lines[one.at].keep}`, visible };
+  }
+  return Ok(Object.freeze(fitted.map((one) => Object.freeze(one))));
+}
+
 /**
  * What a reading reserves before any of its text is fitted.
  *

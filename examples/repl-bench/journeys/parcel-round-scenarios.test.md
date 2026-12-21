@@ -381,8 +381,12 @@
               <Terminal.WaitForText text="── Round 479" as="latest" />
               <Terminal.Scroll at={latest} delta={-200} />
               <Terminal.WaitForText text="[A] north Count" as="prompt" />
-              <Terminal.WaitForText text="north reported on north" row={prompt.row+1} />
-              <Terminal.WaitForText text="Count the northbound" row={prompt.row+2} />
+              <Terminal.WaitForText text="north reported on north" row={prompt.row+1} as="reply" />
+              <Terminal.WaitForText text="…" row={reply.row} />
+              <Terminal.WaitForText text="[A] proof Count" row={reply.row+2} />
+              <Terminal.Region name="transcript">
+                <Terminal.WaitForText text="The dispatch label matches" present={false} />
+              </Terminal.Region>
               <Terminal.Screenshot name="message-spacing" as="spacing" />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />

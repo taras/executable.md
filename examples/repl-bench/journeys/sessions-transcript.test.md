@@ -28,7 +28,7 @@
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Count the northbound parcels. [north]" /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Check north manifest label. [proof]" /></Session></Agent></AgentProvider><Output># North manifest\n\nSix blue cartons are ready.</Output>'} />
+        <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text={"\\n\\n   Count the northbound parcels. [north]"} /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Check north manifest label. [proof]" /></Session></Agent></AgentProvider><Output># North manifest\n\nSix blue cartons are ready.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit1" />
         <Terminal.Click at={submit1} />
         <Terminal.WaitForText text="1 ✓" row={35} />
@@ -114,6 +114,8 @@
           <Terminal.WaitForText text="Read the south manifest." />
           <Terminal.WaitForText text="Compare south depot label." />
           <Terminal.WaitForText text="Confirm the pickup window." />
+          <Terminal.WaitForText text="Contacted depot dispatcher." as="southInterruptedReply" />
+          <Terminal.WaitForText text="■ Pickup check interrupted." row={southInterruptedReply.row + 1} />
           <Terminal.WaitForText text="Count the northbound parcels." present={false} />
           <Terminal.WaitForText text="Compare north dispatch label." present={false} />
           {/* Empty filtered group divider stays adjacent to next divider without accumulating gaps */}
@@ -140,7 +142,7 @@
         <Terminal.Click at={interruptedBack} />
         <Terminal.WaitForText text="Round 6 · ■ interrupted" present={false} />
 
-        {/* Scenario: Filter the first duplicate (north) by pointer to prove duplicate-name independence & open its wrapped reply */}
+        {/* Scenario: Filter the first duplicate (north) by pointer to prove duplicate-name independence & open its one-row reply */}
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Codex · Unnamed session" />
@@ -151,23 +153,41 @@
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Clear" as="northClear" />
           <Terminal.WaitForText text="Codex · route review" row={northClear.row} />
-          <Terminal.WaitForText text="Count the northbound parcel" />
+          <Terminal.WaitForText text="── Round 1" as="northR1" />
+          {/* The prompt and reply each start at their first text and take one row */}
+          <Terminal.WaitForText text="[A] Count the northbound parcel" row={northR1.row + 1} as="northFilteredPrompt" />
+          <Terminal.WaitForText text="I found the dispatch copy" row={northFilteredPrompt.row + 1} as="northReply" />
+          <AssertEquals actual={northReply.column} expected={northFilteredPrompt.column + 4} />
+          <Terminal.WaitForText text="…" row={northReply.row} />
+          <Terminal.WaitForText text="── Round 2" row={northReply.row + 2} />
+          <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
+          <Terminal.WaitForText text="Label 1 checked" present={false} />
           <Terminal.WaitForText text="Compare north dispatch labe" />
           <Terminal.WaitForText text="Read the south manifest." present={false} />
           <Terminal.WaitForText text="Compare south depot label." present={false} />
-          {/* Scenario: Inspect an event by origin by activating the wrapped reply row */}
-          <Terminal.WaitForText text="The dispatch label matches" as="northWrappedReply" />
         </Terminal.Region>
-        <Terminal.Click at={northWrappedReply} />
+        <Terminal.Screenshot name="transcript-filtered-north-wide" as="filteredNorthWideShot" />
+        {/* Scenario: Inspect an event by origin by activating the reply row; it shows every line */}
+        <Terminal.Click at={northReply} />
         <Terminal.WaitForText text="Originating Round  Round 1" />
-        <Terminal.WaitForText text="Session identity  fixture:codex:route-north" />
+        <Terminal.WaitForText text="Session identity  fixture:codex:route-north" as="northIdentity" />
+        {/* The recorded prompt and reply keep their leading blank lines, indentation and later lines */}
+        <Terminal.WaitForText text="Count the northbound parcels. [north]" as="northRecordedPrompt" />
+        <AssertEquals actual={northRecordedPrompt.column} expected={northIdentity.column + 3} />
+        <Terminal.WaitForText text="Prompt" row={northRecordedPrompt.row - 3} />
+        <Terminal.WaitForText text="I found the dispatch copy for" as="northRecordedFirst" />
+        <AssertEquals actual={northRecordedFirst.column} expected={northIdentity.column + 3} />
+        <Terminal.WaitForText text="Reply" row={northRecordedFirst.row - 3} />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" as="northSeal" />
+        <AssertEquals actual={northSeal.column} expected={northIdentity.column} />
         <Terminal.WaitForText text="[close]" present={false} />
         <Terminal.WaitForText text="‹ Back" as="inspectBack" />
         <Terminal.Screenshot name="event-inspection-wide" as="inspectWideShot" />
         <Terminal.Click at={inspectBack} />
         <Terminal.WaitForText text="Originating Round  Round 1" present={false} />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
         {/* Navigating away from an open event overlay at 160x36 clears it */}
-        <Terminal.Click at={northWrappedReply} />
+        <Terminal.Click at={northReply} />
         <Terminal.WaitForText text="Originating Round  Round 1" />
         <Terminal.WaitForText text="+ New Round" as="wideNewRound" />
         <Terminal.Click at={wideNewRound} />
@@ -185,26 +205,29 @@
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="Clear" present={false} />
           <Terminal.WaitForText text="All sessions" present={false} />
-          <Terminal.WaitForText text="× Barcode reader" />
-          <Terminal.WaitForText text="■ Pickup check interrupted." />
+          <Terminal.WaitForText text="Checked scanner optical" as="failedReply" />
+          <Terminal.WaitForText text="× Barcode reader" row={failedReply.row + 1} />
+          <Terminal.WaitForText text="Contacted depot dispat" as="interruptedReply" />
+          <Terminal.WaitForText text="■ Pickup check interrupted." row={interruptedReply.row + 1} />
           <Terminal.WaitForText text="stopped: end_turn" present={false} />
           <Terminal.WaitForText text="Private sidekick reply" present={false} />
           <Terminal.WaitForText text="── Round 6" as="r6Visible" />
         </Terminal.Region>
         <Terminal.Screenshot name="transcript-unfiltered-wide" as="transcriptWideShot" />
 
-        {/* Scroll up to Round 1 to verify [A] agent marker, 1-blank-row separation, multiline adjacency */}
+        {/* Scroll up to Round 1 to verify [A] agent marker, one-row messages and 1-blank-row separation */}
         <Terminal.Scroll at={r6Visible} delta={-48} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="── Round 1" as="r1Transcript" />
           <Terminal.WaitForText text="[A] Count the northbound parcel" row={r1Transcript.row + 1} as="northPrompt" />
-          <Terminal.WaitForText text="I found the dispatch copy" row={northPrompt.row + 1} />
-          <Terminal.WaitForText text="The dispatch label matches" />
-          <Terminal.WaitForText text="dispatch copy for north" as="northReplyPenultimate" />
-          <Terminal.WaitForText text="manifest." row={northReplyPenultimate.row + 1} />
-          <Terminal.WaitForText text="[A] Check north manifest label" as="proofPrompt" />
-          <AssertEquals actual={proofPrompt.row - (northReplyPenultimate.row + 1)} expected={2} />
+          <Terminal.WaitForText text="I found the dispatch copy" row={northPrompt.row + 1} as="northUnfilteredReply" />
+          <AssertEquals actual={northUnfilteredReply.column} expected={northPrompt.column + 4} />
+          <Terminal.WaitForText text="…" row={northUnfilteredReply.row} />
+          <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
+          <Terminal.WaitForText text="Label 1 checked" present={false} />
+          <Terminal.WaitForText text="[A] Check north manifest label" row={northUnfilteredReply.row + 2} />
         </Terminal.Region>
+        <Terminal.Screenshot name="transcript-unfiltered-round1-wide" as="unfilteredRound1WideShot" />
 
         {/* Scenario: Preserve the reader's place between tabs & Keep journal ownership when selected Round changes */}
         <Terminal.Click at={sessionsTab} />
@@ -235,6 +258,8 @@
         <Terminal.Click at={narrowSessionsSurface} />
         <Terminal.WaitForText text="Sessions" row={2} as="narrowSessionsTab" />
         <Terminal.Click at={narrowSessionsTab} />
+        {/* A Sessions-only row, so the divider below is read from Sessions rather than the Transcript it replaced */}
+        <Terminal.WaitForText text="Claude · label proof" />
         <Terminal.WaitForText text="── Round 3" as="narrowR3" />
         <Terminal.WaitForText text="Codex · route review" row={narrowR3.row + 2} as="narrowSouth" />
         <Terminal.Click at={narrowSouth} />
@@ -284,10 +309,54 @@
         <Terminal.WaitForText text="Pickup check interrupted." />
         <Terminal.WaitForText text="‹ Back" as="narrowDivBack" />
         <Terminal.Click at={narrowDivBack} />
+        <Terminal.WaitForText text="Clear" as="narrowSouthClear" />
+
+        {/* Scenario: The narrow unfiltered feed shows one row of the multiline reply, and its event shows every line */}
+        <Terminal.Click at={narrowSouthClear} />
+        <Terminal.WaitForText text="Clear" present={false} />
+        <Terminal.Scroll at={{ row: 10, column: 20 }} delta={-200} />
+        <Terminal.WaitForText text="── Round 1" as="narrowR1" />
+        <Terminal.WaitForText text="[A] Count the northbound parcel" row={narrowR1.row + 1} as="narrowNorthPrompt" />
+        <Terminal.WaitForText text="I found the dispatch copy" row={narrowNorthPrompt.row + 1} as="narrowNorthReply" />
+        <AssertEquals actual={narrowNorthReply.column} expected={narrowNorthPrompt.column + 4} />
+        <Terminal.WaitForText text="…" row={narrowNorthReply.row} />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
+        <Terminal.WaitForText text="Label 1 checked" present={false} />
+        <Terminal.WaitForText text="[A] Check north manifest label" row={narrowNorthReply.row + 2} />
+        <Terminal.Screenshot name="transcript-unfiltered-compact" as="compactUnfilteredShot" />
+        <Terminal.Click at={narrowNorthReply} />
+        <Terminal.WaitForText text="Originating Round  Round 1" />
+        <Terminal.WaitForText text="Count the northbound parcels. [north]" />
+        {/* The later reply lines sit below the narrow viewport; the keyboard reads on to them */}
+        <Terminal.Key key="ArrowDown" />
+        <Terminal.Key key="ArrowDown" />
+        <Terminal.Key key="ArrowDown" />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" />
+        <Terminal.Screenshot name="event-inspection-compact" as="compactInspectShot" />
+        <Terminal.Key key="Escape" />
+        <Terminal.WaitForText text="I found the dispatch copy" row={narrowNorthReply.row} />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
+
+        {/* Scenario: The narrow filtered feed keeps the same one-row reply */}
+        <Terminal.Click at={narrowSessionsTab} />
+        <Terminal.WaitForText text="Claude · label proof" />
+        <Terminal.Scroll at={{ row: 10, column: 20 }} delta={-200} />
+        <Terminal.WaitForText text="── Round 1" as="narrowSessionsR1" />
+        <Terminal.WaitForText text="Codex · route review" row={narrowSessionsR1.row + 1} as="narrowNorthSession" />
+        <Terminal.Click at={narrowNorthSession} />
         <Terminal.WaitForText text="Clear" />
+        <Terminal.Scroll at={{ row: 10, column: 20 }} delta={-200} />
+        <Terminal.WaitForText text="── Round 1" as="narrowNorthR1" />
+        <Terminal.WaitForText text="[A] Count the northbound parcel" row={narrowNorthR1.row + 1} as="narrowFilteredPrompt" />
+        <Terminal.WaitForText text="I found the dispatch copy" row={narrowFilteredPrompt.row + 1} as="narrowFilteredReply" />
+        <Terminal.WaitForText text="…" row={narrowFilteredReply.row} />
+        <Terminal.WaitForText text="── Round 2" row={narrowFilteredReply.row + 2} />
+        <Terminal.WaitForText text="SEAL-NORTH-7731" present={false} />
+        <Terminal.WaitForText text="Read the south manifest." present={false} />
+        <Terminal.Screenshot name="transcript-filtered-north-compact" as="compactFilteredNorthShot" />
 
         <Output>
-          <Json value={{ sessionsWideShot, filteredWideShot, transcriptWideShot, inspectWideShot, compactBeforeBack, compactAfterBack }} />
+          <Json value={{ sessionsWideShot, filteredWideShot, filteredNorthWideShot, transcriptWideShot, unfilteredRound1WideShot, inspectWideShot, compactBeforeBack, compactAfterBack, compactUnfilteredShot, compactInspectShot, compactFilteredNorthShot }} />
         </Output>
       </XMD.Repl>
     </Terminal>
@@ -307,11 +376,11 @@
 
         {/* Scroll up in Transcript to pin an older message */}
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="Parcel check 12." as="bottomMsg" />
+          <Terminal.WaitForText text="[A] Parcel check 12" as="bottomMsg" />
         </Terminal.Region>
         <Terminal.Scroll at={bottomMsg} delta={-24} />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="Parcel check 01." as="pinnedOld" />
+          <Terminal.WaitForText text="[A] Parcel check 01" as="pinnedOld" />
         </Terminal.Region>
 
         {/* Submit a Round with 3 gated arrivals */}
@@ -323,19 +392,19 @@
 
         {/* Release first arrival while scrolled up -> wait for acknowledgement, older row stays pinned, 1 jump to latest appears */}
         <File path="arrival-1">release</File>
-        <Terminal.WaitForText text="Dispatch update 1 acknowledged." />
+        <Terminal.WaitForText text="1 acknowledged." />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.WaitForText text="jump to latest" as="jumpCue" />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="Parcel check 01." at={pinnedOld} />
+          <Terminal.WaitForText text="[A] Parcel check 01" at={pinnedOld} />
         </Terminal.Region>
 
         {/* Release second arrival -> wait for acknowledgement BEFORE checking pin & single jump control */}
         <File path="arrival-2">release</File>
-        <Terminal.WaitForText text="Dispatch update 2 acknowledged." />
+        <Terminal.WaitForText text="2 acknowledged." />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="Parcel check 01." at={pinnedOld} />
+          <Terminal.WaitForText text="[A] Parcel check 01" at={pinnedOld} />
         </Terminal.Region>
         <Terminal.Screenshot name="transcript-pinned-jump" as="pinnedShot" />
 
