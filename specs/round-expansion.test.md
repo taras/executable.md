@@ -581,6 +581,7 @@ test releases its return.
             <File path="tooltip.json"><Json value={{tip, control: source.control}} /></File>
             <If condition={call === "DemoSalesTax"}><Terminal.Screenshot name="follow-SalesTax" /></If>
             <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Markdown definition" present={false} />
             <Repl.Panes.Round text="Local tax rate: 8%" as="live" />
             <AssertStringIncludes actual={live.body} expected="Receipt ready." />
           </Each>
