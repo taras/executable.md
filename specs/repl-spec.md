@@ -859,6 +859,42 @@ This comes from the file and from nothing else, so a later entry begins from the
 same values whether the earlier ones ran a moment ago in this process or were
 read back cold from the journal.
 
+### What a settled entry recorded about its instructions
+
+An entry whose root settles with a document result may record, beside that
+result's output and bindings, which of its own instructions returned and which
+failed. Its document result keeps that record in an optional
+`replInstructionOutcomes` member: version `1`, then the occurrences in the order
+they settled. The REPL owns the member. It adds no durable step, no file and
+nothing a replay depends on. It is written into the root result before that
+result is appended, and it exists only when that append is acknowledged. An
+ordinary authored error still settles with a document result and carries the
+record. A root that fails at the protocol level, or one that was cancelled,
+records nothing.
+
+An occurrence names its entry-local lifecycle ID, the source it was authored in,
+the offset of its opening delimiter in that source, and `ok` or `err`. Its
+outcome is the one its call completed with after dispatch and cleanup. A
+cleanup that fails makes the occurrence `err`. Only instructions authored in
+the entry's own admitted source are recorded, including nested ones. An
+imported definition or generated text is never recorded, even where its offset
+coincides with an authored one. An instruction that never settled, or was
+cancelled, has no occurrence. When one authored instruction settles more than
+once, its delimiters take an outcome colour only if every occurrence agrees.
+
+A settled reading colours an authored instruction's angle brackets from this
+record: green when it returned and red when it failed. An instruction the
+record does not name, and every instruction of an entry without a record, keeps
+the source colour. The same applies to a reopened file and to one read cold page
+by page. A history written before the record existed opens normally with
+source-coloured delimiters. An entry it shows as unfinished resumes without any
+new effect, and its eventual result carries the record. A historical prefix
+that ends before the root result sees no record. A record this version cannot
+read is an unreadable history, refused as above. That covers a wrong version or
+shape, an ID from another entry, IDs out of order, an offset that is not an
+authored opening delimiter, and an unknown outcome. Two entries with identical
+source but different outcomes produce different readings.
+
 ### Reading what an entry started with and what it handed on
 
 Select an entry, open the Bindings tab, and the pane shows that entry's
@@ -1987,6 +2023,8 @@ surrounding text and pending instructions in document order.
 
 A visible entered delimiter shows its call's state in its angle brackets:
 cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
+Once the Round settles, its delimiters show the outcomes [its root result
+recorded](#what-a-settled-entry-recorded-about-its-instructions).
 Only the deepest current instruction carries the instruction marker. A running
 timer is active and carries no badge. A reported wait shows waiting, and an
 exiting delimiter carries exit while it remains visible, each at the pane’s

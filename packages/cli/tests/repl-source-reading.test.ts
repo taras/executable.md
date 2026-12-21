@@ -67,7 +67,7 @@ import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle
 import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { LIFECYCLE, RAIL } from "./fixtures/repl/reference-style.ts";
-import { REPL_PALETTE, runStyleOf } from "../src/repl/presentation-style.ts";
+import { REPL_PALETTE, runStyleOf, styleOf } from "../src/repl/presentation-style.ts";
 import {
   focusSettled,
   initialState,
@@ -762,6 +762,140 @@ function rightAligned(prepared: ReplPreparedReading): readonly boolean[] {
   }
   return ends;
 }
+
+/** Each bracketed line, with the role of every angle-bracket run on it. */
+function bracketRoles(lines: readonly ReplReadingLine[]) {
+  return lines.flatMap((line) => {
+    const marks = line.runs.filter((run) => /^[</>]+$/.test(run.text)).map((run) => run.token);
+    return marks.length === 0 ? [] : [[line.text.trim(), marks] as const];
+  });
+}
+
+describe("recorded instruction outcomes in a settled reading", () => {
+  const SOURCE = '<Each in={[1, 2]} let="n">\n<Json value={n} />\n</Each>\n\n<Json value={3} />\n';
+  const INNER = SOURCE.indexOf("<Json");
+  const LAST = SOURCE.lastIndexOf("<Json");
+
+  function finished(instructions: ReplTerminal["instructions"], source = SOURCE): ReplEntry {
+    return entryOf(source, {
+      scope: scope({ source }),
+      terminal: Object.freeze({ ...settled("err", ""), ...(instructions && { instructions }) }),
+      settled: true,
+    });
+  }
+
+  const recorded = [
+    { offset: 0, outcome: "ok" as const },
+    { offset: INNER, outcome: "err" as const },
+  ];
+  const expected = [
+    ['<Each in={[1, 2]} let="n">', ["successful-outcome", "successful-outcome"]],
+    ["<Json value={n} />", ["failed-outcome", "failed-outcome"]],
+    ["</Each>", ["successful-outcome", "successful-outcome"]],
+    ["<Json value={3} />", ["xmd-delimiter", "xmd-delimiter"]],
+  ];
+
+  it("colours each recorded instruction where the formatter moved it, and no other", function* () {
+    const reading = entryReading({
+      tab: "source",
+      entry: finished(recorded),
+      lifecycle: NO_LIFECYCLE,
+      live: "",
+      inspected: false,
+    });
+    // The formatter indents the nested call by two cells; its brackets follow.
+    expect(reading.source.lines.map((line) => line.text)).toContain("  <Json value={n} />");
+    expect(bracketRoles(reading.source.lines)).toEqual(expected);
+    // The same at a retained history position, and in the untabbed reading.
+    for (const request of [
+      { tab: "source" as const, inspected: true },
+      { tab: undefined, inspected: false },
+    ]) {
+      const other = entryReading({
+        ...request,
+        entry: finished(recorded),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+      });
+      expect(bracketRoles(other.source.lines)).toEqual(expected);
+    }
+  });
+
+  it("keeps source colours where nothing is recorded", function* () {
+    for (const instructions of [undefined, Object.freeze([])]) {
+      const reading = entryReading({
+        tab: "source",
+        entry: finished(instructions),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        inspected: false,
+      });
+      expect(bracketRoles(reading.source.lines).flatMap(([, marks]) => marks)).toEqual(
+        Array(8).fill("xmd-delimiter"),
+      );
+    }
+  });
+
+  it("does not colour a generated element whose offset coincides with a recorded one", function* () {
+    const source = '<Evaluate lang="ts">\nconst x = 1;\n</Evaluate>\n';
+    const fragment = '<Elicit as="q" />\n';
+    const generated = scope({
+      key: "entry-1/generated-1",
+      kind: "generated",
+      name: "generated",
+      marker: "g1",
+      source: fragment,
+      position: Object.freeze({
+        path: "repl://entry-1",
+        generatedSource: undefined,
+        offset: 0,
+        line: 1,
+        column: 1,
+      }),
+    });
+    const entry = entryOf(source, {
+      scope: scope({
+        source,
+        generated: Object.freeze([
+          Object.freeze({
+            marker: "g1",
+            source: fragment,
+            decision: "admitted",
+            construct: undefined,
+          }),
+        ]),
+        scopes: Object.freeze([generated]),
+      }),
+      terminal: Object.freeze({
+        ...settled("ok", ""),
+        instructions: Object.freeze([{ offset: 0, outcome: "ok" as const }]),
+      }),
+      settled: true,
+    });
+    const reading = entryReading({ entry, lifecycle: NO_LIFECYCLE, live: "", inspected: false });
+    expect(bracketRoles(reading.source.lines)).toEqual([
+      ['<Evaluate lang="ts">', ["successful-outcome", "successful-outcome"]],
+      ['<Elicit as="q" />', ["xmd-delimiter", "xmd-delimiter"]],
+      ["</Evaluate>", ["successful-outcome", "successful-outcome"]],
+    ]);
+  });
+
+  it("reads identical source with different outcomes as two readings", function* () {
+    const store = createSourceInspectionStore();
+    const style = styleOf("source");
+    const first = store.settledSource(SOURCE, style, recorded);
+    expect(store.settledSource(SOURCE, style, recorded)).toBe(first);
+    const other = store.settledSource(SOURCE, style, [{ offset: LAST, outcome: "ok" }]);
+    expect(other).not.toBe(first);
+    expect(bracketRoles(other).map(([, marks]) => marks[0])).toEqual([
+      "xmd-delimiter",
+      "xmd-delimiter",
+      "xmd-delimiter",
+      "successful-outcome",
+    ]);
+    expect(bracketRoles(store.settledSource(SOURCE, style, recorded))).toEqual(expected);
+  });
+});
 
 describe("the reading one entry is shown as", () => {
   describe("S1 generated source replaces its producer where it was written", () => {

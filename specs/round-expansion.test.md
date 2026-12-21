@@ -756,6 +756,11 @@ test releases its return.
           <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
           <AssertEquals actual={output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} expected={receiptLines} />
           <Terminal.Screenshot name="taxrate-receipt" />
+          <Terminal.WaitForText text="Source" as="sourceTab" />
+          <Terminal.Click at={sourceTab} />
+          <Repl.Panes.Round text="<DemoCheckout />" brackets={0x5aa87c} as="returnedSource" />
+          <AssertEquals actual={returnedSource.brackets.map(one => one.foreground)} expected={[0x5aa87c]} />
+          <Terminal.Screenshot name="checkout-source-160x36" />
           <File path="frames.json"><Json value={{selected, childReturned, callerReturned, finished, completed, output}} /></File>
         </XMD.Repl>
       </XMD.Build>
@@ -1040,65 +1045,67 @@ While a Round runs, the bottom of the Round pane names the active agent tool bes
 
 <Let as="longTool" value="Read examples/repl-bench/fixtures/round-expansion/saturday-pickup-cart-with-a-long-name.md" />
 
-<Test name="A long agent tool label shortens beside Running at 72×20" timeout="60s">
-  <TempDir>
-    <File path="tool-label">{longTool}</File>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={72} rows={20} plugins={[checkout + "/" + directory + "/provider.ts"]}>
-        <Repl.Focus.Draft />
-        <Terminal.Key key="Enter" />
-        <Terminal.Type text={report} />
-        <Terminal.WaitForText text="Submit" as="submit" />
-        <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="● Running" />
+<Each in={[[160, 36], [72, 20]]} let="size">
+  <Test name={"A long agent tool label shortens beside Running at " + size.join("×")} timeout="60s">
+    <TempDir>
+      <File path="tool-label">{longTool}</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]} plugins={[checkout + "/" + directory + "/provider.ts"]}>
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={report} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <Terminal.WaitForText text="● Running" />
 
-        ```sh exec silent
-        while [ ! -f at-session ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f at-session ]; do sleep 0.05; done
+          ```
 
-        <File path="release-session">enter Prompt</File>
+          <File path="release-session">enter Prompt</File>
 
-        ```sh exec silent
-        while [ ! -f waiting-1 ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f waiting-1 ]; do sleep 0.05; done
+          ```
 
-        <Repl.Panes.Round text="" as="expanding" />
-        <AssertEquals actual={expanding.bar} expected="● Running" />
-        <File path="release-1">first delta</File>
+          <Repl.Panes.Round text="" as="expanding" />
+          <AssertEquals actual={expanding.bar} expected="● Running" />
+          <File path="release-1">first delta</File>
 
-        ```sh exec silent
-        while [ ! -f waiting-2 ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f waiting-2 ]; do sleep 0.05; done
+          ```
 
-        <File path="release-2">long tool</File>
+          <File path="release-2">long tool</File>
 
-        ```sh exec silent
-        while [ ! -f waiting-3 ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f waiting-3 ]; do sleep 0.05; done
+          ```
 
-        <Terminal.WaitForText text="· ● Running" />
-        <Repl.Panes.Round text="" as="tool" />
-        <AssertMatch actual={tool.bar} expected={/^Read examples\/\S*… · ● Running$/} />
-        <AssertEquals actual={longTool.startsWith(tool.bar.split("…")[0])} expected={true} />
-        <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
-        <Terminal.Screenshot name="long-tool-72x20" />
-        <File path="release-3">second delta</File>
-        <File path="release-4">settle</File>
+          <Terminal.WaitForText text="· ● Running" />
+          <Repl.Panes.Round text="" as="tool" />
+          <AssertMatch actual={tool.bar} expected={/^Read examples\/\S*… · ● Running$/} />
+          <AssertEquals actual={longTool.startsWith(tool.bar.split("…")[0])} expected={true} />
+          <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+          <Terminal.Screenshot name={"long-tool-" + size.join("x")} />
+          <File path="release-3">second delta</File>
+          <File path="release-4">settle</File>
 
-        ```sh exec silent
-        while [ ! -f returned ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f returned ]; do sleep 0.05; done
+          ```
 
-        <Terminal.WaitForText text="· ● Running" present={false} />
-        <Repl.Panes.Round text="" as="returned" />
-        <AssertEquals actual={returned.bar} expected="● Running" />
-        <File path="finish">finish</File>
-        <Terminal.WaitForText text="1 ✓" />
-        <Terminal.WaitForText text="Stop" present={false} />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
+          <Terminal.WaitForText text="· ● Running" present={false} />
+          <Repl.Panes.Round text="" as="returned" />
+          <AssertEquals actual={returned.bar} expected="● Running" />
+          <File path="finish">finish</File>
+          <Terminal.WaitForText text="1 ✓" />
+          <Terminal.WaitForText text="Stop" present={false} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
 
 <Let as="parcelRun" select="code">
 ~~~~xmd
@@ -1115,48 +1122,50 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
 ~~~~
 </Let>
 
-<Test name="A Round's settled and reopened Source claims no outcome its record lacks" timeout="90s">
-  <TempDir>
-    <Cwd as="parcels" />
-    <File path="Parcel.md">Parcel one counted.</File>
-    <File path="Label.md">Label printed.</File>
-    <XMD.Build checkout={checkout}>
-      <XMD.Repl columns={160} rows={36} include={[parcels]} expectExit={true} as="closed">
-        <Repl.Focus.Draft />
-        <Terminal.Key key="Enter" />
-        <Terminal.Type text={parcelRun.trimEnd()} />
-        <Terminal.WaitForText text="Submit" as="submit" />
-        <Terminal.Click at={submit} />
+<Each in={[[160, 36], [72, 20]]} let="size">
+  <Test name={"Each instruction keeps its own outcome live, settled and reopened at " + size.join("×")} timeout="90s">
+    <TempDir>
+      <Cwd as="parcels" />
+      <File path="Parcel.md">Parcel one counted.</File>
+      <File path="Label.md">Label printed.</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]} include={[parcels]} expectExit={true} as="closed">
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={parcelRun.trimEnd()} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
 
-        ```sh exec silent
-        while [ ! -f at-parcel-run ]; do sleep 0.05; done
-        ```
+          ```sh exec silent
+          while [ ! -f at-parcel-run ]; do sleep 0.05; done
+          ```
 
-        <Repl.Panes.Round text="Parcel one counted." as="held" />
-        <AssertEquals actual={held.body.includes("<Parcel")} expected={false} />
-        <AssertEquals actual={held.brackets.filter(one => one.line.includes("<Label")).map(one => [0x5aa87c, 0xc2766e, 0x7fd3e8].includes(one.foreground))} expected={[false]} />
-        <Terminal.Screenshot name="parcel-run-held" />
-        <File path="release-parcel-run">fail</File>
-        <Terminal.WaitForText text="1 ×" />
-        <Terminal.WaitForText text="Source" as="sourceTab" />
-        <Terminal.Click at={sourceTab} />
-        <Repl.Panes.Round text="<Label />" as="settled" />
-        <AssertEquals actual={settled.brackets.map(one => [one.line.slice(0, 6), one.foreground])} expected={[["<Parce", 0x4e8b9c], ["<Fail ", 0x4e8b9c], ["<Label", 0x4e8b9c]]} />
-        <Terminal.Screenshot name="parcel-run-settled-source" />
-        <Terminal.WaitForText text="[exit]" as="exit" />
-        <Terminal.Click at={exit} />
-      </XMD.Repl>
-      <XMD.Repl resume={closed.resume} include={[parcels]}>
-        <Terminal.WaitForText text="1 ×" />
-        <Terminal.WaitForText text="Source" as="reopenedTab" />
-        <Terminal.Click at={reopenedTab} />
-        <Repl.Panes.Round text="<Label />" as="reopened" />
-        <AssertEquals actual={reopened.brackets} expected={settled.brackets} />
-        <Terminal.Screenshot name="parcel-run-reopened-source" />
-      </XMD.Repl>
-    </XMD.Build>
-  </TempDir>
-</Test>
+          <Repl.Panes.Round text="Parcel one counted." as="held" />
+          <AssertEquals actual={held.body.includes("<Parcel")} expected={false} />
+          <AssertEquals actual={held.brackets.filter(one => one.line.includes("<Label")).map(one => [0x5aa87c, 0xc2766e, 0x7fd3e8].includes(one.foreground))} expected={[false]} />
+          <Terminal.Screenshot name={"parcel-run-held-" + size.join("x")} />
+          <File path="release-parcel-run">fail</File>
+          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="Source" as="sourceTab" />
+          <Terminal.Click at={sourceTab} />
+          <Repl.Panes.Round text="<Label />" as="settled" />
+          <AssertEquals actual={settled.brackets.map(one => [one.line.slice(0, 6), one.foreground])} expected={[["<Parce", 0x5aa87c], ["<Fail ", 0xc2766e], ["<Label", 0x4e8b9c]]} />
+          <Terminal.Screenshot name={"parcel-run-settled-source-" + size.join("x")} />
+          <Terminal.WaitForText text="[exit]" as="exit" />
+          <Terminal.Click at={exit} />
+        </XMD.Repl>
+        <XMD.Repl resume={closed.resume} include={[parcels]}>
+          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="Source" as="reopenedTab" />
+          <Terminal.Click at={reopenedTab} />
+          <Repl.Panes.Round text="<Label />" as="reopened" />
+          <AssertEquals actual={reopened.brackets} expected={settled.brackets} />
+          <Terminal.Screenshot name={"parcel-run-reopened-source-" + size.join("x")} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
 
 <Let as="failing" select="code">
 ~~~~xmd

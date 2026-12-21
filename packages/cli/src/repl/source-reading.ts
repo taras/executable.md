@@ -42,7 +42,7 @@
 import { formatSource, inspectSource } from "@executablemd/core";
 import type { SourceElement } from "@executablemd/core";
 import type { RoundPassage } from "./round-document.ts";
-import type { ReplEntry, ReplGenerated, ReplScope } from "./model.ts";
+import type { ReplEntry, ReplGenerated, ReplInstructionOutcome, ReplScope } from "./model.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "./lifecycle.ts";
 import { styleOf } from "./presentation-style.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
@@ -189,12 +189,28 @@ export function createSourceInspectionStore() {
   let previous = new Map<string, ReturnType<typeof inspectSource>>();
   let current = new Map<string, ReturnType<typeof inspectSource>>();
   let document:
-    | { source: string; style: ReplRowStyle; lines: readonly ReplReadingLine[] }
+    | {
+        source: string;
+        style: ReplRowStyle;
+        outcomes: string;
+        lines: readonly ReplReadingLine[];
+      }
     | undefined;
   return {
-    settledSource(source: string, style: ReplRowStyle) {
-      if (document?.source !== source || document.style.inspected !== style.inspected) {
-        document = { source, style, lines: settledSource(source, style) };
+    settledSource(
+      source: string,
+      style: ReplRowStyle,
+      instructions?: readonly ReplInstructionOutcome[],
+    ) {
+      // Two entries can admit the same text and end differently, so what their
+      // instructions completed with is part of what this reading is of.
+      const outcomes = outcomeKey(instructions);
+      if (
+        document?.source !== source ||
+        document.style.inspected !== style.inspected ||
+        document.outcomes !== outcomes
+      ) {
+        document = { source, style, outcomes, lines: settledSource(source, style, instructions) };
       }
       return document.lines;
     },
@@ -259,12 +275,21 @@ function documentSource(
   source: string,
   inspections?: ReplSourceInspectionStore,
   inspected = false,
+  instructions?: readonly ReplInstructionOutcome[],
 ): ReplReadingSection {
   return {
     caption: "Source",
     captionStyle: styleOf("pane-heading"),
-    lines: (inspections?.settledSource ?? settledSource)(source, styleOf("source", { inspected })),
+    lines: (inspections?.settledSource ?? settledSource)(
+      source,
+      styleOf("source", { inspected }),
+      instructions,
+    ),
   };
+}
+
+function outcomeKey(instructions: readonly ReplInstructionOutcome[] | undefined): string {
+  return (instructions ?? []).map((one) => `${one.offset}:${one.outcome}`).join(",");
 }
 
 /**
@@ -293,7 +318,12 @@ export function entryReading(request: ReplReadingRequest): ReplReading {
     ),
     source:
       request.tab === "source"
-        ? documentSource(request.entry.source, request.sourceInspections, request.inspected)
+        ? documentSource(
+            request.entry.source,
+            request.sourceInspections,
+            request.inspected,
+            request.entry.terminal?.instructions,
+          )
         : request.tab === "output"
           ? NO_READING.source
           : sourceSection(request),
@@ -434,16 +464,18 @@ function delimiterLines<Line extends ReplReadingLine>(
  * A delimiter's runs with its angle brackets in its call's state: cyan while
  * it runs, green once it returned and red when it failed. A pending or
  * cancelled call keeps the source's own colours, and `rest` replaces every
- * other role when the line is drawn in one.
+ * other role when the line is drawn in one. With no call observed, `recorded`
+ * is what the entry's result says the instruction completed with, if anything.
  */
 function stateBrackets(
   runs: readonly ReplTokenRun[],
   call: ReplOccurrence | undefined,
   rest?: ReplPresentationRole,
+  recorded?: ReplPresentationRole,
 ): readonly ReplTokenRun[] {
   const state: ReplPresentationRole | undefined =
     call === undefined
-      ? undefined
+      ? recorded
       : call.phase === "settled"
         ? "successful-outcome"
         : call.phase === "failed"
@@ -496,13 +528,29 @@ export function stepReading(label: string, text: string): ReplReading {
   };
 }
 
-/** Display formatter indentation while keeping selections in the admitted text. */
-function settledSource(source: string, style: ReplRowStyle): readonly ReplReadingLine[] {
+/**
+ * Display formatter indentation while keeping selections in the admitted text.
+ *
+ * An instruction whose outcome the entry's result records has it in its angle
+ * brackets.
+ */
+function settledSource(
+  source: string,
+  style: ReplRowStyle,
+  instructions?: readonly ReplInstructionOutcome[],
+): readonly ReplReadingLine[] {
   const formatted = formatSource(source);
   const original = source.split("\n");
   const lines = (formatted.ok ? formatted.value : source).split("\n");
   const display = lines.map(inertCommandText);
-  const highlight = sourceDocumentRuns(display);
+  const highlight = recordedBrackets(
+    sourceDocumentRuns(display),
+    source,
+    original,
+    display,
+    lines,
+    instructions,
+  );
   return lines.map((line, index) => {
     const admitted = original[index];
     const text = display[index];
@@ -517,6 +565,80 @@ function settledSource(source: string, style: ReplRowStyle): readonly ReplReadin
       badge: undefined,
       style,
     };
+  });
+}
+
+function outcomeRole(one: ReplInstructionOutcome): ReplPresentationRole {
+  return one.outcome === "ok" ? "successful-outcome" : "failed-outcome";
+}
+
+/**
+ * Formatted source runs with each recorded instruction's brackets in its outcome.
+ *
+ * The record names opening delimiters by their offset in the admitted text,
+ * and the reader is drawn from the formatted text, so the elements are read
+ * from the admitted text and carried across. A formatter edit changes only a
+ * line's prefix, which moves every later cell on that line by the same amount;
+ * a line whose escaped controls changed its width is left in source colours
+ * rather than coloured at a guessed column.
+ */
+function recordedBrackets(
+  runs: readonly (readonly ReplTokenRun[])[],
+  source: string,
+  original: readonly string[],
+  display: readonly string[],
+  formatted: readonly string[],
+  instructions: readonly ReplInstructionOutcome[] | undefined,
+): readonly (readonly ReplTokenRun[])[] {
+  if (instructions === undefined || instructions.length === 0) {
+    return runs;
+  }
+  const read = inspectSource(source, "document");
+  if (!read.ok || original.length !== formatted.length) {
+    return runs;
+  }
+  const roles = new Map(instructions.map((one) => [one.offset, outcomeRole(one)]));
+  const starts = [0];
+  for (const line of original) {
+    starts.push(starts[starts.length - 1] + line.length + 1);
+  }
+  const cells = new Map<number, Map<number, ReplPresentationRole>>();
+  for (const element of read.value) {
+    const role = roles.get(element.opening.start);
+    if (role === undefined) {
+      continue;
+    }
+    for (const span of element.closing ? [element.opening, element.closing] : [element.opening]) {
+      for (let at = span.start; at < span.end; at += 1) {
+        const line = starts.findLastIndex((start) => start <= at);
+        if (display[line] !== formatted[line] || source[at] === "\n") {
+          continue;
+        }
+        const column = at - starts[line] + formatted[line].length - original[line].length;
+        const row = cells.get(line) ?? new Map<number, ReplPresentationRole>();
+        row.set(column, role);
+        cells.set(line, row);
+      }
+    }
+  }
+  return runs.map((line, index) => {
+    const row = cells.get(index);
+    if (row === undefined) {
+      return line;
+    }
+    let column = 0;
+    return tokenRuns(
+      line.flatMap((run) => {
+        const from = column;
+        column += run.text.length;
+        return run.token !== "xmd-delimiter"
+          ? [run]
+          : [...run.text].map((character, at) => ({
+              text: character,
+              token: row.get(from + at) ?? run.token,
+            }));
+      }),
+    );
   });
 }
 
@@ -754,6 +876,7 @@ class Build {
     // it would leave an element that plainly settled reading as unobserved.
     const opening =
       element.closing === undefined ? (observed.closing ?? observed.opening) : observed.opening;
+    const recorded = this.#recorded(element, owner, generated);
     this.#delimiter(
       text.slice(element.opening.start, element.opening.end),
       depth,
@@ -761,6 +884,7 @@ class Build {
       `${prefix}:open`,
       opening,
       call,
+      recorded,
     );
     // What this element's enclosure holds: the fragment it generated, if it
     // admitted one, and otherwise the source its author wrote there.
@@ -794,8 +918,29 @@ class Build {
         `${prefix}:close`,
         observed.closing,
         call,
+        recorded,
       );
     }
+  }
+
+  /**
+   * What the entry's result says this element completed with, if it says.
+   *
+   * Only for an element written in the entry's own admitted source: an
+   * imported definition or a generated fragment is somebody else's text, and an
+   * offset that happens to coincide there is not this instruction.
+   */
+  #recorded(
+    element: SourceElement,
+    owner: ReplScope | undefined,
+    generated: string | undefined,
+  ): ReplPresentationRole | undefined {
+    const { entry } = this.#request;
+    if (generated !== undefined || owner?.kind !== "entry" || owner.path !== entry.path) {
+      return undefined;
+    }
+    const found = entry.terminal?.instructions?.find((one) => one.offset === element.opening.start);
+    return found === undefined ? undefined : outcomeRole(found);
   }
 
   /**
@@ -812,6 +957,7 @@ class Build {
     prefix: string,
     badge: readonly ReplTokenRun[] | undefined,
     call: ReplOccurrence | undefined,
+    recorded?: ReplPresentationRole,
   ): void {
     const shown = badge !== undefined && badge.length > 0 ? badge : undefined;
     const pieces = text.split("\n");
@@ -820,7 +966,7 @@ class Build {
       this.#push({
         key: `${prefix}:${index}`,
         text: one,
-        runs: stateBrackets(runs[index] ?? sourceRuns(one), call),
+        runs: stateBrackets(runs[index] ?? sourceRuns(one), call, undefined, recorded),
         rail,
         depth,
         badge: index === 0 ? shown : undefined,
