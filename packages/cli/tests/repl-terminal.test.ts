@@ -74,13 +74,14 @@ import { useReplPage } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import {
-  DRAFT_VALUE,
-  draftShows,
-  draftOpen,
-  intoDraft,
-  draftText,
   chooseInlineRound,
+  DRAFT_VALUE,
+  draftOpen,
+  draftShows,
+  draftText,
   entrySettles,
+  intoDraft,
+  liveLabel,
   openEntryCatalog,
   pasteDraft,
   RAIL,
@@ -3245,22 +3246,28 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     for (let order = 1; order <= total; order += 1) {
       yield* submitPast(page, order);
       const row = page.screen().rows.at(-1) ?? "";
-      expect([order, row.includes("History"), row.includes("[exit]")]).toEqual([order, true, true]);
+      // The heading names the Round just submitted, and Live is that Round.
+      expect([
+        order,
+        row.includes(`Round ${order}`),
+        liveLabel(page.screen()),
+        row.includes("[exit]"),
+      ]).toEqual([order, true, `${order} Live`, true]);
     }
-    // The earliest entry's own result is still the rail's reading, not only
-    // the latest one.
-    expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
     // The draft survives every entry submitted before it.
     yield* draftText(page, "kept past the row-full point");
     expect(draftShows(page.screen(), "kept past the row-full point")).toBe(true);
-    // The earliest Round is still reachable from History's own ranges — not
+    // The earliest Round is still reachable from History's own pages — not
     // from the transcript, which shows an entry's text whether or not History
     // can reach it.
     yield* chooseInlineRound(page, 1);
     // Reading that earlier Round keeps the selection, and the draft it put
     // away is untouched when the editor opens again.
     expect(page.screen().rows.at(-1)).toContain("Round 1");
-    expect(page.screen().shows("[live]")).toBe(true);
+    expect(liveLabel(page.screen())).toBe(`${total} Live`);
+    // The earliest entry's own result is still on its number, on the page
+    // that holds it.
+    expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
     yield* intoDraft(page);
     yield* page.until(
       "the draft again",
@@ -3278,7 +3285,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
       yield* submitPast(page, order);
     }
     const row = page.screen().rows.at(-1) ?? "";
-    expect(row.includes("History")).toBe(true);
+    expect(row.includes("Round 30")).toBe(true);
+    expect(liveLabel(page.screen())).toBe("30 Live");
     expect(row.includes("[exit]")).toBe(true);
   });
 });

@@ -376,7 +376,7 @@ export function entrySettles(
  *
  * Read from the band's own row and only as far as its divider: what follows the
  * divider is where the reading is, and a number there is a position rather than
- * an outcome.
+ * an outcome. The newest Round is `N Live` followed by its mark.
  */
 export function railMark(reading: ScreenReading, order: number): string | undefined {
   const band = reading.rows.at(-1) ?? "";
@@ -384,8 +384,41 @@ export function railMark(reading: ScreenReading, order: number): string | undefi
   // The cancelled mark is a hyphen, which is a range inside a class anywhere but
   // the end of one: it goes last, beside the mark a refused entry wears.
   const marks = Object.values(RAIL).filter((mark) => mark !== RAIL.cancelled);
-  const mark = new RegExp(`(?:^|\\s)${order}\\s*([${marks.join("")}U⠋-])`).exec(rail)?.[1];
+  const mark = new RegExp(`(?:^|\\s)${order}(?: Live)?\\s*([${marks.join("")}U⠋-])`).exec(
+    rail,
+  )?.[1];
   return mark === "⠋" ? RAIL.unfinished : mark;
+}
+
+/**
+ * The History heading on the footer row beside `[exit]`, as drawn: `History`
+ * until a Round is selected, then `Round N`. None where no heading is offered.
+ */
+export function footerHeading(reading: ScreenReading): string | undefined {
+  const row = reading.rows.find((one) => one.includes("[exit]")) ?? "";
+  return /^\s*>?\s*(History|Round \d+)\b/.exec(row)?.[1];
+}
+
+/** Whether focus is on the History heading beside `[exit]`. */
+export function headingFocused(reading: ScreenReading): boolean {
+  const row = reading.rows.find((one) => one.includes("[exit]")) ?? "";
+  return /^\s*>\s*(History|Round \d+)\b/.test(row);
+}
+
+/** The footer's numbered way back to the newest Round, as drawn: `N Live`. */
+export function liveLabel(reading: ScreenReading): string | undefined {
+  return /(?:^|\s)(\d+ Live)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
+}
+
+/** Press the footer's numbered Live, whatever Round it names. */
+export function* pressLive(page: ReplPage): Operation<void> {
+  const reading = page.screen();
+  const label = liveLabel(reading);
+  const row = reading.rows.at(-1);
+  if (label === undefined || row === undefined) {
+    throw new Error(`the footer row offers no numbered Live: ${JSON.stringify(row)}`);
+  }
+  yield* page.press(label, { onRow: row });
 }
 
 /** Whether a drawer is open: its own way out is the one every drawer draws. */
@@ -422,9 +455,9 @@ export function* openEntryCatalog(page: ReplPage): Operation<void> {
 }
 
 /**
- * Read an older Round through inline History, the way a person does: History,
- * the range holding the Round, then its chip. Older ranges are reached through
- * `‹`. Ends with the Round's reading open and focus on its relabelled button.
+ * Read an older Round through inline History, the way a person does: its number
+ * on the footer row, turning pages with `‹` and `›` until the number is drawn.
+ * Ends with the Round's Source open and focus on the heading that names it.
  */
 export function* chooseInlineRound(page: ReplPage, order: number): Operation<void> {
   const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
@@ -445,38 +478,30 @@ export function* chooseInlineRound(page: ReplPage, order: number): Operation<voi
       },
     });
   };
-  const reading = /^\s*>?\s*(Round \d+)/.exec(band(page.screen()));
-  if (reading !== null) {
-    // A Round's steps are open: its relabelled button returns to the chips.
-    yield* pressOnBand(/^\s*>?\s*(Round \d+)/, "the selected Round's button");
-    yield* page.until("the History chips", (one) => /^\s*>?\s*History/.test(band(one)));
-  }
-  if (!/History\s+\d+–\d+/.test(band(page.screen()))) {
-    yield* page.press("History", { onRow: "[exit]" });
-    yield* page.until("History ranges", (one) => /\d+–\d+/.test(band(one)));
-  }
-  const holding = (one: ScreenReading) =>
-    [...band(one).matchAll(/(\d+)–(\d+)/g)].find(
-      (range) => Number(range[1]) <= order && order <= Number(range[2]),
+  // The newest Round is not a number: Live is the way to it.
+  if (liveLabel(page.screen()) === `${order} Live`) {
+    yield* pressLive(page);
+    yield* page.until(`Round ${order} read through Live`, (one) =>
+      new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
     );
-  while (holding(page.screen()) === undefined) {
+    return;
+  }
+  const number = new RegExp(`(?:^|\\s)(${order} \\S)(?=\\s|$)`);
+  const shown = (one: ScreenReading) =>
+    [...band(one).matchAll(/(?:^|\s)(\d+) \S(?=\s|$)/g)].map((found) => Number(found[1]));
+  while (!number.test(band(page.screen()))) {
+    const numbers = shown(page.screen());
     const before = page.screen().index;
-    yield* pressOnBand(/(?:^|\s)(‹)(?=\s|$)/, "the older ranges control");
-    yield* page.until(
-      "older History ranges",
-      (one) => one.index > before && /\d+–\d+/.test(band(one)),
-    );
+    if (numbers.length === 0 || order < Math.min(...numbers)) {
+      yield* pressOnBand(/(?:^|\s)(‹)(?=\s|$)/, "the older page control");
+    } else {
+      yield* pressOnBand(/(?:^|\s)(›)(?=\s|$)/, "the newer page control");
+    }
+    yield* page.until("another History page", (one) => one.index > before && shown(one).length > 0);
   }
-  const range = holding(page.screen())!;
-  yield* pressOnBand(
-    new RegExp(`(?:^|\\s)(${range[1]}–${range[2]})(?=\\s|$)`),
-    `range ${range[0]}`,
-  );
-  const chip = new RegExp(`(?:^|\\s)(${order}(?: \\S)?)(?=\\s|$)`);
-  yield* page.until(`the chip for Round ${order}`, (one) => chip.test(band(one)));
-  yield* pressOnBand(chip, `the chip for Round ${order}`);
+  yield* pressOnBand(number, `the number for Round ${order}`);
   yield* page.until(`Round ${order} read from History`, (one) =>
-    band(one).includes(`Round ${order}`),
+    new RegExp(`^\\s*>?\\s*Round ${order}\\b`).test(band(one)),
   );
 }
 

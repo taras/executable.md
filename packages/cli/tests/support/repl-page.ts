@@ -101,8 +101,8 @@ export interface ScreenReading {
 /**
  * Whether the identity row names a frozen History position rather than the head.
  *
- * Not whether `[live]` is drawn: returning to the head keeps that control while
- * it holds focus, so its absence no longer marks the head.
+ * Not whether Live is drawn: a frozen position and a live reading both draw it,
+ * so it marks neither.
  */
 export function readsHistoryPosition(one: ScreenReading): boolean {
   return /\bHistory\b/.test(one.rows[0] ?? "");

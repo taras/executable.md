@@ -11,14 +11,15 @@ import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
-  openEntryCatalog,
-  intoDraft,
-  sendMessage,
-  openConfigure,
-  replaceAgent,
   applyConfigure,
-  sidekickIdle,
+  footerHeading,
+  intoDraft,
+  openConfigure,
+  openEntryCatalog,
+  replaceAgent,
+  sendMessage,
   SIDEKICK_PANE,
+  sidekickIdle,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
 import {
@@ -314,8 +315,15 @@ describe("wheel remaining migration journeys", () => {
       yield* wheel(page, direction, { column: empty.column, row: empty.row + 1 });
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
-    for (const label of ["+ New Round", "History", "BINDINGS"]) {
-      yield* wheel(page, "down", page.screen().locate(label));
+    // The heading reads the submitted Round, which the Round pane names too, so
+    // it is found on the footer row.
+    const heading = footerHeading(page.screen()) ?? "History";
+    for (const target of [
+      page.screen().locate("+ New Round"),
+      page.screen().locate(heading, { onRow: "[exit]" }),
+      page.screen().locate("BINDINGS"),
+    ]) {
+      yield* wheel(page, "down", target);
       expect(page.screen().shows("Resize work 00")).toBe(true);
     }
     const before = page.screen().index;

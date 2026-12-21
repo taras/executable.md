@@ -217,7 +217,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
       <File path="sidekick-prompts.jsonl" as="done" />
       <AssertEquals actual={done.includes("Permission decision request")} expected={false} />
-      <ReplBench.WaitForText text="[live]" present={false} />
+      <ReplBench.WaitForText text="2 Live ✓" />
       <ReplBench.WaitForText text="[exit]" as="exit" />
       <ReplBench.Click at={exit} />
     </ReplBench>
@@ -237,13 +237,13 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Earlier entry." />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="1 ✓" />
+      <ReplBench.WaitForText text="1 Live ✓" />
       <ReplBench.WaitForText text="[exit]" as="exit" />
       <ReplBench.Click at={exit} />
     </ReplBench>
     <AssertEquals actual={new URL(closed.location).searchParams.get("at")} expected={null} />
     <ReplBench resume={closed.resume} sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]} waitTimeout="10s">
-      <ReplBench.WaitForText text="1 ✓" />
+      <ReplBench.WaitForText text="1 Live ✓" />
       <ReplBench.WaitForText text="use Live" present={false} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />

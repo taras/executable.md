@@ -218,6 +218,17 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
       if (event.kind !== "pointer" && (event.kind !== "key" || event.key !== "Enter")) {
         return undefined;
       }
+      // The second of two pointer activations on the same Round number opens
+      // its steps; the first has already read it, so it is not read again.
+      const input = fields(node.input);
+      if (
+        event.kind === "pointer" &&
+        event.repeat === true &&
+        input?.["select"] === "history-round" &&
+        typeof input["entry"] === "string"
+      ) {
+        return { kind: "history-steps", entry: input["entry"], open: true };
+      }
       return activation(node.input);
     });
   },
@@ -570,22 +581,28 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "submit-draft") {
     return { kind: "submit" };
   }
-  if (select === "history-level") {
-    const { level, end, focus } = named;
-    return (level === "ranges" || level === "rounds") && typeof end === "number"
-      ? { kind: "history-level", level, end, ...(typeof focus === "string" ? { focus } : {}) }
+  if (select === "history-page") {
+    const { anchor, focus } = named;
+    return typeof anchor === "number" && typeof focus === "string"
+      ? { kind: "history-page", anchor, focus }
       : undefined;
-  }
-  if (select === "history-page" && typeof named["first"] === "string") {
-    return { kind: "history-page", first: named["first"] };
   }
   if (select === "history-step" && typeof named["marker"] === "string") {
     return { kind: "history-step", marker: named["marker"] };
   }
+  if (select === "history-step-page" && typeof named["first"] === "string") {
+    return { kind: "history-step-page", first: named["first"] };
+  }
   if (select === "history-round") {
-    const { entry, order, end } = named;
-    return typeof entry === "string" && typeof order === "number" && typeof end === "number"
-      ? { kind: "history-round", entry, order, end }
+    const { entry, order } = named;
+    return typeof entry === "string" && typeof order === "number"
+      ? { kind: "history-round", entry, order }
+      : undefined;
+  }
+  if (select === "history-steps") {
+    const { entry, open } = named;
+    return typeof entry === "string" && typeof open === "boolean"
+      ? { kind: "history-steps", entry, open }
       : undefined;
   }
   if (select === "catalog") {

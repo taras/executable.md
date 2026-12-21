@@ -31,49 +31,49 @@
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text={"\\n\\n   Count the northbound parcels. [north]"} /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Check north manifest label. [proof]" /></Session></Agent></AgentProvider><Output># North manifest\n\nSix blue cartons are ready.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit1" />
         <Terminal.Click at={submit1} />
-        <Terminal.WaitForText text="1 ✓" row={35} />
+        <Terminal.WaitForText text="1 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Read the south manifest. [south]" /></Session><Agent name="claude"><Session name="copy edit"><Prompt text="Proof south manifest copy. [copy]" /></Session></Agent></AgentProvider><Output># South manifest\n\nFour green cartons are ready.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit2" />
         <Terminal.Click at={submit2} />
-        <Terminal.WaitForText text="2 ✓" row={35} />
+        <Terminal.WaitForText text="2 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Compare north dispatch label. [north]" /></Session><Session name="route review"><Prompt text="Compare south depot label. [south]" /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Verify both label stocks. [proof]" /></Session></Agent></AgentProvider><Output># Label comparison\n\nBoth depots use the same paper stock.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit3" />
         <Terminal.Click at={submit3} />
-        <Terminal.WaitForText text="3 ✓" row={35} />
+        <Terminal.WaitForText text="3 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Agent name="claude"><Session name="label proof"><Prompt text="Check dock label proof. [proof]" /></Session><Session name="copy edit"><Prompt text="Check dock roster copy. [copy]" /></Session></Agent><Session><Prompt text="Read the dock roster." /></Session></AgentProvider><Output># Dock roster\n\nThe loading crew is assigned.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit4" />
         <Terminal.Click at={submit4} />
-        <Terminal.WaitForText text="4 ✓" row={35} />
+        <Terminal.WaitForText text="4 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Verify the damaged barcode. [north]" throwOnError={false} /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Inspect barcode print. [proof]" /></Session></Agent></AgentProvider><Output># Barcode check\n\nBarcode reader unavailable.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit5" />
         <Terminal.Click at={submit5} />
-        <Terminal.WaitForText text="5 ✓" row={35} />
+        <Terminal.WaitForText text="5 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Confirm the pickup window. [south]" throwOnError={false} /></Session><Agent name="claude"><Session name="copy edit"><Prompt text="Review pickup notice. [copy]" /></Session></Agent></AgentProvider><Output># Pickup window\n\nPickup check interrupted.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit6" />
         <Terminal.Click at={submit6} />
-        <Terminal.WaitForText text="6 ✓" row={35} />
+        <Terminal.WaitForText text="6 Live ✓" row={35} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Prepare the final dispatch receipt. [north]" /></Session><Agent name="claude"><Session name="label proof"><Prompt text="Seal dispatch label. [proof]" /></Session><Session name="copy edit"><Prompt text="Sign dispatch receipt. [copy]" /></Session></Agent></AgentProvider><Output># Dispatch receipt\n\nDispatch receipt signed.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submit7" />
         <Terminal.Click at={submit7} />
-        <Terminal.WaitForText text="7 ✓" row={35} />
+        <Terminal.WaitForText text="7 Live ✓" row={35} />
 
         {/* Scenario: List participating sessions under their own Rounds */}
         <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
@@ -372,7 +372,7 @@
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Parcel check 01. [north]" /><Prompt text="Parcel check 02. [north]" /><Prompt text="Parcel check 03. [north]" /><Prompt text="Parcel check 04. [north]" /><Prompt text="Parcel check 05. [north]" /><Prompt text="Parcel check 06. [north]" /><Prompt text="Parcel check 07. [north]" /><Prompt text="Parcel check 08. [north]" /><Prompt text="Parcel check 09. [north]" /><Prompt text="Parcel check 10. [north]" /><Prompt text="Parcel check 11. [north]" /><Prompt text="Parcel check 12. [north]" /></Session></AgentProvider><Output>Batch one settled.</Output>'} />
         <Terminal.WaitForText text="Submit" as="submitBatch" />
         <Terminal.Click at={submitBatch} />
-        <Terminal.WaitForText text="1 ✓" row={29} />
+        <Terminal.WaitForText text="1 Live ✓" row={29} />
 
         {/* Scroll up in Transcript to pin an older message */}
         <Terminal.Region name="transcript">
@@ -421,7 +421,7 @@
           <Terminal.WaitForText text="3 acknowledged." />
         </Terminal.Region>
         <Terminal.WaitForText text="jump to latest" present={false} />
-        <Terminal.WaitForText text="2 ✓" row={29} />
+        <Terminal.WaitForText text="2 Live ✓" row={29} />
         <Terminal.Screenshot name="transcript-followed-arrival" as="followedShot" />
 
         <Output><Json value={{ pinnedShot, followedShot }} /></Output>

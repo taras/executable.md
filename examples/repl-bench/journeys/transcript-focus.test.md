@@ -11,7 +11,7 @@
         <Terminal.WaitForText text={'[south]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="1 ✓" row={35} />
+        <Terminal.WaitForText text="1 Live ✓" row={35} />
 
         {/* Clear with no remembered unfiltered message focuses the Transcript tab */}
         <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
@@ -83,7 +83,7 @@
         <Terminal.WaitForText text={'12. [north]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitBatch" />
         <Terminal.Click at={submitBatch} />
-        <Terminal.WaitForText text="1 ✓" row={29} />
+        <Terminal.WaitForText text="1 Live ✓" row={29} />
 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
@@ -128,7 +128,7 @@
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="3 acknowledged." />
         </Terminal.Region>
-        <Terminal.WaitForText text="2 ✓" row={29} />
+        <Terminal.WaitForText text="2 Live ✓" row={29} />
       </XMD.Repl>
     </Terminal>
   </TempDir>
@@ -140,13 +140,13 @@
       <XMD.Repl plugins={[fixtures + "/parcel-sessions.ts"]} waitTimeout="15s">
         <Each
           in={[
-            { prompt: "Count the northbound parcels. [north]", settled: "1 ✓" },
-            { prompt: "Read the south manifest. [south]", settled: "2 ✓" },
-            { prompt: "Compare north dispatch label. [north]", settled: "3 ✓" },
-            { prompt: "Compare south depot label. [south]", settled: "4 ✓" },
-            { prompt: "Recount: Count the northbound parcels. [north]", settled: "5 ✓" },
-            { prompt: "Read the south manifest again. [south]", settled: "6 ✓" },
-            { prompt: "Final dispatch note. [north]", settled: "7 ✓" },
+            { prompt: "Count the northbound parcels. [north]", settled: "1 Live ✓" },
+            { prompt: "Read the south manifest. [south]", settled: "2 Live ✓" },
+            { prompt: "Compare north dispatch label. [north]", settled: "3 Live ✓" },
+            { prompt: "Compare south depot label. [south]", settled: "4 Live ✓" },
+            { prompt: "Recount: Count the northbound parcels. [north]", settled: "5 Live ✓" },
+            { prompt: "Read the south manifest again. [south]", settled: "6 Live ✓" },
+            { prompt: "Final dispatch note. [north]", settled: "7 Live ✓" },
           ]}
           let="round"
         >

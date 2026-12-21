@@ -148,20 +148,18 @@ export type ReplAction =
    * retains is the root's to write, through the journal that root owns.
    */
   | { readonly kind: "stop-entry"; readonly entry: string }
-  | {
-      readonly kind: "history-level";
-      readonly level: "ranges" | "rounds";
-      readonly end: number;
-      readonly focus?: string;
-    }
-  | { readonly kind: "history-page"; readonly first: string }
+  /**
+   * Browse the page of History's Round numbers that holds `anchor`, and move
+   * focus to `focus`. The reading stays as it is.
+   */
+  | { readonly kind: "history-page"; readonly anchor: number; readonly focus: string }
   | { readonly kind: "history-step"; readonly marker: string }
-  | {
-      readonly kind: "history-round";
-      readonly entry: string;
-      readonly order: number;
-      readonly end: number;
-    }
+  /** Browse the page of the steps line that begins at the step `first`. */
+  | { readonly kind: "history-step-page"; readonly first: string }
+  /** Read this Round's Source from History. */
+  | { readonly kind: "history-round"; readonly entry: string; readonly order: number }
+  /** Show or put away the selected Round's recorded steps, without reading anything. */
+  | { readonly kind: "history-steps"; readonly entry: string; readonly open: boolean }
   /**
    * Open the Entries catalog over this reading.
    *
@@ -223,7 +221,7 @@ export type ReplAction =
   /**
    * Return to the Journal head.
    *
-   * From `[live]`, carrying the head's newest Round, so the reading it opens is
+   * From Live, carrying the head's newest Round, so the reading it opens is
    * that Round's even when the view it was pressed in is a prefix that ends
    * earlier. Without it, the reading is kept.
    */

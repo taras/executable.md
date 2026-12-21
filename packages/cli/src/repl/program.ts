@@ -306,6 +306,9 @@ function hasRetainedFailure(error: Error): boolean {
   return error instanceof SidekickOwnerError && error.failedTurn?.turn != null;
 }
 
+/** How soon a second activation of the same target counts as a double click. */
+const POINTER_REPEAT_SECONDS = 0.5;
+
 export interface ChildReferenceChange {
   readonly decision: string;
   readonly previous: string;
@@ -2626,7 +2629,7 @@ function* drive(
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              historyLevel: undefined,
+              historySteps: undefined,
               route: {
                 ...state.route,
                 at: undefined,
@@ -3632,6 +3635,9 @@ function* drive(
         };
     let activeDrag: ActiveDrag | undefined;
     let followHover: ReplPointerAt | undefined;
+    // The last primary pointer activation, so a second one on the same mounted
+    // target soon after can be told apart from a first. Any other input spends it.
+    let repeatable: { readonly target: string; readonly at: number } | undefined;
     let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
     let copyGeneration = 0;
     let copyTask: Task<void> | undefined;
@@ -3988,6 +3994,13 @@ function* drive(
             skipFrame = false;
             continue;
           }
+          if (
+            wake.event.kind !== "pointer" &&
+            wake.event.kind !== "pointer-move" &&
+            wake.event.kind !== "pointer-up"
+          ) {
+            repeatable = undefined;
+          }
         }
         if (wake.kind === "screen" && wake.event.kind !== "pointer-move") {
           followHover = undefined;
@@ -4083,8 +4096,16 @@ function* drive(
             continue;
           }
           activeDrag = undefined;
-          if (aimed !== undefined) {
-            if (yield* act(aimed)) {
+          if (aimed === undefined) {
+            repeatable = undefined;
+          } else {
+            const now = yield* ReplClock.operations.now();
+            const repeat =
+              repeatable !== undefined &&
+              repeatable.target === aimed.target &&
+              now - repeatable.at <= POINTER_REPEAT_SECONDS;
+            repeatable = repeat ? undefined : { target: aimed.target, at: now };
+            if (yield* act(repeat ? { ...aimed, repeat: true } : aimed)) {
               departing = true;
             }
           }

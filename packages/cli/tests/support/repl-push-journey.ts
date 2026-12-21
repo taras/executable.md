@@ -31,7 +31,14 @@ import { execFile } from "node:child_process";
 import { chmod, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
-import { allocate, focusPtyDraft, settledEntry, showing, showingAcross } from "./pty.ts";
+import {
+  allocate,
+  focusPtyDraft,
+  headSettled,
+  settledEntry,
+  showing,
+  showingAcross,
+} from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
 /**
@@ -179,7 +186,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(yield* pushes(shim.log)).toEqual([]);
     expect(yield* remoteRef(origin, BRANCH, home)).toBe(published);
 
-    yield* showing(second, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(second, 1, ACT_MS);
     yield* click(second, "[exit]");
     expect(yield* ended(second)).toBe(0);
 
@@ -197,7 +204,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(yield* remoteRef(origin, "main", home)).toBe(primary);
 
     yield* settledEntry(third, 2, "ok", ACT_MS);
-    yield* showing(third, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(third, 2, ACT_MS);
     yield* click(third, "[exit]");
     expect(yield* ended(third)).toBe(0);
   });
@@ -249,7 +256,7 @@ export function replUnsupportedPush(repl: ReplCommand): Operation<void> {
     expect(yield* exists(join(home, ".xmd", "repositories"))).toBe(false);
 
     yield* settledEntry(pty, 1, "ok", ACT_MS);
-    yield* showing(pty, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(pty, 1, ACT_MS);
     yield* click(pty, "[exit]");
     expect(yield* ended(pty)).toBe(0);
   });

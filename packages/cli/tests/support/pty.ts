@@ -518,10 +518,13 @@ const RAIL_MARKS: Readonly<Record<string, string>> = Object.freeze({
  * The rail rather than the Entries catalog. `N. [ok] entry-N` is a row of that
  * catalog, and the catalog is a drawer on this screen — so a journey waiting
  * for one of its rows is waiting for a drawer nobody opened. What every frame
- * draws instead is the compact History band, which carries one mark per entry.
+ * draws instead is the compact History band, which carries one mark per entry
+ * — the newest as `N Live` and its mark.
  *
- * Read up to the rule, which is where the rail ends and the sentence beside it
- * begins: a number past that belongs to the sentence and not to an entry.
+ * Read after the heading, which is `History` or the chosen `Round N`, so the
+ * heading's own number is not taken for an entry; and up to the rule, which is
+ * where the rail ends and the sentence beside it begins: a number past that
+ * belongs to the sentence and not to an entry.
  */
 function* settledEntry(
   pty: Pty,
@@ -530,13 +533,15 @@ function* settledEntry(
   within: number,
 ): Operation<void> {
   const mark = RAIL_MARKS[outcome];
-  const found = new RegExp(`(?:^|\\s)${order}\\s*${mark}`);
+  const found = new RegExp(`(?:^|\\s|>)${order}(?: Live)?\\s*${mark}`);
   const deadline = Date.now() + within;
   while (true) {
     const screen = yield* pty.shows();
     const railed = screen.some((line) => {
-      const at = line.indexOf("History");
-      return at === -1 ? false : found.test(line.slice(at + 7).split("\u2500\u2500")[0] ?? "");
+      const heading = /^\s*>?\s*(?:History|Round \d+)\b/.exec(line);
+      return heading === null
+        ? false
+        : found.test(line.slice(heading[0].length).split("\u2500\u2500")[0] ?? "");
     });
     if (railed) {
       return;
@@ -551,5 +556,16 @@ function* settledEntry(
   }
 }
 
+/**
+ * Wait until this process owns none of entry `order`'s work any more.
+ *
+ * The identity header says `Ready for Round N+1` only then: while the recorded
+ * close is still unwinding it says `Round N settling`, and a rail mark is drawn
+ * as soon as the outcome is recorded, so the mark alone does not wait for it.
+ */
+function* headSettled(pty: Pty, order: number, within: number): Operation<void> {
+  yield* showing(pty, `Ready for Round ${order + 1}`, within);
+}
+
 export type { Pty };
-export { allocate, settledEntry, showing, showingAcross };
+export { allocate, headSettled, settledEntry, showing, showingAcross };

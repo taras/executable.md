@@ -12,7 +12,7 @@ import {
 import { awaitedFact, mountedReading, useMountedHost } from "./support/mounted-repl.ts";
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
-import { intoDraft } from "./support/screen-journeys.ts";
+import { intoDraft, pressLive, RAIL, railMark } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-permission-delegation.test.ts";
 const WIDE = { columns: 160, rows: 36 };
@@ -97,7 +97,7 @@ describe("a pending permission reopened at an earlier position", () => {
       yield* page.type("<Output>Earlier entry.</Output>");
       yield* page.until("the first source", (one) => one.shows("</Output>"));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("the settled first Round", (one) => one.shows("1 ✓"));
+      yield* page.until("the settled first Round", (one) => railMark(one, 1) === RAIL.ok);
       audit();
       yield* intoDraft(page);
       yield* page.type('<Session name="audit"><Prompt text="audit-B" /></Session>');
@@ -139,7 +139,7 @@ describe("a pending permission reopened at an earlier position", () => {
         yield* sleep(10);
       }
       expect(host.fake.responses.length).toBe(answered);
-      yield* page.press("[live]");
+      yield* pressLive(page);
       // A free screen at the head opens the request by itself.
       yield* page.until(
         "the request asked again and opened at the head",

@@ -65,7 +65,7 @@
       <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
 
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="History" row={19} />
+      <Terminal.WaitForText text="Round 1" row={19} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="↳ [X] Round 1 result sent" as="narrowFeedback" />
       <Terminal.Click at={narrowFeedback} />
@@ -82,7 +82,7 @@
     <AssertEquals actual={closed.exitCode} expected={0} />
     <XMD.Repl resume={closed.resume}>
       <Terminal.WaitForText text="[S] Checkout review complete." count={1} />
-      <Terminal.WaitForText text="1 ✓" />
+      <Terminal.WaitForText text="1 Live ✓" />
       <Terminal.WaitForText text="2 ✓" present={false} />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="[X] Round 1 result sent" as="reopenedFeedback" />

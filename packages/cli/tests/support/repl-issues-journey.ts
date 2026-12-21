@@ -30,7 +30,14 @@ import type { Operation } from "effection";
 import { useIssueTrackerServer } from "../../../git/tests/support/issue-tracker-server.ts";
 import type { IssueTrackerServer } from "../../../git/tests/support/issue-tracker-server.ts";
 import { credential } from "../../../git/tests/support/issue-tracker-server.ts";
-import { allocate, focusPtyDraft, settledEntry, showing, showingAcross } from "./pty.ts";
+import {
+  allocate,
+  focusPtyDraft,
+  headSettled,
+  settledEntry,
+  showing,
+  showingAcross,
+} from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
 /**
@@ -244,7 +251,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     expect(creates(server)).toBe(1);
 
     // The outcome mark precedes teardown; Exit moves when settling finishes.
-    yield* showing(second, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(second, 1, ACT_MS);
     yield* click(second, "[exit]");
     expect(yield* ended(second)).toBe(0);
   });

@@ -74,6 +74,12 @@ const HISTORY_REGION: ReplFocusRegion = Object.freeze({
   axis: "horizontal",
 });
 /** Narrow's way between outlets, ahead of the outlet it routes. */
+/** The selected Round's steps, on their own line just above History. */
+const HISTORY_STEPS_REGION: ReplFocusRegion = Object.freeze({
+  key: "history-steps",
+  rank: 6.5,
+  axis: "horizontal",
+});
 const SURFACE_REGION: ReplFocusRegion = Object.freeze({
   key: "surface",
   rank: 0,
@@ -382,6 +388,9 @@ function screenPlacement(
   }
   if (key.startsWith("rail:")) {
     return { region: HISTORY_REGION };
+  }
+  if (key.startsWith("history:")) {
+    return { region: HISTORY_STEPS_REGION };
   }
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };

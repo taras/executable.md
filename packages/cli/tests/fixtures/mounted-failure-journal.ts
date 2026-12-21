@@ -22,7 +22,14 @@ import { dirname, join } from "node:path";
 import { useReplPage } from "../support/repl-page.ts";
 import type { ReplPage } from "../support/repl-page.ts";
 import { appendGate, awaited, mountedExecution, useMountedHost } from "../support/mounted-repl.ts";
-import { asked, intoDraft, sendMessage, typed } from "../support/screen-journeys.ts";
+import {
+  asked,
+  intoDraft,
+  RAIL,
+  railMark,
+  sendMessage,
+  typed,
+} from "../support/screen-journeys.ts";
 import { pairedLocation, SIDEKICK_FILE } from "../../src/repl/sidekick/history.ts";
 import { executionPath } from "../../src/repl/journal.ts";
 import { useTemporary } from "./repl/issue-883/sidekick-harness.ts";
@@ -142,7 +149,7 @@ function* exchange(page: ReplPage, word: string): Operation<void> {
   yield* intoDraft(page);
   yield* typed(page, `<Output>entry ${word}</Output>`);
   yield* page.press("Submit", { onRow: "Discard" });
-  yield* page.until("the entry settling", (one) => one.shows("1 ✓"));
+  yield* page.until("the entry settling", (one) => railMark(one, 1) === RAIL.ok);
 }
 
 /** Leave the command and wait for it to return. */

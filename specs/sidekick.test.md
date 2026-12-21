@@ -173,7 +173,7 @@
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
         <File path="finish">release</File>
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -399,7 +399,7 @@
             <Terminal.Key key="Tab" />
             <Terminal.WaitForText text=">Submit" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="1 ✓" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Repl.Focus.Message />
           </If>
           <Terminal.Type text="Check saved exchange." />
@@ -858,7 +858,7 @@
         <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/repl-ui-queue.md"} waitTimeout="10s">
           <Terminal.Type text="Start the held checkout round." />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="1 ●" timeout="45s" />
+          <Terminal.WaitForText text="1 Live ●" timeout="45s" />
           <If condition={size[0] === 72}>
             <Terminal.WaitForText text="Stop  ∞  Enqueue" />
           </If>
@@ -2153,7 +2153,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Type text={parcel} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="1 ✓" />
+          <Terminal.WaitForText text="1 Live ✓" />
           <Terminal.WaitForText text="Source" as="tab" />
           <Terminal.WaitForText text="Output" at={{row:tab.row,column:size.left+Math.floor((size.width+4)/2)}} />
           <Terminal.WaitForText text={" ".repeat(size.width+4)} at={{row:tab.row+1,column:size.left-2}} />
@@ -2211,7 +2211,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Type text={"# Tracking number\n" + "7".repeat(pane.width) + "A17\n\n" + route + " F"} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
         <Terminal.WaitForText text="Source" as="tabs" />
         <Terminal.WaitForText text={"7".repeat(pane.width)} at={{row:tabs.row+4,column:pane.left}} />
         <Terminal.WaitForText text="A17" at={{row:tabs.row+5,column:pane.left}} />
@@ -2231,7 +2231,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Type text="Dispatch the parcels." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Dispatch complete." />
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
         <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="settled" />
         <Terminal.Click at={settled} />
         <Terminal.WaitForText text="Source" as="sourceTab" />
@@ -2373,14 +2373,14 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <XMD.Repl resume={output.resume}>
           <Terminal.WaitForText text="Receipt · turn 5" />
           <Terminal.WaitForText text="Second parcel: green ribbon." />
-          <Terminal.WaitForText text="1 ✓" present={false} />
+          <Terminal.WaitForText text="1 Live" present={false} />
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text="<Output>Later dispatch.</Output>" />
           <Terminal.WaitForText text="Later dispatch." />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="1 ✓" />
+          <Terminal.WaitForText text="1 Live ✓" />
         </XMD.Repl>
         <Terminal.Resize columns={72} rows={20} />
         <XMD.Repl resume={chosen.resume}>
@@ -2419,7 +2419,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.WaitForText text="Discard" as="actions" />
             <Terminal.WaitForText text="Submit" row={actions.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={number+" ✓"} row={35} />
+            <Terminal.WaitForText text={number+" Live ✓"} row={35} />
           </Each>
           <Repl.Focus.Message />
           <Terminal.Type text="Dispatch the parcels." />

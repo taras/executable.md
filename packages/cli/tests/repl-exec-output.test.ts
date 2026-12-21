@@ -19,11 +19,15 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { awaitedFact, mountedReading } from "./support/mounted-repl.ts";
 import {
-  ROUND_RUNNING,
   chooseInlineRound,
   intoComposer,
   intoDraft,
+  liveLabel,
   pasteDraft,
+  pressLive,
+  RAIL,
+  railMark,
+  ROUND_RUNNING,
   sidekickIdle,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
@@ -56,7 +60,7 @@ describe("E3 retained command output", () => {
     yield* page.key("Enter");
     yield* page.until(
       "the completed associated entry",
-      (one) => one.shows("1 ✓") && sidekickIdle(one) && one.shows("Probe completed."),
+      (one) => railMark(one, 1) === RAIL.ok && sidekickIdle(one) && one.shows("Probe completed."),
     );
     const saved = yield* mountedReading(page.repl);
     const entry = saved.model.entries[0];
@@ -75,9 +79,7 @@ describe("E3 retained command output", () => {
 function* submit(page: ReplPage, source: string, order = 1): Operation<void> {
   yield* pasteDraft(page, source);
   yield* page.press("Submit", { onRow: "Discard" });
-  yield* page.until(`entry ${order} admitted`, (one) =>
-    ["●", "⠋", "✓", "×"].some((status) => one.shows(`${order} ${status}`)),
-  );
+  yield* page.until(`entry ${order} admitted`, (one) => railMark(one, order) !== undefined);
 }
 
 describe("reopening a REPL with silent work", () => {
@@ -158,7 +160,7 @@ describe("reopening a REPL with silent work", () => {
       const before = yield* scoped(function* () {
         const page = yield* useReplPage({ host, size });
         yield* submit(page, "Saved entry");
-        yield* page.until("the completed first entry", (one) => one.shows("1 ✓"));
+        yield* page.until("the completed first entry", (one) => railMark(one, 1) === RAIL.ok);
         yield* submit(page, scenario.source, 2);
         yield* awaitedFact("the first operation started", function* () {
           return runningCalls === 1;
@@ -208,7 +210,7 @@ describe("reopening a REPL with silent work", () => {
         );
       } else {
         release.resolve();
-        yield* page.until("the resumed command completed", (one) => one.shows("2 ✓"));
+        yield* page.until("the resumed command completed", (one) => railMark(one, 2) === RAIL.ok);
       }
       expect(selectedBeforeReplay).toBe(true);
       expect(recordedCalls).toBe(scenario.recordedCalls);
@@ -276,7 +278,7 @@ describe("REPL foreground command presentation E1", () => {
     );
     yield* page.type("\x073");
     yield* writeTextFile(release, "release");
-    yield* page.until("entry 1 settling", (one) => one.shows("1 ✓"));
+    yield* page.until("entry 1 settling", (one) => railMark(one, 1) === RAIL.ok);
     expect(page.screen().shows("live-stdout")).toBe(true);
     expect(page.screen().shows("live-stderr")).toBe(true);
     const saved = yield* mountedReading(page.repl);
@@ -312,7 +314,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
         "```",
       ].join("\n"),
     );
-    yield* page.until("the routing comparison settling", (one) => one.shows("1 ✓"));
+    yield* page.until("the routing comparison settling", (one) => railMark(one, 1) === RAIL.ok);
     const saved = yield* mountedReading(page.repl);
     const entry = saved.model.entries[0];
     expect(entry.terminal?.output.trim()).toBe("bound-stdout");
@@ -413,7 +415,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     }
     expect(tail).toBe(true);
     release.resolve();
-    yield* page.until("the controlled entry settling", (one) => one.shows("1 ✓"));
+    yield* page.until("the controlled entry settling", (one) => railMark(one, 1) === RAIL.ok);
     const saved = yield* mountedReading(page.repl);
     const entry = saved.model.entries[0];
     const execs = entry.records.flatMap((one) => (one.exec === undefined ? [] : [one.exec]));
@@ -581,7 +583,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       release.resolve();
     });
     yield* submit(page, "older answer");
-    yield* page.until("the earlier entry settling", (one) => one.shows("1 ✓"));
+    yield* page.until("the earlier entry settling", (one) => railMark(one, 1) === RAIL.ok);
     yield* submit(page, "```sh exec\nprintf 'producer-%s\\n' diagnostic >&2\nexit 3\n```", 2);
     yield* awaitedFact("the provider holding cleanup", function* () {
       return cleaning;
@@ -592,7 +594,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* pasteDraft(page, "entry draft remains");
     yield* page.until("the entry draft", (one) => one.shows("entry draft remains"));
     yield* chooseInlineRound(page, 1);
-    yield* page.until("the earlier Round with its way back", (one) => one.shows("[live]"));
+    yield* page.until("the earlier Round with its way back", (one) => liveLabel(one) !== undefined);
     yield* page.type("\x073");
     yield* page.until(
       "the earlier reading",
@@ -617,7 +619,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     const frozen = yield* page.until("focus and selection surviving late output", (one) =>
       one.shows("message draft focused"),
     );
-    expect(frozen.shows("[live]")).toBe(true);
+    expect(liveLabel(frozen) !== undefined).toBe(true);
     expect(frozen.shows("Round 1")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("entry draft remains")).toBe(true);
@@ -625,7 +627,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.until("the retained reading resumes", (one) => !one.shows("New round draft"));
     expect(frozen.shows("cleanup-after-history")).toBe(false);
     expect(frozen.shows("Command stderr")).toBe(false);
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until(
       "the producer reading",
       (one) => !readsHistoryPosition(one) && one.shows("cleanup-after-history"),
@@ -633,7 +635,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     release.resolve();
     yield* page.until(
       "the failed entry finishing cleanup",
-      (one) => one.shows("2 ×") && !sidekickStopShown(one),
+      (one) => railMark(one, 2) === RAIL.err && !sidekickStopShown(one),
     );
     const saved = yield* mountedReading(page.repl);
     expect(saved.model.entries).toHaveLength(2);
@@ -665,13 +667,13 @@ describe("REPL command routing, containment and history E2–E5", () => {
         '<Elicit schema={{type:"object",properties:{code:{type:"string",writeOnly:true}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\n' +
           "```sh exec\nprintf 'first-%s\\n' output\nprintf 'first-%s\\n' diagnostic >&2\n# {answer.code}\n```",
       );
-      yield* page.until("the first retained entry", (one) => one.shows("1 ✓"));
+      yield* page.until("the first retained entry", (one) => railMark(one, 1) === RAIL.ok);
       yield* submit(
         page,
         "```ts eval\nconst priorSafe = String(answer.code);\n```\n<Json value={priorSafe} />\n```sh silent exec\nprintf 'hidden-%s\\n' output\n```\n```sh exec as=\"result\"\nprintf 'bound-%s\\n' output\nprintf 'bound-%s\\n' diagnostic >&2\nexit 7\n```",
         2,
       );
-      yield* page.until("the second retained entry", (one) => one.shows("2 ✓"));
+      yield* page.until("the second retained entry", (one) => railMark(one, 2) === RAIL.ok);
       const saved = yield* mountedReading(page.repl);
       const opened = yield* host.repository.open(saved.execution);
       return { ...saved, events: yield* opened.stream.readAll() };
@@ -691,7 +693,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       expect(page.screen().shows("Command stdout")).toBe(false);
       expect(page.screen().shows("hidden-output")).toBe(false);
       expect(page.screen().shows("bound-output")).toBe(false);
-      yield* page.press("[live]");
+      yield* pressLive(page);
       yield* page.until("the live head of saved history", (one) => !readsHistoryPosition(one));
       const after = yield* mountedReading(page.repl);
       expect(after.model.entries.map((entry) => entry.records)).toEqual(
@@ -740,7 +742,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
     const before = yield* scoped(function* () {
       const page = yield* useReplPage({ host, size: WIDE });
       yield* submit(page, "```sh exec\nprintf 'settled-%s\\n' first\n```");
-      yield* page.until("the settled first Round", (one) => one.shows("1 ✓"));
+      yield* page.until("the settled first Round", (one) => railMark(one, 1) === RAIL.ok);
       yield* submit(
         page,
         "```sh exec\nprintf 'tail-%s\\n' before\n```\n\n" +
@@ -833,12 +835,12 @@ describe("a frozen cold reopen of an unfinished tail", () => {
     yield* scoped(function* () {
       const page = yield* useReplPage({ host, size: WIDE, location: base + query });
       yield* passive(page);
-      yield* page.press("[live]");
+      yield* pressLive(page);
       yield* page.until(
         "the continued tail",
         (one) => !readsHistoryPosition(one) && one.shows("Tail answered resumed"),
       );
-      yield* page.until("the continued tail settling", (one) => one.shows("2 ✓"));
+      yield* page.until("the continued tail settling", (one) => railMark(one, 2) === RAIL.ok);
       yield* page.resize(NARROW);
       yield* page.resize(WIDE);
       expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 2, asks: 2 });
@@ -871,9 +873,9 @@ describe("a frozen cold reopen of an unfinished tail", () => {
     const before = yield* scoped(function* () {
       const page = yield* useReplPage({ host, size: WIDE });
       yield* submit(page, '<Session name="notes"><Prompt text="first-ask" /></Session>');
-      yield* page.until("the first Round settled", (one) => one.shows("1 ✓"));
+      yield* page.until("the first Round settled", (one) => railMark(one, 1) === RAIL.ok);
       yield* submit(page, '<Session name="notes"><Prompt text="second-ask" /></Session>', 2);
-      yield* page.until("the second Round settled", (one) => one.shows("2 ✓"));
+      yield* page.until("the second Round settled", (one) => railMark(one, 2) === RAIL.ok);
       yield* submit(
         page,
         "```sh exec\nprintf 'tail-%s\\n' later\n```\n\n" +
@@ -983,7 +985,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* transcriptRow(page, "[A] first-ask");
       yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));
       yield* held(page, "an inspected turn before Live");
-      yield* page.press("[live]");
+      yield* pressLive(page);
       yield* page.until(
         "the newest Round at the head",
         (one) =>
@@ -993,11 +995,12 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       );
       expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 1, asks: 2 });
       expect(host.fake.prompts).toHaveLength(prompts);
-      yield* page.until("the tail settled", (one) => one.shows("3 ✓"));
+      yield* page.until("the tail settled", (one) => railMark(one, 3) === RAIL.ok);
       yield* submit(page, "```sh exec\nprintf 'next-%s\\n' round\n```", 4);
       yield* page.until(
         "the next Round read at the head",
-        (one) => !readsHistoryPosition(one) && one.shows("4 ✓") && one.shows("next-round"),
+        (one) =>
+          !readsHistoryPosition(one) && railMark(one, 4) === RAIL.ok && one.shows("next-round"),
       );
     });
   });

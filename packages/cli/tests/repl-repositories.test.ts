@@ -685,7 +685,7 @@ describe("how a REPL entry gets its repository behavior", () => {
       };
       const selected = reduceRepl(
         initialState(session.execution),
-        { kind: "history-round", entry: entry.key, order: entry.order, end: entry.order },
+        { kind: "history-round", entry: entry.key, order: entry.order },
         model,
         live,
       );

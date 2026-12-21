@@ -5,21 +5,23 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 import type { ReplPage, PageKey } from "./support/repl-page.ts";
 import {
+  applyConfigure,
   composerAt,
   composerShown,
-  intoComposer,
-  SIDEKICK_CONTROLS,
-  intoDraft,
-  typed,
-  draftText,
   draftShows,
-  selectPane,
+  draftText,
+  footerHeading,
+  headingFocused,
+  intoComposer,
+  intoDraft,
   openConfigure,
-  replaceAgent,
   paneLines,
+  replaceAgent,
+  selectPane,
+  SIDEKICK_CONTROLS,
   sidekickShows,
   sidekickStopShown,
-  applyConfigure,
+  typed,
 } from "./support/screen-journeys.ts";
 
 function* completedKey(page: ReplPage, key: PageKey): Operation<void> {
@@ -770,11 +772,11 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the middle Draft caret before History", (one) => draftShows(one, "draf!t"));
     yield* page.key("Backspace");
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
-    // Inline History takes focus away from the editor without changing the reading.
-    yield* page.press("History", { onRow: "[exit]" });
-    yield* page.until("History ranges focused", (one) =>
-      /^\s*>\s*History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
-    );
+    // The History heading takes focus away from the editor without changing the
+    // reading: the submitted Round's heading shows its steps and reads nothing.
+    expect(footerHeading(page.screen())).toBe("Round 2");
+    yield* page.press("Round 2", { onRow: "[exit]" });
+    yield* page.until("the History heading focused", headingFocused);
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("the saved middle Draft caret", (one) => draftShows(one, "draf!t"));

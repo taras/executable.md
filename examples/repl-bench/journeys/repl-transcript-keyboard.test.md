@@ -15,15 +15,15 @@
       />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
-      <Terminal.WaitForText text="1 ✓" row={29} />
+      <Terminal.WaitForText text="1 Live ✓" row={29} />
 
       <Repl.Focus.Message />
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      {/* Keyboard-only entry into Transcript: Tab -> History -> Tab -> Sessions -> ArrowRight -> Transcript */}
+      {/* Keyboard-only entry into Transcript: Tab -> Round 1 heading -> Tab -> Sessions -> ArrowRight -> Transcript */}
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text=">History" />
+      <Terminal.WaitForText text=">Round 1" />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="> Sessions" />
       <Terminal.Key key="ArrowRight" />

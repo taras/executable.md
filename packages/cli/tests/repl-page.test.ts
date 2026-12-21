@@ -21,7 +21,7 @@ import type { Operation } from "effection";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import { awaited } from "./support/mounted-repl.ts";
-import { draftShows, intoDraft } from "./support/screen-journeys.ts";
+import { draftShows, intoDraft, RAIL, railMark } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-page.test.ts";
 
@@ -130,12 +130,12 @@ describe("REPL page — Send and its visible scope", () => {
     yield* typed(page, "second line");
     const draft = page.screen();
     expect(draft.locate("second line").row).toBe(draft.locate("first line").row + 1);
-    expect(draft.shows("1 ✓")).toBe(false);
+    expect(railMark(draft, 1)).toBeUndefined();
 
     yield* tab(page);
     yield* tab(page);
     yield* page.key("Enter");
-    yield* page.until("the entry settling", (one) => one.shows("1 ✓"));
+    yield* page.until("the entry settling", (one) => railMark(one, 1) === RAIL.ok);
     expect(page.screen().shows("unsent Message")).toBe(true);
   });
 
@@ -148,7 +148,7 @@ describe("REPL page — Send and its visible scope", () => {
 
     expect(page.screen().found("Submit", ROUND_BAR)).toBe(1);
     yield* page.press("Submit", ROUND_BAR);
-    yield* page.until("the echoed draft being submitted", (one) => one.shows("1 ✓"));
+    yield* page.until("the echoed draft being submitted", (one) => railMark(one, 1) === RAIL.ok);
 
     const absent = yield* refusal(page.press("[submit]"));
     expect(absent).toContain('"[submit]" is shown 0 times');
@@ -281,7 +281,7 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
     const draftSend = reading.locate("Submit", ROUND_BAR);
     expect(cellOf(page, "Submit").filter((one) => one.row === draftSend.row)).toEqual([draftSend]);
     yield* page.press("Submit", ROUND_BAR);
-    yield* page.until("the wide entry settling", (one) => one.shows("1 \u2713"));
+    yield* page.until("the wide entry settling", (one) => railMark(one, 1) === RAIL.ok);
   });
 
   it("counts an anchor's own column in cells when a wide glyph precedes it", function* () {
@@ -366,7 +366,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     yield* tab(page);
     yield* tab(page);
     yield* page.key("Enter");
-    yield* page.until("entry 1 settling", (one) => one.shows("1 ✓"));
+    yield* page.until("entry 1 settling", (one) => railMark(one, 1) === RAIL.ok);
     expect(page.screen().shows("the first entry")).toBe(true);
   });
 

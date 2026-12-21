@@ -55,7 +55,7 @@
           <Terminal.WaitForText text="› Sleep" row={1} />
           <Terminal.WaitForText text="Stop" row={34} as="stop" />
           <Terminal.Click at={stop} />
-          <Terminal.WaitForText text="478 -" row={35} />
+          <Terminal.WaitForText text="478 Live -" row={35} />
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={"<AgentProvider name=\"north\" defaultAgent=\"Codex\"><Session name=\"route review\"><Prompt text=\"north Prepare the final dispatch receipt. Use the dispatch copy.\" /></Session></AgentProvider>\n<AgentProvider name=\"proof\" defaultAgent=\"Claude\"><Session name=\"label proof\"><Prompt text=\"proof Prepare the final dispatch receipt. Use the depot copy.\" /></Session></AgentProvider>\n<AgentProvider name=\"copy\" defaultAgent=\"Claude\"><Session name=\"copy edit\"><Prompt text=\"copy Prepare the final dispatch receipt. Use the archive copy.\" /></Session></AgentProvider>\n<Output>\n# Dispatch receipt\n\nDispatch receipt signed.\n</Output>"} />

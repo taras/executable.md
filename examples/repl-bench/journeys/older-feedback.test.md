@@ -42,7 +42,7 @@
             <Terminal.WaitForText text="Discard" as="bar" />
             <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={n + " ✓"} row={35} />
+            <Terminal.WaitForText text={n + " Live ✓"} row={35} />
           </Each>
           <Repl.Focus.Message />
           <Terminal.Type text="Inspect the next run separately." />

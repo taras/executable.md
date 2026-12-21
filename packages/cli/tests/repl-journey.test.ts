@@ -36,25 +36,29 @@ import type { MountedRepl } from "./support/mounted-repl.ts";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
-  openEntryCatalog,
-  ROUND_RUNNING,
+  chooseInlineRound,
+  closeDrawer,
+  COMPOSER_VALUE,
   composerHolds,
   composerShown,
-  COMPOSER_VALUE,
-  intoComposer,
-  selectPane,
-  drawerLines,
-  typed,
-  tab,
-  closeDrawer,
   DRAFT_VALUE,
-  intoDraft,
-  draftText,
   draftOpen,
   draftShows,
+  draftText,
+  drawerLines,
   entrySettles,
+  intoComposer,
+  intoDraft,
+  liveLabel,
+  openEntryCatalog,
   pasteDraft,
-  chooseInlineRound,
+  pressLive,
+  RAIL,
+  railMark,
+  ROUND_RUNNING,
+  selectPane,
+  tab,
+  typed,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-journey.test.ts";
@@ -70,7 +74,7 @@ describe("REPL journey: a person drives the running command", () => {
     yield* page.press("Submit", { onRow: "Discard" });
     yield* entrySettles(page, 1, "ok");
     expect(page.screen().shows("one done")).toBe(true);
-    expect(page.screen().shows("1 ✓")).toBe(true);
+    expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
   });
 
   it("publishes no screen reading while a terminal write is held", function* () {
@@ -202,7 +206,7 @@ describe("REPL retained readings across every terminal size", () => {
       });
       expect(readsHistoryPosition(page.screen())).toBe(true);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
-      expect(page.screen().shows("[live]")).toBe(true);
+      expect(liveLabel(page.screen())).toBeDefined();
       yield* selectCatalog(page, "component Checklist");
       expect(trail(page.screen())).toContain("Checklist");
       yield* intoComposer(page);
@@ -214,7 +218,7 @@ describe("REPL retained readings across every terminal size", () => {
       const kept = function* (): Operation<void> {
         expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
         expect(trail(page.screen())).toContain("Checklist");
-        expect(page.screen().shows("[live]")).toBe(true);
+        expect(liveLabel(page.screen())).toBeDefined();
         yield* intoDraft(page);
         expect(page.screen().found("keep this draft", DRAFT_VALUE)).toBe(1);
         yield* selectedWork(page);
@@ -233,7 +237,7 @@ describe("REPL retained readings across every terminal size", () => {
       }
       const refused = yield* page.resize({ columns: 60, rows: 15 });
       expect(refused.shows("needs at least 72x20")).toBe(true);
-      expect(refused.shows("[live]")).toBe(false);
+      expect(liveLabel(refused)).toBeUndefined();
       expect(refused.shows("Checklist")).toBe(false);
       expect(refused.rows.filter((row) => /\[[^\]]*\]/.test(row))).toEqual([]);
       yield* page.resize(WIDE);
@@ -289,7 +293,7 @@ describe("REPL retained readings across every terminal size", () => {
       yield* selectedWork(page);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(trail(page.screen())).toContain("Checklist");
-      expect(page.screen().shows("[live]")).toBe(true);
+      expect(liveLabel(page.screen())).toBeDefined();
       yield* openEntryCatalog(page);
       expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
       expect(page.screen().shows("2. [unfinished] entry-2")).toBe(true);
@@ -1717,11 +1721,11 @@ describe("REPL original first-use paths and question ownership", () => {
         yield* frozen.until("the frozen Draft guidance", (one) =>
           one.shows("History · Send unavailable"),
         );
-        expect(frozen.screen().shows("[live]")).toBe(true);
+        expect(liveLabel(frozen.screen())).toBeDefined();
         expect(frozen.screen().shows("use Live")).toBe(true);
         expect(frozen.screen().shows("entry two")).toBe(true);
         expect(frozen.screen().shows("Enter submits")).toBe(false);
-        yield* frozen.press("[live]");
+        yield* pressLive(frozen);
         yield* frozen.until("the live head", (one) => !readsHistoryPosition(one));
         yield* intoDraft(frozen);
         yield* frozen.press("Submit", { onRow: "Discard" });
@@ -1740,7 +1744,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* sessions(page);
     const answer = page.screen().locate("[answer]");
     const row = page.screen().rows[answer.row] ?? "";
-    for (const label of ["History", "[exit]", "[pause]", "[answer]"]) {
+    for (const label of ["Round 1", "1 Live", "[exit]", "[pause]", "[answer]"]) {
       expect(row).toContain(label);
     }
     expect(answer.column + "[answer]".length).toBeLessThanOrEqual(NARROW.columns);
@@ -1786,11 +1790,11 @@ describe("REPL original first-use paths and question ownership", () => {
     });
     yield* page.until(
       "the frozen question absent",
-      (one) => readsHistoryPosition(one) && one.shows("[live]") && !one.shows("[answer]"),
+      (one) => readsHistoryPosition(one) && liveLabel(one) !== undefined && !one.shows("[answer]"),
     );
     expect(page.screen().shows("[submit]")).toBe(false);
     expect(performed.asked).toBe(0);
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until(
       "the live question returning",
       (one) => one.shows("[answer]") && !readsHistoryPosition(one),
@@ -2010,23 +2014,25 @@ describe("REPL original completed-screen lifecycle", () => {
   });
 });
 
-/** Read every Round from the newest down through inline History, ending at Round 1. */
+/**
+ * Read every Round from the newest down through inline History, ending at
+ * Round 1: the newest through its Live, every other through its number.
+ */
 function* everyRound(page: ReplPage, newest: number): Operation<void> {
   for (let order = newest; order >= 1; order -= 1) {
     yield* chooseInlineRound(page, order);
-    expect(trail(page.screen())).toMatch(new RegExp(`(?:Entry|Round) ${order}\\b`));
+    // Live keeps an open editor open, so the newest Round's own trail may be
+    // behind it; every older Round's choice puts the editor away.
+    if (order < newest) {
+      expect(trail(page.screen())).toMatch(new RegExp(`(?:Entry|Round) ${order}\\b`));
+    }
   }
 }
-/** The History ranges the footer row offers, oldest first. */
-function rangesShown(one: ScreenReading): string[] {
-  return [...(one.rows.at(-1) ?? "").matchAll(/\d+–\d+/g)]
-    .map((range) => range[0])
-    .toSorted((a, b) => Number.parseInt(a) - Number.parseInt(b));
-}
-const ALL_SIXTY = ["1–10", "11–20", "21–30", "31–40", "41–50", "51–60"];
-function* openHistoryRanges(page: ReplPage): Operation<void> {
-  yield* page.press("History", { onRow: "[exit]" });
-  yield* page.until("the History ranges", (one) => rangesShown(one).length > 0);
+/** The Round numbers the footer row shows, oldest first. */
+function numbersShown(one: ScreenReading): number[] {
+  return [...(one.rows.at(-1) ?? "").matchAll(/(?:^|\s)(\d+) [✓×⠋●U-](?=\s|$)/g)].map((found) =>
+    Number(found[1]),
+  );
 }
 function historyBand(one: ScreenReading): string {
   return one.rows.at(-1)?.replace(/>/g, " ").trimEnd() ?? "";
@@ -2050,7 +2056,7 @@ describe("REPL original complete History and cold catalog", () => {
     yield* fourEntries(page);
     yield* draftText(page, "my next entry");
     yield* everyRound(page, 4);
-    expect(page.screen().shows("[live]")).toBe(true);
+    expect(liveLabel(page.screen())).toBeDefined();
     const band = historyBand(page.screen());
     for (const size of [{ columns: 120, rows: 30 }, NARROW, { columns: 40, rows: 10 }, WIDE]) {
       const shown = yield* page.resize(size);
@@ -2063,11 +2069,11 @@ describe("REPL original complete History and cold catalog", () => {
       yield* intoDraft(page);
       expect(page.screen().found("my next entry", DRAFT_VALUE)).toBe(1);
       yield* selectedWork(page);
-      expect(shown.shows("[live]")).toBe(true);
+      expect(liveLabel(shown)).toBeDefined();
     }
     expect(historyBand(page.screen())).toBe(band);
     const recovered = yield* page.resize(NARROW);
-    expect(recovered.shows("[live]")).toBe(true);
+    expect(liveLabel(recovered)).toBeDefined();
     yield* everyRound(page, 4);
     yield* leaveWithLocation(page);
     released(page.repl.terminal);
@@ -2097,7 +2103,7 @@ describe("REPL original complete History and cold catalog", () => {
         size: WIDE,
         location: saved.location,
       });
-      expect(page.screen().shows("[live]")).toBe(true);
+      expect(liveLabel(page.screen())).toBeDefined();
       yield* selectedWork(page);
       const bands: string[] = [];
       for (const size of sizes) {
@@ -2204,7 +2210,9 @@ describe("REPL original complete History and cold catalog", () => {
       one.shows("022aa2") && one.shows("01fda4") && /(?:Entry|Round) 1\b/.test(trail(one));
     yield* scoped(function* () {
       const head = yield* useReplPage({ host, location: hot.location, size: WIDE });
-      expect(head.screen().shows("HEAD · SETTLED")).toBe(true);
+      // The head's state is its newest Round's own Live, settled.
+      expect(liveLabel(head.screen())).toBe("2 Live");
+      expect(railMark(head.screen(), 2)).toBe(RAIL.ok);
       expect(exact(head.screen())).toBe(true);
       expect(yield* leaveWithLocation(head)).toBe(hot.location);
     });
@@ -2215,9 +2223,9 @@ describe("REPL original complete History and cold catalog", () => {
       size: WIDE,
     });
     yield* page.until("the newest prefix", (one) => readsHistoryPosition(one));
-    expect(page.screen().shows("[live]")).toBe(true);
+    expect(liveLabel(page.screen())).toBeDefined();
     expect(exact(page.screen())).toBe(true);
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until("the settled head", (one) => !readsHistoryPosition(one));
     yield* selectCatalog(page, "entry-2");
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
@@ -2269,23 +2277,24 @@ describe("REPL original complete History and cold catalog", () => {
     const kept = (one: ScreenReading): boolean => one.found("kept draft", DRAFT_VALUE) === 1;
     expect(kept(page.screen())).toBe(true);
 
-    yield* openHistoryRanges(page);
-    expect(rangesShown(page.screen())).toEqual(ALL_SIXTY);
+    // A row this wide shows one page of numbers from the newest end, ending
+    // at the Round before Live.
+    expect(numbersShown(page.screen()).at(-1)).toBe(59);
+    expect(liveLabel(page.screen())).toBe("60 Live");
     yield* everyRound(page, 60);
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until("the head", (one) => /(?:Entry|Round) 60\b/.test(trail(one)));
-    // `[live]` opens the newest Round; the draft waits beside it, unchanged.
+    // Live opens the newest Round; the draft waits beside it, unchanged.
     yield* intoDraft(page);
     expect(kept(page.screen())).toBe(true);
 
-    yield* openHistoryRanges(page);
     for (const size of [NARROW, tall]) {
       const shown = yield* page.resize(size);
       expect(shown.rows.filter((row) => row.length > size.columns)).toEqual([]);
     }
     expect(kept(page.screen())).toBe(true);
-    // Reopening History at the head offers the newest range.
-    expect(rangesShown(page.screen())).toContain("51–60");
+    // Back at the newest Round, the row shows the newest page again.
+    expect(numbersShown(page.screen()).at(-1)).toBe(59);
 
     expect((yield* retainedModel(page)).entries.map((one) => one.source)).toEqual(hot.sources);
     expect(route(yield* leaveWithLocation(page)).draft).toBe("kept draft");
@@ -2322,22 +2331,25 @@ describe("REPL original visible guidance and controlled typing", () => {
         yield* runSource(page, FIRST_COLD);
         yield* entrySettles(page, 1, "ok");
         yield* page.until("the next Round ready", (one) => one.shows("Ready for Round 2"));
-        expect(page.screen().rows.at(-1)).toContain("History");
+        // The submission selected Round 1, so the heading names it.
+        expect(page.screen().rows.at(-1)).toContain("Round 1");
         expect(page.screen().shows("Esc closes")).toBe(false);
         yield* focusRegion(page, "8");
-        yield* page.until("History focused", (one) => one.shows(">History"));
+        yield* page.until("History focused", (one) => one.shows(">Round 1"));
         for (let step = 0; step < 6 && !page.screen().shows("> [exit]"); step++) {
           yield* intoDraft(page, ["ArrowRight"]);
         }
         yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
         expect(page.screen().shows("Ready for Round 2")).toBe(true);
         expect(directions(page.screen())).toBe("");
-        for (let step = 0; step < 6 && !page.screen().shows(">History"); step++) {
+        for (let step = 0; step < 6 && !page.screen().shows(">Round 1"); step++) {
           yield* intoDraft(page, ["ArrowLeft"]);
         }
-        yield* page.until("History focused", (one) => one.shows(">History"));
+        yield* page.until("History focused", (one) => one.shows(">Round 1"));
         yield* page.key("Enter");
-        yield* page.until("History's ranges", (one) => rangesShown(one).length > 0);
+        yield* page.until("Round 1's steps line", (one) =>
+          (one.rows.at(-2) ?? "").includes("No recorded steps"),
+        );
       });
     }
   });
@@ -2399,9 +2411,7 @@ describe("REPL original visible guidance and controlled typing", () => {
     expect(refused.locate("has not finished").row).toBeLessThan(
       refused.locate("New round draft").row,
     );
-    expect(refused.locate("History", { onRow: "[exit]" }).row).toBe(
-      refused.locate("Discard").row + 1,
-    );
+    expect(refused.locate("[exit]").row).toBe(refused.locate("Discard").row + 1);
     expect(page.screen().found(text, DRAFT_VALUE)).toBe(1);
     expect((yield* retainedModel(page)).entries).toHaveLength(1);
     const fed = page.repl.terminal.fed;
@@ -2440,10 +2450,10 @@ describe("REPL original held reading and canonical startup", () => {
     expect(page.screen().shows("[answer]")).toBe(false);
     yield* chooseInlineRound(page, 1);
     yield* page.until("the earlier Round", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
-    expect(page.screen().shows("[live]")).toBe(true);
+    expect(liveLabel(page.screen())).toBeDefined();
     expect(page.screen().shows("[answer]")).toBe(false);
     expect(yield* journalRecords(page)).toEqual(records);
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until(
       "the held newest Round",
       (one) => /(?:Entry|Round) 2\b/.test(trail(one)) && one.shows("[continue]"),
@@ -2636,7 +2646,7 @@ describe("REPL original retained schema and generated evidence", () => {
         location: terminal.location,
       });
       yield* page.until("the recorded terminal prefix", (one) => readsHistoryPosition(one));
-      expect(page.screen().shows("[live]")).toBe(true);
+      expect(liveLabel(page.screen())).toBeDefined();
       yield* selectPane(page, "bindings");
       yield* page.press("answered ");
       yield* page.until(
@@ -2668,7 +2678,7 @@ describe("REPL original retained schema and generated evidence", () => {
     yield* retainedAnswerLines(page);
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
-    expect(page.screen().shows("[live]")).toBe(true);
+    expect(liveLabel(page.screen())).toBeDefined();
     yield* openEntryCatalog(page);
     expect(page.screen().shows("component Checklist")).toBe(true);
     expect(page.screen().shows("generated generated")).toBe(true);

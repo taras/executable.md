@@ -1784,7 +1784,9 @@ describe("Owned footer, History and single-field inventory", () => {
     expect(guidance.y).toBeLessThan(exit.y);
     expect(exit.y).toBe(NARROW.rows - 1);
     const rows = presenter.grid.rows();
-    for (const word of ["History", "─", "[exit]"]) {
+    // Nothing is selected yet, so the heading says History, and the newest
+    // Round is its numbered Live beside Exit.
+    for (const word of ["History", "1 Live", "[exit]"]) {
       expect(rows[exit.y]).toContain(word);
     }
     expect(rows[guidance.y]).toContain("Ready for Round 2");

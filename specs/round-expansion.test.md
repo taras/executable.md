@@ -149,7 +149,7 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
 
         <File path="release-confirmation">complete the order</File>
 
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
         <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="completed" />
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
@@ -357,7 +357,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <AssertEquals actual={returned.bar} expected="● Running" />
         <Terminal.Screenshot name="session-after-return" />
         <File path="finish">finish</File>
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
         <File path="requests.json" as="requests" />
         <AssertEquals actual={JSON.parse(requests)} expected={[question]} />
       </XMD.Repl>
@@ -430,7 +430,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <AssertEquals actual={both.heading} expected={original.heading} />
         <AssertStringIncludes actual={both.bar} expected="● Running" />
         <File path="finish">finish</File>
-        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="1 Live ✓" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -498,7 +498,7 @@ test releases its return.
               <File path="frames.json"><Json value={{column, margin, first, last, held, returned}} /></File>
               <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} />
               <File path="return-parent">finish the Round</File>
-              <Terminal.WaitForText text="1 ✓" />
+              <Terminal.WaitForText text="1 Live ✓" />
               <Terminal.WaitForText text="Stop" present={false} />
               <Repl.Panes.Round text="Parcel counted." as="settled" />
               <AssertEquals actual={settled.bar} expected="" />
@@ -531,7 +531,7 @@ test releases its return.
             <Let as="slot" value={lines.findIndex(line => line.includes("Parcel note."))} />
             <AssertEquals actual={lines.slice(slot,slot+3).map(line => line.slice(margin).trimEnd())} expected={["  Parcel note.", "    <B />", "  End note."]} />
             <File path="release-b">return the parcel count</File>
-            <Terminal.WaitForText text="1 ✓" />
+            <Terminal.WaitForText text="1 Live ✓" />
           </XMD.Repl>
         </XMD.Build>
       </TempDir>
@@ -701,7 +701,7 @@ test releases its return.
           <AssertEquals actual={/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(returned.body.split("\n").find(line => line.includes("Local tax rate: 8%")))} expected={false} />
           <Terminal.Screenshot name="salestax-return" />
           <File path="frames.json"><Json value={{wide, narrow, timer, resumedTimer, deepest, scrolled, exit, returned, anchor, afterScroll}} /></File>
-          <Terminal.WaitForText text="1 ✓" timeout="45s" />
+          <Terminal.WaitForText text="1 Live ✓" timeout="45s" />
           <Repl.Panes.Round text="Receipt ready." as="completed" />
           <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
           <AssertEquals actual={output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} expected={receiptLines} />
@@ -758,7 +758,7 @@ test releases its return.
 
           <Repl.Panes.Round text="Sales tax: $1.60" as="callerReturned" />
           <Terminal.Screenshot name="salestax-callerReturned" />
-          <Terminal.WaitForText text="1 ✓" timeout="45s" />
+          <Terminal.WaitForText text="1 Live ✓" timeout="45s" />
           <Repl.Panes.Round text="Sales tax: $1.60" as="finished" />
           <AssertStringIncludes actual={finished.heading} expected="Completed" />
           <Terminal.Screenshot name="salestax-pinned-completed" />
@@ -1119,7 +1119,7 @@ The cells where the activity row and the action row end, then the pane's last co
           <Repl.Panes.Round text="" as="returned" />
           <AssertEquals actual={returned.bar} expected="● Running" />
           <File path="finish">finish</File>
-          <Terminal.WaitForText text="1 ✓" />
+          <Terminal.WaitForText text="1 Live ✓" />
           <Terminal.WaitForText text="Stop" present={false} />
         </XMD.Repl>
       </XMD.Build>
@@ -1166,7 +1166,7 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
           <AssertEquals actual={held.brackets.filter(one => one.line.includes("<Label")).map(one => [0x5aa87c, 0xc2766e, 0x7fd3e8].includes(one.foreground))} expected={[false]} />
           <Terminal.Screenshot name={"parcel-run-held-" + size.join("x")} />
           <File path="release-parcel-run">fail</File>
-          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="1 Live ×" />
           <Terminal.WaitForText text="Source" as="sourceTab" />
           <Terminal.Click at={sourceTab} />
           <Repl.Panes.Round text="<Label />" as="settled" />
@@ -1176,7 +1176,7 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
           <Terminal.Click at={exit} />
         </XMD.Repl>
         <XMD.Repl resume={closed.resume} include={[parcels]}>
-          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="1 Live ×" />
           <Terminal.WaitForText text="Source" as="reopenedTab" />
           <Terminal.Click at={reopenedTab} />
           <Repl.Panes.Round text="<Label />" as="reopened" />
@@ -1222,7 +1222,7 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <AssertMatch actual={held.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
           <Terminal.Screenshot name={"failing-" + size.join("x")} />
           <File path="release-fail">fail</File>
-          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="1 Live ×" />
           <Terminal.WaitForText text="Stop" present={false} />
           <Repl.Panes.Round text="Before the missing parcel." as="failed" />
           <AssertStringIncludes actual={failed.heading} expected="× failed" />
@@ -1257,7 +1257,7 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <AssertEquals actual={stop.column + "Stop".length - 1} expected={held.actionsEnd.column} />
           <Terminal.Screenshot name={"stop-under-running-" + size.join("x")} />
           <Terminal.Click at={held.actionsEnd} />
-          <Terminal.WaitForText text="1 -" row={size[1] - 1} />
+          <Terminal.WaitForText text="1 Live -" row={size[1] - 1} />
           <Terminal.WaitForText text="Stop" present={false} />
         </XMD.Repl>
       </XMD.Build>

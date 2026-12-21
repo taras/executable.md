@@ -36,15 +36,17 @@ import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support
 import {
   BINDINGS,
   COMPOSER_VALUE,
-  DRAFT,
-  SEND,
-  TRAY_CONTROLS,
   composerHolds,
+  DRAFT,
   draftShows,
   intoComposer,
   intoDraft,
+  RAIL,
+  railMark,
+  SEND,
   sendMessage,
   sidekickIdle,
+  TRAY_CONTROLS,
   typed,
 } from "./support/screen-journeys.ts";
 
@@ -220,7 +222,7 @@ function* submitRoundSource(page: ReplPage, source: string, order = 1): Operatio
     (one) => one.shows("Submit") && one.found("Executable Markdown", { after: DRAFT }) === 0,
   );
   yield* page.press("Submit", ROUND_BAR);
-  return yield* page.until(`Round ${order} settled`, (one) => one.shows(`${order} ✓`));
+  return yield* page.until(`Round ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
 }
 
 function* openRoundSourceTab(page: ReplPage): Operation<ScreenReading> {
@@ -756,9 +758,11 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.press("Discard", ROUND_BAR);
     yield* page.until("New Round draft closed", (one) => !one.shows("New round draft"));
 
-    // 3) History chip: 1 ✓
-    yield* page.press("1 ✓", { onRow: "[exit]" });
-    yield* page.until("History chip activated", (one) => one.shows("Round 1"));
+    // 3) History: the only Round is the newest, so its control is 1 Live
+    yield* page.press("1 Live", { onRow: "[exit]" });
+    yield* page.until("History Live activated", (one) =>
+      /^\s*>?\s*Round 1\b/.test(one.rows.at(-1) ?? ""),
+    );
 
     expect(clipboard.writes).toHaveLength(0);
     expect(page.screen().shows("Copied ")).toBe(false);

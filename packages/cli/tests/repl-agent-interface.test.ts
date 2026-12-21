@@ -4867,7 +4867,6 @@ describe("PV4: History reveals the chosen Round's group in the visible Transcrip
       kind: "history-round",
       entry: entry.key,
       order: entry.order,
-      end: entry.order,
     };
     return { session, presenter, act, commit, latest, entry, round, state: () => state };
   }
@@ -4876,7 +4875,11 @@ describe("PV4: History reveals the chosen Round's group in the visible Transcrip
     const { presenter, act, commit, latest, entry, round, state } = yield* opened(WIDE);
     // A History control that reveals itself is no reason to leave the latest
     // rows: the first frame it draws is still the followed bottom.
-    const ranges = yield* act({ kind: "history-level", level: "ranges", end: entry.order });
+    const ranges = yield* act({
+      kind: "history-page",
+      anchor: entry.order,
+      focus: "footer:history",
+    });
     expect(transcriptFrom(ranges)).toBe(latest);
     expect(state().viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
 

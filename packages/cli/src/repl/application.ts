@@ -1499,13 +1499,16 @@ export interface ReplState {
   /** The Sessions tab is active when true. The initial tab is Transcript. */
   readonly filtering: boolean;
   readonly otherConversationOffset?: number;
-  /** The footer controls currently visible in this process. */
-  readonly historyLevel?: {
-    readonly first?: string;
-  } & (
-    | { readonly level: "ranges" | "rounds"; readonly end?: number }
-    | { readonly level: "steps"; readonly end: number; readonly order: number }
-  );
+  /**
+   * A Round number on the page of History a person browsed to. Absent, the
+   * page follows the selected Round, or the newest Rounds as they are admitted.
+   */
+  readonly historyPage?: number;
+  /**
+   * The Round whose recorded steps are shown above History, and the first step
+   * of the page of them being browsed. Shown only while that Round is read.
+   */
+  readonly historySteps?: { readonly entry: string; readonly first?: string };
   /**
    * Whether the Entries catalog is open over this reading.
    *
@@ -2473,6 +2476,11 @@ export function stateFor(location: string): Result<ReplState> {
       // got to, never the overlay they opened on the way.
       catalog: false,
       bindingsView: "input",
+      // A location that names a recorded step reopens with the steps it was
+      // chosen from showing, on the page that holds it.
+      ...(route.step === undefined || route.scopes[0] === undefined
+        ? {}
+        : { historySteps: Object.freeze({ entry: route.scopes[0], first: route.step }) }),
     }),
   );
 }
@@ -2907,6 +2915,9 @@ export function reduceRepl(
         state: Object.freeze({
           ...routed.state,
           draftOpen: true,
+          // The steps line belongs to a Round chosen for reading; the draft is
+          // the next Round, so its row does not keep them open.
+          historySteps: undefined,
           inspection:
             routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
           conversationReturn: undefined,
@@ -3206,7 +3217,7 @@ export function reduceRepl(
                       key: "work:crumbs",
                     }
                   : chosen.state.restore,
-              historyLevel: undefined,
+              historySteps: undefined,
               pinnedDocument,
               catalog: false,
               inspection: undefined,
@@ -3216,29 +3227,28 @@ export function reduceRepl(
           }
         : chosen;
     }
-    case "history-level":
+    case "history-page":
       return settled({
         ...state,
-        historyLevel: {
-          level: action.level,
-          // The newest chip range follows admissions. Older ranges keep their endpoint.
-          ...(action.level === "rounds" && action.end === model.entries.at(-1)?.order
-            ? {}
-            : { end: action.end }),
-          ...(action.focus ? { first: action.focus } : {}),
-        },
-        restore: { kind: "reveal", key: action.focus ?? "footer:history" },
+        historyPage: action.anchor,
+        restore: { kind: "reveal", key: action.focus },
       });
-    case "history-page":
-      return state.historyLevel === undefined
+    case "history-step-page":
+      return state.historySteps === undefined
         ? settled(state)
         : settled({
             ...state,
-            historyLevel: { ...state.historyLevel, first: action.first },
+            historySteps: { ...state.historySteps, first: action.first },
             restore: { kind: "reveal", key: action.first },
           });
     case "history-step":
       return navigate(state, model, { ...state.route, tab: undefined, step: action.marker }, live);
+    case "history-steps":
+      return settled({
+        ...state,
+        historySteps: action.open ? { entry: action.entry } : undefined,
+        restore: { kind: "reveal", key: "footer:history" },
+      });
     case "history-round": {
       const chosen = reduceRepl(
         state,
@@ -3249,11 +3259,19 @@ export function reduceRepl(
       if (chosen.state.refusal !== undefined) {
         return chosen;
       }
+      // Source, whatever the Round's outcome: History browses what each Round
+      // asked for, and Output stays one tab away.
+      const sourced = navigate(chosen.state, model, { ...chosen.state.route, tab: "source" }, live);
+      if (sourced.state.refusal !== undefined) {
+        return sourced;
+      }
       return settled({
-        ...chosen.state,
-        historyLevel: { level: "steps", end: action.end, order: action.order },
-        // Focus stays on the History button the chip was chosen from, now
-        // relabelled with the Round, whether or not steps replace the chips.
+        ...sourced.state,
+        // The page stays the one holding this Round, whatever is admitted later.
+        historyPage: action.order,
+        historySteps: state.historySteps?.entry === action.entry ? state.historySteps : undefined,
+        // Focus moves to the heading, now naming this Round, so Enter opens its
+        // steps and the numbers stay where they are.
         restore: { kind: "reveal", key: "footer:history" },
         roundReveal: { entry: action.entry },
       });
@@ -3290,7 +3308,7 @@ export function reduceRepl(
           return refuse(
             state,
             "a historical view cannot answer the question this process is asking. " +
-              "Activate [live] to return to the head.",
+              "Activate Live to return to the head.",
           );
         }
         if (live.question === undefined) {
@@ -4112,7 +4130,7 @@ export function reduceRepl(
       });
     }
     case "go-live": {
-      // `[live]` reads the head's newest Round the way a Round chosen in
+      // Live reads the head's newest Round the way a Round chosen in
       // History reads its own, and keeps focus. A reading already inside that
       // Round keeps its scopes, tab and step; any other is replaced by it.
       const kept =
@@ -4123,6 +4141,8 @@ export function reduceRepl(
         ...state,
         roundReveal: { latest: true },
         ...(round === undefined ? {} : { restore: { kind: "focus" as const, key: "footer:live" } }),
+        historyPage: undefined,
+        historySteps: undefined,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -5097,7 +5117,7 @@ function clamped(offset: number, furthest: number): number {
 }
 
 /**
- * The head's newest Round, as `[live]` carries it.
+ * The head's newest Round, as Live carries it.
  *
  * Read from the navigation rather than the model, because a view frozen at an
  * earlier position projects a prefix that ends before it. Entry keys follow
@@ -8558,7 +8578,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     state.route.at === undefined &&
     model.entries.length > 0 &&
     !modalOpen(view);
-  const level = inlineHistory ? visibleHistoryLevel(view) : undefined;
   // The empty live workspace keeps History as a place focus can go, so the
   // footer and the History shortcut stay where they will be once a Round is
   // admitted; with nothing to open, activating it only keeps focus there.
@@ -8567,23 +8586,38 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     state.route.at === undefined &&
     model.entries.length === 0 &&
     !modalOpen(view);
-  // A frozen prefix keeps its inert map and `[live]`, and a covered screen
-  // offers no launcher.
+  // Where there are Rounds, the heading names the Round chosen and opens its
+  // steps; a frozen prefix keeps its inert map, and a covered screen offers no
+  // launcher.
+  const reading = inlineHistory ? historyChoice(view) : undefined;
+  const expanded = inlineHistory ? expandedSteps(view) : undefined;
+  const historyWidth = context.wideHistoryMap ?? context.historySplit?.map;
+  const headingRight = inlineHistory ? historyEntryKey(view, historyWidth) : undefined;
+  const reveal: Record<string, string> = {
+    ...(headingRight === undefined ? {} : { ArrowRight: headingRight }),
+    ...(expanded === undefined ? {} : { ArrowUp: expanded }),
+  };
+  const headingReveal = Object.keys(reveal).length === 0 ? {} : { reveal };
   const history =
     inlineHistory || emptyHistory
       ? row(
           "footer:history",
-          level?.level === "steps" ? `Round ${level.order}` : "History",
-          level?.level === "steps"
-            ? {
-                select: "history-level",
-                level: "rounds",
-                end: level.end,
-                focus: "rail:round:" + level.order,
-              }
-            : inlineHistory
-              ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
-              : { select: "reveal", key: "footer:history" },
+          inlineHistory ? historyHeading(view) : "History",
+          !inlineHistory
+            ? { select: "reveal", key: "footer:history" }
+            : reading === undefined
+              ? {
+                  select: "history-page",
+                  anchor: historyFocusOrder(view) ?? model.entries.at(-1)?.order ?? 0,
+                  focus: headingRight ?? "footer:history",
+                  ...headingReveal,
+                }
+              : {
+                  select: "history-steps",
+                  entry: reading.key,
+                  open: expanded === undefined,
+                  ...headingReveal,
+                },
           styleOf("button-title", { inspected }),
           {
             here: view.focused,
@@ -8623,38 +8657,57 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (!modal) {
     if (history !== undefined && offering("footer:history")) {
       items.push(history);
-      const width = context.wideHistoryMap ?? context.historySplit?.map;
-      for (const item of inlineHistory ? historyItems(view, width) : []) {
-        items.push(
-          item.action
-            ? row(item.key, item.label, item.action, item.style, { here: view.focused, claim })
-            : line(item.key, "  " + item.label, item.style),
-        );
+      for (const item of inlineHistory ? historyItems(view, historyWidth) : []) {
+        items.push(historyControl(item, view.focused, claim));
+      }
+      if (expanded !== undefined && historyFooterVisible(view)) {
+        for (const item of historyStepItems(view, view.size.columns)) {
+          items.push(historyControl(item, view.focused, claim));
+        }
       }
     }
-    if (drawable && offering("footer:exit")) {
-      items.push(exit);
-    }
   }
-  // Returning to the head keeps `[live]` while it holds focus, or is about to,
-  // so the control that was used still has it; it goes once focus moves on.
-  // An older Round read at the head offers it too, as the way back to the newest.
-  if (
-    (state.route.at !== undefined ||
-      (workspace !== undefined &&
-        model.entries.length > 0 &&
-        workspaceEntry(view) !== model.entries.at(-1)) ||
-      (state.pinnedDocument !== undefined && view.roundDocument === state.pinnedDocument) ||
-      view.focused === "footer:live" ||
-      focusClaim(view) === "footer:live") &&
-    offering("footer:live")
-  ) {
+  // The newest Round, on every reading that has one: the way back to it from
+  // anywhere older, and selected while it is the Round being read.
+  const newest = newestRound(view);
+  const liveLabel = liveLabelOf(view);
+  // Selected wherever the newest Round is what is read — chosen or not — and
+  // only an older reading or a saved position deselects it.
+  const liveSelected = inlineHistory && workspaceEntry(view)?.key === newest.entry;
+  // Where the compact editor owns the row, History is put away, and Live stays
+  // only while it is a way back: reading the newest Round, it would take the
+  // room the editor's own controls need.
+  const liveOffered = offering("footer:live") && (historyFooterVisible(view) || !liveSelected);
+  if (newest.entry !== undefined && liveLabel !== undefined && liveOffered) {
     items.push(
-      row("footer:live", "[live]", { select: "live", ...newestRound(view) }, styleOf("action"), {
+      row(
+        "footer:live",
+        runText(liveLabel),
+        { select: "live", ...newest },
+        styleOf("action", { selected: liveSelected }),
+        {
+          here: view.focused,
+          runs: liveSelected
+            ? liveLabel.map((run, at) =>
+                at === 0 ? { ...run, token: "history-selected" as const } : run,
+              )
+            : liveLabel,
+          ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
+        },
+      ),
+    );
+  } else if (state.route.at !== undefined && liveOffered) {
+    // A saved position whose head this process cannot number still has its
+    // way back: unnumbered, rather than a Round nobody recorded.
+    items.push(
+      row("footer:live", "Live", { select: "live" }, styleOf("action"), {
         here: view.focused,
         ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
       }),
     );
+  }
+  if (!modal && drawable && offering("footer:exit")) {
+    items.push(exit);
   }
   // One control for both, because a person reaching for Pause is asking for the
   // same thing whether the entry is expanding or still being prepared — and one
@@ -13544,6 +13597,7 @@ type ReplSlot =
   | "entries-fixed"
   | "entries"
   | "history-items"
+  | "history-steps"
   | "round-tabs"
   | "reading-fixed"
   | "reading"
@@ -13627,6 +13681,9 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("rail:")) {
     return "history-items";
+  }
+  if (key.startsWith("history:")) {
+    return "history-steps";
   }
   if (key.startsWith("round-tab:")) {
     return "round-tabs";
@@ -17628,161 +17685,329 @@ interface HistoryItem {
   action?: Record<string, ReplViewData>;
 }
 
-function visibleHistoryLevel(view: ReplView) {
-  const level = view.state.historyLevel;
-  return level?.level === "steps" && workspaceEntry(view)?.order !== level.order
-    ? undefined
-    : level;
+/** The cells one History control takes: its label and the marker room before it. */
+function historyCells(label: string): number {
+  return label.length + 2;
 }
 
-function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
-  const entries = view.model.entries;
-  const latest = entries.at(-1)?.order ?? 0;
-  const level = visibleHistoryLevel(view);
-  const end = level?.end ?? latest;
-  const first = Math.max(1, end - 9);
-  const items: HistoryItem[] = [];
-  function add(
-    key: string,
-    label: string,
-    action?: Record<string, ReplViewData>,
-    style = styleOf("history"),
-  ) {
-    items.push({ key: "rail:" + key, label, style, ...(action ? { action } : {}) });
+/** The cells a page control takes, reserved on both sides once History pages. */
+const HISTORY_PAGE_CELLS = historyCells("‹");
+
+/** Round numbers on the inline row: every Round but the newest, which is Live. */
+function historyRounds(view: ReplView): readonly ReplEntry[] {
+  return view.model.entries.slice(0, -1);
+}
+
+/**
+ * History's Round numbers, divided into pages that fit `width`.
+ *
+ * Fitted from the newest end, so the oldest page is the one that may be short,
+ * and it holds only its own Rounds. The division depends on the Rounds and the
+ * width alone — never on which Round is selected or focused — so a number does
+ * not move under a second click, and browsing older and newer crosses the same
+ * boundaries.
+ */
+export function historyPagesOf(
+  labels: readonly string[],
+  width: number,
+): readonly (readonly number[])[] {
+  const cells = labels.map(historyCells);
+  if (cells.reduce((sum, one) => sum + one, 0) <= width) {
+    return [labels.map((_, at) => at)];
   }
-  if (level?.level === "ranges") {
-    for (let last = end; last > 0 && items.length < view.size.columns; last -= 10) {
-      add("range:" + last, Math.max(1, last - 9) + "–" + last, {
-        select: "history-level",
-        level: "rounds",
-        end: last,
-        focus: "rail:round:" + last,
-      });
-    }
-  } else if (level?.level === "steps") {
-    const order = level.order;
-    const round = entries.find((one) => one.order === order);
-    const steps = round ? roundSteps(round) : [];
-    if (steps.length === 0) {
-      add("empty", "No recorded steps");
-    }
-    for (const step of steps) {
-      add("step:" + step.marker, step.label, { select: "history-step", marker: step.marker });
-    }
-  } else {
-    const group =
-      level === undefined && first > 1
-        ? [entries[0], ...entries.slice(first, end)]
-        : entries.slice(first - 1, end);
-    const compact =
-      level?.level === "rounds" &&
-      group.reduce((sum, entry) => sum + String(entry.order).length + 4, 0) > width;
-    for (const entry of group) {
-      const state = workState(entry, view.model, view.live);
-      const glyph =
-        state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
-          ? "⠋"
-          : state.word.slice(0, 1);
-      add(
-        "round:" + entry.order,
-        compact ? String(entry.order) : entry.order + " " + glyph,
-        {
-          select: "history-round",
-          entry: entry.key,
-          order: entry.order,
-          end: entry.order < first ? ((end - 1) % 10) + 1 : end,
-        },
-        state.style,
-      );
-    }
-    if (roundEditorVisible(view)) {
-      add("draft", latest + 1 + " ✎");
-    }
-    if (level === undefined) {
-      add("head", "── " + HEAD_LABELS[view.navigation.head]);
-    }
-  }
-  if (!level) {
-    let cells = items.reduce((sum, item) => sum + item.label.length + 2, 0);
-    while (
-      cells > width &&
-      items[1]?.key.startsWith("rail:round:") &&
-      items[2]?.key.startsWith("rail:round:")
-    ) {
-      const [older] = items.splice(1, 1);
-      cells -= older.label.length + 2;
-    }
-  }
-  if (
-    (level?.level === "rounds" || level?.level === "steps") &&
-    items.reduce((cells, item) => cells + item.label.length + 2, 0) > width
-  ) {
-    const room = width - 6;
-    const pages: HistoryItem[][] = [];
-    let page: HistoryItem[] = [];
-    let occupied = 0;
-    for (const item of items) {
-      const cells = item.label.length + 2;
-      if (page.length && occupied + cells > room) {
-        pages.push(page);
-        page = [];
-        occupied = 0;
-      }
-      page.push(item);
-      occupied += cells;
-    }
-    pages.push(page);
-    const at = Math.max(
-      0,
-      pages.findIndex((group) => group.some((item) => item.key === level.first)),
-    );
-    const turn = (group: HistoryItem[], label: string): HistoryItem => ({
-      key: "rail:page:" + label,
-      label,
-      style: styleOf("action"),
-      action: { select: "history-page", first: group[0].key },
-    });
-    return [
-      ...(at > 0 ? [turn(pages[at - 1], "‹")] : []),
-      ...pages[at],
-      ...(at + 1 < pages.length ? [turn(pages[at + 1], "›")] : []),
-    ];
-  }
-  const visible: HistoryItem[] = [];
+  const room = width - 2 * HISTORY_PAGE_CELLS;
+  const pages: number[][] = [];
+  let page: number[] = [];
   let used = 0;
-  for (const [index, item] of items.entries()) {
-    const size = item.label.length + 2;
-    const omitted = item.action?.["end"];
-    if (
-      level?.level === "ranges" &&
-      index > 0 &&
-      typeof omitted === "number" &&
-      used + size + (index < items.length - 1 ? 4 : 0) > width
-    ) {
-      // The older control continues from the first range this row leaves out.
-      const last = omitted;
-      if (used + 3 <= width) {
-        visible.push({
-          key: "rail:older",
-          label: "‹",
-          style: styleOf("action"),
-          action: {
-            select: "history-level",
-            level: "ranges",
-            end: last,
-            focus: "rail:range:" + last,
-          },
-        });
-      }
-      break;
+  for (let at = labels.length - 1; at >= 0; at--) {
+    if (page.length > 0 && used + cells[at] > room) {
+      pages.unshift(page);
+      page = [];
+      used = 0;
     }
-    if (used + size > width) {
-      break;
-    }
-    visible.push(item);
-    used += size;
+    page.unshift(at);
+    used += cells[at];
   }
-  return visible;
+  pages.unshift(page);
+  return pages;
+}
+
+function historyLabel(entry: ReplEntry, view: ReplView): string {
+  return `${entry.order} ${historyGlyph(entry, view)}`;
+}
+
+function historyGlyph(entry: ReplEntry, view: ReplView): string {
+  const state = workState(entry, view.model, view.live);
+  return state.style.role === "lifecycle-active" && entry.key === view.state.humanRound
+    ? "⠋"
+    : state.word.slice(0, 1);
+}
+
+/** The Round number focus is on, or is about to be restored to. */
+function historyFocusOrder(view: ReplView): number | undefined {
+  const key = focusClaim(view) ?? view.focused;
+  if (key === undefined || !key.startsWith("rail:round:")) {
+    return undefined;
+  }
+  const order = Number(key.slice("rail:round:".length));
+  return Number.isInteger(order) ? order : undefined;
+}
+
+/**
+ * Which page of Round numbers this frame shows.
+ *
+ * The one holding the number focus is on, so a keyboard move across a boundary
+ * mounts the page it moved to; otherwise the page a person browsed to; otherwise
+ * the one holding the Round being read; otherwise the newest.
+ */
+function historyPage(
+  view: ReplView,
+  rounds: readonly ReplEntry[],
+  pages: readonly (readonly number[])[],
+): number {
+  const reading = workspaceEntry(view)?.order;
+  const wanted =
+    historyFocusOrder(view) ??
+    view.state.historyPage ??
+    (reading !== undefined && reading !== view.model.entries.at(-1)?.order ? reading : undefined);
+  if (wanted === undefined) {
+    return pages.length - 1;
+  }
+  const found = pages.findIndex((page) =>
+    page.some((at) => (rounds[at]?.order ?? Infinity) >= wanted),
+  );
+  return found < 0 ? pages.length - 1 : found;
+}
+
+/** The key Right from the heading reaches: the Round being read, or the nearest edge. */
+function historyEntryKey(view: ReplView, width: number | undefined): string | undefined {
+  const drawn = historyItems(view, width)
+    .map((item) => item.key)
+    .filter((key) => key.startsWith("rail:round:"));
+  const reading = historyChoice(view)?.order;
+  const key = "rail:round:" + reading;
+  if (drawn.includes(key)) {
+    return key;
+  }
+  const first = Number(drawn[0]?.slice("rail:round:".length));
+  // None when the row holds no number: Right then moves on to Live.
+  return reading !== undefined && reading < first ? drawn[0] : drawn.at(-1);
+}
+
+/**
+ * The Round a person chose, by its number or by Live — none at the head, where
+ * the workspace shows the newest Round without anybody having chosen it and the
+ * heading still says History.
+ */
+function historyChoice(view: ReplView): ReplEntry | undefined {
+  return view.selection.entry === undefined ? undefined : workspaceEntry(view);
+}
+
+/** The selected Round's steps, while they are shown: the first step's key. */
+function expandedSteps(view: ReplView): string | undefined {
+  const reading = historyChoice(view);
+  const steps = view.state.historySteps;
+  if (reading === undefined || steps === undefined || steps.entry !== reading.key) {
+    return undefined;
+  }
+  return (
+    historyStepItems(view, view.size.columns).find((item) => item.action !== undefined)?.key ??
+    "history:steps:empty"
+  );
+}
+
+/** The History heading: the Round chosen, at the width of the widest it can name. */
+function historyHeading(view: ReplView): string {
+  const reading = historyChoice(view);
+  const label = reading === undefined ? "History" : `Round ${reading.order}`;
+  const widest = Math.max(
+    "History".length,
+    `Round ${view.model.entries.at(-1)?.order ?? 0}`.length,
+  );
+  return label.padEnd(widest);
+}
+
+/**
+ * The newest Round's own control: its number, and its outcome where this
+ * reading knows it. A frozen prefix ends before it, so there it is only a
+ * number.
+ */
+function liveLabelOf(view: ReplView): readonly ReplTokenRun[] | undefined {
+  const order = numbered(view.navigation).at(-1)?.entry ?? 0;
+  if (order < 1) {
+    return undefined;
+  }
+  const entry = view.model.entries.find((one) => one.order === order);
+  const head: ReplTokenRun = { text: `${order} Live`, token: "action" };
+  if (entry === undefined) {
+    return [head];
+  }
+  const state = workState(entry, view.model, view.live);
+  return [head, { text: ` ${historyGlyph(entry, view)}`, token: state.style.role }];
+}
+
+function historyControl(item: HistoryItem, focused: string | undefined, claim?: string): Described {
+  return item.action
+    ? row(item.key, item.label, item.action, item.style, { here: focused, claim })
+    : line(item.key, "  " + item.label, item.style);
+}
+
+/**
+ * The inline row's Round numbers for this frame: one page of them, with the
+ * page controls the other pages need and the Round being drafted.
+ */
+function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
+  const rounds = historyRounds(view);
+  const labels = rounds.map((entry) => historyLabel(entry, view));
+  const draft = roundEditorVisible(view)
+    ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
+    : undefined;
+  const room =
+    (Number.isFinite(width) ? width : Number.MAX_SAFE_INTEGER) -
+    (draft === undefined ? 0 : historyCells(draft));
+  const pages = historyPagesOf(labels, room);
+  const at = historyPage(view, rounds, pages);
+  const page = pages[at] ?? [];
+  const used = page.reduce((sum, position) => sum + historyCells(labels[position] ?? ""), 0);
+  const reading = workspaceEntry(view)?.key;
+  const items: HistoryItem[] = [];
+  // Where the row is too narrow for even one number between its arrows — the
+  // paused controls at the narrowest size leave a few cells — the arrows go
+  // first: the number stays a target, and Left and Right still walk every
+  // Round. A number the row cannot hold whole is not drawn at all.
+  const whole = used <= room;
+  const older = pages[at - 1]?.at(-1);
+  const newer = pages[at + 1]?.[0];
+  const olderRound = older === undefined ? undefined : rounds[older];
+  const newerRound = newer === undefined ? undefined : rounds[newer];
+  const olderArrow = whole && olderRound !== undefined && used + HISTORY_PAGE_CELLS <= room;
+  const newerArrow =
+    whole && newerRound !== undefined && used + (olderArrow ? 2 : 1) * HISTORY_PAGE_CELLS <= room;
+  if (olderArrow && olderRound !== undefined) {
+    items.push({
+      key: "rail:older",
+      label: "‹",
+      style: styleOf("action"),
+      action: {
+        select: "history-page",
+        anchor: olderRound.order,
+        focus: "rail:round:" + olderRound.order,
+        // Keyboard readers cross pages one Round at a time from the numbers.
+        pointerOnly: true,
+      },
+    });
+  }
+  for (const [index, position] of page.entries()) {
+    const entry = rounds[position];
+    if (entry === undefined || !whole) {
+      continue;
+    }
+    const state = workState(entry, view.model, view.live);
+    const reveal: Record<string, string> = {};
+    if (index === 0 && olderRound !== undefined) {
+      reveal["ArrowLeft"] = "rail:round:" + olderRound.order;
+    }
+    if (index === page.length - 1 && newerRound !== undefined) {
+      reveal["ArrowRight"] = "rail:round:" + newerRound.order;
+    }
+    items.push({
+      key: "rail:round:" + entry.order,
+      label: labels[position] ?? String(entry.order),
+      style: styleOf(state.style.role, { selected: entry.key === reading }),
+      action: {
+        select: "history-round",
+        entry: entry.key,
+        order: entry.order,
+        ...(Object.keys(reveal).length === 0 ? {} : { reveal }),
+      },
+    });
+  }
+  if (newerArrow && newerRound !== undefined) {
+    items.push({
+      key: "rail:newer",
+      label: "›",
+      style: styleOf("action"),
+      action: {
+        select: "history-page",
+        anchor: newerRound.order,
+        focus: "rail:round:" + newerRound.order,
+        pointerOnly: true,
+      },
+    });
+  }
+  // The Round being drafted, where the row holds it whole.
+  if (draft !== undefined && room >= 0) {
+    items.push({ key: "rail:draft", label: draft, style: styleOf("waiting") });
+  }
+  return items;
+}
+
+function historyStepKey(marker: string): string {
+  return "history:step:" + marker;
+}
+
+/**
+ * The selected Round's recorded steps, on the line above History: one page of
+ * them that fits `width`, with the page controls the others need.
+ */
+function historyStepItems(view: ReplView, width: number): HistoryItem[] {
+  const reading = historyChoice(view);
+  if (reading === undefined) {
+    return [];
+  }
+  const steps = roundSteps(reading);
+  if (steps.length === 0) {
+    return [{ key: "history:steps:empty", label: "No recorded steps", style: styleOf("metadata") }];
+  }
+  const items: HistoryItem[] = steps.map((step) => ({
+    key: historyStepKey(step.marker),
+    label: step.label,
+    style: styleOf("history", { selected: view.state.route.step === step.marker }),
+    action: {
+      select: "history-step",
+      marker: step.marker,
+      reveal: { ArrowDown: "footer:history" },
+    },
+  }));
+  if (items.reduce((sum, item) => sum + historyCells(item.label), 0) <= width) {
+    return items;
+  }
+  const room = width - 2 * HISTORY_PAGE_CELLS;
+  const pages: HistoryItem[][] = [];
+  let page: HistoryItem[] = [];
+  let used = 0;
+  for (const item of items) {
+    const cells = historyCells(item.label);
+    if (page.length > 0 && used + cells > room) {
+      pages.push(page);
+      page = [];
+      used = 0;
+    }
+    page.push(item);
+    used += cells;
+  }
+  pages.push(page);
+  const first = view.state.historySteps?.first ?? historyStepKey(view.state.route.step ?? "");
+  const focused = focusClaim(view) ?? view.focused;
+  const holding = (key: string | undefined) =>
+    pages.findIndex((group) => group.some((item) => item.key === key));
+  const at = Math.max(0, holding(focused) >= 0 ? holding(focused) : holding(first));
+  const turn = (group: readonly HistoryItem[] | undefined, key: string, label: string) =>
+    group === undefined || group[0] === undefined
+      ? []
+      : [
+          {
+            key,
+            label,
+            style: styleOf("action"),
+            action: { select: "history-step-page", first: group[0].key },
+          },
+        ];
+  return [
+    ...turn(pages[at - 1], "history:steps:older", "‹"),
+    ...(pages[at] ?? []),
+    ...turn(pages[at + 1], "history:steps:newer", "›"),
+  ];
 }
 
 /**
@@ -17790,9 +18015,9 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
  * entry marks and head status when reading a frozen prefix or modal screen.
  *
  * Built from the whole-file navigation, so frozen readings still show positions
- * after the selection without revealing their later outcomes. On live screens,
- * activating History opens inline ranges of Rounds; a frozen prefix keeps the
- * inert map beside `[live]`.
+ * after the selection without revealing their later outcomes. On live screens
+ * the row pages through numbered Rounds; a frozen prefix keeps the inert map
+ * beside Live.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (
@@ -19325,8 +19550,22 @@ function workspacePresentation(input: {
                 box({
                   id: "box:footer",
                   region: "footer",
-                  props: stackProps(1),
+                  props: stackProps(of("history-steps").length === 0 ? 1 : 2),
                   children: [
+                    // The selected Round's steps, on a real row of their own above
+                    // the numbers, so opening them hides none of the numbers.
+                    ...(of("history-steps").length === 0
+                      ? []
+                      : [
+                          box({
+                            id: "box:history:steps",
+                            region: "footer",
+                            props: bandRowProps(REPL_PALETTE.historySurface),
+                            children: of("history-steps").map((item) =>
+                              rowBox(item, "footer", item.text.length),
+                            ),
+                          }),
+                        ]),
                     box({
                       id: "box:history",
                       region: "footer",
