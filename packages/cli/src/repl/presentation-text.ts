@@ -32,6 +32,12 @@ export function trimLeadingBlankLines(text: string): string {
   return text.replace(/^(?:[^\S\r\n]*\r?\n)+/u, "");
 }
 
+/** The first line of actual text, after every leading blank line and space. */
+export function firstTextLine(text: string): string {
+  const [first = ""] = text.trimStart().split(/\r\n|\r|\n/u, 1);
+  return first.trimEnd();
+}
+
 /** One stretch of a line, before the runs are joined. */
 interface Part {
   readonly text: string;
