@@ -1,0 +1,1 @@
+Transcript captures from clean checkout a5bbc92d900419f89639c64be9f203256fce35de. The Bench fixture launches in a temporary project. The controlling test command checked checkout HEAD and cleanliness before running transcript-first-line.test.md and sessions-transcript.test.md.
