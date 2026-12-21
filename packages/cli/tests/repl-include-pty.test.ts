@@ -222,11 +222,10 @@ describe("REPL includes through the production source terminal", () => {
       const pty = yield* allocate(line([location, ...includes]), home);
       yield* showing(pty, "Ready for Round 3", REACH_MS);
       // An earlier Round is chosen from inline History.
-      yield* click(pty, "History");
-      yield* showing(pty, "1–2", ACT_MS);
-      yield* click(pty, "1–2");
       yield* showing(pty, "1 ✓", ACT_MS);
       yield* click(pty, "1 ✓");
+      yield* showingAcross(pty, '<Greeting fromFirst="ok" />', ACT_MS);
+      yield* click(pty, "Output");
       yield* showing(pty, "First greeting rendered.", ACT_MS);
       yield* showing(pty, "External-only rendered.", ACT_MS);
       yield* click(pty, "Source");

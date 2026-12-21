@@ -672,11 +672,11 @@ heading reaches the number being read when it is on the shown page, otherwise
 the nearest edge, and Live when the row holds no number. Two primary clicks on
 the same number within half a second read it on the first and open its steps on
 the second. Enter on a number always reads its Source and nothing more.
-Each nested component occurrence appears in depth-first call order. Repeated
+The steps line lists nested component occurrences in depth-first call order. Repeated
 
 calls are numbered in that order, as in `OwnerLeaf #1` and `OwnerLeaf #2`.
 Activating one opens its saved scope address and keeps focus on that step.
-A File read shows its path and line count. Source, File and return steps use
+File reads follow all nested occurrences and show their paths and line counts. Source, File and return steps use
 the Round address with the occurrence marker in `step`. Down from the line
 returns to the heading. A Round without steps
 shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
@@ -2122,7 +2122,7 @@ moves to the innermost breadcrumb beside it. On successful completion the button
 **Completed**. When a source is pinned, activating **Completed** opens the
 final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
 itself is read, and the innermost breadcrumb of a nested reading open that
-Round's recorded steps on the History row, with focus on its first step. The
+Round's recorded steps above the History row, with focus on its first step. The
 reading, location and drafts stay as they are. At a frozen position
 the steps are those of the frozen prefix: only the occurrences it admitted,
 numbered by it alone, and choosing one keeps the position and its inspection. There is no

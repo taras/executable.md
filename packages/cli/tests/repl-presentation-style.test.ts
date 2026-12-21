@@ -146,6 +146,7 @@ import {
   ROUND_RUNNING,
   openBindingDrawer,
   openRoundSteps,
+  pressLive,
   retainBinding,
   pasteDraft,
   selectPane,
@@ -5684,7 +5685,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
         expect([where, /^\s*>?\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
-        yield* page.press("[live]");
+        yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
       }
       const kept = yield* holding();
@@ -5696,12 +5697,12 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // The control a person presses asks for the Round's steps, on History.
       yield* openRoundSteps(page);
       const opened = page.screen();
-      expect([where, band(opened).includes("Checklist")]).toEqual([where, true]);
+      expect([where, opened.rows.at(-2)?.includes("Checklist")]).toEqual([where, true]);
       expect([where, drawerOpen(opened), opened.shows("entry-1")]).toEqual([where, false, false]);
 
       // A nested occurrence, by its own step. The reading moves to that exact
       // entry and child, and the steps stay on the History row.
-      yield* page.press("Checklist", { onRow: band(opened) });
+      yield* page.press("Checklist", { onRow: opened.rows.at(-2) ?? "" });
       yield* page.until("the nested reading", (one) => trailOf(one).includes("Checklist"));
       expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
@@ -5733,13 +5734,17 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // one that was being read before they opened.
       yield* openRoundSteps(page);
       yield* page.press("Round 1", { onRow: band(page.screen()) });
-      yield* page.until("the History chips", (one) => /^\s*>?\s*History/.test(band(one)));
+      yield* page.until(
+        "the steps hidden",
+        (one) =>
+          !one.rows.at(-2)?.includes("No recorded steps") && !one.rows.at(-2)?.includes("source"),
+      );
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
       if (size !== SMALL) {
         yield* leaveEditor();
-        yield* page.press("[live]");
+        yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
         yield* openRoundSteps(page);
       }

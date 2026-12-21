@@ -148,7 +148,7 @@ describe("wheel remaining migration journeys", () => {
     // the Round's recorded steps.
     yield* chooseInlineRound(page, 1);
     yield* openRoundSteps(page);
-    const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
+    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
     expect(band(page.screen())).toContain("Checklist #1");
     yield* page.press("Checklist #1", { onRow: band(page.screen()) });
     yield* page.until("nested selection", (one) => one.shows("› Checklist"));

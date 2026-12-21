@@ -720,13 +720,13 @@ function* activateStep(
   state: ReplState,
   key: string,
   method: Method,
-  expected: Expected = { history: true, live: false },
+  expected: Expected = { history: true, live: true },
 ): Operation<ReplState> {
   let current = state;
   let observed = yield* frame(scene, current, expected);
   for (let turn = 0; turn < 10 && !observed.keys.includes(key); turn += 1) {
-    expect(observed.keys).toContain("rail:page:›");
-    current = yield* activate(scene, observed, current, "rail:page:›", method);
+    expect(observed.keys).toContain("history:steps:newer");
+    current = yield* activate(scene, observed, current, "history:steps:newer", method);
     observed = yield* frame(scene, current, expected);
   }
   return yield* activate(scene, observed, current, key, method);
@@ -752,17 +752,17 @@ describe("Nested Round components through recorded steps (#1781)", () => {
         const scene = sceneOf(presenter, model, size);
 
         let state = initialState("round-steps");
-        let observed = yield* frame(scene, state, { history: true, live: false });
+        let observed = yield* frame(scene, state, { history: true, live: true });
         expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("Round 1");
 
         // The Round heading is the innermost breadcrumb here, and it opens the
         // Round's recorded steps on the History row: no catalog, no drawer.
         const heading = state.route;
         state = yield* activate(scene, observed, state, "work:crumbs", method);
-        expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        expect(state.historySteps?.entry).toBe(round.key);
         // Opening the steps is presentation: the reading and location stand.
         expect(state.route).toEqual(heading);
-        observed = yield* frame(scene, state, { history: true, live: false });
+        observed = yield* frame(scene, state, { history: true, live: true });
         expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
         expect(presenter.grid.rows().filter((row) => /\[close\]|1\. \[ok\]/.test(row))).toEqual([]);
         expect(
@@ -771,12 +771,15 @@ describe("Nested Round components through recorded steps (#1781)", () => {
 
         const readings: unknown[] = [];
         for (const one of nested) {
-          state = yield* activateStep(scene, state, `rail:step:${one.scope.marker}`, method);
+          state = yield* activateStep(scene, state, `history:step:${one.scope.marker}`, method);
           expect(state.route.scopes).toEqual(one.path);
           expect(state.route.at).toBeUndefined();
-          expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
-          expect(state.restore).toEqual({ kind: "reveal", key: `rail:step:${one.scope.marker}` });
-          observed = yield* frame(scene, state, { history: true, live: false });
+          expect(state.historySteps?.entry).toBe(round.key);
+          expect(state.restore).toEqual({
+            kind: "reveal",
+            key: `history:step:${one.scope.marker}`,
+          });
+          observed = yield* frame(scene, state, { history: true, live: true });
           expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
           expect(drawnLabel(presenter, observed, "work:crumbs")).toContain(one.scope.name);
           if (one.scope.name === "OwnerLeaf") {
@@ -788,18 +791,18 @@ describe("Nested Round components through recorded steps (#1781)", () => {
 
         // The innermost breadcrumb of a nested reading opens the same steps.
         const reopened = yield* activate(scene, observed, state, "work:crumbs", method);
-        expect(reopened.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        expect(reopened.historySteps?.entry).toBe(round.key);
         expect(reopened.route.scopes).toEqual(leaves[1].path);
 
         // History stays usable while the component is read.
         state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historyLevel?.level).toBe("rounds");
+        expect(state.historySteps).toBeUndefined();
         expect(state.route.scopes).toEqual(leaves[1].path);
-        observed = yield* frame(scene, state, { history: true, live: false });
-        expect(observed.keys).toContain("rail:round:1");
-        state = yield* activate(scene, observed, state, "rail:round:1", method);
-        expect(state.route.scopes).toEqual([round.key]);
-        expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        observed = yield* frame(scene, state, { history: true, live: true });
+        expect(observed.keys).toContain("footer:live");
+        state = yield* activate(scene, observed, state, "footer:live", method);
+        expect(state.route.scopes).toEqual(leaves[1].path);
+        expect(state.historySteps).toBeUndefined();
 
         // The saved component address reopens read-only on its own reading.
         const location = encodeLocation({
@@ -813,7 +816,7 @@ describe("Nested Round components through recorded steps (#1781)", () => {
         }
         expect(restored.value.route.scopes).toEqual(leaves[0].path);
         expect(answerOf(viewOf(scene, restored.value))).toEqual(["first"]);
-        observed = yield* frame(scene, restored.value, { history: true, live: false });
+        observed = yield* frame(scene, restored.value, { history: true, live: true });
         expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("OwnerLeaf");
       });
     }
@@ -840,7 +843,7 @@ function prefixAt(events: readonly DurableEvent[], marker: string): ReplModel {
 /** The labels the History row draws, in order. */
 function railLabels(presenter: Presenter, observed: Observed): readonly string[] {
   return observed.keys
-    .filter((key) => key.startsWith("rail:step:") || key.startsWith("rail:round:"))
+    .filter((key) => key.startsWith("history:step:") || key.startsWith("rail:round:"))
     .map((key) => drawnLabel(presenter, observed, key));
 }
 
@@ -889,7 +892,7 @@ describe("Recorded steps at a frozen position (#1781)", () => {
     expect(back.route).toEqual(marked.route);
     for (const state of [marked, nested, back]) {
       expect(state.refusal).toBeUndefined();
-      expect(state.historyLevel).toMatchObject({ level: "steps", order: 2 });
+      expect(state.historySteps?.entry).toBe(round.key);
     }
   });
 
@@ -935,7 +938,7 @@ describe("Recorded steps at a frozen position (#1781)", () => {
         let state = yield* activate(scene, observed, frozen, "work:crumbs", method);
         expect(state.refusal).toBeUndefined();
         expect(state.route).toEqual(frozen.route);
-        expect(state.historyLevel).toMatchObject({ level: "steps", order: 2 });
+        expect(state.historySteps?.entry).toBe(second.key);
         observed = yield* frame(scene, state, { history: true, live: true });
         expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 2");
 
@@ -946,15 +949,15 @@ describe("Recorded steps at a frozen position (#1781)", () => {
           state = yield* activateStep(
             scene,
             state,
-            `rail:step:${leaf.scope.marker}`,
+            `history:step:${leaf.scope.marker}`,
             method,
             FROZEN,
           );
           expect(state.route).toMatchObject({ at: outcome.marker, inspect: true });
           expect(state.route.scopes).toEqual(leaf.path);
-          expect(state.historyLevel).toMatchObject({ level: "steps", order: 2 });
+          expect(state.historySteps?.entry).toBe(second.key);
           observed = yield* frame(scene, state, { history: true, live: true });
-          expect(drawnLabel(presenter, observed, `rail:step:${leaf.scope.marker}`)).toBe(
+          expect(drawnLabel(presenter, observed, `history:step:${leaf.scope.marker}`)).toBe(
             `OwnerLeaf #${index + 1}`,
           );
           readings.push(answerOf(viewOf(scene, state)));
@@ -964,7 +967,7 @@ describe("Recorded steps at a frozen position (#1781)", () => {
         // The Round button returns to the Rounds this prefix admitted: Round 1,
         // which held no session, and Round 2, but not the later Round 3.
         state = yield* activate(scene, observed, state, "footer:history", method);
-        expect(state.historyLevel?.level).toBe("rounds");
+        expect(state.historySteps).toBeUndefined();
         observed = yield* frame(scene, state, { history: true, live: true });
         expect(observed.keys.filter((key) => key.startsWith("rail:round:"))).toEqual([
           "rail:round:1",
@@ -982,7 +985,10 @@ describe("Recorded steps at a frozen position (#1781)", () => {
           at: outcome.marker,
           inspect: true,
         });
-        expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        expect(state.route.tab).toBe("source");
+        observed = yield* frame(scene, state, FROZEN);
+        state = yield* activate(scene, observed, state, "footer:history", method);
+        expect(state.historySteps?.entry).toBe(whole.entries[0].key);
         observed = yield* frame(scene, state, { history: true, live: true });
         expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
         expect(railLabels(presenter, observed)).not.toContain("OwnerLeaf #1");
@@ -994,7 +1000,7 @@ describe("Recorded steps at a frozen position (#1781)", () => {
           prefix,
           LIVE_SETTLED,
         ).state;
-        expect(entered.historyLevel).toBeUndefined();
+        expect(entered.historySteps).toBeUndefined();
 
         // `[live]` is still the way to the head.
         const { action: live } = yield* requested(scene, observed, state, "footer:live", method);
@@ -1015,21 +1021,21 @@ describe("Recorded steps at a frozen position (#1781)", () => {
         const labels: string[] = [];
         for (let turn = 0; turn < 10; turn += 1) {
           labels.push(...railLabels(presenter, observed));
-          if (!observed.keys.includes("rail:page:›")) {
+          if (!observed.keys.includes("history:steps:newer")) {
             break;
           }
-          state = yield* activate(earlyScene, observed, state, "rail:page:›", method);
+          state = yield* activate(earlyScene, observed, state, "history:steps:newer", method);
           observed = yield* frame(earlyScene, state, { history: true, live: true });
         }
         expect(labels.filter((label) => label.startsWith("OwnerLeaf"))).toEqual(["OwnerLeaf"]);
-        while (observed.keys.includes("rail:page:‹")) {
-          state = yield* activate(earlyScene, observed, state, "rail:page:‹", method);
+        while (observed.keys.includes("history:steps:older")) {
+          state = yield* activate(earlyScene, observed, state, "history:steps:older", method);
           observed = yield* frame(earlyScene, state, FROZEN);
         }
         state = yield* activateStep(
           earlyScene,
           state,
-          `rail:step:${only.scope.marker}`,
+          `history:step:${only.scope.marker}`,
           method,
           FROZEN,
         );

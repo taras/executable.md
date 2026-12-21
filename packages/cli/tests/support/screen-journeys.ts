@@ -476,7 +476,9 @@ export function* openRoundSteps(page: ReplPage): Operation<void> {
     yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
   }
   const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
-  const opened = (one: ScreenReading) => /^\s*>?\s*Round \d+\s/.test(band(one));
+  const opened = (one: ScreenReading) =>
+    /^\s*>?\s*Round \d+\s/.test(band(one)) &&
+    /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
   for (let press = 0; press < 2 && !opened(page.screen()); press += 1) {
     const heading = breadcrumb(page.screen())!;
     const offset = heading.lastIndexOf("›");

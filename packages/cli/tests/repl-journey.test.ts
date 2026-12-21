@@ -128,7 +128,7 @@ function* selectedWork(page: ReplPage): Operation<void> {
 /** Read one nested component of the selected Round through its recorded step. */
 function* readStep(page: ReplPage, label: string): Operation<void> {
   yield* openRoundSteps(page);
-  yield* page.press(label, { onRow: page.screen().rows.at(-1) ?? "" });
+  yield* page.press(label, { onRow: page.screen().rows.at(-2) ?? "" });
   yield* page.until(`${label} read`, (one) => trail(one).includes(label));
 }
 
@@ -2789,7 +2789,7 @@ describe("REPL original surface and entry selection marks", () => {
 });
 
 function stepRow(one: ScreenReading) {
-  return one.rows.at(-1) ?? "";
+  return one.rows.at(-2) ?? "";
 }
 function* openFrozenSteps(page: ReplPage, method: string, nested: boolean) {
   if (method === "pointer") {
@@ -2809,7 +2809,7 @@ function* openFrozenSteps(page: ReplPage, method: string, nested: boolean) {
 
     yield* intoDraft(page, ["Enter"]);
   }
-  yield* page.until("first step focused", (one) => /Round 2\s*>\s*source/.test(stepRow(one)));
+  yield* page.until("first step focused", (one) => />\s*source/.test(stepRow(one)));
   expect(page.screen().shows("[close]")).toBe(false);
 }
 
@@ -2818,12 +2818,12 @@ function* chooseLeaf(page: ReplPage, method: string, label: string) {
   for (let move = 0; move < 12; move++) {
     if (method === "pointer") {
       const target = row().includes(label) ? label : "›";
-      const previous = historyBand(page.screen());
+      const previous = row();
       yield* page.press(target, { onRow: row() });
       if (target === label) {
         break;
       }
-      yield* page.until("the next steps", (one) => historyBand(one) !== previous);
+      yield* page.until("the next steps", (one) => stepRow(one) !== previous);
     } else {
       if (row().includes("> " + label)) {
         yield* intoDraft(page, ["Enter"]);
@@ -2840,31 +2840,32 @@ function* chooseLeaf(page: ReplPage, method: string, label: string) {
 }
 
 function* switchFrozenRounds(page: ReplPage, method: string) {
-  const row = () => stepRow(page.screen());
   for (const order of [1, 2]) {
+    const band = page.screen().rows.at(-1) ?? "";
+    expect(band).toMatch(/1 ✓.*2 ✓/);
+    expect(band).not.toContain("3 ✓");
     if (method === "pointer") {
-      yield* page.press(order === 1 ? "Round 2" : "Round 1", { onRow: row() });
+      yield* page.press(order + " ✓", { onRow: band });
     } else {
-      if (order === 1) {
-        yield* intoDraft(page, ["ArrowLeft"]);
-      }
-      yield* intoDraft(page, ["Enter"]);
-    }
-    yield* page.until("prefix chips", (one) => stepRow(one).includes("History"));
-
-    expect(row()).toMatch(/History.*1 ✓.*2 ✓/);
-    expect(row()).not.toContain("3");
-    if (method === "pointer") {
-      yield* page.press(String(order), { onRow: row() });
-    } else {
-      yield* intoDraft(page, [order === 1 ? "ArrowLeft" : "ArrowRight", "Enter"]);
+      yield* intoDraft(
+        page,
+        order === 1
+          ? ["ArrowDown", "ArrowRight", "ArrowLeft", "Enter"]
+          : ["ArrowRight", "ArrowRight", "Enter"],
+      );
     }
     yield* page.until(
-      "Round " + order,
-      (one) => trail(one).includes("Round " + order) && stepRow(one).includes("Round " + order),
+      "Round " + order + " Source",
+      (one) => trail(one).includes("Round " + order) && one.shows("Source"),
     );
-    expect(page.screen().shows(order === 1 ? "Sample round 1" : "first/second")).toBe(true);
+    expect(readsHistoryPosition(page.screen())).toBe(true);
   }
+  if (method === "pointer") {
+    yield* openRoundSteps(page);
+  } else {
+    yield* intoDraft(page, ["Enter", "ArrowUp"]);
+  }
+  yield* page.until("Round 2 steps", (one) => stepRow(one).includes("source"));
 }
 
 describe("Mounted repeated calls at a frozen position", () => {
@@ -2898,14 +2899,14 @@ describe("Mounted repeated calls at a frozen position", () => {
           const location = nested ? saved : encodeLocation({ ...base, at: marker, inspect: true });
           saved = yield* scoped(function* () {
             const page = yield* useReplPage({ host, size, location });
-            const row = () => stepRow(page.screen());
+            const row = () => page.screen().rows.at(-1) ?? "";
             expect(readsHistoryPosition(page.screen())).toBe(true);
             expect(row()).toContain("reading earlier");
-            expect(row()).toContain("[live]");
+            expect(liveLabel(page.screen())).toBe("3 Live");
             if (nested) {
               expect(trail(page.screen())).toContain("OwnerLeaf");
             } else {
-              yield* page.press("3", { onRow: row() });
+              yield* page.press("3  ──", { onRow: row() });
             }
             yield* openFrozenSteps(page, method, nested);
             if (label === "OwnerLeaf #1") {
@@ -2933,7 +2934,7 @@ describe("Mounted repeated calls at a frozen position", () => {
         }
         const reopened = yield* useReplPage({ host, size, location: saved });
         expect(trail(reopened.screen())).toContain("OwnerLeaf");
-        yield* reopened.press("[live]");
+        yield* pressLive(reopened);
         yield* reopened.until(
           "Round 3 live",
           (one) => !readsHistoryPosition(one) && trail(one).includes("Round 3"),

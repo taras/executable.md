@@ -307,7 +307,7 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
         one.shows(`Ready for Round ${order + 1}`),
       );
     }
-    const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
+    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
     // The Round focus shortcut reaches the heading; Enter opens the steps on
     // the History row and moves focus onto the first of them.
     yield* page.key("Ctrl+G");
@@ -319,22 +319,20 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
     expect(page.screen().shows("> › Round 2")).toBe(true);
     yield* key(page, "Enter");
     yield* page.until("the steps holding focus", (one) =>
-      /^\s*Round 2\s*>\s*source\s+Checklist\s+return/.test(band(one)),
+      /^\s*>\s*source\s+Checklist\s+return/.test(band(one)),
     );
     expect(page.screen().shows("[close]")).toBe(false);
     yield* key(page, "ArrowRight");
     expect(band(page.screen())).toMatch(/>\s*Checklist/);
     yield* key(page, "Enter");
     yield* page.until("the nested reading", (one) => one.shows("› Checklist"));
-    expect(band(page.screen())).toMatch(/^\s*Round 2\s+source\s*>\s*Checklist\s+return/);
+    expect(band(page.screen())).toMatch(/^\s*source\s*>\s*Checklist\s+return/);
     expect(page.screen().shows("Plan 2")).toBe(true);
-    // The Round button returns History to its chips; the reading stays.
-    for (let move = 0; move < 2; move += 1) {
-      yield* key(page, "ArrowLeft");
-    }
-    expect(band(page.screen())).toMatch(/^\s*>\s*Round 2/);
+    yield* key(page, "ArrowDown");
+    expect(page.screen().rows.at(-1)).toMatch(/^\s*>\s*Round 2/);
     yield* key(page, "Enter");
-    yield* page.until("the History chips", (one) => /^\s*>?\s*History/.test(band(one)));
+    yield* page.until("steps hidden", (one) => !band(one).includes("Checklist"));
+    expect(page.screen().rows.at(-1)).toContain("1 ✓");
     expect(page.screen().shows("› Checklist")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
@@ -561,10 +559,11 @@ describe("REPL focus regions: owned composition invariants", () => {
     }
     expect(focused(presenter)).toBe("work:crumbs");
     yield* send("Enter");
-    expect(state.historyLevel).toMatchObject({ level: "steps", order: 12 });
+    expect(state.historySteps?.entry).toBe(model.entries[11].key);
     expect(focused(presenter)).toBe("footer:history");
     const shown = yield* commit();
-    expect(presenter.grid.rows().at(-1)).toMatch(/Round 12\s+No recorded steps/);
+    expect(presenter.grid.rows().at(-1)).toContain("Round 12");
+    expect(presenter.grid.rows().at(-2)).toContain("No recorded steps");
     expect(
       shown.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("entry:")),
     ).toEqual([]);

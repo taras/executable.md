@@ -3220,10 +3220,17 @@ export function reduceRepl(
             restore: { kind: "reveal", key: action.first },
           });
     case "history-step":
-      return navigate(state, model, {
-        ...state.route, tab: undefined, step: action.marker,
-        scopes: state.historySteps ? [state.historySteps.entry] : state.route.scopes,
-      }, live);
+      return navigate(
+        state,
+        model,
+        {
+          ...state.route,
+          tab: undefined,
+          step: action.marker,
+          scopes: state.historySteps ? [state.historySteps.entry] : state.route.scopes,
+        },
+        live,
+      );
     case "history-steps":
       return settled({
         ...state,
@@ -17493,7 +17500,8 @@ const HISTORY_PAGE_CELLS = historyCells("‹");
 /** Live owns the head number. A shorter prefix offers every admitted Round. */
 function historyRounds(view: ReplView): readonly ReplEntry[] {
   return view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
-    ? view.model.entries.slice(0, -1) : view.model.entries;
+    ? view.model.entries.slice(0, -1)
+    : view.model.entries;
 }
 
 /**
@@ -17508,7 +17516,9 @@ function inlineHistoryOffered(view: ReplView): boolean {
     staged(view) !== undefined &&
     !modalOpen(view) &&
     view.model.entries.length > 0 &&
-    (view.state.route.at === undefined || view.state.historySteps !== undefined || view.state.historyPage !== undefined)
+    (view.state.route.at === undefined ||
+      view.state.historySteps !== undefined ||
+      view.state.historyPage !== undefined)
   );
 }
 
@@ -17612,7 +17622,9 @@ function historyEntryKey(view: ReplView, items: readonly HistoryItem[]): string 
  * heading still says History.
  */
 function historyChoice(view: ReplView): ReplEntry | undefined {
-  return view.selection.entry === undefined ? undefined : workspaceEntry(view);
+  return view.selection.entry === undefined && view.state.historySteps === undefined
+    ? undefined
+    : workspaceEntry(view);
 }
 
 /** The History heading: the Round chosen, at the width of the widest it can name. */
@@ -17658,9 +17670,10 @@ function historyControl(item: HistoryItem, focused: string | undefined, claim?: 
 function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   const rounds = historyRounds(view);
   const labels = rounds.map((entry) => historyLabel(entry, view));
-  const draft = roundEditorVisible(view) && view.state.route.at === undefined
-    ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
-    : undefined;
+  const draft =
+    roundEditorVisible(view) && view.state.route.at === undefined
+      ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
+      : undefined;
   const room =
     (Number.isFinite(width) ? width : Number.MAX_SAFE_INTEGER) -
     (draft === undefined ? 0 : historyCells(draft));
@@ -17761,10 +17774,17 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
   const items: HistoryItem[] = steps.map((step) => ({
     key: historyStepKey(step.marker),
     label: step.label,
-    style: styleOf("history", { selected: step.scopes === undefined ? view.state.route.step === step.marker :
-      view.state.route.step === undefined && view.state.route.scopes.join("/") === step.scopes.join("/") }),
+    style: styleOf("history", {
+      selected:
+        step.scopes === undefined
+          ? view.state.route.step === step.marker
+          : view.state.route.step === undefined &&
+            view.state.route.scopes.join("/") === step.scopes.join("/"),
+    }),
     action: {
-      ...(step.scopes === undefined ? { select: "history-step" } : { select: "history-scope", scopes: step.scopes }),
+      ...(step.scopes === undefined
+        ? { select: "history-step" }
+        : { select: "history-scope", scopes: step.scopes }),
       marker: step.marker,
       reveal: { ArrowDown: "footer:history" },
     },

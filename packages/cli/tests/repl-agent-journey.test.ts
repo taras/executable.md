@@ -878,7 +878,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
       yield* openRoundSteps(page);
-      expect(stepsShown(page.screen())).toMatch(/^\s*>?\s*Round 2\s/);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 2\s/);
 
       yield* page.until(
         "both replies",
@@ -1227,7 +1227,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       const standing = conversationFilter(page.screen());
 
       yield* openRoundSteps(page);
-      expect(stepsShown(page.screen())).toMatch(/^\s*>?\s*Round 1\s/);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 1\s/);
       expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);
@@ -1978,9 +1978,9 @@ function chooseOption(page: ReplPage, _field: string, option: string): Operation
   return page.press("( ) " + option);
 }
 
-/** The History row, which holds the selected Round's recorded steps once they are open. */
+/** The separate line above History. */
 function stepsShown(one: ScreenReading): string {
-  return one.rows.at(-1) ?? "";
+  return one.rows.at(-2) ?? "";
 }
 
 /** Read one nested component of the selected Round through its recorded step. */
