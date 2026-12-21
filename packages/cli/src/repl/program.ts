@@ -396,7 +396,6 @@ interface ScreenPresentation {
 
 interface ColdReplTerminal extends ScreenPresentation {
   takeOver(): Operation<void>;
-  restorationNotice(): Operation<string | undefined>;
   close(): Operation<void>;
 }
 
@@ -537,14 +536,6 @@ export function* withColdReplStartup(
     const terminal: ColdReplTerminal = {
       ...display,
       takeOver,
-      *restorationNotice() {
-        const entries = view.entries;
-        if (entries?.stage === "rounds" && entries.restored > 0) {
-          const elapsed = (yield* ReplClock.operations.now()) - view.started;
-          return `Restored ${entries.restored} ${entries.restored === 1 ? "round" : "rounds"} in ${elapsed.toFixed(1)}s.`;
-        }
-        return undefined;
-      },
       *close() {
         yield* takeOver();
         yield* owner.halt();
@@ -3735,7 +3726,6 @@ function* drive(
     // taken from a later snapshot.
     let broken: string | undefined;
     let focusPrefix = false;
-    let restorationNotice: string | undefined;
     const compose: ReplCompose = function* (at): Operation<ReplView> {
       // Route the first narrow frame before reconciliation can remove Message.
       const previous = rendered === undefined ? undefined : profileFor(rendered.size);
@@ -3760,7 +3750,6 @@ function* drive(
         // The inherited renderer has already drawn startup. The live tree still
         // owns an initial focus claim until its first presentation succeeds.
         ...(coldTerminal === undefined ? {} : { initialPresentation: presentedAt === undefined }),
-        ...(restorationNotice === undefined ? {} : { restorationNotice }),
         ...(liveScreen === undefined ? {} : { detachable: true }),
         ...(focusHints === undefined ? {} : { focusHints }),
       });
@@ -3875,9 +3864,6 @@ function* drive(
     }
     let first: ReplPainted | undefined;
     try {
-      if (coldTerminal !== undefined) {
-        restorationNotice = yield* coldTerminal.restorationNotice();
-      }
       first = yield* draw();
     } catch (error) {
       if (error === interrupted) {
@@ -4032,7 +4018,6 @@ function* drive(
         } else if (wake.event.kind === "wheel") {
           skipFrame = false;
           activeDrag = undefined;
-          restorationNotice = undefined;
           focusPrefix = false;
           const size = yield* screen.size();
           const valid =
@@ -4050,7 +4035,6 @@ function* drive(
           }
         } else if (wake.event.kind === "pointer") {
           skipFrame = false;
-          restorationNotice = undefined;
           focusPrefix = false;
           // Resolved only against the frame that produced these coordinates. A
           // stale frame, a node the tree has removed and a target behind a drawer
@@ -4114,7 +4098,6 @@ function* drive(
             continue;
           }
           skipFrame = false;
-          restorationNotice = undefined;
           focusPrefix = false;
           if (
             wake.event.at.column !== activeDrag.anchorAt.column ||
@@ -4184,7 +4167,6 @@ function* drive(
           if (delivered === undefined) {
             continue;
           }
-          restorationNotice = undefined;
           const prefixed: boolean = focusPrefix;
           focusPrefix = false;
           if (delivered.kind === "key" && delivered.key === "Ctrl+G") {

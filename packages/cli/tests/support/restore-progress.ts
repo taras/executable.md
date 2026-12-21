@@ -19,6 +19,7 @@ export interface RetainedRestoreFixture {
 export function* savedRestoreFixture(
   host: Pick<MountedHost, "root" | "repository">,
   rounds: number,
+  turns = 1,
 ): Operation<RetainedRestoreFixture> {
   const execution = yield* host.repository.create();
   for (let round = 1; round <= rounds; round += 1) {
@@ -40,21 +41,6 @@ export function* savedRestoreFixture(
   if (rounds > 0 && execution.chat.form === "paired") {
     const conversation = "restore-chat";
     const agent = "scribe";
-    const prompt: DurableEvent = {
-      type: "yield",
-      coroutineId: "root",
-      description: { type: "agent_prompt", name: "turn:1", input: "A saved request." },
-      result: {
-        status: "ok",
-        value: {
-          sequence: 0,
-          agent,
-          sessionKey: "stub:default",
-          status: "completed",
-          text: CHAT_OUTPUT,
-        },
-      },
-    };
     yield* execution.chat.writer.append({
       kind: "conversation",
       conversation,
@@ -67,21 +53,43 @@ export function* savedRestoreFixture(
       agent,
       phase: "activated",
     });
-    yield* execution.chat.writer.append({
-      kind: "event",
-      conversation,
-      sequence: 0,
-      event: serializeDurableEvent(prompt),
-    });
-    yield* execution.chat.writer.append({
-      kind: "response",
-      conversation,
-      turn: 1,
-      response: "restore-reply",
-      outcome: { status: "ok" },
-      hasOutput: true,
-      output: CHAT_OUTPUT,
-    });
+    for (let turn = 1; turn <= turns; turn += 1) {
+      const output = turn === 1 ? CHAT_OUTPUT : `Saved Sidekick reply ${turn} witness.`;
+      const prompt: DurableEvent = {
+        type: "yield",
+        coroutineId: "root",
+        description: {
+          type: "agent_prompt",
+          name: `turn:${turn}`,
+          input: turn === 1 ? "A saved request." : `Saved request ${turn}.`,
+        },
+        result: {
+          status: "ok",
+          value: {
+            sequence: 0,
+            agent,
+            sessionKey: "stub:default",
+            status: "completed",
+            text: output,
+          },
+        },
+      };
+      yield* execution.chat.writer.append({
+        kind: "event",
+        conversation,
+        sequence: turn - 1,
+        event: serializeDurableEvent(prompt),
+      });
+      yield* execution.chat.writer.append({
+        kind: "response",
+        conversation,
+        turn,
+        response: turn === 1 ? "restore-reply" : `restore-reply-${turn}`,
+        outcome: { status: "ok" },
+        hasOutput: true,
+        output,
+      });
+    }
   }
   const files = pairedLocation(host.root, execution.id);
   return {
