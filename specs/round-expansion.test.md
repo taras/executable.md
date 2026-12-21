@@ -1166,7 +1166,7 @@ Each Source row starts with the execution rail or the current instruction's mark
           <Let as="source" value={rows.slice(0, rows.findIndex(row => row.endsWith("/>")) + 1)} />
           <AssertEquals actual={source.filter(row => row.startsWith("  ▶      <Prompt text=")).length} expected={1} />
           <AssertEquals actual={rows.filter(row => row && !railed.test(row))} expected={[]} />
-          <Terminal.Screenshot name={"source-before-tool-" + size.join("x")} format="png" />
+          <Terminal.Screenshot name={"source-before-tool-" + size.join("x")} />
 
           The longest row ends two cells inside the pane's last column.
 
@@ -1180,7 +1180,7 @@ Each Source row starts with the execution rail or the current instruction's mark
           <AssertEquals actual={during.bar} expected="Read cart.md · ● Running" />
           <AssertMatch actual={during.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
           <AssertEquals actual={during.body.split("\n").slice(0, source.length)} expected={source} />
-          <Terminal.Screenshot name={"source-during-tool-" + size.join("x")} format="png" />
+          <Terminal.Screenshot name={"source-during-tool-" + size.join("x")} />
 
           <File path="release-3">second delta</File>
           <File path="release-4">finish the tool</File>
@@ -1194,7 +1194,7 @@ Each Source row starts with the execution rail or the current instruction's mark
           <AssertEquals actual={after.bar} expected="● Running" />
           <AssertMatch actual={after.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
           <AssertEquals actual={after.body.split("\n").slice(0, source.length)} expected={source} />
-          <Terminal.Screenshot name={"source-after-tool-" + size.join("x")} format="png" />
+          <Terminal.Screenshot name={"source-after-tool-" + size.join("x")} />
 
           <File path="release-answer">return the answer</File>
           <Terminal.WaitForText text="1 Live ✓" />
