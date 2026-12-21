@@ -182,7 +182,7 @@
   <Given description="The unfiltered Transcript follows Round 479, and Round 473 is above its window.">
     <Cwd as="checkout" />
   </Given>
-  <When description="Click 473 in History, then press Enter on the focused Round button and on 479.">
+  <When description="Click 473 in History, press Enter on the focused Round button and on 479, then at 160×36 and 120×30 reveal 473 again and return from Entry 479's admission through Live.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
@@ -222,13 +222,41 @@
               <Terminal.WaitForText text="[A] north Prepare the final" />
               <Terminal.WaitForText text=">Round 479" row={35} />
               <Terminal.Screenshot name="observed" />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="> 479" row={35} />
+              <Each in={[{cols:160, rows:36},{cols:120,rows:30}]} let="size">
+                <Terminal.Resize columns={size.cols} rows={size.rows} />
+                <Terminal.WaitForText text="473 ✓" row={size.rows-1} as="older" />
+                <Terminal.Click at={older} />
+                <Terminal.WaitForText text="── Round 473" row={3} />
+                <Terminal.WaitForText text=">Round 473" row={size.rows-1} />
+                <Terminal.Screenshot name={"reveal-"+size.cols} format="png" />
+                <Terminal.Key key="Enter" />
+                <Repl.Focus.History />
+                <Terminal.WaitForText text=">History" row={size.rows-1} />
+                <Terminal.Key key="Enter" />
+                <Terminal.WaitForText text="Positions" row={size.rows-1} as="positions" />
+                <Terminal.Click at={positions} />
+                <Terminal.WaitForText text="Entry 479 admitted" as="checkpoint" />
+                <Terminal.Click at={checkpoint} />
+                <Terminal.WaitForText text="[live]" row={size.rows-1} />
+                <Terminal.Key key="Escape" />
+                <Terminal.WaitForText text="[close]" present={false} />
+                <Terminal.WaitForText text="[live]" row={size.rows-1} as="live" />
+                <Terminal.WaitForText text="north Prepare the final" present={false} />
+                <Terminal.Click at={live} />
+                <Terminal.WaitForText text="[live]" present={false} />
+                <Terminal.WaitForText text=">History" row={size.rows-1} />
+                <Terminal.WaitForText text="── Round 479" />
+                <Terminal.Screenshot name={"live-"+size.cols} format="png" />
+              </Each>
             </XMD.Repl>
           </Terminal>
         </TempDir>
       </XMD.Build>
     </Let>
   </When>
-  <Then description="Round 479 is back in view at the bottom of the Transcript, and the reveal left focus in History.">
+  <Then description="Round 479 is back in view at the bottom of the Transcript after Live, with focus on History.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="left" value={screen.split("\n").map(line => line.split("│")[0]).join("\n")} />
