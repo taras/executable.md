@@ -17499,7 +17499,8 @@ const HISTORY_PAGE_CELLS = historyCells("‹");
 
 /** Live owns the head number. A shorter prefix offers every admitted Round. */
 function historyRounds(view: ReplView): readonly ReplEntry[] {
-  return view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
+  return view.state.route.at === undefined ||
+    view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
     ? view.model.entries.slice(0, -1)
     : view.model.entries;
 }
@@ -17667,8 +17668,11 @@ function historyControl(item: HistoryItem, focused: string | undefined, claim?: 
  * The inline row's Round numbers for this frame: one page of them, with the
  * page controls the other pages need and the Round being drafted.
  */
-function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
-  const rounds = historyRounds(view);
+function historyItems(
+  view: ReplView,
+  width = Infinity,
+  rounds = historyRounds(view),
+): HistoryItem[] {
   const labels = rounds.map((entry) => historyLabel(entry, view));
   const draft =
     roundEditorVisible(view) && view.state.route.at === undefined
@@ -17841,9 +17845,10 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (inlineHistoryOffered(view)) {
+    const rounds = historyRounds(view);
     return (width) =>
       tokenRuns(
-        historyItems(view, width).map((item) => ({
+        historyItems(view, width, rounds).map((item) => ({
           text: "  " + item.label,
           token: item.style.role,
         })),

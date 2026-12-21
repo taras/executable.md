@@ -1174,7 +1174,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* chooseInlineRound(page, 1);
-    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
+    expect(entryTrail(page.screen())).toMatch(/› Round 1\b/);
     page.repl.fake.script({
       reply: [
         '<Let as="code" select="code">',
@@ -1194,11 +1194,11 @@ describe("Sidekick texts and reading across every profile", () => {
     page.repl.fake.script({ reply: "<Output>Both ran.</Output>\n" });
     yield* sendMessage(page, "run two");
     yield* page.until("the second entry reported", (one) => one.shows("[S] Both ran."));
-    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
+    expect(entryTrail(page.screen())).toMatch(/› Round 1\b/);
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(page.screen().shows("step-two")).toBe(true);
     yield* selectPane(page, "bindings");
-    expect(entryTrail(page.screen())).toContain("› Round 1 ·");
+    expect(entryTrail(page.screen())).toMatch(/› Round 1\b/);
     expect(page.screen().shows("step-two")).toBe(true);
     expect(composerShown(page.screen())).toBe(false);
     yield* intoComposer(page);
@@ -1402,8 +1402,8 @@ describe("Sidekick question announcement and modal ownership", () => {
       );
       yield* page.key("Ctrl+G");
       yield* page.type("3");
-      yield* page.until("the selected entry", (one) => entryTrail(one).includes("› Round 1 ·"));
-      expect(entryTrail(page.screen())).toContain("› Round 1 ·");
+      yield* page.until("the selected entry", (one) => /› Round 1\b/.test(entryTrail(one)));
+      expect(entryTrail(page.screen())).toMatch(/› Round 1\b/);
       yield* intoDraft(page);
       expect(draftShows(page.screen(), "mine-still-draft")).toBe(true);
       yield* selectPane(page, "sidekick");

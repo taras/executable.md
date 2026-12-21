@@ -923,9 +923,8 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    // Round 1 is selected from its History chip, which relabels the History
-    // button with the Round.
-    yield* click("1 ✓");
+    // Live is the only selector for the newest Round.
+    yield* click("1 Live");
     yield* visible(terminal.terminal, {
       name: "the History button relabelled Round 1",
       on: (shown) => /^\s*>?\s*Round 1\s/.test(shown.screen?.rows().at(-1) ?? ""),

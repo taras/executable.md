@@ -1568,7 +1568,8 @@ describe("REPL original live output and entry lifecycle", () => {
     expect(settled.entries.map((one) => one.terminal?.status)).toEqual(["ok", "err", "ok"]);
     yield* chooseInlineRound(page, 1);
     yield* page.until("the first entry restored", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
-    expect(page.screen().shows("One: alpha/go")).toBe(true);
+    yield* page.press("Output", { onRow: "Source" });
+    yield* page.until("the first Round’s Output", (one) => one.shows("One: alpha/go"));
     expect(page.screen().shows("Three: alpha-three")).toBe(false);
     yield* leaveWithLocation(page);
     released(page.repl.terminal);

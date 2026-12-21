@@ -2372,8 +2372,8 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
       ...keysInside(app.presenter, opened, opened.regionOf(LAYER)),
       ...keysInside(app.presenter, opened, opened.regionOf("box:history")),
     ]);
-    expect([...owned].sort()).toEqual(["drawer:close", "footer:exit"]);
-    // Empty History has a stable reading anchor whose cell is blank.
+    expect([...owned].sort()).toEqual(["drawer:close", "footer:exit", "footer:live"]);
+    // The binding drawer owns its reading anchor too.
     owned.add("drawer:reading:anchor");
     expect(owned.has(focusedKey(app.presenter) ?? "")).toBe(true);
     const behind = opened.keys.filter((key) => !owned.has(key));
