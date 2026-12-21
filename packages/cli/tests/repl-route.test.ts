@@ -951,6 +951,20 @@ function chats(
 describe("REPL route: the saved chat a location reads", () => {
   beforeAll(() => useTempFileCompiler());
 
+  it("resolves a receipt only for the response and receiving turn that history holds", function* () {
+    const model = projected(yield* referenceEvents());
+    const origin = { conversation: "chat-a", response: "response:4", turn: 5 };
+    const live = holding({
+      sidekick: { chats: ["chat-a"], sessions: [], receipts: [origin], refusal: undefined },
+    });
+    const base = `xmd://repl/${EXECUTION}/entries`;
+    const query = "?receipt=chat-a:response:4:5&view=source";
+    expect(encodeLocation(resolved(model, base + query, live).route)).toBe(base + query);
+    for (const address of [base + query.replace(":4:5", ":4:6"), base + "/entry-1" + query]) {
+      expect(unresolved(model, address, live)).toContain("saved feedback receipt");
+    }
+  });
+
   it("SS2: encodes sidekick last, and leaves every older location byte-identical", function* () {
     // After every member that was canonical before it, in the one order the
     // codec appends them in — and percent-encoded, because a conversation

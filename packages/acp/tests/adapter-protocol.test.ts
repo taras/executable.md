@@ -16,8 +16,8 @@
  * each identity is derived from its own session, so an adapter reporting
  * anything session-global hands at least one of them the other's answer.
  */
-import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk";
-import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import { client, methods, ndJsonStream } from "@agentclientprotocol/sdk/unstable";
+import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import {

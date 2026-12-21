@@ -134,9 +134,13 @@ export function sidekickResponseCeiling(
     componentInvocations: {
       *before(observation) {
         try {
+          // The observation's own position: `before` runs before the body
+          // publishes this element's expansion, so an ambient read here would
+          // answer for whatever element encloses it.
           const order = yield* journal.began({
             component: observation.component,
             arguments: observation.props,
+            ...(observation.position === undefined ? {} : { position: observation.position }),
           });
           orders.set(observation, order);
         } catch (error) {
@@ -166,7 +170,11 @@ export function sidekickResponseCeiling(
           observed = observation.value;
         }
         try {
-          yield* journal.settled(order, outcome, observed);
+          // A contributed body answers with a value or raises; an `Err` here is
+          // what it raised.
+          yield* outcome.ok
+            ? journal.settled(order, outcome, observed)
+            : journal.failed(order, outcome.error);
         } catch (error) {
           failed(error instanceof Error ? error : new Error(String(error)));
           throw error;

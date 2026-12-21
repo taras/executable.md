@@ -22,7 +22,7 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl>
-          <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+          <Terminal.WaitForText text="Transcript" row={1} />
           <Terminal.WaitForText text="Ready for Round 1" />
           <Terminal.WaitForText text="retained-marker-1272" present={false} />
         </XMD.Repl>
@@ -58,16 +58,16 @@
 
     <XMD.Repl>
       <Terminal.WaitForText text="Sidekick" row={1} />
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} present={false} />
+      <Terminal.WaitForText text="Transcript" row={1} present={false} />
       <Terminal.WaitForText text="HEAD · EMPTY" />
       <Terminal.WaitForText text="Ready for Round 1" />
       <Terminal.WaitForText text="retained-marker-1272" present={false} />
     </XMD.Repl>
     <Terminal.Resize columns={120} rows={30} />
     <XMD.Repl resume={reopened.resume}>
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
-      <Terminal.WaitForText text="Output" row={4} as="output" />
-      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 1} />
+      <Terminal.WaitForText text="Transcript" row={1} />
+      <Terminal.WaitForText text="Output" row={2} as="output" />
+      <Terminal.WaitForText text="│  retained-marker-1272" row={output.row + 2} />
     </XMD.Repl>
   </Terminal>
 </Test>

@@ -11,7 +11,7 @@
       <ReplBench.WaitForText text="bench first;" as="first" />
       <ReplBench.Region name="transcript">
         <ReplBench.WaitForText text="bench first;" present={false} />
-        <ReplBench.WaitForText text="(none retained)" />
+        <ReplBench.WaitForText text="[A]" present={false} />
       </ReplBench.Region>
       <ReplBench.WaitForText text="bench first;" at={first} />
       <ReplBench.WaitForText text="bench second;" />
@@ -109,7 +109,7 @@
     <ReplBench.WaitForText text="│ draft survives" as="narrowValue" />
     <AssertEquals actual={Math.sign(narrowValue.row - narrowDraft.row)} expected={1} />
     <ReplBench.Resize columns={160} rows={36} />
-    <ReplBench.WaitForText text="TRANSCRIPT" row={1} />
+    <ReplBench.WaitForText text="Transcript" row={1} />
     <ReplBench.WaitForText text="[exit]" row={35} />
     <ReplBench.WaitForText text="New round draft" as="wideDraft" />
     <ReplBench.WaitForText text="│ draft survives" as="wideValue" />
@@ -177,12 +177,12 @@
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="│ Draft Send witness" present={false} />
-    <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
-    <ReplBench.WaitForText text="Draft Send witness" row={sentOutput.row+1} />
+    <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />
+    <ReplBench.WaitForText text="Draft Send witness" row={sentOutput.row+2} />
     <ReplBench.WaitForText text="Send" at={sidekickSend} />
     <ReplBench.WaitForText text="No messages yet." />
     <ReplBench.Region name="transcript">
-      <ReplBench.WaitForText text="── Round 1 ──" />
+      <ReplBench.WaitForText text="[A]" present={false} />
     </ReplBench.Region>
   </ReplBench>
 </Test>
@@ -219,7 +219,7 @@
     <ReplBench.WaitForText text="Send" present={false} />
 
     <ReplBench.Resize columns={160} rows={36} />
-    <ReplBench.WaitForText text="> All sessions" />
+    <ReplBench.WaitForText text="> Sessions" />
     <ReplBench.WaitForText text="New round draft" as="wide" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="wideValue" />
     <AssertEquals actual={Math.sign(wideValue.row - wide.row)} expected={1} />
@@ -232,7 +232,7 @@
     <ReplBench.WaitForText text="HEAD · SETTLED" />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
-    <ReplBench.WaitForText text="Output" row={4} as="sentOutput" />
-    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+1} />
+    <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />
+    <ReplBench.WaitForText text="│  Caret: Draft kept through resize" row={sentOutput.row+2} />
   </ReplBench>
 </Test>

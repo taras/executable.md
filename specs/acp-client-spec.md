@@ -479,6 +479,16 @@ verified leaves a conversation whose configuration nobody can state: that exact
 session is refused for the rest of the run, before any later status read,
 write, prompt, detach or native process.
 
+The request's own failure is classified before restoration begins. One narrow
+exception applies to a provisional first-Prompt preparation whose own write or
+read was refused because its owner was lost (see Creation): once its handle's
+close has settled and a fresh preparation is authorized, unusability that only
+restoring that abandoned, never-prompted conversation produced is discarded,
+and the replacement applies and reads back the same request itself. Unusability
+the session already had is kept, and a primary validation, mismatch,
+permission or other failure followed by a restoration that met the lost owner
+remains that failure and refuses. Established sessions are unchanged.
+
 Reconfiguring an existing session preserves its exact provider identity and its
 history. A provider that cannot reconfigure that conversation in place refuses.
 
@@ -777,9 +787,9 @@ configuration is unchanged.
 
 The profile sets `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` in the child session
 environment and supplies `disallowedTools: ["ScheduleWakeup", "Monitor"]`
-through ACPX to Claude's supported SDK option. ACPX retains the deny list with
-the session's creation options, restores it on reconnect and carries it through
-IPC. These settings remove the native shell/subagent background parameter,
+through ACPX to Claude's supported SDK option. The released ACPX runtime
+retains the deny list with the session's creation options, restores it on
+reconnect and carries it through IPC; no local vendor patch supplies it. These settings remove the native shell/subagent background parameter,
 disable automatic shell backgrounding and deny both tools. Other background
 services and MCP tasks can still be available. The role still owns every process
 it starts and must join it before returning its result. A foreground timeout
@@ -1413,7 +1423,7 @@ second usage journal. A transient history stays transient.
     "provenance": {
       "host": "deno-source",
       "xmd": { "version": "0.14.1" },
-      "runtime": { "version": "0.22.0" },
+      "runtime": { "version": "0.27.0" },
       "adapter": { "version": "1.6.2", "digest": "sha256:…" }
     },
     "readings": [
@@ -1543,6 +1553,63 @@ configuration to the exact retained Session before it continues; an
 unconfigured record performs no configuration read. Live prompt and launch
 records always derive their configuration from the final routed authentic use,
 never from a requested/effective pair.
+
+### Prompt recovery diagnostics
+
+When a provider abandons an eligible provisional preparation and authorizes the
+one fresh preparation described under ACPX provider Creation, it reports one
+observation to the Prompt it is running under. Agent owns the value and keeps
+it on that Prompt's own record; the provider owns only the report.
+
+```ts
+interface PromptRecovery {
+  readonly kind: "acp-provisional-owner-lost";
+  /** The abandoned ACP loading target, or null when it cannot be disclosed. */
+  readonly abandonedAcpSessionId: string | null;
+}
+type PromptRecoveryReporter = (recovery: PromptRecovery) => void;
+```
+
+Both types are exported from `@executablemd/agent/api`. The launch coordinator
+offers an optional `promptRecovery()` that answers the current subscription's
+receiver, delivered and forwarded across package copies exactly as
+`promptUsage()` is. The provider captures it once, before ensure or
+configuration, independently of usage. An absent member or receiver refuses
+nothing and changes no recovery decision.
+
+The report follows the positive decision and joined cleanup, and precedes the
+fresh ensure. Its meaning is the authorized abandonment, not a successful
+replacement; a cancellation right after it may still prevent the ensure. The
+literal implies every eligibility condition, so no ordinal, timestamp, PID,
+record or request id, retry count, booleans or input is stored. The identifier
+is a nonempty loading target of at most 512 Unicode code points, copied
+verbatim; a longer or unavailable one is reported as `null`, never shortened.
+The bound limits the diagnostic only, never which sessions are supported. No
+native identity, prompt, response, protocol message, error, credential,
+environment or path is reported.
+
+Agent creates one destination per audited subscription and places it around
+that subscription and every `next()`, as it does for usage. A report is copied
+and validated on arrival; the same report again is idempotent, a malformed or
+conflicting one leaves no observation, and a report after the subscription's
+joined teardown is ignored. Only a single audited subscription supplies one;
+held conversations keep their one-consumption audit. The canonical runner reads
+it after joined consumption, selects the identifier under the producing
+execution's disclosure policy (an undisclosable one becomes `null`) and adds an
+optional `PromptRecord.recovery` before serialization. This holds for a
+completed, failed or cancelled acknowledged Prompt, including one whose fresh
+preparation failed before `started`; a completed Prompt gains no `error`.
+
+The observation is persisted only inside the ordinary Prompt result through
+the existing publisher and its transaction: no Prompt event, failure, usage
+record, Session member, checkpoint, conversation text or separate write, and no
+acknowledgment before replacement. Interruption before the Prompt is
+acknowledged may lose it, and nothing reconstructs it. A final publication
+failure keeps its existing fatal behavior and never permits a resend. Direct
+`Agent.prompt()` and direct ACP streams have no canonical record, store nothing
+and still recover. Historical records without the member read as absent; a
+present member must be exactly this shape or the record refuses to parse. A
+cold replay restores it from the stored result and performs no provider work.
 
 ## Config
 
@@ -2019,7 +2086,7 @@ records why Codex runs the host CLI.
 
 ## ACPX provider
 
-`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.22.0 runtime source closure (the explicit first-turn materialization
+`@executablemd/acp` implements the `rootProvider` seam over the ACPX 0.27.0 runtime source closure (the explicit first-turn materialization
 barrier remains a local patch, recorded with what removes it in
 `packages/acp/vendor/acpx/PROVENANCE.md`). The released `promptStarted`
 transport acknowledgement is not backend acceptance. `createAcpxProvider()`
@@ -2126,8 +2193,64 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   the turn produced. If materialization fails the provider removes no route,
   publishes no identity, calls no host mapping, gives up the handle so the next
   attempt creates rather than resumes, and leaves the exact `Session` value
-  pending for a retry. If it succeeds and the turn then fails, the session
-  stays established: acceptance, not successful terminal text, is the boundary.
+  pending. A positively classified loss of an ordinary first Prompt's
+  provisional owner may prepare fresh once within that still-active operation,
+  after joined cleanup, only before transport handoff. Recovery evidence is
+  retained with its acknowledged Prompt outcome. All other failed
+  materializations require a later authorized action. If it succeeds and the
+  turn then fails, the session stays established: acceptance, not successful
+  terminal text, is the boundary.
+
+  A provisional handle is never reconnected cold. Each ACP runtime the
+  provider creates carries an admission gate on the released `processLifecycle`
+  and `onAcpMessage` options. Before a strong first Prompt's ensure starts, the
+  provider registers a preparation for that runtime and session key; the
+  ensure's own startup, including its command probes, is admitted, and the
+  answered handle seals it. While sealed, every later process launch for that
+  session on that runtime is refused before it starts, so no `initialize`,
+  load, released `-32603`/`-32002` fallback, settings write or prompt can run
+  beneath the provisional handle. Other sessions, runtimes, probes and tool
+  processes are unaffected; a host lifecycle callback is composed, never
+  replaced, and its refusals are its own. The gate is retired once the turn is
+  accepted and the identity published, or once the handle's close settles; a
+  close that failed keeps the session sealed until teardown.
+
+  The one fresh preparation is permitted only when all of these hold: the
+  operation is an ordinary first Prompt constructing a strong session, not an
+  attachment, established reopen or native launch; its ensure completed and
+  the record is still pending and asserts nothing; no outbound `session/prompt`
+  for it was handed to a transport and nothing was accepted; the gate's first
+  refusal interrupted the preparation's own configuration or turn; its turn,
+  configuration, restoration and registrations have settled, its handle's
+  close settled with no cleanup failure, and no handle for it remains owned;
+  and the operation is still active with its queue slot, ownership, authority,
+  settings and restrictions unchanged and its single recovery unspent. The
+  handoff witness is set synchronously when the runtime reports the outbound
+  prompt, before it is written, and never clears: a rejected or uncertain
+  write, a rejected `promptStarted`, an empty transcript or missing usage is
+  not evidence that nothing was sent. A refusal that only restoration met, an
+  untyped failure after the turn selected its owner, a configuration,
+  authentication, permission, policy, persistence or validation failure,
+  cancellation and an initial ensure failure never qualify.
+
+  Fresh preparation is an ordinary fresh ensure, not a reconnect or a resend:
+  the same queue slot, ownership, `Session` value, construction route, session
+  key, record id, input, configuration and restrictions, with a new handle and
+  a new privately held native identity. Settings are applied and read back on
+  the replacement before its turn. A second positively classified loss fails
+  the operation with an owner-loss error naming the spent recovery, with no
+  third preparation and nothing sent. Whenever a preparation that is still
+  provisional ends its operation without recovery, including an exhausted one,
+  its handle is given up through its runtime first, so a later authorized
+  Prompt prepares fresh; a close that fails keeps it owned and its session
+  sealed until teardown. Before mapping, the promoted record must
+  be established and agree with the acceptance and the current handle on its
+  record, loading target and native assertion; a disagreement gives up the
+  handle and fails without mapping, events or another preparation. The
+  successful Prompt has one ordinary started/delta/terminal sequence and one
+  outcome; the abandoned preparation adds no event, failure, usage report,
+  record or conversation text, and its local submission never supplies replay
+  input.
   Standard construction saves the ordinary ACP record, then calls the host
   identity callback with optional `acpSessionId` and asserted `agentSessionId`.
   The ACP id is a loading target, never `Session.agentSessionId`. Configuration
@@ -2171,7 +2294,7 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   record's own. The conversation stays usable for a later explicit action. Once reopened, the
   record names today's command and later turns reuse it in place. No
   load/resume capability refuses even an unused record. Failed loading never replaces a used or
-  uncertain record; the released `-32603` fallback remains only for a provably
+  uncertain record; the released `-32603` and `-32002` fallback remains only for a provably
   never-prompted record. Supported resume-required errors become
   `SessionResumeRequiredError`, naming a later attempt with the same Session as
   the available remedy when the caller permits it, before `started`. An ordinary Session's failure
@@ -2256,6 +2379,9 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   `CLAUDE_CODE_EXECUTABLE` or `CODEX_PATH` outranks a session value of the same
   name. Protected authentication values outrank both overlays. No local
   environment patch remains.
+  Each partition's runtime is created with its own provisional admission
+  gate, so a preparation is registered with, refused by and retired through the
+  runtime that made its handle and no other.
 - **Host-owned dependencies.** `AcpxProviderDependencies` carries what a host,
   rather than a document, decides: `advertiseNativeLaunch` and
   `advertiseClientNativeAttachment` are two separate lists, and a profile whose
@@ -2297,6 +2423,11 @@ its caller supplied, from Prompt `timeout` or the enclosing AgentProvider
   promotion and turn cleanup before giving up ownership. The join precedes the
   manager lock needed by finalization; accepted identity and history remain
   saved.
+  A preparation's permission registration, turn, in-flight bookkeeping and
+  configuration work are owned by that preparation and joined before a fresh
+  preparation starts; a successful one stays alive with the subscription it
+  provides. Its admission guard outlives a failed close and is dropped only with
+  its runtime.
 
 ## The CLI Sidekick attachment as an ACP backend
 
@@ -2371,7 +2502,7 @@ The existing live-turn/root view shows these separately from reply text. Core
 reply and durable Prompt records retain their text and terminal facts only;
 ordinary providers need not emit these notices.
 
-Stock ACPX 0.22.0 provides no form input. It receives complete readable
+Stock ACPX 0.27.0 provides no form input. It receives complete readable
 question content followed by a precise capability refusal, with the child still
 pending. A capable client or attached UI can answer that same original.
 Standard text/JSON notices remain useful without metadata; quiet output

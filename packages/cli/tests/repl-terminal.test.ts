@@ -56,7 +56,7 @@ import { useGrid, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 import { referenceEvents } from "./fixtures/repl/reference.ts";
 import { useTerminalScreen } from "./support/terminal-screen.ts";
-import { close, fixed, open, percent, text } from "../generated/tty/mod.js";
+import { close, fit, fixed, grow, open, percent, snapshot, text } from "../generated/tty/mod.js";
 import type { Op } from "../generated/tty/mod.js";
 import { nearestCommonAncestor, ReplClock, useReplFrames } from "../src/repl/frame.ts";
 import type { ReplFrameSubscription } from "../src/repl/frame.ts";
@@ -338,7 +338,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(bounds("box:guidance")).toBeUndefined();
 
     // Each pane holds its own controls and no other pane's.
-    expect(within(bounds("box:sidebar"), frame.boundsOf("transcript:selector"))).toBe(true);
+    expect(within(bounds("box:sidebar"), frame.boundsOf("conversation:tab:sessions"))).toBe(true);
     expect(within(bounds("box:transcript"), frame.boundsOf("work:crumbs"))).toBe(true);
     expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
@@ -447,7 +447,12 @@ describe("REPL terminal: responsive semantic frames", () => {
     // The other surface is **absent**, not hidden. A narrow frame has one
     // region, so a row of the surface it is not showing would be focusable with
     // nowhere to be drawn — which is why it is in no control and no cell.
-    for (const key of ["transcript:selector", "sessions:earlier", "sessions:later"]) {
+    for (const key of [
+      "conversation:tab:sessions",
+      "conversation:tab:transcript",
+      "sessions:earlier",
+      "sessions:later",
+    ]) {
       expect([key, entries.keys.includes(key)]).toEqual([key, false]);
     }
     expect(entries.regionOf("box:sessions:viewport")).toBeUndefined();
@@ -458,7 +463,8 @@ describe("REPL terminal: responsive semantic frames", () => {
     const routing = yield* actionOf(app.presenter, entries, "sessions:heading");
     const routed = reduceRepl(initialState("reference"), routing, model, IDLE).state;
     const sessions = yield* app.commit({ state: routed });
-    expect(sessions.keys).toContain("transcript:selector");
+    expect(sessions.keys).toContain("conversation:tab:sessions");
+    expect(sessions.keys).toContain("conversation:tab:transcript");
     expect(sessions.regionOf("box:sessions:viewport")).toBeDefined();
     for (const key of ["footer:input", "draft:send", "reading:earlier", "reading:later"]) {
       expect([key, sessions.keys.includes(key)]).toEqual([key, false]);
@@ -562,7 +568,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     // The refusal clears focus; recovery enters the first wide region.
     const back = yield* app.commit({ size: WIDE });
     expect([...back.keys].sort()).toEqual(keys);
-    expect(focusedKey(app.presenter)).toBe("transcript:selector");
+    expect(focusedKey(app.presenter)).toBe("conversation:tab:sessions");
   });
 
   it("UI5: the History band is placed in the footer, not at the frame's origin", function* () {
@@ -2496,9 +2502,14 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
       });
       expect(yield* screen.size()).toEqual({ columns: 72, rows: 20 });
 
-      // The same size again is the same frame again, and says nothing new.
+      // A notification at the same size is still reported: the terminal may
+      // have moved and come back, which its emulator does not survive intact.
       terminal.log.resized({ columns: 72, rows: 20 });
       terminal.log.feed(BYTES.encode("\r"));
+      expect(yield* reported(events)).toEqual({
+        kind: "resize",
+        size: { columns: 72, rows: 20 },
+      });
       expect(yield* reported(events)).toEqual({
         kind: "input",
         event: { kind: "key", key: "Enter" },
@@ -2553,10 +2564,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const rendered = frame.committed.rendered;
 
     const behind = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "transcript:selector",
+      (target) => tree.keyOf(target.node) === "conversation:tab:sessions",
     );
     if (behind === undefined) {
-      throw new Error("the Transcript's selector is drawn and targetable behind the drawer");
+      throw new Error("the Sessions tab is drawn and targetable behind the drawer");
     }
     const pointer = resolvePointer(rendered, {
       column: behind.bounds.x,
@@ -2679,7 +2690,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     // drawer's rectangle takes no part: what refuses it has to be the
     // reconciler. Containment is not the engine's to own.
     const behind = frame.targets.find(
-      (target) => tree.keyOf(target.node) === "transcript:selector",
+      (target) => tree.keyOf(target.node) === "conversation:tab:sessions",
     );
     expect(behind).toBeDefined();
     if (behind === undefined) {
@@ -2868,6 +2879,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
         resize: (size) => renderer.resize(size),
         last: () => renderer.last(),
         engines: () => renderer.engines(),
+        invalidate: () => renderer.invalidate(),
       },
       release() {
         holdingNow = false;
@@ -2938,6 +2950,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
       resize: (next) => renderer.resize(next),
       last: () => renderer.last(),
       engines: () => renderer.engines(),
+      invalidate: () => renderer.invalidate(),
     };
 
     let raised: Error | undefined;
@@ -2960,6 +2973,9 @@ describe("REPL terminal: a measurement that does not commit", () => {
 });
 
 describe("REPL terminal: a frame that cannot be placed on cell boundaries", () => {
+  /** What a person typed into the refused element, which no refusal may quote. */
+  const TYPED = "typed-in-the-refused-box";
+
   /**
    * The shapes this engine answers with half a cell.
    *
@@ -2967,10 +2983,17 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
    * at `y=8.5`; a four-column element centred in nine columns lands at `x=2.5`;
    * and a third of ten columns is `3.3333334922790527` wide. Each of them is a
    * bound naming a row or column that does not exist.
+   *
+   * Each shape also states what its refusal has to say to be located without
+   * the tree in hand: which fields are not whole, and the refused element's
+   * enclosing elements with their raw bounds and placement props.
    */
   const SHAPES: readonly {
     readonly name: string;
     readonly ops: readonly Op[];
+    readonly bounds: string;
+    readonly fraction: string;
+    readonly layout: readonly string[];
   }[] = Object.freeze([
     {
       name: "a centred odd span",
@@ -2987,10 +3010,17 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
           },
         }),
         open("target", { layout: { width: fixed(12), height: fixed(12) } }),
-        text("x"),
+        text(TYPED),
         close(),
         close(),
         close(),
+      ],
+      bounds: "x=0, y=8.5, width=12, height=12",
+      fraction: "y=8.5",
+      layout: [
+        "target (0, 8.5) 12x12 · width fixed(12) · height fixed(12)",
+        "parent (0, 0) 29x29 · width fixed(29) · height fixed(29) · ttb · alignY center",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
       ],
     },
     {
@@ -3005,10 +3035,43 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         open("target", {
           layout: { width: percent(1 / 3), height: percent(1 / 3) },
         }),
-        text("x"),
+        text(TYPED),
         close(),
         close(),
         close(),
+      ],
+      bounds: "x=0, y=0, width=3.3333334922790527, height=3.3333334922790527",
+      fraction: "width=3.3333334922790527, height=3.3333334922790527",
+      layout: [
+        "target (0, 0) 3.3333334922790527x3.3333334922790527 · " +
+          `width percent(${1 / 3}) · height percent(${1 / 3})`,
+        "parent (0, 0) 10x10 · width fixed(10) · height fixed(10) · ttb",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
+      ],
+    },
+    {
+      // A zero fit or grow bound is the engine's "none", which is what the
+      // constructors default to: only a positive bound is a constraint.
+      name: "a capped fit centred in a growing band",
+      ops: [
+        open("root", {
+          layout: { width: fixed(60), height: fixed(40), direction: "ttb" },
+        }),
+        open("parent", {
+          layout: { width: grow(), height: fit(3), alignX: "center" },
+        }),
+        open("target", { layout: { width: fit(0, 7), height: fixed(1) } }),
+        text(TYPED),
+        close(),
+        close(),
+        close(),
+      ],
+      bounds: "x=26.5, y=0, width=7, height=1",
+      fraction: "x=26.5",
+      layout: [
+        "target (26.5, 0) 7x1 · width fit(max 7) · height fixed(1)",
+        "parent (0, 0) 60x3 · width grow · height fit(min 3) · alignX center",
+        "root (0, 0) 60x40 · width fixed(60) · height fixed(40) · ttb",
       ],
     },
   ]);
@@ -3051,10 +3114,97 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
         });
         expect([shape.name, drawn.ok]).toEqual([shape.name, false]);
         if (!drawn.ok) {
-          expect(drawn.error.message).toContain("fractional position");
           expect(drawn.error.name).toBe("ReplRenderError");
+          // The refusal locates itself: the element, the fields that are not
+          // whole, the size the frame requested, and the refused element's
+          // enclosing elements as the engine actually placed them.
+          expect([shape.name, drawn.error.message.split("\n")]).toEqual([
+            shape.name,
+            [
+              "Layout error · a frame requires whole terminal cells",
+              "  Element: target",
+              `  Bounds: ${shape.bounds}`,
+              `  Fraction: ${shape.fraction}`,
+              "  Viewport: 60x40 (requested)",
+              "  Enclosing layout, nearest first:",
+              ...shape.layout.map((line) => `    ${line}`),
+            ],
+          ]);
+          expect(drawn.error.message).not.toContain(TYPED);
         }
       });
+    }
+  });
+
+  it("TL8: a refusal names the size the frame requested, not one the engine was told", function* () {
+    // Built for one size and asked to draw a frame for another, as a frame
+    // drawn after a rebuild or an unannounced resize is. The engine exposes no
+    // size of its own, so the refusal names only what the frame requested.
+    const renderer = yield* useReplRenderer({ columns: 80, rows: 24 });
+    const size = { columns: 60, rows: 40 };
+    const drawn = yield* renderer.draw({
+      ops: SHAPES[0].ops,
+      scrolls: [],
+      boxes: [{ id: "target", node: "target", control: true }],
+      regions: ["parent"],
+      tree: 1,
+      size,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    expect(drawn.ok).toBe(false);
+    if (!drawn.ok) {
+      expect(drawn.error.message.split("\n").slice(0, 5)).toEqual([
+        "Layout error · a frame requires whole terminal cells",
+        "  Element: target",
+        "  Bounds: x=0, y=8.5, width=12, height=12",
+        "  Fraction: y=8.5",
+        "  Viewport: 60x40 (requested)",
+      ]);
+      expect(drawn.error.message).not.toContain("80x24");
+    }
+    expect(renderer.last()).toBeUndefined();
+  });
+
+  it("TL8: a refused element inside a snapshot has no enclosing layout to name", function* () {
+    // A snapshot carries its ops packed, so the element the engine measured
+    // inside one is not opened by any op this frame can walk.
+    const size = { columns: 60, rows: 40 };
+    const renderer = yield* useReplRenderer(size);
+    const drawn = yield* renderer.draw({
+      ops: [
+        open("root", {
+          layout: { width: fixed(60), height: fixed(40), direction: "ttb" },
+        }),
+        open("parent", {
+          layout: { width: fixed(29), height: fixed(29), direction: "ttb", alignY: "center" },
+        }),
+        snapshot([
+          open("target", { layout: { width: fixed(12), height: fixed(12) } }),
+          text(TYPED),
+          close(),
+        ]),
+        close(),
+        close(),
+      ],
+      scrolls: [],
+      boxes: [{ id: "target", node: "target", control: true }],
+      regions: ["parent"],
+      tree: 1,
+      size,
+      deltaTime: 0,
+      pointer: undefined,
+    });
+    expect(drawn.ok).toBe(false);
+    if (!drawn.ok) {
+      expect(drawn.error.message.split("\n")).toEqual([
+        "Layout error · a frame requires whole terminal cells",
+        "  Element: target",
+        "  Bounds: x=0, y=8.5, width=12, height=12",
+        "  Fraction: y=8.5",
+        "  Viewport: 60x40 (requested)",
+        "  Enclosing layout unavailable",
+      ]);
     }
   });
 });

@@ -1,4 +1,5 @@
-import { AgentCapabilities, AnyMessage, ContentBlock, CreateElicitationRequest, ElicitationContentValue, JsonRpcId, McpServer, McpServer as McpServer$1, RequestPermissionRequest, SessionConfigOption, SessionNotification, SetSessionConfigOptionResponse, ToolKind } from "@agentclientprotocol/sdk";
+import { ChildProcess, SpawnOptions } from "node:child_process";
+import { AgentCapabilities, AnyMessage, ContentBlock, CreateElicitationRequest, ElicitationContentValue, JsonRpcId, McpServer, McpServer as McpServer$1, RequestPermissionRequest, SessionConfigOption, SessionNotification as SessionNotification$1, ToolKind } from "@agentclientprotocol/sdk/unstable";
 type PromptInput = ContentBlock[];
 type AcpPermissionRequest = {
   sessionId: string;
@@ -137,6 +138,8 @@ type AcpProcessLifecycle = {
   onSpawnFailed?: (failure: AcpProcessSpawnFailure) => Promise<void> | void;
   onExit?: (exit: AcpProcessExit) => Promise<void> | void;
 };
+/** Agent child-environment controls forwarded unchanged to `AcpClient`. */
+type AgentProcessEnvironment = Pick<AcpClientOptions, "agentProcessEnv" | "agentProcessEnvAllow" | "agentProcessEnvBlock">;
 type AcpClientOptions = {
   agentCommand: string;
   agentArgv?: string[];
@@ -150,7 +153,7 @@ type AcpClientOptions = {
   /** Parent environment names that agent children, probes and terminals do not inherit. */
   agentProcessEnvBlock?: readonly string[];
   cwd: string;
-  mcpServers?: McpServer[];
+  mcpServers?: McpServer$1[];
   permissionMode: PermissionMode;
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
   permissionPolicy?: PermissionPolicy;
@@ -159,6 +162,7 @@ type AcpClientOptions = {
   fs?: boolean;
   terminal?: boolean;
   elicitationModes?: readonly AcpElicitationMode[];
+  launchProcess?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   processLifecycle?: AcpProcessLifecycle;
   processLaunchScope?: AcpProcessLaunchScope;
   suppressSdkConsoleErrors?: boolean;
@@ -166,7 +170,6 @@ type AcpClientOptions = {
   sessionOptions?: {
     model?: string;
     allowedTools?: string[];
-    // XMD workflow role controls: preserve the explicit tool deny list.
     disallowedTools?: string[];
     maxTurns?: number;
     systemPrompt?: string | {
@@ -176,7 +179,7 @@ type AcpClientOptions = {
   };
   onAcpMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
   onAcpOutputMessage?: (direction: AcpMessageDirection, message: AcpJsonRpcMessage) => void;
-  onSessionUpdate?: (notification: SessionNotification) => void;
+  onSessionUpdate?: (notification: SessionNotification$1) => void;
   onClientOperation?: (operation: ClientOperation) => void;
   onPermissionEscalation?: (event: PermissionEscalationEvent) => void;
   onPermissionRequest?: AcpPermissionHandler;
@@ -284,7 +287,6 @@ type SessionAcpxState = {
   session_options?: {
     model?: string;
     allowed_tools?: string[];
-    // XMD workflow role controls: preserve the explicit tool deny list.
     disallowed_tools?: string[];
     max_turns?: number;
     system_prompt?: string | {
@@ -299,8 +301,12 @@ type SessionImportedFrom = {
   exportedBy: string;
   exportedAt: string;
 };
+type SessionAgentInfo = {
+  name: string;
+  version: string;
+  title?: string;
+};
 type SessionRecord = {
-  sessionMaterialization?: { state: "pending"; contract: "executablemd.session-materialization/v1" };
   schema: typeof SESSION_RECORD_SCHEMA;
   acpxRecordId: string;
   acpSessionId: string;
@@ -325,6 +331,10 @@ type SessionRecord = {
   lastAgentDisconnectReason?: string;
   protocolVersion?: number;
   agentCapabilities?: AgentCapabilities;
+  /** Agent identity reported by `initialize`; informational, not a capability. */
+  agentInfo?: SessionAgentInfo;
+  /** `InitializeResponse._meta`, where agents advertise extensions such as steering. */
+  initializeMeta?: Record<string, unknown>;
   title?: string | null;
   messages: SessionMessage[];
   updated_at: string;
@@ -340,8 +350,13 @@ type SystemPromptOption = string | {
 type SessionAgentOptions = {
   model?: string;
   allowedTools?: string[];
-    // XMD workflow role controls: preserve the explicit tool deny list.
-    disallowedTools?: string[];
+  /**
+   * Claude Agent SDK tool deny list, forwarded as
+   * `_meta.claudeCode.options.disallowedTools` on session creation, load, and
+   * resume, and saved with the session record for reconnects. An explicit
+   * empty array is distinct from omission.
+   */
+  disallowedTools?: string[];
   maxTurns?: number;
   systemPrompt?: SystemPromptOption;
   /**
@@ -355,4 +370,5 @@ type SessionAgentOptions = {
    */
   env?: Record<string, string>;
 };
-export { PermissionMode as C, PromptInput as D, SessionRecord as E, NonInteractivePermissionPolicy as S, PermissionStats as T, AcpProcessLifecycle as _, AcpElicitationHandler as a, AuthPolicy as b, AcpElicitationResponse as c, AcpPermissionDecision as d, AcpPermissionHandler as f, AcpProcessLaunchScope as g, AcpProcessLaunch as h, AcpElicitationContext as i, AcpJsonRpcMessage as l, AcpProcessExit as m, SystemPromptOption as n, AcpElicitationMode as o, AcpPermissionRequest as p, AcpClientOptions as r, AcpElicitationRequest as s, SessionAgentOptions as t, AcpMessageDirection as u, AcpProcessSpawnFailure as v, PermissionPolicy as w, McpServer$1 as x, AcpProcessStarted as y };
+export { NonInteractivePermissionPolicy as C, SessionRecord as D, PermissionStats as E, PromptInput as O, McpServer as S, PermissionPolicy as T, AcpProcessLifecycle as _, AcpElicitationHandler as a, AgentProcessEnvironment as b, AcpElicitationResponse as c, AcpPermissionDecision as d, AcpPermissionHandler as f, AcpProcessLaunchScope as g, AcpProcessLaunch as h, AcpElicitationContext as i, AcpJsonRpcMessage as l, AcpProcessExit as m, SystemPromptOption as n, AcpElicitationMode as o, AcpPermissionRequest as p, AcpClientOptions as r, AcpElicitationRequest as s, SessionAgentOptions as t, AcpMessageDirection as u, AcpProcessSpawnFailure as v, PermissionMode as w, AuthPolicy as x, AcpProcessStarted as y };
+//# sourceMappingURL=session-options-05e7f712.d.ts.map

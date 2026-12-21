@@ -188,6 +188,46 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     expect(recovered.found("Send", SIDEKICK_SEND)).toBe(1);
   });
 
+  it("repaints every row after the terminal shrinks and returns before its size is read", function* () {
+    const TALL = { columns: 189, rows: 46 };
+    const page = yield* useReplPage({ size: TALL });
+    yield* intoDraft(page);
+    yield* typed(page, "first");
+    const terminal = page.repl.terminal;
+    const before = page.screen();
+    expect(before.shows("[exit]")).toBe(true);
+    expect(composerShown(before)).toBe(true);
+
+    // The emulator drops its bottom rows on the way down and appends blank ones
+    // on the way back, and the one notification reads the size it returned to.
+    terminal.screen?.resize({ columns: TALL.columns, rows: TALL.rows - 10 });
+    terminal.resized(TALL);
+    yield* typed(page, " second");
+
+    const after = page.screen();
+    expect(after.shows("[exit]")).toBe(true);
+    expect(composerShown(after)).toBe(true);
+    expect(after.rows.filter((row) => row.trim() !== "").length).toBe(
+      before.rows.filter((row) => row.trim() !== "").length,
+    );
+
+    // Only the frame after the notification is complete; the next is a diff.
+    const repaint = terminal.presented.at(-1)?.length ?? 0;
+    yield* typed(page, " third");
+    expect(terminal.presented.at(-1)?.length ?? 0).toBeLessThan(repaint / 10);
+  });
+
+  it("repaints every row after a presentation is refused at an unchanged size", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    yield* intoDraft(page);
+    yield* typed(page, "first");
+    const refused = new Error("The terminal resized before applying the presentation.");
+    refused.name = "ReplStaleFrameError";
+    page.repl.terminal.failNextPresent(refused);
+    yield* typed(page, " second");
+    expect(page.screen().shows("first second")).toBe(true);
+  });
+
   it("publishes no reading for a write that is held, and resumes when it lands", function* () {
     const page = yield* useReplPage({ size: WIDE });
     const terminal = page.repl.terminal;

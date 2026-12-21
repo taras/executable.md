@@ -1095,17 +1095,17 @@ build run without preparing the Core runtime.
 
 The required `repl-bench` job runs the ReplBench and XMD Profile tool tests
 and executes the product acceptance documents in `specs/` through a real PTY.
-It is a `fail-fast: false` matrix of host and lane. Pull requests run on
-Ubuntu; pushes to `main` run on Ubuntu and macOS. Each lane is its own job, so
-lanes run in parallel and share no checkout, terminal or saved state:
+It is a `fail-fast: false` matrix of host and lane. Pushes to `main` run every
+lane on Ubuntu and macOS. Pull requests run every lane on Ubuntu and the
+`journeys` lane on macOS. Each lane is its own job, so lanes run in parallel
+and share no checkout, terminal or saved state:
 
 - `sidekick` runs `specs/sidekick.test.md` alone.
 - `product` runs the tool tests and every other `**/*.test.md` document
   beneath `specs/`, so a new acceptance document joins it without a workflow
-  change. On pull requests it also exercises saved recovery through resize,
-  permission scrolling and live History admissions.
-- `journeys`, on pushes to `main` only, exercises driver exit, teardown and
-  all ReplBench example journeys.
+  change.
+- `journeys` exercises driver exit, teardown and all ReplBench example
+  journeys.
 
 Both acceptance lanes run the `specs` directory target narrowed by
 `--pattern`, so each document runs once per host. The `product` lane escapes

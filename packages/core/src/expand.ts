@@ -4472,6 +4472,7 @@ function* expandFunctionComponent(
           value: Object.freeze({
             component: name,
             props: deepFreeze(structuredClone(validatedProps)),
+            ...(expansion.position === undefined ? {} : { position: expansion.position }),
           }),
           accept: (value: unknown): Operation<unknown> =>
             returns === undefined

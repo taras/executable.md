@@ -1,5 +1,5 @@
 import { ReplClock } from "../frame.ts";
-import { submitReceipt } from "./controls.ts";
+import { submitReceipt, writtenAt } from "./controls.ts";
 import { samePlacement } from "../entry-placement.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 /**
@@ -57,6 +57,8 @@ import type { ReplTesting, ReplTestReport } from "./testing.ts";
 
 import { ensure, Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
+import type { SourcePosition } from "@executablemd/core";
+import type { Json } from "@executablemd/durable-streams";
 
 import { admissible, AdmissionRefused, reserve, resolved, stillAdmissible } from "./gate.ts";
 import type { DraftFacts, Reservation, Reserved, Resolution, Submitter } from "./gate.ts";
@@ -308,8 +310,13 @@ export function* submitForSidekick(
   // no entry record can arrive; the slot is held, so no competing submission
   // can start one.
   const retained = yield* bindRetainedPrefix(writer.path);
+  const position = yield* writtenAt();
   const order = yield* journal.began(
-    { component: "REPL.Submit", arguments: {} },
+    {
+      component: "REPL.Submit",
+      arguments: {},
+      ...(position === undefined ? {} : { position }),
+    },
     {
       ordinal: reservation.ordinal,
       entry: reservation.entry,
@@ -423,10 +430,21 @@ export function controlJournal(
   from = 0,
 ): ControlJournal {
   let next = from;
+  function* settled(order: number, outcome: Result<unknown>, observed?: Json): Operation<void> {
+    yield* writer.append({
+      kind: "control-outcome",
+      conversation: at.conversation,
+      response: at.response,
+      order,
+      outcome: outcome.ok ? { status: "ok" } : failedOutcome(outcome.error),
+      ...(observed === undefined ? {} : { observed }),
+    });
+  }
   return {
     *began(occurrence, reserved): Operation<number> {
       const order = next;
       next += 1;
+      const line = responseLine(occurrence.position, at.response);
       yield* writer.append({
         kind: "control",
         conversation: at.conversation,
@@ -434,21 +452,31 @@ export function controlJournal(
         order,
         component: occurrence.component,
         arguments: occurrence.arguments,
+        ...(line === undefined ? {} : { line }),
         ...(reserved === undefined ? {} : { submit: reserved }),
       });
       return order;
     },
-    *settled(order, outcome, observed): Operation<void> {
-      yield* writer.append({
-        kind: "control-outcome",
-        conversation: at.conversation,
-        response: at.response,
-        order,
-        outcome: outcome.ok ? { status: "ok" } : failedOutcome(outcome.error),
-        ...(observed === undefined ? {} : { observed }),
-      });
-    },
+    settled,
+    failed: (order, error) => settled(order, Err(error)),
   };
+}
+
+/**
+ * The line of this response's program a control was written on.
+ *
+ * Only a position inside this response's own generated source names a line of
+ * its program; anything else — no position, another source, a line that is not
+ * a positive integer — records none rather than a line of something else.
+ */
+function responseLine(
+  position: Readonly<SourcePosition> | undefined,
+  response: string,
+): number | undefined {
+  if (position?.generatedSource !== response) {
+    return undefined;
+  }
+  return Number.isInteger(position.line) && position.line > 0 ? position.line : undefined;
 }
 
 /* ------------------------------------------------- reopening a reservation */

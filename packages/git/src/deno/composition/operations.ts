@@ -164,8 +164,8 @@ export interface GitCheckout {
    * The real host directory the element was written in.
    *
    * The checkout's own directory when the element was written at its root, and a
-   * directory inside it otherwise. This is where a command runs; `directory` is
-   * what it runs on.
+   * directory inside it otherwise. This is what an Add's pathspecs are read
+   * relative to; `directory` is the repository every command acts on.
    */
   readonly workingDirectory: string;
   readonly identity: GitCheckoutIdentity;

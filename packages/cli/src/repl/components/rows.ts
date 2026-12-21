@@ -263,6 +263,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
     if (typeof named["occurrence"] === "string") {
       return { kind: "select-scope", scopes: keys, occurrence: named["occurrence"] };
     }
+    if (named["fromReceipt"] === true) {
+      return { kind: "select-scope", scopes: keys, fromReceipt: true };
+    }
     return named["revealEntries"] === true
       ? { kind: "select-scope", scopes: keys, revealEntries: true }
       : { kind: "select-scope", scopes: keys };
@@ -288,7 +291,12 @@ function activation(input: ReplViewData): ReplAction | undefined {
     const tab = named["tab"];
     const entry = named["entry"];
     return (tab === "source" || tab === "output") && typeof entry === "string"
-      ? { kind: "read-round", tab, entry }
+      ? {
+          kind: "read-round",
+          tab,
+          entry,
+          ...(typeof named["origin"] === "string" ? { origin: named["origin"] } : {}),
+        }
       : undefined;
   }
   if (select === "bindings-view") {
@@ -318,6 +326,17 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "continue") {
     return { kind: "continue" };
   }
+  if (select === "return-conversation") {
+    return { kind: "return-conversation" };
+  }
+  if (select === "inspect-round-event") {
+    const { marker, role, origin } = named;
+    return typeof marker === "string" &&
+      typeof origin === "string" &&
+      (role === "prompt" || role === "reply")
+      ? { kind: "inspect-round-event", marker, role, origin }
+      : undefined;
+  }
   if (select === "inspect-sidekick") {
     const target = named["target"];
     const key = named["key"];
@@ -332,8 +351,18 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "inspect-saved-turn", turn }
       : undefined;
   }
-  if (select === "toggle-recorded-feedback") {
-    return { kind: "toggle-recorded-feedback" };
+  if (select === "read-receipt") {
+    const tab = named["tab"];
+    return tab === "source" || tab === "output" ? { kind: "read-receipt", tab } : undefined;
+  }
+  if (select === "next-receipt-link" && typeof named["entry"] === "string") {
+    return { kind: "next-receipt-link", entry: named["entry"] };
+  }
+  if (select === "receipt-packet") {
+    return { kind: "receipt-packet" };
+  }
+  if (select === "receipt-back") {
+    return { kind: "receipt-back" };
   }
   if (select === "close") {
     return { kind: "close-drawer" };
@@ -477,15 +506,55 @@ function activation(input: ReplViewData): ReplAction | undefined {
 
   if (select === "session") {
     const session = named["session"];
+    const fromKey = named["fromKey"];
     return typeof session === "string" && session.length > 0
-      ? { kind: "select-session", session }
+      ? {
+          kind: "select-session",
+          session,
+          ...(typeof fromKey === "string" ? { fromKey } : {}),
+        }
       : undefined;
   }
   if (select === "all-sessions") {
     return { kind: "all-sessions" };
   }
-  if (select === "session-filter") {
-    return { kind: "toggle-session-filter" };
+  if (select === "conversation-tab") {
+    const tab = named["tab"];
+    return tab === "sessions" || tab === "transcript"
+      ? { kind: "select-conversation-tab", tab }
+      : undefined;
+  }
+  if (select === "round-output") {
+    const entry = named["entry"];
+    const fromKey = named["fromKey"];
+    return typeof entry === "string" && entry.length > 0
+      ? {
+          kind: "open-round-output",
+          entry,
+          ...(typeof fromKey === "string" ? { fromKey } : {}),
+        }
+      : undefined;
+  }
+  if (select === "inspect-transcript-event") {
+    const turnKey = named["turnKey"];
+    const entry = named["entry"];
+    const marker = named["marker"];
+    const fromKey = named["fromKey"];
+    return typeof turnKey === "string" && typeof entry === "string" && typeof fromKey === "string"
+      ? {
+          kind: "inspect-transcript-event",
+          turnKey,
+          entry,
+          ...(typeof marker === "string" ? { marker } : {}),
+          fromKey,
+        }
+      : undefined;
+  }
+  if (select === "return-from-conversation") {
+    return { kind: "return-from-conversation" };
+  }
+  if (select === "jump-transcript-latest") {
+    return { kind: "jump-transcript-latest" };
   }
   if (
     select === "open-round-draft" ||

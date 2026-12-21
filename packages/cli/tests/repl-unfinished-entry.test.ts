@@ -34,7 +34,8 @@ import {
   sidekickResponseCeiling,
 } from "../src/repl/sidekick/profile.ts";
 import type { ControlJournal } from "../src/repl/sidekick/controls.ts";
-import { GitOperationAdmissionError, gitPlugin } from "@executablemd/git";
+import { gitPlugin } from "@executablemd/git";
+import { NoAmbientRepositoryError } from "@executablemd/git/deno";
 import { usePullRequestServer } from "./support/pull-request-server.ts";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { useMountedHost, MOUNTED_AGENT } from "./support/mounted-repl.ts";
@@ -330,6 +331,9 @@ function control(root: Root, source: string, stream = new InMemoryStream()) {
       *settled(_order, _outcome, observed) {
         observations.push(observed);
       },
+      *failed() {
+        observations.push(undefined);
+      },
     };
     const requests = sidekickRequests(root.reads, function* () {
       throw new Error("Inspection submitted an entry.");
@@ -408,14 +412,18 @@ function* repositoryOwnerWitness() {
       return yield* next(input);
     },
   });
-  const source = `<File path="probe.txt">performed once</File><Dir path=${JSON.stringify(f.B)}>${checkout(f.B)}</Dir>`;
+  // A directory in no checkout, so the Git work inside it has no repository
+  // to act on and refuses fatally.
+  const plain = `${f.directory}/plain`;
+  yield* ensureDir(plain);
+  const source = `<File path="probe.txt">performed once</File><Dir path=${JSON.stringify(plain)}>${checkout(plain)}</Dir>`;
   const call = yield* submit(f, source);
   const joined = yield* deadline(call.submission.join());
   expect(joined.ok).toBe(false);
   if (joined.ok) {
-    throw new Error("The cross-repository admission unexpectedly succeeded.");
+    throw new Error("The checkout refusal unexpectedly succeeded.");
   }
-  expect(joined.error).toBeInstanceOf(GitOperationAdmissionError);
+  expect(joined.error).toBeInstanceOf(NoAmbientRepositoryError);
   expect(yield* deadline(call.task)).toBe(1);
   const observation = yield* deadline(settled(f, 1));
   expect(observation).toEqual({

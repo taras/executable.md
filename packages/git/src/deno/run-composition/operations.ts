@@ -207,6 +207,7 @@ export function* liveAdd(checkout: GitCheckout, paths: readonly string[]): Opera
   yield* addPaths(checkout.git, {
     operation: ADD,
     workingDirectory: checkout.workingDirectory,
+    checkout: checkout.directory,
     paths,
   });
   const after = yield* checkoutState(checkout.git, checkout.directory, ADD);

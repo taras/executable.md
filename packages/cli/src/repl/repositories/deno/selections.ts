@@ -146,8 +146,19 @@ export interface ReplSelectionEntry {
   readonly operations: DenoRepositoryOperations;
   /** The canonical managed root, created before it is canonicalized, once. */
   root(): Operation<string>;
-  /** The repository this invocation started in, discovered at most once. */
-  ambient(): Operation<AmbientRepository | undefined>;
+  /**
+   * The repository the checkout holding this directory belongs to, or
+   * `undefined` when the directory is in no checkout.
+   *
+   * Discovered at most once per checkout, so every element working in one
+   * checkout names it by the same identity for the rest of the entry.
+   */
+  ambient(from: string): Operation<AmbientRepository | undefined>;
+  /**
+   * The managed Repository or Worktree selection this entry holds for exactly
+   * this checkout root, or `undefined`.
+   */
+  managed(checkoutRoot: string): ReplPlacementRegistration | undefined;
   /**
    * Hold a managed slot for the entry, single-flight per root and slot.
    *
@@ -298,13 +309,19 @@ export function* selectReplWorktree(
 }
 
 /**
- * The Repository this entry is standing in, as a root-level `<Worktree>` needs
- * it.
+ * The Repository the checkout holding this element's directory belongs to, as
+ * a Git element outside a lexical `<Repository>` needs it.
  *
- * Recorded, so a continuation learns which repository a root Worktree belonged
- * to without asking Git again — including when the session was opened inside a
- * linked worktree, where the checkout the command ran in and the repository it
- * belongs to are two different paths.
+ * Recorded under the canonical directory it was found from, so a continuation
+ * learns which repository an element acted on without asking Git again —
+ * including in a linked worktree, where the checkout and the repository it
+ * belongs to are two different paths — and a continuation reaching the same
+ * position from another directory is a different request.
+ *
+ * A checkout this entry already selected as a managed Repository or Worktree is
+ * that selection, under its own name and holds. Answering with a second,
+ * unheld selection of the same checkout would replace the routing the managed
+ * one registered.
  *
  * Being outside a checkout is not a recordable answer. It is the existing
  * actionable refusal, and it is fatal for the same reason it always was: later
@@ -321,16 +338,16 @@ export function* selectReplAmbientOwner(
 
   const registration = yield* recordedPlacement(entry, recorded, {
     slot: () => undefined,
-    // Nothing is held for it: this is the checkout the person was already in.
+    // Nothing is held for it: this is a checkout the person already had.
     acquire: () => nothing(),
-    // The ambient repository's own recorded origin, admitted when it was
-    // discovered. Asked through the entry's shared discovery and only when a
-    // publication needs it, so a replayed selection reaches no `git`.
+    // The checkout's own recorded origin, admitted when it was discovered.
+    // Asked only when a publication needs it, so a replayed selection reaches
+    // no `git`.
     *origin(): Operation<string | undefined> {
-      return (yield* entry.ambient())?.origin;
+      return (yield* entry.ambient(from))?.origin;
     },
     *perform() {
-      const ambient = yield* entry.ambient();
+      const ambient = yield* entry.ambient(from);
       if (ambient === undefined) {
         throw new NoAmbientRepositoryError("this element");
       }
@@ -356,7 +373,7 @@ export function* selectReplAmbientOwner(
     },
   });
 
-  return mint(entry, registration);
+  return mint(entry, entry.managed(registration.placement.checkoutRoot) ?? registration);
 }
 
 /**

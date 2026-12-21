@@ -127,18 +127,11 @@ export function useReplScreen(options?: { readonly escLatency?: number }): Opera
     const chunks = createSignal<Uint8Array | undefined, void>();
     const incoming: Subscription<Uint8Array | undefined, void> = yield* chunks;
 
-    let delivered: ReplTerminalSize | undefined;
+    // Every notification is delivered, including one at the size already
+    // delivered: the size is read when the notification arrives, so a terminal
+    // that shrank and grew back reads as unchanged while its emulator has
+    // already dropped and blanked the rows it lost.
     function deliverResize(size: ReplTerminalSize): void {
-      if (
-        delivered !== undefined &&
-        delivered.columns === size.columns &&
-        delivered.rows === size.rows
-      ) {
-        // The same size twice is the same frame twice. Terminals report a
-        // resize both in band and out of band, and either one is enough.
-        return;
-      }
-      delivered = size;
       events.send({ kind: "resize", size });
     }
 

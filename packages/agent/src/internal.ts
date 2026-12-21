@@ -49,6 +49,8 @@ interface AgentInternalApi {
    * answers, through the coordinator delivered to the installed provider.
    */
   sessionUse: Session | undefined;
+  /** The authored name of the enclosing `<Session name>`, if any. */
+  sessionName: string | undefined;
   /**
    * How long a prompt beneath an `<AgentProvider timeout>` may take, in
    * milliseconds; undefined when nothing declared one.
@@ -102,6 +104,7 @@ export const AgentInternal: Api<AgentInternalApi> = createApi<AgentInternalApi>(
   defaultAgentName: undefined,
   permissionMode: "deny-all",
   sessionUse: undefined,
+  sessionName: undefined,
   promptTimeout: undefined,
   promptPublisher: undefined,
   // deno-lint-ignore require-yield

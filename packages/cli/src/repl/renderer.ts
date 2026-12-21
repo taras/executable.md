@@ -24,7 +24,9 @@
  * So there are exactly two instances, acquired once with the resource and reused
  * for every frame. Both are told the same size. Only the drawing instance owns
  * committed display state, and only a capacity refusal replaces an instance —
- * the one that refused, at the size the frame was laid out for.
+ * the one that refused, at the size the frame was laid out for. That state is
+ * discarded whenever the terminal may no longer show it: a resize notification,
+ * even one that returns to the same size, and a frame drawn but not presented.
  *
  * ## Why the geometry is copied
  *
@@ -35,7 +37,14 @@
  */
 
 import { Err, Ok, type Operation, resource, type Result, until } from "effection";
-import { createTerm, type Op, type PointerEvent, type Term } from "../../generated/tty/mod.js";
+import {
+  createTerm,
+  type Op,
+  type OpenElement,
+  type PointerEvent,
+  type SizingAxis,
+  type Term,
+} from "../../generated/tty/mod.js";
 import type { ReplInputEvent } from "./description.ts";
 import type { ReplBounds } from "./layout.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
@@ -169,6 +178,11 @@ export interface ReplRenderer {
   draw(input: ReplDrawRequest): Operation<Result<ReplRendered>>;
   /** Tell both engines the terminal changed size. */
   resize(size: ReplTerminalSize): void;
+  /**
+   * Say the terminal no longer shows the last committed frame, so the next
+   * committed frame repaints every cell rather than its difference from it.
+   */
+  invalidate(): void;
   /** The last frame committed, for a caller that wants to read it back. */
   last(): ReplRendered | undefined;
   /** How many engines exist, which is two unless a capacity refusal replaced one. */
@@ -253,16 +267,13 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           return scroll === undefined ? [] : [scroll];
         });
         const info = attempt.result.info;
-        const map = mapOf(
-          input.boxes,
-          scrolls,
-          input.regions,
+        const geometry: Geometry =
           published === undefined
             ? info
             : {
                 get: (id) => published.get(id) ?? info.get(id),
-              },
-        );
+              };
+        const map = mapOf(input, scrolls, geometry);
         if (!map.ok) {
           return map;
         }
@@ -293,6 +304,12 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
         drawing.update({ width: next.columns, height: next.rows });
         measuring.update({ width: next.columns, height: next.rows });
       },
+      invalidate() {
+        // The engine has no other way to drop its front buffer: an update to
+        // another size and back is what makes its next render a complete one.
+        drawing.update({ width: current.columns, height: current.rows + 1 });
+        drawing.update({ width: current.columns, height: current.rows });
+      },
       last() {
         return committed;
       },
@@ -315,6 +332,9 @@ type Attempted =
   | { readonly kind: "refused"; readonly capacity: boolean; readonly reason: string };
 
 type PublishedGeometry = Map<string, { bounds: ReplBounds } | undefined>;
+
+/** Where the engine placed each element of the frame just rendered. */
+type Geometry = Pick<ReturnType<Term["render"]>["info"], "get">;
 
 function publishedGeometry(input: ReplDrawRequest): PublishedGeometry | undefined {
   if (input.boxes.length === 0 && input.regions.length === 0 && input.scrolls.length === 0) {
@@ -408,11 +428,11 @@ function idsOf(ops: readonly Op[]): readonly string[] {
  * whole cells is a hit box that disagrees with the text underneath it.
  */
 function mapOf(
-  boxes: readonly ReplDrawnBox[],
+  input: ReplDrawRequest,
   scrolls: readonly Pick<ReplTarget, "id" | "node">[],
-  regions: readonly string[],
-  info: ReturnType<Term["render"]>["info"],
+  info: Geometry,
 ): Result<ReplFrameMap> {
+  const { boxes, regions } = input;
   const targets: ReplTarget[] = [];
   const placed = new Map<string, ReplBounds>();
   for (const box of boxes) {
@@ -420,7 +440,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(box.id, measured.bounds);
+    const checked = integral(box.id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -440,7 +460,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(id, measured.bounds);
+    const checked = integral(id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -453,7 +473,7 @@ function mapOf(
     if (measured === undefined) {
       continue;
     }
-    const checked = integral(scroll.id, measured.bounds);
+    const checked = integral(scroll.id, measured.bounds, input, info);
     if (!checked.ok) {
       return checked;
     }
@@ -522,7 +542,12 @@ function mapOf(
  * cells is a hit box that disagrees with the text underneath it — so a frame
  * that cannot be placed on cell boundaries is a frame this product does not draw.
  */
-function integral(id: string, bounds: ReplBounds): Result<ReplBounds> {
+function integral(
+  id: string,
+  bounds: ReplBounds,
+  input: ReplDrawRequest,
+  geometry: Geometry,
+): Result<ReplBounds> {
   const { x, y, width, height } = bounds;
   if (
     !Number.isInteger(x) ||
@@ -530,15 +555,152 @@ function integral(id: string, bounds: ReplBounds): Result<ReplBounds> {
     !Number.isInteger(width) ||
     !Number.isInteger(height)
   ) {
-    return Err(
-      new ReplRenderError(
-        `the engine placed ${id} at a fractional position ` +
-          `(x=${x}, y=${y}, width=${width}, height=${height}); a cell there would name ` +
-          `a row and column that do not exist`,
-      ),
-    );
+    return Err(fractionalRefusal(id, bounds, input, geometry));
   }
   return Ok(Object.freeze({ x, y, width, height }));
+}
+
+const FIELDS: readonly (keyof ReplBounds)[] = ["x", "y", "width", "height"];
+
+/** Each field that is not a whole cell, with the exact value the engine gave it. */
+function fractions(bounds: ReplBounds): readonly string[] {
+  return FIELDS.filter((field) => !Number.isInteger(bounds[field])).map(
+    (field) => `${field}=${bounds[field]}`,
+  );
+}
+
+/** The enclosing elements a refusal names, counting the refused element itself. */
+const ANCESTRY_LIMIT = 6;
+const ID_LIMIT = 64;
+
+/**
+ * The fractional refusal, with what locating it needs.
+ *
+ * Built only once a frame is refused, from the ops and geometry of the render
+ * that was refused, so it costs a committed frame nothing. It names the
+ * element, its bounds, the fields that are not whole, the size the frame
+ * requested, and the refused element's enclosing elements nearest first with
+ * their raw bounds and the props that decide placement. Text content is never
+ * quoted: a frame carries what a person typed.
+ *
+ * Only the requested size is reported. The engine exposes no size of its own,
+ * and the size last told to the engines is not the size of one rebuilt to fit
+ * this frame, so naming it would describe an engine that may not have drawn.
+ */
+function fractionalRefusal(
+  id: string,
+  bounds: ReplBounds,
+  input: ReplDrawRequest,
+  geometry: Geometry,
+): ReplRenderError {
+  const { x, y, width, height } = bounds;
+  const lines = [
+    "Layout error · a frame requires whole terminal cells",
+    `  Element: ${id}`,
+    `  Bounds: x=${x}, y=${y}, width=${width}, height=${height}`,
+    `  Fraction: ${fractions(bounds).join(", ")}`,
+    `  Viewport: ${input.size.columns}x${input.size.rows} (requested)`,
+  ];
+  const ancestry = ancestryOf(input.ops, id);
+  if (ancestry === undefined) {
+    lines.push("  Enclosing layout unavailable");
+  } else {
+    lines.push("  Enclosing layout, nearest first:");
+    const nearest = ancestry.slice(-ANCESTRY_LIMIT).toReversed();
+    for (const element of nearest) {
+      lines.push(`    ${describeElement(element, geometry)}`);
+    }
+    const above = ancestry.length - nearest.length;
+    if (above > 0) {
+      lines.push(`    … ${above} more enclosing`);
+    }
+  }
+  return new ReplRenderError(lines.join("\n"));
+}
+
+/** The open elements enclosing one id, outermost first and ending with it. */
+function ancestryOf(ops: readonly Op[], id: string): readonly OpenElement[] | undefined {
+  const open: OpenElement[] = [];
+  for (const op of ops) {
+    if ("id" in op) {
+      open.push(op);
+      if (op.id === id) {
+        return open;
+      }
+    } else if (!("content" in op) && !("data" in op)) {
+      open.pop();
+    }
+  }
+  return undefined;
+}
+
+function describeElement(element: OpenElement, geometry: Geometry): string {
+  const name = element.id.length > ID_LIMIT ? `${element.id.slice(0, ID_LIMIT)}…` : element.id;
+  const measured = geometry.get(element.id)?.bounds;
+  const parts = [
+    measured === undefined
+      ? `${name} unmeasured`
+      : `${name} (${measured.x}, ${measured.y}) ${measured.width}x${measured.height}`,
+  ];
+  const layout = element.layout;
+  if (layout !== undefined) {
+    if (layout.width !== undefined) {
+      parts.push(`width ${describeAxis(layout.width)}`);
+    }
+    if (layout.height !== undefined) {
+      parts.push(`height ${describeAxis(layout.height)}`);
+    }
+    if (layout.direction !== undefined) {
+      parts.push(layout.direction);
+    }
+    if (layout.alignX !== undefined) {
+      parts.push(`alignX ${layout.alignX}`);
+    }
+    if (layout.alignY !== undefined) {
+      parts.push(`alignY ${layout.alignY}`);
+    }
+    const padding = layout.padding;
+    if (padding !== undefined) {
+      const { top = 0, right = 0, bottom = 0, left = 0 } = padding;
+      if (top !== 0 || right !== 0 || bottom !== 0 || left !== 0) {
+        parts.push(`padding ${top} ${right} ${bottom} ${left}`);
+      }
+    }
+    if (layout.gap !== undefined && layout.gap !== 0) {
+      parts.push(`gap ${layout.gap}`);
+    }
+  }
+  const floating = element.floating;
+  if (floating !== undefined) {
+    parts.push(
+      `floating ${floating.attachTo ?? "none"} offset (${floating.x ?? 0}, ${floating.y ?? 0})`,
+    );
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * One sizing axis as the engine reads it.
+ *
+ * A fit or grow bound of zero is the engine's "none": `fit()` and `grow()`
+ * default both bounds to zero and the engine encodes an absent maximum as zero,
+ * so only a positive bound constrains anything and only a positive bound is
+ * named.
+ */
+function describeAxis(axis: SizingAxis): string {
+  switch (axis.type) {
+    case "fixed":
+    case "percent":
+      return `${axis.type}(${axis.value})`;
+    case "fit":
+    case "grow": {
+      const bounds = [
+        ...(axis.min !== undefined && axis.min > 0 ? [`min ${axis.min}`] : []),
+        ...(axis.max !== undefined && axis.max > 0 ? [`max ${axis.max}`] : []),
+      ];
+      return bounds.length === 0 ? axis.type : `${axis.type}(${bounds.join(", ")})`;
+    }
+  }
 }
 
 /** The pointer member of the normalized union, which is all this can produce. */

@@ -157,11 +157,11 @@ export function* performCommit(
     gitRefused(COMMIT, "empty-index");
   }
 
-  const { git, workingDirectory, directory } = checkout;
+  const { git, directory } = checkout;
   const committedAt = Math.floor(Date.now() / 1000);
   yield* commitIndex(git, {
     operation: COMMIT,
-    workingDirectory,
+    checkout: directory,
     message,
     committedAt,
     ...(identity === undefined ? {} : { identity }),

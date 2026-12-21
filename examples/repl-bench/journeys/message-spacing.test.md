@@ -9,6 +9,7 @@
         <Let as="edge" value={size[0] === 160 ? "│   " : "   "} />
         <Terminal.WaitForText text={edge+"[S] Label checked."} />
         <Terminal.WaitForText text="Stop" present={false} />
+        <Terminal.WaitForText text={edge+"[S] Automatic feedback"} />
         <Terminal.WaitForText text={edge+"[S] Label checked."} as="settled" />
         <Let as="left" value={size[0] === 160 ? settled.column + 1 : 0} />
         <Let as="blank" value={" ".repeat(size[0] - left)} />
@@ -17,9 +18,10 @@
         <Terminal.WaitForText text="Reading its label." endOfLine={true} as="last" />
         <Terminal.WaitForText text="↳ [X] REPL.Bindings" as="bindings" />
         <Terminal.WaitForText text="↳ [X] REPL.Environment" as="environment" />
-        <AssertEquals actual={[bindings.row-last.row,environment.row-bindings.row,settled.row-environment.row]} expected={[1,1,2]} />
+        <Terminal.WaitForText text={edge+"[S] Automatic feedback"} row={environment.row-1} />
+        <AssertEquals actual={[bindings.row-last.row,environment.row-bindings.row,settled.row-environment.row]} expected={[1,3,2]} />
         <If condition={size[0] === 72}>
-          <Terminal.Scroll at={environment} delta={-1} />
+          <Terminal.Scroll at={environment} delta={-2} />
         </If>
         <Terminal.WaitForText text={edge+"[S] Parcel list ready."} as="ready" />
         <Terminal.WaitForText text="│[U] Check the parcel." as="person" />

@@ -398,9 +398,12 @@ export function indexTree(git: GitSession, directory: string): Operation<string 
 export interface BranchSwitch {
   /** The component this is performed for, as a document writes it. */
   readonly operation: string;
-  /** Where the command runs. */
-  readonly workingDirectory: string;
-  /** The checkout the command answers about. */
+  /**
+   * The selected checkout's root, where the command runs and what it answers
+   * about. Never the element's own directory: Git discovers its repository
+   * upward from where it runs, and a directory inside a nested repository would
+   * switch that one instead.
+   */
   readonly checkout: string;
   readonly branch: string;
   /** The commit a missing branch is created at, or `undefined` when it exists. */
@@ -411,7 +414,7 @@ export function* switchBranch(git: GitSession, request: BranchSwitch): Operation
   const { branch, start } = request;
   const outcome = yield* git.run(
     start === undefined ? ["switch", branch, "--"] : ["switch", "--create", branch, start, "--"],
-    request.workingDirectory,
+    request.checkout,
   );
   if (outcome.code !== 0) {
     const refusal = switchFailure(outcome);
@@ -432,11 +435,22 @@ export function* switchBranch(git: GitSession, request: BranchSwitch): Operation
 }
 
 /**
- * Stage exactly these pathspecs, from the directory the element was written in.
+ * Stage exactly these pathspecs, from the directory the element was written in,
+ * into the index of the checkout that was selected.
  *
  * One command for the whole array. `--` separates the pathspecs from the
  * options, so an entry that reads as a flag is still a pathspec, and Git's own
  * magic keeps its ordinary meaning.
+ *
+ * The repository is named rather than discovered. Git finds `.git` upward from
+ * where it runs, so a working directory inside a nested repository would
+ * otherwise stage into that repository instead of the selected checkout.
+ * Naming the checkout's administration and work tree keeps the pathspecs
+ * exactly as written — read relative to the working directory, magic and all,
+ * and quoted back verbatim in the diagnostics the refusals below are selected
+ * from — while the index they reach is always the selected checkout's. The
+ * names travel as `GIT_DIR` and `GIT_WORK_TREE` rather than as options, so the
+ * command's first argument is still `add` to whatever reads it.
  *
  * **Native Git is not all-or-none here.** A command naming an ignored path
  * stages everything else it matched and *then* refuses, so the index it leaves
@@ -455,10 +469,14 @@ export function* addPaths(
   request: {
     readonly operation: string;
     readonly workingDirectory: string;
+    /** The selected checkout's root, whose index is staged. */
+    readonly checkout: string;
     readonly paths: readonly string[];
   },
 ): Operation<void> {
-  const outcome = yield* git.run(["add", "--", ...request.paths], request.workingDirectory);
+  const outcome = yield* git.run(["add", "--", ...request.paths], request.workingDirectory, {
+    variables: { GIT_DIR: `${request.checkout}/.git`, GIT_WORK_TREE: request.checkout },
+  });
   if (outcome.code !== 0) {
     const refusal = addFailure(outcome, request.paths);
     if (refusal === undefined) {
@@ -640,8 +658,12 @@ export function* commonDirectory(
 export interface IndexCommit {
   /** The component this is performed for, as a document writes it. */
   readonly operation: string;
-  /** Where the command runs. */
-  readonly workingDirectory: string;
+  /**
+   * The selected checkout's root, where the command runs. Never the element's
+   * own directory: Git discovers its repository upward from where it runs, and
+   * a directory inside a nested repository would commit that one instead.
+   */
+  readonly checkout: string;
   /** The canonical message bytes, exactly as they are to be committed. */
   readonly message: string;
   readonly committedAt: number;
@@ -660,7 +682,7 @@ export interface IndexCommit {
 export function* commitIndex(git: GitSession, request: IndexCommit): Operation<void> {
   const outcome = yield* git.run(
     ["commit", "--cleanup=verbatim", "--no-gpg-sign", "--file", "-"],
-    request.workingDirectory,
+    request.checkout,
     {
       input: request.message,
       committedAt: request.committedAt,

@@ -351,6 +351,7 @@ export function* useCountingRenderer(size: ReplTerminalSize): Operation<ReplCoun
     resize: (next) => renderer.resize(next),
     last: () => renderer.last(),
     engines: () => renderer.engines(),
+    invalidate: () => renderer.invalidate(),
     measures: () => measures,
     texts: () => texts,
     draws: () => draws,

@@ -17,7 +17,7 @@
       <ReplBench.WaitForText text="entry fixture label" />
       <ReplBench.WaitForText text="(https://e.test/e)" />
       <ReplBench.WaitForText text="3. [x] entry task step" />
-      <ReplBench.WaitForText text="  entry fence indent" />
+      <ReplBench.WaitForText text={entry.text.match(/^[ \t]*entry fence indent/m)[0]} />
       <ReplBench.WaitForText text="Entry fixture end." />
 
       <ReplBench.WaitForText text="[S] Markdown fixture receipt read." as="receipt" />
