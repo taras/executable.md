@@ -221,9 +221,12 @@ describe("REPL includes through the production source terminal", () => {
     yield* scoped(function* () {
       const pty = yield* allocate(line([location, ...includes]), home);
       yield* showing(pty, "Ready for Round 3", REACH_MS);
-      yield* click(pty, "› Round 2");
-      yield* showing(pty, "1. [ok]", ACT_MS);
-      yield* click(pty, "1. [ok]");
+      // An earlier Round is chosen from inline History.
+      yield* click(pty, "History");
+      yield* showing(pty, "1–2", ACT_MS);
+      yield* click(pty, "1–2");
+      yield* showing(pty, "1 ✓", ACT_MS);
+      yield* click(pty, "1 ✓");
       yield* showing(pty, "First greeting rendered.", ACT_MS);
       yield* showing(pty, "External-only rendered.", ACT_MS);
       yield* click(pty, "Source");
@@ -351,22 +354,24 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* pty.type(`\x1b[<0;${column + 1};${row + 1}m`);
       yield* sleep(150);
     }
-    /** Open the Entries catalog, which is a drawer over the reading. */
-    function* openCatalog(pty: Pty): Operation<void> {
+    /** Open the Round's recorded steps from the innermost breadcrumb. */
+    function* openSteps(pty: Pty): Operation<void> {
       const screen = yield* pty.shows();
-      const heading = screen.find((line) => /› (Entry|Round) 1/.test(line));
+      const heading = screen.find((line) => /› Round 1/.test(line));
       if (!heading) {
         throw new Error(`the selected work breadcrumb is missing: ${JSON.stringify(screen)}`);
       }
       yield* activateLabel(pty, heading.slice(heading.lastIndexOf("›")).trim().split(/ {2,}/)[0]);
-      yield* showing(pty, "1. [ok]", ACT_MS);
+      yield* showing(pty, "OwnerLeaf #2", ACT_MS);
+      // The steps are on the History row; no Entries catalog opens.
+      expect((yield* pty.shows()).some((line) => line.includes("1. [ok]"))).toBe(false);
     }
     function* inspect(pty: Pty): Operation<void> {
       for (const [index, expected] of ["first", "second"].entries()) {
-        // The scopes an entry holds are rows of its catalog, under the entry
-        // itself — and choosing one closes the drawer, so each pass opens it.
-        yield* openCatalog(pty);
-        yield* activateLabel(pty, "component OwnerLeaf", index);
+        // Each call to the nested component is its own recorded step.
+        yield* openSteps(pty);
+        yield* activateLabel(pty, `OwnerLeaf #${index + 1}`);
+        yield* showing(pty, "› OwnerLeaf", ACT_MS);
         yield* showingAcross(pty, '<OwnerWrapper input="first"', ACT_MS);
         yield* showingAcross(pty, '<OwnerWrapper input="second"', ACT_MS);
         yield* activateLabel(pty, "BINDINGS");
@@ -376,8 +381,8 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
         yield* pty.type("\x1b");
         yield* sleep(150);
       }
-      yield* openCatalog(pty);
-      yield* activateLabel(pty, "1. [ok]");
+      // The Round heading returns to the Round's own reading.
+      yield* activateLabel(pty, "› Round 1");
       yield* showing(pty, "first/second", ACT_MS);
       // The entry's own result is its Output; the pane opens on its Input.
       yield* showing(pty, "entry-1 Input", ACT_MS);
@@ -390,6 +395,10 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
         yield* pty.type("\x1b");
         yield* sleep(150);
       }
+      // The saved location names the second nested call.
+      yield* openSteps(pty);
+      yield* activateLabel(pty, "OwnerLeaf #2");
+      yield* showing(pty, "› OwnerLeaf", ACT_MS);
     }
     function* finish(pty: Pty): Operation<string> {
       yield* activateLabel(pty, "[exit]");
@@ -418,6 +427,14 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     yield* scoped(function* () {
       const pty = yield* allocate(line([location]), home);
       yield* showing(pty, "Ready for Round 2", REACH_MS);
+      // The saved component location reopens read-only on its own reading.
+      yield* showing(pty, "› OwnerLeaf", ACT_MS);
+      yield* activateLabel(pty, "BINDINGS");
+      yield* activateLabel(pty, "answered");
+      yield* showing(pty, "[close]", ACT_MS);
+      yield* showing(pty, JSON.stringify("second"), ACT_MS);
+      yield* pty.type("\x1b");
+      yield* sleep(150);
       yield* inspect(pty);
       yield* finish(pty);
     });

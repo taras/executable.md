@@ -21,6 +21,7 @@ import {
   initialState,
   NO_AGENT,
   reduceRepl,
+  stateFor,
   viewFor,
   withWorkspace,
   workspaceOf,
@@ -31,12 +32,14 @@ import type { ReplQuestion } from "../src/repl/elicitation.ts";
 import { EntrySegmentStream } from "../src/repl/entries.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { entryInitialBindings, projectRepl } from "../src/repl/model.ts";
-import type { ReplModel, ReplRecord } from "../src/repl/model.ts";
+import type { ReplModel, ReplRecord, ReplScope } from "../src/repl/model.ts";
 import { navigationOf, numbered } from "../src/repl/navigation.ts";
 import type { ReplHistoryNavigation } from "../src/repl/navigation.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
+import { encodeLocation } from "../src/repl/route.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { emptyModel, projected } from "./fixtures/repl/journals.ts";
+import { ownerRun } from "./fixtures/repl/source-ownership.ts";
 import { usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 
@@ -523,17 +526,7 @@ describe("History round controls", () => {
       const head = initialState("history-rounds-modal");
       const before = yield* presenter.commit(viewOf(scene, head));
       expect(before.keys).toContain("footer:history");
-      const catalog = reduceRepl(head, { kind: "open-catalog" }, settled, LIVE_SETTLED).state;
-      expect(catalog.catalog).toBe(true);
-      const covered = yield* presenter.commit(viewOf(scene, catalog));
-      expect(covered.keys).not.toContain("footer:history");
-      expect(covered.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
-      expect(covered.keys).toContain("footer:exit");
-      const exit = covered.nodeOf("footer:exit");
-      expect(covered.targets.some((one) => one.node === exit)).toBe(true);
-      yield* focusOn(scene, catalog, "footer:exit");
-
-      // A live question's drawer covers the screen the same way.
+      // A live question's drawer covers the screen.
       const asking = sceneOf(presenter, settled, size, {
         ...LIVE_SETTLED,
         running: true,
@@ -550,7 +543,10 @@ describe("History round controls", () => {
       ).state;
       const answering = yield* presenter.commit(viewOf(asking, question));
       expect(answering.keys).not.toContain("footer:history");
+      expect(answering.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
       expect(answering.keys).toContain("footer:exit");
+      const exit = answering.nodeOf("footer:exit");
+      expect(answering.targets.some((one) => one.node === exit)).toBe(true);
       expect(presenter.grid.rows().filter((row) => row.includes("Positions"))).toEqual([]);
     }
   });
@@ -694,4 +690,128 @@ describe("History round controls", () => {
       expect(waitingFrame.keys).toContain("footer:asked");
     }
   });
+});
+
+/** Each nested occurrence under one scope, depth first, with the path that selects it. */
+function occurrences(
+  scope: ReplScope,
+  path: readonly string[],
+): readonly { readonly scope: ReplScope; readonly path: readonly string[] }[] {
+  return scope.scopes.flatMap((child) => [
+    { scope: child, path: [...path, child.key] },
+    ...occurrences(child, [...path, child.key]),
+  ]);
+}
+
+/** The answer one saved OwnerLeaf reading holds. */
+function answerOf(view: ReplView): unknown {
+  return view.selection.scope?.elicitations.map((one) => one.answer);
+}
+
+/**
+ * Activate one recorded step, paging the History row toward it first.
+ *
+ * A narrow row pages its steps, so a step on a later page is reached through
+ * the row's own `›` control by the same method.
+ */
+function* activateStep(
+  scene: Scene,
+  state: ReplState,
+  key: string,
+  method: Method,
+): Operation<ReplState> {
+  let current = state;
+  let observed = yield* frame(scene, current, { history: true, live: false });
+  for (let turn = 0; turn < 10 && !observed.keys.includes(key); turn += 1) {
+    expect(observed.keys).toContain("rail:page:›");
+    current = yield* activate(scene, observed, current, "rail:page:›", method);
+    observed = yield* frame(scene, current, { history: true, live: false });
+  }
+  return yield* activate(scene, observed, current, key, method);
+}
+
+describe("Nested Round components through recorded steps (#1781)", () => {
+  for (const size of [WIDE, NARROW]) {
+    for (const method of ["pointer", "keyboard"] as const) {
+      it(`opens each saved nested occurrence from the Round heading by ${method} at ${size.columns}x${size.rows}`, function* () {
+        yield* useTempFileCompiler();
+        const run = yield* ownerRun();
+        const model = projected(run.events);
+        const round = model.entries[0];
+        const nested = occurrences(round.scope, [round.key]);
+        expect(nested.map((one) => one.scope.name)).toEqual([
+          "OwnerWrapper",
+          "OwnerLeaf",
+          "OwnerWrapper",
+          "OwnerLeaf",
+        ]);
+        const leaves = nested.filter((one) => one.scope.name === "OwnerLeaf");
+        const presenter = yield* usePresenter(size);
+        const scene = sceneOf(presenter, model, size);
+
+        let state = initialState("round-steps");
+        let observed = yield* frame(scene, state, { history: true, live: false });
+        expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("Round 1");
+
+        // The Round heading is the innermost breadcrumb here, and it opens the
+        // Round's recorded steps on the History row: no catalog, no drawer.
+        const heading = state.route;
+        state = yield* activate(scene, observed, state, "work:crumbs", method);
+        expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        // Opening the steps is presentation: the reading and location stand.
+        expect(state.route).toEqual(heading);
+        observed = yield* frame(scene, state, { history: true, live: false });
+        expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
+        expect(presenter.grid.rows().filter((row) => /\[close\]|1\. \[ok\]/.test(row))).toEqual([]);
+        expect(observed.keys.filter((key) => key.startsWith("entry:") || key.startsWith("scope:"))).toEqual([]);
+
+        const readings: unknown[] = [];
+        for (const one of nested) {
+          state = yield* activateStep(scene, state, `rail:step:${one.scope.marker}`, method);
+          expect(state.route.scopes).toEqual(one.path);
+          expect(state.route.at).toBeUndefined();
+          expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+          expect(state.restore).toEqual({ kind: "reveal", key: `rail:step:${one.scope.marker}` });
+          observed = yield* frame(scene, state, { history: true, live: false });
+          expect(drawnLabel(presenter, observed, "footer:history")).toBe("Round 1");
+          expect(drawnLabel(presenter, observed, "work:crumbs")).toContain(one.scope.name);
+          if (one.scope.name === "OwnerLeaf") {
+            readings.push(answerOf(viewOf(scene, state)));
+          }
+        }
+        // Two calls to one component open their own saved readings.
+        expect(readings).toEqual([["first"], ["second"]]);
+
+        // The innermost breadcrumb of a nested reading opens the same steps.
+        const reopened = yield* activate(scene, observed, state, "work:crumbs", method);
+        expect(reopened.historyLevel).toMatchObject({ level: "steps", order: 1 });
+        expect(reopened.route.scopes).toEqual(leaves[1].path);
+
+        // History stays usable while the component is read.
+        state = yield* activate(scene, observed, state, "footer:history", method);
+        expect(state.historyLevel?.level).toBe("rounds");
+        expect(state.route.scopes).toEqual(leaves[1].path);
+        observed = yield* frame(scene, state, { history: true, live: false });
+        expect(observed.keys).toContain("rail:round:1");
+        state = yield* activate(scene, observed, state, "rail:round:1", method);
+        expect(state.route.scopes).toEqual([round.key]);
+        expect(state.historyLevel).toMatchObject({ level: "steps", order: 1 });
+
+        // The saved component address reopens read-only on its own reading.
+        const location = encodeLocation({
+          ...state.route,
+          scopes: Object.freeze([...leaves[0].path]),
+          tab: undefined,
+        });
+        const restored = stateFor(location);
+        if (!restored.ok) {
+          throw restored.error;
+        }
+        expect(restored.value.route.scopes).toEqual(leaves[0].path);
+        expect(answerOf(viewOf(scene, restored.value))).toEqual(["first"]);
+        observed = yield* frame(scene, restored.value, { history: true, live: false });
+        expect(drawnLabel(presenter, observed, "work:crumbs")).toContain("OwnerLeaf");
+      });
+    }
+  }
 });

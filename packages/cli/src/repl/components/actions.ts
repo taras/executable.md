@@ -161,16 +161,18 @@ export type ReplAction =
   /** Show or put away the selected Round's recorded steps, without reading anything. */
   | { readonly kind: "history-steps"; readonly entry: string; readonly open: boolean }
   /**
-   * Open the Entries catalog over this reading.
+   * Show one Round's recorded steps on the History row.
    *
-   * Presentation and a selection of the Entries reading, and nothing else: no
-   * scope, marker, conversation filter or draft moves, and nothing is
-   * submitted, appended or asked of a provider. What changes a destination is
-   * activating a row inside it.
+   * Presentation only: the reading, location, drafts and filter stay as they
+   * are, and nothing is submitted, appended or asked of a provider.
    */
-  | { readonly kind: "open-catalog" }
-  /** Put the Entries catalog away, leaving the reading exactly as it stands. */
-  | { readonly kind: "close-catalog" }
+  | { readonly kind: "open-round-steps"; readonly entry: string }
+  /** Read one recorded nested occurrence and keep the Round's steps showing. */
+  | {
+      readonly kind: "history-scope";
+      readonly scopes: readonly string[];
+      readonly marker: string;
+    }
   | { readonly kind: "select-surface"; readonly surface: ReplSurface }
   /**
    * Read one of the two right-hand panes.

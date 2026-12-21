@@ -163,9 +163,9 @@ function viewOf(
  */
 interface Application {
   readonly presenter: Presenter;
-  /** The state a person reaches by opening the Entries catalog from the first screen. */
+  /** The state a person reaches by opening the first binding's drawer from the first screen. */
   readonly opened: ReplState;
-  /** The state after the catalog is put away again. */
+  /** The state after that drawer is closed again. */
   readonly closed: ReplState;
   /**
    * Commit one screen at one size, composed from the focus the tree answers with.
@@ -182,15 +182,41 @@ interface Application {
 function* useApplication(model: ReplModel, size: ReplTerminalSize = WIDE): Operation<Application> {
   const presenter = yield* usePresenter(size);
   const first = initialState("reference");
-  const opened = reduceRepl(first, { kind: "open-catalog" }, model, IDLE).state;
+  const opened = (): ReplState => {
+    const entry = model.entries.find((one) => one.scope.bindings.length > 0);
+    const binding = entry?.scope.bindings[0]?.name;
+    if (entry === undefined || binding === undefined) {
+      throw new Error("this model has no binding whose drawer could open");
+    }
+    const reading = reduceRepl(
+      first,
+      { kind: "select-scope", scopes: [entry.key] },
+      model,
+      IDLE,
+    ).state;
+    const drawn = reduceRepl(
+      reading,
+      { kind: "open-drawer", drawer: { kind: "binding", name: binding } },
+      model,
+      IDLE,
+    );
+    if (drawn.state.route.drawers.length === 0) {
+      throw new Error(`the ${binding} drawer did not open: ${drawn.state.refusal}`);
+    }
+    return drawn.state;
+  };
   let current = size;
   return {
     presenter,
-    opened,
-    closed: reduceRepl(opened, { kind: "close-catalog" }, model, IDLE).state,
+    get opened() {
+      return opened();
+    },
+    get closed() {
+      return reduceRepl(opened(), { kind: "close-drawer" }, model, IDLE).state;
+    },
     *commit(options = {}) {
       if (presenter.last() === undefined && options.state !== undefined) {
-        // A command opens on its first screen, and a catalog is opened from it.
+        // A command opens on its first screen, and a drawer is opened from it.
         yield* presenter.commit(viewOf(model, current));
       }
       const at = options.size ?? current;
@@ -387,7 +413,7 @@ describe("REPL terminal: responsive semantic frames", () => {
   });
 
   it("F1: a narrow frame routes one content surface and keeps the drawer and footer", function* () {
-    const app = yield* useApplication(yield* emptyModel(), NARROW);
+    const app = yield* useApplication(yield* referenceModel(), NARROW);
     const frame = yield* app.commit();
 
     expect(frame.committed.manifest.profile).toBe("narrow");
@@ -422,8 +448,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(layer.x + layer.width).toBeLessThanOrEqual(body.x + body.width);
     expect(layer.y + layer.height).toBeLessThanOrEqual(body.y + body.height);
     // Its title, admitted content and the way out.
-    expect(app.presenter.grid.textIn(layer).join("\n")).toContain("Entries");
-    expect(keysInside(app.presenter, opened, layer)).toEqual(["drawer:close"]);
+    expect(keysInside(app.presenter, opened, layer)).toContain("drawer:close");
     const history = opened.regionOf("box:history");
     if (history === undefined) {
       throw new Error("the narrow drawer lost its History band");
@@ -1052,11 +1077,11 @@ describe("REPL terminal: frame and renderer ownership", () => {
     const before = yield* app.commit({ state: app.opened });
     const going = tree.mounted().find((id) => tree.keyOf(id) === "drawer:close");
     if (going === undefined) {
-      throw new Error("the catalog's Close is mounted before the removal");
+      throw new Error("the drawer's Close is mounted before the removal");
     }
     expect(before.keys).toContain("drawer:close");
 
-    // The reading loses the catalog, and the next frame is committed from it.
+    // The reading loses the drawer, and the next frame is committed from it.
     const after = yield* app.commit({ state: app.closed });
     expect(tree.mounted()).not.toContain(going);
 
@@ -2339,7 +2364,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     // footer's way out belongs to that chain: it stays reachable from inside
     // an open drawer, where it belongs to that drawer. A drawer offers no
     // History launcher.
-    const app = yield* useApplication(yield* emptyModel(), WIDE);
+    const app = yield* useApplication(yield* referenceModel(), WIDE);
     const opened = yield* app.commit({ state: app.opened });
     const owned = new Set([
       ...keysInside(app.presenter, opened, opened.regionOf(LAYER)),
@@ -2411,7 +2436,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     // Focus is inside the drawer, on a row that has no use for text.
     const closer = tree.mounted().find((id) => tree.keyOf(id) === "drawer:close");
     if (closer === undefined) {
-      throw new Error("the catalog's Close is mounted");
+      throw new Error("the drawer's Close is mounted");
     }
     yield* tree.dispatch({ kind: "key", key: "Backtab" });
     yield* tree.dispatch({ kind: "key", key: "Backtab" });
@@ -2626,10 +2651,10 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const rendered = frame.committed.rendered;
 
     const removed = rendered.map.targets.find(
-      (target) => tree.keyOf(target.node) === "scope:entry-1/generated-1",
+      (target) => tree.keyOf(target.node) === "drawer:close",
     );
     if (removed === undefined) {
-      throw new Error("the generated scope row is drawn and targetable");
+      throw new Error("the drawer's Close is drawn and targetable");
     }
 
     const shorter = yield* app.commit({ state: app.closed });

@@ -1511,23 +1511,9 @@ export interface ReplState {
    */
   readonly historySteps?: { readonly entry: string; readonly first?: string };
   /**
-   * Whether the Entries catalog is open over this reading.
-   *
-   * Process-local, beside the question form and the conversation chooser, and
-   * for the same reason: a drawer somebody has open is a fact about them
-   * standing in front of this terminal, not part of the location. A printed
-   * location carries which entry and which scope are being read — the
-   * destinations — and never the overlay somebody reached them through.
-   *
-   * It is a presentation and nothing more. Opening it selects the Entries
-   * reading and changes no scope, no marker, no filter and neither draft; what
-   * changes a destination is activating a row in it.
-   */
-  readonly catalog: boolean;
-  /**
    * Whether the Bindings pane reads the selected entry's Input or its Output.
    *
-   * Process-local and absent from the location, like the catalog. It is a way
+   * Process-local and absent from the location. It is a way
    * of reading every entry, so selecting another entry or history position
    * keeps it, and an entry finishing never changes it.
    */
@@ -2318,7 +2304,7 @@ function permissionReturned(state: ReplState): ReplState {
  * Whether nothing modal stands where an arriving permission would be presented.
  *
  * Read from state rather than from a frame, and conservatively: a held form,
- * Configure, the catalog, a discard confirmation, an inspection or any route
+ * Configure, a discard confirmation, an inspection or any route
  * drawer counts as occupied, so an arriving request never covers input somebody
  * is in the middle of. A frozen position is never free, because the live head's
  * requests do not reach it.
@@ -2339,7 +2325,6 @@ export function permissionPresentable(state: ReplState, focused?: string): boole
     state.permission === undefined &&
     state.route.drawers.length === 0 &&
     state.confirmingDiscard !== true &&
-    !state.catalog &&
     state.asking?.open !== true &&
     !state.configuring.open &&
     state.inspection === undefined
@@ -2423,7 +2408,6 @@ export function initialState(execution: string): ReplState {
     revisions: initialRevisions(),
     takenOver: false,
     filtering: false,
-    catalog: false,
     bindingsView: "input",
   });
 }
@@ -2473,9 +2457,6 @@ export function stateFor(location: string): Result<ReplState> {
       // Closed, for the same reason: a reader arriving at a location is shown
       // the conversation it names, not somebody else's open chooser.
       filtering: false,
-      // And closed for the same reason again: a location names where somebody
-      // got to, never the overlay they opened on the way.
-      catalog: false,
       bindingsView: "input",
       // A location that names a recorded step reopens with the steps it was
       // chosen from showing, on the page that holds it.
@@ -2856,9 +2837,7 @@ export function reduceRepl(
                       ? "scroll-configure"
                       : asking !== undefined
                         ? "scroll-sidekick-question"
-                        : state.catalog
-                          ? "scroll-entries"
-                          : "scroll"
+                        : "scroll"
                     : undefined;
       return kind === undefined
         ? settled(given)
@@ -2893,9 +2872,7 @@ export function reduceRepl(
               ? "scroll-configure"
               : asking !== undefined
                 ? "scroll-sidekick-question"
-                : state.catalog
-                  ? "scroll-entries"
-                  : "scroll";
+                : "scroll";
       return reduceRepl(state, { kind, delta }, model, live, admission, presented);
     }
     // Typing is always typing the *next* entry. Which entry is selected, and
@@ -3174,10 +3151,6 @@ export function reduceRepl(
         },
         live,
       );
-      // A choice that was accepted is what the catalog was open for, so it
-      // closes behind it and the reading it chose is what a reader is left
-      // looking at. A refused one changes nothing, the catalog included: the
-      // row they pressed is still there to press again.
       const entry = model.entries.at(-1);
       let pinned = action.occurrence;
       if (
@@ -3217,7 +3190,7 @@ export function reduceRepl(
             state: Object.freeze({
               ...chosen.state,
               restore:
-                state.catalog || action.occurrence !== undefined
+                action.occurrence !== undefined
                   ? {
                       kind: "reveal" as const,
                       key: "work:crumbs",
@@ -3225,7 +3198,6 @@ export function reduceRepl(
                   : chosen.state.restore,
               historySteps: undefined,
               pinnedDocument,
-              catalog: false,
               inspection: undefined,
               conversationReturn: undefined,
               draftOpen: false,
@@ -3248,7 +3220,10 @@ export function reduceRepl(
             restore: { kind: "reveal", key: action.first },
           });
     case "history-step":
-      return navigate(state, model, { ...state.route, tab: undefined, step: action.marker }, live);
+      return navigate(state, model, {
+        ...state.route, tab: undefined, step: action.marker,
+        scopes: state.historySteps ? [state.historySteps.entry] : state.route.scopes,
+      }, live);
     case "history-steps":
       return settled({
         ...state,
@@ -3282,31 +3257,44 @@ export function reduceRepl(
         roundReveal: { entry: action.entry },
       });
     }
-    case "open-catalog": {
-      // The Entries reading, selected explicitly, and then the overlay over it.
-      // Everything else this location names stands: the scope path, the history
-      // marker, the conversation filter, the saved chat, both drafts and
-      // whatever is running. Resolved through the same navigation every other
-      // destination goes through, so a reading this history cannot answer for
-      // refuses here rather than opening a catalog over nothing.
-      const opened = navigate(
-        atFirstEntry(state),
+    case "open-round-steps": {
+      // The selected Round's recorded steps, on the History row. A frozen
+      // position keeps its map inert, so it has no steps to open there.
+      if (state.route.at !== undefined) {
+        return refuse(
+          state,
+          "a frozen position shows no recorded steps. Activate [live] to return to the head.",
+        );
+      }
+      const round = model.entries.find((one) => one.key === action.entry);
+      if (round === undefined) {
+        return settled(state);
+      }
+      const step = roundSteps(round)[0];
+      const first = step && historyStepKey(step.marker);
+      return settled({
+        ...state,
+        historySteps: { entry: round.key, first },
+        restore: { kind: "reveal", key: first ?? "footer:history" },
+      });
+    }
+    case "history-scope": {
+      // A nested occurrence opens in the Round reading and its steps stay on
+      // the History row, with focus on the step that opened it.
+      const chosen = reduceRepl(
+        state,
+        { kind: "select-scope", scopes: action.scopes, revealEntries: true },
         model,
-        { ...state.route, surface: "entries", view: undefined },
         live,
       );
-      return opened.state.refusal === undefined
-        ? {
-            ...opened,
-            state: Object.freeze({ ...opened.state, catalog: true }),
-          }
-        : opened;
-    }
-    case "close-catalog": {
-      // Put away, and nothing else put away with it. The scope being read, the
-      // marker, the filter and both drafts are exactly as they were: dismissing
-      // a catalog is not choosing anything in it.
-      return settled(Object.freeze({ ...state, catalog: false }));
+      if (chosen.state.refusal !== undefined) {
+        return chosen;
+      }
+      return settled({
+        ...chosen.state,
+        historySteps: state.historySteps,
+        restore: { kind: "reveal", key: historyStepKey(action.marker) },
+      });
     }
     case "open-drawer": {
       if (action.drawer.kind === "live-elicit") {
@@ -3478,9 +3466,6 @@ export function reduceRepl(
           confirmingDiscard: false,
           restore: { kind: "reveal", key: "footer:input" },
         });
-      }
-      if (state.route.drawers.length === 0 && state.catalog) {
-        return settled({ ...state, catalog: false });
       }
       if (state.route.drawers.length === 0) {
         // Escape over Configure closes Configure, by the one transition its own
@@ -3953,14 +3938,7 @@ export function reduceRepl(
       });
     }
     case "scroll-entries": {
-      // The same rule over the catalog's own measured window — whichever
-      // window this frame actually measured it in. While the catalog is open
-      // over a staged composition the rows are the drawer's, and clamping
-      // against a permanent Entries column that screen does not draw would
-      // clamp against a capacity nobody measured.
-      const window =
-        admission.windows.get(state.catalog ? DRAWER_WINDOW : ENTRIES_WINDOW) ??
-        admission.windows.get(ENTRIES_WINDOW);
+      const window = admission.windows.get(ENTRIES_WINDOW);
       if (window === undefined) {
         return settled({ ...state, refusal: undefined });
       }
@@ -4031,7 +4009,6 @@ export function reduceRepl(
         (state.route.drawers.some((drawer) => drawer.kind !== "live-permission") ||
           state.asking?.open === true ||
           state.configuring.open ||
-          state.catalog ||
           state.confirmingDiscard === true ||
           state.inspection !== undefined);
       const holding = Object.freeze({
@@ -4698,7 +4675,6 @@ function editCaret(
   if (action.purpose !== undefined) {
     const top = state.route.drawers.at(-1);
     const available =
-      !state.catalog &&
       (action.purpose === "sidekick-answer"
         ? top === undefined &&
           asking !== undefined &&
@@ -4773,7 +4749,6 @@ function copyCaretSelection(
   presented: ReplPresented | undefined,
 ): ReplTransition {
   if (
-    state.catalog ||
     state.route.drawers.length > 0 ||
     presented !== undefined ||
     asking !== undefined ||
@@ -5305,14 +5280,6 @@ function chosen(state: ReplState, filter: string | undefined): ReplState {
         ? state.restore
         : Object.freeze({ kind: "focus" as const, key: remembered }),
   };
-}
-
-/** The same state with the catalog's own window back at its first row. */
-function atFirstEntry(state: ReplState): ReplState {
-  return Object.freeze({
-    ...state,
-    viewports: Object.freeze({ ...state.viewports, entries: 0 }),
-  });
 }
 
 /** The same state with the Sessions reading back at its first row. */
@@ -7251,7 +7218,7 @@ export function focusSettled(
   // same question and gets the same answer without a claim to ask it for.
   const revealed =
     claim.startsWith("entry:") || claim.startsWith("scope:")
-      ? admission?.windows.get(presentedCatalog(view) ? DRAWER_WINDOW : ENTRIES_WINDOW)?.from
+      ? admission?.windows.get(ENTRIES_WINDOW)?.from
       : undefined;
   const entries =
     revealed === undefined || revealed === nextState.viewports.entries
@@ -8242,8 +8209,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
    */
   const covered = presentedAsking(view) !== undefined;
   // The staged composition draws the Transcript of agent work on the left and
-  // reaches the catalog through the Round pane's breadcrumbs, so the two
-  // surface headings and the catalog's own rows have no region in it.
+  // reaches a Round's recorded steps through the Round pane's breadcrumbs, so
+  // the two surface headings and the Entries rows have no region in it.
   const workspace = staged(view);
 
   const workCovered = inlineInspectionOpen(view);
@@ -8271,8 +8238,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   );
   // The way between surfaces belongs to neither of them. A narrow frame mounts
   // one outlet, so both controls are described there whichever composition is
-  // drawing it; a wider staged frame reaches the catalog through the selected
-  // work's current breadcrumb instead.
+  // drawing it; a wider staged frame reaches recorded steps through the
+  // selected work's current breadcrumb instead.
   if (workspace === undefined || narrow) {
     items.push(toSessions);
   }
@@ -9262,7 +9229,9 @@ function selectedStepOf(view: ReplView, entry: ReplEntry) {
     return undefined;
   }
   const steps = roundSteps(entry);
-  const index = steps.findIndex((step) => step.marker === view.state.route.step);
+  const index = steps.findIndex(
+    (step) => step.scopes === undefined && step.marker === view.state.route.step,
+  );
   return index >= 0 ? { index, step: steps[index] } : undefined;
 }
 
@@ -10716,22 +10685,6 @@ function presentedConfiguring(view: ReplView): ReplConfiguring | undefined {
 }
 
 /**
- * Whether the Entries catalog is the thing presented over this reading.
- *
- * Three conditions, like the Sidekick's own drawers: no route drawer on top of
- * it, the catalog actually open, and a staged composition to float it over.
- * The ordinary composition keeps its permanent Entries column, so there is
- * nothing for an overlay to stand in for there.
- *
- * It takes precedence over the Sidekick's pane-local form and Configure
- * without answering or discarding either: both keep what is in them, and
- * closing this gives them the screen back.
- */
-function presentedCatalog(view: ReplView): boolean {
-  return view.selection.drawers.length === 0 && view.state.catalog && staged(view) !== undefined;
-}
-
-/**
  * Whether the open permission drawer stands beside the drawn Sidekick chat.
  *
  * One answer for measurement, painting and hit testing, so the chat that
@@ -10757,7 +10710,6 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
   return staged(view) === undefined ||
     view.selection.drawers.length > 0 ||
     view.state.confirmingDiscard === true ||
-    presentedCatalog(view) ||
     presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined
     ? undefined
@@ -10797,7 +10749,6 @@ export function modalOpen(view: ReplView): boolean {
   return (
     view.selection.drawers.length > 0 ||
     view.state.confirmingDiscard === true ||
-    presentedCatalog(view) ||
     presentedAsking(view) !== undefined ||
     presentedConfiguring(view) !== undefined ||
     (profileFor(view.size) === "narrow" && inspection !== undefined && inspection.kind !== "event")
@@ -10810,7 +10761,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
-    view.selection.drawers.length > 0 || view.state.confirmingDiscard || presentedCatalog(view)
+    view.selection.drawers.length > 0 || view.state.confirmingDiscard
       ? (context.drawer ??
         routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
       : configuring && workspace && sidekick !== undefined
@@ -10868,33 +10819,21 @@ function drawerFor(
   // Which owner's drawer this is, for the scroll controls, the editable line
   // the window claims focus for, and `[close]`. One drawer is presented at a
   // time, so this is also what says the Sidekick's own is the one on screen.
-  //
-  // The catalog's window is the entries window somebody is already scrolling,
-  // so its controls carry that reading's own scroll rather than the generic
-  // one — the clamp is this drawer's measured capacity either way. It is asked
-  // first below because `drawerContent` asks it first: two orders over the same
-  // three readings is how a drawer comes to show one window's rows and move
-  // another one's. Holding all three at once needs a route none of these
-  // controls offers, so this is drift prevented rather than a state anybody
-  // has been in.
-  const catalog = presentedCatalog(view);
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
   const rows: Described[] = [];
-  const reveals = catalog
-    ? (from: number, count: number) => catalogReveals(content, from, count)
-    : (from: number, count: number) =>
-        flatReveals(
-          content.flatMap((one, at) =>
-            drawerParts(one).map((part) => ({
-              ...part,
-              key: drawerFocusKey(part),
-              at,
-            })),
-          ),
-          from,
-          count,
-        );
+  const reveals = (from: number, count: number) =>
+    flatReveals(
+      content.flatMap((one, at) =>
+        drawerParts(one).map((part) => ({
+          ...part,
+          key: drawerFocusKey(part),
+          at,
+        })),
+      ),
+      from,
+      count,
+    );
   const admitted = windowed(content, context, entering, view.focused, asking, reveals);
   const readings =
     configuring &&
@@ -11005,13 +10944,9 @@ function drawerFor(
         "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
-          : catalog
-            ? // Putting the catalog away chooses nothing: the scope being read,
-              // the marker, the filter and both drafts stand.
-              { select: "catalog-close" }
-            : asking === undefined
-              ? { select: "close" }
-              : { select: "sidekick-question-close" },
+          : asking === undefined
+            ? { select: "close" }
+            : { select: "sidekick-question-close" },
         styleOf("action"),
         { here: view.focused },
       ),
@@ -11399,9 +11334,6 @@ function drawerContent(
       ],
     };
   }
-  if (open === undefined && presentedCatalog(view)) {
-    return catalogContent(view, width);
-  }
   if (open === undefined) {
     // No route drawer, so this is one of the Sidekick's own two drawers if
     // anything is. Configure first: opening it hides the question form's
@@ -11707,49 +11639,6 @@ function configurationSummary(settings: SessionConfiguration | undefined): strin
  * Where there is no saved verification this says so rather than borrowing the
  * request to stand in for it.
  */
-/**
- * The Entries catalog, as the rows one drawer window shows.
- *
- * The same rows the permanent column draws, built by the same function from
- * the same reading: immutable admission order, each entry's own key and
- * retained outcome, each nested scope under the entry that holds it, and the
- * exact scope path on every row. The catalog is a *reading* of the selected
- * acknowledged prefix, so an earlier marker shows what that prefix held and
- * nothing of what came after it.
- *
- * An execution with no entry says so once, inertly. A placeholder is not a
- * control: there is nothing to go to.
- */
-function catalogContent(view: ReplView, width: number): DrawerContent {
-  const rows = entryContent(
-    view.model,
-    view.focused,
-    view.selection.entry?.key,
-    width,
-    focusClaim(view),
-  );
-  const content: DrawerRow[] =
-    rows.length > 0
-      ? rows.map((described) => ({ described }))
-      : [
-          {
-            described: drawerLine(
-              "drawer:catalog:none",
-              "1. (not submitted)",
-              width,
-              styleOf("metadata"),
-            ),
-          },
-        ];
-  return {
-    title: drawerTitle("Entries", undefined, width),
-    titleStyle: styleOf("drawer-title"),
-    dismissing: undefined,
-    entering: false,
-    content: Object.freeze(content),
-  };
-}
-
 /**
  * One notice this Configure drawer says: the row key it is drawn under and the
  * whole text it says, before anything has decided how many rows that takes.
@@ -12306,79 +12195,6 @@ function transcriptReveals(rows: readonly ReplSessionRow[], from: number, count:
       targets["ArrowLeft"] = parent.one.key;
     }
     found.set(row.key, targets);
-  }
-  return found;
-}
-
-/** One catalog row's path: its entry, then each scope down to its own. */
-function catalogPath(key: string): readonly string[] | undefined {
-  if (key.startsWith("entry:")) {
-    return [key.slice("entry:".length)];
-  }
-  return key.startsWith("scope:") ? key.slice("scope:".length).split("/") : undefined;
-}
-
-/**
- * Which admitted catalog rows have a logical neighbour outside the window.
- *
- * The neighbours are the catalog's own structure, read from the whole ordered
- * list: the next and previous row under the same parent for Down and Up, the
- * first scope beneath for Right, the parent for Left, and the next and previous
- * row in the list for Alt+Down and Alt+Up. Only a neighbour the window does not
- * hold is named; one it holds is mounted, and the tree moves to it itself.
- */
-function catalogReveals(
-  content: readonly DrawerRow[],
-  from: number,
-  count: number,
-): ReadonlyMap<string, Readonly<Record<string, string>>> {
-  const keys = content.map((one) => one.described.key);
-  const paths = keys.map(catalogPath);
-  const shown = (at: number): boolean => at >= from && at < from + count;
-  const parentOf = (path: readonly string[]): string => path.slice(0, -1).join("/");
-  const found = new Map<string, Readonly<Record<string, string>>>();
-  for (let at = from; at < from + count && at < keys.length; at += 1) {
-    const path = paths[at];
-    if (path === undefined) {
-      continue;
-    }
-    const sibling = (step: -1 | 1): number | undefined => {
-      for (let other = at + step; other >= 0 && other < keys.length; other += step) {
-        const there = paths[other];
-        if (there === undefined || there.length < path.length) {
-          return undefined;
-        }
-        if (there.length === path.length) {
-          return parentOf(there) === parentOf(path) ? other : undefined;
-        }
-      }
-      return undefined;
-    };
-    const child = paths[at + 1]?.length === path.length + 1 ? at + 1 : undefined;
-    let parent: number | undefined;
-    for (let other = at - 1; other >= 0 && path.length > 1; other -= 1) {
-      if (paths[other]?.join("/") === parentOf(path)) {
-        parent = other;
-        break;
-      }
-    }
-    const targets: Record<string, number | undefined> = {
-      ArrowDown: sibling(1),
-      ArrowUp: sibling(-1),
-      ArrowRight: child,
-      ArrowLeft: parent,
-      "Alt+ArrowDown": at + 1 < keys.length ? at + 1 : undefined,
-      "Alt+ArrowUp": at > 0 ? at - 1 : undefined,
-    };
-    const reveal: Record<string, string> = {};
-    for (const [key, target] of Object.entries(targets)) {
-      if (target !== undefined && !shown(target)) {
-        reveal[key] = keys[target];
-      }
-    }
-    if (Object.keys(reveal).length > 0) {
-      found.set(keys[at], Object.freeze(reveal));
-    }
   }
   return found;
 }
@@ -13542,14 +13358,6 @@ export function readingKeyOf(state: ReplState, open: ReplDrawerRef): string | un
  */
 export function drawerOffsetOf(state: ReplState, open: ReplDrawerRef | undefined): number {
   if (open === undefined) {
-    // The catalog's own, and before the Sidekick's two: it takes the screen
-    // from them while it is open, so the window being moved is this one. The
-    // entries viewport is where opening it put them — `open-catalog` selects
-    // the Entries reading and starts it at its first row — and scrolling here
-    // moves that same viewport while the overlay is up.
-    if (state.catalog) {
-      return state.viewports.entries;
-    }
     // No route drawer, so one of the Sidekick's own drawers is being read if
     // any is. Its own offset, because each window is its own.
     if (state.configuring.open) {
@@ -13844,16 +13652,6 @@ function candidatesOf(
    * from the string would be classifying text it had already lost the facts for.
    */
   runs: ReadonlyMap<string, readonly ReplTokenRun[]>,
-  /**
-   * The keys this frame described inside the catalog drawer, where it drew one.
-   *
-   * The catalog shows the same rows the permanent Entries column shows, under
-   * the same keys, so that an entry is one identity however a reader reached
-   * it. Where the key cannot say which region a row landed in, the composition
-   * says — and it says it here rather than by renaming the rows, because a row
-   * renamed for the overlay would be a second identity for the same entry.
-   */
-  catalogRows?: ReadonlySet<string> | undefined,
 ): readonly ReplCandidate[] {
   const found: ReplCandidate[] = [];
   const walk = (description: ReplDescription<ReplAction>): void => {
@@ -13862,9 +13660,7 @@ function candidatesOf(
       fields(read.input)?.["covered"] === true ||
       (read.component === READING && fields(read.input)?.["label"] === "")
         ? undefined
-        : catalogRows?.has(read.key) === true
-          ? "drawer"
-          : slotOf(read.key);
+        : slotOf(read.key);
     if (slot !== undefined) {
       const input = fields(read.input);
       const group = input?.["drawerGroup"];
@@ -14417,20 +14213,7 @@ export function presentationFor(
     };
   }
 
-  // Which keys this frame described *inside* the catalog drawer. The catalog
-  // reuses the permanent column's rows so that an entry is the same row with
-  // the same identity wherever it is read from — which means the key alone no
-  // longer says where it lands. While the catalog is open those same nodes
-  // belong to the drawer's window, and the permanent column they would
-  // otherwise classify into is a region this screen does not draw.
-  const catalogRows = presentedCatalog(view)
-    ? new Set(
-        entryContent(view.model, view.focused, view.selection.entry?.key, undefined).map(
-          (one) => one.key,
-        ),
-      )
-    : undefined;
-  const candidates = candidatesOf(descriptions, styles, runs, catalogRows);
+  const candidates = candidatesOf(descriptions, styles, runs);
   const viewports: ReplViewportSlot[] = [];
   const regions: { region: ReplRegion; id: string }[] = [];
   /** The border-free inside of each pane that has edges. */
@@ -15460,8 +15243,7 @@ function offsetFor(
       }
     }
   }
-  const catalog = window === ENTRIES_WINDOW || (window === DRAWER_WINDOW && presentedCatalog(view));
-  if (!catalog || capacity < 1) {
+  if (window !== ENTRIES_WINDOW || capacity < 1) {
     return held;
   }
   const claimed = focusClaim(view);
@@ -16596,7 +16378,7 @@ function workspaceHeadings(
   const entry = workspaceEntry(view);
   if (entry === undefined) {
     items.push(
-      row("work:crumbs", "› No Round yet", { select: "catalog" }, styleOf("metadata"), {
+      row("work:crumbs", "› No Round yet", { select: "reveal", key: "work:crumbs" }, styleOf("metadata"), {
         here: view.focused,
       }),
     );
@@ -16670,7 +16452,7 @@ function workspaceHeadings(
       innermost.text,
       last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
-        : { select: "catalog" },
+        : { select: "round-steps", entry: entry.key },
       styleOf("metadata"),
       { here: view.focused, claim: focusClaim(view), runs: innermost.runs },
     ),
@@ -17964,9 +17746,10 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
   const items: HistoryItem[] = steps.map((step) => ({
     key: historyStepKey(step.marker),
     label: step.label,
-    style: styleOf("history", { selected: view.state.route.step === step.marker }),
+    style: styleOf("history", { selected: step.scopes === undefined ? view.state.route.step === step.marker :
+      view.state.route.step === undefined && view.state.route.scopes.join("/") === step.scopes.join("/") }),
     action: {
-      select: "history-step",
+      ...(step.scopes === undefined ? { select: "history-step" } : { select: "history-scope", scopes: step.scopes }),
       marker: step.marker,
       reveal: { ArrowDown: "footer:history" },
     },

@@ -672,11 +672,13 @@ heading reaches the number being read when it is on the shown page, otherwise
 the nearest edge, and Live when the row holds no number. Two primary clicks on
 the same number within half a second read it on the first and open its steps on
 the second. Enter on a number always reads its Source and nothing more.
+Each nested component occurrence appears in depth-first call order. Repeated
 
-The steps line holds the chosen Round's recorded steps. A recorded File read
-shows its path and line count between the source and return steps. Activating a
-step opens its own reading at the Round address with the occurrence marker in
-`step`, and Down from the line returns to the heading. A Round without steps
+calls are numbered in that order, as in `OwnerLeaf #1` and `OwnerLeaf #2`.
+Activating one opens its saved scope address and keeps focus on that step.
+A File read shows its path and line count. Source, File and return steps use
+the Round address with the occurrence marker in `step`. Down from the line
+returns to the heading. A Round without steps
 shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
 and `›`. Choosing another Round, Live, opening the draft or submitting a Round hides
 the line. Reopening a
@@ -1404,7 +1406,7 @@ buttons and footer action remain available after typing ends. The drawer
 opens when the person asks to answer. A request without delegation can open
 automatically once the screen is free. Activating the action opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
-drawer, Configure, the Sidekick's question, the catalog or an inspection — with
+drawer, Configure, the Sidekick's question or an inspection — with
 its input and the control that held focus. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
 
@@ -1607,7 +1609,7 @@ than a particular row.
 A drawer shows as much content as its measured window holds. Wheel input over
 the window and its keyboard reading or paging keys reach the rest. Questions,
 permission requests, History positions, retained binding values, recorded
-answers, the Entries catalog and Configure use this same bounded reading
+answers and Configure use this same bounded reading
 behavior. Only the rows admitted to the window appear, receive focus or become
 control targets.
 
@@ -1641,11 +1643,11 @@ A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
 even when its fields are below the content window. Tab cycles Content -> Actions
 -> History/Exit; Shift+Tab reverses it. Content enters the first admitted editable
 value for a question, Agent for Configure, the first admitted list row for
-History/catalog, the first offered permission option, or a reading anchor.
+History, the first offered permission option, or a reading anchor.
 Actions enters Submit for a question, Apply for Configure, and Close
 otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
-editable value. Escape closes the top drawer, including the catalog.
+editable value. Escape closes the top drawer.
 
 Permission close settles its denial before restoring its waiting turn, or the
 modal it interrupted; entry
@@ -2125,8 +2127,12 @@ projected reading to follow. Hovering over the button or focusing it with the ke
 and resumes automatic following. The button then leaves, and keyboard focus
 moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
-final Output. The selected innermost breadcrumb opens the Entries catalog and
-regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
+final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
+itself is read, and the innermost breadcrumb of a nested reading open that
+Round's recorded steps on the History row, with focus on its first step. The
+reading, location and drafts stay as they are. A frozen position offers no
+recorded steps and refuses with the way back through `[live]`. There is no
+full-screen Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
@@ -2253,7 +2259,7 @@ questions are not on it in any sense — not drawn, not something a pointer can
 reach, and not a stop Tab or Shift+Tab visits. What a wider window shows there,
 the narrow one does not pretend to offer. Answering a question at that size
 therefore leaves you on the entry the answer belongs to, which is a control you
-can see, and the catalog moves as far as it has to for that entry to be showing.
+can see, and the Entries list moves as far as it has to for that entry to be showing.
 Which entry and which scope you had selected does not change, and a wider window
 shows the record itself again.
 
