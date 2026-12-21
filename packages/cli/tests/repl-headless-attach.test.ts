@@ -71,7 +71,24 @@ describe("987 — fresh child recovery reference", () => {
       if (!submitted.ok) {
         throw submitted.error;
       }
-      yield* submitted.value.join();
+      const joined = yield* submitted.value.join();
+      const admissible = held.root.session.admits();
+      if (!admissible.ok) {
+        const entry = held.root.session.model.entries.find(
+          (one) => one.key === submitted.value.entry,
+        );
+        const summary = [
+          submitted.value.entry,
+          `joined=${joined.ok ? "ok" : "err"}`,
+          `settled=${entry?.settled ?? "missing"}`,
+          `records=${entry?.records.length ?? 0}`,
+          `live=${held.root.session.live}`,
+        ].join(" ");
+        throw new AggregateError(
+          joined.ok ? [admissible.error] : [joined.error, admissible.error],
+          `Parent session refused admission after ${summary}`,
+        );
+      }
       const terminal = recordingTerminal();
       const frames: AppliedFrames = new WeakMap();
       const click = function* (terminal: Terminal, label: string) {
