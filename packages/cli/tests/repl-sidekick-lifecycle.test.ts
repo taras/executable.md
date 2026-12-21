@@ -28,6 +28,7 @@ import type { Contributions } from "./fixtures/repl/contributed-plugin.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
+import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import type { SidekickOperation } from "../src/repl/sidekick/model.ts";
 import { ensure, Ok, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation, Result, Task } from "effection";
@@ -91,6 +92,7 @@ import {
   dismissFailureNotice,
   sendMessage,
   sidekickIdle,
+  sidekickShows,
   stopSidekick,
   submitForm,
   typed,
@@ -216,6 +218,8 @@ describe("Tier R6 — Stop ends the asking and nothing else", () => {
       },
       // deno-lint-ignore require-yield
       *settled(): Operation<void> {},
+      // deno-lint-ignore require-yield
+      *failed(): Operation<void> {},
     };
     const session: AdmittingSession = {
       entries: () => Ok([]),
@@ -961,12 +965,15 @@ describe("Tier R6 — a reply asks, and the Sidekick owns the answer", () => {
     // be presented fails the reply that asked it.
     expect(replied(held, 1).failure).toContain("bounded form language");
 
-    // And the reply was told, labelled with the component that failed, so its
+    // And the reply was told the question is the step it stopped at, so its
     // next response can ask something this surface can draw. The refusal names
-    // the subset, which is the teaching.
+    // the subset, which is the teaching; the step that raised is that stop and
+    // not a completed result beside it.
     const told = held.fake.prompts[1] ?? "";
-    expect(told).toContain("Elicit");
+    expect(told).toContain("Last step did not finish because of");
     expect(told).toContain("a closed object of string fields");
+    expect(told).toContain("nothing executed before it");
+    expect(told).not.toContain("Output produced by program that executed:");
   });
 });
 
@@ -1026,15 +1033,25 @@ describe("Tier PV — generation that ended without a reply", () => {
     // The saved failed turn is the account now: said as unfinished, with the
     // literal Output it had managed and the reason it stopped.
     yield* dismissFailureNotice(page);
-    yield* page.until("the unfinished attempt", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* page.until(
+      "the unfinished attempt with its literal said text in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     yield* page.until("the preview replaced by the attempt", (one) => !one.shows("(preview)"));
-    expect(page.screen().shows("As far as I")).toBe(true);
 
     // None of its controls ran: no entry, no control pair, no reply — and no
     // automatic successor turn either.
     const read = yield* settledReading(repl);
+    const projected = projectSidekick(read.chat);
+    expect(projected.ok).toBe(true);
+    if (projected.ok) {
+      expect(
+        projected.value.chat.some(
+          (row) => row.kind === "incomplete" && row.text.includes("As far as I"),
+        ),
+      ).toBe(true);
+    }
     expect(read.model.entries).toEqual([]);
     expect(read.chat.filter((record) => record.kind === "control")).toEqual([]);
     expect(read.chat.filter((record) => record.kind === "response")).toEqual([]);
@@ -1047,7 +1064,8 @@ describe("Tier PV — generation that ended without a reply", () => {
       "the next reply, with no preview left",
       (one) => one.shows("A fresh start.") && !one.shows("(preview)"),
     );
-    expect(page.screen().shows(`${MOUNTED_AGENT} (unfinished)`)).toBe(true);
+    expect(sidekickShows(page.screen(), `${MOUNTED_AGENT} (unfinished)`)).toBe(true);
+    expect(sidekickShows(page.screen(), "As far as I")).toBe(true);
   });
 
   /** An entry of this person's own, which says something and then closes. */
@@ -1197,13 +1215,24 @@ describe("Tier PV — generation that ended without a reply", () => {
     // Both items stand: the reply that was answered and the attempt that was
     // not. Drawing them is what a duplicated row would have crashed.
     yield* dismissFailureNotice(page);
-    yield* page.until("the failed successor", (one) => one.shows("(unfinished)"));
+    yield* page.until(
+      "the failed successor with its literal said text in the Sidekick pane",
+      (one) => sidekickShows(one, "(unfinished)") && sidekickShows(one, "Second attempt."),
+    );
     expect(repl.outcome()).toBe(undefined);
-    expect(page.screen().shows("First reply.")).toBe(true);
-    expect(page.screen().shows("Second attempt.")).toBe(true);
+    expect(sidekickShows(page.screen(), "First reply.")).toBe(true);
     // And the attempt is addressed by the turn it really became, which is the
     // one its own record holds.
     const read = yield* settledReading(repl);
+    const projected = projectSidekick(read.chat);
+    expect(projected.ok).toBe(true);
+    if (projected.ok) {
+      expect(
+        projected.value.chat.some(
+          (row) => row.kind === "incomplete" && row.text.includes("Second attempt."),
+        ),
+      ).toBe(true);
+    }
     const attempts = read.chat.flatMap((record) =>
       record.kind === "message" ? [record.turn] : [],
     );
@@ -1227,8 +1256,10 @@ describe("Tier PV — generation that ended without a reply", () => {
 
     yield* sendMessage(firstPage, "try it");
     yield* dismissFailureNotice(firstPage);
-    yield* firstPage.until("the unfinished attempt", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* firstPage.until(
+      "the unfinished attempt with its literal said text in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     const execution = yield* mountedExecution(first);
     // What this host's provider was asked for by the command that really ran.
@@ -1246,12 +1277,23 @@ describe("Tier PV — generation that ended without a reply", () => {
       host,
       location: `xmd://repl/${execution}/entries`,
     });
-    yield* againPage.until("the attempt as this history holds it", (one) =>
-      one.shows(`${MOUNTED_AGENT} (unfinished)`),
+    yield* againPage.until(
+      "the attempt as this history holds it in the Sidekick pane",
+      (one) =>
+        sidekickShows(one, `${MOUNTED_AGENT} (unfinished)`) && sidekickShows(one, "As far as I"),
     );
     // Its literal Output, projected from the saved source — and nothing a live
     // process remembered: this command never saw that generation.
-    expect(againPage.screen().shows("As far as I")).toBe(true);
+    const reopened = yield* settledReading(againPage.repl);
+    const projected = projectSidekick(reopened.chat);
+    expect(projected.ok).toBe(true);
+    if (projected.ok) {
+      expect(
+        projected.value.chat.some(
+          (row) => row.kind === "incomplete" && row.text.includes("As far as I"),
+        ),
+      ).toBe(true);
+    }
     expect(againPage.screen().shows("(preview)")).toBe(false);
     expect(againPage.screen().shows(NOTICE)).toBe(false);
     // Reading it cost nothing: no turn, no session, not one byte.

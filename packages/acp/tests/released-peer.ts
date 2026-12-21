@@ -88,7 +88,7 @@ process.stdin.on("data", chunk => {
 });
 function handle(request) {
   if (!controlDirectory || !request.method.startsWith("session/")) return respond(request);
-  fs.appendFile(path.join(controlDirectory, "methods.jsonl"), JSON.stringify({method: request.method, value: request.params?.value, sessionId: request.params?.sessionId, text: request.params?.prompt?.map(block => block.text ?? "").join("")}) + "\\n", error => {
+  fs.appendFile(path.join(controlDirectory, "methods.jsonl"), JSON.stringify({method: request.method, value: request.params?.value, sessionId: request.params?.sessionId, text: request.params?.prompt?.map(block => block.text ?? "").join(""), disallowedTools: request.params?._meta?.claudeCode?.options?.disallowedTools}) + "\\n", error => {
     if (error) throw error;
     const name = request.method === "session/load" ? "load" : request.method === "session/prompt" ? "prompt" : undefined;
     if (!name) return respond(request);
@@ -113,7 +113,7 @@ function respond(request) {
       }), error => { if (error) throw error; initialize(); });
     } else initialize();
   } else if (request.method === "session/new" || request.method === "session/load") {
-    sessionId = request.params.sessionId ?? (controlDirectory ? "fixed-session" : "session-" + process.pid);
+    sessionId = request.params.sessionId ?? (controlDirectory && !fs.existsSync(path.join(controlDirectory, "unique-sessions")) ? "fixed-session" : "session-" + process.pid);
     const loaded = () => {
       const ready = () => {
         const changedIdentity = request.method === "session/load" && controlDirectory &&
@@ -137,7 +137,7 @@ function respond(request) {
     } else loaded();
   } else if (request.method === "session/set_config_option") {
     if (request.params.configId === "model") model = request.params.value;
-    if (request.params.configId === "effort") effort = request.params.value;
+    if (request.params.configId === "effort" && !(controlDirectory && fs.existsSync(path.join(controlDirectory, "ignore-effort")))) effort = request.params.value;
     reply(request.id, {configOptions: options()});
   } else if (request.method === "session/prompt") {
     const text = request.params.prompt.map(block => block.text ?? "").join("");

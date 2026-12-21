@@ -27,7 +27,7 @@
           <Terminal.Type text="Inspect the earlier run." />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="[R] Round 235 · × failed" />
-          <Terminal.WaitForText text="Automatic feed… · generating" />
+          <Terminal.WaitForText text="Automatic feedback · generating" />
           <Terminal.WaitForText text="Stop" as="stop" />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="[R] Round 235 · × failed" as="failed" />

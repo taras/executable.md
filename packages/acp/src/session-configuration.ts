@@ -279,6 +279,11 @@ export interface ConfigurationTarget {
   readStatus(): Operation<AcpRuntimeStatus>;
   write(optionId: string, value: string): Operation<void>;
   markUnusable(): void;
+  /**
+   * Told when restoration begins. Reads and writes after this are putting the
+   * prior settings back, so a failure they meet is not the request's failure.
+   */
+  restoring?(): void;
 }
 
 function* read(target: ConfigurationTarget): Operation<AgentOptionSelectors> {
@@ -315,6 +320,7 @@ export function* applySessionConfiguration(
 
     /** Put back what was there, in the order the choices depend on. */
     function* restore(): Operation<boolean> {
+      target.restoring?.();
       try {
         const current = yield* read(target);
         if (priorModel !== undefined && current.model !== null) {

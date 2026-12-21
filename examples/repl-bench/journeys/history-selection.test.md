@@ -36,7 +36,7 @@
           <Terminal.Click at={sourceTab} />
           <Terminal.WaitForText text="Review case" />
           <Terminal.Scroll at={{row:sourceTab.row+6,column:sourceTab.column+4}} delta={-6} />
-          <Let as="sixthLine" value={size.cols === 120 ? "6: verify" : "case 6"} />
+          <Let as="sixthLine" value="case 6:" />
           <Terminal.WaitForText text={sixthLine} as="six" />
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text={sixthLine} row={six.row} present={false} />
@@ -326,7 +326,7 @@
               <Terminal.WaitForText text="Check the subtotal." />
             </Terminal.Region>
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="[S] working" present={false} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="Send sidekick a message" />
@@ -378,7 +378,7 @@
             <Terminal.WaitForText text="[live]" row={35} present={false} />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />
             <Terminal.WaitForText text="HEAD · SETTLED" row={35} />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="keep sidekick note" />
             </Terminal.Region>
@@ -407,7 +407,7 @@
           <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
             <Terminal.WaitForText text="Step 2 · File" />
             <Terminal.WaitForText text="read cart.md · 3 lines" />
-            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={2} />
+            <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="1 ✓" row={35} as="reopenOne" />
             <Terminal.Click at={reopenOne} />
             <Terminal.WaitForText text="Round 1 · ✓ completed" />
@@ -417,7 +417,7 @@
             <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
             <Terminal.Click at={sourceTab} />
             <Terminal.WaitForText text={'<File path="cart.md"'} as="filePathRow" />
-            <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row + 1} as="fileAsRow" />
+            <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row} as="fileAsRow" />
             <AssertEquals actual={filePathRow.row > sourceTab.row && filePathRow.column >= sourceTab.column && filePathRow.column < sidekickTab.column} expected={true} />
             <AssertEquals actual={fileAsRow.column >= sourceTab.column && fileAsRow.column < sidekickTab.column} expected={true} />
             <ReplBench.SidekickProvider.Requests includeSetup={true} as="afterReopen" />

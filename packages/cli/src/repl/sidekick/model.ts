@@ -1,4 +1,5 @@
 import { submitObservation } from "./controls.ts";
+import { REFUSAL_LIMIT } from "./feedback.ts";
 import type { EntryPlacement } from "../entry-placement.ts";
 import { recoveryBlocked, recoveryFacts, uncertainRequests } from "./recovery-state.ts";
 import type { HumanStopFact, RecoveryDisposition } from "./recovery-state.ts";
@@ -40,7 +41,7 @@ import { Err, Ok } from "effection";
 import type { Result } from "effection";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { AGENT_PROMPT, parsePromptRecord, readablePromptFailure } from "@executablemd/agent/host";
-import type { SessionConfiguration } from "@executablemd/agent/api";
+import type { PromptRecovery, SessionConfiguration } from "@executablemd/agent/api";
 import type { PromptRecord } from "@executablemd/agent/host";
 import { projectUsage, type ReplUsage } from "../usage.ts";
 import { parseDurableEvent } from "@executablemd/durable-streams";
@@ -247,7 +248,29 @@ export type SidekickChatItem =
       readonly hasOutput: boolean;
       /** Why it failed, when it did. A failed reply still shows what it had. */
       readonly failure: string | undefined;
+      /** How many programs in a row, this one included, failed the check. */
+      readonly refused?: number;
     };
+
+/**
+ * What the person's row says about an evaluated reply that failed.
+ *
+ * A refused program failed the check and ran nothing; one refused the limit's
+ * number of times in a row is the turn that gave up. Any other failure stopped
+ * a program while it was running.
+ */
+export function replyFailureText(agent: string, failure: string, refused?: number): string {
+  if (refused === undefined) {
+    return `${agent} program failed: ${failure}`;
+  }
+  if (refused >= REFUSAL_LIMIT) {
+    return (
+      `${agent} failed to make progress. Program refused ${refused} times in a row. ` +
+      `Last failure was ${failure}`
+    );
+  }
+  return `${agent} program refused: ${failure}`;
+}
 
 /**
  * One saved Sidekick turn, as a reading of the work this execution has done.
@@ -284,6 +307,8 @@ export interface SidekickSavedTurn {
   /** How the provider turn itself ended, as its record holds it. */
   readonly status: PromptRecord["status"];
   readonly usage?: ReplUsage;
+  /** The saved recovery observation for this turn, when one was retained. */
+  readonly recovery?: PromptRecovery;
   /**
    * What this turn was asked on behalf of, where its request establishes it.
    *
@@ -306,6 +331,7 @@ export interface SidekickSavedTurn {
   readonly reply:
     | {
         readonly response: string;
+        readonly source?: string;
         /** What the evaluated root rendered for a person, partials included. */
         readonly output: string;
         /** Whether that root selected person-facing chat at all. */
@@ -1106,7 +1132,9 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
     sessionKey: string | undefined;
     status: PromptRecord["status"];
     usage?: ReplUsage;
+    recovery?: PromptRecovery;
     incomplete: { output: string; failure: string } | undefined;
+    source?: string;
     withheld: boolean;
   }[] = [];
   /** Each conversation's evaluated responses, by the turn they belong to. */
@@ -1316,10 +1344,12 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           sessionKey: prompt.sessionKey.length === 0 ? undefined : prompt.sessionKey,
           status: prompt.status,
           usage: projectUsage(prompt.usage),
+          ...(prompt.recovery === undefined ? {} : { recovery: { ...prompt.recovery } }),
           incomplete:
             prompt.status === "completed"
               ? undefined
               : { output: literalOutput(prompt.text), failure: incompleteFailure(prompt) },
+          source: prompt.status === "completed" && !prompt.withheld ? prompt.text : undefined,
           withheld: prompt.withheld === true,
         });
         if (prompt.status === "completed") {
@@ -1370,6 +1400,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           text: record.output,
           hasOutput: record.hasOutput,
           failure: record.outcome.status === "err" ? record.outcome.error.message : undefined,
+          ...(record.refused === undefined ? {} : { refused: record.refused }),
         });
         break;
       }
@@ -1574,6 +1605,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
       sessionKey: one.sessionKey,
       status: one.status,
       usage: one.usage,
+      ...(one.recovery === undefined ? {} : { recovery: Object.freeze({ ...one.recovery }) }),
       asked:
         request === undefined
           ? undefined
@@ -1587,6 +1619,7 @@ export function projectHistory(records: readonly SidekickRecord[]): Result<Proje
           ? undefined
           : Object.freeze({
               response: reply.response,
+              source: one.source,
               output: reply.output,
               hasOutput: reply.hasOutput,
               failure: reply.outcome.status === "err" ? reply.outcome.error.message : undefined,

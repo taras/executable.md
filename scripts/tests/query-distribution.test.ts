@@ -348,8 +348,8 @@ describe(
       for (const declaration of [
         "runtime.d.ts",
         "agent-registry.d.ts",
-        "client-BqZW_W14.d.ts",
-        "session-options-D9KL7-d8.d.ts",
+        "client-c6dc5b8b.d.ts",
+        "session-options-05e7f712.d.ts",
       ]) {
         const source = path.join(workspace, "packages/acp/vendor/acpx/generated", declaration);
         const published = path.join(

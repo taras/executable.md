@@ -429,7 +429,7 @@ The selected path is live only. It exists only in the operation that selected
 it. Native creation and resume replace the adapter command's first argv member
 with it, and the matching ACP child receives it through its adapter's variable
 — `CLAUDE_CODE_EXECUTABLE` or `CODEX_PATH` — in a transient child-process
-environment. The integrity-pinned ACPX 0.22.0 source closure supplies the
+environment. The integrity-pinned ACPX 0.27.0 source closure supplies the
 child-only environment seam. Its local first-turn materialization barrier
 remains required independently of that released capability. The path enters no
 route, journal, ACPX session option or record, public result, diagnostic,
@@ -563,7 +563,13 @@ that turn is accepted:
     the prompt says the turn was spent and the phase says the launch may go on.
     Only the backend's explicit acceptance of that turn promotes the provider
     record and asserts the native identity. A turn that fails stops the launch
-    here, before any detach and before any native process exists.
+    here, before any detach and before any native process exists. From the
+    preparation's ensure until that acceptance, the provisional session is
+    sealed against cold access (specs/acp-client-spec.md §Creation): if its
+    owner is lost, the turn's cold launch is refused before any load, new
+    session or prompt, and the launch fails with no detach or native UI.
+    Launch materialization is never prepared again automatically; retained
+    request ids, phase order, quiescence and replay are unchanged.
 12. Only after a successful materialization — or immediately, where none was
     owed — the provider closes or detaches the ACP session and waits for that
     owner to terminate, and XMD commits `detached`.

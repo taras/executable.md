@@ -54,6 +54,20 @@ export declare function findBuiltInAgentPackage(agentCommand: string): BuiltInAg
 export declare function resolveInstalledBuiltInAgentLaunch(agentCommand: string, options?: BuiltInLaunchResolverOptions): BuiltInAgentLaunch | undefined;
 export declare function resolvePackageExecBuiltInAgentLaunch(agentCommand: string, options?: BuiltInLaunchResolverOptions): BuiltInAgentLaunch | undefined;
 export declare function resolveBuiltInAgentLaunch(agentCommand: string, options?: BuiltInLaunchResolverOptions): BuiltInAgentLaunch | undefined;
+/**
+ * Returns the installed entrypoint for a built-in agent that prefers it over its
+ * package-exec default, when the effective argv is exactly that default and the
+ * installed executable resolves. Saved sessions identify built-ins by command
+ * text, so a command spelled exactly like the default is the built-in; any other
+ * argv, including a different package-exec form, is launched unchanged.
+ */
+export declare function resolvePreferredInstalledAgentCommand(configured: {
+  command: string;
+  args: readonly string[];
+}, resolveExecutable: (command: string) => string | undefined): {
+  command: string;
+  args: string[];
+} | undefined;
 export declare function listBuiltInAgents(overrides?: Record<string, unknown>): string[];
 export interface AcpAgentRegistry {
   resolve(agentName: string): string | string[];

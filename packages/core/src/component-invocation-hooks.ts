@@ -1,11 +1,19 @@
 import type { Operation, Result } from "effection";
-import type { Json } from "./types.ts";
+import type { Json, SourcePosition } from "./types.ts";
 
 /** Describe one selected call without granting invocation or effect permission. */
 export interface ComponentInvocationObservation {
   readonly component: string;
   /** Detached, deeply frozen validated ordinary props, including defaults. */
   readonly props: Readonly<Record<string, Json>>;
+  /**
+   * Where the invoked element was written, as the frozen position its own
+   * expansion carries. Absent for an element that carries no position.
+   *
+   * Carried here because `before` runs before the body publishes that
+   * expansion, so an ambient read there answers for the enclosing element.
+   */
+  readonly position?: Readonly<SourcePosition>;
 }
 
 /** Observe this installation's selected identity component calls. */

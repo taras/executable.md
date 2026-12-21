@@ -38,6 +38,7 @@ import type { ReplPresentationRole } from "./presentation-style.ts";
 
 /** One logical line of formatted text. The runs concatenate to exactly `text`. */
 export interface ReplMarkdownLine {
+  readonly flowWords?: boolean;
   readonly text: string;
   readonly runs: readonly ReplTokenRun[];
   /**
@@ -85,6 +86,7 @@ export interface ReplMarkdownStore {
     role: ReplPresentationRole,
     showDestinations?: boolean,
     streamKey?: string,
+    settledDocument?: boolean,
   ): readonly ReplMarkdownLine[];
   /** Keep only the bodies asked for since the last settle. */
   settle(): void;
@@ -96,8 +98,8 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
   let previous: PreviewParse | undefined;
   let current: PreviewParse | undefined;
   return {
-    lines(source, role, showDestinations = false, streamKey) {
-      const key = `${role}\u0000${showDestinations}\u0000${source}`;
+    lines(source, role, showDestinations = false, streamKey, settledDocument = false) {
+      const key = `${role}\u0000${showDestinations}\u0000${settledDocument}\u0000${source}`;
       let found = asked.get(key) ?? held.get(key);
       if (streamKey !== undefined) {
         const prior = current ?? previous;
@@ -117,7 +119,7 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
               ? [{ from: 0, to: end, offset: 0, tree: prior.tree, openStart: false, openEnd: true }]
               : undefined;
           const tree = parsePreview(text, fragments);
-          found = renderMarkdown(text, tree, role, showDestinations);
+          found = renderMarkdown(text, tree, role, showDestinations, settledDocument);
           current = {
             streamKey,
             key,
@@ -130,7 +132,7 @@ export function createMarkdownStore(parsePreview = parseMarkdown): ReplMarkdownS
           };
         }
       }
-      found ??= markdownLines(source, role, showDestinations);
+      found ??= markdownLines(source, role, showDestinations, settledDocument);
       asked.set(key, found);
       return found;
     },
@@ -152,9 +154,10 @@ export function markdownLines(
   source: string,
   role: ReplPresentationRole,
   showDestinations = false,
+  settledDocument = false,
 ): readonly ReplMarkdownLine[] {
   const text = inertCommandText(source);
-  return renderMarkdown(text, parseMarkdown(text), role, showDestinations);
+  return renderMarkdown(text, parseMarkdown(text), role, showDestinations, settledDocument);
 }
 
 interface PreviewParse {
@@ -172,12 +175,14 @@ function renderMarkdown(
   tree: ReturnType<typeof MARKDOWN.parse>,
   role: ReplPresentationRole,
   showDestinations: boolean,
+  settledDocument: boolean,
 ): readonly ReplMarkdownLine[] {
   const top = tree.topNode;
   const reading: Reading = {
     text,
     role,
     showDestinations,
+    settledDocument,
     defined: definedLinks(text, top),
     tables: new WeakMap(),
   };
@@ -189,7 +194,7 @@ function renderMarkdown(
         const row = reading.tables.get(parts);
         return Object.freeze(
           row === undefined
-            ? { text: drawn, runs }
+            ? { text: drawn, runs, ...(parts.flowWords && { flowWords: true }) }
             : {
                 text: drawn,
                 runs,
@@ -260,6 +265,7 @@ export function parseMarkdown(text: string, fragments?: Parameters<typeof MARKDO
 type SyntaxNode = ReturnType<typeof MARKDOWN.parse>["topNode"];
 
 interface Reading {
+  readonly settledDocument: boolean;
   readonly text: string;
   readonly role: ReplPresentationRole;
   readonly showDestinations: boolean;
@@ -273,7 +279,7 @@ interface Part {
   readonly token: ReplPresentationRole;
 }
 
-type Line = Part[];
+type Line = Part[] & { flowWords?: boolean };
 
 interface Span {
   readonly from: number;
@@ -614,14 +620,21 @@ function blockLines(
     }
   };
   let previous: number | undefined;
+  let previousHeading = false;
   for (const block of blocks) {
+    const heading = block.kind === "inline" && block.base === "source-heading";
     const start = lineStart(text, block.from);
     if (previous !== undefined) {
-      between(previous, start, "between");
+      if (outermost && reading.settledDocument && (heading || previousHeading)) {
+        lines.push([]);
+      } else {
+        between(previous, start, "between");
+      }
     } else if (outermost) {
       between(from, start, "leading");
     }
     lines.push(...blockOf(reading, block, containers));
+    previousHeading = heading;
     previous = withoutTrailingBreaks(text, block.to);
   }
   if (outermost) {
@@ -670,6 +683,9 @@ function blockOf(reading: Reading, block: Block, containers: readonly Container[
 
 /** A line with a container's prefix in front, still the table row it was. */
 function carried(reading: Reading, inner: Line, line: Line): Line {
+  if (inner.flowWords) {
+    line.flowWords = true;
+  }
   const row = reading.tables.get(inner);
   if (row !== undefined) {
     reading.tables.set(line, row);
@@ -936,6 +952,9 @@ function inlineLines(
       if (hidden[at - begin] !== 1) {
         push(line, text[at], roles[at - begin]);
       }
+    }
+    if (reading.settledDocument) {
+      line.flowWords = true;
     }
     lines.push(line);
     if (next < 0 || next >= end) {

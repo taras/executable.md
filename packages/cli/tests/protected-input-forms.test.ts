@@ -73,7 +73,7 @@ describe("protected local forms", () => {
 
 import { useSidekickQuestions } from "../src/repl/sidekick/questions.ts";
 import { elicit } from "@executablemd/core";
-import { scoped } from "effection";
+import { Err, scoped } from "effection";
 
 describe("protected provider observations before validation", () => {
   it("projects invalid answers and withholds a projection failure without a raw fallback", function* () {
@@ -103,6 +103,11 @@ describe("protected provider observations before validation", () => {
               },
               *settled(_order, outcome, observed) {
                 outcomes.push({ outcome, observed });
+              },
+              // A question that raised is recorded here, so its outcome is
+              // held to the same disclosure check as a settled one.
+              *failed(_order, error) {
+                outcomes.push({ outcome: Err(error), observed: undefined });
               },
             },
             () => elicit({ schema, message: "Enter input." }),

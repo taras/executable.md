@@ -16,7 +16,7 @@
 import { gitDirectorySelection } from "@executablemd/git";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, spawn } from "effection";
+import { scoped, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, exists, readTextFile } from "@effectionx/fs";
 import { dirname, join } from "node:path";
@@ -60,6 +60,28 @@ const NOTE = "the release checklist is three items long\n";
  * currently says, which is not the thing being asserted.
  */
 const GEMINI_COMMAND = "gemini --acp";
+
+/**
+ * The built-in commands sessions were retained under, with the provider
+ * session-key suffix each produced, as the base branch's registry resolved
+ * them. Literals for the same reason as {@link GEMINI_COMMAND}.
+ */
+const RETAINED_BUILT_IN_COMMANDS = [
+  { agent: "pi", command: "npx pi-acp@^0.0.33", suffix: "a409f9ca6e6a35b2" },
+  {
+    agent: "codex",
+    command: "npx -y @agentclientprotocol/codex-acp@^1.1.5",
+    suffix: "6f50e9bdfff8db72",
+  },
+  {
+    agent: "claude",
+    command: "npx -y @agentclientprotocol/claude-agent-acp@^0.95.0",
+    suffix: "491e1e3d0767cce1",
+  },
+  { agent: "kilocode", command: "npx -y @kilocode/cli acp", suffix: "5c3aa4b07db26722" },
+  { agent: "mux", command: "npx -y mux@^0.28.0 acp", suffix: "fb1845cbcc45f7ae" },
+  { agent: "opencode", command: "npx -y opencode-ai acp", suffix: "e112f7e2245c2ff9" },
+] as const;
 
 function* documentSource(): Operation<string> {
   return yield* readTextFile(join(FIXTURES, "observation-loop.md"));
@@ -1035,6 +1057,93 @@ describe("Tier WAL — the workflow Agent observation loop", () => {
       expect(String(rows[0]?.["agent_command"])).not.toContain("xmd-embedded-adapter");
     });
   });
+
+  for (const retainedCommand of RETAINED_BUILT_IN_COMMANDS) {
+    it(`WAL17: a resumed run reopens its ${retainedCommand.agent} session under the retained command`, function* () {
+      const root = yield* useStorageRoot();
+      const baseline = yield* baselineAgentSource();
+      const source = baseline.replace(
+        '<Agent name="gemini">',
+        `<Agent name="${retainedCommand.agent}">`,
+      );
+      expect(source).not.toBe(baseline);
+      // A host that embeds no adapter, so every built-in resolves through
+      // ACPX's own registry, as an external host's does.
+      const adapters: EmbeddedAdapters = {
+        providers: [],
+        identity: (provider) => {
+          throw new Error(`no embedded snapshot for ${provider}`);
+        },
+        executablePath: (provider) => {
+          throw new Error(`no embedded snapshot for ${provider}`);
+        },
+        command: (provider) => {
+          throw new Error(`no embedded snapshot for ${provider}`);
+        },
+        // deno-lint-ignore require-yield
+        *materialize(provider: string): Operation<void> {
+          throw new Error(`no embedded snapshot for ${provider}`);
+        },
+      };
+
+      yield* withStorage(root, function* () {
+        const database = yield* createRun();
+        const store = makeStore();
+
+        const interrupted = createFakeAcp();
+        interrupted.script({ reply: "The release is ready." });
+        interrupted.script({ reply: "", manual: true });
+        const attempt = yield* spawn(() =>
+          runFixture(root, database, source, {
+            createRuntime: interrupted.create,
+            sessionStore: store,
+            adapters,
+          }),
+        );
+        yield* interrupted.startedTurns(2);
+        yield* attempt.halt();
+
+        const resumed = createFakeAcp();
+        resumed.script({ reply: "Nothing is blocking it." });
+        const second = yield* runFixture(root, database, source, {
+          createRuntime: resumed.create,
+          sessionStore: store,
+          adapters,
+        });
+        expect(second.failure).toBe(undefined);
+        expect(resumed.prompts).toHaveLength(1);
+
+        // The command the run retained, and the provider key it names, are the
+        // ones the base branch produced: neither moved with ACPX's defaults.
+        const rows = retainedSessions(workflowRunPath(root, "observation-run"));
+        expect(rows.map((row) => row["agent_command"])).toEqual([retainedCommand.command]);
+        const created = resumed.created[0];
+        if (!created) {
+          throw new Error("the resumed run did not create an ACP runtime");
+        }
+        expect(resolveAgentCommand(created.agentRegistry, retainedCommand.agent)).toBe(
+          retainedCommand.command,
+        );
+        const keys = sessions(interrupted);
+        expect(keys).toHaveLength(1);
+        expect(keys[0]?.endsWith(`:${retainedCommand.suffix}`)).toBe(true);
+
+        // Reopened under the same key rather than replaced. Codex and Claude owe
+        // a native identity, so they name the retained loading target; ACPX
+        // reuses the others in place, which it permits only for the identical
+        // command.
+        expect(sessions(resumed)).toEqual(keys);
+        const target = ["codex", "claude"].includes(retainedCommand.agent)
+          ? `acp:${keys[0]}`
+          : undefined;
+        expect(
+          resumed.ensured.map((input) => ({ agent: input.agent, resume: input.resumeSessionId })),
+        ).toEqual(resumed.ensured.map(() => ({ agent: retainedCommand.agent, resume: target })));
+        const record = yield* until(store.load(keys[0] ?? ""));
+        expect(record?.agentCommand).toBe(retainedCommand.command);
+      });
+    });
+  }
 
   it("WAL16: a refusing snapshot refuses its own agent and leaves the others alone", function* () {
     // Two runs, two roots. There is one run id per store, so the second half

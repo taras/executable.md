@@ -21,6 +21,8 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Structural indentation and standalone lines | [Decision record 006](decisions/006-structural-indentation.md); [the language specification](executable-mdx-spec.md#structural-indentation-and-standalone-lines) owns current behavior. |
 | Workspace Search file disclosure | [DEC-020](#dec-020-match-authorized-project-files-before-disclosure) records the timing tradeoff. The [REPL specification](repl-spec.md#workspace-search) owns the order. |
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
+| Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
+| Transcript Round dividers and where Clear lands | [DEC-024](#dec-024-transcript-clear-lands-at-the-saved-unfiltered-position-from-its-first-frame); [the REPL specification](repl-spec.md#sessions-two-owners-and-which-conversation-you-are-reading) owns current behavior. |
 
 ---
 
@@ -1024,3 +1026,84 @@ supersedes that REPL admission decision. Search now shares the
 The authenticated Repository selection still determines where to search.
 The [search specification](workflow-workspace-spec.md#github-repository-search)
 owns that boundary and the existing workflow and ordinary-run allowlist policy.
+
+## DEC-022: Recover a lost provisional owner once, from the provider
+
+During the ACPX 0.27 upgrade a strong first Prompt whose provisional owner was
+lost after ensure was reconnected cold beneath its pending handle: the released
+`-32603`/`-32002` fallback created another ACP session and promoted a record
+that asserted no native identity. The first architecture review concluded the
+provider could not enforce the invariant and proposed two vendor refusal sites.
+That conclusion was too broad. A provider status check cannot close the race,
+but a provider callback at the runtime's process-admission boundary can: the
+released `processLifecycle.onBeforeSpawn` refuses a launch before any process
+exists, and `onAcpMessage` reports an outbound prompt before it is written.
+The vendor refusal proposal and its upstream prerequisites are withdrawn; the
+materialization patch is unchanged.
+
+The user approved transparent recovery: one fresh preparation for a positively
+identified provisional-owner loss before transport handoff, inside the same
+authorized operation, never for native launch materialization, and never after
+a prompt was handed to a transport. The maintainer then approved outcome-based
+diagnostic retention: one bounded recovery observation travels with the owning
+Prompt's acknowledged outcome through the existing audit and Journal, with no
+durable write or acknowledgment before replacement. That withdraws the inferred
+requirement for a pre-replacement persistence gate. The
+[Creation contract](acp-client-spec.md#acpx-provider) owns eligibility and the
+[Prompt recovery diagnostics contract](acp-client-spec.md#prompt-recovery-diagnostics)
+owns retention. Evidence: `artifacts/acpx-027-upgrade/transparent-recovery-design/`
+(ARCHITECTURE.md, DIAGNOSTICS.md, REPORT.md and its receipts).
+
+## DEC-023: A REPL Git element acts on the checkout its directory is in
+
+[Issue #1720](https://github.com/taras/executable.md/issues/1720) reported
+`<Git.Push />` inside `<TempDir><Dir path="work">` failing with unknown host
+state against a reachable local origin. The REPL places `<TempDir>` inside the
+launch project, so `work` was a repository nested in the launch checkout. The
+REPL found its ambient repository once, from the launch project, and routed a
+Git element by path prefix alone. The element therefore acted on the outer
+launch checkout and tried to publish that checkout's branch to its origin.
+
+The REPL is for experimenting, and an author or agent who builds a scratch
+repository and enters it with `<Dir>` means that repository. The user chose to
+make the directory decide: outside a lexical Repository, each Git element acts
+on the checkout its own working directory is in, as Git reports it. This
+replaces the rule that the selected project is the basis for ambient Git
+discovery. A `<Repository>` wrapper does not serve this: it clones its locator
+into a managed checkout, so it acts on a copy rather than the scratch repository
+itself. Keeping the launch checkout silently acts on the wrong repository.
+
+The change is limited to the REPL. Lexical Repository and Worktree routing,
+file retention coverage, commit identity and an ordinary `xmd run`'s
+once-per-execution discovery are unchanged. Whether `xmd run` should adopt the
+same rule is a separate decision.
+
+## DEC-024: Transcript Clear lands at the saved unfiltered position from its first frame
+
+[Issue #1748](https://github.com/taras/executable.md/issues/1748) replaces the
+`All sessions` menu with peer Sessions and Transcript tabs grouped by
+originating Round. Three presentation choices were open, and the maintainer
+settled them.
+
+Round dividers are compact: `── Round n`, followed by the Round's status after
+a middle dot when it failed, was interrupted or is running. The earlier
+`── Round n ──` separator's trailing rule carried nothing, while the status
+makes an exceptional Round findable while scrolling.
+
+A REPL that starts or reopens a location opens Transcript at its latest Round,
+following new messages. This is the follow rule the reading already has at its
+bottom, so a reopened reading and a live one agree.
+
+Clearing an exact-session filter restores the unfiltered Transcript's saved
+position when the reader scrolled away from the latest Round, and lands at the
+latest Round otherwise. The first frame Clear draws is already at that
+position. Clear and a tab change restored focus to a tab heading, and the
+window kept its stored offset for any focus restore. Without a saved position
+that offset was the top of the reading, so the first frame showed the first
+Round and the next frame jumped to the latest. The same held offset applied
+when Clear or a tab return restored a row the reader had focused while
+following, so growth or a resize while away drew an older Round and stopped
+following. Only **Back**, which returns a row to its physical terminal row,
+now holds a following reading at its stored offset. Clear and a tab return
+still restore focus to the remembered row when the latest Round's frame
+draws it.

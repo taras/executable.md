@@ -158,7 +158,6 @@ import {
   FOCUS_MARKER,
   selectorName,
   selectorRoomOf,
-  SELECTOR_MARK,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -756,6 +755,8 @@ function* restoreScreen(
       if (change === "draw" || change.kind === "resize") {
         if (change === "draw") {
           queued = false;
+        } else {
+          renderer.invalidate();
         }
         const focused = keyOfFocus(tree);
         shown = yield* paint(frames, tree, renderer, screen, compose);
@@ -1008,6 +1009,7 @@ function offerProject(
         return false;
       }
       if (next.value.kind === "resize") {
+        renderer.invalidate();
         continue;
       }
       const input =
@@ -1392,6 +1394,7 @@ function* refuse(
         // A refusal recovers on resize like any other screen: the terminal
         // growing is the remedy for the one refusal that has no other. The
         // frame reads the size itself, so there is nothing to hand it here.
+        renderer.invalidate();
         shown = (yield* paint(frames, tree, renderer, screen, compose)).rendered;
         continue;
       }
@@ -2953,6 +2956,7 @@ function* drive(
         event.kind === "key" &&
         event.key === "Escape" &&
         state.inspection !== undefined &&
+        state.conversationReturn === undefined &&
         inlineInspectionOpen(yield* inputView(state, yield* screen.size()))
       ) {
         state = { ...state, inspection: undefined };
@@ -4020,6 +4024,7 @@ function* drive(
           skipFrame = false;
           activeDrag = undefined;
           renderer?.resize(wake.event.size);
+          renderer?.invalidate();
           // The new drawer width can place the same option on a different row.
           if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
             state = { ...state, restore: { kind: "reveal", key: focused } };
@@ -4805,6 +4810,8 @@ function sidekickReadingOf(
             started: owner.busyStarted,
             response: live?.response,
             evaluating: live?.phase === "evaluating",
+            asked: live?.asked,
+            phase: live?.phase,
           },
     inspectUsage: selected !== undefined,
     busy: owner.busy,
@@ -5014,6 +5021,7 @@ function sidekickAvailability(
     }
   }
   return Object.freeze({
+    receipts: known.feedback,
     chats: Object.freeze(known.conversations.map((one) => one.id)),
     sessions: Object.freeze(sessions),
     refusal: undefined,
@@ -5082,6 +5090,7 @@ function savedTurnRows(
       turn: turn.turn,
       answer: answers.get(`${turn.conversation}:${turn.turn}`),
       response: own,
+      source: turn.reply?.source,
       controls:
         own === undefined
           ? undefined
@@ -5292,10 +5301,12 @@ function savedChatRows(
         // so it cannot depend on whether the response that failed happened to
         // select any Output.
         failure: item.kind === "reply" ? item.failure : undefined,
+        ...(item.kind === "reply" && item.refused !== undefined ? { refused: item.refused } : {}),
         // And the request it answered, where this history establishes one: a
         // reply that says nothing to a person draws no row of its own, and the
         // request is the visible thing a reader sent to that turn can be shown.
         ...(item.kind === "reply" ? requestOf(known, item.conversation, item.turn) : {}),
+        ...(item.kind === "reply" && turn?.asked === "automatic" ? { automatic: true } : {}),
       });
     });
   return Object.freeze(chat);
@@ -6359,6 +6370,9 @@ function* prepared(
           yield* screen.present(committed.value.rendered.output, committed.value.rendered.size);
         } catch (error) {
           if (error instanceof Error && isStaleFrame(error)) {
+            // Drawn but never shown: the retry is compared against the screen,
+            // not against this frame.
+            renderer.invalidate();
             continue;
           }
           throw error;
@@ -6968,17 +6982,10 @@ export function* prepareFrame(
   // declared more than they used and published a target over the column beside
   // them.
   const selectorRoom = selectorRoomOf(widths);
+  const filterName = selectorName(view);
   let selector: ReplFittedLabel | undefined;
-  if (selectorRoom !== undefined && selectorRoom > 0) {
-    const fitted = yield* fitCells(
-      renderer,
-      view.size,
-      selectorName(view),
-      SELECTOR_MARK,
-      // What is left once this screen's own marker room in front of every
-      // control's label has had its two cells.
-      Math.max(0, selectorRoom - FOCUS_MARKER),
-    );
+  if (selectorRoom !== undefined && selectorRoom > 0 && filterName.length > 0) {
+    const fitted = yield* fitCells(renderer, view.size, filterName, "", selectorRoom);
     if (!fitted.ok) {
       return fitted;
     }
@@ -6993,7 +7000,6 @@ export function* prepareFrame(
   let configure: ReplFittedLabel | undefined;
   const headerContext: ReplPresentationContext = {
     ...measuringAt(widths, false, undefined),
-    ...(selector === undefined ? {} : { selector }),
     jumpToLatest: true,
   };
   const wrapped = new Set<string>();
@@ -7065,8 +7071,8 @@ export function* prepareFrame(
     ...(historyRoom === undefined ? {} : { historyMap: historyRoom }),
     ...(historyParts === undefined ? {} : { historySplit: historyParts }),
     ...(historyWideMap === undefined ? {} : { wideHistoryMap: historyWideMap }),
-    ...(selector === undefined ? {} : { selector }),
     ...(configure === undefined ? {} : { configure }),
+    ...(selector === undefined ? {} : { selector }),
     ...(showJumpToLatest ? { jumpToLatest: true } : {}),
   });
 
@@ -7601,7 +7607,11 @@ export function* prepareFrame(
     return details;
   }
   const sessions = (chatStore ?? createChatPreparationStore(createPlainFitStore())).sessions;
-  const sessionSequence = sessions.prepare(view, widths.listBody);
+  const fittedSessions = yield* sessions.fit(view, renderer, widths.listBody);
+  if (!fittedSessions.ok) {
+    return fittedSessions;
+  }
+  const sessionSequence = fittedSessions.value;
   const admitFrom = (manifest: ReplLayoutManifest, measured: ReplMeasured): ReplAdmission =>
     admissionFor({
       sessions: sessionSequence,
@@ -7674,8 +7684,8 @@ export function* prepareFrame(
     historyGap: historySpace,
     historySplit: historyParts,
     wideHistoryMap: historyWideMap,
-    selector,
     ...(configure === undefined ? {} : { configure }),
+    ...(selector === undefined ? {} : { selector }),
     draft: draftRows,
     draftFrom,
     editors,

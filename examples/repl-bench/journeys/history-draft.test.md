@@ -38,7 +38,8 @@
           <Terminal.Screenshot name="inline-choice" />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 1 · ✓ completed" />
-          <Terminal.WaitForText text="│  Amber" />
+          <Terminal.WaitForText text="Source" as="source" />
+          <Terminal.WaitForText text="Amber" at={{row:source.row+2,column:source.column}} />
           <Terminal.Screenshot name="older-output" />
           <Repl.Focus.Draft />
           <Terminal.WaitForText text="+ New Round" />

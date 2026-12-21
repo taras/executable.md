@@ -1,4 +1,4 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
+import { openHistoryRounds, submitTranscriptTurns } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -51,34 +51,40 @@ function turnLabel(turn: number): string {
 }
 
 function* eighteenTurns(page: ReplPage): Operation<void> {
+  yield* submitTranscriptTurns(page, 18);
   yield* intoComposer(page);
-  for (let at = 0; at < 18; at += 1) {
-    page.repl.fake.script({ reply: `<Output>Reply witness ${at}</Output>` });
-    yield* typed(page, turnLabel(at));
-    yield* page.key("Enter");
-    yield* page.until(
-      `turn ${at} completed`,
-      (one) => one.shows(`Reply witness ${at}`) && !sidekickStopShown(one),
-    );
-  }
   yield* typed(page, "message-kept");
 }
 
 // A later write can be a frame prepared before the key, so only the row the key
 // focuses acknowledges it.
 function* nextTurn(page: ReplPage, turn: number): Operation<void> {
+  const target = `> [A] ${turnLabel(turn)}`;
+  const reply = new RegExp(`>\\s+Reply witness ${turn - 1}\\b`);
   yield* page.key("ArrowDown");
-  yield* page.until(`${turnLabel(turn)} focused`, (one) => one.shows(`> [U] ${turnLabel(turn)}`));
+  const moved = yield* page.until(
+    "next prompt or preceding reply",
+    (one) => one.shows(target) || one.rows.some((row) => reply.test(row)),
+  );
+  if (!moved.shows(target)) {
+    yield* page.key("ArrowDown");
+    yield* page.until(`${turnLabel(turn)} focused`, (one) => one.shows(target));
+  }
 }
 
-// Message -> History -> Transcript; its fixed entry is the selector.
+// Message -> History -> Transcript; its fixed entry is the Sessions tab.
 function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
   yield* page.until("History focused", (one) => one.shows(">History"));
   yield* page.key("Tab");
-  yield* page.until("Transcript selector focused", (one) => one.shows("> All sessions"));
-  yield* page.key("Alt+ArrowDown");
-  yield* page.until("first real turn focused", (one) => one.shows(`> [U] ${turnLabel(0)}`));
+  yield* page.until("Sessions tab focused", (one) => one.shows("> Sessions"));
+  for (let tick = 0; tick < 30 && !page.screen().shows("── Round 1"); tick += 1) {
+    yield* wheel(page, "up", { row: 6, column: 4 });
+  }
+  yield* page.key("ArrowDown");
+  yield* page.until("Round 1 divider focused", (one) => one.shows("> ── Round 1"));
+  yield* page.key("ArrowDown");
+  yield* page.until("first real turn focused", (one) => one.shows(`> [A] ${turnLabel(0)}`));
   for (let turn = 1; turn <= last; turn += 1) {
     yield* nextTurn(page, turn);
   }
@@ -267,11 +273,11 @@ describe("wheel real consumers", () => {
     yield* page.until("a write after the last ArrowDown", (one) => one.index > before);
     yield* sleep(30);
     expect(acknowledged).toBe(false);
-    expect(page.screen().shows("> [U] turn-16")).toBe(true);
+    expect(page.screen().shows("> [A] turn-16")).toBe(true);
     releaseNewer.resolve();
     yield* last;
     expect(acknowledged).toBe(true);
-    expect(page.screen().shows("> [U] turn-17")).toBe(true);
+    expect(page.screen().shows("> [A] turn-17")).toBe(true);
     expect(page.screen().shows("message-kept")).toBe(true);
     expect(page.screen().shows("[Back to current chat]")).toBe(false);
     expect(page.repl.fake.prompts).toHaveLength(18);

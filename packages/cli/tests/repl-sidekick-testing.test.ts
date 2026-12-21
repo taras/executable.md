@@ -529,6 +529,9 @@ describe("REPL.Test admission and joined lifetime", () => {
             *settled() {
               throw new Error("refused submission wrote an outcome");
             },
+            *failed() {
+              throw new Error("refused submission wrote an outcome");
+            },
           },
         },
       );

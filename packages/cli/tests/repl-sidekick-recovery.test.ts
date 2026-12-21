@@ -2365,6 +2365,7 @@ describe("Tier SS — what a saved Sidekick turn establishes about itself", () =
     // complete show what they streamed and why they stopped — never source.
     expect(reading.turns[0]?.reply).toEqual({
       response: "r1",
+      source: "Hello",
       output: "Hello",
       hasOutput: true,
       failure: undefined,

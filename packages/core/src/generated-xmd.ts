@@ -680,22 +680,62 @@ export interface GeneratedXmdRootResult {
 /**
  * An ordinary failure of one generated root, and what it had rendered.
  *
- * `partial` is present only for a root that began evaluating: an admission
- * refusal performed nothing, so there is nothing truthful to report about what
- * it rendered. The rendering is what the root actually produced before the
- * failure reached it — no further source is evaluated to complete a region or
- * summarize one.
+ * `partial` is present exactly for a root that passed admission and began
+ * evaluating, including one that failed before it rendered anything: an
+ * admission refusal performed nothing, so there is nothing truthful to report
+ * about what it rendered. The rendering is what the root actually produced
+ * before the failure reached it — no further source is evaluated to complete a
+ * region or summarize one.
+ *
+ * `unknownSyntax` is present for a root refused because it names components its
+ * admitted selection does not hold, and lists every such name in the order it
+ * was first written. The message stays the fixed diagnostic; the names are the
+ * root's own text, handed back to the host that asked for it as data.
  */
 export class GeneratedXmdRootError extends Error {
   override name = "GeneratedXmdRootError";
   readonly partial?: GeneratedXmdRootResult;
+  readonly unknownSyntax?: readonly string[];
 
-  constructor(message: string, partial?: GeneratedXmdRootResult) {
+  constructor(
+    message: string,
+    partial?: GeneratedXmdRootResult,
+    unknownSyntax?: readonly string[],
+  ) {
     super(message);
     if (partial !== undefined) {
       this.partial = partial;
     }
+    if (unknownSyntax !== undefined) {
+      this.unknownSyntax = unknownSyntax;
+    }
   }
+}
+
+/**
+ * Every component name in `source` the walk would refuse as not admitted.
+ *
+ * The walk checks every component at every depth — structural bodies, branch
+ * alternatives and admitted components' children alike — and dispatches a
+ * reserved structural name before it consults the table. This reads the same
+ * scan the same way, so it lists exactly the names the walk would refuse, in
+ * the order each was first written.
+ */
+function unknownSyntax(source: string, table: ReadonlyMap<string, Entry[]>): readonly string[] {
+  const names = new Set<string>();
+  const visit = (segments: readonly Segment[]): void => {
+    for (const segment of segments) {
+      if (segment.type !== "component") {
+        continue;
+      }
+      if (!RESERVED_STRUCTURAL.has(segment.name) && !table.has(segment.name)) {
+        names.add(segment.name);
+      }
+      visit(segment.children);
+    }
+  };
+  visit(scanSegments(source));
+  return Object.freeze([...names]);
 }
 
 /** Where a root's rendering goes, and what the admitted source said about it. */
@@ -703,6 +743,13 @@ interface RootRendering {
   readonly owner: Segment[];
   /** Called once, with what the admitted source declared. */
   readonly declared: (hasOutput: boolean) => void;
+  /**
+   * Called once, for a root refused for unknown syntax, with every such name.
+   *
+   * A root's alone: a fragment is handed no rendering, and its diagnostic
+   * names nothing.
+   */
+  readonly unknownSyntax: (names: readonly string[]) => void;
 }
 
 /**
@@ -2585,10 +2632,16 @@ function* evaluateGenerated(
     // source, an unreadable record — is this run's history rather than anything
     // the request asked for, and is deliberately left unmarked so a caller
     // reading the classification cannot mistake one for the other.
-    throw markGeneratedRequestRefusal(
+    const refusal = markGeneratedRequestRefusal(
       new GeneratedXmdError(CONSTRUCT[decided.construct]),
       CONSTRUCT[decided.construct],
     );
+    // Read from this request's source, which the retained refusal was decided
+    // about, and handed back to a root's host alone.
+    if (rendering !== undefined && decided.construct === "component") {
+      rendering.unknownSyntax(unknownSyntax(request.source, table));
+    }
+    throw refusal;
   }
   // Before a single component is invoked or a single effect is performed: a
   // retained admission is a grant whose selected spellings, identities,
@@ -2710,6 +2763,8 @@ function* evaluateRoot(
   // `expand` selects regions with.
   const owner: Segment[] = [];
   let hasOutput = false;
+  let admitted = false;
+  let unknown: readonly string[] | undefined;
   try {
     // Resolved inside the boundary, and once. Once, because the tables this
     // root is admitted from and the entries its vocabulary is described with
@@ -2738,7 +2793,11 @@ function* evaluateRoot(
         {
           owner,
           declared: (value) => {
+            admitted = true;
             hasOutput = value;
+          },
+          unknownSyntax: (names) => {
+            unknown = names;
           },
         },
         {
@@ -2755,12 +2814,14 @@ function* evaluateRoot(
     if (!ordinaryGeneratedFailure(error)) {
       throw error;
     }
-    // Only for a root that began rendering. An admission refusal performed
-    // nothing, so reporting an empty rendering for it would be reporting
-    // something that never happened.
-    const partial: GeneratedXmdRootResult | undefined =
-      hasOutput || owner.length > 0 ? { output: renderSegments(owner), hasOutput } : undefined;
-    return Err(new GeneratedXmdRootError(safeDiagnostic(error), partial));
+    // Only for a root that passed admission. A refusal performed nothing, so
+    // reporting an empty rendering for it would be reporting something that
+    // never happened — and an admitted root that failed before rendering
+    // anything still began, which is what tells a host the two apart.
+    const partial: GeneratedXmdRootResult | undefined = admitted
+      ? { output: renderSegments(owner), hasOutput }
+      : undefined;
+    return Err(new GeneratedXmdRootError(safeDiagnostic(error), partial, unknown));
   }
 }
 

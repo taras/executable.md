@@ -150,9 +150,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <AssertEquals actual={documentTitles.filter(title => completed.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={completed.heading} expected={/Round 1\s+(?:✓ completed|completed)/} />
         <Let as="rows" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd())} />
-        <AssertEquals actual={rows.includes("Output")} expected={true} />
-        <Let as="source" value={rows.indexOf("Source")} />
-        <Let as="output" value={rows.slice(rows.indexOf("Output") + 1, source < 0 ? undefined : source).filter(Boolean)} />
+        <AssertMatch actual={rows[0]} expected={/Source\s+Output/} />
+        <Let as="output" value={rows.slice(1).filter(Boolean)} />
         <AssertEquals actual={output} expected={[
           "Saturday market order",
           "Mara packed two blue mugs for the morning pickup.",

@@ -92,6 +92,12 @@ import {
   serializePromptUsage,
 } from "./usage.ts";
 import type { PromptUsage, PromptUsageDestination, PromptUsageReporter } from "./usage.ts";
+import { canonicalRecovery, promptRecoveryDestination, readPromptRecovery } from "./recovery.ts";
+import type {
+  PromptRecovery,
+  PromptRecoveryDestination,
+  PromptRecoveryReporter,
+} from "./recovery.ts";
 
 /** The durable effect type every journaled Agent Prompt is recorded under. */
 export const AGENT_PROMPT = "agent_prompt";
@@ -115,6 +121,8 @@ export interface PromptRecord {
   sequence: number;
   agent: string;
   sessionKey: string;
+  /** Authored display name reported when the provider started this turn. */
+  sessionName?: string;
   agentSessionId?: string;
   status: "completed" | "failed" | "cancelled";
   stopReason?: string;
@@ -170,6 +178,14 @@ export interface PromptRecord {
    * keeps what was reported before it ended; its coverage says what is missing.
    */
   usage?: PromptUsage;
+  /**
+   * The provider abandoned a provisional preparation and authorized its one
+   * fresh preparation during this Prompt, retained with this outcome.
+   *
+   * Absent when nothing was retained, which is not proof that no recovery
+   * happened. Never an array, and never a Prompt event of its own.
+   */
+  recovery?: PromptRecovery;
   /**
    * The provider completed this turn, and its reply was withheld in full
    * because the execution's secret detection found a credential in it.
@@ -245,10 +261,26 @@ export function* currentPromptUsageReporter(): Operation<PromptUsageReporter | u
   return (yield* PromptUsageAudit.get())?.report;
 }
 
+/** Where the current subscription's provider reports a recovery observation. */
+const PromptRecoveryAudit = createContext<PromptRecoveryDestination>(
+  "xmd.agent.prompt-recovery-audit",
+);
+
+/**
+ * The recovery receiver for the subscription being started, if one is audited.
+ *
+ * Reached only through the launch coordinator. Undefined outside an audited
+ * subscription, which retains nothing and refuses nothing.
+ */
+export function* currentPromptRecoveryReporter(): Operation<PromptRecoveryReporter | undefined> {
+  return (yield* PromptRecoveryAudit.get())?.report;
+}
+
 /** One wrapped stream's audits: its permission ledger, and one usage slot per subscription. */
 interface StreamAudit {
   readonly permissions: PromptPermissionAudit;
   readonly usage: PromptUsageDestination[];
+  readonly recovery: PromptRecoveryDestination[];
 }
 
 /**
@@ -306,7 +338,7 @@ export function* observePermissionDecisions(): Operation<void> {
 export function* auditedPromptStream(
   stream: Stream<AgentPromptEvent, string>,
 ): Operation<Stream<AgentPromptEvent, string>> {
-  const audit: StreamAudit = { permissions: promptPermissionAudit(), usage: [] };
+  const audit: StreamAudit = { permissions: promptPermissionAudit(), usage: [], recovery: [] };
   const wrapped = audited(stream, audit);
   (yield* PromptAudits.get())?.set(wrapped, audit);
   return wrapped;
@@ -351,6 +383,21 @@ export function* completedPromptUsage(
 }
 
 /**
+ * What the turn consumed through this exact stream observed about recovery.
+ *
+ * Read after the subscribing scope has unwound, so its destination is sealed.
+ * Undefined for an unwrapped stream, an unsubscribed one, more than one
+ * subscription, and a turn whose provider reported nothing usable.
+ */
+export function* completedPromptRecovery(
+  stream: Stream<AgentPromptEvent, string>,
+): Operation<PromptRecovery | undefined> {
+  const audits = yield* PromptAudits.get();
+  const audit = audits?.get(stream);
+  return audit === undefined ? undefined : canonicalRecovery(audit.recovery);
+}
+
+/**
  * Wrap a cold provider stream so the ledger is in place for every event.
  *
  * The stream is cold, so subscribing is where the turn actually starts, and a
@@ -370,22 +417,27 @@ function audited(
       // a cold stream is its own native turn.
       const usage = promptUsageDestination();
       audit.usage.push(usage);
+      const recovery = promptRecoveryDestination();
+      audit.recovery.push(recovery);
       // Registered before the provider's own subscription, so it runs after
       // every finalizer that subscription registers in this same scope: a
       // receiver stays open through the turn's joined teardown and is inert
       // after it.
       yield* ensure(() => {
         usage.seal();
+        recovery.seal();
       });
       // A `Stream` is itself the operation that subscribes, so this is that
       // subscription run beneath the ledger — not a copy of it.
       const subscription = yield* PromptAudit.with(ledger, () =>
-        PromptUsageAudit.with(usage, () => stream),
+        PromptUsageAudit.with(usage, () => PromptRecoveryAudit.with(recovery, () => stream)),
       );
       return {
         *next() {
           return yield* PromptAudit.with(ledger, () =>
-            PromptUsageAudit.with(usage, () => subscription.next()),
+            PromptUsageAudit.with(usage, () =>
+              PromptRecoveryAudit.with(recovery, () => subscription.next()),
+            ),
           );
         },
       };
@@ -728,6 +780,9 @@ function serializePromptRecord(record: PromptRecord): Json {
     status: record.status,
     text: record.text,
   };
+  if (record.sessionName !== undefined && record.sessionKey.length > 0) {
+    payload.sessionName = record.sessionName;
+  }
   if (record.agentSessionId !== undefined) {
     payload.agentSessionId = record.agentSessionId;
   }
@@ -753,6 +808,12 @@ function serializePromptRecord(record: PromptRecord): Json {
   }
   if (record.usage !== undefined) {
     payload.usage = serializePromptUsage(record.usage);
+  }
+  if (record.recovery !== undefined) {
+    payload.recovery = {
+      kind: record.recovery.kind,
+      abandonedAcpSessionId: record.recovery.abandonedAcpSessionId,
+    };
   }
   if (record.withheld === true) {
     payload.withheld = true;
@@ -902,6 +963,7 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     sequence,
     agent,
     sessionKey,
+    sessionName,
     agentSessionId,
     status,
     stopReason,
@@ -911,6 +973,7 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     raised,
     checkpoint,
     usage,
+    recovery,
     withheld,
   } = value;
   if (
@@ -928,6 +991,14 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
     return undefined;
   }
   const record: PromptRecord = { sequence, agent, sessionKey, status, text };
+  if (value.sessionName !== undefined) {
+    if (typeof value.sessionName !== "string") {
+      return undefined;
+    }
+    if (value.sessionName.length > 0) {
+      record.sessionName = value.sessionName;
+    }
+  }
   if (typeof agentSessionId === "string") {
     record.agentSessionId = agentSessionId;
   }
@@ -995,6 +1066,15 @@ export function parsePromptRecord(value: unknown): PromptRecord | undefined {
       return undefined;
     }
     record.usage = read;
+  }
+  if (recovery !== undefined) {
+    // Refused rather than read past, like usage: a present observation that
+    // does not read back is a damaged record, not an absent one.
+    const read = readPromptRecovery(recovery);
+    if (read === undefined) {
+      return undefined;
+    }
+    record.recovery = read;
   }
   if (withheld !== undefined) {
     // A withheld reply is a completed turn that kept nothing of what it said,

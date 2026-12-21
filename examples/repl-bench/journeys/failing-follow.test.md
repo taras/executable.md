@@ -24,7 +24,7 @@
       <Terminal.WaitForText text="* Rounds" />
       <Repl.Focus.Message />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="TRANSCRIPT" row={1} />
+      <Terminal.WaitForText text="Transcript" row={1} />
       <Terminal.WaitForText text="component MissingParcelFeedback" />
       <Terminal.WaitForText text="[R] Round 1 · ✓ completed" as="origin" />
       <Terminal.WaitForText text="Feedback receipt unknown." at={{row:origin.row+1,column:origin.column+4}} />

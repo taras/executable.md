@@ -41,6 +41,7 @@ interface Strategy {
   shards: unknown;
   hosts: unknown;
   lanes: unknown;
+  exclude: unknown;
 }
 
 interface Job {
@@ -106,6 +107,7 @@ function strategy(value: unknown, label: string): Strategy {
     shards: matrix.shard,
     hosts: matrix.host,
     lanes: matrix.lane,
+    exclude: matrix.exclude,
   };
 }
 
@@ -764,22 +766,34 @@ describe("the conditional CI jobs", () => {
 
 const ACCEPTANCE_STEP = "Run product acceptance through a host terminal";
 
-/** One matrix dimension, as the event-dependent expression the workflow declares it. */
-function matrixValues(expression: unknown, event: "push" | "pull_request"): string[] {
+/** The cells the matrix excludes, as the event-dependent expression the workflow declares. */
+function excluded(expression: unknown, event: "push" | "pull_request"): string[] {
   const match =
     /^\$\{\{ fromJSON\(github\.event_name == 'push' && '(\[[^']*\])' \|\| '(\[[^']*\])'\) \}\}$/.exec(
-      string(expression, "matrix dimension"),
+      string(expression, "matrix exclude"),
     );
   if (!match) {
-    throw new Error(`unrecognized matrix dimension: ${String(expression)}`);
+    throw new Error(`unrecognized matrix exclude: ${String(expression)}`);
   }
-  return strings(JSON.parse(event === "push" ? match[1] : match[2]), "matrix dimension values");
+  const cells: unknown = JSON.parse(event === "push" ? match[1] : match[2]);
+  if (!Array.isArray(cells)) {
+    throw new Error("matrix exclude is not an array");
+  }
+  return cells.map((cell, index) => {
+    const { host, lane, ...rest } = stringRecord(cell, `matrix exclude[${index}]`);
+    expect(rest).toEqual({});
+    return `${host}/${lane}`;
+  });
 }
 
+/** The cells GitHub creates: every host and lane pairing the event does not exclude. */
 function combinations(bench: Job, event: "push" | "pull_request") {
-  return matrixValues(bench.strategy?.hosts, event).flatMap((host) =>
-    matrixValues(bench.strategy?.lanes, event).map((lane) => ({ host, lane })),
-  );
+  const omitted = excluded(bench.strategy?.exclude, event);
+  return strings(bench.strategy?.hosts, "matrix host")
+    .flatMap((host) =>
+      strings(bench.strategy?.lanes, "matrix lane").map((lane) => ({ host, lane })),
+    )
+    .filter(({ host, lane }) => !omitted.includes(`${host}/${lane}`));
 }
 
 /**
@@ -910,15 +924,17 @@ function* copyOfSpecs(): Operation<string> {
 }
 
 describe("the dedicated ReplBench job", () => {
-  it("runs Sidekick, product and main's journey lanes on each applicable host", function* () {
+  it("runs every lane on both hosts for main and the journeys on both hosts for a pull request", function* () {
     const bench = matrixJob(yield* workflow(), "repl-bench");
 
     expect(bench?.if).toBeUndefined();
     expect(bench?.strategy?.failFast).toBe(false);
     expect(bench?.name).toBe("REPL bench (${{ matrix.host }}, ${{ matrix.lane }})");
     expect(combinations(bench, "pull_request")).toEqual([
+      { host: "macos-latest", lane: "journeys" },
       { host: "ubuntu-latest", lane: "sidekick" },
       { host: "ubuntu-latest", lane: "product" },
+      { host: "ubuntu-latest", lane: "journeys" },
     ]);
     expect(combinations(bench, "push")).toEqual([
       { host: "macos-latest", lane: "sidekick" },
@@ -938,18 +954,17 @@ describe("the dedicated ReplBench job", () => {
         .map((step) => step.name);
     const prepare = "Prepare the worktree";
     const tools = ["Check REPL bench tools", "Check XMD Profile tools"];
-    const focused = "Exercise focused REPL journeys on pull requests";
     const journeys = "Exercise the REPL through a host terminal";
 
-    expect(named("pull_request", "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
-    expect(named("pull_request", "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP, focused]);
-    expect(named("push", "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
-    expect(named("push", "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP]);
-    expect(named("push", "journeys")).toEqual([prepare, journeys]);
+    for (const event of ["push", "pull_request"] as const) {
+      expect(named(event, "sidekick")).toEqual([prepare, ACCEPTANCE_STEP]);
+      expect(named(event, "product")).toEqual([prepare, ...tools, ACCEPTANCE_STEP]);
+      expect(named(event, "journeys")).toEqual([prepare, journeys]);
 
-    for (const step of bench.steps.filter((candidate) => candidate.uses !== undefined)) {
-      for (const { lane } of combinations(bench, "push")) {
-        expect(appliesTo(step, "push", lane)).toBe(true);
+      for (const step of bench.steps.filter((candidate) => candidate.uses !== undefined)) {
+        for (const { lane } of combinations(bench, event)) {
+          expect(appliesTo(step, event, lane)).toBe(true);
+        }
       }
     }
   });
@@ -960,7 +975,6 @@ describe("the dedicated ReplBench job", () => {
     const tools = step("Check REPL bench tools");
     const profile = step("Check XMD Profile tools");
     const product = acceptanceStep(bench);
-    const focused = step("Exercise focused REPL journeys on pull requests");
     const terminal = step("Exercise the REPL through a host terminal");
     const nativeTests = [
       "examples/repl-bench/tests/driver-exit.test.ts",
@@ -975,14 +989,6 @@ describe("the dedicated ReplBench job", () => {
     expect(product.shell).toBe("bash");
     expect(product.env?.LANE).toBe("${{ matrix.lane }}");
     expect(product.run).toContain("| tee .bench/product-specs.log");
-    expect(focused?.shell).toBe("bash");
-    expect(focused?.run).toContain(
-      "for journey in repl-saved-recovery repl-wheel-permission history-admissions; do",
-    );
-    expect(focused?.run).toContain(
-      'packages/cli/src/deno.ts test "examples/repl-bench/journeys/$journey.test.md"',
-    );
-    expect(focused?.run).toContain('tee ".bench/pr-${journey}.log"');
     expect(terminal?.shell).toBe("bash");
     expect(terminal?.run).toContain("deno test ");
     for (const file of nativeTests) {
@@ -1070,6 +1076,52 @@ describe("the dedicated ReplBench job", () => {
     expect(yield* exists(join(directory, ".bench/example-journeys.log"))).toBe(true);
   });
 
+  /**
+   * GitHub collapses the matrix into one `repl-bench` result, so a failed
+   * journey on either pull request host must fail its own step and then
+   * `green`.
+   */
+  it("fails a pull request when the full journeys fail on either host", function* () {
+    const parsed = yield* workflow();
+    const bench = matrixJob(parsed, "repl-bench");
+    const journeys = bench.steps.find(
+      (candidate) => candidate.name === "Exercise the REPL through a host terminal",
+    );
+    if (journeys?.run === undefined) {
+      throw new Error("the bench job has no journeys step");
+    }
+    const cells = combinations(bench, "pull_request").filter(({ lane }) => lane === "journeys");
+    expect(cells.map(({ host }) => host)).toEqual(["macos-latest", "ubuntu-latest"]);
+
+    for (const { host, lane } of cells) {
+      const directory = yield* useTempDirectory("repl-bench-journeys-failure-");
+      expect({ host, applies: appliesTo(journeys, "pull_request", lane) }).toEqual({
+        host,
+        applies: true,
+      });
+
+      const { result, args } = yield* runStep(
+        journeys.run,
+        directory,
+        {},
+        {
+          deno: [
+            `printf '%s\\0' "$@" >> "$DENO_ARGS"`,
+            'case " $* " in *" examples/repl-bench/journeys "*) exit 1 ;; esac',
+          ].join("\n"),
+        },
+      );
+
+      expect({ host, code: result.code }).not.toEqual({ host, code: 0 });
+      expect(args).toContain("examples/repl-bench/journeys");
+      const values = required(parsed, "pull-request");
+      values["repl-bench"] = "failure";
+      expectExit(yield* runGreen(command(green(parsed)), values, "pull-request"), "nonzero", {
+        host,
+      });
+    }
+  });
+
   it("uploads each lane's captures and diagnostics under its own name on success and failure", function* () {
     const bench = matrixJob(yield* workflow(), "repl-bench");
     const upload = bench.steps.find((candidate) =>
@@ -1097,7 +1149,6 @@ describe("the dedicated ReplBench job", () => {
     expect(upload?.with?.path?.trim().split("\n")).toEqual([
       "repl bench checkout/.bench/product-specs.log",
       "repl bench checkout/.bench/example-journeys.log",
-      "repl bench checkout/.bench/pr-*.log",
       "repl bench checkout/.bench/*/run.json",
       "repl bench checkout/.bench/*/screen.txt",
       "repl bench checkout/.bench/*/*.svg",

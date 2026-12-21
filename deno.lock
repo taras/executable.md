@@ -39,7 +39,7 @@
     "jsr:@ts-morph/bootstrap@0.27": "0.27.0",
     "jsr:@ts-morph/common@0.27": "0.27.0",
     "npm:@agentclientprotocol/sdk@1.3.0": "1.3.0_zod@4.6.7",
-    "npm:@agentclientprotocol/sdk@1.9.0": "1.9.0_zod@4.6.7",
+    "npm:@agentclientprotocol/sdk@2.15.0": "2.15.0_zod@4.6.7",
     "npm:@babel/core@^7.28.0": "7.29.7",
     "npm:@babel/preset-react@^7.27.1": "7.29.7_@babel+core@7.29.7",
     "npm:@babel/standalone@8.0.7": "8.0.7",
@@ -60,7 +60,7 @@
     "npm:@fontsource/montserrat@5.3.0": "5.3.0",
     "npm:@fontsource/space-mono@5.3.0": "5.3.0",
     "npm:@lezer/markdown@1.8.1": "1.8.1",
-    "npm:@openclaw/fs-safe@0.27.0": "0.27.0",
+    "npm:@openclaw/fs-safe@0.29.0": "0.29.0",
     "npm:@opentelemetry/api@^1.9.0": "1.9.1",
     "npm:@preact/signals@^2.5.1": "2.10.0_preact@10.29.7_preact-render-to-string@6.7.0",
     "npm:@preact/signals@^2.9.0": "2.10.0_preact@10.29.7_preact-render-to-string@6.7.0",
@@ -83,7 +83,7 @@
     "npm:@types/node@^24.5.2": "24.13.3",
     "npm:@types/semver@^7.7.0": "7.7.1",
     "npm:acorn@^8.16.0": "8.16.0",
-    "npm:acpx@0.22.0": "0.22.0",
+    "npm:acpx@0.27.0": "0.27.0",
     "npm:ajv@8.20.0": "8.20.0",
     "npm:ajv@^8.17.1": "8.20.0",
     "npm:chokidar@4.0.3": "4.0.3",
@@ -297,8 +297,8 @@
         "zod"
       ]
     },
-    "@agentclientprotocol/sdk@1.9.0_zod@4.6.7": {
-      "integrity": "sha512-saCOTPYBK1iqWqJFAYHXbg3+zCoFXyZZFoqQAwdTWkbrZZPpAETr80QOnYr2l+dzPwL0jpNhn3eDY8MoEIDbUA==",
+    "@agentclientprotocol/sdk@2.15.0_zod@4.6.7": {
+      "integrity": "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg==",
       "dependencies": [
         "zod"
       ]
@@ -603,15 +603,16 @@
         "@standard-schema/spec"
       ]
     },
-    "@clack/core@1.4.3": {
-      "integrity": "sha512-/kr3UWNtdJfxZtPgDqUOmG2pvwlmcLGheex5yiZKdwbzZJxhV+HMNR9QNmyY5cGwTNV6LrR7Jtp+KjhUAP1qBQ==",
+    "@clack/core@1.6.0": {
+      "integrity": "sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==",
       "dependencies": [
+        "fast-string-width",
         "fast-wrap-ansi",
         "sisteransi"
       ]
     },
-    "@clack/prompts@1.7.0": {
-      "integrity": "sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A==",
+    "@clack/prompts@1.9.0": {
+      "integrity": "sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==",
       "dependencies": [
         "@clack/core",
         "fast-string-width",
@@ -1416,59 +1417,65 @@
     "@neophi/sieve-cache@1.5.0": {
       "integrity": "sha512-9T3nD5q51X1d4QYW6vouKW9hBSb2Tb/wB/2XoTr4oP5SCGtp3a7aTHHewQFylred1B21/Bhev6gy4x01FPBcbQ=="
     },
-    "@openclaw/fs-safe-darwin-arm64@0.27.0": {
-      "integrity": "sha512-l9smB9vo9v38MDzBWVq8203PxaYq7/7D2GIQVOzk5Y9N3SW7OxPkE7wrOSqBedqpzP3TugZcG8RiDJ1TgORc4w==",
+    "@openclaw/fs-safe-android-arm64@0.29.0": {
+      "integrity": "sha512-5vIs/YhGnTGBLWE6JRRdz3v+rqa2URIDSBjAy89zFNi6Vt9AD6TgLJokfPANRjIY5JH0UnHhvqwEutdaDm0eUA==",
+      "os": ["android"],
+      "cpu": ["arm64"]
+    },
+    "@openclaw/fs-safe-darwin-arm64@0.29.0": {
+      "integrity": "sha512-7oCfq+n9VO9BB8FO/jXp+kczhSt8n6KcSbH4BPKXDeNmPlu38g8x+Z9Tbe6YZILWqA9Jsjg+90YBo9V04WKLiA==",
       "os": ["darwin"],
       "cpu": ["arm64"]
     },
-    "@openclaw/fs-safe-darwin-x64@0.27.0": {
-      "integrity": "sha512-YcqA2Xc/adfrEYjKOXKPA9ECxRgvu84QTszt01zJQNhHIs6Bsqwyo/3jtSai6QwAH5kSggzqfsKBZ1H8DqfEMg==",
+    "@openclaw/fs-safe-darwin-x64@0.29.0": {
+      "integrity": "sha512-U+bJkcIL42nNog+FGlBPt72rya2TgRkvfE4s+Pty60Gh4tTOu+J/i9wjt9dOupAhXsIkMAOGkLEQkWOAjzShIw==",
       "os": ["darwin"],
       "cpu": ["x64"]
     },
-    "@openclaw/fs-safe-freebsd-arm64@0.27.0": {
-      "integrity": "sha512-fpioCi8HyOrHBNbRzsfS+sV2lTZlaGpRI+hkphZ7ukrJ2rLyp83NGMYKCR4ATDhNlB3+61+tYaDY0CcAaMrguA==",
+    "@openclaw/fs-safe-freebsd-arm64@0.29.0": {
+      "integrity": "sha512-D3fsyVIaBxIEeKrCVnL3nHL7KOwNXyUu9AtHSVO9TrTqKPjROSujXh9LopR0RTy9da0gPlVSG+/fQNXr9tha+A==",
       "os": ["freebsd"],
       "cpu": ["arm64"]
     },
-    "@openclaw/fs-safe-freebsd-x64@0.27.0": {
-      "integrity": "sha512-CeMbnAWJUHwVyBrkYM3VsqznQV/WFwafbAMPcgqDUwKHVjYP00wTqAOn+I78Sy1DFBpHdGlgnkLUufICcHVUuw==",
+    "@openclaw/fs-safe-freebsd-x64@0.29.0": {
+      "integrity": "sha512-hDAshfIoy8EjkXAZmqQ4UYy1xpQ59pROuN++iso6svhHjk510fco5b090pRsabCYfVRMpHJ6PzKyQRN8+wRUZA==",
       "os": ["freebsd"],
       "cpu": ["x64"]
     },
-    "@openclaw/fs-safe-linux-arm64-gnu@0.27.0": {
-      "integrity": "sha512-Ag1+ntAl0JS9hWEoInQAhbN2WYqvZpnIHbUZIUxdoqvXSrK7IcoO5t6AH470uYY/bSa4MjTj+TCdIF0g0MtazQ==",
+    "@openclaw/fs-safe-linux-arm64-gnu@0.29.0": {
+      "integrity": "sha512-zVh5xUWo1twDug9In89gNtfQ+FV3Vp7OmjTk1C5NiUxjRt1kA/jkHZ6YP6573xv4LUhztucO31LFvW7vQZDwQQ==",
       "os": ["linux"],
       "cpu": ["arm64"]
     },
-    "@openclaw/fs-safe-linux-arm64-musl@0.27.0": {
-      "integrity": "sha512-c9bfMkAfNJLcu0Lgb4xjEDUIqJxa0g715erKQ7AcX7Bk4LdngCqYvpWrgtW52SLc1/IZO5fh7AwMnQRo+zVzNQ==",
+    "@openclaw/fs-safe-linux-arm64-musl@0.29.0": {
+      "integrity": "sha512-n10BEbaNNSovaH4dYRlptVgf9AuWvk3haPAKke/cZRaCRSqz5QAYnCcAwFmWkPOLAAKNenSIrEIn+XFeqig2wA==",
       "os": ["linux"],
       "cpu": ["arm64"]
     },
-    "@openclaw/fs-safe-linux-x64-gnu@0.27.0": {
-      "integrity": "sha512-bstOw6XBU6nkCarVs79rXDaZAtroFkeVJZObFHQVWLGgaRJ+h811f/DfBWooxY6n9V0dH2JIik6YQcswY5p5yw==",
+    "@openclaw/fs-safe-linux-x64-gnu@0.29.0": {
+      "integrity": "sha512-taqUWTPlAdPq5gh9cXeItqHRxtwOWN8D+q8dbu87O//5ZZVi0j365xceaX/dmON+JOgvqKKqzTgbQR8crhFI5Q==",
       "os": ["linux"],
       "cpu": ["x64"]
     },
-    "@openclaw/fs-safe-linux-x64-musl@0.27.0": {
-      "integrity": "sha512-jVrpnsJ6HyZLO9S1012Zis8KV3n5Y4z+1IDsHoDpMTXWvaUuYoHIKQN3gx9bzut+YejLj7gfbzb5QmWY+Cr8Fw==",
+    "@openclaw/fs-safe-linux-x64-musl@0.29.0": {
+      "integrity": "sha512-Enchev0xwWLnSuP/VzMhUBmyFDWN5vibvK6QzqDi82qmyXTzg/KU5B2nDI0kZfeDIMQKBMEwrBQXD+Z3R+AJ1A==",
       "os": ["linux"],
       "cpu": ["x64"]
     },
-    "@openclaw/fs-safe-win32-arm64-msvc@0.27.0": {
-      "integrity": "sha512-UBhPI9DJKlhSAqS3YJqhb7rAflcvXZ4HS2mNHujAMF3FBliBP+0qTJ8uE3zRu9wRrFDwp7pGeHWXhCDGfWF9vA==",
+    "@openclaw/fs-safe-win32-arm64-msvc@0.29.0": {
+      "integrity": "sha512-YFsTQJPJIi7TxHv89pduVomMVQm9MftzgN7+3c2cugrX5nWAPI9K59bLzjrOa67lWu6nyXEQZaMpWexVDp30qQ==",
       "os": ["win32"],
       "cpu": ["arm64"]
     },
-    "@openclaw/fs-safe-win32-x64-msvc@0.27.0": {
-      "integrity": "sha512-ffTZwosN0aipK9fUwf8LykC10b75eqZjVTAl1toUO/G6UMF6r8RpnVpnlFrw3k8LtA9lxxUPBEGJAH4TCYHF2w==",
+    "@openclaw/fs-safe-win32-x64-msvc@0.29.0": {
+      "integrity": "sha512-VYWPQOpIduLhr893o3o38eu6F5Ga7Yi8BIfKzTxkqgJW32Frtn9KzJCNnNlZRJIIm8Mh3aBMMrBoMneTNHYjgA==",
       "os": ["win32"],
       "cpu": ["x64"]
     },
-    "@openclaw/fs-safe@0.27.0": {
-      "integrity": "sha512-v9RWszhsnswr7kAg/6ZM1fUxtyY1PItj7uBarnQ2UdeTPgDdUZFS5hXIGUdLtNvSty/JEPJvjE3MWqbKbx9dng==",
+    "@openclaw/fs-safe@0.29.0": {
+      "integrity": "sha512-l6kJlgQMUTfXUg99330CO6oJhtYsUE7UDmM0DdP4VsCwl8zD0yiChx26hrrp1eXsyw8Sht0/zO1dl3X7M1WBsQ==",
       "optionalDependencies": [
+        "@openclaw/fs-safe-android-arm64",
         "@openclaw/fs-safe-darwin-arm64",
         "@openclaw/fs-safe-darwin-x64",
         "@openclaw/fs-safe-freebsd-arm64",
@@ -2582,7 +2589,8 @@
       "integrity": "sha512-T2hSyZmJrQbGAe+Vl9AGNlMnoB0MP6m2BLh7EH80QcesvNM2t0pCzdiBvQ/yCe76w6/gZNpHlrSVayUeT43qVw=="
     },
     "@secretlint/secretlint-rule-preset-recommend@13.0.4": {
-      "integrity": "sha512-Nbcr7tvyKuRF4BKh7RQSCEOaif4gFPH/qjK2ajcoUDGL7HAY/C6PzcsmVR1Y0qQCRqrBuMuXn1onXE+wxNNNsw=="
+      "integrity": "sha512-Nbcr7tvyKuRF4BKh7RQSCEOaif4gFPH/qjK2ajcoUDGL7HAY/C6PzcsmVR1Y0qQCRqrBuMuXn1onXE+wxNNNsw==",
+      "deprecated": true
     },
     "@secretlint/types@13.0.4": {
       "integrity": "sha512-on/DivRDZEFzRD2pZJO0wkIL+AvEY+KOoZLPCWcz4pjZnJ4NzMuHQjvTJc9KY0yht+ugcYg9AmtOUzpEk31IWA=="
@@ -2848,10 +2856,10 @@
       "integrity": "sha512-UVJyE9MttOsBQIDKw1skb9nAwQuR5wuGD3+82K6JgJlm/Y+KI92oNsMNGZCYdDsVtRHSak0pcV5Dno5+4jh9sw==",
       "bin": true
     },
-    "acpx@0.22.0": {
-      "integrity": "sha512-dD+xgRwLFOfwL7/VEdn3zrVNFleFoIA0EUETK35w/e+MeYB5FN5+vKERoV60d4SUirTqX610yb/wN+2OFcjpMQ==",
+    "acpx@0.27.0": {
+      "integrity": "sha512-CSvn4bXyBrG5YF5ktX5e0uH+eV4n/qZYXv3v67xVkn9EEFkzPFUQcsYkGy5T4BKQxP8jC24J3+VQG75cNW1Yfw==",
       "dependencies": [
-        "@agentclientprotocol/sdk@1.9.0_zod@4.6.7",
+        "@agentclientprotocol/sdk@2.15.0_zod@4.6.7",
         "@openclaw/fs-safe",
         "commander",
         "skillflag",
@@ -3073,8 +3081,8 @@
     "comma-separated-tokens@2.0.3": {
       "integrity": "sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg=="
     },
-    "commander@15.0.0": {
-      "integrity": "sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg=="
+    "commander@15.1.0": {
+      "integrity": "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="
     },
     "convert-source-map@2.0.0": {
       "integrity": "sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg=="
@@ -3314,8 +3322,8 @@
     "fast-uri@4.1.1": {
       "integrity": "sha512-YPOs1zD5TG2+EZt+r88LwF6mclA7TPkpwMP7ZN3TO2HiHS8TXvq7QA/17iJsV9dubcLo/f8eEYqMBruyQV21hQ=="
     },
-    "fast-wrap-ansi@0.2.2": {
-      "integrity": "sha512-7F2Fl+TjRSenLqlU3UjSH0iyqopqoZIu7eZVpEirP2g1GtWa2G/ecEmBdgz31+Mxr+ELclgg6sokpSFIQiZ02Q==",
+    "fast-wrap-ansi@0.2.4": {
+      "integrity": "sha512-JOeD2reFcbgF7Qz7OXH6wZ+BQUGGJYvMBjYl6wGJHhAe2sLahOawXXMYdoV37pGZnjp/RY5d5XFijOgO20CWMw==",
       "dependencies": [
         "fast-string-width"
       ]
@@ -3728,7 +3736,8 @@
         "marked",
         "node-emoji",
         "supports-hyperlinks"
-      ]
+      ],
+      "deprecated": true
     },
     "marked@17.0.4": {
       "integrity": "sha512-NOmVMM+KAokHMvjWmC5N/ZOvgmSWuqJB8FoYI019j4ogb/PeRMKoKIjReZ2w3376kkA8dSJIP8uD993Kxc0iRQ==",
@@ -4441,8 +4450,8 @@
     "shellwords-ts@3.0.1": {
       "integrity": "sha512-GabK4ApLMqHFRGlpgNqg8dmtHTnYHt0WUUJkIeMd3QaDrUUBEDXHSSNi3I0PzMimg8W+I0EN4TshQxsnHv1cwg=="
     },
-    "sisteransi@1.0.5": {
-      "integrity": "sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg=="
+    "sisteransi@2.0.1": {
+      "integrity": "sha512-Xeg0ma58PRiVJnAZKotI4Re8LKcjRIvle3ynYviPguyb7NVYgMqnhCf0zQxxkKj26vxL0ZPsC9cicDyRDeZbwA=="
     },
     "skillflag@0.2.1": {
       "integrity": "sha512-47lfgUr6xzgljtTD5XfJrS+6muNb9R44OEr+o31Nco2R65W1xOA8Pi6QSbLa90tDYE6TqW5Hrh3N1egserGrhQ==",
@@ -4901,16 +4910,16 @@
     "members": {
       "packages/acp": {
         "dependencies": [
-          "npm:@agentclientprotocol/sdk@1.9.0",
-          "npm:@openclaw/fs-safe@0.27.0",
-          "npm:acpx@0.22.0",
+          "npm:@agentclientprotocol/sdk@2.15.0",
+          "npm:@openclaw/fs-safe@0.29.0",
+          "npm:acpx@0.27.0",
           "npm:zod@4.6.7"
         ],
         "packageJson": {
           "dependencies": [
-            "npm:@agentclientprotocol/sdk@1.9.0",
-            "npm:@openclaw/fs-safe@0.27.0",
-            "npm:acpx@0.22.0",
+            "npm:@agentclientprotocol/sdk@2.15.0",
+            "npm:@openclaw/fs-safe@0.29.0",
+            "npm:acpx@0.27.0",
             "npm:effection@4.1.0",
             "npm:zod@4.6.7"
           ]

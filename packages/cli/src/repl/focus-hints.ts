@@ -20,7 +20,15 @@ const DESTINATIONS: Readonly<
   Partial<Record<string, { readonly label: string; readonly anchors: readonly string[] }>>
 > = {
   "1": { label: "Message", anchors: ["sidekick:message"] },
-  "2": { label: "Transcript", anchors: ["transcript:title", "transcript:heading"] },
+  "2": {
+    label: "Transcript",
+    anchors: [
+      "conversation:tab:sessions",
+      "conversation:tab:transcript",
+      "transcript:title",
+      "transcript:heading",
+    ],
+  },
   "3": { label: "Round", anchors: ["work:crumbs", "entries:heading"] },
   "4": { label: "Draft", anchors: ["footer:input"] },
   "5": { label: "Tabs", anchors: ["tab:sidekick", "tab:bindings"] },

@@ -44,6 +44,8 @@ type ReadablePane = "reading" | "chat" | "transcript" | "inspection";
 
 /** One visible selectable row inside a readable pane. */
 export interface ReplSelectableRow {
+  readonly joinBefore?: string;
+  readonly sourceSlice?: (from: number, to: number) => string;
   readonly key: string;
   readonly row: number;
   readonly startColumn: number;
@@ -79,6 +81,8 @@ export interface ReplEditorHit {
 }
 
 interface RawSelectableRow {
+  readonly joinBefore?: string;
+  readonly sourceSlice?: (from: number, to: number) => string;
   readonly key: string;
   readonly row: number;
   readonly startColumn: number;
@@ -259,13 +263,15 @@ function rawReadingRows(frame: ReplCommittedFrame): readonly RawSelectableRow[] 
       Math.max(0, reservation.content - 1),
     );
     const prefixCells = reservation.rail + reservation.separator + indent;
-    const prefixChars = 3 + indent;
+    const prefixChars = prefixCells;
     found.push({
       key: child.key,
       row: Math.floor(bounds.y),
       startColumn: Math.floor(bounds.x) + prefixCells,
       prefixChars,
       text: prepared.text,
+      ...(prepared.joinBefore && { joinBefore: prepared.joinBefore }),
+      ...(prepared.sourceSlice && { sourceSlice: prepared.sourceSlice }),
       continuation: prepared.continuation,
     });
   }
@@ -631,10 +637,10 @@ export function extractSelectedText(
     }
     const from = index === startRow ? startOffset : 0;
     const to = index === endRow ? endOffset : row.text.length;
-    if (index > startRow && !row.continuation) {
-      output += "\n";
+    if (index > startRow) {
+      output += row.continuation ? (row.joinBefore ?? "") : "\n";
     }
-    output += row.text.slice(from, to);
+    output += row.sourceSlice?.(from, to) ?? row.text.slice(from, to);
   }
   return output;
 }

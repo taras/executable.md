@@ -48,7 +48,14 @@ describe("History round controls", () => {
           expect(page.repl.terminal.screen?.styleAt(glyph.column, glyph.row).foreground).toBe(
             REPL_PALETTE.success,
           );
-          const number = page.screen().locate(" 3 ", { onRow: "in 3 " });
+          const number = page.screen().locate(" 3 ", {
+            within: {
+              top: input.row,
+              bottom: input.row + 1,
+              left: input.column,
+              right: output.column,
+            },
+          });
           expect(input.column).toBeLessThan(number.column);
           expect(number.column).toBeLessThan(output.column);
           expect(output.column).toBeLessThan(glyph.column);
@@ -74,7 +81,14 @@ describe("History round controls", () => {
             if (destination === "Output") {
               yield* page.key("ArrowRight");
               yield* page.until("Output focused", (one) => one.shows("> out"));
-              const number = page.screen().locate(" 3 ", { onRow: "in 3 " });
+              const number = page.screen().locate(" 3 ", {
+                within: {
+                  top: input.row,
+                  bottom: input.row + 1,
+                  left: input.column,
+                  right: output.column,
+                },
+              });
               expect(
                 page.repl.terminal.screen?.styleAt(number.column + 1, number.row).foreground,
               ).toBe(REPL_PALETTE.output);

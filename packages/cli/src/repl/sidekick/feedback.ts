@@ -503,6 +503,55 @@ function submitted(
   return plain(renderReceipt(submitReceipt(submit.entry, observation, reason)));
 }
 
+/** How many programs in a row may fail the check before the turn ends. */
+export const REFUSAL_LIMIT = 3;
+
+/**
+ * Why a response's program did not complete, as its next turn is told.
+ *
+ * `refused` failed the check before anything in it ran. `failed` passed the
+ * check and stopped while running; `line` is where the last step that finished
+ * was written, absent when no step finished.
+ */
+export type ProgramFailure =
+  | { readonly kind: "refused"; readonly reason: string }
+  | { readonly kind: "failed"; readonly reason: string; readonly line: number | undefined };
+
+/**
+ * The line of the last step of one response that finished, if any did.
+ *
+ * A step finished when it answered — {@link DesignatedResult.kind} decided the
+ * same way, for every control rather than the designated ones alone — so a
+ * step that began and failed, or a submission that was refused, has not.
+ */
+export function executedThrough(
+  records: readonly SidekickRecord[],
+  at: { readonly conversation: string; readonly response: string },
+): number | undefined {
+  const intents = new Map<number, ControlRecord>();
+  let last: { order: number; line: number } | undefined;
+  for (const record of records) {
+    if (record.kind !== "control" && record.kind !== "control-outcome") {
+      continue;
+    }
+    if (record.conversation !== at.conversation || record.response !== at.response) {
+      continue;
+    }
+    if (record.kind === "control") {
+      intents.set(record.order, record);
+      continue;
+    }
+    const intent = intents.get(record.order);
+    if (intent?.line === undefined || answered(intent, record).kind !== "answered") {
+      continue;
+    }
+    if (last === undefined || record.order > last.order) {
+      last = { order: record.order, line: intent.line };
+    }
+  }
+  return last?.line;
+}
+
 /**
  * The results and failures one next turn is sent, sealed as one request.
  *
@@ -513,9 +562,11 @@ function submitted(
  * control that produced it — the spelling the reply wrote, so it can tell them
  * apart without being told a convention. A failure is its reason.
  *
- * `failure` is the response's own, when the response failed in a way a reply
- * can do something about. It comes last, after the results, because the results
- * are what the reply was waiting for and the failure is what it has to fix.
+ * A refused program ran nothing, so it is told that and nothing else: there
+ * are no results to report and nothing it did stands. A program that failed
+ * while running is told where it stopped first and then what the steps before
+ * that produced, because the stop is what it has to fix and the results are
+ * what it already has.
  *
  * Nothing internal crosses: no correlation id, no order number, no `Result`
  * wrapper and no status word for a result that succeeded. An agent reading this
@@ -523,16 +574,33 @@ function submitted(
  */
 export function sealedFeedback(
   results: readonly DesignatedResult[],
-  failure?: string,
+  program?: ProgramFailure,
 ): string | undefined {
-  if (results.length === 0 && failure === undefined) {
+  if (program?.kind === "refused") {
+    return (
+      `Generated program was refused - nothing ran, because ${program.reason}. ` +
+      "Try again using only syntax listed by <Syntax />."
+    );
+  }
+  if (results.length === 0 && program === undefined) {
     // Nothing was asked for and nothing went wrong, so there is nothing to say
     // and no turn to spend saying it. The person has the reply; it is their
     // move.
     return undefined;
   }
   const parts: string[] = [];
-  if (results.length === 1 && failure === undefined) {
+  if (program !== undefined) {
+    parts.push(
+      `Last step did not finish because of ${program.reason}, ` +
+        (program.line === undefined
+          ? "nothing executed before it."
+          : `it executed up to line ${program.line}.`),
+    );
+    if (results.length > 0) {
+      parts.push("Output produced by program that executed:");
+    }
+  }
+  if (results.length === 1) {
     const only = results[0];
     if (only !== undefined) {
       // One answer to one question, with nothing round it — not even a fence
@@ -553,12 +621,6 @@ export function sealedFeedback(
           : `${refusal(result.component)}: ${result.text}`;
       parts.push(`## ${result.component}\n\n${body}`);
     }
-  }
-  if (failure !== undefined) {
-    parts.push(
-      `Your response did not finish: ${failure}\n\nWhat it did before that stands. ` +
-        "Continue from there rather than repeating it.",
-    );
   }
   return parts.join("\n\n");
 }

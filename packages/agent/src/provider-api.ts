@@ -170,6 +170,7 @@ function deliveryOf(value: unknown): {
   // Optional, and deliberately outside the check below: a coordinator that
   // offers no usage observation still coordinates everything a turn needs.
   const promptUsage = Reflect.get(launchCoordinator, "promptUsage");
+  const promptRecovery = Reflect.get(launchCoordinator, "promptRecovery");
   const registerSessionConfiguration = Reflect.get(
     launchCoordinator,
     "registerSessionConfiguration",
@@ -199,6 +200,9 @@ function deliveryOf(value: unknown): {
       sessionUse: (routed) => Reflect.apply(sessionUse, launchCoordinator, [routed]),
       ...(typeof promptUsage === "function"
         ? { promptUsage: () => Reflect.apply(promptUsage, launchCoordinator, []) }
+        : {}),
+      ...(typeof promptRecovery === "function"
+        ? { promptRecovery: () => Reflect.apply(promptRecovery, launchCoordinator, []) }
         : {}),
     },
   };

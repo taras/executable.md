@@ -182,7 +182,12 @@ export type ReplAction =
    * surface back. Two actions would be two places deciding one rule.
    */
   | { readonly kind: "select-pane"; readonly pane: ReplPane }
-  | { readonly kind: "read-round"; readonly tab: "source" | "output"; readonly entry: string }
+  | {
+      readonly kind: "read-round";
+      readonly tab: "source" | "output";
+      readonly entry: string;
+      readonly origin?: string;
+    }
   /** Read the selected entry's Input or its Output in the Bindings pane. */
   | { readonly kind: "select-bindings-view"; readonly view: ReplBindingsView }
   /** Select a structural scope by its key path, outermost first. */
@@ -191,6 +196,7 @@ export type ReplAction =
       readonly occurrence?: string;
       readonly scopes: readonly string[];
       readonly revealEntries?: true;
+      readonly fromReceipt?: true;
     }
   | { readonly kind: "open-drawer"; readonly drawer: ReplDrawerRef }
   | {
@@ -199,8 +205,18 @@ export type ReplAction =
       readonly key: string;
     }
   | { readonly kind: "inspect-saved-turn"; readonly turn: number | null }
-  | { readonly kind: "toggle-recorded-feedback" }
+  | { readonly kind: "read-receipt"; readonly tab: "source" | "output" }
+  | { readonly kind: "receipt-back" }
+  | { readonly kind: "receipt-packet" }
+  | { readonly kind: "next-receipt-link"; readonly entry: string }
   /** Close the innermost open drawer. Never an answer to anything. */
+  | { readonly kind: "return-conversation" }
+  | {
+      readonly kind: "inspect-round-event";
+      readonly marker: string;
+      readonly role: "prompt" | "reply";
+      readonly origin: string;
+    }
   | { readonly kind: "close-drawer" }
   /** Freeze the view at one history position. */
   | { readonly kind: "history-positions"; readonly marker?: string }
@@ -372,9 +388,25 @@ export type ReplAction =
    * names a conversation at all, is the root's to resolve against the reading it
    * holds.
    */
-  | { readonly kind: "select-session"; readonly session: string }
+  | { readonly kind: "select-session"; readonly session: string; readonly fromKey?: string }
   /** Show every conversation again. Distinct from selecting one, so it cannot be a key nobody has. */
   | { readonly kind: "all-sessions" }
+  /** Switch between the peer Sessions and Transcript tabs. */
+  | { readonly kind: "select-conversation-tab"; readonly tab: "sessions" | "transcript" }
+  /** Open a Round's Output in the shared Source/Output reader from a Round divider. */
+  | { readonly kind: "open-round-output"; readonly entry: string; readonly fromKey?: string }
+  /** Open a recorded Transcript event for inspection in the center pane or owning Round. */
+  | {
+      readonly kind: "inspect-transcript-event";
+      readonly turnKey: string;
+      readonly entry: string;
+      readonly marker?: string;
+      readonly fromKey: string;
+    }
+  /** Return from a conversation-opened Round or event inspection to the originating tab, filter, focus and row. */
+  | { readonly kind: "return-from-conversation" }
+  /** Jump the Transcript feed to the newest message and resume following arrivals. */
+  | { readonly kind: "jump-transcript-latest" }
   /**
    * Show the Transcript's conversation choices, or put them away again.
    *
@@ -382,7 +414,7 @@ export type ReplAction =
    * changes no filter. Closing the choices leaves whichever conversation is
    * chosen exactly as it stands, because dismissing a chooser is not a choice.
    */
-  | { readonly kind: "toggle-session-filter" }
+  | { readonly kind: "conversation-tab"; readonly tab: "sessions" | "transcript" }
   /** Open the drawer over the one pending permission request this key names. */
   | { readonly kind: "select-permission"; readonly request: string }
   /** Answer the selected request with one option the provider offered. */

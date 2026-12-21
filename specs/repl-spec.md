@@ -181,8 +181,11 @@ file limits still govern new operations in those continuations.
 The host binds cwd on the actual response, validation and entry owners through
 ordinary Env middleware at min. Nested contexts restore the enclosing directory
 on every exit. This grants no permission or native tool, changes no source bytes
-and selects no Repository. The selected project remains the basis for ambient
-Git discovery and invocation-relative options. Authenticated Git reads retain
+and selects no Repository. The selected project remains the basis for
+invocation-relative options. A Git element outside a lexical Repository acts on
+the checkout its own working directory is in, as
+[The repository a directory is in](#the-repository-a-directory-is-in) describes.
+Authenticated Git reads retain
 their owner; a Repository value grants no File access outside the fixed roots.
 The Sidekick's native conversation keeps its recorded identity and configuration.
 
@@ -1010,25 +1013,64 @@ instead of being replaced.
 
 ## Sessions: two owners, and which conversation you are reading
 
-The **Sessions surface** shows the agent work this execution has, in two
-labelled sections: **Entry agents**, then **Sidekick**. Two, because the two
-histories are two files with two owners and no shared scheduling number — one
-*interleaved* list would have to claim an order neither file establishes. Each
-section keeps its own order, and an empty one says it holds no turns. A Sidekick
-history this version cannot read says why instead, because an empty section for a
-file that holds somebody's conversations is the one answer that cannot be
-corrected later. An execution with no Sidekick installation has one list and says
-so when it is empty.
+The staged workspace offers **Sessions** and **Transcript** as peer tabs in
+the left pane and in its full-width narrow outlet. Sessions answers who
+participated. Transcript shows the messages those participants exchanged.
 
-The **Transcript column** of the staged workspace — and its narrow outlet —
-shows the same work as **one displayed list**, with no section heading over
-either owner. That is what the person who accepted this screen asked for. It is a
-presentation and nothing more: the two owners keep their separate domains, each
-keeps its own recorded order, each row keeps its own destination, and every row
-says whose work it is and which conversation it was in. The two orders are shown
-one after the other and never interleaved, so this list still claims no order
-across the two files. Everything the sections say below about what each owner
-holds, what a row means and how a conversation filters is true of this list too.
+Both tabs group their rows by the originating Round in admission order. A
+retained turn belongs to the entry whose journal range holds its Prompt. A
+live turn belongs to the entry that started it. Selecting another Round in
+the reader leaves these associations intact. Each inline divider reads
+`── Round n`. A failed, interrupted or running Round adds its status after a
+middle dot: `── Round n · × failed`, `── Round n · ■ interrupted` or
+`── Round n · ● running`. A divider opens that Round's recorded Output in the
+shared Source/Output reader by click or Enter.
+
+Sessions lists each exact participating session once within a Round, in order
+of first participation. The same session can appear in several Rounds. Two
+sessions with equal authored names have separate rows, even when both use the
+same agent. Rows show the agent and authored name, or **Unnamed session** when
+the name is unavailable, without raw opaque keys or `from` suffixes. The raw
+provider key and originating Round are available during inspection.
+Neighboring sessions occupy consecutive rows. One blank row separates groups.
+
+Selecting a session opens Transcript filtered by its exact key, with a visible
+filter label and **Clear**. All participating Round dividers retain their
+original order and actions, including Rounds with zero matching messages.
+Clear restores the unfiltered journal order at the unfiltered Transcript's
+saved position: where the reader left it after scrolling away from the latest
+Round, and the latest Round otherwise. The first frame Clear draws is already
+at that position. The first message sits directly below its divider.
+Independent messages have exactly one blank terminal row between them.
+Wrapped text, associated status and diagnostics remain adjacent.
+
+Transcript uses the recorded origin and role. A component-generated Prompt
+carries the agent mark. Actual failure and interruption stay with the message.
+Routine `stopped: end_turn` notices, repeated session headings and provider
+metadata stay out of the ordinary feed. The private Sidekick conversation
+remains in its own pane and journal. It has no implicit Round or ordering among
+entry events. Explicitly recorded Round feedback retains its existing
+association and receipt navigation.
+
+Session names and message text use normal foreground. Agent names and Round
+dividers use muted grey. Active tabs, focus and applicable active states use
+cyan. Origin marks and exceptional outcomes retain their semantic colors.
+A clickable row has a neutral resting appearance and visible keyboard focus.
+
+Each tab retains its selection, keyboard position and scroll independently.
+A message opens its recorded event in the center at wide sizes and inside its
+owning Round at narrow sizes. **Back** or Escape restores the originating tab,
+filter, focused item and physical terminal row. Enter reopens the same event.
+At the bottom, Transcript follows new messages. While reading earlier text,
+repeated arrivals leave that text pinned at the same cell and expose a single
+**jump to latest**. Activating it reveals the newest message, hides the cue and
+resumes following. A REPL that starts or reopens a location opens Transcript
+at its latest Round, following new messages.
+
+Outside the staged workspace the Sessions surface presents its two owners in
+separate sections, Entry agents followed by Sidekick. Each section keeps its
+own history order and identifies an empty or unreadable history. An execution
+without a Sidekick installation has only the entry list.
 
 **Entry agents** shows every Agent turn the entries did, in one order: the turns
 the history retains, then the turns this process is watching, by the order they
@@ -1068,7 +1110,7 @@ unchecked, including when it opens a saved location. The checkbox changes the
 presentation without starting provider work or writing history.
 
 When checked, saved Sidekick turns show reported token usage beside their
-recording and outcome in Sessions, Transcript and chat. A failed or cancelled Prompt, a
+recording and outcome in the Sidekick conversation and its saved turn readings. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token
@@ -1093,29 +1135,24 @@ the selected prefix. The same counter rules apply to that summary. Reopening,
 replay and presentation read retained facts without starting provider work or
 writing usage.
 
-Conversations are the provider's own session keys, offered in Entry agents order
-and then Sidekick order, each owner earliest-observed first and a duplicate
-key offered once: above the Sessions surface's own list, and behind the **All
-sessions** selector at the head of the Transcript. A queued turn belongs to none of them yet, and the name the document
-gave its `<Session>` is not an answer to which conversation a provider opened, so
-a turn without one appears under **All sessions** and nowhere else. A Sidekick turn's key is the one its own saved record names — a failed or
-cancelled record included — and an earlier turn's key is never substituted for a
-later one's. The conversation a successful publication names belongs to its own
-live turn before anything is acknowledged, and it still does not make that turn
-saved.
+A conversation is identified by the provider's exact session key, offered in
+Entry agents order and then Sidekick order on the non-staged Sessions surface
+(each owner earliest-observed first) and by originating Round in the staged
+**Sessions** tab. A queued turn whose provider has yet to name a conversation
+appears in the unfiltered reading. The optional authored `<Session name>`
+reported when a Prompt starts is saved alongside the key for display rather than
+as a session key, so two sessions with the same authored name remain distinct by
+provider key; older Prompt records remain readable without this name. A Sidekick
+turn's key is the one its own saved record names — a failed or cancelled record
+included — and an earlier turn's key is never substituted for a later one's.
+The conversation a successful publication names belongs to its own live turn
+before anything is acknowledged, and it still does not make that turn saved.
 
-Selecting a conversation filters both owners' rows — both sections on the
-Sessions surface, the one list in the Transcript — and changes nothing else: the
-route gains a session and keeps its surface, its scopes and its history
-position, and the selected Round, the Draft, the composer and focus stay where
-they were. Clearing it back to All restores both whole. The Sidekick's facts are
-applicable beside any entry position, because freezing a prefix freezes *entry*
-facts and a chat has no position in that history — so a Sidekick conversation
-can be selected where the frozen prefix contains no such conversation, while an
-entry-only key absent from that prefix is still refused. Work in the
-conversations you are not reading — a turn starting, text streaming, a record
-appending — moves neither the route, the history position nor the focused
-control.
+On the separate two-owner Sessions surface, a conversation filter applies to
+both sections. Each owner supplies its own keys in earliest-observed order.
+Sidekick facts remain available beside a historical entry prefix because they
+have their own journal. Changes in other conversations preserve the reader's
+route and focus.
 
 A conversation filter key must have applicable evidence from its own owner.
 A key this live owner genuinely observed remains known for that owner's
@@ -1159,8 +1196,13 @@ control belongs to the individual request that is eligible for it. The live exch
 continuation refusal, uses the same text as the saved attempt. The entry
 Journal returns the canonical saved fields with their original values.
 
-Activating a Sidekick turn opens the chat that contains it and brings that turn
-into view. It sets `view=sidekick`, `right=sidekick` and that chat's own
+Older Sidekick chats are currently reachable only through a cold
+`?sidekick=<conversation>` launch; there is no mid-session path to open an older
+chat or activate a Sidekick turn while current work is live (tracked in
+[#1758](https://github.com/taras/executable.md/issues/1758)). When a mid-session
+turn-activation path is present, activating a Sidekick turn opens the chat that
+contains it and brings that turn into view. It sets `view=sidekick`,
+`right=sidekick` and that chat's own
 identifier, and preserves the conversation filter, the saved surface, the
 selected entry and its scopes, the history position and both texts. Bringing the
 turn into view is ordinary process-local window navigation: a copied location
@@ -1201,12 +1243,17 @@ reading to that chat, and it has the usual controls only while it *is* the
 active association. Every other saved chat is read-only: no composer, no
 Send, no Retry, no Configure, no pending question, no Follow, TODO or
 QUEUE and no Stop addressing it, absent from the screen, its focus order and its target map
-rather than drawn and refused. A current-chat question or Configure drawer is
-hidden while an older chat is read and keeps every value already typed into it.
+rather than drawn and refused. When a mid-session path to an older chat exists
+([#1758](https://github.com/taras/executable.md/issues/1758)), a current-chat
+question or Configure drawer is hidden while an older chat is read and keeps
+every value already typed into it.
 Root actions still check the actual current conversation, so the selector can
 never redirect an operation into old work.
 
-**[Back to current chat]** sits outside the scrolling transcript. It clears only
+**[Back to current chat]** sits outside the scrolling transcript (currently
+reachable only after a cold `?sidekick=` launch; mid-session return to live
+unsent composer text or in-flight work awaits
+[#1758](https://github.com/taras/executable.md/issues/1758)). It clears only
 the chat selector: the Sidekick stays the selected reading, and the current
 message comes back exactly as it was. Selecting Entries, Sessions or Bindings
 keeps the selection available for returning. Background work and resizing never
@@ -1891,17 +1938,10 @@ unchanged.
 | `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
-The **Transcript** on the left is the agent work this execution has, read as
-requests and replies, as **one list**: the entry agents' turns and the
-Sidekick's in the same list, neither of them under a heading of its own. Each
-row says whose work it is and which conversation it was in, which is how the two
-owners are told apart here — they keep their own authority and their own
-recorded order, and one displayed list does not merge their histories.
-A recorded successful turn has no status suffix in the Transcript. Queued,
-streaming, unrecorded, failed, and interrupted turns keep their status. Output
-previews start at the first nonblank line. Entry output and Sidekick replies
-omit leading blank lines on screen while preserving indentation, internal
-spacing, and recorded output.
+The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
+share the left pane at wide sizes and the Sessions outlet at narrow sizes.
+Output previews start at the first nonblank line. Entry output and Sidekick
+replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
 Output from its saved replies. A control result or entry result that reached a
@@ -1918,27 +1958,22 @@ association. Other messages stay in the waiting queue until dispatched, and
 the reply shows the provider's evaluated Output. See the
 [combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
 
-Activating a feedback row opens its details over the centre pane, or in a
-lower drawer on the narrow Sidekick surface. **Show recorded feedback** reveals
-the complete input recorded for the receiving turn. A combined input is shown
-as one packet, including any queued message it carried. **Hide recorded
-feedback** collapses it. **Linked entry** selects the admitted entry when the
-current history contains it. The feedback details summarize that entry's
-recorded outcome and output before the expander. An addressed reply shows the
+Clicking a feedback row or pressing Enter on it opens Output in Selected Work.
+The receipt URL identifies the conversation, originating response and receiving
+turn. Source shows the saved XMD of that response. A file result shows the path,
+returned text and any refused submission. **Recorded packet** opens its complete
+delivered input. A Round receipt shows the delivered feedback, including any
+waiting message. Its Round link opens the admitted entry on Output. For a packet covering several
+Rounds, **Next link** selects the next admitted Round in order. **Back to
+receipt** restores the receipt tab, scroll position and link focus.
+
+An addressed reply shows the
 exchange's linked entries and Output above **Saved turns**. A selected turn
 shows the entry it admitted, its own Output, and its retained origin. Its row
 is marked **this turn**. Turn labels wrap at narrower widths and include
 their usage when enabled. Escape and the close control dismiss inspection. The Round and Draft focus shortcuts close a centre
 inspection and reveal their requested controls. These readings can be opened
 again after reopening the execution.
-
-The **All sessions** selector at its head is the filter for that list. It is a
-control: activating it shows the conversations this reading holds — the same
-choices [Sessions](#sessions-two-owners-and-which-conversation-you-are-reading)
-offers, each named by what the provider actually opened — and choosing one
-leaves only that conversation's rows, whichever owner did them. **All sessions**
-brings them all back. The choices are put away again by choosing one or by
-activating the selector a second time, and putting them away chooses nothing.
 
 The **Round pane** in the centre names the entry and the scopes you are
 reading as breadcrumbs and
@@ -2005,7 +2040,7 @@ header. At 72×20 they sit to the left of the draft actions while editing.
 The running bar offers **Stop** for that Round. Output appears on the same
 Round as it arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
-shows the round's `── Round n ──` separator alongside the conversation rows.
+shows the round's `── Round n` divider alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick
@@ -2671,17 +2706,28 @@ character.
 
 A line too long for its region is wrapped at the last word boundary that fits,
 and a word longer than the region is broken at the longest grapheme that fits.
-Whitespace is kept where it was typed, blank lines stay rows, and concatenating
-one line's rows recovers exactly the line. A continuation is set in to the
+Blank lines stay rows. Copying across a visual break recovers the corresponding
+logical text, including whitespace. A continuation is set in to the
 column its own line was written at, so a wrapped line is still read at its own
 depth; that indent is display, and no source byte or offset moves with it. The rail, the gap after it and the
 status column are reserved first, from measurements rather than character
 counts, and the column is wide enough for every reading a badge can hold —
 including a cleanup wait, which says two things at once — so an element
-settling cannot reflow the document beside it. A completed Round's Output tab
-is the exception: it carries no lifecycle badges, so it reserves only the rail
-and the gap after it and gives the remaining body width to its text, while
-Source and live readings keep the status column reserved.
+settling cannot reflow the document beside it.
+
+In a completed Round or a recorded Sidekick receipt, Source and Output leave one blank row below their
+equal-width tabs and two cells of padding on each side. The first document row
+is two rows below the tabs. Text wraps across the pane interior minus four
+cells. The pane boundaries enclose the document and the tab labels identify it.
+
+Source displays the in-process formatter’s indentation and XMD syntax colors.
+Copying selects the corresponding admitted text, including its original
+indentation. Opening or switching readings preserves that record. In recorded
+Output, a word that reaches the last usable column stays on that row. A single
+space before the next word becomes the visual break and is included when
+copying across it. One blank row separates a heading from adjacent blocks.
+A leading heading occupies the first document row. Code retains its internal
+blank lines.
 
 The Round editor keeps each source line on one row and scrolls it sideways to
 reveal the caret. Measure the outline and inset as part of the pane. Fit the
@@ -2966,7 +3012,7 @@ without replacing files or resetting work. Placement grants no extra permission.
 
 `<Worktree name=".." branch={..}>` selects a linked checkout of the Repository
 in scope, or — written outside one, in a directory inside a Git checkout — of
-the repository you opened the session in. Written outside one with no checkout
+the repository that directory is in. Written outside one with no checkout
 around you, it refuses with the same actionable sentence it has always had: run
 from inside a checkout, or write a `<Repository>` around it. Both forms behave
 as they do anywhere else: paired, they scope their content and the working
@@ -3026,6 +3072,67 @@ spec's persistence fence, without a success result or compensating Close.
 Publication and pull-request work follow their retained contracts below. The sections after this one say what else an entry retains: the
 Git work it did in these checkouts, and the issues it filed and read, which need
 no checkout at all.
+
+### The repository a directory is in
+
+A Git element written inside a lexical `<Repository>` or `<Worktree>` acts on
+that selection. Written outside one, it acts on the Git checkout its own working
+directory is in. At the top of an entry that is the checkout you started the
+REPL in. Inside a `<Dir>` or `<TempDir>` it is whichever checkout that directory
+belongs to:
+
+```xmd
+<Dir path="vendor/tool">
+  <Git.Files limit={5} as="files" />
+  <Git.Push />
+</Dir>
+```
+
+When `vendor/tool` is a repository of its own inside your checkout, both
+elements act on it: the files it tracks, the branch it is on and its origin.
+Outside the `<Dir>` they act on your checkout, as before. The same rule applies
+to every Git element and to a root-level `<Worktree>`, whose owner is the
+repository its directory is in.
+
+Git decides which checkout a directory is in. The innermost checkout wins, so a
+repository nested inside another is its own repository. A linked worktree
+belongs to the repository it was added to, and Git operations act on the
+worktree. A directory in no checkout refuses with the sentence a root-level
+element has always used: run from inside a checkout, or write a `<Repository>`
+around it.
+
+When that checkout is exactly one this entry selected — a managed Repository, or a
+Worktree of any repository — the element acts on that selection, under its name
+and with the ownership the selection takes. Any other checkout is treated as you
+found it, the way the checkout you started in is: it takes no hold, entries share
+it the way two shells do, and a publication sends its branch to that checkout's
+own recorded origin. That origin passes the ordinary locator rules. A relative
+path such as `../origin.git` is not a usable origin, so `<Git.Push />` refuses
+before any request is written or any credential is read.
+
+Finding the checkout asks Git local questions only: where the checkout is, its
+object format and HEAD, and the origin it records. Nothing contacts a remote,
+opens a credential or writes anything, and hooks, filesystem monitors and
+repository credential helpers stay disabled. Finding it grants nothing. The
+working directory got there under the entry's File policy, so a Git element
+reaches no directory the entry could not already work in.
+
+Each element's answer is recorded with the canonical directory it was found
+from. Continue an interrupted entry and a completed answer is restored without
+running Git. A continuation that reaches the same position from a different
+directory is a different request: the saved answer does not describe it, and
+the continuation stops as stale history rather than acting on another checkout.
+A `<TempDir>` is a new directory on every execution, so a continuation that
+reaches Git work recorded inside one stops there.
+
+Three things stay with the checkout you started in. Which file work is retained
+is unchanged ([The files an entry wrote in the checkout you are standing in](#the-files-an-entry-wrote-in-the-checkout-you-are-standing-in)).
+Who a commit is by is still read from your own Git, so a nested repository's own
+`user.name` does not change it. Invocation-relative options still resolve from
+the launch project.
+
+A lexical `<Repository>` still wins everywhere inside it,
+including in a directory that holds a nested repository of its own.
 
 ### Staging, switching and committing in an entry
 
@@ -4613,14 +4720,25 @@ diagnostic object with an 8 MiB response budget:
 ```
 
 Each record carries `marker`, `type`, nullable
-`name`, `position`, `prompt` and `agent`, its `status`, `exec`, and required nullable `promptError`
-and `usage`. A supported
+`name`, `position`, `prompt` and `agent`, its `status`, `exec`, and required nullable `promptError`,
+`usage` and `recovery`. A supported
 settled exec has `{exitCode,stdout?,stderr?}`; other records have `exec: null`.
 Missing channels are absent members, retained empty channels are empty strings,
 and timeout, cancellation or missing results invent no exit or complete output.
 Protocol `ok`, a nonzero command exit and the enclosing failed entry remain
 separate facts. Journal exposes no arbitrary result payload or provider data
-beyond a Prompt's retained usage.
+beyond a Prompt's retained usage and recovery observation.
+
+`recovery` is the saved Prompt's retained recovery observation,
+`{kind, abandonedAcpSessionId}`, exactly as its acknowledged record holds it
+under the [Prompt recovery diagnostics
+contract](acp-client-spec.md#prompt-recovery-diagnostics), with a null
+identifier kept null. A completed, failed or cancelled Prompt shows it when its
+record retained one; every other record and a Prompt that retained none has
+`recovery: null`, which is not proof that nothing was recovered. It is read only
+from acknowledged records on explicit query: it adds no Prompt event, activity
+row, default display or conversation text, and it is never folded into
+`promptError`.
 
 `usage` is the saved Prompt's provider-reported usage, `{readings,coverage}`,
 exactly as its record retains them under the
@@ -5054,9 +5172,34 @@ the live preview rule under [Who owns what](#who-owns-what) states, and the chat
 then shows the saved turn with this account. The next message from the composer continues the same native
 conversation. A turn that names a native conversation other than the one this
 chat established is not withheld: it keeps the refusal any other credential in
-a record receives, records no completion and delivers nothing. There is no
-limit on how many turns one message may take: each one costs a provider turn, a
-response that asks for nothing ends it, and a provider failure pauses.
+a record receives, records no completion and delivers nothing. One message may
+take any number of turns: each one costs a provider turn, a response that asks
+for nothing ends it, and a provider failure pauses. The one count is of
+refusals.
+
+A response's program is checked whole before anything in it runs. A program
+that fails the check is **refused**: nothing in it ran, and nothing is cut out
+or run partway. The person's row reads `<agent> program refused: <reason>`,
+where a program naming syntax this response may not write gives
+`unknown syntax A, B, C` — every such name, decided only by which syntax is
+admitted and never by guessing at what the agent meant. The agent is told
+`Generated program was refused - nothing ran, because <reason>. Try again using
+only syntax listed by <Syntax />.` Three refusals in a row end the turn: the
+agent is told nothing more, and the row reads `<agent> failed to make progress.
+Program refused 3 times in a row. Last failure was <reason>`. A program that
+passes the check, and a message of the person's own, start the count again.
+The saved reply records how many refusals in a row it makes, so a reopened chat
+reads the same rows.
+
+A program that passes the check and then stops while running has **failed**,
+and the steps before the failure ran; it does not count toward the limit. The
+row reads `<agent> program failed: <reason>`. The agent is told
+`Last step did not finish because of <failure>, it executed up to line <N>.`,
+where `<N>` is the line of the program on which the last step that finished
+was written — each control's intent records that line — or, when no step
+finished, `Last step did not finish because of <failure>, nothing executed
+before it.` After that comes `Output produced by program that executed:` and
+the results of its steps, when it has any.
 
 A delivery is claimed before it is sent, claiming nothing, and established
 afterwards against the turn that carried it: a completed turn whose canonical

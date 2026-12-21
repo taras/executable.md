@@ -136,7 +136,7 @@ import { parseDurableEvent } from "@executablemd/durable-streams";
 import { ReplHost } from "../host.ts";
 import { readPromptImage } from "./asset-image.ts";
 import { API } from "@executablemd/runtime";
-import { conversationStream, failedOutcome } from "./history.ts";
+import { conversationStream } from "./history.ts";
 import type { SidekickRecord, SidekickWriter } from "./history.ts";
 import {
   applicableHumanStop,
@@ -165,6 +165,8 @@ import {
   designatedResults,
   orientationChanged,
   recoveredWork,
+  executedThrough,
+  REFUSAL_LIMIT,
   sealedFeedback,
   turnContext,
   turnRequest,
@@ -294,6 +296,11 @@ interface Responded {
   readonly next: string | undefined;
   readonly images?: readonly PromptImage[];
   readonly round?: string;
+  /**
+   * How many programs in a row, this one included, failed the check. Zero for
+   * a response whose program passed it, or that was not evaluated.
+   */
+  readonly refusals: number;
 }
 
 /**
@@ -795,6 +802,9 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           },
           *settled(order, outcome, observed): Operation<void> {
             yield* servingNow().journal.settled(order, outcome, observed);
+          },
+          *failed(order, error): Operation<void> {
+            yield* servingNow().journal.failed(order, error);
           },
         },
         assembly.repl ?? [],
@@ -2465,7 +2475,11 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       let sending: Sending = { kind: "message", text, revision, options };
       let observation: ReplPrinting | undefined;
       let last: SidekickTurn | undefined;
+      // Refusals in a row across this message's turns. A program that passes
+      // the check, and a message of the person's own, start the count again.
+      let refusals = 0;
       while (true) {
+        const before: number = sending.kind === "message" ? 0 : refusals;
         const responded: Result<Responded> = yield* scoped(() =>
           respond(
             paired,
@@ -2476,6 +2490,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             (output) => {
               observation = output;
             },
+            before,
           ),
         );
         if (!responded.ok) {
@@ -2484,6 +2499,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             : Err(new SidekickOwnerError(responded.error.message, last));
         }
         const settled: SidekickTurn = responded.value.held;
+        refusals = responded.value.refusals;
         if (responded.value.withheld === true) {
           return Ok(settled);
         }
@@ -2559,6 +2575,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       sending: Sending,
       observation: () => ReplPrinting | undefined,
       observed: (output: ReplPrinting) => void,
+      /** How many programs in a row had failed the check before this one. */
+      refusedBefore: number,
     ): Operation<Result<Responded>> {
       // Re-read, because the turn before this one wrote to the history: the
       // ordinal and whether this conversation has been oriented are both facts
@@ -2593,6 +2611,8 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       let pairs = 0;
       let importFailure: Error | undefined;
       const imports = new Set<number>();
+      /** The controls of this response that raised rather than answered. */
+      const raised = new Set<number>();
       let submitOrder: number | undefined;
       const journal: ControlJournal = {
         *began(occurrence, reserved): Operation<number> {
@@ -2627,6 +2647,12 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             }
             throw error;
           }
+        },
+        *failed(order, error): Operation<void> {
+          // Held for this response alone: the record is the same failure either
+          // way, and only this response's feedback asks which step it stopped at.
+          raised.add(order);
+          yield* journal.settled(order, Err(error));
         },
       };
       /**
@@ -3013,6 +3039,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             answered: false,
             withheld: true,
             next: undefined,
+            refusals: 0,
           });
         }
         const raised = readPromptDiagnostic(replied.error);
@@ -3057,6 +3084,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           },
           answered: false,
           next: undefined,
+          refusals: 0,
         });
       }
       // Which turn this actually was, from Core's own record of it among this
@@ -3157,14 +3185,20 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // chat message nobody wrote, and it would show an agent's scratch work as
       // though it were an answer.
       const output = hasOutput ? (rendered?.output ?? "") : "";
+      const program = evaluated.ok ? undefined : programFailure(evaluated.error);
+      const refusals = program?.kind === "refused" ? refusedBefore + 1 : 0;
       yield* paired.writer.append({
         kind: "response",
         conversation,
         turn: actual,
         response,
-        outcome: evaluated.ok ? { status: "ok" } : failedOutcome(evaluated.error),
+        outcome:
+          program === undefined
+            ? { status: "ok" }
+            : { status: "err", error: { name: program.name, message: program.reason } },
         hasOutput,
         output,
+        ...(refusals === 0 ? {} : { refused: refusals }),
       });
       yield* refresh();
       relinquish(asked);
@@ -3176,9 +3210,35 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       // What this response asked for, in the order it asked, read back out of
       // the records it wrote. Plus its own failure when it had one a reply can
       // act on: an ordinary failure is a correction the agent can make, and
-      // sending it is how the agent gets to make it.
-      const results = designatedResults(yield* paired.writer.readAll(), at, refused, designated);
-      const next = sealedFeedback(results, evaluated.ok ? undefined : evaluated.error.message);
+      // sending it is how the agent gets to make it. Once programs have been
+      // refused the limit's number of times in a row the agent is told nothing
+      // more: another try is another guess, and the turn ends with the row
+      // saying so.
+      const retained = yield* paired.writer.readAll();
+      // A failed program is told what its completed steps produced. The step it
+      // stopped at is the failure itself, stated once, ahead of them.
+      const completed =
+        program?.kind === "failed"
+          ? retained.filter(
+              (record) =>
+                record.kind !== "control-outcome" ||
+                record.conversation !== at.conversation ||
+                record.response !== at.response ||
+                !raised.has(record.order),
+            )
+          : retained;
+      const results = designatedResults(completed, at, refused, designated);
+      const next =
+        refusals >= REFUSAL_LIMIT
+          ? undefined
+          : sealedFeedback(
+              results,
+              program === undefined
+                ? undefined
+                : program.kind === "refused"
+                  ? { kind: "refused", reason: program.reason }
+                  : { kind: "failed", reason: program.reason, line: executedThrough(retained, at) },
+            );
       return Ok({
         held: {
           conversation,
@@ -3186,12 +3246,13 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
           response,
           output,
           hasOutput,
-          failure: evaluated.ok ? undefined : evaluated.error.message,
+          failure: program?.reason,
         },
         answered: true,
         ...(submitted === undefined ? {} : { round: submitted.entry }),
         next,
         ...(images.length === 0 ? {} : { images }),
+        refusals,
       });
     }
 
@@ -3248,6 +3309,30 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
       stop,
     });
   });
+}
+
+/**
+ * Whether a root's failure refused its program or stopped it while running,
+ * and the reason the person and the agent are given.
+ *
+ * Refused is Core's own fact: a root that did not pass admission carries no
+ * partial. Unknown syntax is named by the names Core read against the
+ * selection it admitted from, and nothing else about the program's content.
+ */
+function programFailure(error: Error): {
+  readonly kind: "refused" | "failed";
+  readonly reason: string;
+  readonly name: string;
+} {
+  if (error instanceof GeneratedXmdRootError && error.partial === undefined) {
+    const unknown = error.unknownSyntax ?? [];
+    return {
+      kind: "refused",
+      reason: unknown.length === 0 ? error.message : `unknown syntax ${unknown.join(", ")}`,
+      name: error.name,
+    };
+  }
+  return { kind: "failed", reason: error.message, name: error.name };
 }
 
 /**

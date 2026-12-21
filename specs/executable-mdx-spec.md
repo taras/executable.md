@@ -8585,8 +8585,13 @@ declares Output. Declaration presence stays true when no output-bearing branch
 executes. Sidekick replaces the same preview item with the acknowledged
 evaluated selected result, including ordinary selected partial output; a root
 with no declaration supplies no fallback chat. An admission refusal has no
-partial rendering, and fatal storage, Files, disclosure and cleanup outcomes
-keep their existing classification.
+partial rendering; every root that passed admission has one, empty when it failed
+before rendering anything, so its presence is what tells a host that the root
+began. A root refused for naming components its admitted selection does not
+hold also carries every such name, once each in the order first written, as
+data beside the fixed diagnostic; the diagnostic itself still names nothing.
+Fatal storage, Files, disclosure and cleanup outcomes keep their existing
+classification.
 
 Selection itself adds no durable event. Partial replay rebuilds it through
 ordinary expansion while completed effects restore; completed root replay
@@ -8624,8 +8629,11 @@ only its declared identity implementations selected by canonical resolution.
 Core captures callbacks before install. `before(observation)` runs after input
 validation; `after(observation, outcome, cancelled)` runs after ordered invocation
 cleanup and declared return acceptance, before caller binding/rendering. Observation
-is a detached deeply frozen `{ component, props }` snapshot of validated ordinary
-inputs with defaults, excluding as, slot, captures and content. The same fresh
+is a detached deeply frozen `{ component, props, position? }` snapshot of validated
+ordinary inputs with defaults, excluding as, slot, captures and content, and of
+where the invoked element was written — the same position its own expansion
+carries (§5.6), absent for an element with none. `before` runs before the body
+publishes that expansion, so the observation is where its location is read. The same fresh
 object correlates both independently optional callbacks for that call.
 
 Before rejection prevents body work and still reaches after. After observes the
