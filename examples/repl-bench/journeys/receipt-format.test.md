@@ -4,6 +4,10 @@
     <Repl.Focus.Message />
     <Terminal.Type text={"Review the parcel lines.\n/review-fixtures/parcels/parcel-lines.md"} />
     <Terminal.Key key="Enter" />
+    <XMD.Repl.Entry entry={1} />
+    <XMD.Repl.SidekickStatus as="chat" />
+    <AssertEquals actual={chat.messages.length} expected={2} msg="The fixture's initialization and the parcel review request" />
+    <XMD.Repl.Sidekick.AwaitMessageHandled message={chat.messages.at(-1)} />
     <Terminal.WaitForText text="Parcel lines recorded." />
     <Terminal.WaitForText text="[R] Round 7" as="tail" />
     <Terminal.Scroll at={tail} delta={-12} />
