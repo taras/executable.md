@@ -6764,9 +6764,6 @@ function navigate(
     inspection:
       route.sidekick !== state.route.sidekick || leavingEvent ? undefined : state.inspection,
     ...(leavingEvent ? { conversationReturn: undefined } : {}),
-    // A position just entered shows its map inert, whatever History had open
-    // before; its recorded steps bring the controls back.
-    ...(route.at !== undefined && route.at !== state.route.at ? { historySteps: undefined, historyPage: undefined } : {}),
     refusal: undefined,
   });
 }
@@ -17661,7 +17658,7 @@ function historyControl(item: HistoryItem, focused: string | undefined, claim?: 
 function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   const rounds = historyRounds(view);
   const labels = rounds.map((entry) => historyLabel(entry, view));
-  const draft = roundEditorVisible(view)
+  const draft = roundEditorVisible(view) && view.state.route.at === undefined
     ? (view.model.entries.at(-1)?.order ?? 0) + 1 + " ✎"
     : undefined;
   const room =

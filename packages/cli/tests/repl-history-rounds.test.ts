@@ -959,6 +959,12 @@ describe("Recorded steps at a frozen position (#1781)", () => {
           "rail:round:1",
           "rail:round:2",
         ]);
+        // A new draft is not one of the prefix's Rounds.
+        const drafting = yield* presenter.commit(viewOf(scene, { ...state, draftOpen: true }));
+        expect(drafting.keys.filter((key) => key.startsWith("rail:"))).toEqual(
+          size === WIDE ? ["rail:round:1", "rail:round:2"] : [],
+        );
+        observed = yield* frame(scene, state, FROZEN);
         state = yield* activate(scene, observed, state, "rail:round:1", method);
         expect(state.route).toMatchObject({
           scopes: [whole.entries[0].key],

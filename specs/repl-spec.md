@@ -716,15 +716,13 @@ in later frames. One that leaves it at its newest rows follows them again.
 
 Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
-## Entries: a catalog you come back to
+## Entries: Rounds in admission order
 
-The Entries surface lists every entry this execution has admitted, numbered in
-the order they were submitted. That order is what it is: an entry's place comes
-from when it was admitted, so one that finished first, published first or failed
-cannot move ahead of one submitted before it. Each row carries its outcome
-before its name — `[unfinished]` while it is running or if it was interrupted
-before closing, and then `[ok]`, `[err]` or `[cancelled]` — because a root name
-is as long as its author made it and the sidebar is not.
+Every entry this execution has admitted is a Round, numbered in the order it was
+submitted. That order is what it is: an entry's place comes from when it was
+admitted, so one that finished first, published first or failed cannot move
+ahead of one submitted before it. History shows each Round's outcome on its
+chip, and the selected Round's heading names it.
 
 Each entry has a stable key from that same order — `entry-1`, `entry-2`, and so
 on — and it is the key a location names, so a link to what you are reading keeps
@@ -732,19 +730,14 @@ meaning it. The first entry's key and every marker spelling it ever had are
 unchanged, so a location written before an execution could hold more than one
 entry still opens on exactly what it always did.
 
-Selecting a row changes what you are reading and nothing else. The transcript
-becomes that entry's own, its scopes and published values become the ones to
-inspect, and the entry you selected is part of the location. Live execution, the
-draft, the history position, the Sessions chronology, the Sessions filter and
-focus outside the list all stay where they were — and output from the entry
-that is still running appears under that entry, never under the settled one you
-are reading.
-
-The list is windowed rather than clipped. Wheel input moves its measured
-viewport without selecting an entry. Up/Down reaches the next logical list
-row, revealing it before focus moves; Right enters nested scopes and Left
-returns to their parent. Enter selects the focused row. No horizontal scrolling
-exists. Rows outside the window are not drawn, focusable or pointer targets.
+A Round is selected from History or by a location that names it, and its nested
+components from its recorded steps. Selecting one changes what you are reading
+and nothing else. The transcript becomes that entry's own, its scopes and
+published values become the ones to inspect, and the entry you selected is part
+of the location. Live execution, the draft, the history position, the Sessions
+chronology, the Sessions filter and focus outside History all stay where they
+were — and output from the entry that is still running appears under that entry,
+never under the settled one you are reading.
 
 Entries run one at a time. There is no queue: a submission while one is running,
 while one has settled but its work is still coming down, or while you are
@@ -1008,7 +1001,7 @@ is written.
 
 The command prints what reopens where it ended: a line saying so, and under it
 the whole shell command with the retained location. Run that — on this machine, in a new process,
-with nothing carried over — and the same view comes back: the same catalog of entries in the same order with the
+with nothing carried over — and the same view comes back: the same Rounds in the same order with the
 same outcomes, the same selected entry and scope, the same binding values, the
 same transcript, the same generated source, the same recorded question and
 answer, the same History positions and the same terminal output.
@@ -3668,7 +3661,7 @@ reached by then. It fills nothing from the live head: no live output, no waiting
 question, no pause capability, and it cannot open the question this process is
 asking. What it does not freeze is the draft, which is the next entry's and
 belongs to no position — it stays editable beneath the selected Round, and
-Live brings it back to the head with the current catalog. Choosing a position from before the selected
+Live brings it back to the head with the current Rounds. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
 the position itself. Switching a Round between Source and Output, choosing a
