@@ -393,6 +393,10 @@ function activation(input: ReplViewData): ReplAction | undefined {
   if (select === "toggle-usage") {
     return { kind: "toggle-usage" };
   }
+  if (select === "reveal") {
+    const key = named["key"];
+    return typeof key === "string" ? { kind: "reveal", key } : undefined;
+  }
   if (select === "toggle-follow") {
     return { kind: "toggle-follow" };
   }

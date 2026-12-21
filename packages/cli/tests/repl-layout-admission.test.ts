@@ -977,15 +977,11 @@ describe("REPL layout: what the application admits at each size", () => {
     if (!empty.ok) {
       throw empty.error;
     }
-    // An empty History offers no launcher; one admitted Round puts it beside
-    // the paused controls, so both rows are divided.
+    // An empty History offers its focus-only launcher, and one admitted Round
+    // adds its map, beside the paused controls; both rows are divided.
     const histories = [
-      { name: "empty", model: empty.value, launcher: false },
-      {
-        name: "one Round",
-        model: yield* journalModel(["# Round one\n\nFirst reading.\n"]),
-        launcher: true,
-      },
+      { name: "empty", model: empty.value },
+      { name: "one Round", model: yield* journalModel(["# Round one\n\nFirst reading.\n"]) },
     ];
     // Paused, and stably so: `pausable` with expansion `paused` is the one
     // state that offers Pause, the phase and Continue at once, and it is held
@@ -999,7 +995,7 @@ describe("REPL layout: what the application admits at each size", () => {
       agent: NO_AGENT,
       lifecycle: NO_LIFECYCLE,
     };
-    for (const { name, model, launcher } of histories) {
+    for (const { name, model } of histories) {
       for (const size of [MEDIUM, NARROW]) {
         const where = `${name} ${size.columns}x${size.rows}`;
         yield* scoped(function* (): Operation<void> {
@@ -1029,12 +1025,11 @@ describe("REPL layout: what the application admits at each size", () => {
           // being measured rather than appended after the fact — and each is
           // drawn whole, inside the row, with its own complete label.
           const labels: Readonly<Record<string, string>> = {
-            ...(launcher ? { "footer:history": "History" } : {}),
+            "footer:history": "History",
             "footer:exit": "[exit]",
             "footer:pause": "[pause]",
             "footer:continue": "[continue]",
           };
-          expect([where, committed.keys.includes("footer:history")]).toEqual([where, launcher]);
           const row = committed.regionOf("box:history");
           const map = committed.regionOf("box:history:map");
           const actions = committed.regionOf("box:history");

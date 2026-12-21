@@ -459,7 +459,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "tab:bindings",
         "sidekick:anchor",
         "sidekick:message",
-        "footer:exit",
+        "footer:history",
         "conversation:tab:sessions",
         "work:crumbs",
         "draft:new",
@@ -478,12 +478,24 @@ describe("REPL focus regions: owned composition invariants", () => {
       expect(back).toEqual([
         "work:crumbs",
         "conversation:tab:sessions",
-        "footer:exit",
+        "footer:history",
         "sidekick:message",
         "sidekick:anchor",
         "tab:bindings",
         "draft:new",
       ]);
+      // Before any Round, History is a focus target and nothing more: its
+      // shortcut reaches it, and Enter keeps focus there with no route or drawer.
+      yield* dispatched(presenter, "Focus8");
+      expect(focused(presenter)).toBe("footer:history");
+      const entered = yield* dispatched(presenter, "Enter");
+      if (entered.outcome !== "action") {
+        throw new Error("History did not answer Enter");
+      }
+      expect(entered.action).toEqual({ kind: "reveal", key: "footer:history" });
+      const after = reduceRepl(initialState("owned"), entered.action, model, IDLE).state;
+      expect(after.route).toEqual(initialState("owned").route);
+      expect(after.historyLevel).toBeUndefined();
     });
   }
 

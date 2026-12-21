@@ -1083,9 +1083,19 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(frozen.shows("Round 3")).toBe(false);
       expect(settledAgentTurns(frozen)).toHaveLength(1);
 
-      // A frozen reading offers no History launcher, so the footer's first stop
-      // is Exit, and Live is the next one.
-      yield* page.type("\x078");
+      // A frozen reading offers no History launcher, so the History shortcut is
+      // unavailable: its digit leaves the hints open and lands on neither Exit
+      // nor token usage.
+      yield* page.key("Ctrl+G");
+      const hinted = yield* page.until("focus hints", (frame) => frame.shows("[2]"));
+      expect(hinted.shows("[8]")).toBe(false);
+      yield* page.type("8");
+      yield* page.type("2");
+      const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
+      expect(transcript.rows.at(-1)).not.toContain("> [exit]");
+      expect(transcript.shows("> [ ] Show token usage")).toBe(false);
+      // Backwards from the Transcript is the footer, which Exit enters.
+      yield* page.key("Backtab");
       yield* page.until(
         "the footer focused",
         (frame) => frame.rows.at(-1)?.includes("> [exit]") === true,

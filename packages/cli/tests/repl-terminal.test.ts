@@ -345,8 +345,9 @@ describe("REPL terminal: responsive semantic frames", () => {
     }
     expect(frame.keys).toContain("sidekick:absent");
     expect(within(bounds("box:history"), frame.boundsOf("footer:exit"))).toBe(true);
-    // An empty History has no Round to choose, so the band offers no launcher.
-    expect(frame.keys).not.toContain("footer:history");
+    // An empty History still offers its launcher in the band, with no map.
+    expect(within(bounds("box:history"), frame.boundsOf("footer:history"))).toBe(true);
+    expect(frame.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
     expect(frame.keys).not.toContain("tray:queue");
     expect(frame.keys).not.toContain("follow");
   });

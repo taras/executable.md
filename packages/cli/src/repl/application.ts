@@ -8559,28 +8559,39 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     model.entries.length > 0 &&
     !modalOpen(view);
   const level = inlineHistory ? visibleHistoryLevel(view) : undefined;
-  // Only where inline History has Rounds to choose from: a frozen prefix keeps
-  // its inert map and `[live]`, and an empty or covered screen has nothing to open.
-  const history = inlineHistory
-    ? row(
-        "footer:history",
-        level?.level === "steps" ? `Round ${level.order}` : "History",
-        level?.level === "steps"
-          ? {
-              select: "history-level",
-              level: "rounds",
-              end: level.end,
-              focus: "rail:round:" + level.order,
-            }
-          : { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 },
-        styleOf("button-title", { inspected }),
-        {
-          here: view.focused,
-          button: true,
-          ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
-        },
-      )
-    : undefined;
+  // The empty live workspace keeps History as a place focus can go, so the
+  // footer and the History shortcut stay where they will be once a Round is
+  // admitted; with nothing to open, activating it only keeps focus there.
+  const emptyHistory =
+    workspace !== undefined &&
+    state.route.at === undefined &&
+    model.entries.length === 0 &&
+    !modalOpen(view);
+  // A frozen prefix keeps its inert map and `[live]`, and a covered screen
+  // offers no launcher.
+  const history =
+    inlineHistory || emptyHistory
+      ? row(
+          "footer:history",
+          level?.level === "steps" ? `Round ${level.order}` : "History",
+          level?.level === "steps"
+            ? {
+                select: "history-level",
+                level: "rounds",
+                end: level.end,
+                focus: "rail:round:" + level.order,
+              }
+            : inlineHistory
+              ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
+              : { select: "reveal", key: "footer:history" },
+          styleOf("button-title", { inspected }),
+          {
+            here: view.focused,
+            button: true,
+            ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
+          },
+        )
+      : undefined;
   // The way out, on every screen and in every state. It is one node: while a
   // drawer is mounted it is reparented into the modal branch, so it stays
   // reachable without reaching past the focus trap, and layout still draws it
@@ -8613,7 +8624,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     if (history !== undefined && offering("footer:history")) {
       items.push(history);
       const width = context.wideHistoryMap ?? context.historySplit?.map;
-      for (const item of historyItems(view, width)) {
+      for (const item of inlineHistory ? historyItems(view, width) : []) {
         items.push(
           item.action
             ? row(item.key, item.label, item.action, item.style, { here: view.focused, claim })
@@ -14190,7 +14201,13 @@ export function presentationFor(
     ? composed
     : placeScreen(
         composed,
-        { narrow: profileFor(view.size) === "narrow", history: historyFooterVisible(view) },
+        // The History region exists only around its launcher, so the History
+        // shortcut never lands on `[exit]` or token usage in its place.
+        {
+          narrow: profileFor(view.size) === "narrow",
+          history:
+            historyFooterVisible(view) && screen.rows.some((one) => one.key === "footer:history"),
+        },
         (one) => {
           const read = readDescription(one);
           return read.component === READING || isControl(read.component, read.input);

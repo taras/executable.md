@@ -214,8 +214,12 @@ for (const size of [
           /^\s*>History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
         );
       } else {
-        // No Round has been admitted, so there is no History to open.
-        expect(page.screen().rows.at(-1)).not.toMatch(/\bHistory\b/);
+        // No Round has been admitted: History takes focus and opens nothing.
+        yield* page.press("History", { onRow: "[exit]" });
+        yield* page.until("History focused over the held queue", (one) =>
+          /^\s*>History\b/.test(one.rows.at(-1) ?? ""),
+        );
+        expect(page.screen().shows("[close]")).toBe(false);
       }
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);
