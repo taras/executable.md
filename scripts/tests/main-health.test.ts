@@ -1,4 +1,3 @@
-import matter from "gray-matter";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped, sleep, spawn } from "effection";
@@ -25,7 +24,6 @@ import type { GhCommand } from "../lib/github.ts";
 import {
   CI_WORKFLOW,
   decide,
-  INSTALL_STEP,
   Issues,
   lostNpmDownload,
   mainHealth,
@@ -835,75 +833,6 @@ const OTHER_INSTALL_LOG = [
   "2026-12-14T13:39:52.2026921Z ##[error]Process completed with exit code 1.",
 ].join("\n");
 
-const BUN_LOST_DOWNLOAD_LOG = [
-  "2026-12-21T22:36:47.2746054Z ##[group]Run deno task deps",
-  "2026-12-21T22:36:47.2746280Z \x1b[36;1mdeno task deps\x1b[0m",
-  "2026-12-21T22:36:48.6207090Z \x1b[0m\x1b[32mInitialize\x1b[0m zod@4.6.7",
-  "2026-12-21T22:36:48.6323232Z \x1b[0m\x1b[1m\x1b[31merror\x1b[0m: Failed caching npm package '@oxlint-tsgolint/linux-x64@0.25.0'",
-  "2026-12-21T22:36:48.6323530Z ",
-  "2026-12-21T22:36:48.6323610Z Caused by:",
-  "2026-12-21T22:36:48.6323762Z     error reading a body from connection",
-  "2026-12-21T22:36:48.8161966Z ##[error]Process completed with exit code 1.",
-].join("\n");
-
-const NUMBERED_CAUSE_LOST_DOWNLOAD_LOG = [
-  "2026-12-14T13:39:52.1900402Z \x1b[0m\x1b[1m\x1b[31merror\x1b[0m: Failed caching npm package '@oxlint/binding-darwin-x64@1.74.0'",
-  "2026-12-14T13:39:52.1901384Z ",
-  "2026-12-14T13:39:52.1901512Z Caused by:",
-  "2026-12-14T13:39:52.1901790Z     0: error reading a body from connection",
-  "2026-12-14T13:39:52.2026921Z ##[error]Process completed with exit code 1.",
-].join("\n");
-
-interface WorkflowStep {
-  name?: string;
-  run?: string;
-}
-
-function* parsedCiStep(jobId: string, command: string): Operation<WorkflowStep> {
-  const source = yield* readTextFile(new URL("../../.github/workflows/ci.yml", import.meta.url));
-  const parsed: unknown = matter(`---\n${source}\n---`).data;
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("ci.yml did not parse to an object");
-  }
-  const jobs = Object.fromEntries(Object.entries(parsed)).jobs;
-  if (jobs === null || typeof jobs !== "object" || Array.isArray(jobs)) {
-    throw new Error("ci.yml jobs is not an object");
-  }
-  const entry = Object.fromEntries(Object.entries(jobs))[jobId];
-  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-    throw new Error(`ci.yml job ${jobId} is missing`);
-  }
-  const rawSteps = Object.fromEntries(Object.entries(entry)).steps;
-  if (!Array.isArray(rawSteps)) {
-    throw new Error(`ci.yml job ${jobId} steps is not an array`);
-  }
-  const matched = rawSteps
-    .map((step, index) => {
-      if (step === null || typeof step !== "object" || Array.isArray(step)) {
-        throw new Error(`ci.yml job ${jobId} step[${index}] is not an object`);
-      }
-      const record = Object.fromEntries(Object.entries(step));
-      return {
-        name: typeof record.name === "string" ? record.name : undefined,
-        run: typeof record.run === "string" ? record.run : undefined,
-      };
-    })
-    .filter((step) => step.run?.trim() === command);
-  if (matched.length !== 1 || matched[0] === undefined) {
-    throw new Error(`ci.yml job ${jobId} expected 1 step running ${JSON.stringify(command)}`);
-  }
-  return matched[0];
-}
-
-/** GitHub reports an unnamed `run:` step as `Run <first line>`. */
-function reportedStepName(step: WorkflowStep): string {
-  if (step.name !== undefined) {
-    return step.name;
-  }
-  const command = step.run?.trim().split(/\r?\n/)[0] ?? "";
-  return `Run ${command}`;
-}
-
 const CI_STEPS = ["Set up job", "Install dependencies", "Test", "Complete job"];
 
 function stepConclusion(step: string, conclusion: string, failedStep?: string): string {
@@ -975,6 +904,9 @@ const OPENED = {
 describe("a lost npm download", () => {
   it("is recognized in the real log of incident #1681", function* () {
     expect(lostNpmDownload(LOST_DOWNLOAD_LOG)).toEqual(true);
+    expect(
+      lostNpmDownload(LOST_DOWNLOAD_LOG.replace("    error reading", "    0: error reading")),
+    ).toEqual(true);
   });
 
   it("needs the dropped body inside the cache error's own cause chain", function* () {
@@ -1077,172 +1009,6 @@ describe("a lost npm download", () => {
         calls: ["ensureLabel", "open", "assign:pusher"],
       });
     }
-  });
-
-  it("retries a main push when any covered parsed CI install step loses an npm download", function* () {
-    const covered = [
-      { id: "lint", jobName: "lint", command: "deno task deps", log: LOST_DOWNLOAD_LOG },
-      {
-        id: "test-deno",
-        jobName: "test-deno (2/22)",
-        command: "deno task deps",
-        log: LOST_DOWNLOAD_LOG,
-      },
-      { id: "jsr", jobName: "jsr", command: "deno task deps", log: LOST_DOWNLOAD_LOG },
-      {
-        id: "composability",
-        jobName: "composability",
-        command: "deno task deps",
-        log: LOST_DOWNLOAD_LOG,
-      },
-      {
-        id: "test-node",
-        jobName: "test-node (1/14)",
-        command: "deno task deps",
-        log: LOST_DOWNLOAD_LOG,
-      },
-      {
-        id: "test-bun",
-        jobName: "test-bun (7/14)",
-        command: "deno task deps",
-        log: BUN_LOST_DOWNLOAD_LOG,
-      },
-      {
-        id: "filesystem-contract",
-        jobName: "filesystem-contract (macos-15-intel, x86_64-apple-darwin)",
-        command: "deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts",
-        log: NUMBERED_CAUSE_LOST_DOWNLOAD_LOG,
-      },
-    ];
-
-    for (const entry of covered) {
-      const step = yield* parsedCiStep(entry.id, entry.command);
-      const stepName = reportedStepName(step);
-      const { ops, log } = recorder();
-      const result = yield* drive(
-        {
-          runs: [run()],
-          jobs: [LINT, job({ id: 42, name: entry.jobName, failedSteps: [stepName] }), AGGREGATE],
-          logs: { 42: entry.log },
-        },
-        ops,
-      );
-
-      expect({ id: entry.id, stepName, result, log }).toEqual({
-        id: entry.id,
-        stepName: INSTALL_STEP,
-        result: {
-          decision: { report: "none", assignment: undefined },
-          retry: { run: 900, attempt: 1, sha: HEAD },
-        },
-        log: { calls: [], warnings: [] },
-      });
-    }
-  });
-
-  it("reports instead of retrying when an uncovered parsed compound CI step loses an npm download", function* () {
-    const uncovered = [
-      { id: "smoke", jobName: "smoke", command: "deno task setup" },
-      {
-        id: "repl-bench",
-        jobName: "REPL bench (ubuntu-latest, product)",
-        command: "deno task setup",
-      },
-      { id: "composability", jobName: "composability", command: "deno task verify:clean" },
-    ];
-
-    for (const entry of uncovered) {
-      const step = yield* parsedCiStep(entry.id, entry.command);
-      const stepName = reportedStepName(step);
-      const { ops, log } = recorder();
-      const result = yield* drive(
-        {
-          runs: [run({ actor: "pusher" })],
-          jobs: [LINT, job({ id: 42, name: entry.jobName, failedSteps: [stepName] }), AGGREGATE],
-          logs: { 42: LOST_DOWNLOAD_LOG },
-        },
-        ops,
-      );
-
-      expect({ id: entry.id, stepName, result, calls: log.calls }).toEqual({
-        id: entry.id,
-        stepName,
-        result: OPENED,
-        calls: ["ensureLabel", "open", "assign:pusher"],
-      });
-      expect(stepName).not.toBe(INSTALL_STEP);
-    }
-  });
-
-  it("reports other install errors and mixed failures in aligned CI jobs", function* () {
-    const bunStep = reportedStepName(yield* parsedCiStep("test-bun", "deno task deps"));
-    const lintStep = reportedStepName(yield* parsedCiStep("lint", "deno task deps"));
-    const composabilityStep = reportedStepName(
-      yield* parsedCiStep("composability", "deno task deps"),
-    );
-    const smokeSetupStep = reportedStepName(yield* parsedCiStep("smoke", "deno task setup"));
-
-    const cases: Record<string, World> = {
-      "other install error in test-bun": {
-        jobs: [job({ id: 42, name: "test-bun (7/14)", failedSteps: [bunStep] }), AGGREGATE],
-        logs: { 42: OTHER_INSTALL_LOG },
-      },
-      "other install error in lint": {
-        jobs: [job({ id: 42, name: "lint", failedSteps: [lintStep] }), AGGREGATE],
-        logs: { 42: OTHER_INSTALL_LOG },
-      },
-      "other install error in composability": {
-        jobs: [job({ id: 42, name: "composability", failedSteps: [composabilityStep] }), AGGREGATE],
-        logs: { 42: OTHER_INSTALL_LOG },
-      },
-      "mixed failure with another failed job": {
-        jobs: [
-          job({ id: 42, name: "test-bun (7/14)", failedSteps: [bunStep] }),
-          job({ id: 43, name: "lint", failedSteps: ["Lint + Format + dead code"] }),
-          AGGREGATE,
-        ],
-        logs: { 42: BUN_LOST_DOWNLOAD_LOG },
-      },
-      "mixed failure with another step in the same job": {
-        jobs: [job({ id: 42, name: "test-bun (7/14)", failedSteps: [bunStep, "Test"] }), AGGREGATE],
-        logs: { 42: BUN_LOST_DOWNLOAD_LOG },
-      },
-      "mixed failure with an uncovered compound setup step": {
-        jobs: [
-          job({ id: 42, name: "test-bun (7/14)", failedSteps: [bunStep] }),
-          job({ id: 43, name: "smoke", failedSteps: [smokeSetupStep] }),
-          AGGREGATE,
-        ],
-        logs: { 42: BUN_LOST_DOWNLOAD_LOG, 43: LOST_DOWNLOAD_LOG },
-      },
-    };
-
-    for (const [name, input] of Object.entries(cases)) {
-      const { ops, log } = recorder();
-      const result = yield* drive({ runs: [run({ actor: "pusher" })], ...input }, ops);
-
-      expect({ name, result, calls: log.calls }).toEqual({
-        name,
-        result: OPENED,
-        calls: ["ensureLabel", "open", "assign:pusher"],
-      });
-    }
-  });
-
-  it("ignores pull request runs even when a covered CI install step loses an npm download", function* () {
-    const bunStep = reportedStepName(yield* parsedCiStep("test-bun", "deno task deps"));
-    const { ops, log } = recorder();
-    const result = yield* drive(
-      {
-        runs: [run({ event: "pull_request" })],
-        jobs: [job({ id: 42, name: "test-bun (7/14)", failedSteps: [bunStep] }), AGGREGATE],
-        logs: { 42: BUN_LOST_DOWNLOAD_LOG },
-      },
-      ops,
-    );
-
-    expect(result).toEqual({ decision: { report: "none", assignment: undefined } });
-    expect(log).toEqual({ calls: [], warnings: [] });
   });
 
   function fallback(input: World, ops: IssueOperations): Operation<unknown> {

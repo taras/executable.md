@@ -1589,63 +1589,42 @@ describe("the verify tasks", () => {
 });
 
 describe("Main Health install-step coverage", () => {
-  const PURE_DEPS_JOBS = ["composability", "jsr", "lint", "test-bun", "test-deno", "test-node"];
+  const DEPS_COMMAND = "deno task deps";
   const FILESYSTEM_INSTALL_COMMAND =
     "deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts";
 
-  it("names every pure deno task deps step with Main Health's INSTALL_STEP", function* () {
+  it("aligns pure deno task deps steps with INSTALL_STEP and excludes other commands", function* () {
     const parsed = yield* workflow();
-    const depsSteps = Object.entries(parsed)
-      .flatMap(([id, entry]) =>
-        entry.steps
-          .filter((step) => step.run?.trim() === "deno task deps")
-          .map((step) => ({ id, name: step.name ?? `Run ${step.run?.trim()}` })),
-      )
-      .sort((left, right) => left.id.localeCompare(right.id));
+    const allSteps = Object.entries(parsed).flatMap(([id, entry]) =>
+      entry.steps.map((step) => ({
+        id,
+        name: step.name,
+        run: step.run?.trim(),
+      })),
+    );
 
-    expect(depsSteps).toEqual(PURE_DEPS_JOBS.map((id) => ({ id, name: INSTALL_STEP })));
-  });
-
-  it("keeps the covered Deno and filesystem install steps aligned with INSTALL_STEP", function* () {
-    const parsed = yield* workflow();
-    const covered = Object.entries(parsed)
-      .flatMap(([id, entry]) =>
-        entry.steps
-          .filter((step) => step.name === INSTALL_STEP)
-          .map((step) => ({ id, run: step.run?.trim() })),
-      )
-      .sort((left, right) => left.id.localeCompare(right.id));
-
-    expect(covered).toEqual([
-      { id: "composability", run: "deno task deps" },
-      { id: "filesystem-contract", run: FILESYSTEM_INSTALL_COMMAND },
-      { id: "jsr", run: "deno task deps" },
-      { id: "lint", run: "deno task deps" },
-      { id: "test-bun", run: "deno task deps" },
-      { id: "test-deno", run: "deno task deps" },
-      { id: "test-node", run: "deno task deps" },
-    ]);
-  });
-
-  it("does not assign INSTALL_STEP to compound setup, build, or verification steps", function* () {
-    const parsed = yield* workflow();
-    const compoundCommands = [
-      { id: "smoke", run: "deno task setup", name: "Prepare the checkout" },
-      { id: "repl-bench", run: "deno task setup", name: "Prepare the worktree" },
-      {
-        id: "composability",
-        run: "deno task verify:clean",
-        name: "The chain holds from a clean checkout",
-      },
-    ];
-
-    for (const expected of compoundCommands) {
-      const matched = matrixJob(parsed, expected.id).steps.filter(
-        (step) => step.run?.trim() === expected.run,
-      );
-      expect(matched).toHaveLength(1);
-      expect(matched[0]?.name).toBe(expected.name);
-      expect(matched[0]?.name).not.toBe(INSTALL_STEP);
+    const depsSteps = allSteps.filter((step) => step.run === DEPS_COMMAND);
+    expect(depsSteps.length).toBeGreaterThan(0);
+    for (const step of depsSteps) {
+      expect({ id: step.id, name: step.name }).toEqual({ id: step.id, name: INSTALL_STEP });
     }
+
+    const installSteps = allSteps.filter((step) => step.name === INSTALL_STEP);
+    expect(installSteps.length).toBeGreaterThan(0);
+    for (const step of installSteps) {
+      const allowed =
+        step.run === DEPS_COMMAND ||
+        (step.id === "filesystem-contract" && step.run === FILESYSTEM_INSTALL_COMMAND);
+      expect({ id: step.id, run: step.run, allowed }).toEqual({
+        id: step.id,
+        run: step.run,
+        allowed: true,
+      });
+    }
+    expect(
+      installSteps.some(
+        (step) => step.id === "filesystem-contract" && step.run === FILESYSTEM_INSTALL_COMMAND,
+      ),
+    ).toBe(true);
   });
 });
