@@ -27,6 +27,7 @@ import type { ReplFocusGroup, ReplFocusRegion, ReplPlacement } from "./focus-nav
 
 /** The facts a placement depends on besides the key. */
 interface ReplRegionFacts {
+  /** Whether the footer shows and holds the History launcher. */
   readonly history: boolean;
   /** Whether the frame routes one narrow outlet. */
   readonly narrow: boolean;

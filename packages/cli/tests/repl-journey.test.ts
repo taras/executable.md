@@ -1019,10 +1019,8 @@ describe("REPL original interaction costs and visible exit routes", () => {
     yield* intoDraft(page);
     const path = yield* executionJournal(page);
     const before = yield* readTextFile(path);
-    // With no admitted Round, History offers no launcher and [exit] is the
-    // footer's first stop.
-    expect(page.screen().rows.at(-1)).not.toContain("History");
     yield* focusRegion(page, "8");
+    yield* intoDraft(page, ["ArrowRight"]);
     yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
     yield* page.key("Enter");
     const outcome = yield* commandReturned(page);
@@ -1158,10 +1156,8 @@ describe("REPL original pause-before-admission boundaries", () => {
       expect(page.screen().shows("[continue]")).toBe(false);
       expect(yield* journalRecords(page)).toEqual([]);
       if (size.columns === WIDE.columns) {
-        // No Round is admitted yet, so History offers no launcher: the footer
-        // starts at [exit] and Pause is the next stop.
         yield* focusRegion(page, "8");
-        yield* intoDraft(page, ["ArrowRight"]);
+        yield* intoDraft(page, ["ArrowRight", "ArrowRight"]);
         yield* page.until("Pause focused", (one) => one.shows("> [pause]"));
         yield* page.key("Enter");
       } else {
@@ -1184,9 +1180,7 @@ describe("REPL original pause-before-admission boundaries", () => {
     yield* gate.install();
     const page = yield* useReplPage({ host, size: WIDE });
     yield* pasteDraft(page, yield* referenceSource());
-    // Submit, then the footer's first stop ([exit], with no History launcher
-    // before any Round is admitted) and one step right to [pause].
-    yield* page.type("\t\t\r\x078\x1b[C\r");
+    yield* page.type("\t\t\r\x078\x1b[C\x1b[C\r");
     yield* gate.reached;
     yield* pausedAt(page, "pausing");
     expect(page.repl.outcome()).toBeUndefined();
@@ -1679,8 +1673,7 @@ describe("REPL original first-use paths and question ownership", () => {
           const page = yield* useReplPage({ dataRoot, size });
           yield* intoDraft(page);
           expect(page.screen().rows[0]).toContain("Ready for Round 1");
-          expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "[exit]");
-          expect(page.screen().rows.at(-1)).not.toContain("History");
+          expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "History");
           yield* runSource(page, SHORT_QUESTION);
           yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
           if (size.columns === 72) {
@@ -2314,10 +2307,18 @@ describe("REPL original visible guidance and controlled typing", () => {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
         expect(page.screen().rows[0]).toContain("Ready for Round 1");
-        // An empty History offers no launcher; the footer begins at [exit].
-        expect(page.screen().rows.at(-1)).not.toContain("History");
+        // Before any Round, History is a focus target that opens nothing.
+        expect(page.screen().rows.at(-1)).toContain("History");
         yield* focusRegion(page, "8");
+        yield* page.until("History focused", (one) => one.shows(">History"));
+        yield* page.key("ArrowRight");
         yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
+        yield* page.key("ArrowLeft");
+        yield* page.until("History focused", (one) => one.shows(">History"));
+        yield* page.key("Enter");
+        yield* page.until("History still focused", (one) => one.shows(">History"));
+        expect(page.screen().shows("[close]")).toBe(false);
+        expect(page.screen().shows("Ready for Round 1")).toBe(true);
         yield* runSource(page, FIRST_COLD);
         yield* entrySettles(page, 1, "ok");
         yield* page.until("the next Round ready", (one) => one.shows("Ready for Round 2"));

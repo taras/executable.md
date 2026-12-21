@@ -77,6 +77,12 @@
       <Repl.Focus.History />
       <Terminal.WaitForText text=">History" bold={true} />
       <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text=">History" bold={true} />
+      <Terminal.WaitForText text="[close]" present={false} />
+
+      <Repl.Focus.SelectedWork />
+      <Terminal.WaitForText text="> › No Round yet" />
+      <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[close]" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="1" />
@@ -94,6 +100,8 @@
         <Terminal.WaitForText text="narrow-message-kept" />
       </Terminal.Region>
       <Repl.Focus.Draft />
+      <Terminal.WaitForText text="> + New Round" />
+      <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="> New round draft" />
       <Terminal.Type text="^" />
       <Terminal.WaitForText text="│ ^narrow-draft-kept" />

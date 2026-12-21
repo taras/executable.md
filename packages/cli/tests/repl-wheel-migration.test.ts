@@ -259,7 +259,9 @@ describe("wheel remaining migration journeys", () => {
         one.shows("Recorded answer") && one.shows("[close]") && one.shows("Enter does nothing"),
     );
     yield* key(page, "Home");
-    for (const label of ["Recorded answer", "[close]", "History"]) {
+    // The footer control a drawer reparents into its own branch; History offers
+    // no launcher while a modal is open.
+    for (const label of ["Recorded answer", "[close]", "[exit]"]) {
       yield* wheel(page, "down", page.screen().locate(label));
       expect(page.screen().found('"type": "object"', { after: "Recorded answer" })).toBe(1);
     }

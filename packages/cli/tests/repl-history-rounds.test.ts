@@ -469,7 +469,7 @@ describe("History round controls", () => {
     }
   });
 
-  it("offers no History launcher on an empty execution or under an open modal", function* () {
+  it("offers a focus-only History launcher on an empty execution and none under an open modal", function* () {
     const empty = yield* emptyModel();
     const settled = (yield* journal(rounds(3))).model;
     for (const size of [WIDE, NARROW]) {
@@ -477,8 +477,16 @@ describe("History round controls", () => {
       const nothing = sceneOf(presenter, empty, size);
       const fresh = initialState("history-rounds-empty");
       const blank = yield* presenter.commit(viewOf(nothing, fresh));
-      expect(blank.keys).not.toContain("footer:history");
+      // A place for focus with nothing to open: no map beside it, and Enter only
+      // keeps focus where it is.
+      expect(blank.keys).toContain("footer:history");
       expect(blank.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
+      yield* focusOn(nothing, fresh, "footer:history");
+      const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+      expect(entered.ok && entered.value.outcome === "action" && entered.value.action).toEqual({
+        kind: "reveal",
+        key: "footer:history",
+      });
       expect(blank.keys).toContain("footer:exit");
       expect(presenter.grid.rows().filter((row) => row.includes("Positions"))).toEqual([]);
 

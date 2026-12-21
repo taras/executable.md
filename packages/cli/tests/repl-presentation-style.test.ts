@@ -6591,9 +6591,9 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    // The History map, empty: its head and no launcher with nothing to open.
+    // The History map, empty: its head and the launcher, with nothing to open.
     expect(wide.found("── HEAD", { onRow: "[exit]" })).toBe(1);
-    expect(wide.found("History", { onRow: "[exit]" })).toBe(0);
+    expect(wide.found("History", { onRow: "[exit]" })).toBe(1);
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 

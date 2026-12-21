@@ -1487,7 +1487,8 @@ Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcr
 A shortcut reveals the destination's outlet when needed, including on an
 attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
-and pressing one leaves the hints open. A modal keeps focus in its own branch
+and pressing one leaves the hints open. Digit 8 is available exactly where the
+footer shows the History launcher, including before the first Round. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
 either field. Digit 7 opens the last explicitly selected eligible Sidekick tab
 or the first eligible tab in contribution order. Its hint names the same tab.
@@ -2287,11 +2288,15 @@ prefix that still looks plausible.
 The History map yields space to the footer controls as entries accumulate.
 Its allocation never exceeds the terminal width left after those controls,
 including when measuring an overflowing map reports a wider row. On a live
-reading with admitted Rounds, the History launcher remains visible and operable
-at supported widths. It is the only History launcher and Tab stop in the
-footer; click and Enter open its inline ranges. A frozen position keeps the map
-inert beside `[live]`, and a screen with no admitted Round or with a modal open
-offers no launcher. No trailing History link is shown.
+reading, the History launcher remains visible and operable at supported widths.
+It is the only History launcher and Tab stop in the footer; click and Enter
+open its inline ranges. Before any Round is admitted, the launcher is a focus
+target only: the History shortcut and Tab reach it, and activating it opens
+nothing and changes neither the route nor the reading. A frozen position keeps
+the map inert beside `[live]`, and a screen with a modal open offers no
+launcher. Where no launcher is offered, the History shortcut is unavailable;
+it never focuses `[exit]` or token usage in the launcher's place. No trailing
+History link is shown.
 
 When History is visible, its contextual controls sit at the right of the row, side by side, each
 as wide as its own label so a pointer on one reaches that one. Order is priority:
