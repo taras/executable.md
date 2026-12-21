@@ -179,7 +179,7 @@ import {
 import { createMarkdownStore, markdownLines } from "./markdown.ts";
 import type { ReplCellLine, ReplFittedCells, ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
-import type { ReplPlainFitStore, ReplRowCut } from "./fitting.ts";
+import type { ReplPlainFitStore, ReplReadingColumns, ReplRowCut } from "./fitting.ts";
 import type { ReplRenderer } from "./renderer.ts";
 import type { Operation } from "effection";
 import type {
@@ -9273,26 +9273,27 @@ function readingTabOf(view: ReplView, entry: ReplEntry): "source" | "output" | u
 }
 
 /**
- * Whether the selected work reading reserves the lifecycle status column.
+ * The columns the selected work reading keeps beside its text.
  *
- * Settled document tabs use the entire padded body. Live and inspected steps
- * keep their lifecycle columns.
+ * Settled document tabs use the entire padded body. A running Round's document
+ * keeps its execution rail, and the footer says the Round's status. Inspected
+ * steps and the entry's own element tree keep their lifecycle columns.
  */
-export function readingReservesStatus(view: ReplView): boolean {
+export function readingColumns(view: ReplView): ReplReadingColumns {
   if (view.state.route.receipt !== undefined) {
-    return false;
+    return "none";
   }
   if (view.roundDocument !== undefined) {
-    return true;
+    return view.roundDocument.inspection === undefined ? "rail" : "status";
   }
   const entry = workspaceEntry(view);
   if (entry === undefined || entry.terminal === undefined) {
-    return true;
+    return "status";
   }
   if (selectedStepOf(view, entry) !== undefined) {
-    return true;
+    return "status";
   }
-  return readingTabOf(view, entry) === undefined;
+  return readingTabOf(view, entry) === undefined ? "status" : "none";
 }
 
 /**

@@ -2096,11 +2096,18 @@ cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
 Once the Round settles, its delimiters show the outcomes [its root result
 recorded](#what-a-settled-entry-recorded-about-its-instructions).
 Only the deepest current instruction carries the instruction marker. A running
-timer is active and carries no badge. A reported wait shows waiting, and an
-exiting delimiter carries exit while it remains visible, each at the pane’s
-right inner edge on its first display line. On return the occurrence’s rendered
-contribution takes its slot. Pending instructions and returned values carry no
-badge.
+timer is active and carries no badge.
+
+The document's text wraps at the pane's padded right edge. The execution rail
+and authored indentation sit at its left, and no column is reserved for status
+at its right. The rows keep their wrapping as an agent tool starts, runs and
+finishes. The footer names that tool and the Round's status. A reported wait
+shows waiting, and an exiting delimiter carries exit while it remains visible,
+each at the right edge of its first display line when that line has room for
+it. The rail's colour beside the delimiter shows either state at any width.
+
+On return the occurrence’s rendered contribution takes its slot. Pending
+instructions and returned values carry no badge.
 
 A running Prompt shows its authored question and the cleared reply prefix for
 that invocation. Public tool activity appears in the Round pane's activity row. An uncaptured
@@ -2822,11 +2829,13 @@ and a word longer than the region is broken at the longest grapheme that fits.
 Blank lines stay rows. Copying across a visual break recovers the corresponding
 logical text, including whitespace. A continuation is set in to the
 column its own line was written at, so a wrapped line is still read at its own
-depth; that indent is display, and no source byte or offset moves with it. The rail, the gap after it and the
-status column are reserved first, from measurements rather than character
-counts, and the column is wide enough for every reading a badge can hold —
-including a cleanup wait, which says two things at once — so an element
-settling cannot reflow the document beside it.
+depth; that indent is display, and no source byte or offset moves with it. The
+rail and the gap after it are reserved first, from measurements rather than
+character counts. A reading that shows each element's own lifecycle status, and
+an inspected step or call, also reserves a status column. The column is wide
+enough for every reading a badge can hold — including a cleanup wait, which says
+two things at once — so an element settling cannot reflow the document beside
+it.
 
 In a completed Round or a recorded Sidekick receipt, Source and Output leave one blank row below their
 equal-width tabs and two cells of padding on each side. The first document row

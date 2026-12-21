@@ -56,6 +56,13 @@ export default Plugin({
                 *next() {
                   const event = events[index];
                   if (!event) {
+                    // A journey may read the Prompt after its tool finishes and before it returns.
+                    if (yield* exists(join(directory, "hold-answer"))) {
+                      yield* writeTextFile(join(directory, "waiting-answer"), "ready");
+                      while (!(yield* exists(join(directory, "release-answer")))) {
+                        yield* sleep(10);
+                      }
+                    }
                     return { done: true, value: "Final review: initialize subtotal to zero." };
                   }
                   if (index > 0) {
