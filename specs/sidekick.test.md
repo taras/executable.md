@@ -701,8 +701,9 @@
         <Terminal.WaitForText text="jump to latest" />
         <Terminal.WaitForText text="[C] Send results later." present={false} />
         <Terminal.WaitForText text="[R] Round 1" row={savedMessage.row} />
-        <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" row={savedMessage.row + 3} count={1} />
-        <Terminal.WaitForText text="│[U] Check the tax first." row={savedMessage.row + 3} as="linkedPerson" />
+        <Terminal.WaitForText text="│[U] Check the tax first. · sent with Round 1 result" count={1} />
+        <Terminal.WaitForText text="│[U] Check the tax first." as="linkedPerson" />
+        <AssertEquals actual={linkedPerson.row} expected={savedMessage.row + 3} />
         <Terminal.Screenshot name="queue-06-reopened" />
         <Terminal.Click at={linkedPerson} />
         <Terminal.WaitForText text="You · Message" />
