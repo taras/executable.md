@@ -1165,7 +1165,9 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
       sidekickTabs: [{ id: "todo", label: "TODO" }],
     });
     const work = yield* presenter.commit(viewOf());
-    expect(inkIn(work, grid, "box:transcript:header", "● running").foreground).toBe(
+    // This running Round has no projected reading, so its header offers no
+    // Follow; the footer's activity row says it runs.
+    expect(inkIn(work, grid, "box:round-activity", "● Running").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);

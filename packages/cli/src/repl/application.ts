@@ -16833,11 +16833,16 @@ function workspaceHeadings(
  * Whether the live Round reading is following its current instruction.
  *
  * A reader stops following by inspecting a definition or by scrolling the
- * reading to hold an older line, and Follow resumes it.
+ * reading to hold an older line, and Follow resumes it. A head Round with no
+ * projected document holds no anchor to scroll away from, so its reader is
+ * following unless they opened a step or receipt instead.
  */
 function followingLive(view: ReplView): boolean {
   const document = view.roundDocument;
-  if (document === undefined || document.inspection !== undefined) {
+  if (document === undefined) {
+    return view.state.route.step === undefined && view.state.route.receipt === undefined;
+  }
+  if (document.inspection !== undefined) {
     return false;
   }
   const anchor = view.state.viewports.roundAnchor;

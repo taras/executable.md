@@ -1987,10 +1987,7 @@ surrounding text and pending instructions in document order.
 
 A visible entered delimiter shows its call's state in its angle brackets:
 cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
-A settled Round's Source, at the head or at a history position, records no
-outcome for each call. Its own top-level instructions take the Round's recorded
-outcome instead: green when it completed and red when it failed. Nested
-instructions and an interrupted Round keep the source colours. Only the deepest current instruction carries the instruction marker. A running
+Only the deepest current instruction carries the instruction marker. A running
 timer is active and carries no badge. A reported wait shows waiting, and an
 exiting delimiter carries exit while it remains visible, each at the pane’s
 right inner edge on its first display line. On return the occurrence’s rendered
@@ -2014,9 +2011,11 @@ selected component return and Round completion.
 While a reader is pinned — inspecting a definition or holding an older line
 by scrolling — the standard button at the top right shows a static cyan
 (`#7fd3e8`) **● running**. A reader following the live instruction sees no
-button there. Hovering over the button or focusing it with the keyboard displays
+button there, and neither does a reader of a running Round that has no
+projected reading to follow. Hovering over the button or focusing it with the keyboard displays
 **Follow running component** below it. Activating it follows the instruction executing at that moment
-and resumes automatic following. On successful completion the button reads
+and resumes automatic following. The button then leaves, and keyboard focus
+moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
 final Output. The selected innermost breadcrumb opens the Entries catalog and
 regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
