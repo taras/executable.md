@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createXtermBackend } from "@termless/xtermjs";
 import { REPL_PALETTE } from "../../../packages/cli/src/repl/presentation-style.ts";
-import { viewport } from "../lib/screen.ts";
+import { readyTimeoutMessage, viewport } from "../lib/screen.ts";
 
 const size = { columns: 72, rows: 20 };
 const encoder = new TextEncoder();
@@ -159,5 +159,74 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
     assert.equal(pane.controlForeground, REPL_PALETTE.focus);
   } finally {
     backend.destroy();
+  }
+});
+
+Deno.test("classifies startup timeout between silence, blank current screen, and incomplete markers", () => {
+  const cases: readonly {
+    readonly bytes?: string;
+    readonly expected: string | undefined;
+  }[] = [
+    {
+      expected: "Timed out waiting for the REPL screen: no PTY output received",
+    },
+    {
+      bytes: "",
+      expected: "Timed out waiting for the REPL screen: no PTY output received",
+    },
+    {
+      bytes: "\u001b[?25l",
+      expected:
+        "Timed out waiting for the REPL screen: PTY output received, current screen is blank",
+    },
+    {
+      bytes: "\u001b[?1049h\u001b[?25l",
+      expected:
+        "Timed out waiting for the REPL screen: PTY output received (alternate screen active), current screen is blank",
+    },
+    {
+      bytes: "booting\u001b[?1049h",
+      expected:
+        "Timed out waiting for the REPL screen: PTY output received (alternate screen active), current screen is blank",
+    },
+    {
+      bytes: "\u001b[?1049h XMD REPL\u001b[?1049l",
+      expected:
+        "Timed out waiting for the REPL screen: PTY output received, current screen is blank",
+    },
+    {
+      bytes: "\u001b[?1049h XMD REPL",
+      expected: 'Timed out waiting for the REPL screen: visible screen missing "[exit]"',
+    },
+    {
+      bytes: "\u001b[?1049h [exit]",
+      expected: 'Timed out waiting for the REPL screen: visible screen missing "XMD REPL"',
+    },
+    {
+      bytes: "\u001b[?1049h Loading workspace...",
+      expected:
+        'Timed out waiting for the REPL screen: visible screen missing "XMD REPL" and "[exit]"',
+    },
+    {
+      bytes: "\u001b[?1049h XMD REPL\r\n[exit]",
+      expected: undefined,
+    },
+  ];
+
+  for (const one of cases) {
+    const backend = createXtermBackend({ cols: size.columns, rows: size.rows });
+    try {
+      const encoded = one.bytes === undefined ? undefined : encoder.encode(one.bytes);
+      if (encoded !== undefined) {
+        backend.feed(encoded);
+      }
+      const message = readyTimeoutMessage(viewport(backend, size), {
+        receivedOutput: encoded !== undefined && encoded.byteLength > 0,
+        altScreen: backend.getMode("altScreen"),
+      });
+      assert.equal(message, one.expected);
+    } finally {
+      backend.destroy();
+    }
   }
 });

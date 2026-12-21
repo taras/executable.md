@@ -255,3 +255,25 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
   };
 }
+
+export function readyTimeoutMessage(
+  frame: ReturnType<typeof viewport>,
+  state: { readonly receivedOutput: boolean; readonly altScreen: boolean },
+): string | undefined {
+  if (!state.receivedOutput) {
+    return "Timed out waiting for the REPL screen: no PTY output received";
+  }
+  if (frame.text.trim() === "") {
+    return state.altScreen
+      ? "Timed out waiting for the REPL screen: PTY output received (alternate screen active), current screen is blank"
+      : "Timed out waiting for the REPL screen: PTY output received, current screen is blank";
+  }
+  const missingMarkers = [
+    ...(frame.matches("XMD REPL").next().value === undefined ? ['"XMD REPL"'] : []),
+    ...(frame.matches("[exit]").next().value === undefined ? ['"[exit]"'] : []),
+  ];
+  if (missingMarkers.length > 0) {
+    return `Timed out waiting for the REPL screen: visible screen missing ${missingMarkers.join(" and ")}`;
+  }
+  return undefined;
+}

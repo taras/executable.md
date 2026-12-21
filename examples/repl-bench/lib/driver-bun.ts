@@ -25,7 +25,7 @@ import {
   type Point,
   type WaitOptions,
 } from "./protocol.ts";
-import { viewport } from "./screen.ts";
+import { readyTimeoutMessage, viewport } from "./screen.ts";
 
 interface Pty {
   write(input: string | Uint8Array): void;
@@ -361,6 +361,11 @@ export function useDriver(options: Launch) {
                 (frame) =>
                   frame.matches("XMD REPL").next().value && frame.matches("[exit]").next().value,
                 START_TIMEOUT,
+                (frame) =>
+                  readyTimeoutMessage(frame, {
+                    receivedOutput: chunks.some((chunk) => chunk.byteLength > 0),
+                    altScreen: backend.getMode("altScreen"),
+                  }),
               );
             case "attachment-ready": {
               const published = yield* race([
