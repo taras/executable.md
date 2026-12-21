@@ -281,8 +281,12 @@ function* assemblyInputs(
   inspect?: (journals: readonly SubprocessJournal[]) => void,
   options: { oversizedPlan?: boolean; sink?: Writable } = {},
 ): Operation<void> {
-  const root = yield* until(realpath(yield* until(mkdtemp(join(tmpdir(), "xmd assemblies ")))));
+  // The root carries a space and `npx`, so the launcher check below must read
+  // the executable rather than search the whole command line.
+  const prefix = join(tmpdir(), "xmd assemblies npx ");
+  const root = yield* until(realpath(yield* until(mkdtemp(prefix))));
   yield* ensure(() => rm(root, { recursive: true, force: true }));
+  const entry = createEmbeddedAdapters(join(root, "adapters")).executablePath(agent);
   const host = join(root, agent);
   const variable = agent === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
   yield* writeTextFile(host, "#!/bin/sh\nexit 0\n");
@@ -326,8 +330,7 @@ function* assemblyInputs(
             expect(input.environment).toBeUndefined();
           } else {
             expect(input.environment).toEqual({ [variable]: host });
-            expect(input.command).toContain(root);
-            expect(input.command).not.toContain("npx");
+            expect(input.command).toBe(`node "${entry}"`);
           }
         }
       }
