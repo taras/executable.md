@@ -289,11 +289,16 @@ function* waitForSubscription(
   following: Operation<void>,
   waiting: Operation<unknown>,
   failure: string,
+  launch?: { acquired: Operation<void>; started: Operation<void> },
 ): Operation<void> {
   const ended = function* () {
     yield* waiting;
     throw new Error("The wait document returned before subscribing");
   };
+  if (launch !== undefined) {
+    yield* race([launch.acquired, ended(), deadline("The wait document did not reach launch")]);
+    yield* race([launch.started, ended()]);
+  }
   yield* race([bootstrap, ended(), deadline("The wait document did not bootstrap", 15000)]);
   yield* race([following, ended(), deadline(failure)]);
 }
@@ -4292,14 +4297,19 @@ describe("Passive workflow supervision", () => {
           }
           const mark = methods.length;
           let returned = false;
+          const launch = delayed
+            ? { acquired: withResolvers<void>(), started: withResolvers<void>() }
+            : undefined;
           const bootstrapped = bootstrap.arm();
           const waiting = yield* spawn(function* () {
-            if (delayed) {
+            if (launch !== undefined) {
               yield* ProcessApi.around({
                 *exec([command, options], next) {
                   phases.push({ event: "acquisition-held", at: Date.now() });
+                  launch.acquired.resolve();
                   yield* sleep(5100);
                   phases.push({ event: "native-start", at: Date.now() });
+                  launch.started.resolve();
                   return yield* next(command, options);
                 },
               });
@@ -4327,6 +4337,9 @@ describe("Passive workflow supervision", () => {
             following.operation,
             waiting,
             "The wait document did not subscribe",
+            launch === undefined
+              ? undefined
+              : { acquired: launch.acquired.operation, started: launch.started.operation },
           );
           yield* race([
             progressed.operation,
@@ -4339,6 +4352,15 @@ describe("Passive workflow supervision", () => {
               ? ["acquisition-held", "native-start", "hello-reply-forwarded", "follow-received"]
               : ["hello-reply-forwarded", "follow-received"],
           );
+          if (delayed) {
+            const heldAt = phases[0]?.at ?? 0;
+            const startedAt = phases[1]?.at ?? 0;
+            const helloAt = phases[2]?.at ?? 0;
+            const followAt = phases[3]?.at ?? 0;
+            expect(startedAt - heldAt).toBeGreaterThanOrEqual(5000);
+            expect(helloAt - startedAt).toBeGreaterThanOrEqual(0);
+            expect(followAt - helloAt).toBeLessThan(5000);
+          }
           releaseBody.resolve();
           yield* cleaning.operation;
           expect(returned).toBe(false);
