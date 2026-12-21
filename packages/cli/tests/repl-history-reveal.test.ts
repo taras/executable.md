@@ -34,9 +34,9 @@ function* submitRound(
 }
 
 /**
- * Round 1 has no Agent group. Round 2 is taller than either tab, Round 3 is
- * the only Round alpha joins and is taller than its filtered Transcript, and
- * Rounds 4 and 5 each fit.
+ * Round 1 has no Agent group. Round 2 is taller than either tab. Round 3 is
+ * the only Round alpha joins and is taller than its filtered Transcript.
+ * Rounds 4 and 5 fit, and each is taller than one wheel notch.
  */
 function* fiveRounds(page: ReplPage): Operation<void> {
   yield* submitRound(page, 1, []);
@@ -49,8 +49,12 @@ function* fiveRounds(page: ReplPage): Operation<void> {
     })),
   );
   yield* submitRound(page, 3, [{ name: "alpha", prompts: 12 }]);
-  yield* submitRound(page, 4, [{ name: "gamma", prompts: 1 }]);
-  yield* submitRound(page, 5, [{ name: "delta", prompts: 1 }]);
+  yield* submitRound(
+    page,
+    4,
+    ["gamma", "g1", "g2", "g3", "g4"].map((name) => ({ name, prompts: 1 })),
+  );
+  yield* submitRound(page, 5, [{ name: "delta", prompts: 2 }]);
 }
 
 /** The left conversation pane, one string per terminal row above History. */
@@ -66,8 +70,9 @@ function rowOf(reading: ScreenReading, text: string): number {
   return pane(reading).findIndex((row) => row.includes(text));
 }
 
-function historyFocused(reading: ScreenReading): boolean {
-  return (reading.rows.at(-1) ?? "").includes(">");
+/** Whether focus is on this History control, which the History row draws as `>label`. */
+function historyFocusedOn(reading: ScreenReading, label: string): boolean {
+  return (reading.rows.at(-1) ?? "").includes(">" + label);
 }
 
 /** Whether focus is on a row the pane scrolls through. */
@@ -88,10 +93,21 @@ function* backToChips(page: ReplPage, order: number): Operation<void> {
   yield* page.until(`chip ${order} focused`, (one) => one.shows(`> ${order} ✓`));
 }
 
+/**
+ * The Round reading, with focus on the step row's first control. These Rounds
+ * record no steps, so that control is the Round button.
+ */
+function opened(page: ReplPage, order: number): Operation<ScreenReading> {
+  return page.until(
+    `Round ${order} opened with its Round button focused`,
+    (one) => one.shows(`Round ${order} ·`) && historyFocusedOn(one, `Round ${order}`),
+  );
+}
+
 /** Activate a chip by pointer. */
 function* clickRound(page: ReplPage, order: number): Operation<ScreenReading> {
   yield* page.press(`${order} ✓`, { onRow: "[exit]" });
-  return yield* page.until(`Round ${order} opened`, (one) => one.shows(`Round ${order} ·`));
+  return yield* opened(page, order);
 }
 
 /** From the focused chip `from`, reach `order` with arrows and activate it with Enter. */
@@ -102,10 +118,22 @@ function* enterRound(page: ReplPage, from: number, order: number): Operation<Scr
     yield* page.until(`chip ${next} focused`, (one) => one.shows(`> ${next} ✓`));
   }
   yield* page.key("Enter");
-  return yield* page.until(
-    `Round ${order} opened with History focused`,
-    (one) => one.shows(`Round ${order} ·`) && historyFocused(one),
-  );
+  return yield* opened(page, order);
+}
+
+/** Wheel the pane one notch at a time until the reading holds. */
+function* wheelUntil(
+  page: ReplPage,
+  direction: "up" | "down",
+  what: string,
+  holds: (reading: ScreenReading) => boolean,
+): Operation<ScreenReading> {
+  for (let notch = 0; notch < 60 && !holds(page.screen()); notch += 1) {
+    const index = page.screen().index;
+    yield* page.wheel(direction, { row: 10, column: 4 });
+    yield* page.after(index);
+  }
+  return yield* page.until(what, holds);
 }
 
 describe("History reveals the chosen Round in the conversation pane", () => {
@@ -126,11 +154,18 @@ describe("History reveals the chosen Round in the conversation pane", () => {
       const top = rowOf(sessions, "── Round 2");
       expect(top).toBeGreaterThan(1);
 
-      // A group below the window that fits moves the window only until its
-      // last row is the pane's last row.
-      let shown = yield* clickRound(page, 4);
-      expect(rowOf(shown, "Scribe · gamma")).toBe(bottomOf(shown));
-      expect(rowOf(shown, "── Round 4")).toBeGreaterThan(top);
+      // A partially visible group that fits scrolls only until its last row
+      // is the pane's last row.
+      let shown = yield* wheelUntil(
+        page,
+        "down",
+        "Round 4 entering the bottom edge",
+        (one) => rowOf(one, "── Round 4") >= 0,
+      );
+      expect(rowOf(shown, "Scribe · g4")).toBe(-1);
+      shown = yield* clickRound(page, 4);
+      expect(rowOf(shown, "Scribe · g4")).toBe(bottomOf(shown));
+      expect(rowOf(shown, "── Round 4")).toBe(bottomOf(shown) - 5);
       expect(rowOf(shown, "── Round 5")).toBe(-1);
       expect(paneFocused(shown)).toBe(false);
 
@@ -144,70 +179,114 @@ describe("History reveals the chosen Round in the conversation pane", () => {
       yield* backToChips(page, 3);
       shown = yield* enterRound(page, 3, 2);
       expect(rowOf(shown, "── Round 2")).toBe(top);
-      expect(historyFocused(shown)).toBe(true);
       expect(paneFocused(shown)).toBe(false);
+
+      // A group wholly below the window that fits ends on the last row.
+      yield* backToChips(page, 2);
+      shown = yield* clickRound(page, 5);
+      expect(rowOf(shown, "Scribe · delta")).toBe(bottomOf(shown));
+      expect(rowOf(shown, "── Round 5")).toBe(bottomOf(shown) - 1);
 
       // A Round with no group leaves the tab where it stands.
       const standing = pane(shown);
-      yield* backToChips(page, 2);
+      yield* backToChips(page, 5);
       shown = yield* clickRound(page, 1);
       expect(pane(shown).slice(2)).toEqual(standing.slice(2));
-      expect(shown.shows("Scribe · s00")).toBe(true);
 
       // Transcript follows its newest Round, where Round 4 is already visible.
       yield* page.press("Transcript", { onRow: "Sessions" });
-      shown = yield* page.until("Transcript tab", (one) => one.shows("[A] delta ask 0"));
-      expect(rowOf(shown, "delta reply 0")).toBe(bottomOf(shown));
+      shown = yield* page.until("Transcript tab", (one) => one.shows("[A] delta ask 1"));
+      expect(rowOf(shown, "delta reply 1")).toBe(bottomOf(shown));
+      expect(rowOf(shown, "── Round 4")).toBeGreaterThan(top);
       const following = pane(shown);
       yield* backToChips(page, 1);
       shown = yield* enterRound(page, 1, 4);
       expect(pane(shown).slice(2)).toEqual(following.slice(2));
 
-      // Round 2 is above the window and taller than it.
+      // Transcript has no group for Round 1 either.
       yield* backToChips(page, 4);
+      shown = yield* enterRound(page, 4, 1);
+      expect(pane(shown).slice(2)).toEqual(following.slice(2));
+
+      // Round 2 is above the window and taller than it.
+      yield* backToChips(page, 1);
       shown = yield* clickRound(page, 2);
       expect(rowOf(shown, "── Round 2")).toBe(top);
       expect(rowOf(shown, "s00 ask 0")).toBe(top + 1);
       expect(shown.shows("jump to latest")).toBe(false);
 
-      // Round 4 is below the window and fits: its last row lands on the last
-      // row, and Round 5 stays out of view.
+      // Round 4 is wholly below the window and fits: its last row lands on the
+      // last row, and Round 5 stays out of view.
       yield* backToChips(page, 2);
       shown = yield* enterRound(page, 2, 4);
-      expect(rowOf(shown, "gamma reply 0")).toBe(bottomOf(shown));
+      expect(rowOf(shown, "g4 reply 0")).toBe(bottomOf(shown));
       expect(rowOf(shown, "── Round 4")).toBeGreaterThan(top);
       expect(rowOf(shown, "── Round 5")).toBe(-1);
-      expect(historyFocused(shown)).toBe(true);
+      expect(paneFocused(shown)).toBe(false);
+
+      // Round 5 partially visible at the bottom edge scrolls only until its
+      // last row is the pane's last row.
+      yield* backToChips(page, 4);
+      shown = yield* wheelUntil(
+        page,
+        "down",
+        "Round 5 entering the bottom edge",
+        (one) => rowOf(one, "── Round 5") >= 0,
+      );
+      expect(rowOf(shown, "delta reply 1")).toBe(-1);
+      const partial = rowOf(shown, "── Round 5");
+      shown = yield* clickRound(page, 5);
+      expect(rowOf(shown, "delta reply 1")).toBe(bottomOf(shown));
+      expect(rowOf(shown, "── Round 5")).toBeLessThan(partial);
+      expect(rowOf(shown, "── Round 5")).toBeGreaterThan(top);
       expect(paneFocused(shown)).toBe(false);
     });
   }
 
-  it("Live returns the Transcript to the newest Round from an earlier position", function* () {
-    const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
-    yield* fiveRounds(page);
-    yield* page.press("2 ✓", { onRow: "[exit]" });
-    yield* page.until("Round 2 opened", (one) => one.shows("Round 2 ·"));
-    // Away from the newest row, so following alone cannot bring Round 5 back.
-    yield* page.wheel("up", { row: 10, column: 4 }, 3);
-    let shown = yield* page.until(
-      "an earlier Transcript",
-      (one) => rowOf(one, "delta reply 0") < 0,
-    );
+  for (const tab of ["Transcript", "Sessions"]) {
+    for (const method of ["pointer", "keyboard"]) {
+      it(`Live by ${method} returns ${tab} to the newest Round and focuses History`, function* () {
+        const page = yield* useReplPage({ size: { columns: 160, rows: 36 } });
+        yield* fiveRounds(page);
+        if (tab === "Sessions") {
+          yield* page.press("Sessions", { onRow: "Transcript" });
+          yield* page.until("Sessions tab", (one) => one.shows("Scribe · s00"));
+        }
+        // Round 2 fills the pane, so Round 5 is out of view in both tabs.
+        yield* clickRound(page, 2);
+        const newest = tab === "Sessions" ? "Scribe · delta" : "delta reply 1";
+        expect(rowOf(page.screen(), newest)).toBe(-1);
 
-    yield* backToChips(page, 2);
-    yield* openHistoryPositions(page);
-    yield* page.press("Entry 3 admitted");
-    yield* page.until("an earlier position", (one) => one.shows("[live]"));
-    yield* page.key("Escape");
-    shown = yield* page.until("Positions closed", (one) => !one.shows("[close]"));
-    expect(shown.shows("[live]")).toBe(true);
+        yield* backToChips(page, 2);
+        yield* openHistoryPositions(page);
+        yield* page.press("Entry 5 admitted");
+        yield* page.until("an earlier position", (one) => one.shows("[live]"));
+        yield* page.key("Escape");
+        let shown = yield* page.until("Positions closed", (one) => !one.shows("[close]"));
+        expect(shown.shows("[live]")).toBe(true);
+        expect(rowOf(shown, newest)).toBe(-1);
 
-    yield* page.press("[live]");
-    shown = yield* page.until("the head", (one) => !one.shows("[live]"));
-    expect(rowOf(shown, "delta reply 0")).toBe(bottomOf(shown));
-    expect(rowOf(shown, "── Round 5")).toBeGreaterThan(0);
-    expect(shown.shows("jump to latest")).toBe(false);
-  });
+        if (method === "pointer") {
+          yield* page.press("[live]");
+        } else {
+          yield* page.until("History focused", (one) => historyFocusedOn(one, "History"));
+          yield* page.key("ArrowRight");
+          yield* page.until("[exit] focused", (one) => one.shows("> [exit]"));
+          yield* page.key("ArrowRight");
+          yield* page.until("[live] focused", (one) => one.shows("> [live]"));
+          yield* page.key("Enter");
+        }
+        shown = yield* page.until(
+          "the head with History focused",
+          (one) => !one.shows("[live]") && historyFocusedOn(one, "History"),
+        );
+        expect(rowOf(shown, newest)).toBe(bottomOf(shown));
+        expect(rowOf(shown, "── Round 5")).toBeGreaterThan(0);
+        expect(shown.shows("jump to latest")).toBe(false);
+        expect(paneFocused(shown)).toBe(false);
+      });
+    }
+  }
 
   it("a filtered Transcript reveals a Round whose group is only its divider", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });

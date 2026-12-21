@@ -182,7 +182,7 @@
   <Given description="The unfiltered Transcript follows Round 479, and Round 473 is above its window.">
     <Cwd as="checkout" />
   </Given>
-  <When description="Click 473 in History, then return to the chips and press Enter on 479.">
+  <When description="Click 473 in History, then press Enter on the focused Round button and on 479.">
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
@@ -209,9 +209,8 @@
               <Terminal.WaitForText text="── Round 473" row={3} />
               <Terminal.WaitForText text="[A] north Count" />
               <Terminal.WaitForText text="[A] north Prepare the final" present={false} />
-              <Terminal.Screenshot name="revealed-473" />
-              <Repl.Focus.History />
               <Terminal.WaitForText text=">Round 473" row={35} />
+              <Terminal.Screenshot name="revealed-473" />
               <Terminal.Key key="Enter" />
               <Terminal.WaitForText text="> 473" row={35} />
               <Each in={["474","475","476","477","478","479"]} let="order">

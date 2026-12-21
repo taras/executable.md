@@ -284,4 +284,28 @@ describe("Inline History navigation and pagination", () => {
     assertRailBounds(returnedFrame, NARROW);
     expect(returnedFrame.keys).toContain(`rail:step:${steppedEntry.scope.marker}`);
   });
+
+  it("reveals the newest Round and focuses History only for the [live] control", function* () {
+    const model = yield* manyEntries(3);
+    const state = initialState("inline-history-live-control");
+    const other = reduceRepl(state, { kind: "go-live" }, model, LIVE_SETTLED).state;
+    expect(other.roundReveal).toBeUndefined();
+    expect(other.restore).toBeUndefined();
+    const live = reduceRepl(state, { kind: "go-live", control: "live" }, model, LIVE_SETTLED).state;
+    expect(live.roundReveal).toEqual({ latest: true });
+    expect(live.restore).toEqual({ kind: "focus", key: "footer:history" });
+
+    // The head route cannot be read against an earlier prefix, so the frame
+    // that places the newest Round is always drawing the head.
+    const earlier = { ...model, selection: model.checkpoints[0]?.marker };
+    const frozen = viewFor(
+      live,
+      earlier,
+      LIVE_SETTLED,
+      NARROW,
+      undefined,
+      navigationOf(earlier.checkpoints, "settled"),
+    );
+    expect(frozen.ok).toBe(false);
+  });
 });

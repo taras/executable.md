@@ -2063,21 +2063,20 @@ describe("REPL presentation: what a drawer says it is showing", () => {
     expect(inkOfSpan(grid, recordedAnswer, '"approve"').foreground).not.toBe(REPL_PALETTE.muted);
   });
 
-  it("D1: History names itself and uses the shared action button style", function* () {
+  it("D1: Positions names itself, and its rows keep the band's own accent", function* () {
     const model = yield* settledAndFailed();
     const presenter = yield* usePresenter(WIDE);
     const state = opening(selecting(stateWith({}), "entry-1"));
     const observed = yield* presenter.commit(reading(state, model, NOTHING_LIVE, WIDE));
     const { grid } = presenter;
 
-    expect(textOf(grid, placed(observed, "drawer:open")).trim()).toBe("History");
+    expect(textOf(grid, placed(observed, "drawer:open")).trim()).toBe("Positions");
     const marker = model.checkpoints[0];
     if (marker === undefined) {
       throw new Error("this history retained no position");
     }
     const row = placed(observed, `drawer:marker:${marker.marker}`);
-    expect(inkOf(grid, row).foreground).toBe(REPL_PALETTE.heading);
-    expect(inkOf(grid, row).background).toBe(REPL_PALETTE.draftSurface);
+    expect(inkOf(grid, row).foreground).toBe(REPL_PALETTE.historical);
   });
 
   it("D2: a drawer's actions sit on their own surface, and only one is focused", function* () {

@@ -4141,9 +4141,15 @@ export function reduceRepl(
       });
     }
     case "go-live": {
+      // `[live]` is gone once it succeeds, so its focus moves to the History
+      // control beside it rather than to whatever the tree falls back to.
+      const control: Pick<ReplState, "roundReveal" | "restore"> | undefined =
+        action.control === "live"
+          ? { roundReveal: { latest: true }, restore: { kind: "focus", key: "footer:history" } }
+          : undefined;
       return settled({
         ...state,
-        roundReveal: { latest: true },
+        ...control,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -8671,7 +8677,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     offering("footer:live")
   ) {
     items.push(
-      row("footer:live", "[live]", { select: "live" }, styleOf("action"), { here: view.focused }),
+      row("footer:live", "[live]", { select: "live", control: "live" }, styleOf("action"), {
+        here: view.focused,
+      }),
     );
   }
   // One control for both, because a person reaching for Pause is asking for the
@@ -10834,9 +10842,11 @@ function drawerFor(
   const admitted = held.historyWindowed
     ? content.map((one) => one.described)
     : windowed(content, context, entering, view.focused, asking, reveals);
+  // A pending claim is where focus lands in this frame. The focused key can
+  // still be the anchor of a drawer that just closed over Configure.
   const readings =
     configuring &&
-    view.focused !== "drawer:reading:anchor" &&
+    (focusClaim(view) ?? view.focused) !== "drawer:reading:anchor" &&
     admitted.some((one) => {
       const read = readDescription(one.description);
       return isControl(read.component, read.input);

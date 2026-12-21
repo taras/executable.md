@@ -318,7 +318,7 @@ function activation(input: ReplViewData): ReplAction | undefined {
     return { kind: "open-drawer", drawer: { kind: "history" } };
   }
   if (select === "live") {
-    return { kind: "go-live" };
+    return named["control"] === "live" ? { kind: "go-live", control: "live" } : { kind: "go-live" };
   }
   if (select === "pause") {
     return { kind: "pause" };

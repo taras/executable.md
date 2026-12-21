@@ -220,8 +220,11 @@ export type ReplAction =
   | { readonly kind: "close-drawer" }
   /** Freeze the view at one history position. */
   | { readonly kind: "select-marker"; readonly marker: string }
-  /** Return to the Journal head. */
-  | { readonly kind: "go-live" }
+  /**
+   * Return to the Journal head. `control` names the History `[live]` control,
+   * which also reveals the newest Round and leaves focus on History.
+   */
+  | { readonly kind: "go-live"; readonly control?: "live" }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }
   /** Answer the question waiting right now, from the form as it stands. */

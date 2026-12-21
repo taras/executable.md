@@ -658,14 +658,21 @@ numbered chips with focus on that Round and leaves the step open. A Round
 without steps opens its Output and shows “No recorded steps” beside the button.
 
 Activating a Round in inline History also reveals its group in the visible
-Sessions or Transcript tab. Activating `[live]` does the same for the newest
-Round. A group already wholly visible keeps the tab's scroll position. A group
+Sessions or Transcript tab. Activating the `[live]` control does the same for
+the newest Round of the head. Other returns to the head reveal nothing. A group
+already wholly visible keeps the tab's scroll position. A group
 that fits scrolls only far enough to show its divider and every displayed row.
 A taller group puts its divider on the first row of the scrollable section.
 The active tab and exact-session filter stay as they were. A filtered group
 with no matching messages is still its divider. A tab with no group for that
 Round keeps its scroll position. A Transcript revealed above its newest row
 stops following. Revealing never moves focus into Sessions or Transcript.
+
+A pointer or keyboard activation of a Round leaves focus in History, on the
+first control of the new step row: the first recorded step, or the Round button
+when there are none. A successful `[live]` removes `[live]` from the footer, so
+focus moves to the inline History button, the nearest navigation control that
+remains.
 
 Inline History is the only Round chooser. On compact screens, Rounds in the
 view switcher opens the Round reading pane.
