@@ -1,9 +1,10 @@
-import { writeTextFile } from "@effectionx/fs";
-import { Stdio } from "@effectionx/process";
+import { readTextFile, writeTextFile } from "@effectionx/fs";
+import { exec, Stdio } from "@effectionx/process";
 import { ensure, run, scoped } from "effection";
 import assert from "node:assert/strict";
 import { join, sep } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { platformDataRoot } from "../../../packages/cli/src/repl-assembly.ts";
 import { useMountedHost } from "../../../packages/cli/tests/support/mounted-repl.ts";
 import {
@@ -12,7 +13,7 @@ import {
 } from "../../../packages/cli/tests/support/restore-progress.ts";
 import { useTempDirectory } from "../../../scripts/lib/temp-directory.ts";
 import { connectDriver } from "../lib/driver-client.ts";
-import { exitResult, point } from "../lib/protocol.ts";
+import { exitResult, type Launch, point } from "../lib/protocol.ts";
 import { prepareRun, root } from "../lib/run.ts";
 
 // prepareRun adds the source flags to a bare `deno run --allow-all` command.
@@ -124,9 +125,9 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
     assert.equal((yield* close()).code, 0);
   }));
 
-/** Hold one signal, or the rest of one read, back in the real driver for the rest of this scope. */
-function* holding(signal: "eof" | "exit" | "output", ms: number, after?: string) {
-  const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS", "REPL_BENCH_HOLD_AFTER"];
+/** Hold one end signal back in the real driver for the rest of this scope. */
+function* holding(signal: "eof" | "exit", ms: number) {
+  const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS"];
   const saved: [string, string | undefined][] = names.map((name) => [name, Deno.env.get(name)]);
   yield* ensure(() => {
     for (const [name, value] of saved) {
@@ -142,9 +143,6 @@ function* holding(signal: "eof" | "exit" | "output", ms: number, after?: string)
   Deno.env.set("BUN_OPTIONS", "--preload=./examples/repl-bench/tests/fixtures/lifecycle-gate.ts");
   Deno.env.set("REPL_BENCH_HOLD", signal);
   Deno.env.set("REPL_BENCH_HOLD_MS", String(ms));
-  if (after !== undefined) {
-    Deno.env.set("REPL_BENCH_HOLD_AFTER", after);
-  }
 }
 
 const HELD: readonly { readonly held: "eof" | "exit"; readonly headline: string }[] = [
@@ -195,26 +193,47 @@ for (const { held, headline } of HELD) {
     }));
 }
 
+const partialPaneFixture = fileURLToPath(new URL("./fixtures/partial-pane.ts", import.meta.url));
+
+function divider(left: string, middle: string, right: string): string {
+  return left.padEnd(24) + "│" + middle.padEnd(30) + "│" + right;
+}
+
+function at(row: number, text: string): string {
+  return `\u001b[${row};1H${text}`;
+}
+
 Deno.test("driver reads the whole Round pane when one paint spans two PTY reads", () =>
   run(function* () {
     const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
+    const directory = yield* useTempDirectory("xmd-bench-driver-run-");
     const size = { columns: 66, rows: 10 };
-    const divider = (left: string, middle: string, right: string) =>
-      left.padEnd(24) + "│" + middle.padEnd(30) + "│" + right;
-    const at = (row: number, text: string) => `\u001b[${row};1H${text}`;
     // One paint, drawn footer first, whose body ends after the requested text.
-    const paint = [
+    const prefix = [
       "\u001b[2J",
       at(1, " XMD REPL"),
       at(2, divider(" Sessions   Transcript", "Round 1 › Pickup", " SIDEKICK")),
       at(6, divider("", " + New Round", "")),
       at(7, " [History]"),
-      at(3, divider("", "Pickup call returned", "")),
-      at(4, divider("", "Final note arrived", "")),
     ].join("");
-    const { launch } = yield* prepareRun(cwd, size, [], {
-      command: ["sh", "-c", 'printf "%s" "$1"; exec sleep 600', "sh", paint],
-    });
+    const row3 = at(3, divider("", "Pickup call returned", ""));
+    const row4 = at(4, divider("", "Final note arrived", ""));
+    const markerMid = row3.indexOf("returned");
+    const markerEnd = markerMid + "returned".length;
+    const tailMid = row4.indexOf("arrived");
+    // Split across the requested text and end the first part right at it, so
+    // the waiting reader observes a matching pane before the rest arrives.
+    const head = [prefix + row3.slice(0, markerMid), row3.slice(markerMid, markerEnd)];
+    const tail = [row3.slice(markerEnd) + row4.slice(0, tailMid), row4.slice(tailMid)];
+    const paint = prefix + row3 + row4;
+    const launch: Launch = {
+      ...size,
+      directory,
+      cwd,
+      home: join(directory, "home"),
+      command: ["controlled-pty"],
+      args: [],
+    };
     yield* Stdio.around(
       {
         // deno-lint-ignore require-yield
@@ -222,12 +241,16 @@ Deno.test("driver reads the whole Round pane when one paint spans two PTY reads"
       },
       { at: "min" },
     );
-    // The driver sees a readable pane holding the requested text before the
-    // rest of the same paint reaches it.
-    yield* holding("output", 0, "Pickup call returned");
-    const { dispatch, close } = yield* connectDriver(launch);
-    const pane = yield* dispatch({ action: "read-round-pane", text: "Pickup call returned" });
-    assert.deepEqual(pane, {
+    const result = yield* exec("bun", {
+      cwd: root,
+      arguments: [
+        "--no-install",
+        partialPaneFixture,
+        JSON.stringify(launch),
+        JSON.stringify({ text: "Pickup call returned", head, tail }),
+      ],
+    }).expect();
+    assert.deepEqual(JSON.parse(result.stdout), {
       heading: "Round 1 › Pickup",
       body: "Pickup call returned\nFinal note arrived",
       bar: "",
@@ -236,5 +259,9 @@ Deno.test("driver reads the whole Round pane when one paint spans two PTY reads"
       actionsEnd: { row: 5, column: 36 },
       brackets: [],
     });
-    assert.equal((yield* close()).code, 0);
+    assert.equal(yield* readTextFile(join(directory, "terminal.ansi")), paint);
+    const closed = JSON.parse(yield* readTextFile(join(directory, "closed.json")));
+    assert.equal(closed.step, "read-round-pane");
+    assert.equal(closed.joined, true);
+    assert.equal(closed.providerQuiescent, true);
   }));
