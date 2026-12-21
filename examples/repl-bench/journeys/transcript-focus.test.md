@@ -8,6 +8,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Count the northbound parcels. [north]" /></Session><Session name="route review"><Prompt text="Read the south manifest. [south]" /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'[south]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="1 ✓" row={35} />
@@ -79,6 +80,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Parcel check 01. [north]" /><Prompt text="Parcel check 02. [north]" /><Prompt text="Parcel check 03. [north]" /><Prompt text="Parcel check 04. [north]" /><Prompt text="Parcel check 05. [north]" /><Prompt text="Parcel check 06. [north]" /><Prompt text="Parcel check 07. [north]" /><Prompt text="Parcel check 08. [north]" /><Prompt text="Parcel check 09. [north]" /><Prompt text="Parcel check 10. [north]" /><Prompt text="Parcel check 11. [north]" /><Prompt text="Parcel check 12. [north]" /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'12. [north]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitBatch" />
         <Terminal.Click at={submitBatch} />
         <Terminal.WaitForText text="1 ✓" row={29} />
@@ -86,6 +88,7 @@
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Dispatch update 1 [north] [gate:arrival-1]" /><Prompt text="Dispatch update 2 [north] [gate:arrival-2]" /><Prompt text="Dispatch update 3 [north] [gate:arrival-3]" /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text={'[gate:arrival-3]" /></Session></AgentProvider>'} />
         <Terminal.WaitForText text="Submit" as="submitLive" />
         <Terminal.Click at={submitLive} />
 
@@ -150,6 +153,7 @@
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="' + round.prompt + '" /></Session></AgentProvider>'} />
+          <Terminal.WaitForText text={round.prompt.slice(-14) + '" /></Session></AgentProvider>'} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text={round.settled} />
