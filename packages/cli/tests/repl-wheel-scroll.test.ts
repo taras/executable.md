@@ -8,6 +8,7 @@ import { ReplTerminal } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
+  chooseInlineRound,
   draftText,
   intoComposer,
   intoDraft,
@@ -284,10 +285,7 @@ describe("wheel real consumers", () => {
     yield* page.until("binding source ready", (one) => one.shows('row 59"]}'));
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("binding retained", (one) => one.shows("Ready for Round 2"));
-    yield* page.press("› Round 1");
-    yield* page.until("catalog", (one) => one.shows("[close]"));
-    yield* page.press("1. [");
-    yield* page.until("entry selected", (one) => !one.shows("[close]"));
+    yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* page.until("binding views", (one) => one.shows("entry-1 Input"));
@@ -330,10 +328,7 @@ describe("wheel real consumers", () => {
     yield* page.until("string source ready", (one) => one.shows("VALUE-END"));
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("string retained", (one) => one.shows("Ready for Round 2"));
-    yield* page.press("› Round 1");
-    yield* page.until("string catalog", (one) => one.shows("[close]"));
-    yield* page.press("1. [");
-    yield* page.until("string entry selected", (one) => !one.shows("[close]"));
+    yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* page.until("string views", (one) => one.shows("entry-1 Input"));

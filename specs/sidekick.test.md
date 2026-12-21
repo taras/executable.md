@@ -1257,14 +1257,14 @@ before allowing their replies to stream.
         <File path="shell-enter">release</File>
         <Terminal.WaitForText text="Round › Shell · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <Terminal.Resize columns={160} rows={160} />
-        <Terminal.WaitForText text="› Round 1" row={1} as="catalog" />
-        <Terminal.Click at={catalog} />
-        <Terminal.WaitForText text="entry-1" />
+        <Terminal.WaitForText text="› Round 1" row={1} as="heading" />
+        <Terminal.Click at={heading} />
+        <Terminal.WaitForText text="No recorded steps" row={159} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Round › Shell · 3s" />
-        <Terminal.WaitForText text="entry-1" />
-        <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="entry-1" present={false} />
+        <Terminal.WaitForText text=">Round 1" row={159} />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="History" row={159} />
 
         In the single-surface Sidekick view, command, arguments and output stay out of the Round shell activity row.
 
