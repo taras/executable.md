@@ -79,6 +79,8 @@
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="HEAD · SETTLED" />
+    <ReplBench.WaitForText text="History   1 ✓  ── HEAD · SETTLED" row={35} />
+    <ReplBench.WaitForText text="[exit]" row={35} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Draft result 42" />
     <ReplBench.Key key="Ctrl+C" />
