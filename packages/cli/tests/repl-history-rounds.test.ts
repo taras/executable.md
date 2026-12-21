@@ -9,13 +9,13 @@
  * reach are the same set of controls, the numbers all inside the map.
  */
 
-import { collect, Elicitation, inlineSource, useTempFileCompiler } from "@executablemd/core";
+import { collect, inlineSource, useTempFileCompiler } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped } from "effection";
+
 import type { Operation } from "effection";
 
 import {
@@ -37,10 +37,10 @@ import type { ReplModel, ReplRecord, ReplScope } from "../src/repl/model.ts";
 import { navigationOf, numbered } from "../src/repl/navigation.ts";
 import type { ReplHistoryNavigation } from "../src/repl/navigation.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
-import { encodeLocation } from "../src/repl/route.ts";
+import { encodeLocation, resolveLocation } from "../src/repl/route.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { emptyModel, projected } from "./fixtures/repl/journals.ts";
-import { OWNER_DIRECTORY, OWNER_ENTRY, ownerRun } from "./fixtures/repl/source-ownership.ts";
+import { frozenJournal, ownerRun } from "./fixtures/repl/source-ownership.ts";
 import { usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 
@@ -820,40 +820,6 @@ describe("Nested Round components through recorded steps (#1781)", () => {
   }
 });
 
-/**
- * A Round without a session, the two-call owner Round, and a later Round, as
- * one journal whose questions answer with their own message.
- */
-function* frozenJournal(): Operation<{
-  readonly events: readonly DurableEvent[];
-  readonly model: ReplModel;
-}> {
-  yield* useTempFileCompiler();
-  const physical = new InMemoryStream();
-  for (const source of ["Sample round 1.\n", OWNER_ENTRY, "Sample round 3.\n"]) {
-    const settled = yield* physical.readAll();
-    yield* scoped(function* () {
-      yield* Elicitation.around({
-        *elicit([request]) {
-          return request.message.trim();
-        },
-      });
-      const execution = yield* executeInstalled(
-        {
-          ...inlineSource(source),
-          stream: new EntrySegmentStream(physical),
-          includes: [OWNER_DIRECTORY],
-        },
-        [],
-        { initialBindings: settled.length === 0 ? {} : entryInitialBindings(projected(settled)) },
-      );
-      yield* collect(execution);
-    });
-  }
-  const events = yield* physical.readAll();
-  return { events, model: projected(events) };
-}
-
 /** The OwnerLeaf occurrences one prefix admitted under its second Round. */
 function leavesOf(model: ReplModel) {
   const round = model.entries[1];
@@ -882,6 +848,51 @@ function railLabels(presenter: Presenter, observed: Observed): readonly string[]
 const FROZEN: Expected = { history: true, live: true };
 
 describe("Recorded steps at a frozen position (#1781)", () => {
+  it("refuses a component marker and future scope, switching admitted steps at the same position", function* () {
+    const run = yield* frozenJournal();
+    const between = run.model.checkpoints.findLast(
+      (point) => leavesOf(prefixAt(run.events, point.marker)).length === 1,
+    );
+    if (!between) {
+      throw new Error("missing checkpoint between calls");
+    }
+    const model = prefixAt(run.events, between.marker);
+    const [first, future] = leavesOf(run.model);
+    const round = model.entries[1];
+    const base = initialState("frozen-steps");
+    const route = { ...base.route, scopes: [round.key], at: between.marker, inspect: true };
+    for (const [candidate, message] of [
+      [{ ...route, step: first.scope.marker }, "no recorded step"],
+      [{ ...route, scopes: future.path }, "holds no"],
+    ] as const) {
+      const result = resolveLocation(model, candidate);
+      expect(result.ok ? "accepted" : result.error.message).toContain(message);
+    }
+    const opened = reduceRepl(
+      { ...base, route },
+      { kind: "open-round-steps", entry: round.key },
+      model,
+      LIVE_SETTLED,
+    ).state;
+    const source: ReplAction = { kind: "history-step", marker: round.scope.marker };
+    const marked = reduceRepl(opened, source, model, LIVE_SETTLED).state;
+    expect(marked.route).toMatchObject({ ...route, step: round.scope.marker });
+    const nested = reduceRepl(
+      marked,
+      { kind: "history-scope", marker: first.scope.marker, scopes: first.path },
+      model,
+      LIVE_SETTLED,
+    ).state;
+    expect(nested.route).toMatchObject({ ...route, scopes: first.path });
+    expect(nested.route.step).toBeUndefined();
+    const back = reduceRepl(nested, source, model, LIVE_SETTLED).state;
+    expect(back.route).toEqual(marked.route);
+    for (const state of [marked, nested, back]) {
+      expect(state.refusal).toBeUndefined();
+      expect(state.historyLevel).toMatchObject({ level: "steps", order: 2 });
+    }
+  });
+
   for (const size of [WIDE, NARROW]) {
     for (const method of ["pointer", "keyboard"] as const) {
       it(`reads the prefix's own occurrences and Rounds by ${method} at ${size.columns}x${size.rows}`, function* () {

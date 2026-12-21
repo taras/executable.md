@@ -65,6 +65,7 @@ import {
   ACTION_ROW,
   offering,
   DRAWER_WINDOW,
+  focusSettled,
   initialState,
   NO_AGENT,
   FOCUS_MARKER,
@@ -1247,7 +1248,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
     }
   });
 
-  it("UI10: a narrow entry question carries no key-instruction block on its field or Submit", function* () {
+  function* openQuestion(choices?: string[]) {
     yield* useTempFileCompiler();
     const events = yield* referenceEvents();
     const at = events.findIndex(
@@ -1261,7 +1262,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
         message: "Go?",
         schema: {
           type: "object",
-          properties: { decision: { type: "string" } },
+          properties: { decision: { type: "string", ...(choices ? { enum: choices } : {}) } },
           required: ["decision"],
           additionalProperties: false,
         },
@@ -1275,6 +1276,75 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       model,
       live,
     ).state;
+    return { model, live, state };
+  }
+
+  it("TL3: only visible question choices mount, paint and receive input before and after scrolling", function* () {
+    const choices = Array.from({ length: 16 }, (_, i) => `item-${String(i).padStart(2, "0")}`);
+    const { model, live, state } = yield* openQuestion(choices);
+    const presenter = yield* usePresenter(NARROW);
+    let current = state;
+    // Opening reveals the editable field after the choices. Scroll back to the first option.
+    for (const end of [true, false]) {
+      const view = viewFor(current, model, live, NARROW, focusedKey(presenter));
+      if (!view.ok) {
+        throw view.error;
+      }
+      const frame = yield* presenter.commit(withWorkspace(view.value, workspaceOf(model)));
+      const viewport = frame.regionOf("box:drawer:viewport");
+      const window = frame.committed.admission.windows.get(DRAWER_WINDOW);
+      if (!viewport || !window) {
+        throw new Error("missing drawer viewport");
+      }
+      expect(window.more).toBe(!end);
+      const forward = yield* ring(presenter, "Tab");
+      const backward = yield* ring(presenter, "Backtab");
+      const anchor = end ? "drawer:value:decision" : "drawer:reading:anchor";
+      expect(forward).toEqual([anchor, "drawer:form:submit", "footer:exit"]);
+      expect(backward).toEqual([anchor, "footer:exit", "drawer:form:submit"]);
+      expect(frame.cells.has("drawer:value:decision")).toBe(end);
+      const drawn = targetKeys(presenter, frame);
+      expect(drawn.includes("drawer:value:decision")).toBe(end);
+      // The prompt, field label and enum hint precede the options.
+      for (const [index, choice] of choices.entries()) {
+        const id = `drawer:choice:decision:${choice}`;
+        const position = index + 3;
+        expect(frame.keys.includes(id)).toBe(
+          position >= window.from && position < window.from + window.count,
+        );
+        const label = "( ) " + choice;
+        if (!frame.keys.includes(id)) {
+          expect(frame.cells.has(id)).toBe(false);
+          expect(drawn).not.toContain(id);
+          expect(presenter.grid.rows().join("\n")).not.toContain(label);
+          expect(forward).not.toContain(id);
+          expect(backward).not.toContain(id);
+          continue;
+        }
+        expect(within(viewport, frame.boundsOf(id))).toBe(true);
+        expect(presenter.grid.textIn(viewport).join("\n")).toContain(label);
+        const target = frame.targets.find((one) => one.node === frame.nodeOf(id));
+        if (!target) {
+          throw new Error("missing target " + id);
+        }
+        expect(within(viewport, target.bounds)).toBe(true);
+        expect(Object.values(target.bounds).every(Number.isInteger)).toBe(true);
+        expect(frame.committed.rendered.map.at(target.bounds.x, target.bounds.y)).toBe(target.node);
+      }
+      if (end) {
+        current = reduceRepl(
+          focusSettled(view.value, focusedKey(presenter), frame.committed.admission),
+          { kind: "scroll", delta: -window.total },
+          model,
+          live,
+          frame.committed.admission,
+        ).state;
+      }
+    }
+  });
+
+  it("UI10: a narrow entry question carries no key-instruction block on its field or Submit", function* () {
+    const { model, live, state } = yield* openQuestion();
     const presenter = yield* usePresenter(NARROW);
     const view = (focused?: string) => {
       const resolved = viewFor(state, model, live, NARROW, focused);

@@ -60,7 +60,7 @@ import { DRAWER_WINDOW, readingKeyOf } from "../src/repl/application.ts";
 import { ReplRenderError, useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplMeasured, ReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplAdmission } from "../src/repl/layout-admission.ts";
-import { committedContext } from "./fixtures/repl/presentation.ts";
+import { committedContext, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { ReplTree } from "../src/repl/reconcile.ts";
 import { submitReplEntry } from "../src/repl/session.ts";
 import type { ReplSession } from "../src/repl/session.ts";
@@ -2013,30 +2013,41 @@ describe("F3 — the drawers that show a retained reading (#875 R1)", () => {
     const key = readingKeyOf(openBinding("entry-1", "plan"), { kind: "binding", name: "plan" });
     // Scrolled past the end, so what any frame draws is its clamp.
     const far = openBinding("entry-1", "plan", { [key ?? ""]: 10_000 });
-    const before = (yield* admissionOf(far, asking(undefined), model, NARROW)).windows.get(
-      DRAWER_WINDOW,
-    );
+    const presenter = yield* usePresenter(NARROW);
+    const live = asking(undefined);
+    const first = yield* presenter.commit(reading(far, live, model, NARROW));
+    const before = first.committed.admission.windows.get(DRAWER_WINDOW);
     // The terminal grows: a taller drawer holds more rows, so its last window
     // starts further back than the one drawn before.
     const taller = { columns: NARROW.columns, rows: NARROW.rows + 2 };
-    const grown = yield* admissionOf(far, asking(undefined), model, taller);
+    presenter.resize(taller);
+    const resized = yield* presenter.commit(reading(far, live, model, taller));
+    const grown = resized.committed.admission;
+    const viewport = resized.regionOf("box:drawer:viewport");
+    if (!viewport) {
+      throw new Error("missing resized viewport");
+    }
+    const drawn = presenter.grid.textIn(viewport);
     const clamped = grown.windows.get(DRAWER_WINDOW);
     if (before === undefined || clamped === undefined) {
       throw new Error("the binding drawer was admitted no window");
     }
+    expect(clamped.from).toBeLessThan(before.from);
     expect(clamped.capacity).toBeGreaterThan(before.capacity);
     expect(clamped.from).toBe(clamped.total - clamped.capacity);
     expect(clamped.more).toBe(false);
 
     // One row earlier than the drawn clamp, not than the stored offset.
-    const moved = reduceRepl(
-      far,
-      { kind: "scroll", delta: -1 },
-      model,
-      asking(undefined),
-      grown,
-    ).state;
+    const moved = reduceRepl(far, { kind: "scroll", delta: -1 }, model, live, grown).state;
     expect(moved.viewports.readings[key ?? ""]).toBe(clamped.from - 1);
+    const after = yield* presenter.commit(reading(moved, live, model, taller));
+    expect(after.committed.admission.windows.get(DRAWER_WINDOW)).toMatchObject({
+      from: clamped.from - 1,
+      more: true,
+    });
+    const scrolled = presenter.grid.textIn(viewport);
+    expect(scrolled[0]).not.toBe(drawn[0]);
+    expect(scrolled.slice(1)).toEqual(drawn.slice(0, -1));
   });
 
   it("TL3: an overflowing drawer is admitted from its last empty coherent measurement", function* () {

@@ -695,9 +695,8 @@ describe("how a REPL entry gets its repository behavior", () => {
       // The File read comes after the source step and every nested occurrence,
       // which is the ordinal its heading names.
       const steps = roundSteps(entry);
-      const ordinal = steps.findIndex((one) => one.scopes === undefined && one.label === "File");
-      expect(ordinal).toBe(1 + steps.filter((one) => one.scopes !== undefined).length);
-      const step = steps[ordinal];
+      expect(steps.map((one) => one.label)).toEqual(["source", "generated", "File"]);
+      const step = steps[2];
       const openedStep = reduceRepl(
         selected.state,
         { kind: "history-step", marker: step.marker },
@@ -709,7 +708,7 @@ describe("how a REPL entry gets its repository behavior", () => {
         throw shown.error;
       }
       expect(selectedWorkLines(shown.value).map((line) => line.text)).toEqual([
-        `Step ${ordinal + 1} · File`,
+        "Step 3 · File",
         step.text,
       ]);
       return events;
