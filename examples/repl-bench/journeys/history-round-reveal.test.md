@@ -81,7 +81,8 @@
             <Terminal.Type text={"<AgentProvider name=\"north\" defaultAgent=\"Codex\"><Session name=\"route review\">" + pallets.map((n) => "<Prompt text=\"Stack pallet "+n+".\" />").join("") + "</Session>" + crews.map((n) => "<Session name=\"crew "+n+"\"><Prompt text=\"Load bay "+n+".\" /></Session>").join("") + "</AgentProvider>"} />
             <Terminal.WaitForText text="Submit" as="submit481" />
             <Terminal.Click at={submit481} />
-            <Terminal.WaitForText text="Ready for Round 482" />
+            {/* Round 481 runs 52 sequential prompts before the oversized groups can be inspected. */}
+            <Terminal.WaitForText text="Ready for Round 482" timeout="60s" />
             <Terminal.WaitForText text="[A] Load bay 40." row={33} />
 
             {/* Transcript, taller than the pane, by pointer: its divider goes to the first row */}
