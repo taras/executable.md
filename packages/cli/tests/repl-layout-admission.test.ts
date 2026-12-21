@@ -398,7 +398,7 @@ describe("REPL layout: what a window admits", () => {
       // And the same in reverse: a hidden row is not reachable from either side.
       expect(backward).not.toContain(entryKey(order));
     }
-    expect(forward).toEqual([entryKey(shown[0] ?? 1), "drawer:close", "footer:history"]);
+    expect(forward).toEqual([entryKey(shown[0] ?? 1), "drawer:close", "footer:exit"]);
     const local: (string | undefined)[] = [focusedKey(catalog.presenter)];
     for (let at = 1; at < shown.length; at += 1) {
       yield* catalog.presenter.tree.dispatch({ kind: "key", key: "Alt+ArrowDown" });
@@ -977,10 +977,19 @@ describe("REPL layout: what the application admits at each size", () => {
     if (!empty.ok) {
       throw empty.error;
     }
-    const model = empty.value;
+    // An empty History offers no launcher; one admitted Round puts it beside
+    // the paused controls, so both rows are divided.
+    const histories = [
+      { name: "empty", model: empty.value, launcher: false },
+      {
+        name: "one Round",
+        model: yield* journalModel(["# Round one\n\nFirst reading.\n"]),
+        launcher: true,
+      },
+    ];
     // Paused, and stably so: `pausable` with expansion `paused` is the one
     // state that offers Pause, the phase and Continue at once, and it is held
-    // fixed so every preparation pass sees the same four controls.
+    // fixed so every preparation pass sees the same controls.
     const paused: ReplLive = {
       output: "",
       question: undefined,
@@ -990,113 +999,116 @@ describe("REPL layout: what the application admits at each size", () => {
       agent: NO_AGENT,
       lifecycle: NO_LIFECYCLE,
     };
-    for (const size of [MEDIUM, NARROW]) {
-      const where = `${size.columns}x${size.rows}`;
-      yield* scoped(function* (): Operation<void> {
-        const view = viewFor(
-          initialState("paused-root"),
-          model,
-          paused,
-          size,
-          undefined,
-          navigationOf(model.checkpoints, "live"),
-        );
-        if (!view.ok) {
-          throw view.error;
-        }
-        const presenter = yield* usePresenter(size);
-        const staged = withWorkspace(view.value, workspaceOf());
-        // Committing is itself part of the assertion: the renderer refuses a
-        // control on part of a cell rather than rounding it, so a frame that
-        // drew at all drew on whole ones. Said again below over every
-        // published rectangle, because "it did not throw" is not the claim.
-        const first = yield* presenter.commit(staged);
-        const node = presenter.tree.focused();
-        const focused = node === undefined ? undefined : presenter.tree.keyOf(node);
-        const committed = yield* presenter.commit({ ...staged, focused });
-
-        // Every control this state offers is admitted — Continue included, by
-        // being measured rather than appended after the fact — and each is
-        // drawn whole, inside the row, with its own complete label.
-        const labels: Readonly<Record<string, string>> = {
-          "footer:history": "History",
-          "footer:exit": "[exit]",
-          "footer:pause": "[pause]",
-          "footer:continue": "[continue]",
-        };
-        const row = committed.regionOf("box:history");
-        const map = committed.regionOf("box:history:map");
-        const actions = committed.regionOf("box:history");
-        if (row === undefined || map === undefined || actions === undefined) {
-          throw new Error(`${where} drew no History row to divide`);
-        }
-        for (const [key, label] of Object.entries(labels)) {
-          const bounds = committed.boundsOf(key);
-          if (bounds === undefined) {
-            throw new Error(
-              `${where} drew no ${key}; its controls are ${JSON.stringify(
-                committed.keys.filter((one) => one.startsWith("footer:")),
-              )}`,
-            );
+    for (const { name, model, launcher } of histories) {
+      for (const size of [MEDIUM, NARROW]) {
+        const where = `${name} ${size.columns}x${size.rows}`;
+        yield* scoped(function* (): Operation<void> {
+          const view = viewFor(
+            initialState("paused-root"),
+            model,
+            paused,
+            size,
+            undefined,
+            navigationOf(model.checkpoints, "live"),
+          );
+          if (!view.ok) {
+            throw view.error;
           }
+          const presenter = yield* usePresenter(size);
+          const staged = withWorkspace(view.value, workspaceOf());
+          // Committing is itself part of the assertion: the renderer refuses a
+          // control on part of a cell rather than rounding it, so a frame that
+          // drew at all drew on whole ones. Said again below over every
+          // published rectangle, because "it did not throw" is not the claim.
+          const first = yield* presenter.commit(staged);
+          const node = presenter.tree.focused();
+          const focused = node === undefined ? undefined : presenter.tree.keyOf(node);
+          const committed = yield* presenter.commit({ ...staged, focused });
+
+          // Every control this state offers is admitted — Continue included, by
+          // being measured rather than appended after the fact — and each is
+          // drawn whole, inside the row, with its own complete label.
+          const labels: Readonly<Record<string, string>> = {
+            ...(launcher ? { "footer:history": "History" } : {}),
+            "footer:exit": "[exit]",
+            "footer:pause": "[pause]",
+            "footer:continue": "[continue]",
+          };
+          expect([where, committed.keys.includes("footer:history")]).toEqual([where, launcher]);
+          const row = committed.regionOf("box:history");
+          const map = committed.regionOf("box:history:map");
+          const actions = committed.regionOf("box:history");
+          if (row === undefined || map === undefined || actions === undefined) {
+            throw new Error(`${where} drew no History row to divide`);
+          }
+          for (const [key, label] of Object.entries(labels)) {
+            const bounds = committed.boundsOf(key);
+            if (bounds === undefined) {
+              throw new Error(
+                `${where} drew no ${key}; its controls are ${JSON.stringify(
+                  committed.keys.filter((one) => one.startsWith("footer:")),
+                )}`,
+              );
+            }
+            expect([
+              where,
+              key,
+              Number.isInteger(bounds.x) && Number.isInteger(bounds.width),
+            ]).toEqual([where, key, true]);
+            // The whole label, inside the target that owns it: a control shown
+            // short is a control a reader cannot read, and a label wider than its
+            // own box is one drawn over its neighbour. Every control is measured
+            // with the two cells its focus marker draws in, which is why its box
+            // is its label and that room — a control measured without it comes
+            // out two columns narrower than the one drawn in its place.
+            expect([where, key, bounds.width]).toEqual([
+              where,
+              key,
+              label.length + CONTROL_ROOM.length,
+            ]);
+            expect([where, key, (committed.cells.get(key) ?? "").includes(label)]).toEqual([
+              where,
+              key,
+              true,
+            ]);
+            expect([where, key, bounds.x >= actions.x]).toEqual([where, key, true]);
+            expect([where, key, bounds.x + bounds.width <= actions.x + actions.width]).toEqual([
+              where,
+              key,
+              true,
+            ]);
+          }
+          // The phase is stated beside them, as text rather than as part of a
+          // control's name.
+          expect([where, committed.keys.includes("footer:pause-state")]).toEqual([where, true]);
+
+          // The split itself: whole, exhaustive, and the map is what yielded.
+          expect([where, Number.isInteger(map.width) && Number.isInteger(actions.width)]).toEqual([
+            where,
+            true,
+          ]);
           expect([
             where,
-            key,
-            Number.isInteger(bounds.x) && Number.isInteger(bounds.width),
-          ]).toEqual([where, key, true]);
-          // The whole label, inside the target that owns it: a control shown
-          // short is a control a reader cannot read, and a label wider than its
-          // own box is one drawn over its neighbour. Every control is measured
-          // with the two cells its focus marker draws in, which is why its box
-          // is its label and that room — a control measured without it comes
-          // out two columns narrower than the one drawn in its place.
-          expect([where, key, bounds.width]).toEqual([
+            map.width +
+              (committed.regionOf(ACTION_ROW)?.width ?? 0) +
+              (committed.boundsOf("footer:history")?.width ?? 0),
+          ]).toEqual([where, row.width]);
+          expect([where, actions.width >= 0]).toEqual([where, true]);
+
+          // And the control a keystroke reaches is one the frame actually drew.
+          const holding = presenter.tree.focused();
+          const held = holding === undefined ? undefined : presenter.tree.keyOf(holding);
+          expect([where, held === undefined || committed.boundsOf(held) !== undefined]).toEqual([
             where,
-            key,
-            label.length + CONTROL_ROOM.length,
-          ]);
-          expect([where, key, (committed.cells.get(key) ?? "").includes(label)]).toEqual([
-            where,
-            key,
             true,
           ]);
-          expect([where, key, bounds.x >= actions.x]).toEqual([where, key, true]);
-          expect([where, key, bounds.x + bounds.width <= actions.x + actions.width]).toEqual([
+          // The first frame drew the same row whole, before focus was carried in.
+          expect([where, Number.isInteger(first.regionOf(ACTION_ROW)?.width ?? 0.5)]).toEqual([
             where,
-            key,
             true,
           ]);
-        }
-        // The phase is stated beside them, as text rather than as part of a
-        // control's name.
-        expect([where, committed.keys.includes("footer:pause-state")]).toEqual([where, true]);
-
-        // The split itself: whole, exhaustive, and the map is what yielded.
-        expect([where, Number.isInteger(map.width) && Number.isInteger(actions.width)]).toEqual([
-          where,
-          true,
-        ]);
-        expect([
-          where,
-          map.width +
-            (committed.regionOf(ACTION_ROW)?.width ?? 0) +
-            (committed.boundsOf("footer:history")?.width ?? 0),
-        ]).toEqual([where, row.width]);
-        expect([where, actions.width >= 0]).toEqual([where, true]);
-
-        // And the control a keystroke reaches is one the frame actually drew.
-        const holding = presenter.tree.focused();
-        const held = holding === undefined ? undefined : presenter.tree.keyOf(holding);
-        expect([where, held === undefined || committed.boundsOf(held) !== undefined]).toEqual([
-          where,
-          true,
-        ]);
-        // The first frame drew the same row whole, before focus was carried in.
-        expect([where, Number.isInteger(first.regionOf(ACTION_ROW)?.width ?? 0.5)]).toEqual([
-          where,
-          true,
-        ]);
-      });
+        });
+      }
     }
   });
 
@@ -1136,12 +1148,9 @@ describe("REPL layout: what the application admits at each size", () => {
   });
 
   it("A2: the wide History row divides an odd remainder into whole cells", function* () {
-    const empty = projectRepl([]);
-    if (!empty.ok) {
-      throw empty.error;
-    }
-    const size = { ...WIDE, columns: WIDE.columns + 1 };
-    const model = empty.value;
+    // One admitted Round, because an empty History offers no launcher to divide around.
+    const model = yield* journalModel(["# Round one\n\nFirst reading.\n"]);
+    const size = WIDE;
     const view = viewFor(
       initialState("ordinary-root"),
       model,
@@ -1156,7 +1165,7 @@ describe("REPL layout: what the application admits at each size", () => {
       },
       size,
       undefined,
-      navigationOf(model.checkpoints, "empty"),
+      navigationOf(model.checkpoints, "settled"),
     );
     if (!view.ok) {
       throw view.error;
@@ -1261,40 +1270,34 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     }
     const ancestor = reduceRepl(selected, entered.value.action, model, IDLE).state;
     expect(ancestor.route.scopes).toEqual(["entry-1"]);
-    const history = reduceRepl(
-      selected,
-      { kind: "open-drawer", drawer: { kind: "history" } },
+    const drawer = reduceRepl(
+      ancestor,
+      { kind: "open-drawer", drawer: { kind: "binding", name: "plan" } },
       model,
       IDLE,
     ).state;
-    yield* presenter.commit(
-      viewOf(model, WIDE, {
-        state: { ...history, historyPositions: true },
-        focused: focusedKey(presenter),
-      }),
-    );
-    const marker = `drawer:marker:${model.checkpoints.at(-1)?.marker ?? ""}`;
-    expect(focusedKey(presenter)).toBe(marker);
+    expect(drawer.refusal).toBeUndefined();
+    yield* presenter.commit(viewOf(model, WIDE, { state: drawer, focused: focusedKey(presenter) }));
+    const held = focusedKey(presenter);
+    expect(held?.startsWith("drawer:")).toBe(true);
     const before = yield* presenter.commit(
-      viewOf(model, WIDE, {
-        state: { ...history, historyPositions: true },
-        focused: focusedKey(presenter),
-      }),
+      viewOf(model, WIDE, { state: drawer, focused: focusedKey(presenter) }),
     );
+    expect(focusedKey(presenter)).toBe(held);
     const closeAt = before.boundsOf("drawer:close");
     expect(closeAt).toBeDefined();
     const refused = reduceRepl(
-      { ...history, historyPositions: true },
+      drawer,
       { kind: "select-scope", scopes: ["entry-1", "Nowhere-9"] },
       model,
       IDLE,
     ).state;
-    expect(refused.route).toEqual(history.route);
+    expect(refused.route).toEqual(drawer.route);
     expect(refused.refusal).toBeDefined();
     const after = yield* presenter.commit(
       viewOf(model, WIDE, { state: refused, focused: focusedKey(presenter) }),
     );
-    expect(focusedKey(presenter)).toBe(marker);
+    expect(focusedKey(presenter)).toBe(held);
     const close = after.boundsOf("drawer:close");
     expect(within(after.regionOf("box:drawer:layer"), close)).toBe(true);
     if (close === undefined) {
@@ -1303,11 +1306,7 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     expect(after.committed.rendered.map.at(close.x, close.y)).toBe(after.nodeOf("drawer:close"));
     const owned = (keys: readonly string[]) =>
       keys.filter(
-        (key) =>
-          key.startsWith("drawer:") ||
-          key === "viewport:drawer" ||
-          key === "footer:history" ||
-          key === "footer:exit",
+        (key) => key.startsWith("drawer:") || key === "viewport:drawer" || key === "footer:exit",
       );
     expect(owned(after.keys)).toEqual(owned(before.keys));
   });
@@ -1494,18 +1493,25 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
   });
 
   it("TL6/J1: a drawer is opaque from narrow startup through the wide round trip", function* () {
-    const model = yield* entriesModel(4);
+    const model = yield* referenceModel();
+    const entry = reduceRepl(
+      initialState("reference"),
+      { kind: "select-scope", scopes: ["entry-1"] },
+      model,
+      IDLE,
+    ).state;
     const presenter = yield* usePresenter(NARROW);
     for (const size of [NARROW, WIDE, MEDIUM, NARROW]) {
-      const closed = viewOf(model, size);
+      const closed = viewOf(model, size, { state: entry });
       yield* presenter.commit(closed);
       const before = presenter.grid.rows();
       const state = reduceRepl(
         closed.state,
-        { kind: "open-drawer", drawer: { kind: "history" } },
+        { kind: "open-drawer", drawer: { kind: "binding", name: "plan" } },
         model,
         IDLE,
       ).state;
+      expect(state.refusal).toBeUndefined();
       const open = yield* presenter.commit(viewOf(model, size, { state }));
       const layer = open.regionOf("box:drawer:layer");
       const exit = open.boundsOf("footer:exit");
@@ -1518,7 +1524,7 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
         .map((row) => row.slice(layer.x, layer.x + layer.width).trim());
       const inside = presenter.grid.textIn(layer).join("\n");
       expect(covered.some((row) => row.length > 4)).toBe(true);
-      expect(inside).toContain("History");
+      expect(inside).toContain("plan");
       for (const row of covered) {
         if (
           row.length >= 4 &&
@@ -1589,7 +1595,7 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
 
 describe("Owned narrow guidance and pane navigation routes", () => {
   it("UI10: the narrow readiness header stays concise across focus changes", function* () {
-    const model = yield* entriesModel(0);
+    const model = yield* entriesModel(1);
     const presenter = yield* usePresenter(NARROW);
     const state = initialState("owned");
     for (const key of ["draft:new", "sessions:heading", "footer:exit", "footer:history"]) {
@@ -1602,7 +1608,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       yield* presenter.commit(viewOf(model, NARROW, { state, focused: focusedKey(presenter) }));
       expect(focusedKey(presenter)).toBe(key);
       const rows = presenter.grid.rows();
-      expect(rows[0]).toContain("Ready for Round 1");
+      expect(rows[0]).toContain("Ready for Round 2");
       expect(rows.at(-1)).toContain("History");
     }
   });
@@ -1792,7 +1798,7 @@ describe("Owned footer, History and single-field inventory", () => {
       expect(rows[0]).not.toContain(checkpoint.label);
     }
   });
-  it("UI15: frozen guidance remains outside the History layer and its category rows", function* () {
+  it("UI15: frozen guidance remains outside a drawer layer", function* () {
     yield* useTempFileCompiler();
     const events = yield* referenceEvents();
     const model = projected(events);
@@ -1808,14 +1814,17 @@ describe("Owned footer, History and single-field inventory", () => {
       IDLE,
     ).state;
     const state = reduceRepl(
-      frozen,
-      { kind: "open-drawer", drawer: { kind: "history" } },
+      reduceRepl(frozen, { kind: "select-scope", scopes: ["entry-1"] }, projection.value, IDLE)
+        .state,
+      { kind: "open-drawer", drawer: { kind: "binding", name: "plan" } },
       projection.value,
       IDLE,
     ).state;
+    expect(state.route.at).toBe(marker);
+    expect(state.route.drawers).toEqual([{ kind: "binding", name: "plan" }]);
     const presenter = yield* usePresenter(WIDE);
     const resolved = viewFor(
-      { ...state, historyPositions: true },
+      state,
       projection.value,
       IDLE,
       WIDE,
@@ -1831,21 +1840,13 @@ describe("Owned footer, History and single-field inventory", () => {
     const layer = observed.regionOf("box:drawer:layer");
     const guidance = observed.regionOf("box:identity");
     if (layer === undefined || guidance === undefined) {
-      throw new Error("no History layer or guidance");
+      throw new Error("no drawer layer or guidance");
     }
     expect(presenter.grid.textIn(guidance).join(" ")).toContain("History ·");
+    expect(presenter.grid.textIn(layer).join(" ")).not.toContain("History ·");
     expect(guidance.y >= layer.y + layer.height || guidance.y + guidance.height <= layer.y).toBe(
       true,
     );
-    const labels = observed.keys
-      .filter((key) => key.startsWith("drawer:marker:"))
-      .map((key) => observed.cells.get(key)?.trim() ?? "");
-    expect(labels.length).toBeGreaterThan(0);
-    expect(labels).toContain("1 · Entry 1 admitted");
-    for (const label of labels) {
-      expect(/^\d+ · \S/.test(label)).toBe(true);
-      expect(label.startsWith("History")).toBe(false);
-    }
   });
   it("R3: the narrow Sidekick form mounts exactly its one editable field", function* () {
     const model = yield* entriesModel(0);
@@ -2008,9 +2009,11 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.press("scribe");
       yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      for (const label of ["[refresh]", "Close", "History", "[exit]"]) {
+      for (const label of ["[refresh]", "Close", "[exit]"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
+      // Configure is a modal: Exit stays reachable and History offers no launcher.
+      expect(page.screen().shows("History")).toBe(false);
       yield* page.key("ArrowLeft");
       yield* page.type("X");
       yield* page.until("Agent caret", (one) => one.shows("Agent  scribXe"));

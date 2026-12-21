@@ -104,7 +104,11 @@ export type ReplDrawerRef =
   | { readonly kind: "recorded-elicit"; readonly marker: string }
   | { readonly kind: "live-elicit" }
   | { readonly kind: "live-permission" }
+  /** `+history`, kept so saved locations still read; it opens no drawer. */
   | { readonly kind: "history" };
+
+/** A drawer reference that opens something. */
+export type ReplOpenableDrawer = Exclude<ReplDrawerRef, { readonly kind: "history" }>;
 
 /** One decoded location. Every member is what the grammar said, parsed. */
 export interface ReplRoute {
@@ -233,8 +237,7 @@ export type ReplDrawer =
     }
   | { readonly kind: "recorded-elicit"; readonly elicitation: ReplElicitation }
   | { readonly kind: "live-elicit" }
-  | { readonly kind: "live-permission" }
-  | { readonly kind: "history" };
+  | { readonly kind: "live-permission" };
 
 /** What one location selects in one model. */
 export interface ReplSelection {
@@ -708,6 +711,11 @@ function openDrawers(
 ): Result<readonly ReplDrawer[]> {
   const drawers: ReplDrawer[] = [];
   for (const reference of route.drawers) {
+    // A saved `+history` names the drawer earlier versions opened over a
+    // frozen position. It still decodes and spells, and opens nothing.
+    if (reference.kind === "history") {
+      continue;
+    }
     const drawer = openDrawer(model, route, scope, reference, live);
     if (!drawer.ok) {
       return drawer;
@@ -721,12 +729,9 @@ function openDrawer(
   model: ReplModel,
   route: ReplRoute,
   scope: ReplScope | undefined,
-  reference: ReplDrawerRef,
+  reference: ReplOpenableDrawer,
   live: ReplLiveAvailability,
 ): Result<ReplDrawer> {
-  if (reference.kind === "history") {
-    return Ok({ kind: "history" });
-  }
   if (reference.kind === "live-permission") {
     if (route.surface !== "sessions") {
       return Err(

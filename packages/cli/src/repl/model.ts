@@ -534,7 +534,7 @@ export function projectRepl(
     return Err(
       new ReplProjectionError(
         "the selected history position is not in this journal. Return to the live head and " +
-          "choose a checkpoint the history offers.",
+          "choose a Round from History.",
       ),
     );
   }

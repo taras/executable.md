@@ -722,7 +722,7 @@ interface ReplEntryTask {
 function* start(
   options: ReplSessionOptions,
   submitted: string | undefined,
-  resume: "immediate" | "manual" = "immediate",
+  requested: "immediate" | "manual" = "immediate",
 ): Operation<Result<ReplSession>> {
   const {
     execution,
@@ -733,6 +733,9 @@ function* start(
     permissionMode,
     entryInstallation,
   } = options;
+  // A frozen position starts nothing: the unfinished final entry waits for its
+  // owner to return to the head, whichever mode it asked for.
+  const resume = selection === undefined ? requested : "manual";
   const stream = execution.stream;
 
   const history = stream.history;

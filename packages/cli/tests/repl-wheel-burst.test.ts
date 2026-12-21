@@ -1,5 +1,4 @@
 import { submitTranscriptTurns } from "./support/screen-journeys.ts";
-import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -83,6 +82,11 @@ function transcriptCell(page: ReplPage): ScreenCell {
   throw new Error(`no Transcript turn row: ${page.describe()}`);
 }
 
+// The footer row inline History draws on, beside [exit].
+function band(reading: ScreenReading): string {
+  return reading.rows.at(-1) ?? "";
+}
+
 function consecutive(from: number, count: number): number[] {
   return Array.from({ length: count }, (_, at) => from + at);
 }
@@ -103,52 +107,28 @@ describe("wheel bursts in one input chunk", () => {
       }
       expect(page.screen().found("History", { onRow: "[exit]" })).toBe(1);
       expect(page.screen().shows("[exit]")).toBe(true);
-      yield* openHistoryRounds(page);
-      yield* page.until("History opens", (one) => one.shows("in 120 "));
-      expect(page.screen().shows("in 120 ")).toBe(true);
-      yield* page.key("Escape");
-      yield* page.until("History closes", (one) => !one.shows("in 120 "));
-      yield* page.until("History focus restored", (one) => one.shows(">History"));
-      for (let stop = 0; stop < 30 && !page.screen().shows(">History"); stop++) {
+      // The pointer opens the ranges, newest first, and a range opens its chips.
+      yield* page.press("History", { onRow: "[exit]" });
+      yield* page.until("History ranges", (one) => band(one).includes("111–120"));
+      yield* page.press("111–120", { onRow: "[exit]" });
+      yield* page.until(
+        "the newest range's chips",
+        (one) =>
+          /(?:^|\s)>?\s*120(?: \S)?(?=\s|$)/.test(band(one)) && !band(one).includes("111–120"),
+      );
+      // Focus moves to the newest chip, away from the launcher the pointer pressed.
+      yield* page.until("the newest chip focused", (one) =>
+        />\s*120(?: \S)?(?=\s|$)/.test(band(one)),
+      );
+      // The keyboard reaches the same launcher and takes the chips back to the ranges.
+      for (let stop = 0; stop < 30 && !/>\s*History/.test(band(page.screen())); stop++) {
         yield* page.key("Tab");
         yield* sleep(30);
       }
-      expect(page.screen().shows(">History")).toBe(true);
+      expect(band(page.screen())).toMatch(/>\s*History/);
       yield* page.key("Enter");
-      yield* page.until("keyboard ranges open", (one) => one.shows("Positions"));
-      yield* page.key("ArrowRight");
-      yield* page.until("positions focused", (one) => one.shows("> Positions"));
-      yield* page.key("Enter");
-      yield* page.until("keyboard History opens", (one) => one.shows("in 120 "));
-      yield* page.key("Escape");
-      yield* page.until("keyboard History closes", (one) => !one.shows("in 120 "));
+      yield* page.until("keyboard History ranges", (one) => band(one).includes("111–120"));
     }
-  });
-
-  it("History batches reach the sequential endpoint and return to newest", function* () {
-    const page = yield* useReplPage({ size: SIZE });
-    yield* generateTypingHistory(page, 30, 1);
-    yield* openHistoryRounds(page);
-    yield* page.until("History", (one) => one.shows("[close]"));
-    yield* page.key("Tab");
-    yield* page.until("History actions own focus", (one) => one.shows("> [close]"));
-    const cell = page.screen().locate("in 30 ");
-    const positions = () =>
-      page
-        .screen()
-        .rows.flatMap((row) =>
-          [...row.matchAll(/(?:^|\s)in +(\d+)(?=\s|$)/g)].map((match) => match[1]),
-        );
-    const newest = positions();
-    yield* burst(page, "down", cell, 4);
-    const older = positions();
-    expect(older).not.toEqual(newest);
-    yield* ticked(page, "up", cell, 4);
-    expect(positions()).toEqual(newest);
-    yield* ticked(page, "down", cell, 4);
-    expect(positions()).toEqual(older);
-    yield* burst(page, "up", cell, 100);
-    expect(positions()).toEqual(newest);
   });
 
   it("Sidekick chat reaches the sequential endpoint and keeps follow", function* () {

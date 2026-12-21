@@ -1,4 +1,3 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -6,13 +5,14 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exists, writeTextFile } from "@effectionx/fs";
 import { Stdio } from "@effectionx/process";
 import { join } from "node:path";
-import { ensure, scoped, spawn, suspend, withResolvers } from "effection";
+import { ensure, scoped, sleep, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { API } from "@executablemd/runtime";
 import { useTempFileCompiler, Elicitation } from "@executablemd/core";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { openReplSession } from "../src/repl/session.ts";
+import { decodeLocation } from "../src/repl/route.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
 
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
@@ -20,6 +20,7 @@ import type { ReplPage } from "./support/repl-page.ts";
 import { awaitedFact, mountedReading } from "./support/mounted-repl.ts";
 import {
   ROUND_RUNNING,
+  chooseInlineRound,
   intoComposer,
   intoDraft,
   pasteDraft,
@@ -28,6 +29,8 @@ import {
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-exec-output.test.ts";
+const WIDE = { columns: 160, rows: 36 };
+const NARROW = { columns: 72, rows: 20 };
 
 describe("E3 retained command output", () => {
   beforeEach(journalBeforeEach(OWNER));
@@ -588,15 +591,11 @@ describe("REPL command routing, containment and history E2–E5", () => {
     );
     yield* pasteDraft(page, "entry draft remains");
     yield* page.until("the entry draft", (one) => one.shows("entry draft remains"));
-    yield* openHistoryRounds(page);
-    yield* page.until("the history round", (one) => one.shows("in 1 "));
-    yield* page.press("in", { onRow: "in 1 " });
-    yield* page.until("the frozen earlier entry", (one) => one.shows("[live]"));
-    yield* page.press("[close]");
-    yield* page.until("the checkpoint drawer closing", (one) => !one.shows("[close]"));
+    yield* chooseInlineRound(page, 1);
+    yield* page.until("the earlier Round with its way back", (one) => one.shows("[live]"));
     yield* page.type("\x073");
     yield* page.until(
-      "the frozen reading",
+      "the earlier reading",
       (one) => one.shows("Round 1") && !one.shows("New round draft"),
     );
     page.repl.fake.script({ reply: "<Output>background-answer</Output>" });
@@ -716,6 +715,160 @@ describe("REPL command routing, containment and history E2–E5", () => {
     });
   });
 });
+
+describe("a frozen cold reopen of an unfinished tail", () => {
+  beforeEach(journalBeforeEach(OWNER));
+  it("starts nothing at the earlier position and continues the tail once on Live", function* () {
+    const performed = { starts: 0, asks: 0, reads: 0, compiles: 0 };
+    let answering = false;
+    yield* Elicitation.around({
+      *elicit() {
+        performed.asks++;
+        if (!answering) {
+          yield* suspend();
+        }
+        return { code: "resumed" };
+      },
+    });
+    yield* API.Process.around({
+      *exec([options], next) {
+        performed.starts += 1;
+        return yield* next(options);
+      },
+    });
+    const host = yield* useMountedHost();
+    const before = yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE });
+      yield* submit(page, "```sh exec\nprintf 'settled-%s\\n' first\n```");
+      yield* page.until("the settled first Round", (one) => one.shows("1 ✓"));
+      yield* submit(
+        page,
+        "```sh exec\nprintf 'tail-%s\\n' before\n```\n\n" +
+          '<Elicit schema={{type:"object",properties:{code:{type:"string"}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\nTail answered {answer.code}',
+        2,
+      );
+      yield* awaitedFact("the tail waiting on its question", function* () {
+        return performed.asks === 1 && performed.starts === 2;
+      });
+      const saved = yield* mountedReading(page.repl);
+      yield* leave(page);
+      const opened = yield* host.repository.open(saved.execution);
+      return { ...saved, events: yield* opened.stream.readAll() };
+    });
+    expect(before.model.entries.map((entry) => entry.settled)).toEqual([true, false]);
+    const at = before.model.entries[0].checkpoints.at(-1)?.marker;
+    if (at === undefined) {
+      throw new Error("the first entry retained no completed position");
+    }
+    answering = true;
+    yield* API.Fs.around({
+      *readTextFile([file], next) {
+        if (file.endsWith(".md")) {
+          performed.reads += 1;
+        }
+        return yield* next(file);
+      },
+    });
+    yield* API.Env.around({
+      *compile([source, options], next) {
+        performed.compiles += 1;
+        return yield* next(source, options);
+      },
+    });
+    const query = `?at=${encodeURIComponent(at)}&inspect`;
+    const base = `xmd://repl/${before.execution}/entries/entry-1`;
+    function* passive(page: ReplPage): Operation<void> {
+      yield* page.until("the frozen reading", (one) => readsHistoryPosition(one));
+      for (const size of [{ columns: 120, rows: 30 }, NARROW, WIDE]) {
+        yield* page.resize(size);
+        yield* page.key("Tab");
+        const shown = page.screen();
+        expect(readsHistoryPosition(shown)).toBe(true);
+        expect(shown.shows("Positions")).toBe(false);
+        expect(shown.shows("tail-before")).toBe(false);
+      }
+      // Nothing the reopen could start would be visible to the screen, so the
+      // effects are watched for a while rather than inferred from a frame.
+      yield* quietFor("a passive reopen", 750, function* () {
+        return performed.asks > 1;
+      });
+      const opened = yield* host.repository.open(before.execution);
+      expect(yield* opened.stream.readAll()).toEqual(before.events);
+      expect(performed).toEqual({ starts: 2, asks: 1, reads: 0, compiles: 0 });
+      expect(page.repl.fake.prompts).toEqual([]);
+    }
+    yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE, location: `${base}/+history${query}` });
+      yield* passive(page);
+      const left = decodeLocation(yield* leave(page));
+      if (!left.ok) {
+        throw left.error;
+      }
+      expect(left.value.drawers).toEqual([]);
+      expect([left.value.scopes, left.value.at, left.value.inspect]).toEqual([
+        ["entry-1"],
+        at,
+        true,
+      ]);
+    });
+    // The segment excuses nothing else the location names.
+    for (const [refused, reason] of [
+      [
+        `${base}/+history?at=${encodeURIComponent(at + ":absent")}&inspect`,
+        "the selected history position is not in this journal.",
+      ],
+      [`xmd://repl/${before.execution}/entries/entry-9/+history${query}`, "has no entry-9."],
+    ]) {
+      yield* scoped(function* () {
+        const page = yield* useReplPage({ host, size: WIDE, location: refused });
+        const shown = yield* page.until("the refused location", (one) => one.shows(reason));
+        expect(shown.shows("settled-first")).toBe(false);
+        yield* quietFor("a refused reopen", 300, function* () {
+          return performed.asks > 1;
+        });
+        const opened = yield* host.repository.open(before.execution);
+        expect(yield* opened.stream.readAll()).toEqual(before.events);
+      });
+    }
+    yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE, location: base + query });
+      yield* passive(page);
+      yield* page.press("[live]");
+      yield* page.until(
+        "the continued tail",
+        (one) => !readsHistoryPosition(one) && one.shows("Tail answered resumed"),
+      );
+      yield* page.until("the continued tail settling", (one) => one.shows("2 ✓"));
+      yield* page.resize(NARROW);
+      yield* page.resize(WIDE);
+      expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 2, asks: 2 });
+      const after = yield* mountedReading(page.repl);
+      expect(after.model.entries.map((entry) => entry.terminal?.status)).toEqual(["ok", "ok"]);
+    });
+  });
+});
+
+function* leave(page: ReplPage): Operation<string> {
+  page.repl.terminal.end();
+  yield* awaitedFact("the command leaving", function* () {
+    return page.repl.outcome() !== undefined;
+  });
+  const result = page.repl.outcome();
+  if (result === undefined || !result.ok) {
+    throw result?.error ?? new Error("the command returned no outcome");
+  }
+  return result.value.location;
+}
+
+function* quietFor(what: string, ms: number, happened: () => Operation<boolean>): Operation<void> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (yield* happened()) {
+      throw new Error(`${what} started work it was never asked for`);
+    }
+    yield* sleep(10);
+  }
+}
 
 describe("protected command tails join their producing host", () => {
   it("joins held prefixes and the newline control without crossing command routing", function* () {

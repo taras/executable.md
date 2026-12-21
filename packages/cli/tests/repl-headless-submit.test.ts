@@ -3,7 +3,6 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { Err, Ok, ensure, race, scoped, sleep, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { numbered, pointLabel } from "../src/repl/navigation.ts";
 import { registerComponents } from "@executablemd/core";
 import { API } from "@executablemd/runtime";
 import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
@@ -1042,68 +1041,6 @@ describe("direct headless submission", () => {
     expect(after).toContain("Human draft stays.");
     expect(after).toContain("Unsent message stays.");
     expect((yield* root.reads.fill("must refuse takeover")).ok).toBe(false);
-    terminal.terminal.end();
-    yield* ui;
-  });
-
-  it("E: rechecks live-head readiness after direct preflight and preserves newer edits", function* () {
-    const preparation = gate();
-    let holding = false;
-    yield* ensure(preparation.release);
-    yield* API.Fs.around({
-      *readTextFile([path], next) {
-        if (holding && path.endsWith("DirectGate.md")) {
-          holding = false;
-          preparation.enter();
-          yield* preparation.wait;
-        }
-        return yield* next(path);
-      },
-    });
-    const fixture = yield* useHeadlessFixture();
-    const root = child(fixture);
-    yield* ensureDir(`${root.workspace}/components`);
-    yield* writeTextFile(`${root.workspace}/components/DirectGate.md`, "The gated component ran.");
-    expect(yield* deadline(command(fixture, HOLD).run)).toBe(0);
-    const point = numbered(root.session.navigation)[0];
-    if (point === undefined) {
-      throw new Error("No retained checkpoint to select.");
-    }
-    const terminal = recordingTerminal();
-    const ui = yield* spawn(function* () {
-      yield* terminal.install();
-      yield* attachChildUi(fixture.reference.sessionId);
-    });
-    yield* fixture.input.ready(terminal.terminal);
-    function* press(label: string): Operation<void> {
-      yield* fixture.input.ready(terminal.terminal);
-      const rows = terminal.terminal.screen?.rows() ?? [];
-      const row = rows.findIndex((one) => one.includes(label));
-      const column = rows[row]?.indexOf(label) ?? -1;
-      if (row < 0 || column < 0) {
-        throw new Error(`No ${label} control: ${rows.join("\n")}`);
-      }
-      yield* fixture.input.input(terminal.terminal, `\x1b[<0;${column + 2};${row + 1}M`);
-    }
-    holding = true;
-    const call = command(fixture, "<DirectGate />");
-    const task = yield* spawn(() => deadline(call.run));
-    yield* preparation.entered;
-    yield* openHumanDraft(fixture, terminal.terminal);
-    yield* fixture.input.input(terminal.terminal, "Newer human draft.");
-    yield* press("History");
-    yield* press("Positions");
-    yield* press("[Positions]");
-    yield* press(pointLabel(point.point, point.ordinal, point.entry));
-    preparation.release();
-    expect(yield* task).toBe(1);
-    expect(call.records).toEqual([]);
-    expect(root.session.model.entries).toHaveLength(1);
-    yield* press("[close]");
-    yield* press("[live]");
-    expect(yield* deadline(command(fixture, HOLD).run)).toBe(0);
-    yield* fixture.input.ready(terminal.terminal);
-    expect(terminal.terminal.screen?.rows().join("\n")).toContain("Newer human draft.");
     terminal.terminal.end();
     yield* ui;
   });

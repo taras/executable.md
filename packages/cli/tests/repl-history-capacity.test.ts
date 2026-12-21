@@ -1,13 +1,12 @@
 /**
  * History opens over a long retained history without exhausting measurement (#1220).
  *
- * Every History row is a control padded with spaces to the drawer's width, and
- * each one used to reach the engine as one text: its distinct label and its
- * long run of blanks were measured as one string of empty words, a fresh one
- * per ordinal. Sixty settled entries at a tall window filled the engine's
- * measured-word storage before the drawer could be drawn, so opening History
- * refused instead of showing it. The padding now reaches the engine as its own
- * text beside the label, and identical blanks share one measurement.
+ * Opening History once measured a row per retained position, and a long
+ * history at a tall window filled the engine's measured-word storage before
+ * anything could be drawn. Inline History measures only what its one row
+ * holds: ranges of ten Rounds, the chips of one range, or one Round's steps,
+ * each placed inside the History map, with `‹` continuing to whatever the row
+ * leaves out.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";
@@ -23,11 +22,10 @@ import {
   withWorkspace,
   workspaceOf,
 } from "../src/repl/application.ts";
-import type { ReplState, ReplView } from "../src/repl/application.ts";
+import type { ReplAction, ReplLive, ReplState, ReplView } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplModel } from "../src/repl/model.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
-import { resolveWheel } from "../src/repl/renderer.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
@@ -35,8 +33,10 @@ import { usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Observed, Presenter } from "./fixtures/repl/presentation.ts";
 
 const TALL: ReplTerminalSize = { columns: 316, rows: 120 };
+const MEDIUM: ReplTerminalSize = { columns: 120, rows: 30 };
 const NARROW: ReplTerminalSize = { columns: 72, rows: 20 };
-const LIVE = {
+const ROUNDS = 155;
+const LIVE: ReplLive = {
   output: "",
   question: undefined,
   expansion: "playing",
@@ -44,33 +44,122 @@ const LIVE = {
   running: false,
   agent: NO_AGENT,
   lifecycle: NO_LIFECYCLE,
-} as const;
+};
+/** Paused expansion: its Pause control shares the footer, so a range of chips needs pages. */
+const PAUSED: ReplLive = { ...LIVE, expansion: "paused", pausable: true, running: true };
 
-/** Sixty settled plain-text entries: one hundred and twenty positions. */
+/** One hundred and fifty-five settled plain-text Rounds. */
 function largeHistory(): Operation<ReplModel> {
-  return journalModel(Array.from({ length: 60 }, (_, at) => `Public history sample ${at + 1}.\n`));
+  return journalModel(
+    Array.from({ length: ROUNDS }, (_, at) => `Public history sample ${at + 1}.\n`),
+  );
 }
+
+/** Every range a History of this many Rounds has, newest first. */
+const RANGES = Array.from(
+  { length: Math.ceil(ROUNDS / 10) },
+  (_, at) => `rail:range:${ROUNDS - at * 10}`,
+);
 
 function viewOf(
   state: ReplState,
   model: ReplModel,
   size: ReplTerminalSize,
   focused?: string,
+  live: ReplLive = LIVE,
 ): ReplView {
-  const view = viewFor(state, model, LIVE, size, focused, navigationOf(model.checkpoints, "live"));
+  const view = viewFor(state, model, live, size, focused, navigationOf(model.checkpoints, "live"));
   if (!view.ok) {
     throw view.error;
   }
   return withWorkspace(view.value, workspaceOf(model));
 }
 
+function focusedKey(presenter: Presenter): string | undefined {
+  const node = presenter.tree.focused();
+  return node === undefined ? undefined : presenter.tree.keyOf(node);
+}
+
+function* pointerAction(
+  presenter: Presenter,
+  observed: Observed,
+  key: string,
+): Operation<ReplAction> {
+  const bounds = observed.boundsOf(key);
+  if (bounds === undefined) {
+    throw new Error(`expected mounted control ${key}`);
+  }
+  const result = yield* presenter.tree.dispatch({
+    kind: "pointer",
+    target: observed.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
+    frame: observed.committed.rendered.tree,
+  });
+  if (!result.ok || result.value.outcome !== "action") {
+    throw new Error(`pointer on ${key} produced no action`);
+  }
+  return result.value.action;
+}
+
+function* keyAction(
+  presenter: Presenter,
+  state: ReplState,
+  model: ReplModel,
+  size: ReplTerminalSize,
+  key: string,
+): Operation<ReplAction> {
+  const revealed = reduceRepl(state, { kind: "reveal", key }, model, LIVE).state;
+  yield* presenter.commit(viewOf(revealed, model, size, key));
+  expect([key, focusedKey(presenter)]).toEqual([key, key]);
+  const result = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+  if (!result.ok || result.value.outcome !== "action") {
+    throw new Error(`Enter on ${key} produced no action`);
+  }
+  return result.value.action;
+}
+
+/** The text drawn where one control landed. */
+function labelOf(presenter: Presenter, observed: Observed, key: string): string {
+  const bounds = observed.boundsOf(key);
+  if (bounds === undefined) {
+    throw new Error(`${key} was not drawn`);
+  }
+  return presenter.grid.textIn(bounds).join(" ").trim();
+}
+
+/** The rail's controls, each one row high on the footer row, side by side inside the map. */
+function assertPlacedInMap(
+  observed: Observed,
+  size: ReplTerminalSize,
+): readonly { readonly key: string; readonly x: number; readonly width: number }[] {
+  const map = observed.regionOf("box:history:map");
+  if (map === undefined) {
+    throw new Error("box:history:map was not measured");
+  }
+  const rail = observed.keys.filter((key) => key.startsWith("rail:"));
+  expect(rail.length).toBeGreaterThan(0);
+  const placed = rail.map((key) => {
+    const bounds = observed.boundsOf(key);
+    if (bounds === undefined) {
+      throw new Error(`${key} was mounted and not placed`);
+    }
+    expect([key, bounds.y, bounds.height]).toEqual([key, size.rows - 1, 1]);
+    expect(bounds.x).toBeGreaterThanOrEqual(map.x);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(map.x + map.width);
+    return { key, x: bounds.x, width: bounds.width };
+  });
+  // In the order they were described, none overlapping the next.
+  for (const [at, one] of placed.slice(1).entries()) {
+    expect(one.x).toBeGreaterThanOrEqual(placed[at].x + placed[at].width);
+  }
+  return placed;
+}
+
 /** Press the frame's own `History` control and reduce what it asked for. */
-function* pressHistory(
+function* openRanges(
   presenter: Presenter,
   observed: Observed,
   state: ReplState,
   model: ReplModel,
-  size: ReplTerminalSize,
 ): Operation<ReplState> {
   const bounds = observed.boundsOf("footer:history");
   if (bounds === undefined) {
@@ -80,340 +169,208 @@ function* pressHistory(
   expect(presenter.grid.styleAt(bounds.x + bounds.width - 1, bounds.y).background).toBe(
     REPL_PALETTE.buttonSurface,
   );
-  const dispatched = yield* presenter.tree.dispatch({
-    kind: "pointer",
-    target: observed.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
-    frame: observed.committed.rendered.tree,
-  });
-  if (!dispatched.ok || dispatched.value.outcome !== "action") {
-    throw new Error("the History control asked for nothing");
-  }
-  const ranges = reduceRepl(state, dispatched.value.action, model, LIVE).state;
-  const frame = yield* presenter.commit(viewOf(ranges, model, size));
-  const positions = frame.boundsOf("rail:positions");
-  if (!positions) {
-    throw new Error("History did not expose its checkpoint control");
-  }
-  const selected = yield* presenter.tree.dispatch({
-    kind: "pointer",
-    target: frame.committed.rendered.map.at(positions.x, positions.y) ?? "",
-    frame: frame.committed.rendered.tree,
-  });
-  if (!selected.ok || selected.value.outcome !== "action") {
-    throw new Error("Positions was not actionable");
-  }
-  const opened = reduceRepl(ranges, selected.value.action, model, LIVE).state;
-  return reduceRepl(opened, { kind: "history-positions" }, model, LIVE).state;
-}
-
-function markers(observed: Observed): readonly string[] {
-  return observed.keys.filter((key) => key.startsWith("drawer:marker:"));
+  const opened = reduceRepl(
+    state,
+    yield* pointerAction(presenter, observed, "footer:history"),
+    model,
+    LIVE,
+  ).state;
+  expect(opened.historyLevel).toEqual({ level: "ranges", end: ROUNDS });
+  return opened;
 }
 
 describe("History over a long retained history", () => {
-  it("keeps scrolled round buttons in place after a pointer selection", function* () {
+  it("H1: opens from its control at 316x120 with every range placed inside the map", function* () {
     const model = yield* largeHistory();
-    const presenter = yield* usePresenter(NARROW);
-    const closed = initialState("history-round-alignment");
-    const opened = reduceRepl(
-      closed,
-      { kind: "open-drawer", drawer: { kind: "history" } },
-      model,
-      LIVE,
-    ).state;
-    const first = yield* presenter.commit(viewOf(opened, model, NARROW));
-    const scrolled = reduceRepl(
-      opened,
-      { kind: "scroll", delta: 3 },
-      model,
-      LIVE,
-      first.committed.admission,
-    ).state;
-    const before = yield* presenter.commit(viewOf(scrolled, model, NARROW));
-    const newer = model.entries[56];
-    const target = model.entries[53];
-    const input = "drawer:marker:" + newer.scope.marker;
-    const outcome = model.checkpoints.filter((point) => point.kind === "terminal")[56];
-    const output = "drawer:marker:" + outcome.marker;
-    const clicked = before.boundsOf("drawer:marker:" + target.scope.marker);
-    if (clicked === undefined) {
-      throw new Error("The selected round is outside the scrolled window");
-    }
-    const dispatched = yield* presenter.tree.dispatch({
-      kind: "pointer",
-      target: before.committed.rendered.map.at(clicked.x, clicked.y) ?? "",
-      frame: before.committed.rendered.tree,
-    });
-    if (!dispatched.ok || dispatched.value.outcome !== "action") {
-      throw new Error("The round selection was not dispatched");
-    }
-    const selected = reduceRepl(scrolled, dispatched.value.action, model, LIVE).state;
-    expect(selected.route.at).toBe(target.scope.marker);
-    const prefix = {
-      ...model,
-      selection: target.scope.marker,
-      head: false,
-      entries: [...model.entries.slice(0, 53), { ...target, terminal: undefined }],
-    };
-    const resolved = viewFor(
-      selected,
-      prefix,
-      LIVE,
-      NARROW,
-      undefined,
-      navigationOf(model.checkpoints, "live"),
-    );
-    if (!resolved.ok) {
-      throw resolved.error;
-    }
-    const after = yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(prefix)));
-    for (const key of [input, output]) {
-      const old = before.boundsOf(key);
-      const next = after.boundsOf(key);
-      expect(old).toBeDefined();
-      expect(next).toBeDefined();
-      expect([next?.x, next?.y]).toEqual([old?.x, old?.y]);
-    }
-  });
-
-  it("H1: opens from its control at 316x120 with every admitted row placed", function* () {
-    const model = yield* largeHistory();
-    expect(model.checkpoints.length).toBe(120);
+    expect(model.entries.length).toBe(ROUNDS);
     const presenter = yield* usePresenter(TALL);
     const closed = initialState("public-history-capacity");
     const first = yield* presenter.commit(viewOf(closed, model, TALL));
     expect(first.keys.filter((key) => key === "footer:history")).toHaveLength(1);
     expect(first.boundsOf("footer:history")?.x).toBe(0);
-    const opened = yield* pressHistory(presenter, first, closed, model, TALL);
-    expect(opened.route.drawers.map((one) => one.kind)).toEqual(["history"]);
+    const opened = yield* openRanges(presenter, first, closed, model);
 
     const drawn = yield* presenter.commit(viewOf(opened, model, TALL));
     const again = yield* presenter.commit(viewOf(opened, model, TALL));
-    const admitted = markers(drawn);
-    expect(admitted.length).toBeGreaterThan(20);
-    expect(markers(again)).toEqual(admitted);
-    // Newest first, with the journal positions unchanged.
-    expect(admitted).toEqual(
-      [...model.checkpoints]
-        .reverse()
-        .slice(0, admitted.length)
-        .map((one) => `drawer:marker:${one.marker}`),
-    );
-    // One column, one row each, one under the other, each as wide as the next.
-    const bounds = admitted.map((key) => drawn.boundsOf(key));
-    const placed = bounds.flatMap((one) => (one === undefined ? [] : [one]));
-    expect(placed.length).toBe(admitted.length);
-    expect(new Set(placed.map((one) => `${one.x}:${one.width}:${one.height}`)).size).toBe(1);
-    expect(placed[0]?.height).toBe(1);
-    for (const [at, one] of placed.entries()) {
-      expect(one.y).toBe((placed[0]?.y ?? 0) + at);
-    }
-    const label = presenter.grid.textIn(placed[0] ?? { x: 0, y: 0, width: 0, height: 0 })[0] ?? "";
-    expect(label.trimEnd()).toContain("120 · Entry outcome recorded");
+    const placed = assertPlacedInMap(drawn, TALL);
+    expect(again.keys).toEqual(drawn.keys);
+    // A row this wide holds every range, newest first, each exactly once.
+    expect(placed.map((one) => one.key)).toEqual(RANGES);
+    expect(drawn.keys).not.toContain("rail:older");
+    expect(labelOf(presenter, drawn, RANGES[0])).toBe("146–155");
+    expect(labelOf(presenter, drawn, RANGES.at(-1) ?? "")).toBe("1–5");
+
     const original = model.checkpoints.map((one) => one.marker);
-    for (const [index, kind] of ["key", "pointer"].entries()) {
-      const key = admitted[index];
-      const bounds = drawn.boundsOf(key);
-      if (bounds === undefined) {
-        throw new Error("History row is absent");
-      }
-      const current = yield* presenter.commit(viewOf(opened, model, TALL, key));
-      const result = yield* presenter.tree.dispatch(
-        kind === "key"
-          ? { kind: "key", key: "Enter" }
-          : {
-              kind: "pointer",
-              target: current.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
-              frame: current.committed.rendered.tree,
-            },
-      );
-      if (!result.ok || result.value.outcome !== "action") {
-        throw new Error("History row selected nothing");
-      }
-      const selected = reduceRepl(opened, result.value.action, model, LIVE).state;
-      expect(selected.route.at).toBe(original[original.length - 1 - index]);
-    }
+    const byKey = yield* keyAction(presenter, opened, model, TALL, "rail:range:5");
+    const byPointer = yield* pointerAction(
+      presenter,
+      yield* presenter.commit(viewOf(opened, model, TALL)),
+      "rail:range:5",
+    );
+    expect(byKey).toEqual(byPointer);
+    const oldest = reduceRepl(opened, byPointer, model, LIVE).state;
+    const chips = yield* presenter.commit(viewOf(oldest, model, TALL));
+    expect(assertPlacedInMap(chips, TALL).map((one) => one.key)).toEqual(
+      [1, 2, 3, 4, 5].map((order) => `rail:round:${order}`),
+    );
+    const chosen = reduceRepl(
+      oldest,
+      yield* pointerAction(presenter, chips, "rail:round:1"),
+      model,
+      LIVE,
+    ).state;
+    expect(chosen.route.scopes).toEqual(["entry-1"]);
+    expect(chosen.route.at).toBeUndefined();
     expect(model.checkpoints.map((one) => one.marker)).toEqual(original);
     expect(presenter.renderer.engines()).toEqual({ measuring: 1, drawing: 1 });
   });
 
-  it("reveals the adjacent position past either viewport edge without selecting it", function* () {
-    const model = yield* largeHistory();
-    const presenter = yield* usePresenter(NARROW);
-    const closed = initialState("positions-keyboard");
-    const first = yield* presenter.commit(viewOf(closed, model, NARROW));
-    const opened = yield* pressHistory(presenter, first, closed, model, NARROW);
-    const reading = yield* presenter.commit(viewOf(opened, model, NARROW));
-    const order = model.checkpoints.toReversed().map(({ marker }) => "drawer:marker:" + marker);
-    const bottom = markers(reading).length;
-    for (const [index, key, step] of [
-      [bottom - 1, "ArrowDown", 1],
-      [bottom, "Alt+ArrowUp", -1],
-    ] satisfies readonly (readonly [number, "ArrowDown" | "Alt+ArrowUp", number])[]) {
-      const scrolled = reduceRepl(
-        opened,
-        { kind: "scroll", delta: step === 1 ? 0 : bottom },
-        model,
-        LIVE,
-        reading.committed.admission,
-      ).state;
-      const focused = reduceRepl(
-        scrolled,
-        { kind: "reveal", key: order[index] },
-        model,
-        LIVE,
-      ).state;
-      const before = yield* presenter.commit(viewOf(focused, model, NARROW));
-      expect(markers(before)).not.toContain(order[index + step]);
-      const result = yield* presenter.tree.dispatch({ kind: "key", key });
-      if (!result.ok || result.value.outcome !== "action") {
-        throw new Error("The adjacent position was not requested");
+  for (const size of [TALL, MEDIUM]) {
+    it(`walks ‹ to Round 1 meeting every range once at ${size.columns}x${size.rows}`, function* () {
+      const model = yield* largeHistory();
+      const presenter = yield* usePresenter(size);
+      const closed = initialState("history-capacity-older");
+      const first = yield* presenter.commit(viewOf(closed, model, size));
+      let ranges = yield* openRanges(presenter, first, closed, model);
+      let frame = yield* presenter.commit(viewOf(ranges, model, size));
+      const seen: string[] = [];
+      let pages = 0;
+      for (;;) {
+        assertPlacedInMap(frame, size);
+        const shown = frame.keys.filter((key) => key.startsWith("rail:range:"));
+        expect(shown.length).toBeGreaterThan(0);
+        seen.push(...shown);
+        pages += 1;
+        if (!frame.keys.includes("rail:older")) {
+          break;
+        }
+        const byPointer = yield* pointerAction(presenter, frame, "rail:older");
+        const byKey = yield* keyAction(presenter, ranges, model, size, "rail:older");
+        expect(byKey).toEqual(byPointer);
+        ranges = reduceRepl(ranges, byPointer, model, LIVE).state;
+        frame = yield* presenter.commit(viewOf(ranges, model, size));
       }
-      expect(result.value.action).toEqual({ kind: "reveal", key: order[index + step] });
-      const moved = reduceRepl(
-        focused,
-        result.value.action,
+      expect(seen).toEqual(RANGES);
+      // The tall row holds every range at once; the medium one needs ‹ to reach Round 1.
+      expect(pages > 1).toBe(size === MEDIUM);
+      const oldest = reduceRepl(
+        ranges,
+        yield* pointerAction(presenter, frame, "rail:range:5"),
         model,
         LIVE,
-        before.committed.admission,
       ).state;
-      const after = yield* presenter.commit(viewOf(moved, model, NARROW));
-      expect(markers(after)).toContain(order[index + step]);
-      expect(moved.route.at).toBeUndefined();
-    }
-  });
+      const chips = yield* presenter.commit(viewOf(oldest, model, size));
+      assertPlacedInMap(chips, size);
+      const chosen = reduceRepl(
+        oldest,
+        yield* pointerAction(presenter, chips, "rail:round:1"),
+        model,
+        LIVE,
+      ).state;
+      expect(chosen.route.scopes).toEqual(["entry-1"]);
+      expect(chosen.route.tab).toBe("output");
+    });
+  }
 
-  it("wheel reaches both ends without selecting and activates the scrolled row", function* () {
-    const model = yield* largeHistory();
-    const presenter = yield* usePresenter(NARROW);
-    let state = initialState("wheel-history");
-    const first = yield* presenter.commit(viewOf(state, model, NARROW));
-    state = yield* pressHistory(presenter, first, state, model, NARROW);
-    let shown = yield* presenter.commit(viewOf(state, model, NARROW));
-    const start = markers(shown);
-    for (const direction of ["down", "up"] as const) {
-      for (let tick = 0; tick < 60; tick++) {
-        const scroll = shown.committed.rendered.map.scrolls.find(
-          (one) => one.id === "box:drawer:viewport",
-        );
-        if (scroll === undefined) {
-          throw new Error("History viewport is absent");
-        }
-        const event = resolveWheel(
-          shown.committed.rendered,
-          {
-            column: scroll.bounds.x,
-            row: scroll.bounds.y,
-          },
-          direction,
-        );
-        if (event === undefined) {
-          throw new Error("History wheel did not resolve");
-        }
-        const result = yield* presenter.tree.dispatch(event);
-        if (!result.ok || result.value.outcome !== "action") {
-          throw new Error("History wheel asked for nothing");
-        }
-        state = reduceRepl(
-          state,
-          result.value.action,
-          model,
-          LIVE,
-          shown.committed.admission,
-        ).state;
-        expect(state.route.at).toBeUndefined();
-        shown = yield* presenter.commit(viewOf(state, model, NARROW));
+  for (const from of ["an older Round", "the head"] as const) {
+    it(`keeps an older page of Round chips and its focus after a pointer selection from ${from}`, function* () {
+      const model = yield* largeHistory();
+      // From the head the footer has a Pause control and no `[live]`; once a
+      // Round is chosen `[live]` joins it. From an older Round `[live]` is
+      // there throughout, so the row the chips share keeps one width.
+      const live = from === "the head" ? PAUSED : LIVE;
+      const presenter = yield* usePresenter(NARROW);
+      const commit = (state: ReplState) =>
+        presenter.commit(viewOf(state, model, NARROW, undefined, live));
+      const reduce = (state: ReplState, action: ReplAction) =>
+        reduceRepl(state, action, model, live).state;
+      let start = initialState("history-round-alignment");
+      if (from === "an older Round") {
+        start = reduce(start, { kind: "history-round", entry: "entry-150", order: 150, end: 155 });
+        expect(start.route.scopes).toEqual(["entry-150"]);
       }
-      if (direction === "down") {
-        expect(markers(shown)).toContain(`drawer:marker:${model.checkpoints[0].marker}`);
-        const key = `drawer:marker:${model.checkpoints[0].marker}`;
-        const bounds = shown.boundsOf(key);
-        if (bounds === undefined) {
-          throw new Error("oldest row is absent");
-        }
-        const picked = yield* presenter.tree.dispatch({
-          kind: "pointer",
-          target: shown.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
-          frame: shown.committed.rendered.tree,
-        });
-        if (!picked.ok || picked.value.outcome !== "action") {
-          throw new Error("oldest row selected nothing");
-        }
-        expect(
-          reduceRepl(state, picked.value.action, model, LIVE, shown.committed.admission).state.route
-            .at,
-        ).toBe(model.checkpoints[0].marker);
-      } else {
-        expect(markers(shown)).toEqual(start);
-      }
-    }
-  });
+      const ranges = reduce(start, { kind: "history-level", level: "ranges", end: ROUNDS });
+      const rangeFrame = yield* commit(ranges);
+      expect(rangeFrame.keys.includes("footer:live")).toBe(from === "an older Round");
+      const olderRange = rangeFrame.keys.filter((key) => key.startsWith("rail:range:"))[1];
+      expect(olderRange).toBe("rail:range:145");
+      let chips = reduce(ranges, yield* pointerAction(presenter, rangeFrame, olderRange));
+      let before = yield* commit(chips);
+      // The range's chips do not fit one row; it opens on the page holding its
+      // newest Round, so turn back to the page before it.
+      expect(before.keys).toContain("rail:page:‹");
+      chips = reduce(chips, yield* pointerAction(presenter, before, "rail:page:‹"));
+      before = yield* commit(chips);
+      expect(before.keys).toContain("rail:page:›");
+      const page = assertPlacedInMap(before, NARROW).filter((one) =>
+        one.key.startsWith("rail:round:"),
+      );
+      expect(page.length).toBeGreaterThan(1);
+      const target = page[page.length - 1].key;
+      const order = Number(target.slice("rail:round:".length));
+      expect(order).toBeLessThan(145);
+      expect(page.map((one) => one.key)).not.toContain("rail:round:145");
 
-  it("H4: a padded row keeps its label, blanks and surface, and restores fresh", function* () {
+      const selected = reduce(chips, yield* pointerAction(presenter, before, target));
+      expect(selected.route.scopes).toEqual([`entry-${order}`]);
+      expect(selected.historyLevel).toEqual({ level: "steps", end: 145, order });
+      const reading = yield* commit(selected);
+      expect(labelOf(presenter, reading, "footer:history")).toBe(`Round ${order}`);
+      expect(reading.keys).toContain("footer:live");
+
+      // Back to the chips the Round was chosen from, with focus on the chip
+      // that was chosen.
+      const back = reduce(selected, yield* pointerAction(presenter, reading, "footer:history"));
+      expect(back.restore).toEqual({ kind: "reveal", key: target });
+      const after = yield* commit(back);
+      expect(focusedKey(presenter)).toBe(target);
+      const returned = assertPlacedInMap(after, NARROW).filter((one) =>
+        one.key.startsWith("rail:round:"),
+      );
+      expect(returned.map((one) => one.key)).toContain(target);
+      if (from === "an older Round") {
+        // The same page in the same places.
+        expect(returned).toEqual(page);
+      }
+    });
+  }
+
+  it("H4: restores the opened ranges fresh after focus moves, a close and a resize", function* () {
     const model = yield* largeHistory();
     const closed = initialState("public-history-capacity");
-    const opened = Object.freeze({
-      ...closed,
-      historyPositions: true,
-      route: Object.freeze({
-        ...closed.route,
-        drawers: Object.freeze([Object.freeze({ kind: "history" as const })]),
-      }),
-    });
+    const opened = reduceRepl(
+      closed,
+      { kind: "history-level", level: "ranges", end: ROUNDS },
+      model,
+      LIVE,
+    ).state;
+    const [first, second] = RANGES;
     const whole = (presenter: Presenter): readonly string[] =>
-      presenter.grid.styledIn({
-        x: 0,
-        y: 0,
-        width: TALL.columns,
-        height: TALL.rows,
-      });
+      presenter.grid.styledIn({ x: 0, y: 0, width: TALL.columns, height: TALL.rows });
 
     const incremental = yield* scoped(function* () {
       const presenter = yield* usePresenter(TALL);
       yield* presenter.commit(viewOf(closed, model, TALL));
-      const drawn = yield* presenter.commit(viewOf(opened, model, TALL));
-      const [first, second] = markers(drawn);
-      if (first === undefined || second === undefined) {
-        throw new Error("History admitted fewer than two rows");
-      }
-      // Focus moves onto the second row and back to the first.
+      yield* presenter.commit(viewOf(opened, model, TALL));
       yield* presenter.commit(viewOf(opened, model, TALL, second));
-      const focused = yield* presenter.commit(viewOf(opened, model, TALL, first));
-      const row = focused.boundsOf(second);
-      if (row === undefined) {
-        throw new Error("the second History row was not placed");
-      }
-      // The label, then blank cells to the row's edge, all on the row's surface.
-      const cells = presenter.grid.textIn(row)[0] ?? "";
-      expect(cells.length).toBe(row.width);
-      expect(cells.trimEnd().length).toBeLessThan(row.width - 20);
-      expect(cells.slice(cells.trimEnd().length).trim()).toBe("");
-      const surface = presenter.grid.styleAt(row.x, row.y).background;
-      expect(surface).toBeDefined();
-      for (let x = row.x; x < row.x + row.width; x += 1) {
-        expect([x, presenter.grid.styleAt(x, row.y).background]).toEqual([x, surface]);
-      }
-      // Closed, reopened, taken narrow and brought back.
+      yield* presenter.commit(viewOf(opened, model, TALL, first));
       yield* presenter.commit(viewOf(closed, model, TALL));
       yield* presenter.commit(viewOf(opened, model, TALL));
       presenter.resize(NARROW);
       yield* presenter.commit(viewOf(opened, model, NARROW));
       presenter.resize(TALL);
       const last = yield* presenter.commit(viewOf(opened, model, TALL, first));
-      expect(presenter.renderer.engines()).toEqual({
-        measuring: 1,
-        drawing: 1,
-      });
-      return { cells: whole(presenter), keys: last.keys.slice().sort() };
+      expect(presenter.renderer.engines()).toEqual({ measuring: 1, drawing: 1 });
+      return { cells: whole(presenter), keys: last.keys.toSorted() };
     });
 
     const fresh = yield* scoped(function* () {
       const presenter = yield* usePresenter(TALL);
-      const drawn = yield* presenter.commit(viewOf(opened, model, TALL));
-      const last = yield* presenter.commit(viewOf(opened, model, TALL, markers(drawn)[0]));
-      return { cells: whole(presenter), keys: last.keys.slice().sort() };
+      const last = yield* presenter.commit(viewOf(opened, model, TALL, first));
+      return { cells: whole(presenter), keys: last.keys.toSorted() };
     });
 
+    expect(incremental.keys).toContain(first);
     expect(incremental.cells).toEqual(fresh.cells);
     expect(incremental.keys).toEqual(fresh.keys);
   });

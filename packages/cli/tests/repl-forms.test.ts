@@ -846,7 +846,7 @@ describe("F3 — complete content and reachable navigation", () => {
     "drawer:value:feedback",
     "drawer:form:submit",
     "drawer:close",
-    "footer:history",
+    "footer:exit",
   ];
 
   it("F3: a field named after a turn's facts is still pointer-targetable", function* () {
@@ -902,6 +902,7 @@ describe("F3 — complete content and reachable navigation", () => {
       expect([key, reached.has(key)]).toEqual([key, true]);
       expect([key, reached.get(key)]).toEqual([key, true]);
     }
+    expect(reached.has("footer:history")).toBe(false);
   });
 
   it("F3: a long preview line is readable to its last character at 72x20", function* () {
@@ -1110,19 +1111,20 @@ describe("F3 — complete content and reachable navigation", () => {
     expect(back.route.drawers.map((one) => one.kind)).toEqual(["live-elicit"]);
   });
 
-  it("F3: the one History control is inside the drawer while it is open", function* () {
+  it("F3: an open form offers no History launcher, and its one Exit is inside the drawer", function* () {
     const asked = yield* askingFor(PLAN_SCHEMA);
     const live = asking(asked.question);
     const descriptions = yield* seen(opened(live), live);
-    // Exactly one node carries the key, and it is a child of the drawer
-    // rather than a sibling of it.
-    const all = rowsOf(descriptions).filter((one) => one.key === "footer:history");
+    expect(rowsOf(descriptions).filter((one) => one.key.startsWith("footer:history"))).toEqual([]);
+    // Exactly one node carries Exit, and it is a child of the drawer rather
+    // than a sibling of it.
+    const all = rowsOf(descriptions).filter((one) => one.key === "footer:exit");
     expect(all).toHaveLength(1);
     const drawer = descriptions
       .map((description) => readDescription(description))
       .find((read) => read.key === "drawer:open");
     expect(drawer).toBeDefined();
-    const inside = rowsOf(drawer?.children ?? []).some((one) => one.key === "footer:history");
+    const inside = rowsOf(drawer?.children ?? []).some((one) => one.key === "footer:exit");
     expect(inside).toBe(true);
   });
 
@@ -1693,25 +1695,24 @@ describe("F3 — every placed modal control is in the ring", () => {
     for (let press = 0; press < 3; press += 1) {
       forward.push(yield* tabbed(tree));
     }
-    expect(forward).toEqual(["drawer:form:submit", "footer:history", "drawer:value:decision"]);
+    expect(forward).toEqual(["drawer:form:submit", "footer:exit", "drawer:value:decision"]);
     const backward: (string | undefined)[] = [];
     for (let press = 0; press < 3; press += 1) {
       yield* tree.dispatch({ kind: "key", key: "Backtab" });
       backward.push(keyed(tree));
     }
-    expect(backward).toEqual(["footer:history", "drawer:form:submit", "drawer:value:decision"]);
+    expect(backward).toEqual(["footer:exit", "drawer:form:submit", "drawer:value:decision"]);
     for (const key of [...forward, ...backward]) {
       expect([key, inside.has(key ?? ""), laidOut.get(key ?? "")]).toEqual([key, true, true]);
     }
 
     // And what the row says while each of those nodes really holds focus. The
-    // drawer reparents the footer's two controls into itself, so asking the
+    // drawer reparents the footer's Exit into itself, so asking the
     // drawer what Enter does would tell somebody standing on `[exit]` that Enter
     // answers a question — and the next thing they do is press it.
     const promised: readonly { readonly key: string; readonly action: string }[] = [
       { key: "drawer:close", action: "Enter closes" },
       { key: "footer:exit", action: "Enter exits" },
-      { key: "footer:history", action: "Enter opens" },
       { key: "drawer:form:submit", action: "Enter answers" },
       { key: "drawer:choice:decision:Approve", action: "Enter chooses" },
     ];
@@ -1719,8 +1720,7 @@ describe("F3 — every placed modal control is in the ring", () => {
       yield* applied(tree, view);
       const routes: Readonly<Record<string, readonly ReplKey[]>> = {
         "drawer:close": ["Tab", "ArrowRight"],
-        "footer:exit": ["Backtab", "ArrowRight"],
-        "footer:history": ["Backtab"],
+        "footer:exit": ["Backtab"],
         "drawer:form:submit": ["Tab"],
         "drawer:choice:decision:Approve": ["Alt+ArrowUp", "Alt+ArrowUp"],
       };
@@ -2089,133 +2089,6 @@ describe("F3 — the drawers that show a retained reading (#875 R1)", () => {
       expect(state.route).toEqual(route);
       expect([state.draft, state.message]).toEqual(["draft kept", "message kept"]);
     }
-  });
-});
-
-describe("F3 — the History drawer is a window over every position (#875 R1)", () => {
-  /** More positions than any supported drawer can show at once. */
-  const POSITIONS = Object.freeze(
-    Array.from({ length: 60 }, (_unused, at) => ({
-      marker: `yield:__root__:${at}`,
-      kind: "scope" as const,
-      label: `position ${String(at).padStart(2, "0")}`,
-    })),
-  );
-
-  function withPositions(): ReplModel {
-    return Object.freeze({ ...EMPTY_MODEL, checkpoints: POSITIONS });
-  }
-
-  function openHistory(offsets: Record<string, number> = {}) {
-    const base = initialState("history");
-    return Object.freeze({
-      ...base,
-      route: Object.freeze({
-        ...base.route,
-        drawers: Object.freeze([{ kind: "history" as const }]),
-      }),
-      viewports: Object.freeze({ ...base.viewports, readings: Object.freeze(offsets) }),
-    });
-  }
-
-  function* markerKeys(
-    state: ReplState,
-    model: ReplModel,
-    engine?: ReplRenderer,
-  ): Operation<string[]> {
-    const view = reading(state, asking(undefined), model, NARROW);
-    const walk = (description: ReplDescription<ReplAction>): string[] => {
-      const read = readDescription(description);
-      return [read.key, ...read.children.flatMap((child) => walk(child))];
-    };
-    return (yield* seenView(view, engine))
-      .flatMap((description) => walk(description))
-      .filter((key) => key.startsWith("drawer:marker:"));
-  }
-
-  it("TL3: the final position is absent until the window reaches it", function* () {
-    const engine = yield* useReplRenderer(NARROW);
-    const model = withPositions();
-    const last = `drawer:marker:${POSITIONS[0].marker}`;
-
-    const first = yield* markerKeys(openHistory(), model, engine);
-    expect(first.length).toBeGreaterThan(0);
-    expect(first.length).toBeLessThan(POSITIONS.length);
-    expect(first).not.toContain(last);
-
-    // Not mounted either, so it is in no cell, no target and no focus cycle.
-    const tree = yield* useReplTree<ReplAction>();
-    yield* applied(tree, reading(openHistory(), asking(undefined), model, NARROW), engine);
-    expect(tree.mounted().map((node) => tree.keyOf(node))).not.toContain(last);
-
-    // Reached through the drawer's own control, one press at a time.
-    const key = readingKeyOf(openHistory(), { kind: "history" }) ?? "";
-    let offsets: Record<string, number> = {};
-    let reached = false;
-    for (let press = 0; press < 200; press += 1) {
-      const at = openHistory(offsets);
-      if ((yield* markerKeys(at, model, engine)).includes(last)) {
-        reached = true;
-        break;
-      }
-      const window = (yield* admissionOf(at, asking(undefined), model, NARROW, engine)).windows.get(
-        DRAWER_WINDOW,
-      );
-      if (window === undefined || !window.more) {
-        break;
-      }
-      offsets = { ...offsets, [key]: window.from + 1 };
-    }
-    expect(reached).toBe(true);
-
-    // And once it is there, it is a real control: mounted, and reachable.
-    const atEnd = openHistory({ [key]: POSITIONS.length });
-    const settledTree = yield* useReplTree<ReplAction>();
-    yield* applied(settledTree, reading(atEnd, asking(undefined), model, NARROW), engine);
-    expect(settledTree.mounted().map((node) => settledTree.keyOf(node))).toContain(last);
-  });
-
-  it("TL3: scrolling History selects no position", function* () {
-    const engine = yield* useReplRenderer(NARROW);
-    const model = withPositions();
-    const before = openHistory();
-    const admission = yield* admissionOf(before, asking(undefined), model, NARROW, engine);
-
-    const after = reduceRepl(
-      before,
-      { kind: "scroll", delta: 1 },
-      model,
-      asking(undefined),
-      admission,
-    ).state;
-
-    // The window moved. The selected position did not, and neither did the
-    // route a location encodes — selecting a position is `select-marker`, and
-    // a scroll is not that.
-    const key = readingKeyOf(before, { kind: "history" }) ?? "";
-    expect(after.viewports.readings[key]).toBe(1);
-    expect(after.route.at).toBeUndefined();
-    expect(after.route.at).toBe(before.route.at);
-    expect(after.route.inspect).toBe(before.route.inspect);
-    expect(after.route).toEqual(before.route);
-    expect(after.draft).toBe(before.draft);
-
-    // Selecting one, by contrast, is exactly what moves it.
-    const chosen = reduceRepl(
-      after,
-      { kind: "select-marker", marker: POSITIONS[1].marker },
-      model,
-      asking(undefined),
-      admission,
-    ).state;
-    expect(chosen.route.at).toBe(POSITIONS[1].marker);
-    expect(chosen.route.inspect).toBe(true);
-    const beforeClick = yield* admissionOf(after, asking(undefined), model, NARROW, engine);
-    const selected = Object.freeze({ ...model, selection: chosen.route.at, head: false });
-    const afterClick = yield* admissionOf(chosen, asking(undefined), selected, NARROW, engine);
-    expect(afterClick.windows.get(DRAWER_WINDOW)?.from).toBe(
-      beforeClick.windows.get(DRAWER_WINDOW)?.from,
-    );
   });
 });
 

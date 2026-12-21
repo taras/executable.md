@@ -136,12 +136,12 @@ import {
   closeDrawer,
   draftHolds,
   draftText,
-  openHistoryPositions,
   drawerLines,
   drawerOpen,
   entrySettles,
   intoComposer,
   intoDraft,
+  openEntryCatalog,
   pasteDraft,
   saidBySidekick,
   sendMessage,
@@ -442,15 +442,16 @@ function selecting(state: ReplState, ...scopes: readonly string[]): ReplState {
   });
 }
 
-/** The same state with the History drawer over it, as the grammar refers to it. */
-function opening(state: ReplState): ReplState {
-  return Object.freeze({
-    ...state,
-    route: Object.freeze({
-      ...state.route,
-      drawers: Object.freeze([Object.freeze({ kind: "history" as const })]),
-    }),
-  });
+/**
+ * The same state with a route drawer over it: the first entry's first binding,
+ * as the grammar refers to it, which every model these drawer cases read holds.
+ */
+function opening(state: ReplState, model: ReplModel): ReplState {
+  const binding = model.entries[0]?.bindings[0];
+  if (binding === undefined) {
+    throw new Error("this entry published no binding to open a drawer over");
+  }
+  return openingDrawer(state, { kind: "binding", name: binding.name });
 }
 
 /** The same state with one named drawer over it, as the grammar refers to them. */
@@ -1572,12 +1573,14 @@ describe("REPL presentation: what an updated frame leaves behind", () => {
         ),
       );
       yield* presenter.commit(reading(stateWith({ draft: "b" }), model, streaming("short"), WIDE));
-      const history = opening(closed);
-      yield* presenter.commit(reading(history, model, NOTHING_LIVE, WIDE));
+      const drawer = opening(closed, model);
+      const opened = yield* presenter.commit(reading(drawer, model, NOTHING_LIVE, WIDE));
+      // A drawer really was drawn, so the comparison below is one it could fail.
+      expect(opened.boundsOf("drawer:open")).toBeDefined();
       presenter.resize(NARROW);
-      yield* presenter.commit(reading(history, model, NOTHING_LIVE, NARROW));
+      yield* presenter.commit(reading(drawer, model, NOTHING_LIVE, NARROW));
       presenter.resize(WIDE);
-      yield* presenter.commit(reading(history, model, NOTHING_LIVE, WIDE));
+      yield* presenter.commit(reading(drawer, model, NOTHING_LIVE, WIDE));
       const last = yield* presenter.commit(reading(closed, model, NOTHING_LIVE, WIDE));
       return { cells: whole(presenter.grid, WIDE), observed: last };
     });
@@ -1612,8 +1615,8 @@ describe("REPL presentation: what an updated frame leaves behind", () => {
     yield* presenter.commit(
       reading(base, model, streaming(`${"behind the modal ".repeat(9)}\n`.repeat(4)), WIDE),
     );
-    const history = opening(base);
-    const observed = yield* presenter.commit(reading(history, model, NOTHING_LIVE, WIDE));
+    const drawer = opening(base, model);
+    const observed = yield* presenter.commit(reading(drawer, model, NOTHING_LIVE, WIDE));
     const rect = regionBounds(observed, "drawer");
     if (rect === undefined) {
       throw new Error("this frame published no drawer region");
@@ -2060,27 +2063,10 @@ describe("REPL presentation: what a drawer says it is showing", () => {
     expect(inkOfSpan(grid, recordedAnswer, '"approve"').foreground).not.toBe(REPL_PALETTE.muted);
   });
 
-  it("D1: History names itself and uses the shared action button style", function* () {
-    const model = yield* settledAndFailed();
-    const presenter = yield* usePresenter(WIDE);
-    const state = opening(selecting(stateWith({}), "entry-1"));
-    const observed = yield* presenter.commit(reading(state, model, NOTHING_LIVE, WIDE));
-    const { grid } = presenter;
-
-    expect(textOf(grid, placed(observed, "drawer:open")).trim()).toBe("History");
-    const marker = model.checkpoints[0];
-    if (marker === undefined) {
-      throw new Error("this history retained no position");
-    }
-    const row = placed(observed, `drawer:marker:${marker.marker}`);
-    expect(inkOf(grid, row).foreground).toBe(REPL_PALETTE.heading);
-    expect(inkOf(grid, row).background).toBe(REPL_PALETTE.draftSurface);
-  });
-
   it("D2: a drawer's actions sit on their own surface, and only one is focused", function* () {
     const model = yield* settledAndFailed();
     const presenter = yield* usePresenter(WIDE);
-    const state = opening(selecting(stateWith({}), "entry-1"));
+    const state = opening(selecting(stateWith({}), "entry-1"), model);
     yield* presenter.commit(reading(state, model));
     yield* presenter.tree.dispatch({ kind: "key", key: "Tab" });
     const observed = yield* presenter.commit(
@@ -4560,7 +4546,7 @@ describe("Tier AR — a retained reading larger than one measuring render", () =
     return projected(yield* physical.readAll());
   }
 
-  it("A2: it commits, its window reaches later rows, and the draft and History survive", function* () {
+  it("A2: it commits, its window reaches later rows, and the draft and a drawer survive", function* () {
     const model = yield* longReading();
     const presenter = yield* usePresenter(WIDE);
     const DRAFT = "a draft nothing here types over";
@@ -4602,8 +4588,9 @@ describe("Tier AR — a retained reading larger than one measuring render", () =
     // Nothing above typed over the draft.
     expect(state.draft).toBe(DRAFT);
 
-    // History still opens over this reading, and one Close still leaves it.
-    const over = opening(state);
+    // A drawer still opens over this reading, and one Close still leaves it:
+    // the Discard confirmation, which needs nothing but the draft it guards.
+    const over: ReplState = Object.freeze({ ...state, confirmingDiscard: true });
     const opened = yield* presenter.commit(viewOf(over));
     expect(opened.boundsOf("drawer:open")).toBeDefined();
     const closed = reduceRepl(
@@ -4613,7 +4600,7 @@ describe("Tier AR — a retained reading larger than one measuring render", () =
       NOTHING_LIVE,
       yield* presenter.prepare(viewOf(over)),
     ).state;
-    expect(closed.route.drawers.length).toBe(0);
+    expect(closed.confirmingDiscard).toBe(false);
     const after = yield* presenter.commit(viewOf(closed));
     expect(after.boundsOf("drawer:open")).toBeUndefined();
     expect(closed.draft).toBe(DRAFT);
@@ -4845,7 +4832,12 @@ describe("Tier UH5 — the guidance above a route drawer", () => {
     for (const size of [WIDE, MEDIUM, LARGE]) {
       const where = `${size.columns}x${size.rows}`;
       const presenter = yield* usePresenter(size);
-      const view = reading(opening(selecting(stateWith({}), "entry-1")), model, NOTHING_LIVE, size);
+      const view = reading(
+        opening(selecting(stateWith({}), "entry-1"), model),
+        model,
+        NOTHING_LIVE,
+        size,
+      );
       const observed = yield* presenter.commit(view);
       const { grid } = presenter;
 
@@ -5762,15 +5754,16 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
-      // conversation filter and the history position stand.
-      expect([where, yield* holding()]).toEqual([where, kept]);
+      // conversation filter and the history position stand. Round 1 is older
+      // than the head's newest Round, so [live] is offered back to it.
+      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
       // And closing chooses nothing. The scope being read is the one that was
       // being read before the catalog opened.
       yield* openCatalog(page);
       yield* closeDrawer(page);
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, kept]);
+      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
       if (size !== SMALL) {
         yield* openCatalog(page);
@@ -6598,7 +6591,9 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows("Transcript")).toBe(true);
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
-    expect(wide.shows("History")).toBe(true);
+    // The History map, empty: its head and no launcher with nothing to open.
+    expect(wide.found("── HEAD", { onRow: "[exit]" })).toBe(1);
+    expect(wide.found("History", { onRow: "[exit]" })).toBe(0);
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
@@ -6633,10 +6628,12 @@ describe("REPL presentation: the screen says what is placed", () => {
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
     yield* draftText(page, "keep this draft");
-    yield* openHistoryPositions(page);
-    expect(page.screen().shows("History")).toBe(true);
+    yield* openEntryCatalog(page);
+    expect(drawerOpen(page.screen())).toBe(true);
     yield* page.type("ignored by the drawer");
     yield* closeDrawer(page);
+    // The catalog was reached from the Round pane, so the Draft is reopened to read it.
+    yield* intoDraft(page);
     const closed = page.screen();
     expect(draftHolds(closed, "keep this draft")).toBe(true);
     expect(draftHolds(closed, "ignored by the drawer")).toBe(false);

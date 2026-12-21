@@ -3798,14 +3798,17 @@ function* drive(
         currentOverlay(),
       );
     }
-    let firstPresentation = true;
+    // The unfinished final entry continues once the head is presented: on the
+    // first frame of an ordinary open, and only after a return to the head from
+    // a frozen position, which starts nothing itself.
+    let headPresented = false;
     function* draw(): Operation<ReplPainted | undefined> {
       wheelGeometry = undefined;
       const painted = yield* liveScreen === undefined
         ? paintCurrent()
         : liveScreen.draw(paintCurrent);
-      if (painted !== undefined && firstPresentation) {
-        firstPresentation = false;
+      if (painted !== undefined && !headPresented && state.route.at === undefined) {
+        headPresented = true;
         yield* session.resumeUnfinished();
       }
       return painted;
@@ -3994,13 +3997,12 @@ function* drive(
           if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
             yield* consultArrivals(wake.arrivals);
           }
-          if (current.attend === undefined) {
-            reading = { model: current.model, navigation: current.navigation };
-          } else {
-            const refreshed = yield* reproject(state, reading, current);
-            if (refreshed.broken === undefined) {
-              reading = refreshed.reading;
-            }
+          // At the route's own position: a session opened at an earlier
+          // position publishes that prefix, and the route may have returned
+          // to the head since.
+          const refreshed = yield* reproject(state, reading, current);
+          if (refreshed.broken === undefined) {
+            reading = refreshed.reading;
           }
         } else if (wake.event.kind === "eof") {
           skipFrame = false;
@@ -6870,7 +6872,6 @@ export function* prepareFrame(
     !workspace ||
     !modalOpen(view) ||
     (view.state.confirmingDiscard && view.selection.drawers.length === 0) ||
-    view.selection.drawers.at(-1)?.kind === "history" ||
     // A live permission and the entry's own question show what is asked and
     // the controls that answer it, without a block of key instructions.
     view.selection.drawers.at(-1)?.kind === "live-permission" ||

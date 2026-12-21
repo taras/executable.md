@@ -43,6 +43,7 @@ import {
   awaited,
   awaitedFact,
   mountedExecution,
+  mountedReading,
   recordingTerminal,
 } from "./support/mounted-repl.ts";
 import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
@@ -58,7 +59,6 @@ import {
   drawerOpen,
   draftText,
   entrySettles,
-  openHistoryPositions,
   pasteDraft,
   railMark,
   selectPane,
@@ -66,6 +66,7 @@ import {
 
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
 import { projectRepl } from "../src/repl/model.ts";
+import type { ReplCheckpoint } from "../src/repl/model.ts";
 import { REPL_DIRECTORY } from "../src/repl/storage.ts";
 import { pairedReplRepository } from "../src/repl/sidekick/repository.ts";
 
@@ -754,10 +755,8 @@ describe("J3 — durable truth, and a cold process over it", () => {
     yield* scoped(function* (): Operation<void> {
       const { page, workspace } = yield* beginJourney({ fake: live, hostRoot, size: WIDE });
       yield* takeTheJourney(page, live, hostRoot, workspace);
-      yield* openHistoryPositions(page);
-      markers = historyMarkers(page.screen());
+      markers = yield* retainedPositions(page);
       expect(markers.length).toBeGreaterThan(3);
-      yield* closeDrawer(page);
       location = yield* leave(page);
     });
 
@@ -800,9 +799,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(fragment.occurrences("answered 11:1")).toBe(1);
       expect(fragment.occurrences(STOPPED)).toBe(1);
 
-      yield* openHistoryPositions(page);
-      expect(historyMarkers(page.screen())).toEqual(markers);
-      yield* closeDrawer(page);
+      expect(yield* retainedPositions(page)).toEqual(markers);
 
       expect(cold.prompts).toEqual([]);
       expect(cold.started).toBe(false);
@@ -963,68 +960,170 @@ describe("J3 — durable truth, and a cold process over it", () => {
     const hostRoot = yield* untilResolved(mkdtemp(join(tmpdir(), "xmd-repl-journey-")));
     const live = createFakeAcp();
     live.script({ reply: REPLY });
-    let ended: string | undefined;
+    let saved = "";
+    let checkpoints: readonly ReplCheckpoint[] = [];
 
     yield* scoped(function* (): Operation<void> {
       const { page } = yield* beginJourney({ fake: live, hostRoot, size: TALL });
       yield* submitted(page, ASKING, 1);
       yield* page.until("the reply", (frame) => frame.shows(REPLY.trim()));
       yield* entrySettles(page, 1, "ok");
+      checkpoints = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints ?? [];
+      saved = yield* leave(page);
+    });
 
-      yield* openHistoryPositions(page);
-      for (const marker of ["Entry 1 admitted", "Agent turn recorded", "Entry outcome recorded"]) {
-        expect([marker, historyMarkers(page.screen()).some((row) => row.includes(marker))]).toEqual(
-          [marker, true],
-        );
+    expect(live.prompts).toHaveLength(1);
+    const kinds = checkpoints.map((checkpoint) => checkpoint.kind);
+    for (const kind of ["entry", "agent", "terminal"] as const) {
+      expect([kind, kinds.includes(kind)]).toEqual([kind, true]);
+    }
+    const marker = (kind: ReplCheckpoint["kind"]): string => {
+      const found = checkpoints.find((checkpoint) => checkpoint.kind === kind);
+      if (found === undefined) {
+        throw new Error(`the first entry retains no ${kind} position`);
       }
+      return found.marker;
+    };
 
-      yield* chooseMarker(page, "Entry 1 admitted");
-      yield* closeDrawer(page);
-      const admitted = yield* page.until(
-        "the first position being read",
-        (frame) => readingRetained(frame) && !drawerOpen(frame),
-      );
+    // Each exact position is reopened from a saved location, the way a person
+    // reopens one, in a process that has never run this entry.
+    const exact = (kind: ReplCheckpoint["kind"]): string =>
+      encodeLocation({ ...routeOf(saved), at: marker(kind), inspect: true });
+    const cold = createFakeAcp();
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* beginJourney({
+        fake: cold,
+        hostRoot,
+        size: TALL,
+        location: exact("entry"),
+      });
+      const admitted = yield* page.until("the first position being read", readingRetained);
       expect(admitted.shows(REPLY.trim())).toBe(false);
       expect(admitted.shows("ok? ·")).toBe(false);
-      yield* openHistoryPositions(page);
+      expect(settledAgentTurns(admitted)).toHaveLength(0);
 
-      expect(readingRetained(page.screen())).toBe(true);
-      expect(historyMarkers(page.screen()).some((row) => row.includes("Agent turn recorded"))).toBe(
-        true,
-      );
-      yield* closeDrawer(page);
-      expect(page.screen().shows(REPLY.trim())).toBe(false);
-      expect(settledAgentTurns(page.screen())).toHaveLength(0);
-      yield* openHistoryPositions(page);
-
-      yield* closeDrawer(page);
       yield* page.press("[live]");
       yield* page.until(
         "the head showing the reply",
         (frame) => !readingRetained(frame) && frame.shows(REPLY.trim()),
       );
+      yield* leave(page);
+    });
 
-      yield* openHistoryPositions(page);
-      yield* chooseMarker(page, "Agent turn recorded");
-      yield* closeDrawer(page);
+    let ended: string | undefined;
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* beginJourney({
+        fake: cold,
+        hostRoot,
+        size: TALL,
+        location: exact("agent"),
+      });
       yield* page.until(
         "the recorded turn being read",
         (frame) =>
           readingRetained(frame) &&
-          !drawerOpen(frame) &&
           frame.shows(REPLY.trim()) &&
           settledAgentTurns(frame).length === 1,
       );
-
-      expect(live.prompts).toHaveLength(1);
       ended = yield* leave(page);
     });
 
+    expect(cold.prompts).toEqual([]);
+    expect(cold.started).toBe(false);
+
     const route = routeOf(ended);
+    expect(route.at).toBe(marker("agent"));
     expect(route.at).toBe("yield:root:3");
     expect(route.inspect).toBe(true);
     expect(route.surface).toBe("entries");
     expect(route.scopes).toEqual(["entry-1"]);
+  });
+
+  it("J3: Live from a reopened admission reads the newest Round and keeps focus", function* () {
+    const hostRoot = yield* untilResolved(mkdtemp(join(tmpdir(), "xmd-repl-journey-")));
+    const live = createFakeAcp();
+    const replies = ["Round one answered.", "Round two answered.", "Round three answered."];
+    for (const reply of replies) {
+      live.script({ reply: `${reply}\n` });
+    }
+    let saved = "";
+    let admission = "";
+
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* beginJourney({ fake: live, hostRoot, size: TALL });
+      for (const [index, reply] of replies.entries()) {
+        yield* submitted(page, ASKING, index + 1);
+        yield* page.until(`reply ${index + 1}`, (frame) => frame.shows(reply));
+        yield* entrySettles(page, index + 1, "ok");
+      }
+      const second = (yield* mountedReading(page.repl)).model.entries[1]?.checkpoints ?? [];
+      admission = second.find((checkpoint) => checkpoint.kind === "entry")?.marker ?? "";
+      saved = yield* leave(page);
+    });
+    expect(admission).not.toBe("");
+
+    const cold = createFakeAcp();
+    yield* scoped(function* (): Operation<void> {
+      const { page } = yield* beginJourney({
+        fake: cold,
+        hostRoot,
+        size: TALL,
+        location: encodeLocation({
+          ...routeOf(saved),
+          scopes: ["entry-2"],
+          at: admission,
+          inspect: true,
+        }),
+      });
+      // The prefix ends at Round 2's admission: Round 1's turn is all it holds.
+      const frozen = yield* page.until("Round 2's admission being read", readingRetained);
+      expect(frozen.shows(replies[0])).toBe(true);
+      expect(frozen.shows(replies[1])).toBe(false);
+      expect(frozen.shows(replies[2])).toBe(false);
+      expect(frozen.shows("Round 3")).toBe(false);
+      expect(settledAgentTurns(frozen)).toHaveLength(1);
+
+      // A frozen reading offers no History launcher, so the footer's first stop
+      // is Exit, and Live is the next one.
+      yield* page.type("\x078");
+      yield* page.until(
+        "the footer focused",
+        (frame) => frame.rows.at(-1)?.includes("> [exit]") === true,
+      );
+      yield* page.key("ArrowRight");
+      yield* page.until(
+        "Live focused",
+        (frame) => frame.rows.at(-1)?.includes("> [live]") === true,
+      );
+      expect(readingRetained(page.screen())).toBe(true);
+      yield* page.key("Enter");
+
+      // The head's newest Round opens, its group revealed, and focus stays on Live.
+      const head = yield* page.until(
+        "Round 3 read at the head",
+        (frame) =>
+          !readingRetained(frame) &&
+          frame.shows("› Round 3") &&
+          frame.shows("── Round 3") &&
+          frame.shows(replies[2]),
+      );
+      expect(head.rows.at(-1)).toContain("> [live]");
+      for (const size of [{ columns: 200, rows: 61 }, TALL]) {
+        yield* page.resize(size);
+        const kept = yield* page.until(
+          `the Round 3 reading at ${size.columns}x${size.rows}`,
+          (frame) => frame.rows.length === size.rows,
+        );
+        expect(kept.rows.at(-1)).toContain("> [live]");
+        expect(kept.shows("› Round 3")).toBe(true);
+        expect(kept.shows("── Round 3")).toBe(true);
+      }
+      yield* leave(page);
+    });
+
+    // A settled execution reopened and returned to its head runs nothing.
+    expect(cold.prompts).toEqual([]);
+    expect(cold.started).toBe(false);
   });
 
   it("J3: a location this host cannot read refuses before any replay", function* () {
@@ -1892,19 +1991,14 @@ function* chooseCatalogRow(page: ReplPage, name: string): Operation<void> {
   yield* page.until("the catalog closing", (one) => !drawerOpen(one));
 }
 
-function historyMarkers(one: ScreenReading): string[] {
-  return drawerLines(one)
-    .filter((row) => /(?:admitted|recorded)/.test(row))
-    .map((row) => row.trim());
+/** Every retained position this command's Journal holds, by kind and marker. */
+function* retainedPositions(page: ReplPage): Operation<string[]> {
+  const { model } = yield* mountedReading(page.repl);
+  return model.checkpoints.map((checkpoint) => `${checkpoint.kind} ${checkpoint.marker}`);
 }
 
 function readingRetained(one: ScreenReading): boolean {
   return readsHistoryPosition(one);
-}
-
-function* chooseMarker(page: ReplPage, name: string): Operation<void> {
-  yield* page.press(name, { rightOf: "[Rounds]" });
-  yield* page.until("the retained position", readingRetained);
 }
 
 function entryMarked(one: ScreenReading, entry: string): boolean {

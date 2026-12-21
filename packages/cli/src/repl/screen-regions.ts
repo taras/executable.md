@@ -200,10 +200,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
       ...(key.startsWith("drawer:field:") ? { anchor: true } : {}),
     };
   }
-  if (key === "footer:history" || key === "footer:top:history") {
-    return { region: DRAWER_EXIT_REGION, entry: 0 };
-  }
-  if (key === "footer:exit" || key === "footer:top:exit") {
+  if (key === "footer:exit") {
     return { region: DRAWER_EXIT_REGION };
   }
   if (key === "drawer:configure:close") {
@@ -212,7 +209,7 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
   if (key === "drawer:close") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS], entry: 1 };
   }
-  if (key === "drawer:history:positions" || key === "drawer:configure:refresh") {
+  if (key === "drawer:configure:refresh") {
     return { region: DRAWER_ACTIONS_REGION, groups: [FIXED_ACTIONS] };
   }
   if (key === "drawer:sidekick:stop" || key === "drawer:permission:requested") {

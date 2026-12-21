@@ -13,7 +13,6 @@ import {
   typed,
   draftText,
   draftShows,
-  openHistoryPositions,
   selectPane,
   openConfigure,
   replaceAgent,
@@ -771,9 +770,11 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the middle Draft caret before History", (one) => draftShows(one, "draf!t"));
     yield* page.key("Backspace");
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
-    yield* openHistoryPositions(page);
-    yield* page.key("Escape");
-    yield* page.until("History closed", (one) => !one.shows("[close]") && one.shows(">History"));
+    // Inline History takes focus away from the editor without changing the reading.
+    yield* page.press("History", { onRow: "[exit]" });
+    yield* page.until("History ranges focused", (one) =>
+      /^\s*>\s*History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
+    );
     yield* intoDraft(page);
     yield* page.type("!");
     yield* page.until("the saved middle Draft caret", (one) => draftShows(one, "draf!t"));

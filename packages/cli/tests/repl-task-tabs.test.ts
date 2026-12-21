@@ -1,4 +1,3 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
 import { sleep } from "effection";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
@@ -210,14 +209,14 @@ for (const size of [
         yield* page.until("History returns below the submitted Round", (one) =>
           one.shows("History"),
         );
+        yield* page.press("History", { onRow: "[exit]" });
+        yield* page.until("History ranges open over the held queue, keeping focus", (one) =>
+          /^\s*>History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
+        );
+      } else {
+        // No Round has been admitted, so there is no History to open.
+        expect(page.screen().rows.at(-1)).not.toMatch(/\bHistory\b/);
       }
-      yield* openHistoryRounds(page);
-      yield* page.until("History over held queue", (one) => one.shows("[close]"));
-      yield* page.key("Escape");
-      yield* page.until(
-        "History launcher receives focus over the held queue",
-        (one) => !one.shows("[close]") && one.shows(">History"),
-      );
       expect(composerHolds(page.screen(), "kept message")).toBe(true);
       expect(page.repl.fake.prompts).toHaveLength(1);
       capture(page, "queue-after-history");

@@ -39,7 +39,7 @@ import {
   prepareRail,
   SELECTED_HEAD,
 } from "../src/repl/history-rail.ts";
-import { HEAD_LABELS, headOf, navigationOf, numbered, pointLabel } from "../src/repl/navigation.ts";
+import { HEAD_LABELS, headOf, navigationOf, numbered } from "../src/repl/navigation.ts";
 import type { ReplHistoryNavigation, ReplHeadState } from "../src/repl/navigation.ts";
 import type { ReplCheckpoint, ReplModel } from "../src/repl/model.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
@@ -668,7 +668,7 @@ describe("H1 — two positions the rail draws as one mark select different conte
 });
 
 describe("H1/H5 — every retained position keeps its own identity", () => {
-  it("says what each kind is, with its full ordinal and entry number", function* () {
+  it("numbers each kind with its full ordinal and entry number", function* () {
     const navigation = history([
       "entry",
       "scope",
@@ -680,18 +680,16 @@ describe("H1/H5 — every retained position keeps its own identity", () => {
       "entry",
       "terminal",
     ]);
-    expect(
-      numbered(navigation).map((one) => pointLabel(one.point, one.ordinal, one.entry)),
-    ).toEqual([
-      "1 · Entry 1 admitted",
-      "2 · Component admitted",
-      "3 · Bindings recorded",
-      "4 · Generated XMD admitted",
-      "5 · Answer recorded",
-      "6 · Agent turn recorded",
-      "7 · Entry outcome recorded",
-      "8 · Entry 2 admitted",
-      "9 · Entry outcome recorded",
+    expect(numbered(navigation).map((one) => [one.ordinal, one.point.kind, one.entry])).toEqual([
+      [1, "entry", 1],
+      [2, "scope", 1],
+      [3, "binding", 1],
+      [4, "generated", 1],
+      [5, "elicit", 1],
+      [6, "agent", 1],
+      [7, "terminal", 1],
+      [8, "entry", 2],
+      [9, "terminal", 2],
     ]);
   });
 

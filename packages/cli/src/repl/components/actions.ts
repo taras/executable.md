@@ -15,7 +15,7 @@ import type { TabInput } from "../tabs.ts";
 
 import type { ReplCaret } from "../caret.ts";
 
-import type { ReplBindingsView, ReplDrawerRef, ReplPane, ReplSurface } from "../route.ts";
+import type { ReplBindingsView, ReplOpenableDrawer, ReplPane, ReplSurface } from "../route.ts";
 
 /** The keys a field keeps for its own caret. */
 export type ReplCaretKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "Home" | "End";
@@ -198,7 +198,7 @@ export type ReplAction =
       readonly revealEntries?: true;
       readonly fromReceipt?: true;
     }
-  | { readonly kind: "open-drawer"; readonly drawer: ReplDrawerRef }
+  | { readonly kind: "open-drawer"; readonly drawer: ReplOpenableDrawer }
   | {
       readonly kind: "inspect-sidekick";
       readonly target: "feedback" | "exchange" | "person";
@@ -219,7 +219,6 @@ export type ReplAction =
     }
   | { readonly kind: "close-drawer" }
   /** Freeze the view at one history position. */
-  | { readonly kind: "history-positions"; readonly marker?: string }
   | { readonly kind: "select-marker"; readonly marker: string }
   /**
    * Return to the Journal head.
