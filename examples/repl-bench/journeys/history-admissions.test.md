@@ -36,14 +36,16 @@
           <Terminal.Click at={back} />
           <Terminal.WaitForText text="> 11 ✓" row={35} />
           <Terminal.WaitForText text="History" row={35} as="historyButton" />
-          <Terminal.WaitForText text="[exit]" row={35} as="exit" />
+          <Terminal.WaitForText text="[live]" row={35} present={false} />
 
           <Each in={[12, 13, 14, 15]} let="n">
             <XMD.Repl.SidekickPrompt text={"Check parcel " + n + "."} />
             <Terminal.WaitForText text={"11/" + n} />
             <Let as="recent" value={Array.from({length: 10}, (_, i) => n - 9 + i)} />
             <Let as="chips" value={recent.map(id => (id === 11 ? "> " : "  ") + id + " ✓").join("")} />
-            <Terminal.WaitForText text={("History " + chips).padEnd(exit.column - historyButton.column)} at={historyButton} />
+            <Terminal.WaitForText text="[live]" row={35} />
+            <Terminal.WaitForText text="[exit]" row={35} as="exitBesideLive" />
+            <Terminal.WaitForText text={("History " + chips).padEnd(exitBesideLive.column - historyButton.column)} at={historyButton} />
             <Terminal.WaitForText text="Source marker 6:" row={anchor.row} />
           </Each>
 

@@ -3644,7 +3644,7 @@ const EVERY_ACTION: readonly ReplAction[] = Object.freeze([
   { kind: "submit" },
   { kind: "select-surface", surface: "entries" },
   { kind: "select-scope", scopes: ["entry-1"] },
-  { kind: "open-drawer", drawer: { kind: "history" } },
+  { kind: "open-drawer", drawer: { kind: "binding", name: "count" } },
   { kind: "close-drawer" },
   { kind: "select-marker", marker: "yield:root:0" },
   { kind: "go-live" },

@@ -24,7 +24,7 @@
   <AssertEquals actual={closed.exitCode} expected={0} />
 </Test>
 
-<Test name="History wheel and keyboard preserve a held Sidekick answer and reach its final outcome" timeout="120s">
+<Test name="A held Sidekick answer keeps its value while History reads an earlier Round" timeout="120s">
   <ReplBench scenario="examples/repl-bench/fixtures/repl-sidekick-held-history.md" columns={120} rows={30}>
     <Each in={[0,1,2,3,4,5,6,7,8,9,10,11]} let="index">
       <Repl.Focus.Draft />
@@ -56,51 +56,26 @@
     <ReplBench.WaitForText text="> [submit]" />
     <ReplBench.WaitForText text="Bg row 0" at={background} />
     <ReplBench.WaitForText text="held-value" />
-    <ReplBench.Key key="Shift+Tab" />
-    <ReplBench.WaitForText text="History" as="history" />
-    <ReplBench.Click at={history} />
-    <ReplBench.WaitForText text="[Positions]" as="positions" />
-    <ReplBench.Click at={positions} />
-    <ReplBench.WaitForText text="[submit]" present={false} />
-    <ReplBench.Region name="history">
-      <ReplBench.WaitForText text="> 24 · Entry outcome recorded" />
-      <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text="> [close]" />
-      <ReplBench.WaitForText text="24 · Entry outcome recorded" as="marker" />
-      <ReplBench.Scroll delta={1} at={marker} />
-      <ReplBench.WaitForText text="24 · Entry outcome recorded" present={false} />
-      <ReplBench.Scroll delta={-1} at={marker} />
-      <ReplBench.WaitForText text="24 · Entry outcome recorded" at={marker} />
-      <ReplBench.Scroll delta={25} at={marker} />
-      <ReplBench.WaitForText text="1 · Entry 1 admitted" />
-    </ReplBench.Region>
-    <ReplBench.WaitForText text="[live]" present={false} />
-    <ReplBench.Region name="history">
-      <ReplBench.Scroll delta={-25} at={marker} />
-      <ReplBench.WaitForText text="24 · Entry outcome recorded" at={marker} />
-    </ReplBench.Region>
-    <ReplBench.WaitForText text="> [close]" />
-    <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="[submit]" />
-    <ReplBench.WaitForText text=">  = held-value" />
+    <ReplBench.WaitForText text="History" row={29} present={false} />
 
-    <ReplBench.Click at={history} />
-    <ReplBench.WaitForText text="[Positions]" as="positions" />
-    <ReplBench.Click at={positions} />
+    <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="[submit]" present={false} />
-    <ReplBench.WaitForText text="> 24 · Entry outcome recorded" />
-    <Each in={[23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1]} let="row">
-      <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text={"> "+row+" · Entry "+(row%2===0?"outcome recorded":((row+1)/2)+" admitted")} />
-    </Each>
-    <ReplBench.WaitForText text="[live]" present={false} />
-    <ReplBench.Key key="ArrowUp" />
-    <ReplBench.WaitForText text="> 2 · Entry outcome recorded" />
-    <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="[live]" />
+    <ReplBench.WaitForText text="History" row={29} as="history" />
+    <ReplBench.Click at={history} />
+    <ReplBench.WaitForText text="1–2" row={29} as="olderRange" />
+    <ReplBench.Click at={olderRange} />
+    <ReplBench.WaitForText text="1 ✓" row={29} as="olderRound" />
+    <ReplBench.Click at={olderRound} />
+    <ReplBench.WaitForText text=">Round 1" row={29} />
+    <ReplBench.WaitForText text="[live]" row={29} as="live" />
     <ReplBench.SidekickStatus as="sidekick" />
     <AssertEquals actual={sidekick.messages.length} expected={2} />
     <AssertEquals actual={sidekick.canonical[0].attempted.length} expected={1} />
     <AssertEquals actual={sidekick.questionPending} expected={true} />
+
+    <ReplBench.Click at={live} />
+    <ReplBench.WaitForText text="> [live]" row={29} />
+    <Repl.Sidekick.OpenAnswer />
+    <ReplBench.WaitForText text=">  = held-value" />
   </ReplBench>
 </Test>

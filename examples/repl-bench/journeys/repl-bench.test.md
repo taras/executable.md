@@ -98,10 +98,20 @@
     <Repl.Focus.History />
     <ReplBench.WaitForText text=">History" />
     <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text=">History" />
+    <ReplBench.WaitForText text="[close]" present={false} />
+    <Repl.Focus.SelectedWork />
+    <ReplBench.WaitForText text="> › No Round yet" />
+    <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="[close]" />
     <ReplBench.Type text="stray input" />
     <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="[close]" present={false} />
+    <Repl.Focus.Draft />
+    <ReplBench.WaitForText text="> + New Round" />
+    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="> New round draft" />
+    <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Rounds" row={1} />
     <ReplBench.WaitForText text="Discard" row={19} />

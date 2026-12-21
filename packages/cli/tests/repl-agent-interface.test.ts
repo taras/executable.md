@@ -2085,11 +2085,11 @@ describe("U3 — what each accepted frame mounts, and nothing else", () => {
       },
     ));
 
-  it("U3: the permission drawer traps focus, keeps History inside it and hides what is behind", () =>
+  it("U3: the permission drawer traps focus, offers no History launcher and hides what is behind", () =>
     captureReplEntry(
       {
         owner: OWNER,
-        name: "U3: the permission drawer traps focus, keeps History inside it and hides what is behind",
+        name: "U3: the permission drawer traps focus, offers no History launcher and hides what is behind",
       },
       "agent-interface",
       INLINE_SOURCE_PATH,
@@ -2123,24 +2123,26 @@ describe("U3 — what each accepted frame mounts, and nothing else", () => {
           liveReading(session),
           yield* admissionOf(standing, session, WIDE),
         ).state;
-        yield* applied(tree, reading(opened, session, WIDE));
+        const modal = yield* drawn(tree, reading(opened, session, WIDE));
 
         const cycle: string[] = [];
         for (let press = 0; press < 3; press += 1) {
           cycle.push(keyed(tree) ?? "");
           yield* tree.dispatch({ kind: "key", key: "Tab" });
         }
-        expect(cycle).toEqual(["drawer:permission:choice:once", "drawer:close", "footer:history"]);
+        expect(cycle).toEqual(["drawer:permission:choice:once", "drawer:close", "footer:exit"]);
         expect(keyed(tree)).toBe("drawer:permission:choice:once");
         yield* tree.dispatch({ kind: "key", key: "Backtab" });
-        yield* tree.dispatch({ kind: "key", key: "ArrowRight" });
         expect(keyed(tree)).toBe("footer:exit");
+        expect(modal.targetable("footer:exit")).toBe(true);
+        // History offers no launcher under a modal: nothing mounted, placed or aimed at.
+        expect(modal.keys.filter((key) => key.startsWith("footer:history"))).toEqual([]);
         expect(
           tree
             .mounted()
             .map((id) => tree.keyOf(id))
-            .filter((key) => key === "footer:history"),
-        ).toHaveLength(1);
+            .filter((key) => key?.startsWith("footer:history")),
+        ).toEqual([]);
         // And a pointer at what the drawer covers reaches nothing.
         const blocked = yield* tree.dispatch({
           kind: "pointer",
@@ -4121,26 +4123,24 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
     const retired = session.agent.requests[0]?.key ?? "";
 
-    // Under the History drawer the request is offered, not opened.
-    const history = Object.freeze({
-      ...initialState("agents"),
-      route: Object.freeze({
-        ...initialState("agents").route,
-        drawers: Object.freeze([{ kind: "history" as const }]),
-      }),
-    });
-    const offered = yield* describedBy(reading(history, session));
+    // Under another modal, the Entries catalog, the request is offered, not opened.
+    const covered = Object.freeze({ ...initialState("agents"), catalog: true });
+    const offered = yield* describedBy(
+      withWorkspace(reading(covered, session), workspaceOf(session.model)),
+    );
     expect(offered.some((one) => one.key === "drawer:permission:requested")).toBe(true);
 
     // The request goes without a decision from this screen.
     expect(session.permissions.choose(retired, "once")).toBe(true);
     yield* until(session, "the request gone", () => session.agent.requests.length === 0);
-    const after = yield* describedBy(reading(history, session));
+    const after = yield* describedBy(
+      withWorkspace(reading(covered, session), workspaceOf(session.model)),
+    );
     expect(after.some((one) => one.key === "drawer:permission:requested")).toBe(false);
 
     // A late activation and a late choice name the retired key and do nothing.
     const late = reduceRepl(
-      history,
+      covered,
       { kind: "select-permission", request: retired },
       session.model,
       liveReading(session),

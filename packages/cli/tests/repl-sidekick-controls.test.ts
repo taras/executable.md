@@ -138,6 +138,7 @@ import {
   initialRevisions,
   reserve,
   resolved,
+  stillAdmissible,
   submittable,
 } from "../src/repl/sidekick/gate.ts";
 import {
@@ -1197,6 +1198,26 @@ describe("Tier R3 — one gate decides who may take the next entry", () => {
       const frozen = submittable(by, { ...empty, live: false, draft: "something" });
       expect(frozen.ok).toBe(false);
       expect(frozen.ok === false && frozen.error.message).toContain("frozen at an earlier history");
+    }
+    // A direct request is refused on the same frozen terms; its text arrives
+    // with the request, so an empty draft does not stop it.
+    expect(submittable("direct", empty).ok).toBe(true);
+    const direct = submittable("direct", { ...empty, live: false });
+    expect(direct.ok === false && direct.error.message).toContain("frozen at an earlier history");
+  });
+
+  it("R3: a view frozen during preflight admits no submitter's reservation", function* () {
+    const facts = {
+      live: true,
+      revisions: initialRevisions(),
+      takenOver: false,
+      draft: "something",
+    };
+    for (const by of ["person", "sidekick", "direct"] as const) {
+      const held = reserve(by, facts, { entry: "entry-1", ordinal: 0 });
+      expect(stillAdmissible(held, facts).ok).toBe(true);
+      const moved = stillAdmissible(held, { ...facts, live: false });
+      expect(moved.ok === false && moved.error.message).toContain("moved away from the live head");
     }
   });
 });

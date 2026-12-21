@@ -147,7 +147,7 @@ import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
-import { HEAD_LABELS, NO_NAVIGATION, numbered, pointLabel } from "./navigation.ts";
+import { HEAD_LABELS, NO_NAVIGATION, numbered } from "./navigation.ts";
 import { entryKey } from "./entries.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
@@ -1384,7 +1384,6 @@ export interface ReplState {
   readonly sidekickTab?: string;
   readonly lastSidekickTab?: string;
   readonly tabOffsets?: ReadonlyMap<string, number>;
-  readonly heldHistory?: true;
   /**
    * The route a permission drawer interrupted, held while that request is answered.
    *
@@ -1394,11 +1393,9 @@ export interface ReplState {
    */
   readonly permissionReturn?: {
     readonly route: ReplRoute;
-    readonly heldHistory: true | undefined;
     /** The control that held focus in the interrupted modal, where known. */
     readonly focus?: string;
   };
-  readonly historyPositions?: boolean;
   /**
    * The Round whose group inline History asked the visible Sessions or
    * Transcript tab to show: one entry, or the newest Round on returning Live.
@@ -1741,7 +1738,7 @@ export interface ReplView {
    * band is a map of the whole recorded order, because the positions after
    * the selected one are where a reader can go next. It is a marker and a
    * kind each — nothing a later position holds crosses — and it reaches the
-   * band and the History drawer only. Every other pane gets the prefix.
+   * History band only. Every other pane gets the prefix.
    */
   readonly navigation: ReplHistoryNavigation;
   readonly selection: ReplSelection;
@@ -2292,7 +2289,7 @@ function delegationTarget(
 /**
  * The modal a permission drawer interrupted, given back once that request is over.
  *
- * Its route and held History come back exactly as they were. Its typed values
+ * Its route comes back exactly as it was. Its typed values
  * never left their own state members, so returning restores the input that was
  * interrupted rather than a fresh form.
  */
@@ -2306,7 +2303,6 @@ function permissionReturned(state: ReplState): ReplState {
     ...rest,
     permission: undefined,
     route: held.route,
-    heldHistory: held.heldHistory,
     restore:
       held.focus === undefined ? undefined : Object.freeze({ kind: "reveal", key: held.focus }),
     viewports: Object.freeze({ ...state.viewports, permission: 0 }),
@@ -2356,9 +2352,7 @@ export function permissionPresentable(state: ReplState, focused?: string): boole
  * rather than a selection.
  *
  * Everything else stands: the draft, the surface, the conversation filter and
- * the marker itself. The drawers that go are the two that open over a scope; the
- * History drawer is how a person reached this position and belongs to no scope
- * at all.
+ * the marker itself. The drawers that go are the ones that open over a scope.
  *
  * Only at a frozen position, and only when the entry is really absent. A
  * directly opened location naming an entry its prefix never admitted refuses
@@ -2380,9 +2374,7 @@ export function withoutAbsentEntry(state: ReplState, model: ReplModel): ReplStat
       scopes: Object.freeze([]),
       tab: undefined,
       drawers: Object.freeze(
-        state.route.drawers.filter(
-          (drawer) => drawer.kind === "history" || drawer.kind === "live-permission",
-        ),
+        state.route.drawers.filter((drawer) => drawer.kind === "live-permission"),
       ),
     }),
   });
@@ -2438,9 +2430,17 @@ export function stateFor(location: string): Result<ReplState> {
   if (!decoded.ok) {
     return decoded;
   }
+  // A saved `+history` opens nothing, so the route this state adopts and every
+  // location it later prints omits it.
+  const route = decoded.value.drawers.some((drawer) => drawer.kind === "history")
+    ? Object.freeze({
+        ...decoded.value,
+        drawers: Object.freeze(decoded.value.drawers.filter((drawer) => drawer.kind !== "history")),
+      })
+    : decoded.value;
   return Ok(
     Object.freeze({
-      route: decoded.value,
+      route,
       draft: decoded.value.draft ?? "",
       draftOpen:
         decoded.value.draft !== undefined &&
@@ -3114,8 +3114,6 @@ export function reduceRepl(
           scopes: [action.entry],
           receipt: undefined,
           tab: action.tab,
-          at: undefined,
-          inspect: false,
           step: undefined,
           view: undefined,
           drawers: [],
@@ -3308,18 +3306,8 @@ export function reduceRepl(
       // screen it was never in front of.
       const owning = surfaceForDrawer(action.drawer);
       const crossing = owning !== state.route.surface;
-      const heldHistory =
-        action.drawer.kind === "history" &&
-        (state.route.drawers.length > 0 ||
-          state.configuring.open ||
-          state.asking?.open === true ||
-          state.catalog);
       return navigate(
-        heldHistory
-          ? { ...state, heldHistory: true, historyPositions: false, historyLevel: undefined }
-          : action.drawer.kind === "history"
-            ? { ...state, historyPositions: false, historyLevel: undefined }
-            : state,
+        state,
         model,
         {
           ...state.route,
@@ -3536,42 +3524,7 @@ export function reduceRepl(
         };
       }
       const remaining = Object.freeze(state.route.drawers.slice(0, -1));
-      const closed = navigate(
-        {
-          ...state,
-          heldHistory: remaining.at(-1)?.kind === "history" ? state.heldHistory : undefined,
-        },
-        model,
-        { ...state.route, drawers: remaining },
-        live,
-      );
-      if (
-        closing.kind === "history" &&
-        (state.configuring.open || state.asking?.open === true || remaining.length > 0)
-      ) {
-        return {
-          ...closed,
-          state: Object.freeze({
-            ...closed.state,
-            restore:
-              state.configuring.open && remaining.length === 0
-                ? Object.freeze({ kind: "reveal", key: "drawer:configure:agent" })
-                : undefined,
-          }),
-        };
-      }
-      if (closing.kind === "history") {
-        return {
-          ...closed,
-          state: Object.freeze({
-            ...closed.state,
-            restore: Object.freeze({
-              kind: "reveal",
-              key: remaining.length === 0 ? "footer:history" : "footer:top:history",
-            }),
-          }),
-        };
-      }
+      const closed = navigate(state, model, { ...state.route, drawers: remaining }, live);
       // Dismissing the question's drawer discards what was typed into it. It is
       // not an answer, and keeping it would offer it again as though it were.
       return closing.kind === "live-elicit"
@@ -3731,7 +3684,8 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: Object.freeze([action.entry]),
-          at: undefined,
+          // The position and its inspect flag carry over: a frozen reading opens
+          // the Round inside its own prefix.
           view: undefined,
           tab: "output",
           step: undefined,
@@ -3784,7 +3738,8 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: Object.freeze([action.entry]),
-          at: undefined,
+          // The position and its inspect flag carry over: a frozen reading opens
+          // the Round inside its own prefix.
           view: undefined,
           tab: "output",
           step: undefined,
@@ -4059,11 +4014,7 @@ export function reduceRepl(
         ...state,
         ...(interrupting
           ? {
-              permissionReturn: Object.freeze({
-                route: state.route,
-                heldHistory: state.heldHistory,
-              }),
-              heldHistory: undefined,
+              permissionReturn: Object.freeze({ route: state.route }),
             }
           : {}),
         permission: action.request,
@@ -4147,22 +4098,6 @@ export function reduceRepl(
         },
       };
     }
-    case "history-positions":
-      return settled({
-        ...state,
-        historyPositions: !state.historyPositions,
-        viewports: {
-          ...state.viewports,
-          readings: {
-            ...state.viewports.readings,
-            [readingKeyOf(state, { kind: "history" }) ?? ""]: 0,
-          },
-        },
-        restore:
-          action.marker === undefined
-            ? undefined
-            : Object.freeze({ kind: "reveal", key: `drawer:marker:${action.marker}` }),
-      });
     case "select-marker": {
       // Adopted rather than resolved here: a position is a *different reading* of
       // the file, and this model is the one the view being left was built from.
@@ -4737,7 +4672,6 @@ function editCaret(
   if (action.purpose !== undefined) {
     const top = state.route.drawers.at(-1);
     const available =
-      !state.heldHistory &&
       !state.catalog &&
       (action.purpose === "sidekick-answer"
         ? top === undefined &&
@@ -4813,7 +4747,6 @@ function copyCaretSelection(
   presented: ReplPresented | undefined,
 ): ReplTransition {
   if (
-    state.heldHistory ||
     state.catalog ||
     state.route.drawers.length > 0 ||
     presented !== undefined ||
@@ -7650,8 +7583,8 @@ function drawerState(view: ReplView, readiness: ReplReadiness): string {
  *
  * Classified by the focused node first, and by the drawer it sits in only after
  * every node it could be has been ruled out. The order is the whole point: a
- * permission drawer reparents the footer's own way out and way to History into
- * itself, so asking the *drawer* what Enter does would tell somebody standing on
+ * permission drawer reparents the footer's own way out into itself, so asking
+ * the *drawer* what Enter does would tell somebody standing on
  * `[exit]` that Enter decides a permission — and the next thing they do is press
  * it. A drawer's ring is not all one kind of control, so neither is this answer.
  */
@@ -7660,10 +7593,7 @@ function primaryAction(view: ReplView, narrow: boolean): string {
   if (focused?.endsWith(":anchor")) {
     return "Enter does nothing";
   }
-  if (focused === "footer:history" || focused === "footer:top:history") {
-    return narrow ? "Enter opens" : "Enter opens History";
-  }
-  if (focused === "footer:exit" || focused === "footer:top:exit") {
+  if (focused === "footer:exit") {
     return "Enter exits";
   }
   if (focused === "drawer:configure:agent" || focused === "drawer:configure:apply") {
@@ -8629,30 +8559,43 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     model.entries.length > 0 &&
     !modalOpen(view);
   const level = inlineHistory ? visibleHistoryLevel(view) : undefined;
-  const history = row(
-    "footer:history",
-    level?.level === "steps" ? `Round ${level.order}` : "History",
-    level?.level === "steps"
-      ? {
-          select: "history-level",
-          level: "rounds",
-          end: level.end,
-          focus: "rail:round:" + level.order,
-        }
-      : inlineHistory
-        ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
-        : { select: "history" },
-    styleOf("button-title", { inspected }),
-    {
-      here: view.focused,
-      button: true,
-      ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
-    },
-  );
-  // The way out, on every screen and in every state. Like `History` it is one
-  // node: while a drawer is mounted it is reparented into the modal branch, so it
-  // stays reachable without reaching past the focus trap, and layout still draws
-  // it in the footer where it always is.
+  // The empty live workspace keeps History as a place focus can go, so the
+  // footer and the History shortcut stay where they will be once a Round is
+  // admitted; with nothing to open, activating it only keeps focus there.
+  const emptyHistory =
+    workspace !== undefined &&
+    state.route.at === undefined &&
+    model.entries.length === 0 &&
+    !modalOpen(view);
+  // A frozen prefix keeps its inert map and `[live]`, and a covered screen
+  // offers no launcher.
+  const history =
+    inlineHistory || emptyHistory
+      ? row(
+          "footer:history",
+          level?.level === "steps" ? `Round ${level.order}` : "History",
+          level?.level === "steps"
+            ? {
+                select: "history-level",
+                level: "rounds",
+                end: level.end,
+                focus: "rail:round:" + level.order,
+              }
+            : inlineHistory
+              ? { select: "history-level", level: "ranges", end: model.entries.at(-1)?.order ?? 0 }
+              : { select: "reveal", key: "footer:history" },
+          styleOf("button-title", { inspected }),
+          {
+            here: view.focused,
+            button: true,
+            ...(focusClaim(view) === "footer:history" ? { focus: true } : {}),
+          },
+        )
+      : undefined;
+  // The way out, on every screen and in every state. It is one node: while a
+  // drawer is mounted it is reparented into the modal branch, so it stays
+  // reachable without reaching past the focus trap, and layout still draws it
+  // in the footer where it always is.
   const exit = row(
     "footer:exit",
     view.detachable === true ? "[detach]" : "[exit]",
@@ -8678,21 +8621,15 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const drawable = profileFor(view.size) !== "too-small";
   const modal = modalOpen(view);
   if (!modal) {
-    if (offering("footer:history")) {
+    if (history !== undefined && offering("footer:history")) {
       items.push(history);
-      if (
-        workspace !== undefined &&
-        view.state.route.at === undefined &&
-        model.entries.length > 0
-      ) {
-        const width = context.wideHistoryMap ?? context.historySplit?.map;
-        for (const item of historyItems(view, width)) {
-          items.push(
-            item.action
-              ? row(item.key, item.label, item.action, item.style, { here: view.focused, claim })
-              : line(item.key, "  " + item.label, item.style),
-          );
-        }
+      const width = context.wideHistoryMap ?? context.historySplit?.map;
+      for (const item of inlineHistory ? historyItems(view, width) : []) {
+        items.push(
+          item.action
+            ? row(item.key, item.label, item.action, item.style, { here: view.focused, claim })
+            : line(item.key, "  " + item.label, item.style),
+        );
       }
     }
     if (drawable && offering("footer:exit")) {
@@ -8701,8 +8638,12 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   }
   // Returning to the head keeps `[live]` while it holds focus, or is about to,
   // so the control that was used still has it; it goes once focus moves on.
+  // An older Round read at the head offers it too, as the way back to the newest.
   if (
     (state.route.at !== undefined ||
+      (workspace !== undefined &&
+        model.entries.length > 0 &&
+        workspaceEntry(view) !== model.entries.at(-1)) ||
       (state.pinnedDocument !== undefined && view.roundDocument === state.pinnedDocument) ||
       view.focused === "footer:live" ||
       focusClaim(view) === "footer:live") &&
@@ -8886,7 +8827,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     );
   }
 
-  const drawer = drawerFor(view, context, history, exit, drawable);
+  const drawer = drawerFor(view, context, exit, drawable);
   if (drawer === undefined) {
     return { items, rows: items };
   }
@@ -10673,11 +10614,7 @@ export type ReplPresented =
   | { readonly kind: "configure" };
 
 export function presentedDrawer(view: ReplView): ReplPresented | undefined {
-  if (
-    !view.state.heldHistory &&
-    view.selection.drawers.at(-1)?.kind === "live-elicit" &&
-    view.live.question !== undefined
-  ) {
+  if (view.selection.drawers.at(-1)?.kind === "live-elicit" && view.live.question !== undefined) {
     return { kind: "entry-question", question: view.live.question };
   }
   const asking = presentedAsking(view);
@@ -10842,27 +10779,16 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
 function drawerFor(
   view: ReplView,
   context: ReplPresentationContext,
-  history: Described,
   exit: Described,
   drawable: boolean,
 ): { readonly drawer: Described; readonly rows: readonly Described[] } | undefined {
-  const held: DrawerContent | undefined =
-    context.measuring && view.selection.drawers.at(-1)?.kind === "history"
-      ? {
-          title: "History",
-          titleStyle: styleOf("drawer-title"),
-          dismissing: undefined,
-          entering: false,
-          content: [],
-        }
-      : drawerContent(
-          view,
-          context.widths?.drawer ?? 0,
-          context.preview,
-          context.notices,
-          context.details,
-          context.admission.windows.get(DRAWER_WINDOW) ?? { from: 0, count: 0 },
-        );
+  const held = drawerContent(
+    view,
+    context.widths?.drawer ?? 0,
+    context.preview,
+    context.notices,
+    context.details,
+  );
   if (held === undefined) {
     return undefined;
   }
@@ -10884,8 +10810,6 @@ function drawerFor(
   const catalog = presentedCatalog(view);
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
-  const overHeld =
-    view.selection.drawers.at(-1)?.kind === "history" && view.state.heldHistory === true;
   const rows: Described[] = [];
   const reveals = catalog
     ? (from: number, count: number) => catalogReveals(content, from, count)
@@ -10901,20 +10825,16 @@ function drawerFor(
           from,
           count,
         );
-  const admitted = held.historyWindowed
-    ? content.map((one) => one.described)
-    : windowed(content, context, entering, view.focused, asking, reveals);
+  const admitted = windowed(content, context, entering, view.focused, asking, reveals);
   const readings =
-    view.selection.drawers.at(-1)?.kind === "history" && !view.state.historyPositions
+    configuring &&
+    view.focused !== "drawer:reading:anchor" &&
+    admitted.some((one) => {
+      const read = readDescription(one.description);
+      return isControl(read.component, read.input);
+    })
       ? admitted
-      : configuring &&
-          view.focused !== "drawer:reading:anchor" &&
-          admitted.some((one) => {
-            const read = readDescription(one.description);
-            return isControl(read.component, read.input);
-          })
-        ? admitted
-        : anchored(admitted, "drawer:reading:anchor", "drawer", view.focused);
+      : anchored(admitted, "drawer:reading:anchor", "drawer", view.focused);
   for (const placed of readings) {
     rows.push(placed);
   }
@@ -10928,8 +10848,7 @@ function drawerFor(
   const offered = (key: string): boolean =>
     !historyFooterVisible(view)
       ? key === "footer:exit"
-      : context.measuring ||
-        context.admission.actions.has(overHeld ? key.replace("footer:", "footer:top:") : key);
+      : context.measuring || context.admission.actions.has(key);
   // Stop, where the Sidekick's own pane would have offered it. Its own row of
   // this form rather than the pane's row mounted inside it: a reparented node
   // keeps its focus stop and loses its cell, and a control somebody cannot see
@@ -11002,30 +10921,8 @@ function drawerFor(
       ),
     );
   }
-  if (!inline && offered("footer:history")) {
-    rows.push(history);
-  }
   if (!inline && drawable && offered("footer:exit")) {
     rows.push(exit);
-  }
-  if (view.selection.drawers.at(-1)?.kind === "history") {
-    const marker = (
-      view.state.historyPositions
-        ? [...view.navigation.checkpoints].reverse().find((one) => one.kind === "entry")
-        : view.navigation.checkpoints.at(-1)
-    )?.marker;
-    rows.push(
-      row(
-        "drawer:history:positions",
-        view.state.historyPositions ? "[Rounds]" : "[Positions]",
-        {
-          select: "history-positions",
-          ...(marker === undefined ? {} : { marker }),
-        },
-        styleOf("action"),
-        { here: view.focused },
-      ),
-    );
   }
   if (
     !configuring &&
@@ -11050,35 +10947,9 @@ function drawerFor(
       ),
     );
   }
-  const visibleRows = overHeld
-    ? rows.map((one) => {
-        if (one.key !== "footer:history" && one.key !== "footer:exit") {
-          return one;
-        }
-        const read = readDescription(one.description);
-        const key = one.key.replace("footer:", "footer:top:");
-        return {
-          ...one,
-          key,
-          description: describeNode<ReplAction>({
-            key,
-            component: read.component,
-            input: read.input,
-          }),
-        };
-      })
-    : rows;
-  const covered = (one: Described) => {
-    const read = readDescription(one.description);
-    return describeNode<ReplAction>({
-      key: read.key,
-      component: read.component,
-      input: { ...fields(read.input), covered: true },
-    });
-  };
   const contentKeys = new Set(readings.map((one) => one.key));
-  const viewportRows = visibleRows.filter((one) => contentKeys.has(one.key));
-  const fixedRows = visibleRows.filter((one) => !contentKeys.has(one.key));
+  const viewportRows = rows.filter((one) => contentKeys.has(one.key));
+  const fixedRows = rows.filter((one) => !contentKeys.has(one.key));
   const viewport = describeNode<ReplAction>({
     key: "viewport:drawer",
     component: VIEWPORT,
@@ -11092,19 +10963,6 @@ function drawerFor(
     // target belongs to the active modal while that modal owns input.
     ...(context.headerRefusalWindow !== undefined && !inline ? [refusalViewport()] : []),
   ];
-  const children = overHeld
-    ? [
-        covered(history),
-        covered(exit),
-        describeNode<ReplAction>({
-          key: "drawer:history",
-          component: DRAWER,
-          input: { label: "" },
-          modal: true,
-          children: viewportChildren,
-        }),
-      ]
-    : viewportChildren;
   const drawer: Described = {
     key: "drawer:open",
     style: titleStyle,
@@ -11112,11 +10970,11 @@ function drawerFor(
       key: "drawer:open",
       component: DRAWER,
       input: { label: width < 1 ? title : title.padEnd(width, " ") },
-      children,
+      children: viewportChildren,
       ...(inline ? {} : { modal: true }),
     }),
   };
-  return { drawer, rows: visibleRows };
+  return { drawer, rows };
 }
 
 function inspectionAction(target: "feedback" | ReplInspection["kind"], key: string) {
@@ -11390,7 +11248,6 @@ function inspectionContent(
 
 /** What one drawer reading holds, before any window decides what is shown. */
 interface DrawerContent {
-  readonly historyWindowed?: true;
   readonly title: string;
   /**
    * What the title is, which is not the same for every drawer.
@@ -11436,29 +11293,12 @@ function messageRows(
   return question.message.split("\n").map((text) => ({ text, runs: sourceRuns(text) }));
 }
 
-/** The retained destinations shared by round drawing and viewport admission. */
-function historyRounds(view: ReplView) {
-  if (view.selection.drawers.at(-1)?.kind !== "history" || view.state.historyPositions) {
-    return undefined;
-  }
-  const points = numbered(view.navigation);
-  const outcomes = new Map(
-    points.filter((one) => one.point.kind === "terminal").map((one) => [one.entry, one]),
-  );
-  const rounds = points
-    .filter((one) => one.point.kind === "entry")
-    .reverse()
-    .map((input) => ({ input, output: outcomes.get(input.entry) }));
-  return rounds.length === 0 ? undefined : rounds;
-}
-
 function drawerContent(
   view: ReplView,
   width: number,
   preview?: readonly ReplFittedLine[] | undefined,
   notices?: ReplPreparedNotices,
   details?: readonly ReplFittedLine[],
-  historyWindow?: Pick<ReplWindow, "from" | "count">,
 ): DrawerContent | undefined {
   const open = view.selection.drawers[view.selection.drawers.length - 1];
   if (open === undefined && view.state.confirmingDiscard) {
@@ -11513,7 +11353,6 @@ function drawerContent(
   // its own text would let what it is in front of show through from where that
   // text stopped, because a renderer writes what changed and nothing else.
   const content: DrawerRow[] = [];
-  let historyWindowed: true | undefined;
   let title: string;
   /** What the title reads as. Ordinary unless this drawer is a question. */
   let titleStyle: ReplRowStyle = styleOf("drawer-title");
@@ -11590,137 +11429,6 @@ function drawerContent(
       ...permissionContent(view.model, view.live, request, width, view.focused, preview, notices),
     );
     dismissing = request.key;
-  } else if (open.kind === "history") {
-    title = "History";
-    // Both views use the whole recorded navigation, including positions beyond
-    // the selected prefix, without reading their payloads.
-    const rounds = historyRounds(view);
-    if (rounds === undefined) {
-      const points = numbered(view.navigation);
-      historyWindowed = historyWindow !== undefined && points.length > 0 ? true : undefined;
-      const from = historyWindow?.from ?? 0;
-      const end = Math.min(points.length, from + (historyWindow?.count ?? points.length));
-      for (let index = from; index < end; index++) {
-        const position = points.length - 1 - index;
-        const one = points[position];
-        const newer = index === from ? points[position + 1] : undefined;
-        const older = index === end - 1 ? points[position - 1] : undefined;
-        const up = newer === undefined ? undefined : `drawer:marker:${newer.point.marker}`;
-        const down = older === undefined ? undefined : `drawer:marker:${older.point.marker}`;
-        content.push({
-          described: row(
-            `drawer:marker:${one.point.marker}`,
-            padControl(pointLabel(one.point, one.ordinal, one.entry), width),
-            {
-              select: "marker",
-              marker: one.point.marker,
-              reveal: {
-                ...(up === undefined ? {} : { ArrowUp: up, "Alt+ArrowUp": up }),
-                ...(down === undefined ? {} : { ArrowDown: down, "Alt+ArrowDown": down }),
-              },
-            },
-            styleOf("history", {
-              selected: view.state.route.at === one.point.marker,
-              inspected: true,
-            }),
-            { here: view.focused },
-          ),
-        });
-      }
-    } else {
-      const entries = new Map(view.model.entries.map((entry) => [entry.order, entry]));
-      historyWindowed = historyWindow === undefined ? undefined : true;
-      const from = historyWindow?.from ?? 0;
-      const visible =
-        historyWindow === undefined ? rounds : rounds.slice(from, from + historyWindow.count);
-      const numberWidth = String(rounds[0].input.entry).length;
-      // Keyboard neighbours still come from the whole list.
-      for (const [offset, round] of visible.entries()) {
-        const index = from + offset;
-        const { input, output } = round;
-        const older = rounds[index + 1]?.input;
-        const newer = rounds[index - 1]?.input;
-        const neighbours = {
-          Home: `drawer:marker:${rounds[0].input.point.marker}`,
-          End: `drawer:marker:${rounds[rounds.length - 1].input.point.marker}`,
-        };
-        const control = (point: typeof input, part: "in" | "out") =>
-          row(
-            `drawer:marker:${point.point.marker}`,
-            part,
-            {
-              select: "marker",
-              marker: point.point.marker,
-              historyRound: String(input.entry),
-              historySelected: view.state.route.at === point.point.marker,
-              reveal: {
-                ...neighbours,
-                ArrowDown: `drawer:marker:${older?.point.marker ?? point.point.marker}`,
-                ArrowUp: `drawer:marker:${newer?.point.marker ?? point.point.marker}`,
-                ...(part === "in" && output !== undefined
-                  ? { "Alt+ArrowDown": `drawer:marker:${output.point.marker}` }
-                  : older === undefined
-                    ? {}
-                    : { "Alt+ArrowDown": `drawer:marker:${older.point.marker}` }),
-                ...(part === "out"
-                  ? { "Alt+ArrowUp": `drawer:marker:${input.point.marker}` }
-                  : newer === undefined
-                    ? {}
-                    : {
-                        "Alt+ArrowUp": `drawer:marker:${(rounds[index - 1].output ?? newer).point.marker}`,
-                      }),
-                ...(part === "in" && output !== undefined
-                  ? { ArrowRight: `drawer:marker:${output.point.marker}` }
-                  : part === "out"
-                    ? { ArrowLeft: `drawer:marker:${input.point.marker}` }
-                    : {}),
-              },
-            },
-            styleOf("action", {
-              selected: view.state.route.at === point.point.marker,
-              inspected: true,
-            }),
-            { here: view.focused },
-          );
-        const entry = entries.get(input.entry);
-        const status = entry === undefined ? undefined : workState(entry, view.model, view.live);
-        const glyph =
-          status === undefined
-            ? " "
-            : status.word === "UNFINISHED"
-              ? "·"
-              : status.word.split(" ")[0];
-        const heading = line(
-          `drawer:round:${input.point.marker}`,
-          glyph,
-          status?.style ?? styleOf("metadata"),
-        );
-        const roundPart = (part: string, label: string) =>
-          describeNode<ReplAction>({
-            key: `${heading.key}:${part}`,
-            component: LINE,
-            input: { label, historyRound: String(input.entry) },
-          });
-        const read = readDescription(heading.description);
-        content.push({
-          described: {
-            ...heading,
-            description: describeNode<ReplAction>({
-              key: read.key,
-              component: read.component,
-              input: { ...fields(read.input), historyRound: String(input.entry) },
-              children: [
-                control(input, "in").description,
-                roundPart("number", String(input.entry).padStart(numberWidth)),
-                output === undefined
-                  ? roundPart("empty", " ".repeat(focusPrefixed("out", false).length))
-                  : control(output, "out").description,
-              ],
-            }),
-          },
-        });
-      }
-    }
   } else {
     const question = view.live.question;
     if (question === undefined) {
@@ -11733,17 +11441,10 @@ function drawerContent(
     content.push(...built.content);
   }
 
-  if (content.length === 0 && historyWindowed !== true) {
+  if (content.length === 0) {
     content.push({ described: drawerLine("drawer:empty", " ", width, styleOf("metadata")) });
   }
-  return {
-    title,
-    titleStyle,
-    dismissing,
-    entering,
-    content,
-    ...(historyWindowed ? { historyWindowed } : {}),
-  };
+  return { title, titleStyle, dismissing, entering, content };
 }
 
 /**
@@ -11808,11 +11509,7 @@ function formContent(
   // The same rule inside the modal: the first control claims focus when the
   // drawer opens, and afterwards traversal inside the drawer owns it.
   const entering =
-    focused === undefined ||
-    (!focused.startsWith("drawer:") &&
-      focused !== "footer:history" &&
-      focused !== "footer:exit" &&
-      !focused.startsWith("footer:top:"));
+    focused === undefined || (!focused.startsWith("drawer:") && focused !== "footer:exit");
   for (const one of form.fields) {
     const value = one.secret
       ? (held.values[one.name] ?? "").length > 0
@@ -13754,10 +13451,6 @@ export function readingKeyOf(state: ReplState, open: ReplDrawerRef): string | un
   // history positions is two readings of two different files.
   const at = state.route.at ?? "head";
   const execution = state.route.execution;
-  if (open.kind === "history") {
-    // History shows the same destinations at every selected prefix.
-    return `history:${execution}`;
-  }
   if (open.kind === "binding") {
     return `binding:${execution}:${at}:${state.route.scopes.join("/")}:${open.name}`;
   }
@@ -13886,7 +13579,6 @@ function slotOf(key: string): ReplSlot | undefined {
     return "drawer-title";
   }
   if (
-    key === "drawer:history:positions" ||
     key === "drawer:close" ||
     key === "drawer:configure:apply" ||
     key === "drawer:configure:close" ||
@@ -13897,7 +13589,7 @@ function slotOf(key: string): ReplSlot | undefined {
   ) {
     return "drawer-actions";
   }
-  if (key.startsWith("drawer:") && key !== "drawer:history") {
+  if (key.startsWith("drawer:")) {
     return "drawer";
   }
   if (key === "footer:input") {
@@ -14039,7 +13731,6 @@ function slotOf(key: string): ReplSlot | undefined {
 
 /** One classified candidate: what it is, and what measurement would draw. */
 interface ReplCandidate {
-  readonly historyRound?: string;
   readonly drawerGroup?: string;
   readonly buttonGroup?: string;
   readonly partWidth?: number;
@@ -14111,20 +13802,11 @@ function candidatesOf(
         ...(typeof buttonGroup === "string" ? { buttonGroup } : {}),
         ...(typeof width === "number" ? { partWidth: width } : {}),
         ...(read.component === FIELD ? { field: read } : {}),
-        ...(typeof fields(read.input)?.["historyRound"] === "string"
-          ? { historyRound: String(fields(read.input)?.["historyRound"]) }
-          : {}),
         slot,
         text: measurementTextOf(read.component, read.input),
         control: isControl(read.component, read.input),
         ...(fields(read.input)?.["button"] === true ? { button: true } : {}),
-        style:
-          styles.get(read.key) ??
-          (typeof fields(read.input)?.["historyRound"] === "string"
-            ? styleOf(isControl(read.component, read.input) ? "action" : "output", {
-                selected: fields(read.input)?.["historySelected"] === true,
-              })
-            : ORDINARY),
+        style: styles.get(read.key) ?? ORDINARY,
         runs: runs.get(read.key),
       });
     }
@@ -14235,7 +13917,6 @@ function drawerActions(candidates: readonly ReplCandidate[]): ReplBox {
 }
 
 function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undefined): ReplBox[] {
-  const groups = new Map<string, ReplCandidate[]>();
   const boxes: ReplBox[] = [];
   const drawerGroups = new Map<string, ReplCandidate[]>();
   for (const candidate of candidates) {
@@ -14254,24 +13935,8 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
       } else {
         group.push(candidate);
       }
-    } else if (candidate.historyRound === undefined) {
-      boxes.push(rowBox(candidate, "drawer", width));
     } else {
-      const group = groups.get(`box:drawer:round:${candidate.historyRound}`);
-      if (group !== undefined) {
-        group.push(candidate);
-      } else {
-        const children = [candidate];
-        groups.set(`box:drawer:round:${candidate.historyRound}`, children);
-        boxes.push(
-          box({
-            id: `box:drawer:round:${candidate.historyRound}`,
-            region: "drawer",
-            props: partsRowProps(1, 1, width),
-            children: children.map((one) => rowBox(one, "drawer", undefined)),
-          }),
-        );
-      }
+      boxes.push(rowBox(candidate, "drawer", width));
     }
   }
   return boxes.map((one) => {
@@ -14298,24 +13963,7 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
         ),
       });
     }
-    const group = groups.get(one.id);
-    return group === undefined
-      ? one
-      : box({
-          ...one,
-          children: [...group.slice(1), group[0]].map((candidate) =>
-            box({
-              id: `box:drawer:${candidate.key}`,
-              key: candidate.key,
-              region: "drawer",
-              props: CONTROL_PROPS,
-              text: candidate.text,
-              control: candidate.control,
-              style: candidate.style,
-              runs: candidate.runs,
-            }),
-          ),
-        });
+    return one;
   });
 }
 
@@ -14553,7 +14201,13 @@ export function presentationFor(
     ? composed
     : placeScreen(
         composed,
-        { narrow: profileFor(view.size) === "narrow", history: historyFooterVisible(view) },
+        // The History region exists only around its launcher, so the History
+        // shortcut never lands on `[exit]` or token usage in its place.
+        {
+          narrow: profileFor(view.size) === "narrow",
+          history:
+            historyFooterVisible(view) && screen.rows.some((one) => one.key === "footer:history"),
+        },
         (one) => {
           const read = readDescription(one);
           return read.component === READING || isControl(read.component, read.input);
@@ -15495,9 +15149,7 @@ export function admissionFor(input: {
     );
     const rows =
       slot.window === DRAWER_WINDOW
-        ? view.selection.drawers.at(-1)?.kind === "history"
-          ? undefined
-          : drawerContent(view, widths.drawer, preview, notices, details)?.content
+        ? drawerContent(view, widths.drawer, preview, notices, details)?.content
         : slot.window === QUEUE_WINDOW
           ? queueSequence(staged(view) ?? workspaceOf(), queue).map((one) => ({
               key: one.first
@@ -15512,21 +15164,19 @@ export function admissionFor(input: {
                 ? entryContent(view.model, view.focused, view.selection.entry?.key, widths.listBody)
                 : undefined;
     const focused =
-      slot.window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history"
-        ? -1
-        : slot.window === SIDEKICK_WINDOW
+      slot.window === SIDEKICK_WINDOW
+        ? view.focused === undefined
+          ? -1
+          : (sequence.positions.get(view.focused) ?? -1)
+        : slot.window === SESSIONS_WINDOW
           ? view.focused === undefined
             ? -1
-            : (sequence.positions.get(view.focused) ?? -1)
-          : slot.window === SESSIONS_WINDOW
-            ? view.focused === undefined
-              ? -1
-              : (sessions.positions.get(view.focused) ?? -1)
-            : (rows?.findIndex((one) =>
-                "described" in one
-                  ? drawerParts(one).some((part) => part.key === view.focused)
-                  : one.key === view.focused,
-              ) ?? -1);
+            : (sessions.positions.get(view.focused) ?? -1)
+          : (rows?.findIndex((one) =>
+              "described" in one
+                ? drawerParts(one).some((part) => part.key === view.focused)
+                : one.key === view.focused,
+            ) ?? -1);
     windows.set(slot.window, {
       ...admitRows({
         offset: offsetFor(
@@ -15693,27 +15343,6 @@ function offsetFor(
     return Math.max(0, total - capacity);
   }
   const requested = view.state.restore;
-  if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
-    if (requested?.kind === "reveal" && capacity > 0) {
-      const rounds = historyRounds(view);
-      const points = view.navigation.checkpoints;
-      const at =
-        rounds === undefined
-          ? points.length -
-            1 -
-            points.findIndex((point) => requested.key === `drawer:marker:${point.marker}`)
-          : rounds.findIndex(
-              (round) =>
-                requested.key === `drawer:marker:${round.input.point.marker}` ||
-                (round.output !== undefined &&
-                  requested.key === `drawer:marker:${round.output.point.marker}`),
-            );
-      if (at >= 0 && at < total) {
-        return Math.min(Math.max(held, at - capacity + 1), at);
-      }
-    }
-    return held;
-  }
   if (
     requested?.kind === "reveal" &&
     capacity > 0 &&
@@ -15911,9 +15540,6 @@ function totalOf(
   }
   // The same prepared rows the drawing pass consumes, so what this window
   // admits and what it draws cannot disagree about how tall a notice is.
-  if (window === DRAWER_WINDOW && view.selection.drawers.at(-1)?.kind === "history") {
-    return historyRounds(view)?.length ?? Math.max(1, view.navigation.checkpoints.length);
-  }
   return drawerContent(view, widths?.drawer ?? 0, preview, notices, details)?.content.length ?? 0;
 }
 
@@ -17869,6 +17495,15 @@ export function historySplitOf(
 }
 
 /**
+ * The cells the History launcher takes ahead of the map: its label and the
+ * button's one cell of fill, or nothing when no launcher is placed.
+ */
+function launcherWidth(placed: readonly ReplCandidate[]): number {
+  const launcher = placed.find((one) => one.key === "footer:history");
+  return launcher === undefined ? 0 : launcher.text.length + 1;
+}
+
+/**
  * The accepted wide row's own map and the gap after it, for this exact
  * measured frame.
  *
@@ -18016,7 +17651,6 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
     items.push({ key: "rail:" + key, label, style, ...(action ? { action } : {}) });
   }
   if (level?.level === "ranges") {
-    add("positions", "Positions", { select: "history" });
     for (let last = end; last > 0 && items.length < view.size.columns; last -= 10) {
       add("range:" + last, Math.max(1, last - 9) + "–" + last, {
         select: "history-level",
@@ -18118,12 +17752,15 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
   let used = 0;
   for (const [index, item] of items.entries()) {
     const size = item.label.length + 2;
+    const omitted = item.action?.["end"];
     if (
       level?.level === "ranges" &&
-      index > 1 &&
+      index > 0 &&
+      typeof omitted === "number" &&
       used + size + (index < items.length - 1 ? 4 : 0) > width
     ) {
-      const last = end - (index - 1) * 10;
+      // The older control continues from the first range this row leaves out.
+      const last = omitted;
       if (used + 3 <= width) {
         visible.push({
           key: "rail:older",
@@ -18154,8 +17791,8 @@ function historyItems(view: ReplView, width = Infinity): HistoryItem[] {
  *
  * Built from the whole-file navigation, so frozen readings still show positions
  * after the selection without revealing their later outcomes. On live screens,
- * activating History opens inline ranges and the Positions control that opens
- * the History drawer; on frozen prefixes, History opens that drawer directly.
+ * activating History opens inline ranges of Rounds; a frozen prefix keeps the
+ * inert map beside `[live]`.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
   if (
@@ -19763,13 +19400,7 @@ function workspacePresentation(input: {
                             : context.historySplit === undefined
                               ? inlineActionRowProps()
                               : statedActionRowProps(
-                                  Math.max(
-                                    0,
-                                    context.historySplit.actions -
-                                      (placed.find((one) => one.key === "footer:history")?.text
-                                        .length ?? 0) -
-                                      1,
-                                  ),
+                                  Math.max(0, context.historySplit.actions - launcherWidth(placed)),
                                 ),
                           children: [
                             spacer(`${HISTORY_SPACE}:actions`, "footer"),

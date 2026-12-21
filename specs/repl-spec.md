@@ -577,9 +577,8 @@ location a second process can be handed — and exits zero.
 Press Enter on `[pause]` to stop expansion at its next boundary. `[continue]`
 exists only while a continuation is actually held — not while a pause is still
 being taken — and releases the holds. Pausing cancels nothing: the execution is
-suspended, not abandoned. Open the History drawer to select an
-earlier position; the whole view freezes there and is read only. `[live]` returns
-to the head.
+suspended, not abandoned. Inline History reads an earlier Round while the
+execution stays paused, and `[live]` returns to the newest one.
 
 Pause is offered from the moment Run reserves the next entry, which is before
 that entry exists. Submitting validates the document first, and validating reads
@@ -645,8 +644,9 @@ Activate History to replace its marks with ranges of ten, counting back from
 the newest Round. A range opens its numbered chips on that same row.
 The newest chip range advances as Rounds are admitted and shows their current
 outcomes. An explicitly browsed older range or step list stays in place. Moving
-between ranges and chips changes only which control has focus. Positions opens
-the retained checkpoint controls.
+between ranges and chips changes only which control has focus. When the ranges
+do not fit the row, `‹` opens the older ranges, starting with the first one the
+row left out, and repeating it reaches Round 1.
 
 The leading filled button reads `History`. Opening a chip relabels that same
 button with the selected number (for example, `Round 145`) and replaces the
@@ -674,8 +674,10 @@ filtered Transcript group with no matching messages is its divider alone.
   whether it follows new rows unchanged.
 
 Focus stays on the History button or on `[live]`, and the active tab and
-exact-session filter stay as they were. At the head, `[live]` remains while it
-holds focus and goes once focus moves elsewhere. Only the visible tab moves. A pane
+exact-session filter stay as they were. `[live]` is offered while an older Round
+or one of its steps is read, and at a frozen position. At the head, after
+returning to the newest Round, it remains while it holds focus and goes once
+focus moves elsewhere. Only the visible tab moves. A pane
 that is not visible, the other tab and each tab's remembered row keep what
 they held. A reveal that leaves the Transcript above its newest rows stops it
 following them, as a scroll there would, so the revealed group stays in place
@@ -1000,9 +1002,12 @@ record number and the limit.
 An interactive cold reopen identifies the execution and shows its reopen
 command, elapsed time and the status and duration of each restore phase. The
 clock starts when the attempt begins and stops on failure or when the requested
-reading opens. Retry starts a new attempt with fresh timing. Once the first frame presents
-the requested reading, the interactive owner asks the session to resume its final
-entry. Only an unfinished final entry starts, once per session. A replay divergence
+reading opens. Retry starts a new attempt with fresh timing. Once a frame presents the head,
+the owner asks the session to resume its final entry: on the first frame of a
+location at the head, and otherwise on the first frame after a return to the
+head. A location frozen at an earlier position presents its reading and starts
+nothing, however it is resized or refused, and leaving it starts nothing. Only
+an unfinished final entry starts, once per session. A replay divergence
 then displays the refusal. Entry Stop is available while live work continues.
 
 The entry journal is counted through EOF using the same entry boundaries and record
@@ -1482,7 +1487,8 @@ Round editor, the menu shows `[3] Round`. Pressing 3 focuses the Entries breadcr
 A shortcut reveals the destination's outlet when needed, including on an
 attached terminal. It preserves both
 drafts and the selected entry and conversation. Unavailable digits are omitted
-and pressing one leaves the hints open. A modal keeps focus in its own branch
+and pressing one leaves the hints open. Digit 8 is available exactly where the
+footer shows the History launcher, including before the first Round. A modal keeps focus in its own branch
 and suppresses focus hints. The prefix and digit are consumed without entering
 either field. Digit 7 opens the last explicitly selected eligible Sidekick tab
 or the first eligible tab in contribution order. Its hint names the same tab.
@@ -1612,15 +1618,14 @@ otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
 editable value. Escape closes the top drawer, including the catalog.
 
-History over a held form or Configure contains input in its own modal and closes
-to the exact surviving opener. Form values and carets remain held underneath.
 Permission close settles its denial before restoring its waiting turn, or the
 modal it interrupted; entry
 question close discards its values, Sidekick question close keeps them, and
 Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
-restoration. The rows below the body stay where they are — `[history]` and `[exit]` stay
-reachable from inside an open drawer, where they belong to that drawer.
+restoration. The rows below the body stay where they are — `[exit]` stays
+reachable from inside an open drawer, where it belongs to that drawer. History
+offers no launcher while a modal is open.
 
 The drawer is measured within the space between the identity header and History,
 in the rectangle its owner already uses. Its fixed title and actions carry its
@@ -2249,9 +2254,8 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-When visible, History occupies one compact row with one leading `History` button,
-one mark for each entry in
-admission order, the head's own state, and the controls that are available now.
+When visible, History occupies one compact row: on a live reading one leading
+`History` button, then one mark for each entry in admission order, the head's own state, and the controls that are available now.
 It is a map of the whole recorded order, which is the one thing on this screen
 not read at the selected prefix. The positions after the selected one are where
 a reader can go next, so a map that stopped at the selection would be a map of
@@ -2260,36 +2264,18 @@ kind per position, and nothing of what any of them holds: an entry inside the
 selected prefix shows the outcome it had reached by then, and a later one shows
 only that it exists.
 
-An entry's mark is a way to go to that entry, not a checkpoint. Every exact
-retained position — an entry's and every minor one between them — is still
-reached through the History drawer, so a compact row never costs a reader a
-position, and `[live]` returns from any of them to the head. The selected
-position keeps its own surface and the head its own colour, so the two can sit
-side by side.
+An entry's mark is a way to go to that entry, not a checkpoint. An exact
+retained position — an entry's or a minor one between them — is reached through
+a saved location that names it, or through a recorded Sessions turn that selects
+its own marker. No control lists the positions. `[live]` returns from any of them
+to the head. The selected position keeps its own surface and the head its own
+colour, so the two can sit side by side.
 
-The History drawer shows one row per admitted round, newest first. The `in` and `out` buttons use the action button surface, with the white, right-aligned round number between them. A missing `out` leaves its column empty. Each row ends with its lifecycle glyph in the existing status color: `●` active, `✓` completed, `×` failed, `-` interrupted, or the neutral `·` unfinished. Lifecycle words are omitted in History only; state is read from the selected reading. Rounds beyond a selected historical prefix retain their destinations without revealing later lifecycle outcomes. The History heading is followed directly
-by the list, with no instructional row reserved beneath it. Each row
-has distinct Input and Output controls. Input selects that round's retained
-entry-admission marker; Output selects its retained root-outcome marker. An
-unfinished round has Input but no Output control until its outcome is retained.
-Neither a live head nor an intermediate marker substitutes for an absent outcome.
-Keyboard and pointer activation use the same retained markers. Left and Right
-move between the two controls; Up and Down move between rounds, and Home and
-End reach the newest and oldest rounds. At either end, vertical arrows keep
-the current control. Alt+Down traverses Input, Output, then
-the next older round's Input; Alt+Up reverses that order. Missing Output
-controls are skipped. These paths reveal controls beyond either viewport edge
-without selecting a historical position.
-
-Positions opens every retained position in descending journal order, including
-component, binding, generated, answer and Agent positions. Rounds returns to the
-round list. These views share the existing measured viewport and preserve the
-journal's order and entry identities.
-Wheel and trackpad scrolling over the list moves three displayed rows per tick
-through the existing viewport, including batched ticks, clamped at both ends.
-Scrolling down reaches older positions and scrolling up returns to newer ones.
-Scrolling selects no position; activating a visible row selects its retained
-marker even after scrolling moves a previously focused row out of view.
+A saved location may name `+history`, the drawer earlier versions opened over a
+frozen position. It still decodes and spells exactly as written, and every
+other member it names is resolved, or refused, exactly as without it. The
+segment opens nothing, so the screen shows the frozen reading it names and
+every location the screen prints afterwards omits it.
 
 The map and the content are one reading, taken from one acknowledged array and
 carried together through the frame. Nothing on this screen pairs a prefix with
@@ -2301,13 +2287,16 @@ prefix that still looks plausible.
 
 The History map yields space to the footer controls as entries accumulate.
 Its allocation never exceeds the terminal width left after those controls,
-including when measuring an overflowing map reports a wider row. The History
-launcher remains visible and operable at supported widths. It is the only
-History launcher and Tab stop in the footer; click and Enter open its drawer,
-and ordinary dismissal restores focus to it. When History covers another
-active modal surface, dismissal returns focus to a usable control in that
-surface. No trailing History link is
-shown.
+including when measuring an overflowing map reports a wider row. On a live
+reading, the History launcher remains visible and operable at supported widths.
+It is the only History launcher and Tab stop in the footer; click and Enter
+open its inline ranges. Before any Round is admitted, the launcher is a focus
+target only: the History shortcut and Tab reach it, and activating it opens
+nothing and changes neither the route nor the reading. A frozen position keeps
+the map inert beside `[live]`, and a screen with a modal open offers no
+launcher. Where no launcher is offered, the History shortcut is unavailable;
+it never focuses `[exit]` or token usage in the launcher's place. No trailing
+History link is shown.
 
 When History is visible, its contextual controls sit at the right of the row, side by side, each
 as wide as its own label so a pointer on one reaches that one. Order is priority:
@@ -3634,7 +3623,9 @@ belongs to no position — it stays editable beneath the selected Round, and
 `[live]` brings it back to the head with the current catalog. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
-the position itself. Before the root closes, output this process has produced but the file has
+the position itself. Switching a Round between Source and Output, choosing a
+Round from its Sessions or Transcript divider, inspecting a recorded turn,
+opening that turn's Round Output and going Back keep the position too. Before the root closes, output this process has produced but the file has
 not recorded appears as an explicit overlay; once the durable close exists, the
 recorded output replaces it.
 

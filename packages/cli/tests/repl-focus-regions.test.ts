@@ -18,7 +18,6 @@ import {
 } from "../src/repl/application.ts";
 import type { ReplLive, ReplState } from "../src/repl/application.ts";
 import type { ReplKey } from "../src/repl/description.ts";
-import { navigationOf } from "../src/repl/navigation.ts";
 import { checklistSource, taskKey } from "./fixtures/repl/todo-presentation.ts";
 import { SIDEKICK_TAB_WINDOW, tabHeader, tabTrailing } from "../src/repl/tabs.ts";
 import { parseTodo } from "../src/repl/todo/document.ts";
@@ -35,6 +34,7 @@ import {
   composerShown,
   DRAFT_VALUE,
   intoDraft,
+  pasteDraft,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
 
@@ -108,6 +108,10 @@ describe("REPL focus regions: the normal screen", () => {
 
   it("R3: tabs and History arrows move without activation; Enter selects", function* () {
     const page = yield* useReplPage({ size: WIDE });
+    // History offers its launcher only once a Round has been admitted.
+    yield* pasteDraft(page, "# Round one\n\nFirst reading.\n");
+    yield* page.press("Submit");
+    yield* page.until("the first Round settled", (one) => one.shows("Ready for Round 2"));
     yield* draftFocus(page);
     yield* key(page, "Tab");
     yield* key(page, "Tab");
@@ -127,7 +131,8 @@ describe("REPL focus regions: the normal screen", () => {
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
     yield* page.key("Enter");
-    yield* page.until("History opened", (one) => one.shows("[close]"));
+    yield* page.until("History ranges opened", (one) => /\d+–\d+/.test(one.rows.at(-1) ?? ""));
+    expect(page.screen().shows("[close]")).toBe(false);
   });
 
   it("R4: narrowing from Tabs recovers to the bar and widening keeps its destination", function* () {
@@ -479,6 +484,18 @@ describe("REPL focus regions: owned composition invariants", () => {
         "tab:bindings",
         "draft:new",
       ]);
+      // Before any Round, History is a focus target and nothing more: its
+      // shortcut reaches it, and Enter keeps focus there with no route or drawer.
+      yield* dispatched(presenter, "Focus8");
+      expect(focused(presenter)).toBe("footer:history");
+      const entered = yield* dispatched(presenter, "Enter");
+      if (entered.outcome !== "action") {
+        throw new Error("History did not answer Enter");
+      }
+      expect(entered.action).toEqual({ kind: "reveal", key: "footer:history" });
+      const after = reduceRepl(initialState("owned"), entered.action, model, IDLE).state;
+      expect(after.route).toEqual(initialState("owned").route);
+      expect(after.historyLevel).toBeUndefined();
     });
   }
 
@@ -567,7 +584,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     yield* send("Tab");
     expect(focused(presenter)).toBe("drawer:close");
     yield* send("Tab");
-    expect(focused(presenter)).toBe("footer:history");
+    expect(focused(presenter)).toBe("footer:exit");
     yield* send("Tab");
     expect(focused(presenter)).toBe(first);
     yield* send("Backtab");
@@ -578,79 +595,6 @@ describe("REPL focus regions: owned composition invariants", () => {
 });
 
 describe("REPL focus regions: logical drawer reveal", () => {
-  it("PV5: History reaches every hidden checkpoint without selecting it", function* () {
-    const model = yield* journalModel(Array.from({ length: 8 }, (_, at) => `Reading ${at}`));
-    const presenter = yield* usePresenter(NARROW);
-    let state = initialState("reveal");
-    function* commit() {
-      const read = viewFor(
-        state,
-        model,
-        IDLE,
-        NARROW,
-        focused(presenter),
-        navigationOf(model.checkpoints, "settled"),
-      );
-      if (!read.ok) {
-        throw read.error;
-      }
-      const view = withWorkspace(read.value, workspaceOf(model));
-      const shown = yield* presenter.commit(view);
-      state = focusSettled(view, focused(presenter), shown.committed.admission);
-      return shown;
-    }
-    function* send(name: ReplKey) {
-      const result = yield* dispatched(presenter, name);
-      if (result.outcome === "action") {
-        state = reduceRepl(
-          state,
-          result.action,
-          model,
-          IDLE,
-          presenter.last()?.committed.admission,
-        ).state;
-      }
-      return yield* commit();
-    }
-    yield* commit();
-    state = reduceRepl(
-      state,
-      { kind: "open-drawer", drawer: { kind: "history" } },
-      model,
-      IDLE,
-    ).state;
-    state = reduceRepl(state, { kind: "history-positions" }, model, IDLE).state;
-    const opened = yield* commit();
-    const markers = [...model.checkpoints].reverse().map((one) => `drawer:marker:${one.marker}`);
-    const last = markers.at(-1);
-    expect(last).toBeDefined();
-    expect(opened.keys).not.toContain(last);
-    for (const expected of markers) {
-      expect(focused(presenter)).toBe(expected);
-      expect(presenter.last()?.nodeOf(expected)).toBeDefined();
-      expect(state.route.at).toBeUndefined();
-      if (expected !== last) {
-        yield* send("ArrowDown");
-      }
-    }
-    expect(
-      windowOf(presenter.last()?.committed.admission ?? opened.committed.admission, DRAWER_WINDOW)
-        .from,
-    ).toBeGreaterThan(0);
-    const selected = yield* dispatched(presenter, "Enter");
-    if (selected.outcome !== "action") {
-      throw new Error("History did not select its position");
-    }
-    state = reduceRepl(
-      state,
-      selected.action,
-      model,
-      IDLE,
-      presenter.last()?.committed.admission,
-    ).state;
-    expect(state.route.at).toBe(model.checkpoints.at(0)?.marker);
-  });
-
   it("a receipt opens on Output and keeps its Round link in place after focus settles", function* () {
     const model = yield* journalModel(["# Round result\n\nResult output."]);
     const entry = model.entries[0];

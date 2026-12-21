@@ -83,10 +83,17 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
   </Terminal>
 </Test>
 
-<Test name="the History drawer owns focus and Escape while shortcuts are unavailable" timeout="30s">
+<Test name="a drawer owns focus and Escape while shortcuts are unavailable" timeout="30s">
   <Terminal columns={72} rows={20}>
     <XMD.Repl>
       <Repl.Focus.History />
+      <Terminal.WaitForText text=">History" bold={true} />
+      <Terminal.Key key="Enter" />
+      <Terminal.WaitForText text=">History" bold={true} />
+      <Terminal.WaitForText text="[close]" present={false} />
+
+      <Repl.Focus.SelectedWork />
+      <Terminal.WaitForText text="> › No Round yet" />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="[close]" />
       <Terminal.Key key="Ctrl+G" />
@@ -96,9 +103,7 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="[close]" present={false} />
-      <Terminal.Region name="sidekick-composer" focused={false}>
-        <Terminal.WaitForText text="Send sidekick a message" />
-      </Terminal.Region>
+      <Terminal.WaitForText text="> › No Round yet" />
     </XMD.Repl>
   </Terminal>
 </Test>

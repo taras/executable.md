@@ -225,7 +225,7 @@ the choices rather than on one, so a key already in flight decides nothing.
   </TempDir>
 </Test>
 
-<Test name="Follow finds the live Submit after reopening at an earlier history position" timeout="120s">
+<Test name="Follow finds the live Submit after a clean reopen" timeout="120s">
   <Cwd as="checkout" />
   <File path="examples/repl-bench/fixtures/permission-sidekick.cjs" as="sidekickPeer" />
   <TempDir>
@@ -238,26 +238,12 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="1 ✓" />
-      <ReplBench.WaitForText text="History" as="history" />
-      <ReplBench.Click at={history} />
-      <ReplBench.WaitForText text="Positions" row={history.row} as="rail" />
-      <ReplBench.Click at={rail} />
-      <ReplBench.WaitForText text="[Positions]" as="positions" />
-      <ReplBench.Click at={positions} />
-      <ReplBench.WaitForText text="1 · Entry 1 admitted" as="earlier" />
-      <ReplBench.Click at={earlier} />
-      <ReplBench.WaitForText text="[live]" />
       <ReplBench.WaitForText text="[exit]" as="exit" />
       <ReplBench.Click at={exit} />
     </ReplBench>
-    <AssertStringIncludes actual={closed.location} expected="at=" />
+    <AssertEquals actual={new URL(closed.location).searchParams.get("at")} expected={null} />
     <ReplBench resume={closed.resume} sidekick-agent="node ./permission-sidekick.cjs" entryPermissionFixture={true} plugins={[checkout + "/examples/repl-bench/lib/audit-permission.ts"]} waitTimeout="10s">
-      <ReplBench.WaitForText text="[close]" as="close" />
-      <ReplBench.Click at={close} />
-      <ReplBench.WaitForText text="[close]" present={false} />
-      <ReplBench.WaitForText text="[live]" as="live" />
-      <ReplBench.Click at={live} />
-      <ReplBench.WaitForText text="> [live]" />
+      <ReplBench.WaitForText text="1 ✓" />
       <ReplBench.WaitForText text="use Live" present={false} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />
@@ -270,18 +256,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       <File path="release-1">{choice}</File>
       <ReplBench.WaitForText text="decided by Sidekick" />
       <ReplBench.WaitForText text="audit A complete" />
-      <ReplBench.WaitForText text="History" as="history" />
-      <ReplBench.Click at={history} />
-      <ReplBench.WaitForText text="Positions" row={history.row} as="rail" />
-      <ReplBench.Click at={rail} />
-      <ReplBench.WaitForText text="[Positions]" as="positions" />
-      <ReplBench.Click at={positions} />
-      <ReplBench.WaitForText text="1 · Entry 1 admitted" as="earlier" />
-      <ReplBench.Click at={earlier} />
-      <ReplBench.WaitForText text="[live]" />
-      <ReplBench.WaitForText text="[close]" as="historyClose" />
-      <ReplBench.Click at={historyClose} />
-      <ReplBench.WaitForText text="[close]" present={false} />
       <File path="ask-B">go</File>
       <Loop max={300}>
         <File path="sidekick-prompts.jsonl" as="calls" />
@@ -290,11 +264,6 @@ the choices rather than on one, so a key already in flight decides nothing.
       </Loop>
       <File path="sidekick-prompts.jsonl" as="calls" />
       <AssertEquals actual={calls.split("\n").filter(line => line.includes("Permission decision request")).length} expected={2} />
-      <ReplBench.WaitForText text="[Permission requested]" present={false} />
-      <ReplBench.WaitForText text="Allow log once" present={false} />
-      <ReplBench.WaitForText text="Sidekick is deciding" present={false} />
-      <ReplBench.WaitForText text="[live]" as="liveAgain" />
-      <ReplBench.Click at={liveAgain} />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <Let as="replyB" value={JSON.stringify({optionId:"deny-B"})} />
       <File path="release-2">{replyB}</File>

@@ -30,6 +30,7 @@ import {
   useMountedHost,
   mountedExecution,
   awaited,
+  mountedReading,
 } from "./support/mounted-repl.ts";
 import type { MountedRepl } from "./support/mounted-repl.ts";
 
@@ -52,8 +53,8 @@ import {
   draftOpen,
   draftShows,
   entrySettles,
-  openHistoryPositions,
   pasteDraft,
+  chooseInlineRound,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-journey.test.ts";
@@ -170,19 +171,38 @@ describe("REPL retained readings across every terminal size", () => {
   it("TL10: every size and a refusal keep the nested reading, and a cold open restores it", function* () {
     const dataRoot = yield* useTemporary("xmd-tl10-");
     let path = "";
-    const standing = yield* scoped(function* () {
+    // The position where the second Round admitted its nested component, as
+    // the journal retained it, saved in a location the way a person keeps one.
+    const saved = yield* scoped(function* () {
       const page = yield* useReplPage({ dataRoot, includes: [REFERENCE_DIRECTORY], size: WIDE });
       for (const [index, source] of [FIRST_COLD, SECOND_COLD].entries()) {
         yield* pasteDraft(page, source);
         yield* page.press("Submit", { onRow: "Discard" });
         yield* entrySettles(page, index + 1, "ok");
       }
-      yield* selectCatalog(page, "entry-2");
+      const { model } = yield* mountedReading(page.repl);
+      const marker = model.entries[1]?.checkpoints.find(
+        (one) => one.kind === "scope" && one.label.includes("Checklist"),
+      )?.marker;
+      if (marker === undefined) {
+        throw new Error("the second Round retained no Checklist admission");
+      }
+      const base = route(yield* leaveWithLocation(page));
+      return {
+        marker,
+        location: encodeLocation({ ...base, scopes: ["entry-2"], at: marker, inspect: true }),
+      };
+    });
+    const standing = yield* scoped(function* () {
+      const page = yield* useReplPage({
+        dataRoot,
+        includes: [REFERENCE_DIRECTORY],
+        size: WIDE,
+        location: saved.location,
+      });
+      expect(readsHistoryPosition(page.screen())).toBe(true);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
-      yield* openHistoryPositions(page);
-      yield* page.press("Component admitted");
-      yield* page.until("the component checkpoint", (one) => one.shows("[live]"));
-      yield* closeDrawer(page);
+      expect(page.screen().shows("[live]")).toBe(true);
       yield* selectCatalog(page, "component Checklist");
       expect(trail(page.screen())).toContain("Checklist");
       yield* intoComposer(page);
@@ -228,7 +248,7 @@ describe("REPL retained readings across every terminal size", () => {
       const location = yield* leaveWithLocation(page);
       const where = route(location);
       expect(where.scopes).toEqual(["entry-2", "Checklist-1"]);
-      expect(where.at).toBeDefined();
+      expect(where.at).toBe(saved.marker);
       expect(where.inspect).toBe(true);
       expect(where.draft).toBe("keep this draft");
       expect(where.surface).toBe("entries");
@@ -834,34 +854,6 @@ describe("REPL original retained readings and navigation", () => {
     expect(route(yield* leaveWithLocation(page)).scopes).toEqual(["entry-1"]);
   });
 
-  it("J1: an invalid navigation leaves the standing route, tree, focus and targets", function* () {
-    const page = yield* referencePage();
-    yield* referenceAsking(page);
-    yield* selectCatalog(page, "component Checklist");
-    expect(trail(page.screen())).toContain("Checklist");
-    const liveControl = page.screen().shows("[live]");
-    expect(liveControl).toBe(true);
-    const before = yield* journalRecords(page);
-    yield* openHistoryPositions(page);
-    expect(page.screen().occurrences("[close]")).toBe(1);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    yield* page.press("Entry 1 admitted");
-    yield* page.until("the navigation refusal", (one) => one.shows("!"));
-    expect(page.screen().shows("History")).toBe(true);
-    expect(page.screen().shows("[live]")).toBe(liveControl);
-    expect(yield* journalRecords(page)).toEqual(before);
-    expect(page.screen().occurrences("[close]")).toBe(1);
-    yield* page.press("[close]");
-    yield* page.until("the same target still closing the drawer", (one) => !one.shows("[close]"));
-    expect(trail(page.screen())).toContain("Checklist");
-    const standing = route(yield* leaveWithLocation(page));
-    expect(standing.scopes).toEqual(["entry-1", "Checklist-1"]);
-    expect(standing.at).toBeUndefined();
-  });
-
   it("UI2: below the minimum there is no exit to aim at, and Escape leaves", function* () {
     const page = yield* useReplPage({ size: { columns: 60, rows: 18 } });
     expect(page.screen().shows("60x18")).toBe(true);
@@ -1029,6 +1021,7 @@ describe("REPL original interaction costs and visible exit routes", () => {
     const before = yield* readTextFile(path);
     yield* focusRegion(page, "8");
     yield* intoDraft(page, ["ArrowRight"]);
+    yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
     yield* page.key("Enter");
     const outcome = yield* commandReturned(page);
     expect(outcome.ok).toBe(true);
@@ -1165,6 +1158,7 @@ describe("REPL original pause-before-admission boundaries", () => {
       if (size.columns === WIDE.columns) {
         yield* focusRegion(page, "8");
         yield* intoDraft(page, ["ArrowRight", "ArrowRight"]);
+        yield* page.until("Pause focused", (one) => one.shows("> [pause]"));
         yield* page.key("Enter");
       } else {
         yield* page.press("[pause]");
@@ -1297,37 +1291,6 @@ describe("REPL original pause-before-admission boundaries", () => {
     gate.release();
     yield* resumeOnce(page, authored, performed);
     yield* leaveWithLocation(page);
-  });
-
-  it("PPA3(d): walking away from the head while a preflight is held admits nothing", function* () {
-    const host = yield* useMountedHost({ includes: [REFERENCE_DIRECTORY] });
-    const gate = preparationGate();
-    yield* gate.install();
-    const page = yield* useReplPage({ host, size: WIDE });
-    const first = "<Output>one</Output>";
-    const second = '<Checklist title="second" steps={1} />';
-    yield* pasteDraft(page, first);
-    yield* page.press("Submit", { onRow: "Discard" });
-    yield* entrySettles(page, 1, "ok");
-    yield* pasteDraft(page, second);
-    yield* page.press("Submit", { onRow: "Discard" });
-    yield* gate.reached;
-    yield* openHistoryPositions(page);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    yield* page.press("Entry 1 admitted");
-    yield* page.until("the earlier position", (one) => one.shows("[live]"));
-    gate.release();
-    yield* page.until("the changed-head refusal", (one) =>
-      one.shows("moved away from the live head"),
-    );
-    expect((yield* retainedModel(page)).entries.map((entry) => entry.source)).toEqual([first]);
-    yield* closeDrawer(page);
-    yield* page.press("[live]");
-    yield* page.until("the live draft", (one) => !readsHistoryPosition(one));
-    expect(route(yield* leaveWithLocation(page)).draft).toBe(second);
   });
 
   it("PPA4: the keyboard still works while a preflight is held, and closing discards the request", function* () {
@@ -1580,35 +1543,6 @@ describe("REPL original live output and entry lifecycle", () => {
     expect((yield* journalRecords(page)).length).toBeGreaterThan(0);
   });
 
-  it("ER1: the invalid entry clears, and the draft, surface and position stand", function* () {
-    const page = yield* referencePage();
-    for (const [i, source] of ["One.\n", "Two.\n"].entries()) {
-      yield* runSource(page, source);
-      yield* entrySettles(page, i + 1, "ok");
-    }
-    yield* draftText(page, "Three.");
-    yield* selectCatalog(page, "entry-2");
-    yield* openHistoryPositions(page);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    yield* page.press("Entry 1 admitted");
-    yield* page.until("the prefix before entry two", (one) => one.shows("[live]"));
-    yield* closeDrawer(page);
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("entry-1")).toBe(true);
-    expect(page.screen().shows("entry-2")).toBe(false);
-    expect(page.screen().shows("[unfinished] entry-1")).toBe(true);
-    yield* closeDrawer(page);
-    const standing = route(yield* leaveWithLocation(page));
-    expect(standing.scopes).toEqual([]);
-    expect(standing.at).toBeDefined();
-    expect(standing.inspect).toBe(true);
-    expect(standing.surface).toBe("entries");
-    expect(standing.draft).toBe("Three.");
-  });
-
   it("EJ1: a draft survives a refusal, inherits, fails, and is followed", function* () {
     const page = yield* referencePage();
     yield* runSource(page, JOURNEY_ONE);
@@ -1734,68 +1668,67 @@ describe("REPL original first-use paths and question ownership", () => {
         ? "C1: submit, answer, dismiss, reopen, settle, Sessions, History, live and exit at 72x20"
         : "UI8: the whole first-use path, using only what the screen says",
       function* () {
-        const page = yield* useReplPage({ size });
-        yield* intoDraft(page);
-        expect(page.screen().rows[0]).toContain("Ready for Round 1");
-        expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "History");
-        yield* runSource(page, SHORT_QUESTION);
-        yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
-        if (size.columns === 72) {
-          expect(page.screen().rows[0]).toContain("Round 1 question · activate answer");
-        }
-        yield* sessions(page);
-        expect(page.screen().shows("[submit]")).toBe(false);
-        yield* page.press("[answer]");
-        yield* page.until(
-          "the question field owning input",
-          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
-        );
-        yield* page.key("Escape");
-        yield* page.until("the question dismissed", (one) => !one.shows("[close]"));
-        expect(page.screen().shows("[answer]")).toBe(true);
-        yield* page.key("Enter");
-        yield* page.until(
-          "Enter reopening the unanswered question",
-          (one) => one.shows("[submit]") && !one.shows("Enter answers"),
-        );
-        yield* page.type("go");
-        yield* page.until("the go answer held by its editable value", (one) => one.shows("= go"));
-        yield* page.press("[submit]");
-        yield* entrySettles(page, 1, "ok");
-        expect(page.screen().shows("[close]")).toBe(false);
-        yield* openEntryCatalog(page);
-        expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
-        yield* closeDrawer(page);
-        yield* sessions(page);
-        yield* openEntryCatalog(page);
-        yield* closeDrawer(page);
-        yield* draftText(page, "entry two");
-        if (size.columns === 72) {
+        const dataRoot = yield* useTemporary("xmd-first-use-");
+        const saved = yield* scoped(function* () {
+          const page = yield* useReplPage({ dataRoot, size });
+          yield* intoDraft(page);
+          expect(page.screen().rows[0]).toContain("Ready for Round 1");
+          expect(page.screen().rows.at(-1)).toContain(size.columns === 72 ? "Discard" : "History");
+          yield* runSource(page, SHORT_QUESTION);
+          yield* page.until("the waiting announcement", (one) => one.shows("[answer]"));
+          if (size.columns === 72) {
+            expect(page.screen().rows[0]).toContain("Round 1 question · activate answer");
+          }
           yield* sessions(page);
-        }
-        yield* openHistoryPositions(page);
-        for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-          yield* page.key("ArrowDown");
-          yield* sleep(10);
-        }
-        yield* page.press("Entry 1 admitted");
-        yield* page.until("the frozen drawer", (one) => one.shows("[live]"));
-        expect(page.screen().shows("[close]")).toBe(true);
-        yield* closeDrawer(page);
-        yield* page.until("the frozen Draft guidance", (one) =>
+          expect(page.screen().shows("[submit]")).toBe(false);
+          yield* page.press("[answer]");
+          yield* page.until(
+            "the question field owning input",
+            (one) => one.shows("[submit]") && !one.shows("Enter answers"),
+          );
+          yield* page.key("Escape");
+          yield* page.until("the question dismissed", (one) => !one.shows("[close]"));
+          expect(page.screen().shows("[answer]")).toBe(true);
+          yield* page.key("Enter");
+          yield* page.until(
+            "Enter reopening the unanswered question",
+            (one) => one.shows("[submit]") && !one.shows("Enter answers"),
+          );
+          yield* page.type("go");
+          yield* page.until("the go answer held by its editable value", (one) => one.shows("= go"));
+          yield* page.press("[submit]");
+          yield* entrySettles(page, 1, "ok");
+          expect(page.screen().shows("[close]")).toBe(false);
+          yield* openEntryCatalog(page);
+          expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
+          yield* closeDrawer(page);
+          yield* sessions(page);
+          yield* openEntryCatalog(page);
+          yield* closeDrawer(page);
+          yield* draftText(page, "entry two");
+          const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];
+          expect(admission?.kind).toBe("entry");
+          const base = route(yield* leaveWithLocation(page));
+          released(page.repl.terminal);
+          return encodeLocation({ ...base, at: admission?.marker, inspect: true });
+        });
+        // The saved location of Round 1's admission is the frozen reading.
+        const frozen = yield* useReplPage({ dataRoot, size, location: saved });
+        yield* frozen.until("the frozen Draft guidance", (one) =>
           one.shows("History · Send unavailable"),
         );
-        expect(page.screen().shows("use Live")).toBe(true);
-        expect(page.screen().shows("entry two")).toBe(true);
-        expect(page.screen().shows("Enter submits")).toBe(false);
-        yield* page.press("[live]");
-        yield* page.until("the live head", (one) => !readsHistoryPosition(one));
-        yield* intoDraft(page);
-        yield* page.press("Submit", { onRow: "Discard" });
-        yield* entrySettles(page, 2, "ok");
-        expect((yield* retainedModel(page)).entries[1]?.source).toBe("entry two");
-        expect(yield* leaveWithLocation(page)).toContain("xmd://repl/");
-        released(page.repl.terminal);
+        expect(frozen.screen().shows("[live]")).toBe(true);
+        expect(frozen.screen().shows("use Live")).toBe(true);
+        expect(frozen.screen().shows("entry two")).toBe(true);
+        expect(frozen.screen().shows("Enter submits")).toBe(false);
+        yield* frozen.press("[live]");
+        yield* frozen.until("the live head", (one) => !readsHistoryPosition(one));
+        yield* intoDraft(frozen);
+        yield* frozen.press("Submit", { onRow: "Discard" });
+        yield* entrySettles(frozen, 2, "ok");
+        expect((yield* retainedModel(frozen)).entries[1]?.source).toBe("entry two");
+        expect(yield* leaveWithLocation(frozen)).toContain("xmd://repl/");
+        released(frozen.repl.terminal);
       },
     );
   }
@@ -1829,28 +1762,41 @@ describe("REPL original first-use paths and question ownership", () => {
   });
 
   it("UI4: a live question's drawer is refused wherever it cannot belong", function* () {
-    const page = yield* referencePage();
-    yield* runSource(page, SHORT_QUESTION);
-    yield* page.until("the live question", (one) => one.shows("[answer]"));
-    const before = yield* journalRecords(page);
-    yield* openHistoryPositions(page);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    yield* page.press("Entry 1 admitted");
+    const dataRoot = yield* useTemporary("xmd-frozen-question-");
+    const saved = yield* scoped(function* () {
+      const page = yield* referencePageFor(dataRoot);
+      yield* runSource(page, SHORT_QUESTION);
+      yield* page.until("the live question", (one) => one.shows("[answer]"));
+      const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];
+      expect(admission?.kind).toBe("entry");
+      const path = yield* executionJournal(page);
+      const base = route(yield* leaveWithLocation(page));
+      return {
+        path,
+        location: encodeLocation({ ...base, at: admission?.marker, inspect: true }),
+      };
+    });
+    const before = yield* readTextFile(saved.path);
+    const performed = yield* performedWork();
+    const page = yield* useReplPage({
+      dataRoot,
+      includes: [REFERENCE_DIRECTORY],
+      size: WIDE,
+      location: saved.location,
+    });
     yield* page.until(
       "the frozen question absent",
-      (one) => one.shows("[live]") && !one.shows("[answer]"),
+      (one) => readsHistoryPosition(one) && one.shows("[live]") && !one.shows("[answer]"),
     );
-    yield* closeDrawer(page);
     expect(page.screen().shows("[submit]")).toBe(false);
+    expect(performed.asked).toBe(0);
     yield* page.press("[live]");
     yield* page.until(
       "the live question returning",
       (one) => one.shows("[answer]") && !readsHistoryPosition(one),
     );
-    expect(yield* journalRecords(page)).toEqual(before);
+    expect(performed.asked).toBe(1);
+    expect(yield* readTextFile(saved.path)).toBe(before);
     expect(page.screen().shows("[submit]")).toBe(false);
   });
 
@@ -2064,65 +2010,23 @@ describe("REPL original completed-screen lifecycle", () => {
   });
 });
 
-const POSITION_WORDS: Readonly<Record<string, string>> = {
-  entry: "Entry %E admitted",
-  scope: "Component admitted",
-  binding: "Bindings recorded",
-  generated: "Generated XMD admitted",
-  elicit: "Answer recorded",
-  agent: "Agent turn recorded",
-  terminal: "Entry outcome recorded",
-};
-function expectedPositions(
-  model: ReturnType<typeof projectRepl> extends Result<infer T> ? T : never,
-): string[] {
-  let entries = 0;
-  return model.checkpoints
-    .map((one, index) => {
-      if (one.kind === "entry") {
-        entries += 1;
-      }
-      const words = POSITION_WORDS[one.kind];
-      if (words === undefined) {
-        throw new Error(`no category for ${one.kind}`);
-      }
-      return `${index + 1} · ${words.replace("%E", String(entries))}`;
-    })
-    .reverse();
-}
-function positionLabels(one: ScreenReading): string[] {
-  return one.rows.flatMap(
-    (row) =>
-      row.match(
-        /\d+ · (?:Entry \d+ admitted|Component admitted|Bindings recorded|Generated XMD admitted|Answer recorded|Agent turn recorded|Entry outcome recorded)/,
-      )?.[0] ?? [],
-  );
-}
-function* allPositions(
-  page: ReplPage,
-  expected: readonly string[],
-): Operation<{ first: string[]; reached: string[] }> {
-  for (let step = 0; step < expected.length; step++) {
-    yield* page.key("ArrowUp");
+/** Read every Round from the newest down through inline History, ending at Round 1. */
+function* everyRound(page: ReplPage, newest: number): Operation<void> {
+  for (let order = newest; order >= 1; order -= 1) {
+    yield* chooseInlineRound(page, order);
+    expect(trail(page.screen())).toMatch(new RegExp(`(?:Entry|Round) ${order}\\b`));
   }
-  yield* sleep(30);
-  const first = positionLabels(page.screen());
-  const seen = new Set(first);
-  for (let press = 0; press < expected.length * 2 && seen.size < expected.length; press += 1) {
-    const previous = positionLabels(page.screen()).join("\n");
-    yield* page.key("PageDown");
-    yield* page.until(
-      "the next positions entering the History window",
-      (one) => positionLabels(one).join("\n") !== previous,
-    );
-    for (const label of positionLabels(page.screen())) {
-      seen.add(label);
-    }
-  }
-  return {
-    first,
-    reached: [...seen].sort((a, b) => Number(b.split(" ")[0]) - Number(a.split(" ")[0])),
-  };
+}
+/** The History ranges the footer row offers, oldest first. */
+function rangesShown(one: ScreenReading): string[] {
+  return [...(one.rows.at(-1) ?? "").matchAll(/\d+–\d+/g)]
+    .map((range) => range[0])
+    .toSorted((a, b) => Number.parseInt(a) - Number.parseInt(b));
+}
+const ALL_SIXTY = ["1–10", "11–20", "21–30", "31–40", "41–50", "51–60"];
+function* openHistoryRanges(page: ReplPage): Operation<void> {
+  yield* page.press("History", { onRow: "[exit]" });
+  yield* page.until("the History ranges", (one) => rangesShown(one).length > 0);
 }
 function historyBand(one: ScreenReading): string {
   return one.rows.at(-1)?.replace(/>/g, " ").trimEnd() ?? "";
@@ -2141,22 +2045,12 @@ function* fourEntries(page: ReplPage): Operation<void> {
 
 describe("REPL original complete History and cold catalog", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("H5: the drawer reaches them all, and four resizes keep the reading", function* () {
+  it("H5: inline History reaches every Round, and four resizes keep the reading", function* () {
     const page = yield* referencePage();
     yield* fourEntries(page);
-    const expected = expectedPositions(yield* retainedModel(page));
-    expect(expected.length).toBeGreaterThan(8);
     yield* draftText(page, "my next entry");
-    yield* openHistoryPositions(page);
-    expect((yield* allPositions(page, expected)).reached).toEqual(expected);
-    for (let step = 0; step < expected.length; step++) {
-      yield* page.key("ArrowUp");
-    }
-    yield* page.until("newest History position visible", (one) => one.shows(expected[0] ?? ""));
-    yield* page.press(expected[0] ?? "");
-    yield* page.until("the last recorded position selected", (one) => one.shows("[live]"));
-    yield* closeDrawer(page);
-    yield* selectCatalog(page, "entry-1");
+    yield* everyRound(page, 4);
+    expect(page.screen().shows("[live]")).toBe(true);
     const band = historyBand(page.screen());
     for (const size of [{ columns: 120, rows: 30 }, NARROW, { columns: 40, rows: 10 }, WIDE]) {
       const shown = yield* page.resize(size);
@@ -2174,10 +2068,7 @@ describe("REPL original complete History and cold catalog", () => {
     expect(historyBand(page.screen())).toBe(band);
     const recovered = yield* page.resize(NARROW);
     expect(recovered.shows("[live]")).toBe(true);
-    yield* openHistoryPositions(page);
-    const narrow = yield* allPositions(page, expected);
-    expect(narrow.reached).toEqual(expected);
-    expect(narrow.first.length).toBeLessThan(expected.length);
+    yield* everyRound(page, 4);
     yield* leaveWithLocation(page);
     released(page.repl.terminal);
   });
@@ -2185,19 +2076,28 @@ describe("REPL original complete History and cold catalog", () => {
   it("H6: the settled head, the prefix, the same rail, and no work at all", function* () {
     const dataRoot = yield* useTemporary("xmd-cold-position-order-");
     const sizes = [WIDE, { columns: 120, rows: 30 }, NARROW];
-    const hot = yield* scoped(function* () {
+    const saved = yield* scoped(function* () {
       const page = yield* useReplPage({ dataRoot, includes: [REFERENCE_DIRECTORY], size: WIDE });
       yield* fourEntries(page);
-      const expected = expectedPositions(yield* retainedModel(page));
       yield* draftText(page, "my next entry");
-      yield* openHistoryPositions(page);
-      for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-        yield* page.key("ArrowDown");
-        yield* sleep(10);
-      }
-      yield* page.press("Entry 1 admitted");
-      yield* page.until("the first prefix", (one) => one.shows("[live]"));
-      yield* closeDrawer(page);
+      const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];
+      expect(admission?.kind).toBe("entry");
+      const path = yield* executionJournal(page);
+      const base = route(yield* leaveWithLocation(page));
+      return {
+        path,
+        location: encodeLocation({ ...base, scopes: [], at: admission?.marker, inspect: true }),
+      };
+    });
+    // The first prefix, opened from its saved location and read at every size.
+    const hot = yield* scoped(function* () {
+      const page = yield* useReplPage({
+        dataRoot,
+        includes: [REFERENCE_DIRECTORY],
+        size: WIDE,
+        location: saved.location,
+      });
+      expect(page.screen().shows("[live]")).toBe(true);
       yield* selectedWork(page);
       const bands: string[] = [];
       for (const size of sizes) {
@@ -2205,13 +2105,11 @@ describe("REPL original complete History and cold catalog", () => {
           page.screen().size.columns === size.columns ? page.screen() : yield* page.resize(size);
         bands.push(historyBand(shown));
       }
-      yield* openHistoryPositions(page);
-      expect((yield* allPositions(page, expected)).reached).toEqual(expected);
-      expect(positionLabels(page.screen())[0]).not.toBe(expected[0]);
-      yield* closeDrawer(page);
-      const path = yield* executionJournal(page);
-      return { location: yield* leaveWithLocation(page), path, expected, bands };
+      // The map is the whole recorded order, read beside the prefix.
+      expect(bands[0]).toMatch(/\b1 \S\s+2\s+3\s+4\s+── HEAD · SETTLED/);
+      return { location: yield* leaveWithLocation(page), path: saved.path, bands };
     });
+    expect(hot.location).toBe(saved.location);
     const bytes = yield* readTextFile(hot.path);
     const host = yield* useMountedHost({ dataRoot, includes: [REFERENCE_DIRECTORY] });
     yield* noNewExecution();
@@ -2232,10 +2130,6 @@ describe("REPL original complete History and cold catalog", () => {
       cold.push(historyBand(shown));
     }
     expect(cold).toEqual(hot.bands);
-    yield* openHistoryPositions(page);
-    expect(positionLabels(page.screen())[0]).toBe(hot.expected[0]);
-    expect((yield* allPositions(page, hot.expected)).reached).toEqual(hot.expected);
-    yield* closeDrawer(page);
     expect(yield* leaveWithLocation(page)).toBe(hot.location);
     expect(work.compiles).toBe(0);
     expect(work.asked).toBe(0);
@@ -2291,10 +2185,13 @@ describe("REPL original complete History and cold catalog", () => {
       yield* entrySettles(page, 1, "ok");
       yield* runSource(page, FIRST_COLD);
       yield* entrySettles(page, 2, "ok");
-      const expected = expectedPositions(yield* retainedModel(page));
+      const newest = (yield* retainedModel(page)).checkpoints.at(-1)?.marker;
+      if (newest === undefined) {
+        throw new Error("the settled history retained no position");
+      }
       yield* selectCatalog(page, "entry-1");
       return {
-        expected,
+        newest,
         location: yield* leaveWithLocation(page),
         path: yield* executionJournal(page),
       };
@@ -2303,15 +2200,22 @@ describe("REPL original complete History and cold catalog", () => {
     const host = yield* useMountedHost({ dataRoot, includes: [REFERENCE_DIRECTORY] });
     yield* noNewExecution();
     const work = yield* performedWork();
-    const page = yield* useReplPage({ host, location: hot.location, size: WIDE });
     const exact = (one: ScreenReading): boolean =>
       one.shows("022aa2") && one.shows("01fda4") && /(?:Entry|Round) 1\b/.test(trail(one));
-    expect(page.screen().shows("HEAD · SETTLED")).toBe(true);
-    expect(exact(page.screen())).toBe(true);
-    yield* openHistoryPositions(page);
-    yield* page.press(hot.expected[0] ?? "");
-    yield* page.until("the first prefix", (one) => one.shows("[live]"));
-    yield* closeDrawer(page);
+    yield* scoped(function* () {
+      const head = yield* useReplPage({ host, location: hot.location, size: WIDE });
+      expect(head.screen().shows("HEAD · SETTLED")).toBe(true);
+      expect(exact(head.screen())).toBe(true);
+      expect(yield* leaveWithLocation(head)).toBe(hot.location);
+    });
+    // The newest retained position, from a saved location naming it.
+    const page = yield* useReplPage({
+      host,
+      location: encodeLocation({ ...route(hot.location), at: hot.newest, inspect: true }),
+      size: WIDE,
+    });
+    yield* page.until("the newest prefix", (one) => readsHistoryPosition(one));
+    expect(page.screen().shows("[live]")).toBe(true);
     expect(exact(page.screen())).toBe(true);
     yield* page.press("[live]");
     yield* page.until("the settled head", (one) => !readsHistoryPosition(one));
@@ -2335,7 +2239,7 @@ describe("REPL original complete History and cold catalog", () => {
     released(page.repl.terminal);
   });
 
-  it("EC3: a long cold history opens History at a tall window and reaches every position", function* () {
+  it("EC3: a long cold history opens History at a tall window and reaches every Round", function* () {
     // Sixty settled entries at 316x120 once exhausted the engine's measured
     // words the moment History was opened, before it could be drawn (#1220).
     const tall = { columns: 316, rows: 120 };
@@ -2351,13 +2255,12 @@ describe("REPL original complete History and cold catalog", () => {
       const model = yield* retainedModel(page);
       yield* draftText(page, "kept draft");
       return {
-        expected: expectedPositions(model),
         sources: model.entries.map((one) => one.source),
         location: yield* leaveWithLocation(page),
         path: yield* executionJournal(page),
       };
     });
-    expect(hot.expected.length).toBe(120);
+    expect(hot.sources).toHaveLength(60);
     const bytes = yield* readTextFile(hot.path);
     const host = yield* useMountedHost({ dataRoot, includes: [REFERENCE_DIRECTORY] });
     yield* noNewExecution();
@@ -2366,29 +2269,23 @@ describe("REPL original complete History and cold catalog", () => {
     const kept = (one: ScreenReading): boolean => one.found("kept draft", DRAFT_VALUE) === 1;
     expect(kept(page.screen())).toBe(true);
 
-    yield* openHistoryPositions(page);
-    expect((yield* allPositions(page, hot.expected)).reached).toEqual(hot.expected);
-    // The earliest prefix still in the window paging left it at.
-    const prefix = positionLabels(page.screen())[0] ?? "";
-    expect(hot.expected.indexOf(prefix)).toBeLessThan(hot.expected.length - 1);
-    yield* page.press(prefix);
-    yield* page.until("the earlier prefix", (one) => one.shows("[live]"));
-    yield* closeDrawer(page);
+    yield* openHistoryRanges(page);
+    expect(rangesShown(page.screen())).toEqual(ALL_SIXTY);
+    yield* everyRound(page, 60);
     yield* page.press("[live]");
-    yield* page.until("the head", (one) => !readsHistoryPosition(one));
+    yield* page.until("the head", (one) => /(?:Entry|Round) 60\b/.test(trail(one)));
+    // `[live]` opens the newest Round; the draft waits beside it, unchanged.
+    yield* intoDraft(page);
     expect(kept(page.screen())).toBe(true);
 
-    yield* openHistoryPositions(page);
-    yield* closeDrawer(page);
+    yield* openHistoryRanges(page);
     for (const size of [NARROW, tall]) {
       const shown = yield* page.resize(size);
       expect(shown.rows.filter((row) => row.length > size.columns)).toEqual([]);
     }
     expect(kept(page.screen())).toBe(true);
-    // Reopening Positions at the head starts with the newest position.
-    yield* openHistoryPositions(page);
-    expect(positionLabels(page.screen())).toContain(hot.expected[0]);
-    yield* closeDrawer(page);
+    // Reopening History at the head offers the newest range.
+    expect(rangesShown(page.screen())).toContain("51–60");
 
     expect((yield* retainedModel(page)).entries.map((one) => one.source)).toEqual(hot.sources);
     expect(route(yield* leaveWithLocation(page)).draft).toBe("kept draft");
@@ -2410,17 +2307,37 @@ describe("REPL original visible guidance and controlled typing", () => {
       yield* scoped(function* () {
         const page = yield* useReplPage({ size });
         expect(page.screen().rows[0]).toContain("Ready for Round 1");
+        // Before any Round, History is a focus target that opens nothing.
         expect(page.screen().rows.at(-1)).toContain("History");
-        expect(page.screen().shows("Esc closes")).toBe(false);
         yield* focusRegion(page, "8");
+        yield* page.until("History focused", (one) => one.shows(">History"));
         yield* page.key("ArrowRight");
         yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
-        expect(page.screen().shows("Ready for Round 1")).toBe(true);
-        expect(directions(page.screen())).toBe("");
         yield* page.key("ArrowLeft");
         yield* page.until("History focused", (one) => one.shows(">History"));
         yield* page.key("Enter");
-        yield* page.until("History's close action", (one) => one.shows("[close]"));
+        yield* page.until("History still focused", (one) => one.shows(">History"));
+        expect(page.screen().shows("[close]")).toBe(false);
+        expect(page.screen().shows("Ready for Round 1")).toBe(true);
+        yield* runSource(page, FIRST_COLD);
+        yield* entrySettles(page, 1, "ok");
+        yield* page.until("the next Round ready", (one) => one.shows("Ready for Round 2"));
+        expect(page.screen().rows.at(-1)).toContain("History");
+        expect(page.screen().shows("Esc closes")).toBe(false);
+        yield* focusRegion(page, "8");
+        yield* page.until("History focused", (one) => one.shows(">History"));
+        for (let step = 0; step < 6 && !page.screen().shows("> [exit]"); step++) {
+          yield* intoDraft(page, ["ArrowRight"]);
+        }
+        yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
+        expect(page.screen().shows("Ready for Round 2")).toBe(true);
+        expect(directions(page.screen())).toBe("");
+        for (let step = 0; step < 6 && !page.screen().shows(">History"); step++) {
+          yield* intoDraft(page, ["ArrowLeft"]);
+        }
+        yield* page.until("History focused", (one) => one.shows(">History"));
+        yield* page.key("Enter");
+        yield* page.until("History's ranges", (one) => rangesShown(one).length > 0);
       });
     }
   });
@@ -2500,11 +2417,13 @@ describe("REPL original visible guidance and controlled typing", () => {
 
 describe("REPL original held reading and canonical startup", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("J1: run, hold at a gate, inspect a prefix, return live, continue, answer, settle", function* () {
+  it("J1: run, hold at a gate, read an earlier Round, return live, continue, answer, settle", function* () {
     const host = yield* useMountedHost({ includes: [REFERENCE_DIRECTORY] });
     const gate = preparationGate();
     yield* gate.install();
     const page = yield* useReplPage({ host, size: WIDE });
+    yield* runSource(page, "One.\n");
+    yield* entrySettles(page, 1, "ok");
     const source = yield* referenceSource();
     yield* runSource(page, source);
     yield* gate.reached;
@@ -2519,31 +2438,30 @@ describe("REPL original held reading and canonical startup", () => {
     expect(yield* journalRecords(page)).toEqual(records);
     expect(page.screen().rows).toEqual(reading.rows);
     expect(page.screen().shows("[answer]")).toBe(false);
-    yield* openHistoryPositions(page);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    yield* page.press("Entry 1 admitted");
-    yield* page.until("the recorded prefix", (one) => one.shows("[live]"));
-    expect(page.screen().shows("[pause]")).toBe(false);
-    expect(page.screen().rows.some((row) => row.trim().startsWith("…"))).toBe(false);
-    yield* closeDrawer(page);
+    yield* chooseInlineRound(page, 1);
+    yield* page.until("the earlier Round", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
+    expect(page.screen().shows("[live]")).toBe(true);
+    expect(page.screen().shows("[answer]")).toBe(false);
+    expect(yield* journalRecords(page)).toEqual(records);
     yield* page.press("[live]");
     yield* page.until(
-      "the held live head",
-      (one) => !readsHistoryPosition(one) && one.shows("[continue]"),
+      "the held newest Round",
+      (one) => /(?:Entry|Round) 2\b/.test(trail(one)) && one.shows("[continue]"),
     );
+    expect(yield* journalRecords(page)).toEqual(records);
     yield* page.press("[continue]");
     yield* page.until("the authored question", (one) => one.shows("[answer]"));
-    yield* answerReference(page);
+    yield* page.press("[answer]");
+    yield* page.until("the entry form", (one) => one.shows("[submit]"));
+    yield* page.press("( ) approve");
+    yield* entrySettles(page, 2, "ok");
     yield* readTo(page, "Decision: approve");
     expect(page.screen().shows("Decision: approve")).toBe(true);
     const model = yield* retainedModel(page);
     const generated = model.transcript.find((row) => row.kind === "generated");
     expect(generated?.kind).toBe("generated");
-    expect(model.entries[0]?.source).toBe(source);
-    expect(model.entries[0]?.terminal?.status).toBe("ok");
+    expect(model.entries[1]?.source).toBe(source);
+    expect(model.entries[1]?.terminal?.status).toBe("ok");
     yield* leaveWithLocation(page);
     released(page.repl.terminal);
   });
@@ -2662,7 +2580,7 @@ describe("REPL original retained schema and generated evidence", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("J1: a recorded question reopens its whole schema and answer without work", function* () {
     const dataRoot = yield* useTemporary("xmd-recorded-answer-cold-");
-    const kept = yield* scoped(function* () {
+    const terminal = yield* scoped(function* () {
       const page = yield* useReplPage({ dataRoot, includes: [REFERENCE_DIRECTORY], size: WIDE });
       yield* referenceAsking(page);
       yield* answerReference(page);
@@ -2696,13 +2614,30 @@ describe("REPL original retained schema and generated evidence", () => {
         yield* page.resize(WIDE);
       }
       yield* selectCatalog(page, "entry-1");
+      const outcome = (yield* retainedModel(page)).checkpoints.at(-1);
+      expect(outcome?.kind).toBe("terminal");
+      const base = route(yield* leaveWithLocation(page));
+      return {
+        at: outcome?.marker,
+        location: encodeLocation({
+          ...base,
+          scopes: ["entry-1"],
+          at: outcome?.marker,
+          inspect: true,
+        }),
+      };
+    });
+    // The recorded outcome's position, opened from the location that names it.
+    const kept = yield* scoped(function* () {
+      const page = yield* useReplPage({
+        dataRoot,
+        includes: [REFERENCE_DIRECTORY],
+        size: WIDE,
+        location: terminal.location,
+      });
+      yield* page.until("the recorded terminal prefix", (one) => readsHistoryPosition(one));
+      expect(page.screen().shows("[live]")).toBe(true);
       yield* selectPane(page, "bindings");
-      yield* openHistoryPositions(page);
-      const labels = positionLabels(page.screen());
-      expect(labels.length).toBeGreaterThan(4);
-      yield* page.press(labels[0] ?? "");
-      yield* page.until("the recorded terminal prefix", (one) => one.shows("[live]"));
-      yield* closeDrawer(page);
       yield* page.press("answered ");
       yield* page.until(
         "the recorded answer drawer",
@@ -2719,10 +2654,10 @@ describe("REPL original retained schema and generated evidence", () => {
       const location = yield* leaveWithLocation(page);
       const parsed = route(location);
       expect(parsed.scopes).toEqual(["entry-1"]);
-      expect(parsed.at).toBeDefined();
+      expect(parsed.at).toBe(terminal.at);
       expect(parsed.inspect).toBe(true);
       expect(parsed.drawers.map((one) => one.kind)).toEqual(["recorded-elicit"]);
-      return { path, location, generated: generated.source, labels };
+      return { path, location };
     });
     const bytes = yield* readTextFile(kept.path);
     const host = yield* useMountedHost({ dataRoot, includes: [REFERENCE_DIRECTORY] });
@@ -2749,8 +2684,6 @@ describe("REPL original retained schema and generated evidence", () => {
       "the closed recorded reading restoring the entry control",
       (one) => !one.shows("Enter does nothing"),
     );
-    yield* openHistoryPositions(page);
-    expect(positionLabels(page.screen())).toEqual(kept.labels);
     const returned = route(yield* leaveWithLocation(page));
     const original = route(kept.location);
     expect([returned.execution, returned.scopes, returned.at, returned.inspect]).toEqual([
