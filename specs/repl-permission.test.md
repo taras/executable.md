@@ -45,7 +45,9 @@ the choices rather than on one, so a key already in flight decides nothing.
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="Choice 99" as="last" />
+    <ReplBench.WaitForText text="Escape or close denies" as="dismissal" />
+    <ReplBench.WaitForText text=">Choice" />
+    <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 1} as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="Ready for Round 2" />
     <ReplBench.WaitForText text="Permission prompt completed." />
