@@ -135,9 +135,7 @@ describe("wheel bursts in one input chunk", () => {
     const positions = () =>
       page
         .screen()
-        .rows.flatMap((row) =>
-          [...row.matchAll(/(\d+) · Entry/g)].map((match) => match[1]),
-        );
+        .rows.flatMap((row) => [...row.matchAll(/(\d+) · Entry/g)].map((match) => match[1]));
     const newest = positions();
     yield* burst(page, "down", cell, 4);
     const older = positions();

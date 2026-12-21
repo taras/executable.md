@@ -657,7 +657,18 @@ opens its own reading at the Round address with the occurrence marker in
 numbered chips with focus on that Round and leaves the step open. A Round
 without steps opens its Output and shows “No recorded steps” beside the button.
 
-Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
+Activating a Round in inline History also reveals its group in the visible
+Sessions or Transcript tab. Activating `[live]` does the same for the newest
+Round. A group already wholly visible keeps the tab's scroll position. A group
+that fits scrolls only far enough to show its divider and every displayed row.
+A taller group puts its divider on the first row of the scrollable section.
+The active tab and exact-session filter stay as they were. A filtered group
+with no matching messages is still its divider. A tab with no group for that
+Round keeps its scroll position. A Transcript revealed above its newest row
+stops following. Revealing never moves focus into Sessions or Transcript.
+
+Inline History is the only Round chooser. On compact screens, Rounds in the
+view switcher opens the Round reading pane.
 
 ## Entries: a catalog you come back to
 
@@ -2176,10 +2187,9 @@ position, and `[live]` returns from any of them to the head. The selected
 position keeps its own surface and the head its own colour, so the two can sit
 side by side.
 
-Inline History is the only Round chooser. Its Positions control opens the
-checkpoint drawer directly. Each row selects one exact retained marker,
-including entry admission, root outcome, component, binding, generated,
-answer and Agent positions. The drawer lists markers in descending journal
+The Positions control in inline History opens the checkpoint drawer directly.
+Each row selects one exact retained marker, including entry admission, root
+outcome, component, binding, generated, answer and Agent positions. The drawer lists markers in descending journal
 order. Keyboard and pointer activation use the same retained markers.
 Wheel and trackpad scrolling over the list moves three displayed rows per tick
 through the existing viewport, including batched ticks, clamped at both ends.

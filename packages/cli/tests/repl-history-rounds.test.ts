@@ -23,7 +23,9 @@ describe("Positions drawer", () => {
         if (destination === "Input") {
           yield* page.press("Entry 2 admitted");
         } else {
-          yield* page.until("outcome has focus", (one) => one.shows("> 4 · Entry outcome recorded"));
+          yield* page.until("outcome has focus", (one) =>
+            one.shows("> 4 · Entry outcome recorded"),
+          );
           yield* page.key("Enter");
         }
         yield* page.until("identity selected", (one) => one.shows("[live]"));

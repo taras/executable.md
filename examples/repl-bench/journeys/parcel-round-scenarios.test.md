@@ -178,6 +178,66 @@
   </Then>
 </Scenario>
 
+<Scenario title="Reveal the Round chosen in History">
+  <Given description="The unfiltered Transcript follows Round 479, and Round 473 is above its window.">
+    <Cwd as="checkout" />
+  </Given>
+  <When description="Click 473 in History, then return to the chips and press Enter on 479.">
+    <Let as="captures">
+      <XMD.Build checkout={checkout}>
+        <TempDir>
+          <Terminal columns={160} rows={36}>
+            <XMD.Repl sidekick-agent={checkout+"/examples/repl-bench/fixtures/parcel-private.md"} expectExit={true} as="seed">
+              <XMD.Repl.SidekickPrompt text="Keep the loading code private." />
+              <Terminal.WaitForText text="Private loading code confirmed." />
+              <Terminal.Key key="Ctrl+C" />
+            </XMD.Repl>
+            <Let as="home" value={seed.resume.home} />
+            <Let as="location" value={seed.location} />
+
+            ```sh exec
+            deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/reopen-parcels.ts" "{home}" "{location}"
+            ```
+
+            <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
+              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="[A] north Prepare the final" />
+              <Terminal.WaitForText text="north Count" present={false} />
+              <Terminal.WaitForText text="473 ✓" row={35} as="chip" />
+              <Terminal.Click at={chip} />
+              <Terminal.WaitForText text="Six blue cartons are ready." />
+              <Terminal.WaitForText text="── Round 473" row={3} />
+              <Terminal.WaitForText text="[A] north Count" />
+              <Terminal.WaitForText text="[A] north Prepare the final" present={false} />
+              <Terminal.Screenshot name="revealed-473" />
+              <Repl.Focus.History />
+              <Terminal.WaitForText text=">Round 473" row={35} />
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="> 473" row={35} />
+              <Each in={["474","475","476","477","478","479"]} let="order">
+                <Terminal.Key key="ArrowRight" />
+                <Terminal.WaitForText text={"> " + order} row={35} />
+              </Each>
+              <Terminal.Key key="Enter" />
+              <Terminal.WaitForText text="Dispatch receipt signed." />
+              <Terminal.WaitForText text="[A] north Prepare the final" />
+              <Terminal.WaitForText text=">Round 479" row={35} />
+              <Terminal.Screenshot name="observed" />
+            </XMD.Repl>
+          </Terminal>
+        </TempDir>
+      </XMD.Build>
+    </Let>
+  </When>
+  <Then description="Round 479 is back in view at the bottom of the Transcript, and the reveal left focus in History.">
+    <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
+    <File path={directory + "/screen.txt"} as="screen" />
+    <Let as="left" value={screen.split("\n").map(line => line.split("│")[0]).join("\n")} />
+    <AssertStringIncludes actual={left} expected="── Round 479" />
+    <AssertFalse expr={left.includes("north Count")} />
+  </Then>
+</Scenario>
+
 <Scenario title="Keep journal ownership when the selected Round changes">
   <Given description="The two depots have independent histories and the Sidekick holds a private exchange.">
     <Cwd as="checkout" />
