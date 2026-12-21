@@ -69,8 +69,11 @@
           <Terminal.WaitForText text="Enclosing" />
           <Terminal.WaitForText text="145/155" />
           <Terminal.WaitForText text="File" row={size.rows-1} as="file" />
-          <Terminal.WaitForText text="> source" row={size.rows-1} />
+          {/* Focus stays on the History button the chip was chosen from */}
+          <Terminal.WaitForText text=">Round 145" row={size.rows-1} />
           <Terminal.Screenshot name={"output-"+size.cols} />
+          <Terminal.Key key="ArrowRight" />
+          <Terminal.WaitForText text="> source" row={size.rows-1} />
           <Terminal.Key key="ArrowRight" />
           <Terminal.WaitForText text="> File" row={size.rows-1} />
           <Terminal.WaitForText text="Enclosing" />
@@ -127,6 +130,8 @@
         <Terminal.Click at={backRange} />
         <Terminal.WaitForText text="> 145" row={19} as="cart" />
         <Terminal.Click at={cart} />
+        <Terminal.WaitForText text=">Round 145" row={19} />
+        <Terminal.Key key="ArrowRight" />
         <Terminal.WaitForText text="> source" row={19} />
         <Terminal.Key key="ArrowRight" />
         <Terminal.Key key="Enter" />
@@ -375,7 +380,7 @@
             <Terminal.WaitForText text=">History" row={35} />
             <Terminal.WaitForText text="[live]" row={35} as="liveControl" />
             <Terminal.Click at={liveControl} />
-            <Terminal.WaitForText text="[live]" row={35} present={false} />
+            <Terminal.WaitForText text="> [live]" row={35} />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />
             <Terminal.WaitForText text="HEAD · SETTLED" row={35} />
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
@@ -390,6 +395,8 @@
             <AssertEquals actual={beforeReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />
             <Terminal.WaitForText text="1 ✓" row={35} as="roundOne" />
             <Terminal.Click at={roundOne} />
+            <Terminal.WaitForText text=">Round 1" row={35} />
+            <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="> source" row={35} />
             <Terminal.Key key="ArrowRight" />
             <Terminal.WaitForText text="> File" row={35} />

@@ -33,7 +33,7 @@ import {
 } from "./support/mounted-repl.ts";
 import type { MountedRepl } from "./support/mounted-repl.ts";
 
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   openEntryCatalog,
   ROUND_RUNNING,
@@ -1326,7 +1326,7 @@ describe("REPL original pause-before-admission boundaries", () => {
     expect((yield* retainedModel(page)).entries.map((entry) => entry.source)).toEqual([first]);
     yield* closeDrawer(page);
     yield* page.press("[live]");
-    yield* page.until("the live draft", (one) => !one.shows("[live]"));
+    yield* page.until("the live draft", (one) => !readsHistoryPosition(one));
     expect(route(yield* leaveWithLocation(page)).draft).toBe(second);
   });
 
@@ -1789,7 +1789,7 @@ describe("REPL original first-use paths and question ownership", () => {
         expect(page.screen().shows("entry two")).toBe(true);
         expect(page.screen().shows("Enter submits")).toBe(false);
         yield* page.press("[live]");
-        yield* page.until("the live head", (one) => !one.shows("[live]"));
+        yield* page.until("the live head", (one) => !readsHistoryPosition(one));
         yield* intoDraft(page);
         yield* page.press("Submit", { onRow: "Discard" });
         yield* entrySettles(page, 2, "ok");
@@ -1848,7 +1848,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* page.press("[live]");
     yield* page.until(
       "the live question returning",
-      (one) => one.shows("[answer]") && !one.shows("[live]"),
+      (one) => one.shows("[answer]") && !readsHistoryPosition(one),
     );
     expect(yield* journalRecords(page)).toEqual(before);
     expect(page.screen().shows("[submit]")).toBe(false);
@@ -2314,7 +2314,7 @@ describe("REPL original complete History and cold catalog", () => {
     yield* closeDrawer(page);
     expect(exact(page.screen())).toBe(true);
     yield* page.press("[live]");
-    yield* page.until("the settled head", (one) => !one.shows("[live]"));
+    yield* page.until("the settled head", (one) => !readsHistoryPosition(one));
     yield* selectCatalog(page, "entry-2");
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
     yield* selectCatalog(page, "entry-1");
@@ -2375,7 +2375,7 @@ describe("REPL original complete History and cold catalog", () => {
     yield* page.until("the earlier prefix", (one) => one.shows("[live]"));
     yield* closeDrawer(page);
     yield* page.press("[live]");
-    yield* page.until("the head", (one) => !one.shows("[live]"));
+    yield* page.until("the head", (one) => !readsHistoryPosition(one));
     expect(kept(page.screen())).toBe(true);
 
     yield* openHistoryPositions(page);
@@ -2532,7 +2532,7 @@ describe("REPL original held reading and canonical startup", () => {
     yield* page.press("[live]");
     yield* page.until(
       "the held live head",
-      (one) => !one.shows("[live]") && one.shows("[continue]"),
+      (one) => !readsHistoryPosition(one) && one.shows("[continue]"),
     );
     yield* page.press("[continue]");
     yield* page.until("the authored question", (one) => one.shows("[answer]"));

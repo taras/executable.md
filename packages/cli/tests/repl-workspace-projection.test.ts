@@ -1,6 +1,6 @@
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   closeDrawer,
   composerHolds,
@@ -92,7 +92,7 @@ describe("Sidekick work links while editing Message", () => {
     yield* page.until(
       "the live links restored, with the draft intact",
       (row) =>
-        !row.shows("[live]") &&
+        !readsHistoryPosition(row) &&
         row.shows("Round 4 · ✓ completed") &&
         row.shows("Round 4 result sent to Sidekick") &&
         composerHolds(row, "retained unsent text"),

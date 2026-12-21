@@ -15,7 +15,7 @@ import { ReplTerminal } from "../src/repl/terminal.ts";
 import { openReplSession } from "../src/repl/session.ts";
 import { useMountedHost } from "./support/mounted-repl.ts";
 
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { awaitedFact, mountedReading } from "./support/mounted-repl.ts";
 import {
@@ -629,7 +629,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
     yield* page.press("[live]");
     yield* page.until(
       "the producer reading",
-      (one) => !one.shows("[live]") && one.shows("cleanup-after-history"),
+      (one) => !readsHistoryPosition(one) && one.shows("cleanup-after-history"),
     );
     release.resolve();
     yield* page.until(
@@ -693,7 +693,7 @@ describe("REPL command routing, containment and history E2–E5", () => {
       expect(page.screen().shows("hidden-output")).toBe(false);
       expect(page.screen().shows("bound-output")).toBe(false);
       yield* page.press("[live]");
-      yield* page.until("the live head of saved history", (one) => !one.shows("[live]"));
+      yield* page.until("the live head of saved history", (one) => !readsHistoryPosition(one));
       const after = yield* mountedReading(page.repl);
       expect(after.model.entries.map((entry) => entry.records)).toEqual(
         before.model.entries.map((entry) => entry.records),

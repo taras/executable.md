@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { sleep, scoped } from "effection";
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import { generateTypingHistory } from "./support/typing-history.ts";
 import { intoDraft } from "./support/screen-journeys.ts";
 
@@ -106,7 +106,7 @@ describe("History round controls", () => {
           yield* page.key("Escape");
           yield* page.until("launcher restored", (one) => one.shows(">History"));
           yield* page.press("[live]");
-          yield* page.until("live restored", (one) => !one.shows("[live]"));
+          yield* page.until("live restored", (one) => !readsHistoryPosition(one));
           yield* sleep(30);
         }
       }
@@ -137,7 +137,7 @@ describe("History round controls", () => {
       yield* page.key("Escape");
       yield* page.until("single edge launcher", (one) => one.shows(">History"));
       yield* page.press("[live]");
-      yield* page.until("single edge live", (one) => !one.shows("[live]"));
+      yield* page.until("single edge live", (one) => !readsHistoryPosition(one));
     }
   });
   it("switches Positions and Rounds through the fixed Actions keyboard group", function* () {
@@ -218,7 +218,7 @@ describe("History round controls", () => {
       yield* page.key("Escape");
       yield* page.until("oldest drawer dismissed", (one) => one.shows(">History"));
       yield* page.press("[live]");
-      yield* page.until("oldest selection returned live", (one) => !one.shows("[live]"));
+      yield* page.until("oldest selection returned live", (one) => !readsHistoryPosition(one));
     }
   });
   it("keeps the retained admission and outcome marker identities", function* () {
