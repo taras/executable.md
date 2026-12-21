@@ -1729,7 +1729,6 @@ export interface ReplView {
   readonly adoptTabBody?: () => void;
   readonly frameAt?: number;
   readonly restore?: ReplRestoreView;
-  readonly restorationNotice?: string;
   readonly detachable?: boolean;
   /** Digits on this route or reachable through a different route. */
   readonly focusHints?: ReadonlyMap<string, ReplFocusHint>;
@@ -6096,7 +6095,6 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   const reading = view.live.sidekick;
   const staging = chatStagingOf(view);
   const facts: (string | number | boolean | null | undefined)[] = [
-    view.restorationNotice,
     view.state.sidekickNotice?.conversation,
     view.state.sidekickNotice?.turn,
     view.state.sidekickNotice?.decision,
@@ -6286,22 +6284,9 @@ export function createChatPreparationStore(
         chatMarkdown,
       );
       formatted.settle();
-      const notice = view.restorationNotice;
-      const composed: readonly ReplChatComposed[] =
-        notice === undefined
-          ? chat
-          : [
-              ...chat,
-              {
-                kind: "text",
-                key: "sidekick:restored",
-                text: `  ${notice}`,
-                style: styleOf("metadata"),
-              },
-            ];
       const fittedChat: ReplChatComposed[] = [];
       const statusFits = new Map<string, { text: string; tail: string; fitted: string }>();
-      for (const one of composed) {
+      for (const one of chat) {
         if (one.kind === "text" && one.tail !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.tail) {
@@ -16053,7 +16038,7 @@ export function nextChatActivitySecond(
       : component.started + elapsedSeconds(component.started, view.frameAt) + 1;
   const reading = view.live.sidekick;
   const pending = reading?.current ? reading.pending : undefined;
-  if (pending !== undefined && (!window.more || view.restorationNotice !== undefined)) {
+  if (pending !== undefined && !window.more) {
     next = Math.min(next, pending.started + elapsedSeconds(pending.started, view.frameAt) + 1);
   }
   for (const { activity } of chatActivity(view, workspace)) {
