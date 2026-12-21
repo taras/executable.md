@@ -71,7 +71,8 @@ jobs:
         with:
           deno-version: v2.9.5
 
-      - run: deno task deps
+      - name: Install dependencies
+        run: deno task deps
 
       - run: pnpm install
 
@@ -748,7 +749,7 @@ jobs:
           deno-version: v2.9.5
 
       # Caches the harness's own graph, so it can run --cached-only below.
-      - name: Prepare this checkout
+      - name: Install dependencies
         run: deno task deps
 
       # Clones itself, prepares that clone against a scratch DENO_DIR, then
@@ -861,7 +862,8 @@ jobs:
         with:
           deno-version: v2.9.5
 
-      - run: deno task deps
+      - name: Install dependencies
+        run: deno task deps
 
       - run: bun install
 
