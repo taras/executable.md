@@ -3675,13 +3675,88 @@ function* chatScroll(
   }
   expect(until(page.screen())).toBe(true);
 }
+function savedResponseProgress(
+  page: ReplPage,
+  chat: readonly SidekickRecord[] | undefined,
+): string {
+  let screen: ScreenReading | undefined;
+  try {
+    screen = page.screen();
+  } catch {
+    screen = undefined;
+  }
+  const ui =
+    screen === undefined
+      ? "screen=none"
+      : `composer=${composerShown(screen)} focused=${composerFocused(screen)} ` +
+        `send=${trayFound(screen, SEND)} enqueue=${trayFound(screen, ENQUEUE)} ` +
+        `stop=${trayFound(screen, STOP)} idle=${sidekickIdle(screen)}`;
+  const prefix =
+    `fed=${page.repl.terminal.fed} drawn=${page.repl.terminal.drawn} ${ui} ` +
+    `ended=${page.repl.outcome() !== undefined} ` +
+    `ensured=${page.repl.fake.ensured.length} prompts=${page.repl.fake.prompts.length} ` +
+    `cancels=${page.repl.fake.cancels}`;
+  if (chat === undefined) {
+    return `${prefix} chat=unread`;
+  }
+  let messages = 0;
+  let controls = 0;
+  let controlOutcomes = 0;
+  let feedback = 0;
+  let acceptedFeedback = 0;
+  const responseStates: string[] = [];
+  for (const record of chat) {
+    if (record.kind === "message") {
+      messages += 1;
+    } else if (record.kind === "control") {
+      controls += 1;
+    } else if (record.kind === "control-outcome") {
+      controlOutcomes += 1;
+    } else if (record.kind === "feedback") {
+      feedback += 1;
+      if (record.turn !== null) {
+        acceptedFeedback += 1;
+      }
+    } else if (record.kind === "response") {
+      responseStates.push(`${record.outcome.status}:${record.hasOutput ? "out" : "silent"}`);
+    }
+  }
+  const outcomes = responseStates.slice(-4).join(",") || "none";
+  const tailKinds =
+    chat
+      .slice(-6)
+      .map((record) => record.kind)
+      .join(",") || "none";
+  return (
+    `${prefix} records=${chat.length} messages=${messages} ` +
+    `responses=${responseStates.length}(${outcomes}) ` +
+    `controls=${controls}/${controlOutcomes} ` +
+    `feedback=${feedback}(accepted=${acceptedFeedback}) ` +
+    `tailKinds=${tailKinds}`
+  );
+}
 function* savedResponses(page: ReplPage, count: number): Operation<void> {
-  yield* awaitedFact(`${count} saved responses`, function* () {
-    return (
-      (yield* settledReading(page.repl)).chat.filter((one) => one.kind === "response").length >=
-      count
-    );
-  });
+  let latestChat: readonly SidekickRecord[] | undefined;
+  try {
+    yield* awaitedFact(`${count} saved responses`, function* () {
+      const read = yield* settledReading(page.repl);
+      latestChat = read.chat;
+      return read.chat.filter((one) => one.kind === "response").length >= count;
+    });
+  } catch (caught) {
+    if (
+      caught instanceof Error &&
+      caught.message.startsWith(`${count} saved responses never happened within `)
+    ) {
+      const originalMessage = caught.message;
+      const originalStack = caught.stack;
+      caught.message = `${originalMessage} [${savedResponseProgress(page, latestChat)}]`;
+      if (originalStack !== undefined && originalStack.includes(originalMessage)) {
+        caught.stack = originalStack.replace(originalMessage, caught.message);
+      }
+    }
+    throw caught;
+  }
   yield* page.until("the saved cycle idle", sidekickIdle);
 }
 function* reachTurn(
