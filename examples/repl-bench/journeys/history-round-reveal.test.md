@@ -17,6 +17,9 @@
           deno run --allow-all --node-modules-dir=manual --cached-only --frozen --config "{checkout}/deno.json" "{checkout}/examples/repl-bench/fixtures/reopen-parcels.ts" "{home}" "{location}"
           ```
 
+          <Let as="gates" value={JSON.stringify([{ provider: "north", prompt: "Load bay 6.", release: "release-bay-6" }, { provider: "north", prompt: "Load bay 24.", release: "release-bay-24" }])} />
+          <File path="parcel-gates.json">{gates}</File>
+
           <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
             {/* The Transcript follows Round 479: Round 476 is cut off at the top, 477 to 479 are whole */}
             <Terminal.WaitForText text="Ready for Round 480" />
@@ -81,6 +84,10 @@
             <Terminal.Type text={"<AgentProvider name=\"north\" defaultAgent=\"Codex\"><Session name=\"route review\">" + pallets.map((n) => "<Prompt text=\"Stack pallet "+n+".\" />").join("") + "</Session>" + crews.map((n) => "<Session name=\"crew "+n+"\"><Prompt text=\"Load bay "+n+".\" /></Session>").join("") + "</AgentProvider>"} />
             <Terminal.WaitForText text="Submit" as="submit481" />
             <Terminal.Click at={submit481} />
+            <Terminal.WaitForText text="[A] Load bay 5." />
+            <File path="release-bay-6">release</File>
+            <Terminal.WaitForText text="[A] Load bay 23." />
+            <File path="release-bay-24">release</File>
             {/* Round 481 runs 52 sequential prompts before the oversized groups can be inspected. */}
             <Terminal.WaitForText text="Ready for Round 482" timeout="60s" />
             <Terminal.WaitForText text="[A] Load bay 40." row={33} />
