@@ -75,9 +75,11 @@ function scriptedReply(promptText: string): {
   }
   if (promptText.includes("Count the northbound parcels")) {
     return {
+      // Leading blank lines and indentation, a first line longer than any
+      // Transcript row, and a second line only the recorded event shows.
       text:
-        "I found the dispatch copy for north manifest.\n" +
-        "The dispatch label matches the printed northbound manifest.\n" +
+        "\n\n   I found the dispatch copy for north manifest and matched every carton label on the printed northbound sheet.\n" +
+        "SEAL-NORTH-7731 confirms the dispatch label matches the printed northbound manifest.\n" +
         "Label 1 checked against the dispatch copy for north manifest.",
       status: "completed",
       stopReason: "end_turn",
@@ -108,9 +110,11 @@ function scriptedReply(promptText: string): {
       gate,
     };
   }
-  if (promptText.includes("Dispatch update")) {
+  const update = /Dispatch update (\d+)/.exec(promptText);
+  if (update !== null) {
+    // Short enough for one row of the narrowest Transcript column.
     return {
-      text: `${promptText.replace(/\s*\[[^\]]+\]\s*/g, " ").trim()} acknowledged.`,
+      text: `${update[1]} acknowledged.`,
       status: "completed",
       stopReason: "end_turn",
       gate,

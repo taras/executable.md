@@ -34,8 +34,8 @@
       </Terminal.Region>
 
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> [A] [north] turn-07" />
-      <Each in={["06", "05", "04", "03", "02", "01", "00"]} let="turn">
+      <Terminal.WaitForText text="> [A] [north] turn-04" />
+      <Each in={["03", "02", "01", "00"]} let="turn">
         <Terminal.Key key="ArrowUp" />
         <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
       </Each>

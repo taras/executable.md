@@ -32,15 +32,15 @@
           <Terminal.Click at={transcript} />
           <Terminal.WaitForText text="[A] North manifest" />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="> ── Round 1" />
+          <Terminal.WaitForText text="> ── Round 9" />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="> [A] North manifest 1" as="messagePosition" />
+          <Terminal.WaitForText text="> [A] North manifest 9" as="messagePosition" />
           <Terminal.Click at={sessions} />
           <Terminal.WaitForText text="> ── Round 13" at={sessionPosition} />
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="> Codex · route review" />
           <Terminal.Click at={transcript} />
-          <Terminal.WaitForText text="> [A] North manifest 1" at={messagePosition} />
+          <Terminal.WaitForText text="> [A] North manifest 9" at={messagePosition} />
           <Terminal.Screenshot name="restored-position" />
         </XMD.Repl>
       </TempDir>
@@ -49,6 +49,6 @@
   <Then description="Transcript restores its focused message and Sessions resumes navigation from its own scrolled divider.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/restored-position\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> [A] North manifest 1" />
+    <AssertStringIncludes actual={screen} expected="> [A] North manifest 9" />
   </Then>
 </Scenario>

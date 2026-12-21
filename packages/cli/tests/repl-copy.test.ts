@@ -503,27 +503,32 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(composerHolds(page.screen(), unsentDraft)).toBe(true);
   });
 
-  it("Scenario 4 & 5: Clicking a wrapped Transcript link opens full event details with zero writes, while dragging copies only the dragged line and stays on Transcript", function* () {
+  it("Scenario 4 & 5: Clicking a cut Transcript message opens full event details with zero writes, while dragging copies only its visible text and stays on Transcript", function* () {
     const clipboard = createControlledClipboard("confirm");
     yield* clipboard.install();
     const page = yield* useReplPage({ size: WIDE });
 
-    const fullEvent = "Receipt A17 reconciled. Three items matched.";
-    page.repl.fake.script({ reply: fullEvent });
+    const firstLine = "Receipt A17 reconciled against every ledger column.";
+    page.repl.fake.script({ reply: `\n  ${firstLine}\nThree items matched.` });
     yield* submitRoundSource(
       page,
       '<Session name="reconcile"><Prompt text="reconcile status" /></Session>\n',
       1,
     );
-    yield* page.until(
-      "wrapped reply row in Transcript",
-      (one) => one.found("Receipt A17 reconciled.", transcriptPaneScope(one)) === 1,
+    const beforeDrag = yield* page.until(
+      "one-row reply in Transcript",
+      (one) => one.found("Receipt A17 reconciled", transcriptPaneScope(one)) === 1,
     );
 
-    const beforeDrag = page.screen();
     const tScope = transcriptPaneScope(beforeDrag);
-    const rowStart = beforeDrag.locate("Receipt A17 reconciled.", tScope);
-    // Drag across the visible first row right through the Transcript pane edge.
+    expect(beforeDrag.found("Three items matched.", tScope)).toBe(0);
+    const rowStart = beforeDrag.locate("Receipt A17 reconciled", tScope);
+    const drawn = beforeDrag.rows[rowStart.row];
+    const shown = drawn.slice(drawn.indexOf("Receipt A17"), drawn.indexOf("\u2026"));
+    expect(shown.length).toBeGreaterThan("Receipt A17".length);
+    expect(firstLine.startsWith(shown)).toBe(true);
+    const visible = shown.trimEnd();
+    // Drag across the visible row right through the Transcript pane edge.
     const rowRightEdge: ScreenCell = {
       row: rowStart.row,
       column: paneDividerColumns(beforeDrag)[0] + 6,
@@ -533,15 +538,16 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.drag(rowStart, rowRightEdge);
     yield* clipboard.waitForWrites(1);
     expect(clipboard.writes).toHaveLength(1);
-    expect(clipboard.writes[0]).toBe("Receipt A17 reconciled.");
+    expect(clipboard.writes[0]).toBe(visible);
     expect(clipboard.writes[0]).not.toContain("\u2026");
     expect(clipboard.writes[0]).not.toContain("Three items matched.");
     expect(clipboard.writes[0]).not.toContain("[A]");
+    const receipt = `Copied ${visible.length} characters`;
     const transcriptReceipt = yield* page.until(
       "Transcript copy receipt matching exact visible character count",
-      (one) => one.shows("Copied 23 characters"),
+      (one) => one.shows(receipt),
     );
-    assertLowerRightReceipt(transcriptReceipt, "Copied 23 characters");
+    assertLowerRightReceipt(transcriptReceipt, receipt);
     // Inspection drawer did NOT open; Transcript route stays selected.
     expect(transcriptReceipt.shows("Originating Round  Round 1")).toBe(false);
 
@@ -549,7 +555,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     const writesBeforeClick = clipboard.writes.length;
     const clickTarget = page
       .screen()
-      .locate("Receipt A17 reconciled.", transcriptPaneScope(page.screen()));
+      .locate("Receipt A17 reconciled", transcriptPaneScope(page.screen()));
     yield* page.click(clickTarget);
     const opened = yield* page.until(
       "event details opened with full reply text",

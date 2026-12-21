@@ -1080,9 +1080,16 @@ original order and actions, including Rounds with zero matching messages.
 Clear restores the unfiltered journal order at the unfiltered Transcript's
 saved position: where the reader left it after scrolling away from the latest
 Round, and the latest Round otherwise. The first frame Clear draws is already
-at that position. The first message sits directly below its divider.
-Independent messages have exactly one blank terminal row between them.
-Wrapped text, associated status and diagnostics remain adjacent.
+at that position.
+
+Filtered or not, each message takes one terminal row. It shows the message's
+first line of text, after any leading blank lines and whitespace, fitted to the
+terminal cells of the pane's current width, never splitting a character, and
+ending in `…` where it was cut. A prompt this process is watching keeps its
+state whole at the end of its row. Later lines appear only in the recorded
+event. The first message sits directly below its divider.
+Independent messages have exactly one blank terminal row between them. A
+message's status and diagnostics remain adjacent to it.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
@@ -1098,8 +1105,9 @@ cyan. Origin marks and exceptional outcomes retain their semantic colors.
 A clickable row has a neutral resting appearance and visible keyboard focus.
 
 Each tab retains its selection, keyboard position and scroll independently.
-A message opens its recorded event in the center at wide sizes and inside its
-owning Round at narrow sizes. **Back** or Escape restores the originating tab,
+A message opens its complete recorded event, with its original formatting and
+every later line, in the center at wide sizes and inside its owning Round at
+narrow sizes. **Back** or Escape restores the originating tab,
 filter, focused item and physical terminal row. Enter reopens the same event.
 At the bottom, Transcript follows new messages. While reading earlier text,
 repeated arrivals leave that text pinned at the same cell and expose a single

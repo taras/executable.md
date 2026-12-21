@@ -1,7 +1,7 @@
 import { tabHeader } from "../src/repl/tabs.ts";
 import { presentationFor } from "../src/repl/application.ts";
 import type { ReplBox } from "../src/repl/layout.ts";
-import { createChatPreparationStore } from "../src/repl/application.ts";
+import { createChatPreparationStore, FOCUS_MARKER } from "../src/repl/application.ts";
 /**
  * Semantic presentation, in the cells a frame actually wrote.
  *
@@ -5934,6 +5934,148 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         expect([where, shown.length > 0]).toEqual([where, true]);
       }
     }
+  });
+
+  it("#1771: a live prompt row is its first text line cut to the pane's cells, its state kept whole", function* () {
+    const model = yield* settledAndFailed();
+    const first =
+      "Review \u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c\u754c checkout.md against architecture.md and list each change.";
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const graphemes = (value: string): readonly string[] =>
+      [...segmenter.segment(value)].map((one) => one.segment);
+    for (const size of [WIDE, MEDIUM]) {
+      const where = `at ${size.columns}x${size.rows}`;
+      const presenter = yield* usePresenter(size);
+      const live: ReplLive = Object.freeze({
+        ...NOTHING_LIVE,
+        running: true,
+        pausable: true,
+        agent: Object.freeze({
+          ...NO_AGENT,
+          turns: Object.freeze([
+            Object.freeze({
+              key: "turn:architect:1",
+              entry: "entry-2",
+              prompt: `\n\n\t  ${first}\nSECOND-LINE-1771 belongs to the recorded event.`,
+              state: "active" as const,
+              text: "",
+              agent: "codex",
+              sessionKey: "fixture:codex:route",
+              sessionName: "route",
+              agentSessionId: undefined,
+              status: undefined,
+              stopReason: undefined,
+              failure: undefined,
+            }),
+          ]),
+          slots: Object.freeze([
+            Object.freeze({
+              key: "turn:architect:1",
+              entry: "entry-2",
+              order: 1,
+              durable: undefined,
+              last: undefined,
+            }),
+          ]),
+        }),
+      });
+      const observed = yield* presenter.commit(
+        withWorkspace(
+          reading(stateWith({ conversationTab: "transcript" }), model, live, size),
+          workspaceOf(model),
+        ),
+      );
+      const key = "sessions:turn:turn:architect:1";
+      const label = observed.cells.get(key) ?? "";
+      const said = `${where}: ${JSON.stringify(label)}`;
+      // The cell begins in the focus marker's room, which is not the label's.
+      const drawn = label.slice(FOCUS_MARKER);
+      const column = observed.regionOf("box:sidebar");
+      if (observed.boundsOf(key) === undefined || column === undefined) {
+        throw new Error(`${where}: this frame drew no prompt row in a Transcript column`);
+      }
+      // The agent's mark, then the first line of text after the blank lines,
+      // the tab and the spaces before it, cut where the pane's cells end and
+      // never inside a wide glyph, then the live state, whole. At 160x36 the
+      // cut falls among the wide glyphs; at 120x30 before them.
+      const kept = " \u00b7 streaming";
+      expect([said, drawn.startsWith("[A] Rev"), drawn.endsWith(`\u2026${kept}`)]).toEqual([
+        said,
+        true,
+        true,
+      ]);
+      expect([said, drawn.includes("SECOND-LINE-1771"), drawn.includes("\\x09")]).toEqual([
+        said,
+        false,
+        false,
+      ]);
+      const shown = drawn.slice("[A] ".length, drawn.length - `\u2026${kept}`.length);
+      expect([said, graphemes(shown)]).toEqual([
+        said,
+        graphemes(first).slice(0, graphemes(shown).length),
+      ]);
+      const natural = yield* presenter.renderer.measure(
+        [open("prompt:probe", { layout: { width: fit(), height: fit() } }), text(label), close()],
+        size,
+      );
+      if (!natural.ok) {
+        throw natural.error;
+      }
+      const cells = natural.value.boundsOf("prompt:probe")?.width ?? Infinity;
+      expect([said, cells <= column.width]).toEqual([said, true]);
+    }
+  });
+
+  it("#1771: a message's first line is found before its controls are spelled out", function* () {
+    const model = yield* settledAndFailed();
+    const presenter = yield* usePresenter(WIDE);
+    // Carriage returns, tabs and a form feed are whitespace to skip; the escape
+    // after them is not, so it is the first line, spelled out, never dropped.
+    const recorded = "\r\n\t\r\n\f \u001b[31mRed\r\nSECOND-ORDER-1771";
+    const live: ReplLive = Object.freeze({
+      ...NOTHING_LIVE,
+      running: true,
+      pausable: true,
+      agent: Object.freeze({
+        ...NO_AGENT,
+        turns: Object.freeze([
+          Object.freeze({
+            key: "turn:architect:1",
+            entry: "entry-2",
+            prompt: recorded,
+            state: "active" as const,
+            text: recorded,
+            agent: "codex",
+            sessionKey: "fixture:codex:route",
+            sessionName: "route",
+            agentSessionId: undefined,
+            status: undefined,
+            stopReason: undefined,
+            failure: undefined,
+          }),
+        ]),
+        slots: Object.freeze([
+          Object.freeze({
+            key: "turn:architect:1",
+            entry: "entry-2",
+            order: 1,
+            durable: undefined,
+            last: undefined,
+          }),
+        ]),
+      }),
+    });
+    const observed = yield* presenter.commit(
+      withWorkspace(
+        reading(stateWith({ conversationTab: "transcript" }), model, live, WIDE),
+        workspaceOf(model),
+      ),
+    );
+    const drawn = (key: string): string => (observed.cells.get(key) ?? "").slice(FOCUS_MARKER);
+    expect([
+      drawn("sessions:turn:turn:architect:1"),
+      drawn("sessions:turn:turn:architect:1:text"),
+    ]).toEqual(["[A] \\x1b[31mRed \u00b7 streaming", "    \\x1b[31mRed"]);
   });
 });
 

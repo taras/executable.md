@@ -146,7 +146,7 @@ import { ORDINARY, REPL_PALETTE, styleOf, terminalColour } from "./presentation-
 import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
-import { jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
+import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { HEAD_LABELS, NO_NAVIGATION, numbered, pointLabel } from "./navigation.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
@@ -168,15 +168,15 @@ import { inertCommandText } from "./command-output.ts";
 import type { ReplCommandOutput } from "./command-output.ts";
 import type { ReplReading, ReplSourceInspectionStore } from "./source-reading.ts";
 import {
-  createPlainFitStore,
   fitCells,
+  fitCellsTogether,
   layoutTableAt,
   readingRuns,
   fitPlain,
   slicedRuns,
 } from "./fitting.ts";
 import { createMarkdownStore, markdownLines } from "./markdown.ts";
-import type { ReplTableLayouts } from "./fitting.ts";
+import type { ReplCellLine, ReplFittedCells, ReplTableLayouts } from "./fitting.ts";
 import type { ReplMarkdownLine, ReplMarkdownStore } from "./markdown.ts";
 import type { ReplPlainFitStore, ReplRowCut } from "./fitting.ts";
 import type { ReplRenderer } from "./renderer.ts";
@@ -9309,7 +9309,12 @@ interface ReplSessionMessage {
 interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
-  readonly body?: { readonly text: string; readonly prompt: boolean };
+  /**
+   * One line of message text that the fitted preparation cuts to this one row,
+   * behind the agent's mark when `prompt` holds, and the status after it that
+   * the cut never takes.
+   */
+  readonly body?: { readonly text: string; readonly prompt: boolean; readonly keep: string };
   readonly participantPrefix?: string;
   readonly style: ReplRowStyle;
   readonly action?: Readonly<Record<string, Json>>;
@@ -9407,6 +9412,12 @@ interface ReplSessionPreparationStore {
   materialize: typeof materializeSessionRow;
 }
 
+/** One message line and its status, which are measured as one. */
+function bodyKey(body: NonNullable<ReplSessionRow["body"]>): string {
+  // A body is one line of spelled-out text, so a newline separates the two.
+  return `${body.keep}\n${body.text}`;
+}
+
 function createSessionPreparationStore(): ReplSessionPreparationStore {
   let held:
     | {
@@ -9423,7 +9434,18 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         rows: number;
       }
     | undefined;
-  const cuts = createPlainFitStore();
+  // Each message line and its status as one row shows them, for the renderer,
+  // room and terminal they were measured with, so a refit measures only what it
+  // has not seen.
+  let shown:
+    | {
+        readonly renderer: ReplRenderer;
+        readonly room: number;
+        readonly columns: number;
+        readonly rows: number;
+        readonly lines: Map<string, ReplFittedCells>;
+      }
+    | undefined;
   return {
     materialize: materializeSessionRow,
     *fit(view, renderer, width) {
@@ -9467,68 +9489,75 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           ]),
         });
       }
-      const owners = new Map<string, string>();
-      const lines = logical.rows.flatMap((row) =>
-        (row.body?.text.split("\n") ?? []).map((text, index) => {
-          const key = `${row.key}:line:${index}`;
-          owners.set(key, row.key);
-          return { key, text };
-        }),
-      );
-      if (lines.length === 0 && fittedNames.size === 0) {
+      const bodies = new Map<string, ReplCellLine>();
+      for (const row of logical.rows) {
+        if (row.body !== undefined) {
+          bodies.set(bodyKey(row.body), { text: row.body.text, keep: row.body.keep });
+        }
+      }
+      if (bodies.size === 0 && fittedNames.size === 0) {
         return Ok(logical);
       }
-      const result = yield* fitPlain(
+      const room = Math.max(1, width - FOCUS_MARKER - MARKER_ROOM.length);
+      if (
+        shown?.renderer !== renderer ||
+        shown.room !== room ||
+        shown.columns !== view.size.columns ||
+        shown.rows !== view.size.rows
+      ) {
+        shown = {
+          renderer,
+          room,
+          columns: view.size.columns,
+          rows: view.size.rows,
+          lines: new Map(),
+        };
+      }
+      const known = shown.lines;
+      const missing = [...bodies].filter(([key]) => !known.has(key));
+      const lineCuts = yield* fitCellsTogether(
         renderer,
         view.size,
-        lines,
-        Math.max(1, width - FOCUS_MARKER - MARKER_ROOM.length),
-        cuts,
+        missing.map(([, wanted]) => wanted),
+        room,
       );
-      if (!result.ok) {
-        return result;
+      if (!lineCuts.ok) {
+        return lineCuts;
       }
-      const pieces = new Map<string, ReplFittedLine[]>();
-      for (const piece of result.value) {
-        const owner = owners.get(piece.line);
-        if (owner === undefined) {
-          continue;
-        }
-        const group = pieces.get(owner);
-        if (group === undefined) {
-          pieces.set(owner, [piece]);
-        } else {
-          group.push(piece);
+      for (const [at, [key]] of missing.entries()) {
+        known.set(key, lineCuts.value[at]);
+      }
+      for (const key of known.keys()) {
+        if (!bodies.has(key)) {
+          known.delete(key);
         }
       }
-      const rows = logical.rows.flatMap((row) => {
+      const rows = logical.rows.map((row): ReplSessionRow => {
         const name = fittedNames.get(row.key);
         if (name !== undefined) {
-          return [name];
+          return name;
         }
-        const body = pieces.get(row.key);
-        if (body === undefined || body.length === 0) {
-          return [row];
+        const body = row.body === undefined ? undefined : known.get(bodyKey(row.body));
+        if (row.body === undefined || body === undefined) {
+          return row;
         }
-        return body.map((piece, index): ReplSessionRow => {
-          const marked = index === 0 && row.body?.prompt === true;
-          const prefix =
-            (row.action === undefined ? CONTROL_ROOM : "") +
-            (marked ? AGENT_MARK.text : MARKER_ROOM);
-          const key = index === 0 ? row.key : piece.key;
-          const label = prefix + " ".repeat(piece.indent) + piece.text;
-          return {
-            ...row,
-            key,
-            label,
-            runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
-            message: {
-              prefix:
-                (row.action === undefined ? 0 : CONTROL_ROOM.length) + prefix.length + piece.indent,
-              text: piece.text.trimEnd(),
-            },
-          };
-        });
+        const marked = row.body.prompt;
+        const prefix =
+          (row.action === undefined ? CONTROL_ROOM : "") + (marked ? AGENT_MARK.text : MARKER_ROOM);
+        const label = prefix + body.text;
+        const visible = body.visible.trimEnd();
+        return {
+          ...row,
+          label,
+          runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
+          message:
+            visible.length === 0
+              ? undefined
+              : {
+                  prefix: (row.action === undefined ? 0 : CONTROL_ROOM.length) + prefix.length,
+                  text: visible,
+                },
+        };
       });
       const sequence = {
         rows,
@@ -16915,13 +16944,13 @@ function compactTurn(
         : styleOf("output", { selected: selectedKey === rowKey });
   const status: readonly ReplLabelPart[] =
     turn.state === "retained" ? [] : [{ text: " · " }, { text: stateOf(turn), keep: true }];
-  const prompt = fittedMessage(
-    [{ text: AGENT_MARK.text }],
-    turn.prompt,
-    status,
-    width,
-    FOCUS_MARKER,
-  );
+  // The first line of text, found before its controls are spelled out: a tab,
+  // a carriage return or a form feed is whitespace to skip, not text to show,
+  // and a control that is not whitespace is spelled out rather than dropped, so
+  // it cannot leave the row empty either.
+  const promptText = inertCommandText(firstTextLine(turn.prompt));
+  const keep = status.map((part) => part.text).join("");
+  const promptLabel = AGENT_MARK.text + promptText + keep;
   const inspectAction: Readonly<Record<string, Json>> = {
     select: "inspect-transcript-event",
     turnKey: turn.key,
@@ -16930,26 +16959,35 @@ function compactTurn(
     fromKey: rowKey,
   };
   rows.push(
-    sessionControl(rowKey, prompt.label, inspectAction, baseStyle, {
+    // Whole, until the fitted preparation cuts the text to the pane's cells
+    // and keeps the status after it.
+    sessionControl(rowKey, promptLabel, inspectAction, baseStyle, {
       claim: true,
-      runs: markedRuns(AGENT_MARK, prompt.label, baseStyle.role),
-      message: prompt.message,
+      runs: markedRuns(AGENT_MARK, promptLabel, baseStyle.role),
+      ...(promptText.length === 0
+        ? {}
+        : { message: { prefix: FOCUS_MARKER + AGENT_MARK.text.length, text: promptText } }),
+      body: { text: promptText, prompt: true, keep },
     }),
   );
   rows.push(...inputResultRows(turn, width));
-  const reply = trimLeadingBlankLines(inertCommandText(turn.text));
+  const reply = inertCommandText(firstTextLine(turn.text));
   if (reply.length > 0) {
     // One row standing for the whole reply. The fitted preparation cuts its
-    // body with the engine's widths into rows that each keep this action and
-    // carry their own copyable text, so a click inspects and a drag copies.
-    const first = fittedMessage([{ text: MARKER_ROOM }], reply, [], width, FOCUS_MARKER);
+    // first line with the engine's widths to that one row, which keeps this
+    // action and its own copyable text, so a click inspects the whole recorded
+    // event and a drag copies what is shown.
     rows.push(
       sessionControl(
         `sessions:turn:${turn.key}:text`,
-        first.label,
+        MARKER_ROOM + reply,
         { ...inspectAction, pointerOnly: true },
         styleOf("output", { selected: selectedKey === rowKey }),
-        { claim: true, message: first.message, body: { text: reply, prompt: false } },
+        {
+          claim: true,
+          message: { prefix: FOCUS_MARKER + MARKER_ROOM.length, text: reply },
+          body: { text: reply, prompt: false, keep: "" },
+        },
       ),
     );
   }
