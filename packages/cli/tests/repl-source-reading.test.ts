@@ -42,7 +42,10 @@ import type { ReplReadingLine } from "../src/repl/source-reading.ts";
 import {
   createFitStore,
   createPlainFitStore,
+  fitCells,
+  fitCellsTogether,
   fitPlain,
+  measureCellWidths,
   fitTable,
   prepareReading,
   readingRuns,
@@ -1960,6 +1963,94 @@ describe("S8 lines fitted together are cut as each is cut alone", () => {
         throw oracle.error;
       }
       expect(rowsOf(prepared.value)).toEqual(oracle.value);
+    }));
+});
+
+/**
+ * S9 — one-row message lines fitted together are cut as each is cut alone.
+ *
+ * The Transcript cuts every message to one row of its pane in one batched
+ * search, keeping a prompt's status whole behind the cut. The oracle is
+ * `fitCells`, which cuts one name and its kept tail at grapheme boundaries in
+ * searches of its own, so every cut below is the real engine's answer for that
+ * line alone, and every row is measured again to fit the room it was cut for.
+ */
+describe("S9 message lines fitted together are cut as each is cut alone", () => {
+  const lines = [
+    { text: "", keep: "" },
+    { text: "short", keep: "" },
+    {
+      text: "Count the northbound parcels and compare every carton label with the printed manifest",
+      keep: "",
+    },
+    { text: "\u754c".repeat(40), keep: "" },
+    { text: "a\u754c".repeat(30), keep: " \u00b7 running" },
+    { text: "e\u0301".repeat(80), keep: "" },
+    {
+      text: "\u{1F469}\u200D\u{1F4BB}\u{1F1FA}\u{1F1E6}\u2728".repeat(20),
+      keep: " \u00b7 completed",
+    },
+    { text: "x", keep: " \u00b7 waiting for permission" },
+  ];
+
+  it("cuts wide, combining and joined glyphs, with and without a kept status, as fitCells does", () =>
+    withRenderer(function* (renderer) {
+      for (const room of [0, 1, 2, 3, 9, 18, 24, 66]) {
+        const together = yield* fitCellsTogether(renderer, WIDE, lines, room);
+        if (!together.ok) {
+          throw together.error;
+        }
+        for (const [index, one] of lines.entries()) {
+          const single = yield* fitCells(renderer, WIDE, one.text, one.keep, room);
+          if (!single.ok) {
+            throw single.error;
+          }
+          const fitted = together.value[index];
+          expect([room, one.text, fitted.text]).toEqual([room, one.text, single.value.text]);
+          // What a copy takes is the line's own text on the row: a prefix of
+          // the line that ends on a grapheme boundary, never the mark or tail.
+          expect(one.text.startsWith(fitted.visible)).toBe(true);
+          expect(fitted.visible.includes("\u2026")).toBe(false);
+          const cells = yield* measureCellWidths(renderer, WIDE, [fitted.text]);
+          if (!cells.ok) {
+            throw cells.error;
+          }
+          expect(cells.value[0]).toBeLessThanOrEqual(Math.max(0, room));
+        }
+      }
+    }));
+
+  it("measures nothing when every line is already fitted", () =>
+    scoped(function* () {
+      const renderer = yield* useCountingRenderer(WIDE);
+      renderer.reset();
+      const fitted = yield* fitCellsTogether(renderer, WIDE, [], 20);
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      expect([fitted.value, renderer.measures()]).toEqual([[], 0]);
+    }));
+
+  it("fits a long feed on a small terminal within one search render's budget", () =>
+    scoped(function* () {
+      // The engine's part budget scales with the terminal it was opened at, and
+      // at 40x12 it is about 4,095. Six hundred distinct messages, each longer
+      // than the row, ask for more than that in their first question.
+      const small: ReplTerminalSize = { columns: 40, rows: 12 };
+      const renderer = yield* useReplRenderer(small);
+      const feed = Array.from({ length: 600 }, (_, index) => ({
+        text: `message ${index} ${parts(40)}`,
+        keep: "",
+      }));
+      const fitted = yield* fitCellsTogether(renderer, small, feed, 20);
+      if (!fitted.ok) {
+        throw fitted.error;
+      }
+      expect(fitted.value.length).toBe(feed.length);
+      for (const [index, one] of fitted.value.entries()) {
+        expect(one.text).toBe(`${one.visible}\u2026`);
+        expect(feed[index].text.startsWith(one.visible)).toBe(true);
+      }
     }));
 });
 

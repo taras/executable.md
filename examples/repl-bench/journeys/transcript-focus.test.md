@@ -89,9 +89,9 @@
         <Terminal.WaitForText text="Submit" as="submitLive" />
         <Terminal.Click at={submitLive} />
 
-        {/* Open a message from the followed bottom of the Transcript */}
+        {/* Open a message from the followed bottom of the Transcript, above the last row that the jump cue takes when it appears */}
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="[A] Parcel check 12" as="held" />
+          <Terminal.WaitForText text="[A] Parcel check 11" as="held" />
         </Terminal.Region>
         <Terminal.Click at={held} />
         <Terminal.WaitForText text="Originating Round  Round 1" />
@@ -103,10 +103,10 @@
 
         {/* Back restores the message at its physical row, and it stays there */}
         <Terminal.Click at={back} />
-        <Terminal.WaitForText text="> [A] Parcel check 12" row={held.row} />
+        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
         <File path="arrival-2">release</File>
         <Terminal.WaitForText text="jump to latest" count={1} />
-        <Terminal.WaitForText text="> [A] Parcel check 12" row={held.row} />
+        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
 
         {/* A tab switch returns to the same message at the same row */}
         <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
@@ -114,7 +114,7 @@
         <Terminal.WaitForText text="Codex · route review" />
         <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
-        <Terminal.WaitForText text="> [A] Parcel check 12" row={held.row} />
+        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.WaitForText text="jump to latest" as="jump" />
 

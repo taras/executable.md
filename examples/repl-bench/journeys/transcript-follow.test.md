@@ -217,18 +217,18 @@
           <Terminal.WaitForText text="Transcript" as="tab" />
           <Terminal.Click at={tab} />
           <Terminal.WaitForText text="> Transcript" />
-          {/* The followed bottom is admitted: parcel-8 is its first focusable row, and no Round divider is mounted */}
+          {/* The followed bottom is admitted: parcel-5 is its first focusable row, and no Round divider is mounted */}
           <Terminal.Region name="transcript">
-            <Terminal.WaitForText text="[A] parcel-8" as="entry" />
-            <Terminal.WaitForText text="[A] parcel-7" present={false} />
+            <Terminal.WaitForText text="[A] parcel-5" as="entry" />
+            <Terminal.WaitForText text="[A] parcel-4" present={false} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="> [A] parcel-8" row={entry.row} />
-            <Terminal.WaitForText text="[A] parcel-8" at={entry} />
+            <Terminal.WaitForText text="> [A] parcel-5" row={entry.row} />
+            <Terminal.WaitForText text="[A] parcel-5" at={entry} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="> [A] parcel-7" />
-            <Terminal.WaitForText text="[A] parcel-7" as="pin" />
+            <Terminal.WaitForText text="> [A] parcel-4" />
+            <Terminal.WaitForText text="[A] parcel-4" as="pin" />
           </Terminal.Region>
 
           <Let as="batch" value={["arrived"]} />
@@ -238,7 +238,7 @@
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="Ready for Round 4" />
-          <Terminal.WaitForText text="[A] parcel-7" at={pin} />
+          <Terminal.WaitForText text="[A] parcel-4" at={pin} />
           <Terminal.WaitForText text="jump to latest" count={1} />
         </XMD.Repl>
       </Terminal>
