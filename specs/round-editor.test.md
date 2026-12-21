@@ -735,12 +735,10 @@
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
-            <Terminal.WaitForText text="History" as="history" />
-            <Terminal.Click at={history} />
-            <Terminal.WaitForText text="1–2" as="range" />
-            <Terminal.Click at={range} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
+            <Terminal.WaitForText text="Output" as="outputTab" />
+            <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
@@ -815,12 +813,10 @@
             <Terminal.Screenshot name="released-output" />
             <File path="executions" as="executions" />
             <AssertEquals actual={executions} expected={"tax\n"} />
-            <Terminal.WaitForText text="History" as="history" />
-            <Terminal.Click at={history} />
-            <Terminal.WaitForText text="1–2" as="range" />
-            <Terminal.Click at={range} />
             <Terminal.WaitForText text="1 ✓" as="firstRound" />
             <Terminal.Click at={firstRound} />
+            <Terminal.WaitForText text="Output" as="outputTab" />
+            <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="› Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
