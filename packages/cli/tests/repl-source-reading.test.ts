@@ -194,6 +194,11 @@ function runningBrackets(lines: readonly ReplReadingLine[]): readonly string[] {
     .map((line) => line.text);
 }
 
+/** The roles a line's angle brackets are drawn in, in order. */
+function bracketRoles(line: ReplReadingLine): readonly string[] {
+  return line.runs.filter((run) => /^[</>]+$/.test(run.text)).map((run) => run.token);
+}
+
 function at(offset: number) {
   return Object.freeze({
     path: "repl://entry-1",
@@ -749,6 +754,65 @@ function rightAligned(prepared: ReplPreparedReading): readonly boolean[] {
   }
   return ends;
 }
+
+/** The bracketed lines of the settled fixture, its top-level tags drawn in `role`. */
+function outcomeBrackets(role: string) {
+  return [
+    ['<Test name="crate">', [role, role]],
+    ['<Fail message="nested" />', ["xmd-delimiter", "xmd-delimiter"]],
+    ["</Test>", [role, role]],
+    ["<Receipt", [role]],
+    ["/>", [role]],
+  ];
+}
+
+describe("a settled entry's instruction brackets", () => {
+  const SOURCE = [
+    "Counting parcels.",
+    "",
+    '<Test name="crate">',
+    '  <Fail message="nested" />',
+    "</Test>",
+    "",
+    "<Receipt",
+    '  note="multiline"',
+    "/>",
+    "",
+  ].join("\n");
+
+  function source(terminal: ReplTerminal | undefined, tab?: "source", inspected = false) {
+    const reading = entryReading({
+      ...(tab === undefined ? {} : { tab }),
+      entry: entryOf(SOURCE, { terminal, settled: terminal !== undefined }),
+      lifecycle: NO_LIFECYCLE,
+      live: "",
+      inspected,
+      sourceInspections: createSourceInspectionStore(),
+    });
+    return reading.source.lines
+      .map((line) => [line.text.trim(), bracketRoles(line)] as const)
+      .filter(([, roles]) => roles.length > 0);
+  }
+
+  it("say the recorded outcome on the Round's own instructions only", function* () {
+    for (const [status, role] of [
+      ["ok", "successful-outcome"],
+      ["err", "failed-outcome"],
+      ["cancelled", "xmd-delimiter"],
+    ] as const) {
+      const terminal = settled(status, "");
+      // The Source tab, the same tab at a retained history position, and the
+      // untabbed reading of the entry all read the one recorded outcome.
+      expect(source(terminal, "source")).toEqual(outcomeBrackets(role));
+      expect(source(terminal, "source", true)).toEqual(outcomeBrackets(role));
+      expect(source(terminal)).toEqual(outcomeBrackets(role));
+    }
+  });
+
+  it("say nothing for an entry that has not settled", function* () {
+    expect(source(undefined)).toEqual(outcomeBrackets("xmd-delimiter"));
+  });
+});
 
 describe("the reading one entry is shown as", () => {
   describe("S1 generated source replaces its producer where it was written", () => {

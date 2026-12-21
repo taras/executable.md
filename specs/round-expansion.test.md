@@ -752,6 +752,11 @@ test releases its return.
           <Let as="output" value={completed.body.split("\n").map(line => line.replace(/^\s*│?\s*/, "").trimEnd()).filter(Boolean)} />
           <AssertEquals actual={output.filter(line => line !== "Output" && !/^>?\s*Source\s+.*Output$/.test(line))} expected={receiptLines} />
           <Terminal.Screenshot name="taxrate-receipt" />
+          <Terminal.WaitForText text="Source" as="sourceTab" />
+          <Terminal.Click at={sourceTab} />
+          <Repl.Panes.Round text="<DemoCheckout />" brackets={0x5aa87c} as="returnedSource" />
+          <AssertEquals actual={returnedSource.brackets.map(one => one.foreground)} expected={[0x5aa87c]} />
+          <Terminal.Screenshot name="checkout-source" />
           <File path="frames.json"><Json value={{selected, childReturned, callerReturned, finished, completed, output}} /></File>
         </XMD.Repl>
       </XMD.Build>
@@ -1136,6 +1141,11 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <AssertEquals actual={failed.bar} expected="" />
           <AssertMatch actual={failed.actions} expected={/^(?:>\s*)?\+ New Round$/} />
           <Terminal.Screenshot name={"failed-" + size.join("x")} />
+          <Terminal.WaitForText text="Source" as="sourceTab" />
+          <Terminal.Click at={sourceTab} />
+          <Repl.Panes.Round text="<Fail" brackets={0xc2766e} as="failedSource" />
+          <AssertEquals actual={failedSource.brackets.map(one => one.foreground)} expected={[0xc2766e]} />
+          <Terminal.Screenshot name={"failed-source-" + size.join("x")} />
         </XMD.Repl>
       </XMD.Build>
     </TempDir>

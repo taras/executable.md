@@ -1987,7 +1987,10 @@ surrounding text and pending instructions in document order.
 
 A visible entered delimiter shows its call's state in its angle brackets:
 cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
-Only the deepest current instruction carries the instruction marker. A running
+A settled Round's Source, at the head or at a history position, records no
+outcome for each call. Its own top-level instructions take the Round's recorded
+outcome instead: green when it completed and red when it failed. Nested
+instructions and an interrupted Round keep the source colours. Only the deepest current instruction carries the instruction marker. A running
 timer is active and carries no badge. A reported wait shows waiting, and an
 exiting delimiter carries exit while it remains visible, each at the pane’s
 right inner edge on its first display line. On return the occurrence’s rendered
