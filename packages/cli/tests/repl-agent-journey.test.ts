@@ -927,6 +927,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         yield* submitted(page, ASKING, 1);
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
         yield* page.until(`the turn ${what}`, (frame) => frame.shows(marker));
+        yield* entrySettles(page, 1, "ok");
         location = yield* leave(page);
       });
 
