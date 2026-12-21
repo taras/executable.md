@@ -3618,8 +3618,9 @@ belongs to no position — it stays editable beneath the selected Round, and
 `[live]` brings it back to the head with the current catalog. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
-the position itself. Switching a Round between Source and Output, or choosing a
-Round from its Sessions divider, keeps the position too. Before the root closes, output this process has produced but the file has
+the position itself. Switching a Round between Source and Output, choosing a
+Round from its Sessions or Transcript divider, inspecting a recorded turn,
+opening that turn's Round Output and going Back keep the position too. Before the root closes, output this process has produced but the file has
 not recorded appears as an explicit overlay; once the durable close exists, the
 recorded output replaces it.
 

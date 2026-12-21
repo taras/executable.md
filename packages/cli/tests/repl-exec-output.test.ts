@@ -846,6 +846,161 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       expect(after.model.entries.map((entry) => entry.terminal?.status)).toEqual(["ok", "ok"]);
     });
   });
+
+  it("keeps the position through Round dividers, turn inspection and Back", function* () {
+    const performed = { starts: 0, asks: 0 };
+    let answering = false;
+    yield* Elicitation.around({
+      *elicit() {
+        performed.asks++;
+        if (!answering) {
+          yield* suspend();
+        }
+        return { code: "resumed" };
+      },
+    });
+    yield* API.Process.around({
+      *exec([options], next) {
+        performed.starts += 1;
+        return yield* next(options);
+      },
+    });
+    const host = yield* useMountedHost();
+    host.fake.script({ reply: "First reply.\n" });
+    host.fake.script({ reply: "Second reply.\n" });
+    const before = yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE });
+      yield* submit(page, '<Session name="notes"><Prompt text="first-ask" /></Session>');
+      yield* page.until("the first Round settled", (one) => one.shows("1 ✓"));
+      yield* submit(page, '<Session name="notes"><Prompt text="second-ask" /></Session>', 2);
+      yield* page.until("the second Round settled", (one) => one.shows("2 ✓"));
+      yield* submit(
+        page,
+        "```sh exec\nprintf 'tail-%s\\n' later\n```\n\n" +
+          '<Elicit schema={{type:"object",properties:{code:{type:"string"}},required:["code"],additionalProperties:false}} as="answer">Code</Elicit>\n\nTail answered {answer.code}',
+        3,
+      );
+      yield* awaitedFact("the tail waiting on its question", function* () {
+        return performed.asks === 1 && performed.starts === 1;
+      });
+      const saved = yield* mountedReading(page.repl);
+      yield* leave(page);
+      const opened = yield* host.repository.open(saved.execution);
+      return { ...saved, events: yield* opened.stream.readAll() };
+    });
+    expect(before.model.entries.map((entry) => entry.settled)).toEqual([true, true, false]);
+    const at = before.model.entries[1].checkpoints.at(-1)?.marker;
+    if (at === undefined) {
+      throw new Error("the second Round retained no completed position");
+    }
+    const prompts = host.fake.prompts.length;
+    answering = true;
+    const location = `xmd://repl/${before.execution}/entries/entry-2?at=${encodeURIComponent(at)}&inspect`;
+
+    // Still the same position, with nothing after it shown and nothing started.
+    function* held(page: ReplPage, after: string): Operation<void> {
+      const shown = page.screen();
+      expect([after, readsHistoryPosition(shown)]).toEqual([after, true]);
+      expect([after, shown.shows("tail-later")]).toEqual([after, false]);
+      expect([after, shown.shows("Round 3")]).toEqual([after, false]);
+      yield* quietFor(after, 300, function* () {
+        return performed.asks > 1 || performed.starts > 1;
+      });
+    }
+    function* transcriptRow(page: ReplPage, label: string): Operation<void> {
+      const screen = page.screen();
+      const row = screen.rows.findIndex((one) => (one.split("│", 1)[0] ?? "").includes(label));
+      if (row < 0) {
+        throw new Error(`no ${label} row:\n${screen.rows.join("\n")}`);
+      }
+      yield* page.press(label, { within: { top: row, bottom: row + 1, left: 0, right: 36 } });
+    }
+
+    yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE, location });
+      yield* page.until(
+        "the frozen second Round",
+        (one) => readsHistoryPosition(one) && one.shows("[A] second-ask"),
+      );
+      yield* held(page, "the reopen");
+
+      // A Transcript divider opens that Round's Output at this position.
+      yield* transcriptRow(page, "── Round 1");
+      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* held(page, "a Transcript divider");
+
+      // A recorded turn opens its inspector at this position.
+      yield* transcriptRow(page, "[A] first-ask");
+      yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));
+      yield* held(page, "an inspected turn");
+
+      // The inspector's own way to the Round's Output keeps it too.
+      yield* page.press("Open Round 1 Output ›");
+      yield* page.until(
+        "Round 1's Output from the inspector",
+        (one) => one.shows("› Round 1") && !one.shows("Open Round 1 Output ›"),
+      );
+      yield* held(page, "Open Round Output");
+
+      // Back from an inspected turn returns to the Transcript, still here.
+      yield* transcriptRow(page, "[A] second-ask");
+      yield* page.until("the second turn inspector", (one) => one.shows("Open Round 2 Output ›"));
+      yield* page.press("‹ Back");
+      yield* page.until("the Transcript again", (one) => !one.shows("Open Round 2 Output ›"));
+      yield* held(page, "Back");
+
+      // A Sessions divider is the same action from the other tab.
+      yield* page.press("Sessions", { onRow: "Transcript" });
+      yield* page.until("the Sessions tab", (one) => !one.shows("[A] second-ask"));
+      yield* transcriptRow(page, "Round 1");
+      yield* page.until("Round 1's Output from Sessions", (one) => one.shows("› Round 1"));
+      yield* held(page, "a Sessions divider");
+
+      const opened = yield* host.repository.open(before.execution);
+      expect(yield* opened.stream.readAll()).toEqual(before.events);
+      expect(host.fake.prompts).toHaveLength(prompts);
+      const left = decodeLocation(yield* leave(page));
+      if (!left.ok) {
+        throw left.error;
+      }
+      expect([left.value.scopes, left.value.at, left.value.inspect]).toEqual([
+        ["entry-1"],
+        at,
+        true,
+      ]);
+    });
+
+    // After a divider and an inspection, Live still opens the newest Round and
+    // continues the unfinished tail once.
+    yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE, location });
+      yield* page.until(
+        "the frozen second Round",
+        (one) => readsHistoryPosition(one) && one.shows("[A] second-ask"),
+      );
+      yield* transcriptRow(page, "── Round 1");
+      yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
+      yield* transcriptRow(page, "[A] first-ask");
+      yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));
+      yield* held(page, "an inspected turn before Live");
+      yield* page.press("[live]");
+      yield* page.until(
+        "the newest Round at the head",
+        (one) =>
+          !readsHistoryPosition(one) &&
+          one.shows("› Round 3") &&
+          one.shows("Tail answered resumed"),
+      );
+      expect({ starts: performed.starts, asks: performed.asks }).toEqual({ starts: 1, asks: 2 });
+      expect(host.fake.prompts).toHaveLength(prompts);
+      yield* page.until("the tail settled", (one) => one.shows("3 ✓"));
+      yield* submit(page, "```sh exec\nprintf 'next-%s\\n' round\n```", 4);
+      yield* page.until(
+        "the next Round read at the head",
+        (one) => !readsHistoryPosition(one) && one.shows("4 ✓") && one.shows("next-round"),
+      );
+    });
+  });
 });
 
 function* leave(page: ReplPage): Operation<string> {
