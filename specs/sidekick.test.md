@@ -722,6 +722,10 @@
       <XMD.Repl sidekick-agent={scratch + "/queue-follow.md"} columns={160} rows={36} expectExit={true} as="closed">
         <Terminal.Type text="Start the held checkout round." />
         <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="│[U] Start the held checkout round." />
+        <XMD.Repl.SidekickStatus as="start" />
+        <AssertEquals actual={start.messages.length} expected={2} msg="The fixture's initialization and the held checkout request" />
+        <XMD.Repl.Entry entry={1} status="running" during={start.messages.at(-1)} timeout="90s" />
         <Terminal.WaitForText text="Queue gate held" />
         <Terminal.Type text="Check the tax first." />
         <Terminal.Key key="Enter" />
@@ -1161,6 +1165,9 @@ before allowing their replies to stream.
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <XMD.Repl.SidekickStatus as="first" />
+        <AssertEquals actual={first.messages.length} expected={2} msg="The fixture's initialization and the first question" />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={first.messages.at(-1)} />
         <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
         <Terminal.WaitForText text="Stop" present={false} />
         <Repl.Focus.Message />
@@ -1222,6 +1229,9 @@ before allowing their replies to stream.
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <XMD.Repl.SidekickStatus as="first" />
+        <AssertEquals actual={first.messages.length} expected={2} msg="The fixture's initialization and the first question" />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={first.messages.at(-1)} />
         <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
         <Terminal.WaitForText text="Stop" present={false} />
         <Repl.Focus.Message />
@@ -1299,6 +1309,9 @@ before allowing their replies to stream.
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <XMD.Repl.SidekickStatus as="first" />
+        <AssertEquals actual={first.messages.length} expected={2} msg="The fixture's initialization and the first question" />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={first.messages.at(-1)} />
         <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
         <Terminal.WaitForText text="Stop" present={false} />
         <Repl.Focus.Message />
@@ -1383,6 +1396,9 @@ before allowing their replies to stream.
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="│[U] First question." endOfLine={true} as="questionBefore" />
+        <XMD.Repl.SidekickStatus as="first" />
+        <AssertEquals actual={first.messages.length} expected={2} msg="The fixture's initialization and the first question" />
+        <XMD.Repl.Sidekick.AwaitMessageHandled message={first.messages.at(-1)} />
         <Terminal.WaitForText text="│   [S] Earlier reply" endOfLine={true} as="earlierBefore" />
         <Repl.Focus.Message />
         <Terminal.Type text="Review this now." />
