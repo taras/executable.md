@@ -617,7 +617,9 @@ test releases its return.
           <Terminal.Key key="Enter" />
           <Repl.Panes.Round text="Invocation" as="timer" />
           <Terminal.Key key="ArrowRight" />
+          <Terminal.WaitForText text=">● running" />
           <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> › Sleep" />
           <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="resumedTimer" />
           <AssertEquals actual={resumedTimer.control} expected={undefined} />
           <Terminal.WaitForText text="› Sleep" as="leafCrumb" />
