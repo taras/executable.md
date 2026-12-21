@@ -1023,10 +1023,10 @@ journal invalidates its total.
 When the rounds are done and saved Sidekick history is still being projected,
 the display shows the completed round count and explains that the retained
 conversation is still opening with an unknown count. The requested route and
-its normal focus appear with the first live presentation. The visible Sidekick
-conversation shows a notice with the restored round count and elapsed time for
-a nonempty restore. The notice disappears on interaction and is never saved
-with the conversation. Counting and projection leave opportunities to
+its normal focus appear with the first live presentation. A complete restore
+presents the conversation and Round directly: the live conversation and
+composer show no round count or elapsed time, so the first scroll moves the
+conversation by the same step as any later scroll. Counting and projection leave opportunities to
 present updated progress and handle terminal input and resize. An empty or
 short reopen has no minimum display time. Attachment and headless startup
 keep their own paths.
