@@ -2,6 +2,8 @@
 
 Follow the two-mug order through the production REPL. The fixture waits at each call and return so you can read the breadcrumb, body and running status from the same Round pane frame.
 
+Each journey clicks Submit only after the draft shows the last line it typed. An empty draft draws Submit as an inactive label, and the REPL resolves a click against the frame its coordinates came from.
+
 <Cwd as="checkout" />
 <Let as="directory" value="examples/repl-bench/fixtures/round-expansion" />
 <File path={directory + "/order.md"} as="order" />
@@ -18,6 +20,7 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={order} />
+        <Terminal.WaitForText text="Keep this note with the parcel." />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Running" />
@@ -178,6 +181,7 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={order} />
+        <Terminal.WaitForText text="Keep this note with the parcel." />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Running" />
@@ -224,6 +228,7 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={order} />
+        <Terminal.WaitForText text="Keep this note with the parcel." />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Running" />
@@ -285,6 +290,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={report} />
+        <Terminal.WaitForText text="File the finding with the checkout review." />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
         <Terminal.WaitForText text="● Running" />
@@ -399,6 +405,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
         <Terminal.Type text={"<Reading />"} />
+        <Terminal.WaitForText text="<Reading />" />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
 
@@ -457,17 +464,18 @@ test releases its return.
         <Dir path={fixture + "-" + size[0]}>
           <XMD.Build checkout={checkout}>
             <XMD.Repl columns={size[0]} rows={size[1]} include={[checkout + "/" + parcel]} plugins={[checkout + "/" + parcel + "/checkpoints.ts"]}>
-              <Repl.Focus.Draft />
-              <Terminal.Key key="Enter" />
-              <Terminal.Type text={entry.trimEnd()} />
-              <Terminal.WaitForText text="Submit" as="submit" />
-              <Terminal.Click at={submit} />
-              <Terminal.WaitForText text="● Running" />
-
               <Let as="invoice" value={fixture === "invoice"} />
               <Let as="first" value={invoice ? "Invoice begins." : "Packing list begins."} />
               <Let as="last" value={invoice ? "Invoice ends." : "Packing list ends."} />
               <Let as="slot" value={invoice ? "<A />" : "<B />"} />
+              <Repl.Focus.Draft />
+              <Terminal.Key key="Enter" />
+              <Terminal.Type text={entry.trimEnd()} />
+              <Terminal.WaitForText text={last} />
+              <Terminal.WaitForText text="Submit" as="submit" />
+              <Terminal.Click at={submit} />
+              <Terminal.WaitForText text="● Running" />
+
               <Repl.Panes.Round text={slot} as="original" />
               <Let as="column" value={original.body.split("\n").find(line => line.includes(slot)).indexOf(slot)} />
               <Let as="margin" value={original.body.split("\n").find(line => line.includes(first)).indexOf(first)} />
@@ -514,6 +522,7 @@ test releases its return.
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text={"Packing begins.\n  <ParcelNote />\nPacking ends."} />
+            <Terminal.WaitForText text="Packing ends." />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
             <Repl.Panes.Round text={"<B />"} brackets={0x7fd3e8} as="note" />
@@ -540,6 +549,7 @@ test releases its return.
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={"<DemoCheckout />"} />
+          <Terminal.WaitForText text="<DemoCheckout />" />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
 
@@ -581,6 +591,7 @@ test releases its return.
             <File path="tooltip.json"><Json value={{tip, control: source.control}} /></File>
             <If condition={call === "DemoSalesTax"}><Terminal.Screenshot name="follow-SalesTax" /></If>
             <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="Markdown definition" present={false} />
             <Repl.Panes.Round text="Local tax rate: 8%" as="live" />
             <AssertStringIncludes actual={live.body} expected="Receipt ready." />
           </Each>
@@ -711,6 +722,7 @@ test releases its return.
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={"<DemoCheckout />"} />
+          <Terminal.WaitForText text="<DemoCheckout />" />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
 
@@ -1058,6 +1070,7 @@ The cells where the activity row and the action row end, then the pane's last co
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={report} />
+          <Terminal.WaitForText text="File the finding with the checkout review." />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="● Running" />
@@ -1140,6 +1153,7 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={parcelRun.trimEnd()} />
+          <Terminal.WaitForText text="<Label />" />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
 
@@ -1195,6 +1209,7 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={failing.trimEnd()} />
+          <Terminal.WaitForText text="The parcel is missing." />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
 
@@ -1228,6 +1243,7 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
           <Terminal.Type text={failing.trimEnd()} />
+          <Terminal.WaitForText text="The parcel is missing." />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
 
