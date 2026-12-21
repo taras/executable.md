@@ -50,16 +50,17 @@ import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
-  openEntryCatalog,
+  closeDrawer,
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
-  closeDrawer,
+  draftText,
   drawerLines,
   drawerOpen,
-  draftText,
   entrySettles,
+  openEntryCatalog,
   pasteDraft,
+  pressLive,
   railMark,
   selectPane,
 } from "./support/screen-journeys.ts";
@@ -1002,7 +1003,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(admitted.shows("ok? ·")).toBe(false);
       expect(settledAgentTurns(admitted)).toHaveLength(0);
 
-      yield* page.press("[live]");
+      yield* pressLive(page);
       yield* page.until(
         "the head showing the reply",
         (frame) => !readingRetained(frame) && frame.shows(REPLY.trim()),
@@ -1093,18 +1094,18 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* page.type("2");
       const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
       expect(transcript.rows.at(-1)).not.toContain("> [exit]");
+      expect(transcript.rows.at(-1)).not.toMatch(/> 3 Live/);
       expect(transcript.shows("> [ ] Show token usage")).toBe(false);
-      // Backwards from the Transcript is the footer, which Exit enters.
+      // Backwards from the Transcript is the footer, whose numbered Live comes
+      // before Exit.
       yield* page.key("Backtab");
-      yield* page.until(
-        "the footer focused",
-        (frame) => frame.rows.at(-1)?.includes("> [exit]") === true,
+      const footer = yield* page.until("the footer focused", (frame) =>
+        /> (\[exit\]|3 Live)/.test(frame.rows.at(-1) ?? ""),
       );
-      yield* page.key("ArrowRight");
-      yield* page.until(
-        "Live focused",
-        (frame) => frame.rows.at(-1)?.includes("> [live]") === true,
-      );
+      if (footer.rows.at(-1)?.includes("> [exit]") === true) {
+        yield* page.key("ArrowLeft");
+      }
+      yield* page.until("Live focused", (frame) => /> 3 Live/.test(frame.rows.at(-1) ?? ""));
       expect(readingRetained(page.screen())).toBe(true);
       yield* page.key("Enter");
 
@@ -1117,14 +1118,14 @@ describe("J3 — durable truth, and a cold process over it", () => {
           frame.shows("── Round 3") &&
           frame.shows(replies[2]),
       );
-      expect(head.rows.at(-1)).toContain("> [live]");
+      expect(head.rows.at(-1)).toMatch(/> 3 Live/);
       for (const size of [{ columns: 200, rows: 61 }, TALL]) {
         yield* page.resize(size);
         const kept = yield* page.until(
           `the Round 3 reading at ${size.columns}x${size.rows}`,
           (frame) => frame.rows.length === size.rows,
         );
-        expect(kept.rows.at(-1)).toContain("> [live]");
+        expect(kept.rows.at(-1)).toMatch(/> 3 Live/);
         expect(kept.shows("› Round 3")).toBe(true);
         expect(kept.shows("── Round 3")).toBe(true);
       }

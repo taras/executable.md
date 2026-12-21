@@ -293,7 +293,7 @@ describe("Paged REPL history", () => {
       "the running third entry with its submitted Draft cleared",
       (screen) => screen.shows("Round 3 running") && !screen.shows("New round draft"),
     );
-    yield* page.press("1 ✓", { onRow: "HEAD" });
+    yield* page.press("1 ✓", { onRow: "[exit]" });
     yield* page.until("the first entry selected", (screen) =>
       screen.shows("Round 1 · ✓ completed"),
     );

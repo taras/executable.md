@@ -35,6 +35,8 @@ import {
   DRAFT_VALUE,
   intoDraft,
   pasteDraft,
+  RAIL,
+  railMark,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
 
@@ -123,15 +125,19 @@ describe("REPL focus regions: the normal screen", () => {
     expect(page.screen().shows("[refresh]")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
-    for (let at = 0; at < 5 && !page.screen().shows(">History"); at++) {
+    // The heading names the Round the submission selected.
+    for (let at = 0; at < 5 && !page.screen().shows(">Round 1"); at++) {
       yield* key(page, "Tab");
     }
-    expect(page.screen().shows(">History")).toBe(true);
+    expect(page.screen().shows(">Round 1")).toBe(true);
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
     yield* page.key("Enter");
-    yield* page.until("History ranges opened", (one) => /\d+–\d+/.test(one.rows.at(-1) ?? ""));
+    // A plain Markdown Round records no steps, and the line above says so.
+    yield* page.until("the Round's steps line opened above History", (one) =>
+      (one.rows.at(-2) ?? "").includes("No recorded steps"),
+    );
     expect(page.screen().shows("[close]")).toBe(false);
   });
 
@@ -297,7 +303,7 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
       yield* draftFocus(page);
       yield* typed(page, `<Checklist title="Plan ${order}" steps={1} />`);
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until(`entry ${order} settled`, (one) => one.shows(`${order} ✓`));
+      yield* page.until(`entry ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
       yield* page.until(`ready for entry ${order + 1}`, (one) =>
         one.shows(`Ready for Round ${order + 1}`),
       );
@@ -495,7 +501,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       expect(entered.action).toEqual({ kind: "reveal", key: "footer:history" });
       const after = reduceRepl(initialState("owned"), entered.action, model, IDLE).state;
       expect(after.route).toEqual(initialState("owned").route);
-      expect(after.historyLevel).toBeUndefined();
+      expect([after.historyPage, after.historySteps]).toEqual([undefined, undefined]);
     });
   }
 

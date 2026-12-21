@@ -4,7 +4,7 @@
       <ReplBench.SidekickPrompt text="Show the Markdown fixture." as="exchange" />
       <AssertEquals actual={exchange.ending.joined} expected={true} />
       <AssertStringIncludes actual={exchange.output} expected="Markdown fixture receipt read." />
-      <ReplBench.WaitForText text="HEAD · SETTLED" />
+      <ReplBench.WaitForText text="Ready for Round 2" />
 
       <ReplBench.EntryOutput entry={1} as="entry" />
       <AssertEquals actual={entry.status} expected="completed" />

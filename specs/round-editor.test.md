@@ -16,7 +16,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -42,7 +42,8 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertStringIncludes actual={screen} expected="> New round draft" />
     <AssertStringIncludes actual={screen} expected="Executable Markdown" />
-    <AssertStringIncludes actual={screen} expected="1 ✓  2 ✎" />
+    <AssertStringIncludes actual={screen} expected="2 ✎" />
+    <AssertStringIncludes actual={screen} expected="1 Live ✓" />
     <AssertFalse expr={screen.includes("Enter adds a line")} />
     <AssertFalse expr={screen.includes("✎ draft")} />
   </Then>
@@ -156,7 +157,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -171,7 +172,8 @@
   <Then description="History marks the draft and offers one opener at the right edge.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="1 ✓  2 ✎" />
+    <AssertStringIncludes actual={screen} expected="2 ✎" />
+    <AssertStringIncludes actual={screen} expected="1 Live ✓" />
     <AssertEquals actual={screen.trimEnd().endsWith("+ New Round")} expected={true} />
     <AssertEquals actual={screen.split("+ New Round").length === 2} expected={true} />
   </Then>
@@ -192,7 +194,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -241,7 +243,7 @@
     <AssertStringIncludes actual={screen} expected="> [exit]" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("History")} />
+    <AssertFalse expr={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} />
   </Then>
 </Scenario>
 
@@ -260,7 +262,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -310,7 +312,7 @@
     <AssertStringIncludes actual={screen} expected=">   Sessions" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertFalse expr={screen.includes("History")} />
+    <AssertFalse expr={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} />
   </Then>
 </Scenario>
 
@@ -329,7 +331,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -365,7 +367,7 @@
     <AssertStringIncludes actual={screen} expected="> New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
-    <AssertStringIncludes actual={screen} expected="History" />
+    <AssertEquals actual={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} expected={true} />
   </Then>
 </Scenario>
 
@@ -384,7 +386,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -426,7 +428,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -474,7 +476,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -530,7 +532,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -586,7 +588,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -622,7 +624,7 @@
     <AssertStringIncludes actual={screen} expected="› Round 1" />
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
-    <AssertStringIncludes actual={screen} expected="1 ✓  ── HEAD" />
+    <AssertStringIncludes actual={screen} expected="1 Live ✓" />
   </Then>
 </Scenario>
 
@@ -642,7 +644,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -709,7 +711,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -719,13 +721,13 @@
             <Terminal.WaitForText text="Submit" as="send" />
             <Terminal.Click at={send} />
             <Terminal.WaitForText text="Round 2 · running" />
-            <Terminal.WaitForText text="1 ✓  2 ⠋  ── HEAD" />
+            <Terminal.WaitForText text="2 Live ⠋" />
             <Terminal.WaitForText text="Source" present={false} />
             <Terminal.WaitForText text="New round draft" present={false} />
             <Terminal.WaitForText text="Tax check B42" present={false} />
             <Terminal.Screenshot name="held-before-output" />
             <File path="release-tax">release</File>
-            <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
+            <Terminal.WaitForText text="2 Live ✓" />
             <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="Source" as="tax" />
             <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
@@ -753,7 +755,8 @@
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
-    <AssertStringIncludes actual={screen} expected="1 ✓  2 ✓" />
+    <AssertStringIncludes actual={screen} expected="1 ✓" />
+    <AssertStringIncludes actual={screen} expected="2 Live ✓" />
   </Then>
 </Scenario>
 
@@ -783,7 +786,7 @@
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text="1 ✓  ── HEAD" />
+            <Terminal.WaitForText text="1 Live ✓" />
             <Terminal.WaitForText text="Receipt A17 reconciled. All three line items" as="items" />
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
@@ -796,13 +799,13 @@
             <Terminal.WaitForText text=">Submit" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Round 2 · running" />
-            <Terminal.WaitForText text="1 ✓  2 ⠋  ── HEAD" />
+            <Terminal.WaitForText text="2 Live ⠋" />
             <Terminal.WaitForText text="Source" present={false} />
             <Terminal.WaitForText text="New round draft" present={false} />
             <Terminal.WaitForText text="Tax check B42" present={false} />
             <Terminal.Screenshot name="held-before-output" />
             <File path="release-tax">release</File>
-            <Terminal.WaitForText text="1 ✓  2 ✓  ── HEAD" />
+            <Terminal.WaitForText text="2 Live ✓" />
             <Terminal.WaitForText text="› Round 2" />
             <Terminal.WaitForText text="Source" as="tax" />
             <Terminal.WaitForText text="Tax check B42: the calculated tax is $4.20." row={tax.row+2} />
@@ -830,6 +833,7 @@
     <AssertStringIncludes actual={screen} expected="Receipt A17 reconciled." />
     <AssertStringIncludes actual={screen} expected="match." />
     <AssertFalse expr={screen.includes("Tax check B42")} />
-    <AssertStringIncludes actual={screen} expected="1 ✓  2 ✓" />
+    <AssertStringIncludes actual={screen} expected="1 ✓" />
+    <AssertStringIncludes actual={screen} expected="2 Live ✓" />
   </Then>
 </Scenario>

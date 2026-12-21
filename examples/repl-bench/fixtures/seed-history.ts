@@ -36,6 +36,18 @@ await main(function* () {
       145,
       '<File path="cart.md" as="cart" />\n<Output>Enclosing cart receipt.</Output>',
     );
+    // Rounds 148 and 149 read differently as Source and as Output: each has
+    // text only its document holds and text only its run produced. 148 reads a
+    // file the journey changes afterwards, so a reopened step that shows the
+    // saved value cannot have read it again.
+    documents.set(
+      148,
+      '<File path="ledger-148.md" as="ledger" />\n<Output>Ledger 148 seal: {ledger}</Output>',
+    );
+    documents.set(
+      149,
+      "```js eval\nconst weight = 40 + 2;\n```\n<Output>Parcel 149 weighs {weight} kg</Output>",
+    );
     documents.set(155, reviewSource);
   } else if (rounds === 8) {
     documents.set(7, reviewSource);

@@ -14,7 +14,7 @@
             <Terminal.WaitForText text="Discard" as="bar" />
             <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
             <Terminal.Click at={submit} />
-            <Terminal.WaitForText text={n + " ✓"} row={35} />
+            <Terminal.WaitForText text={n + " Live ✓"} row={35} />
           </Each>
 
           <Repl.Focus.Message />
@@ -23,54 +23,54 @@
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Ready to verify parcels." />
 
-          <Terminal.WaitForText text="11 ✓" row={35} as="tip" />
+          <Terminal.WaitForText text="11 Live ✓" row={35} as="tip" />
           <Terminal.Click at={tip} />
-          <Terminal.WaitForText text="11/11" />
+          <Terminal.WaitForText text="› Round 11" row={1} />
           <Terminal.WaitForText text="Source" row={2} as="source" />
           <Terminal.Click at={source} />
           <Terminal.WaitForText text="Source marker 6:" as="six" />
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text="Source marker 1:" present={false} />
           <Terminal.WaitForText text="Source marker 6:" as="anchor" />
-          <Terminal.WaitForText text="Round 11" row={35} as="back" />
-          <Terminal.Click at={back} />
-          <Terminal.WaitForText text="> 11 ✓" row={35} />
-          <Terminal.WaitForText text="History" row={35} as="historyButton" />
-          <Terminal.WaitForText text="[live]" row={35} present={false} />
+          <Terminal.WaitForText text="Round 11" row={35} as="heading" />
 
           <Each in={[12, 13, 14, 15]} let="n">
             <XMD.Repl.SidekickPrompt text={"Check parcel " + n + "."} />
             <Terminal.WaitForText text={"11/" + n} />
-            <Let as="recent" value={Array.from({length: 10}, (_, i) => n - 9 + i)} />
-            <Let as="chips" value={recent.map(id => (id === 11 ? "> " : "  ") + id + " ✓").join("")} />
-            <Terminal.WaitForText text="[live]" row={35} />
-            <Terminal.WaitForText text="[exit]" row={35} as="exitBesideLive" />
-            <Terminal.WaitForText text={("History " + chips).padEnd(exitBesideLive.column - historyButton.column)} at={historyButton} />
+            <Terminal.WaitForText text={n + " Live ✓"} row={35} as="live" />
+            <Let as="numbers" value={Array.from({length: n - 1}, (_, i) => i + 1 + " ✓").join("  ")} />
+            <Terminal.WaitForText text={("Round 11   " + numbers).padEnd(live.column - heading.column)} at={heading} />
             <Terminal.WaitForText text="Source marker 6:" row={anchor.row} />
           </Each>
 
-          <Terminal.WaitForText text="15 ✓" row={35} as="newest" />
+          <Terminal.WaitForText text="15 Live ✓" row={35} as="newest" />
           <Terminal.Click at={newest} />
-          <Terminal.WaitForText text="15/15" />
+          <Terminal.WaitForText text="› Round 15" row={1} />
           <Terminal.WaitForText text="Output" row={2} />
           <Terminal.WaitForText text="Parcel 15 verified." at={{row: 4, column: source.column}} />
-          <Terminal.WaitForText text="File" row={35} />
+          <Terminal.WaitForText text="Round 15" row={35} as="heading15" />
+          <Terminal.Click at={heading15} />
+          <Terminal.WaitForText text="File" row={34} />
 
           <XMD.Repl.SidekickPrompt text="Check parcel 16." />
           <Terminal.WaitForText text="15/16" />
-          <Terminal.WaitForText text="File" row={35} />
-          <Terminal.WaitForText text="Round 15" row={35} as="back15" />
+          <Terminal.WaitForText text="File" row={34} />
+          <Terminal.WaitForText text="Round 15" row={35} />
 
-          <Terminal.Click at={back15} />
-          <Terminal.WaitForText text="History" row={35} as="history" />
-          <Terminal.Click at={history} />
-          <Terminal.WaitForText text="1–6" row={35} as="older" />
-          <Terminal.Click at={older} />
-          <Terminal.WaitForText text="> 6 ✓" row={35} />
+          <Terminal.Click at={heading15} />
+          <Terminal.WaitForText text="File" row={34} present={false} />
+          <Repl.Focus.History />
+          <Terminal.WaitForText text=">Round 15" row={35} />
+          <Terminal.Key key="ArrowRight" />
+          <Terminal.WaitForText text="> 15 ✓" row={35} />
+          <Each in={[14, 13, 12, 11, 10, 9, 8, 7, 6]} let="order">
+            <Terminal.Key key="ArrowLeft" />
+            <Terminal.WaitForText text={"> " + order + " ✓"} row={35} />
+          </Each>
           <XMD.Repl.SidekickPrompt text="Check parcel 17." />
           <Terminal.WaitForText text="15/17" />
+          <Terminal.WaitForText text="17 Live ✓" row={35} />
           <Terminal.WaitForText text="> 6 ✓" row={35} />
-          <Terminal.WaitForText text="17 ✓" row={35} present={false} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>

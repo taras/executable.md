@@ -36,15 +36,19 @@ import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support
 import {
   BINDINGS,
   COMPOSER_VALUE,
-  DRAFT,
-  SEND,
-  TRAY_CONTROLS,
   composerHolds,
+  DRAFT,
   draftShows,
+  footerHeading,
+  headingFocused,
   intoComposer,
   intoDraft,
+  RAIL,
+  railMark,
+  SEND,
   sendMessage,
   sidekickIdle,
+  TRAY_CONTROLS,
   typed,
 } from "./support/screen-journeys.ts";
 
@@ -220,7 +224,7 @@ function* submitRoundSource(page: ReplPage, source: string, order = 1): Operatio
     (one) => one.shows("Submit") && one.found("Executable Markdown", { after: DRAFT }) === 0,
   );
   yield* page.press("Submit", ROUND_BAR);
-  return yield* page.until(`Round ${order} settled`, (one) => one.shows(`${order} ✓`));
+  return yield* page.until(`Round ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
 }
 
 function* openRoundSourceTab(page: ReplPage): Operation<ScreenReading> {
@@ -756,9 +760,11 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.press("Discard", ROUND_BAR);
     yield* page.until("New Round draft closed", (one) => !one.shows("New round draft"));
 
-    // 3) History chip: 1 ✓
-    yield* page.press("1 ✓", { onRow: "[exit]" });
-    yield* page.until("History chip activated", (one) => one.shows("Round 1"));
+    // 3) History: the only Round is the newest, so its control is 1 Live
+    yield* page.press("1 Live", { onRow: "[exit]" });
+    yield* page.until("History Live activated", (one) =>
+      /^\s*>?\s*Round 1\b/.test(one.rows.at(-1) ?? ""),
+    );
 
     expect(clipboard.writes).toHaveLength(0);
     expect(page.screen().shows("Copied ")).toBe(false);
@@ -1025,6 +1031,63 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     );
     yield* sleep(40);
     expect(page.screen().shows("Copied ")).toBe(false);
+  });
+});
+
+/** Whether the chosen Round's steps line is drawn above the History row. */
+function stepsShown(reading: ScreenReading): boolean {
+  return /(?:^|\s)>?(?:source|No recorded steps)\b/.test(reading.rows.at(-2) ?? "");
+}
+
+describe("REPL pointer repeats on a History number", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  it("opens steps only on two activations of one number in a row, whatever is pressed between", function* () {
+    // Time stands still unless a case moves it, so every press below is
+    // inside the repeat window and only what lies between them decides.
+    const clock = createFixtureClock();
+    yield* clock.install();
+    const page = yield* useReplPage({ size: WIDE });
+    yield* submitRoundSource(page, "round one body\n", 1);
+    yield* submitRoundSource(page, "round two body\n", 2);
+    const footer: ScreenScope = { onRow: "[exit]" };
+    const chosen = (what: string) =>
+      page.until(what, (one) => headingFocused(one) && footerHeading(one) === "Round 1");
+    const away = (what: string) => page.until(what, (one) => !headingFocused(one));
+
+    // A press in the Sidekick composer, an editor, between the two.
+    yield* page.press("1 ✓", footer);
+    yield* chosen("Round 1 chosen");
+    yield* page.press("Send sidekick a message");
+    yield* away("Sidekick composer pressed");
+    yield* page.press("1 ✓", footer);
+    expect(stepsShown(yield* chosen("Round 1 read after the composer"))).toBe(false);
+
+    // A press on the Round's Source, a readable pane, between the two.
+    clock.advance(1);
+    yield* page.press("Send sidekick a message");
+    yield* away("Sidekick composer pressed before Source");
+    clock.advance(1);
+    yield* page.press("1 ✓", footer);
+    yield* chosen("Round 1 chosen before Source");
+    // Pressing Source keeps focus where it is, so the composer press after the
+    // second number says when both have been handled: input is taken in order,
+    // and steps the second opened would still be drawn.
+    yield* page.press("round one body");
+    yield* page.press("1 ✓", footer);
+    yield* page.press("Send sidekick a message");
+    expect(stepsShown(yield* away("Round 1 read after Source"))).toBe(false);
+
+    // Two in a row, released between them as a person's double-click is.
+    clock.advance(1);
+    yield* page.press("Send sidekick a message");
+    yield* away("Sidekick composer pressed before the double-click");
+    clock.advance(1);
+    yield* page.press("1 ✓", footer);
+    yield* chosen("Round 1 chosen by the first of two");
+    clock.advance(0.2);
+    yield* page.press("1 ✓", footer);
+    yield* page.until("Round 1 steps opened by the second", stepsShown);
   });
 });
 

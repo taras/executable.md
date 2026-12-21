@@ -110,38 +110,40 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import {
-  ROUND_RUNNING,
   closeDrawer,
-  composerAt,
-  composerShown,
   COMPOSER_VALUE,
+  composerAt,
   composerHolds,
+  composerShown,
+  DRAFT_VALUE,
   draftHolds,
   draftOpen,
   draftShows,
   draftText,
+  ENQUEUE,
   entrySettles,
-  DRAFT_VALUE,
   intoComposer,
   intoDraft,
+  LOOP,
   paneLines,
   pasteDraft,
+  RAIL,
+  railMark,
+  ROUND_RUNNING,
   saidByPerson,
-  SIDEKICK,
   saidBySidekick,
+  SEND,
   sendMessage,
+  SIDEKICK,
   SIDEKICK_PANE,
   sidekickIdle,
   sidekickShows,
-  typed,
-  unwrapped,
-  trayFound,
-  ENQUEUE,
-  SEND,
+  sidekickStopShown,
   STOP,
   TRAY_CONTROLS,
-  sidekickStopShown,
-  LOOP,
+  trayFound,
+  typed,
+  unwrapped,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-journey.test.ts";
@@ -6490,7 +6492,7 @@ describe("1535 — a Markdown table in a Sidekick reply", () => {
       yield* columns(page);
 
       release.resolve();
-      yield* page.until("the round settles", (one) => one.shows("HEAD · SETTLED"));
+      yield* page.until("the round settles", (one) => railMark(one, 1) === RAIL.ok);
       expect((yield* settledReading(page.repl)).model.entries[0]?.terminal?.output).toBe(output);
       yield* columns(page);
       yield* stackedRows(page);

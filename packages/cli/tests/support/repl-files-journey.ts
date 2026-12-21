@@ -27,7 +27,14 @@ import { chmod, mkdir, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { allocate, focusPtyDraft, settledEntry, showing, showingAcross } from "./pty.ts";
+import {
+  allocate,
+  focusPtyDraft,
+  headSettled,
+  settledEntry,
+  showing,
+  showingAcross,
+} from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
 /**
@@ -247,7 +254,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
     // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
-    yield* showing(second, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(second, 1, ACT_MS);
 
     // The suffix write executed, for the first time, on the answer.
     yield* holding(join(checkout, "after.md"), "continued");
@@ -272,7 +279,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     yield* third.type("\t\t\r");
     yield* showing(third, "live is second", ACT_MS);
     yield* settledEntry(third, 2, "ok", ACT_MS);
-    yield* showing(third, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(third, 2, ACT_MS);
 
     yield* click(third, "[exit]");
     expect(yield* ended(third)).toBe(0);
@@ -494,7 +501,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
     // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
-    yield* showing(second, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(second, 1, ACT_MS);
 
     // The suffix write executed, for the first time, on the answer — in the
     // checkout the restored placement named.
@@ -522,7 +529,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* third.type("\t\t\r");
     yield* showing(third, "live is second", ACT_MS);
     yield* settledEntry(third, 2, "ok", ACT_MS);
-    yield* showing(third, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(third, 2, ACT_MS);
 
     yield* click(third, "[exit]");
     expect(yield* ended(third)).toBe(0);
@@ -889,7 +896,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
     // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
-    yield* showing(second, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(second, 1, ACT_MS);
 
     // The suffix write executed, for the first time, on the answer.
     yield* holding(join(working, "after.md"), "continued");
@@ -924,7 +931,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
 
     // The commit and its output precede completion, which removes footer controls.
     yield* settledEntry(third, 2, "ok", ACT_MS);
-    yield* showing(third, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(third, 2, ACT_MS);
     yield* click(third, "[exit]");
     expect(yield* ended(third)).toBe(0);
   });
@@ -981,7 +988,7 @@ export function replUnsupportedGit(repl: ReplCommand): Operation<void> {
     expect(yield* exists(join(home, ".xmd", "repositories"))).toBe(false);
 
     yield* settledEntry(pty, 1, "ok", ACT_MS);
-    yield* showing(pty, "HEAD · SETTLED", ACT_MS);
+    yield* headSettled(pty, 1, ACT_MS);
     yield* click(pty, "[exit]");
     expect(yield* ended(pty)).toBe(0);
   });

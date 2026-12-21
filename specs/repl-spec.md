@@ -578,7 +578,7 @@ Press Enter on `[pause]` to stop expansion at its next boundary. `[continue]`
 exists only while a continuation is actually held — not while a pause is still
 being taken — and releases the holds. Pausing cancels nothing: the execution is
 suspended, not abandoned. Inline History reads an earlier Round while the
-execution stays paused, and `[live]` returns to the newest one.
+execution stays paused, and Live returns to the newest one.
 
 Pause is offered from the moment Run reserves the next entry, which is before
 that entry exists. Submitting validates the document first, and validating reads
@@ -634,33 +634,57 @@ screen stops asking for frames.
 
 ## Choosing a Round from History
 
-The live History footer shows admitted Rounds. Click a Round or focus it and
-press Enter to open its saved Output. The reading pane names the Round and its
-status, the Transcript divider identifies the same Round, and the position
-shows its number out of the current total. A newer Round can finish while an
-older one is selected. The older reading keeps its address, scroll and focus.
+The live History footer is one row: a heading, the numbers of the admitted
+Rounds before the newest, each followed by a glyph for its outcome, and one
+`N Live` for the newest Round, where `N` is its number. The newest Round is
+named once, by Live, and never also as a number beside it. Click a number, or
+focus it and press Enter, to open that Round's Source. The reading pane names
+the Round and its status, the Transcript divider identifies the same Round, and
+the position shows its number out of the current total. The Output tab reads the
+same Round, and Source and Output keep their own scroll. A newer Round can
+finish while an older one is selected. The older reading keeps its address,
+scroll and focus.
 
-Activate History to replace its marks with ranges of ten, counting back from
-the newest Round. A range opens its numbered chips on that same row.
-The newest chip range advances as Rounds are admitted and shows their current
-outcomes. An explicitly browsed older range or step list stays in place. Moving
-between ranges and chips changes only which control has focus. When the ranges
-do not fit the row, `‹` opens the older ranges, starting with the first one the
-row left out, and repeating it reaches Round 1.
+Numbers that do not fit the row are paged. Pages are fitted from the newest end,
+so the oldest page is the one that may be short, and they depend only on the
+Rounds and the row's width — not on which Round is selected or focused — so a
+number does not move between two clicks. Where the row has room, `‹` and `›`
+beside the numbers move one page older or newer and focus the adjacent number
+on it. They are pointer targets; from the keyboard Left and Right walk the
+numbers one Round at a time and cross onto the next page, which is drawn before
+focus lands on it. Every earlier Round is reachable either way. Moving along the
+row or between pages changes only which control has focus: the reading, its
+scroll and its reveal stay as they were. New admissions advance the newest page
+while it is the one shown, and a page a person browsed to stays where it is.
+Where the row is too narrow for even one number between the arrows — beside the
+paused controls at 72×20 — the arrows go first, and a number the row cannot
+hold whole is not drawn.
 
-The leading filled button reads `History`. Opening a chip relabels that same
-button with the selected number (for example, `Round 145`) and replaces the
-chips beside it with the Round’s recorded steps. A recorded File read shows its
-path and line count between the source and return steps. Activating a step
-opens its own reading at the Round address with the occurrence marker in
-`step`. Focus stays on that relabelled button whether or not the Round has
-recorded steps. Clicking the Round button or pressing Enter on it restores the
-numbered chips with focus on that Round and leaves the step open. A Round
-without steps opens its Output and shows “No recorded steps” beside the button.
+The heading reads `History` until a Round is chosen — by its number, by Live or
+by submitting one — and `Round N` after that. It is as wide as the longest name
+it can take, so the numbers after it stay where they are when the selection
+changes. Activating `History` focuses the number being read, or the nearest
+shown one, and changes no reading. Activating `Round N` shows that Round's
+recorded steps on their own line directly above History, and activating it
+again hides them; neither changes the reading or its tab. Activating a number
+moves focus to the heading, so Enter then opens the steps. Right from the
+heading reaches the number being read when it is on the shown page, otherwise
+the nearest edge, and Live when the row holds no number. Two primary clicks on
+the same number within half a second read it on the first and open its steps on
+the second. Enter on a number always reads its Source and nothing more.
+
+The steps line holds the chosen Round's recorded steps. A recorded File read
+shows its path and line count between the source and return steps. Activating a
+step opens its own reading at the Round address with the occurrence marker in
+`step`, and Down from the line returns to the heading. A Round without steps
+shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
+and `›`. Choosing another Round, Live, opening the draft or submitting a Round hides
+the line. Reopening a
+location that names a step shows the line with that step selected.
 
 Activating a Round in inline History, by pointer or keyboard, also reveals
 that Round's group in the Sessions or Transcript pane when that pane is
-visible. Activating `[live]` returns to the head, opens the latest Round's
+visible. Activating Live returns to the head, opens the latest Round's
 reading and reveals that Round's group in the same way. A group is
 its divider and every displayed row up to the next Round's divider. A
 filtered Transcript group with no matching messages is its divider alone.
@@ -673,11 +697,16 @@ filtered Transcript group with no matching messages is its divider alone.
 - A Round with no group in the visible tab leaves its scroll position and
   whether it follows new rows unchanged.
 
-Focus stays on the History button or on `[live]`, and the active tab and
-exact-session filter stay as they were. `[live]` is offered while an older Round
-or one of its steps is read, and at a frozen position. At the head, after
-returning to the newest Round, it remains while it holds focus and goes once
-focus moves elsewhere. Only the visible tab moves. A pane
+Focus moves to the heading after a number and stays on Live after Live, and
+the active tab and exact-session filter stay as they were. Live is offered on
+every live reading and stays when focus moves elsewhere. It is drawn selected
+while the newest Round is read, and unselected while an older Round, one of its
+steps or a frozen position is read. Its glyph is the newest Round's outcome
+where the reading holds that Round; a frozen prefix that ends before it shows
+`N Live` alone, and one whose head has no numbered Round shows `Live`. While the
+compact editor holds History's row at 120×30 and 72×20, Live stands among the
+header's controls only while an older Round is read, as the way back to the
+newest. Only the visible tab moves. A pane
 that is not visible, the other tab and each tab's remembered row keep what
 they held. A reveal that leaves the Transcript above its newest rows stops it
 following them, as a scroll there would, so the revealed group stays in place
@@ -1987,7 +2016,7 @@ Pressing and releasing without movement on a linked row opens its destination
 without requesting a clipboard write. Once dragging selects text, releasing
 copies once and leaves the selected reading unchanged. On a truncated Transcript
 row, dragging copies only the visible text; clicking opens the underlying event
-details with its full text. Buttons, tabs and History chips keep their
+details with its full text. Buttons, tabs and History numbers keep their
 existing click activation with no copy write.
 
 Dragging inside Round Draft or Sidekick Message selects text for editing
@@ -2010,9 +2039,9 @@ unchanged.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row |
+| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row, with a chosen Round's steps line directly above it while it is open |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History, with a chosen Round's steps line between them and History while it is open. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2114,7 +2143,7 @@ reading. The next draft opens empty. See the [Round editor acceptance scenarios]
 
 At 160×36, while the editor is open, History marks the open draft with a
 pencil and places the single **+ New Round** at its far right. History also
-holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
+holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer and its steps line contribute no focus targets, and Live is a header control only while an older Round is read. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
@@ -2254,9 +2283,12 @@ inaccessible launcher evidence has the same result.
 Source text, provider output and event origins are shown as written, URLs
 included.
 
-When visible, History occupies one compact row: on a live reading one leading
-`History` button, then one mark for each entry in admission order, the head's own state, and the controls that are available now.
-It is a map of the whole recorded order, which is the one thing on this screen
+When visible, History occupies one compact row. On a live reading it holds the
+heading, a page of Round numbers and Live, as [Choosing a Round from
+History](#choosing-a-round-from-history) describes, then the controls that are
+available now. At a frozen position, and beneath a modal, it is instead an inert
+map: one mark for each entry in admission order, the head's own state, and the
+controls that are available now. The map is a map of the whole recorded order, which is the one thing on this screen
 not read at the selected prefix. The positions after the selected one are where
 a reader can go next, so a map that stopped at the selection would be a map of
 the part of the file they had already reached. What crosses is a marker and a
@@ -2267,7 +2299,7 @@ only that it exists.
 An entry's mark is a way to go to that entry, not a checkpoint. An exact
 retained position — an entry's or a minor one between them — is reached through
 a saved location that names it, or through a recorded Sessions turn that selects
-its own marker. No control lists the positions. `[live]` returns from any of them
+its own marker. No control lists the positions. Live returns from any of them
 to the head. The selected position keeps its own surface and the head its own
 colour, so the two can sit side by side.
 
@@ -2288,14 +2320,15 @@ prefix that still looks plausible.
 The History map yields space to the footer controls as entries accumulate.
 Its allocation never exceeds the terminal width left after those controls,
 including when measuring an overflowing map reports a wider row. On a live
-reading, the History launcher remains visible and operable at supported widths.
-It is the only History launcher and Tab stop in the footer; click and Enter
-open its inline ranges. Before any Round is admitted, the launcher is a focus
-target only: the History shortcut and Tab reach it, and activating it opens
-nothing and changes neither the route nor the reading. A frozen position keeps
-the map inert beside `[live]`, and a screen with a modal open offers no
-launcher. Where no launcher is offered, the History shortcut is unavailable;
-it never focuses `[exit]` or token usage in the launcher's place. No trailing
+reading, the History heading remains visible and operable at supported widths,
+and the numbers yield room before it does. It is where the History region
+begins: the History shortcut and Tab reach it, and Left and Right move along
+the row from there. Before any Round is admitted, the heading is a focus target
+only: activating it opens nothing and changes neither the route nor the
+reading. A frozen position keeps the map inert beside Live, and a screen with a
+modal open offers no heading. Where no heading is offered, the History shortcut
+is unavailable; it never focuses `[exit]` or token usage in the heading's
+place. No trailing
 History link is shown.
 
 When History is visible, its contextual controls sit at the right of the row, side by side, each
@@ -2514,7 +2547,8 @@ written and something was recorded — never that anything is running now.
 
 Marked input is projected before command bytes enter the entry’s output buffer or undergo control escaping. The producing entry owns that privacy operation through provider cleanup after root Close and through Stop/join, preserving channel routing, selection and drafts.
 
-Selecting a completed Round opens its retained Output. The
+Selecting a completed Round opens its retained Output, except from History's
+numbers, which open its Source. The
 switch immediately below the heading spans the interior width. Source occupies
 the left half and Output the right half. The selected tab is visibly marked.
 Pointer activation or Enter on a focused tab switches the content pane. Source
@@ -3587,7 +3621,11 @@ owns query scoping, response validation and replay.
 ## What the head says the execution is doing
 
 Seven states and no eighth, in one precedence, each a fact about retained
-records and about work this process actually owns:
+records and about work this process actually owns. The inert History map ends
+with this reading at a frozen position, and before any Round is admitted. A live
+reading with Rounds says it in the identity header instead — `Round n settling`
+until the newest Round's work has come down, then `Ready for Round n+1` — and
+marks the newest Round's outcome on Live:
 
 | | Reading | When |
 | --- | --- | --- |
@@ -3620,7 +3658,7 @@ reached by then. It fills nothing from the live head: no live output, no waiting
 question, no pause capability, and it cannot open the question this process is
 asking. What it does not freeze is the draft, which is the next entry's and
 belongs to no position — it stays editable beneath the selected Round, and
-`[live]` brings it back to the head with the current catalog. Choosing a position from before the selected
+Live brings it back to the head with the current catalog. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
 the position itself. Switching a Round between Source and Output, choosing a

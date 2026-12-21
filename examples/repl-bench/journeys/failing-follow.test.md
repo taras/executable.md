@@ -12,7 +12,7 @@
       <Terminal.WaitForText text="* Rounds" />
       <Terminal.WaitForText text="Parcel gate held" />
       <File path="release-parcel">release</File>
-      <Terminal.WaitForText text="1 ✓" />
+      <Terminal.WaitForText text="1 Live ✓" />
       <Terminal.WaitForText text="× Sidekick reply failed" count={1} />
       <Terminal.Resize columns={74} rows={20} />
       <Terminal.WaitForText text="× Sidekick reply failed" count={1} />

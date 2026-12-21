@@ -10,6 +10,8 @@ import {
   chooseInlineRound,
   composerHolds,
   intoComposer,
+  liveLabel,
+  pressLive,
   sidekickIdle,
 } from "./support/screen-journeys.ts";
 import { generateTypingHistory } from "./support/typing-history.ts";
@@ -90,12 +92,12 @@ describe("Sidekick work links while editing Message", () => {
       );
 
       // An older Round read from History stays a live reading: the unsent text
-      // stays, and `[live]` returns to the newest Round with it.
+      // stays, and Live returns to the newest Round with it.
       const asked = host.fake.prompts.length;
       yield* chooseInlineRound(page, 1);
       expect(readsHistoryPosition(page.screen())).toBe(false);
       expect(composerHolds(page.screen(), "retained unsent text")).toBe(true);
-      yield* page.press("[live]");
+      yield* pressLive(page);
       yield* page.until(
         "the newest Round again, with the draft intact",
         (row) =>
@@ -141,12 +143,12 @@ describe("Sidekick work links while editing Message", () => {
       "the first outcome read without the newer links",
       (row) =>
         readsHistoryPosition(row) &&
-        row.shows("[live]") &&
+        liveLabel(row) !== undefined &&
         newerLinksGone(row) &&
         composerHolds(row, "retained unsent text"),
     );
 
-    yield* page.press("[live]");
+    yield* pressLive(page);
     yield* page.until(
       "the live links restored",
       (row) => !readsHistoryPosition(row) && newerLinks(row),

@@ -151,16 +151,17 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading } from "./support/repl-page.ts";
 import {
   composerHolds,
+  dismissFailureNotice,
   draftHolds,
   draftText,
   entrySettles,
   intoComposer,
-  dismissFailureNotice,
+  pressLive,
   sendMessage,
-  sidekickIdle,
   SIDEKICK,
-  typed,
+  sidekickIdle,
   sidekickStopShown,
+  typed,
 } from "./support/screen-journeys.ts";
 import { encodeLocation } from "../src/repl/route.ts";
 import { initialState } from "../src/repl/application.ts";
@@ -2894,7 +2895,7 @@ describe("Tier HI — a reopening reconciles against the acknowledged history", 
 
         // This location names a position and no drawer, so the way back is
         // reachable straight away.
-        yield* page.press("[live]");
+        yield* pressLive(page);
         yield* page.until("the live head coming back", (one) => !readsHistoryPosition(one));
         yield* draftText(page, ORDINARY);
         yield* page.key("Tab");

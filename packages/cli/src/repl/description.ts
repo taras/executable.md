@@ -149,7 +149,16 @@ export type ReplKey =
 export type ReplInputEvent =
   | { readonly kind: "key"; readonly key: ReplKey }
   | { readonly kind: "text"; readonly text: string; readonly pasted?: true }
-  | { readonly kind: "pointer"; readonly target: string; readonly frame: number }
+  | {
+      readonly kind: "pointer";
+      readonly target: string;
+      readonly frame: number;
+      /**
+       * The second primary activation of this same mounted target within the
+       * repeat interval, as the root counted it. Absent on every other.
+       */
+      readonly repeat?: true;
+    }
   | {
       readonly kind: "wheel";
       readonly direction: "up" | "down";

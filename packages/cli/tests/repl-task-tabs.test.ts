@@ -10,13 +10,15 @@ import {
   composerHolds,
   draftShows,
   draftText,
+  ENQUEUE,
+  footerHeading,
+  headingFocused,
   intoComposer,
   intoDraft,
-  ENQUEUE,
   SEND,
+  sidekickStopShown,
   STOP,
   TRAY_CONTROLS,
-  sidekickStopShown,
 } from "./support/screen-journeys.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { awaitedFact } from "./support/mounted-repl.ts";
@@ -204,15 +206,14 @@ for (const size of [
       capture(page, "queue-background-task-change");
       if (size.columns === 120) {
         expect(draftShows(page.screen(), "kept entry")).toBe(true);
-        expect(page.screen().shows("History")).toBe(false);
+        expect(footerHeading(page.screen())).toBeUndefined();
         yield* page.press("Submit", { onRow: "Discard" });
-        yield* page.until("History returns below the submitted Round", (one) =>
-          one.shows("History"),
+        yield* page.until(
+          "History returns below the submitted Round",
+          (one) => footerHeading(one) === "Round 1",
         );
-        yield* page.press("History", { onRow: "[exit]" });
-        yield* page.until("History ranges open over the held queue, keeping focus", (one) =>
-          /^\s*>History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
-        );
+        yield* page.press("Round 1", { onRow: "[exit]" });
+        yield* page.until("the heading holds focus over the held queue", headingFocused);
       } else {
         // No Round has been admitted: History takes focus and opens nothing.
         yield* page.press("History", { onRow: "[exit]" });

@@ -126,14 +126,13 @@ import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
-  ROUND_RUNNING,
   BINDINGS,
+  closeDrawer,
+  COMPOSER_VALUE,
   composerAt,
   composerShown,
-  COMPOSER_VALUE,
   DRAFT,
   DRAFT_VALUE,
-  closeDrawer,
   draftHolds,
   draftText,
   drawerLines,
@@ -141,16 +140,18 @@ import {
   entrySettles,
   intoComposer,
   intoDraft,
+  liveLabel,
   openEntryCatalog,
   pasteDraft,
+  ROUND_RUNNING,
   saidBySidekick,
+  SEND,
   sendMessage,
   SIDEKICK,
   sidekickIdle,
-  typed,
-  trayFound,
-  SEND,
   sidekickStopShown,
+  trayFound,
+  typed,
 } from "./support/screen-journeys.ts";
 import { useReplTree } from "../src/repl/reconcile.ts";
 import { createFitStore, createPlainFitStore, fitPlain } from "../src/repl/fitting.ts";
@@ -936,7 +937,8 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
   expect({
     where,
     identity: shown("box:identity").includes("XMD REPL"),
-    history: shown("box:history").includes("History"),
+    // The heading says History until a Round is selected, then names it.
+    history: /\b(History|Round \d+)\b/.test(shown("box:history")),
     status: /Round \d+ running/.test(shown("box:identity")),
     controls: [
       within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
@@ -5680,7 +5682,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         message: composerShown(reading) ? reading.found(CHECKPOINT_MESSAGE, COMPOSER_VALUE) : 0,
         filter: reading.shows("All sessions ▾"),
         frozen: reading.shows("reading earlier"),
-        resume: reading.shows("[live]"),
+        // Wherever the frame placed it: the open editor moves the footer's
+        // controls to the header row at medium.
+        resume: reading.rows.some((row) => /(?:^|\s)\d+ Live\b/.test(row)),
       };
     };
     const standing = function* () {
@@ -5737,11 +5741,14 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
       expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
+      // The reading is inside the newest Round. Live stands beside History on
+      // the wide footer; where the open editor owns the row it is offered only
+      // as a way back, and there is none to take from inside the newest Round.
+      expect([where, yield* holding()]).toEqual([where, { ...kept, resume: size === WIDE }]);
       // The editor hides the History footer at smaller sizes. Read the same
-      // catalog selection with room for the full head label.
+      // catalog selection with room for the numbered Live.
       const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
-      expect(withFooter.shows("HEAD ·")).toBe(true);
+      expect(liveLabel(withFooter)).toBeDefined();
       expect(withFooter.shows("reading earlier")).toBe(false);
       if (size !== WIDE) {
         yield* page.resize(size);
@@ -5755,7 +5762,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
       // conversation filter and the history position stand. Round 1 is older
-      // than the head's newest Round, so [live] is offered back to it.
+      // than the head's newest Round, and the numbered Live goes back to it.
       expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
       // And closing chooses nothing. The scope being read is the one that was

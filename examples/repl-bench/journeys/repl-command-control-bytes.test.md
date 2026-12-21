@@ -6,7 +6,7 @@
       <ReplBench.WaitForText text="Run the probe." />
     </ReplBench.Region>
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="1 ✓" />
+    <ReplBench.WaitForText text="1 Live ✓" />
     <ReplBench.WaitForText text="Probe completed." />
     <ReplBench.WaitForText text=" Stop " present={false} />
     <ReplBench.WaitForText text="Source" as="output" />
