@@ -1,0 +1,1 @@
+Captured in clean checkout e6e37993bafb3d5c07e422a75102399e7fb8fb0e with specs/round-expansion.test.md. Reviewed head c73eac0cf1b4bd839ed975f6703618364b1ab3cd changes only specification prose and a source comment after the capture commit.
