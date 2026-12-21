@@ -4123,8 +4123,8 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* until(session, "a request waiting", () => session.agent.requests.length === 1);
     const retired = session.agent.requests[0]?.key ?? "";
 
-    // Under another modal, the Entries catalog, the request is offered, not opened.
-    const covered = Object.freeze({ ...initialState("agents"), catalog: true });
+    // Under another modal, a discard confirmation, the request is offered, not opened.
+    const covered = Object.freeze({ ...initialState("agents"), confirmingDiscard: true });
     const offered = yield* describedBy(
       withWorkspace(reading(covered, session), workspaceOf(session.model)),
     );
@@ -4278,9 +4278,6 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
           one.shows("Ready for Round 2"),
         );
         // And what the first entry came to, read where this screen states it.
-        // `1. [ok] entry-1` is a row of the Entries catalog, and the catalog is
-        // a drawer over the reading at this size — opening one here would put a
-        // modal over the draft the rows below go on to read.
         if (size.columns === NARROW.columns) {
           yield* page.press("Sessions", TABS);
           yield* page.until("the receipt History rail", (one) => railMark(one, 1) === RAIL.ok);
@@ -4291,9 +4288,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
           yield* page.until("the preserved editor", (one) => one.shows("> New round draft"));
         }
         yield* page.press("Submit", { onRow: "Discard" });
-        // The History rail's own mark for the second entry, which every size
-        // draws: the catalog that spells `2.` is a drawer now, and one opened
-        // here would be a drawer over the draft this row goes on to read.
+        // The History rail's own mark for the second entry, which every size draws.
         yield* page.until("the second entry", (one) => railMark(one, 2) !== undefined);
         // Submitted means consumed: the draft is the *next* entry's, and there is
         // no next one typed yet.

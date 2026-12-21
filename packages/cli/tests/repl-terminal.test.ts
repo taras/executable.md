@@ -82,7 +82,9 @@ import {
   entrySettles,
   intoDraft,
   liveLabel,
-  openEntryCatalog,
+  KEPT_READING,
+  openBindingDrawer,
+  retainBinding,
   pasteDraft,
   RAIL,
   railMark,
@@ -2685,16 +2687,17 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
   beforeEach(journalBeforeEach(OWNER));
   it("TL6: a drawer is visible with its way out while the footer remains readable", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openEntryCatalog(page);
-    const opened = yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
-    expect(opened.shows("Entries")).toBe(true);
+    yield* retainBinding(page);
+    yield* openBindingDrawer(page);
+    const opened = page.screen();
+    expect(opened.shows(`"${KEPT_READING}"`)).toBe(true);
     expect(opened.rows.at(-1)).toContain("[exit]");
   });
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openEntryCatalog(page);
-    yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
+    yield* retainBinding(page);
+    yield* openBindingDrawer(page);
 
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("[close]")).toBe(true);
@@ -2702,7 +2705,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
     const wide = yield* page.resize(WIDE);
     expect(wide.shows("[close]")).toBe(true);
-    expect(wide.shows("Entries")).toBe(true);
+    expect(wide.shows(`"${KEPT_READING}"`)).toBe(true);
     expect(wide.rows.at(-1)).toContain("[exit]");
   });
 
@@ -2752,14 +2755,14 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
   it("TL7: typing while the drawer is open does not change the Draft", function* () {
     const page = yield* useReplPage({ size: WIDE });
+    yield* retainBinding(page);
     yield* intoDraft(page);
     yield* draftText(page, "kept in the Draft");
-    yield* openEntryCatalog(page);
+    yield* openBindingDrawer(page);
     yield* page.type("stray");
     yield* page.press("[close]");
     yield* page.until("the drawer closing", (one) => !one.shows("[close]"));
-    // The catalog is opened from the selected work, which puts the editor
-    // away; reopening it reads what the Draft holds.
+    // Reopening the editor reads what the Draft holds.
     yield* intoDraft(page);
     const reopened = yield* page.until(
       "the Draft again",

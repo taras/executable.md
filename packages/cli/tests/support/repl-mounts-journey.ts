@@ -87,9 +87,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       yield* third.type("\t\t\r");
       yield* showing(third, "Ready for Round 3", 30_000);
       yield* holding(join(selected, "fresh.md"), selected === old ? "changed" : "current");
-      yield* click(third, "› Round 2");
-      yield* showing(third, "2. [ok]", 30_000);
-      yield* click(third, "2. [ok]");
+      yield* showing(third, "› Round 2", 30_000);
       yield* showing(third, selected === old ? "fresh is changed" : "fresh is current", 30_000);
       yield* click(third, "[exit]");
       expect(yield* ended(third)).toBe(0);

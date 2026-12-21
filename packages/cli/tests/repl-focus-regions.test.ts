@@ -7,7 +7,6 @@ import { sleep } from "effection";
 import type { Operation } from "effection";
 
 import {
-  DRAWER_WINDOW,
   focusSettled,
   initialState,
   NO_AGENT,
@@ -22,7 +21,7 @@ import { checklistSource, taskKey } from "./fixtures/repl/todo-presentation.ts";
 import { SIDEKICK_TAB_WINDOW, tabHeader, tabTrailing } from "../src/repl/tabs.ts";
 import { parseTodo } from "../src/repl/todo/document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
-import { usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
+import { usePresenter } from "./fixtures/repl/presentation.ts";
 import type { Presenter } from "./fixtures/repl/presentation.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { REFERENCE_DIRECTORY } from "./fixtures/repl/reference.ts";
@@ -295,11 +294,11 @@ describe("REPL focus regions: reading and narrow recovery", () => {
   });
 });
 
-describe("REPL focus regions: the catalog drawer at the narrow size", () => {
+describe("REPL focus regions: recorded steps at the narrow size", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("R5: nested arrows reveal hidden entries, fixed Content entry and modal close restore", function* () {
+  it("R5: the heading moves focus onto the Round's steps, and a step opens its nested reading with focus kept in History", function* () {
     const page = yield* useReplPage({ size: NARROW, includes: [REFERENCE_DIRECTORY] });
-    for (let order = 1; order <= 6; order += 1) {
+    for (let order = 1; order <= 2; order += 1) {
       yield* draftFocus(page);
       yield* typed(page, `<Checklist title="Plan ${order}" steps={1} />`);
       yield* page.press("Submit", { onRow: "Discard" });
@@ -308,51 +307,36 @@ describe("REPL focus regions: the catalog drawer at the narrow size", () => {
         one.shows(`Ready for Round ${order + 1}`),
       );
     }
-    // The current breadcrumb opens the nested catalog.
-    yield* page.press("Round 6", { onRow: "completed" });
-    yield* page.until("catalog open", (one) => one.shows("[close]"));
-    expect(page.screen().shows("1. [")).toBe(true);
-    expect(page.screen().shows("6. [")).toBe(false);
-
-    yield* key(page, "ArrowDown");
-    yield* key(page, "ArrowRight");
-    yield* page.key("ArrowDown");
-    yield* key(page, "ArrowLeft");
-    yield* key(page, "Alt+ArrowDown");
-    yield* key(page, "Alt+ArrowUp");
-    for (let order = 3; order <= 6; order += 1) {
-      yield* key(page, "ArrowDown");
+    const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
+    // The Round focus shortcut reaches the heading; Enter opens the steps on
+    // the History row and moves focus onto the first of them.
+    yield* page.key("Ctrl+G");
+    yield* page.type("3");
+    yield* page.until("the Round region focused", (one) => one.shows("> "));
+    for (let move = 0; move < 4 && !page.screen().shows("> › Round 2"); move += 1) {
+      yield* key(page, "Alt+ArrowUp");
     }
-    expect(page.screen().shows("6. [")).toBe(true);
-    expect(page.screen().shows("1. [")).toBe(false);
-    // Activate the reached row: the selected entry's source is the oracle.
-    yield* page.key("Enter");
-    yield* page.until("entry 6 selected", (one) => one.shows("Plan 6") && !one.shows("[close]"));
-    expect(page.screen().shows("Ready for Round 7")).toBe(true);
-
-    // Closing selection restores the breadcrumb. Reopen, then use all three regions.
-    yield* page.key("Enter");
-    yield* page.until("catalog reopened", (one) => one.shows("[close]"));
-    yield* key(page, "Tab");
-    yield* key(page, "Tab");
-    yield* key(page, "Tab");
-    yield* key(page, "Tab");
-    yield* page.key("Enter");
-    yield* page.until("fixed first admitted Content row selected", (one) => !one.shows("[close]"));
-    // Reopen at the restored opener; Actions is Close, never the Draft behind it.
-    yield* page.key("Enter");
-    yield* page.until("catalog reopened for Close", (one) => one.shows("[close]"));
-    yield* key(page, "Backtab");
-    yield* key(page, "Backtab");
-    yield* page.key("Enter");
-    yield* page.until("catalog closed by Actions", (one) => !one.shows("[close]"));
-    yield* page.type("\x079");
-    yield* page.key("Enter");
-    yield* page.until(
-      "fixed Sessions entry routes without reopening catalog",
-      (one) => one.shows("Sessions") && one.shows("Transcript"),
+    expect(page.screen().shows("> › Round 2")).toBe(true);
+    yield* key(page, "Enter");
+    yield* page.until("the steps holding focus", (one) =>
+      /^\s*Round 2\s*>\s*source\s+Checklist\s+return/.test(band(one)),
     );
     expect(page.screen().shows("[close]")).toBe(false);
+    yield* key(page, "ArrowRight");
+    expect(band(page.screen())).toMatch(/>\s*Checklist/);
+    yield* key(page, "Enter");
+    yield* page.until("the nested reading", (one) => one.shows("› Checklist"));
+    expect(band(page.screen())).toMatch(/^\s*Round 2\s+source\s*>\s*Checklist\s+return/);
+    expect(page.screen().shows("Plan 2")).toBe(true);
+    // The Round button returns History to its chips; the reading stays.
+    for (let move = 0; move < 2; move += 1) {
+      yield* key(page, "ArrowLeft");
+    }
+    expect(band(page.screen())).toMatch(/^\s*>\s*Round 2/);
+    yield* key(page, "Enter");
+    yield* page.until("the History chips", (one) => /^\s*>?\s*History/.test(band(one)));
+    expect(page.screen().shows("› Checklist")).toBe(true);
+    expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });
 
@@ -547,7 +531,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(state.draft).toBe("first\nsecond\nthird\nfourth\nfifth");
   });
 
-  it("R5: catalog Content re-entry uses the first admitted row rather than the last focus", function* () {
+  it("R5: a Round without recorded steps keeps focus on its relabelled History button", function* () {
     const model = yield* journalModel(
       Array.from({ length: 12 }, (_, index) => `# Reading ${index + 1}`),
     );
@@ -577,26 +561,22 @@ describe("REPL focus regions: owned composition invariants", () => {
     }
     expect(focused(presenter)).toBe("work:crumbs");
     yield* send("Enter");
-    expect(focused(presenter)).toBe("entry:entry-1");
-    for (let row = 2; row <= 12; row += 1) {
-      yield* send("ArrowDown");
-      expect(focused(presenter)).toBe(`entry:entry-${row}`);
-    }
+    expect(state.historyLevel).toMatchObject({ level: "steps", order: 12 });
+    expect(focused(presenter)).toBe("footer:history");
     const shown = yield* commit();
-    const window = windowOf(shown.committed.admission, DRAWER_WINDOW);
-    expect(window.from).toBeGreaterThan(0);
-    const first = shown.keys.find((one) => one.startsWith("entry:"));
-    expect(first).not.toBe("entry:entry-12");
-    yield* send("Tab");
-    expect(focused(presenter)).toBe("drawer:close");
-    yield* send("Tab");
-    expect(focused(presenter)).toBe("footer:exit");
-    yield* send("Tab");
-    expect(focused(presenter)).toBe(first);
-    yield* send("Backtab");
-    yield* send("Backtab");
-    yield* send("Enter");
-    expect(focused(presenter)).toBe("work:crumbs");
+    expect(presenter.grid.rows().at(-1)).toMatch(/Round 12\s+No recorded steps/);
+    expect(
+      shown.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("entry:")),
+    ).toEqual([]);
+    const ring: (string | undefined)[] = [];
+    for (let stop = 0; stop < 8; stop += 1) {
+      yield* send("Tab");
+      ring.push(focused(presenter));
+    }
+    expect(ring).toContain("footer:history");
+    expect(ring.filter((key) => key?.startsWith("drawer:") || key?.startsWith("entry:"))).toEqual(
+      [],
+    );
   });
 });
 

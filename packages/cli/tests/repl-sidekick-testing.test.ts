@@ -200,9 +200,6 @@ describe("REPL.Test accepted journeys", () => {
     yield* page.key("Tab");
     yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
-    // The rail's own mark for the fifth entry. `entry-5` and `[ok]` are rows of
-    // the Entries catalog, and the catalog is a drawer on this screen: a reader
-    // that waited for them would be waiting for a drawer nobody opened.
     yield* entrySettles(page, 5, "ok");
     const read = yield* settledReading(repl);
     expect(read.model.entries.slice(-2).map((entry) => entry.source)).toEqual([

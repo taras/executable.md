@@ -61,6 +61,8 @@ import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   answerField,
   applyConfigure,
+  openBindingDrawer,
+  retainBinding,
   chooseInlineRound,
   chooseOffered,
   chosen,
@@ -86,7 +88,6 @@ import {
   liveLabel,
   LOOP,
   openConfigure,
-  openEntryCatalog,
   paneLines,
   pasteDraft,
   PLACEHOLDER,
@@ -1096,12 +1097,6 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
 const PROFILES = [WIDE, { columns: 120, rows: 30 }, NARROW];
 const TOO_SMALL = { columns: 60, rows: 15 };
 
-function* chooseEntry(page: ReplPage, name: string): Operation<void> {
-  yield* openEntryCatalog(page);
-  yield* page.press(name, { rightOf: "[close]" });
-  yield* page.until("the selected entry", (one) => !one.shows("[close]"));
-}
-
 function entryTrail(reading: ScreenReading): string {
   return reading.rows.find((row) => row.includes("› Round")) ?? "";
 }
@@ -1178,7 +1173,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
-    yield* chooseEntry(page, "entry-1");
+    yield* chooseInlineRound(page, 1);
     expect(entryTrail(page.screen())).toContain("› Round 1 ·");
     page.repl.fake.script({
       reply: [
@@ -1386,7 +1381,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
-      yield* chooseEntry(page, "entry-1");
+      yield* chooseInlineRound(page, 1);
       yield* sendMessage(page, "review it");
       yield* filing.started();
       yield* page.until("the reply evaluating", (one) => chatHas(one, "evaluating reply · "));
@@ -1729,8 +1724,6 @@ describe("Configure keyboard, retained values and window ownership", () => {
     expect(draftOpen(page.screen())).toBe(false);
     yield* closeConfigure(page);
     yield* configured(page);
-    yield* openEntryCatalog(page);
-    yield* closeDrawer(page);
     yield* intoDraft(page);
     expect(draftShows(page.screen(), "note")).toBe(true);
     expect(yield* finishDraft(page)).toBe("note");
@@ -2725,7 +2718,9 @@ describe("Older chats retain their identity across failure and cold opening", ()
     yield* selectPane(page, "sidekick");
     yield* page.until("the pinned chat returning", (one) => sidekickShows(one, "Only answer."));
     expect(page.screen().shows("[Back to current chat]")).toBe(true);
-    yield* openEntryCatalog(page);
+    // A route drawer opened and closed over the pinned chat.
+    yield* retainBinding(page);
+    yield* openBindingDrawer(page);
     yield* closeDrawer(page);
     yield* selectPane(page, "sidekick");
     expect(sidekickShows(page.screen(), "Only answer.")).toBe(true);

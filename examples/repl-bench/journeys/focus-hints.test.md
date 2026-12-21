@@ -95,15 +95,20 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Repl.Focus.SelectedWork />
       <Terminal.WaitForText text="> › No Round yet" />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="[close]" />
+      <Terminal.WaitForText text="> › No Round yet" />
+      <Terminal.WaitForText text="[close]" present={false} />
+
+      <Repl.Focus.Message />
+      <Terminal.WaitForText text="codex" as="configure" />
+      <Terminal.Click at={configure} />
+      <Terminal.WaitForText text="[refresh]" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.WaitForText text="[1]" present={false} />
       <Terminal.Key key="1" />
-      <Terminal.WaitForText text="[close]" />
+      <Terminal.WaitForText text="[refresh]" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[close]" present={false} />
-      <Terminal.WaitForText text="> › No Round yet" />
+      <Terminal.WaitForText text="[refresh]" present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>

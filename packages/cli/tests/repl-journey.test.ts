@@ -39,6 +39,7 @@ import {
   chooseInlineRound,
   closeDrawer,
   COMPOSER_VALUE,
+  openRoundSteps,
   composerHolds,
   composerShown,
   DRAFT_VALUE,
@@ -50,7 +51,6 @@ import {
   intoComposer,
   intoDraft,
   liveLabel,
-  openEntryCatalog,
   pasteDraft,
   pressLive,
   RAIL,
@@ -124,13 +124,11 @@ function* selectedWork(page: ReplPage): Operation<void> {
   yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));
 }
 
-function* selectCatalog(page: ReplPage, label: string): Operation<void> {
-  yield* openEntryCatalog(page);
-  yield* page.press(label);
-  yield* page.until(
-    "the catalog closing and restoring its input destination",
-    (one) => !one.shows("[close]") && !one.shows("Enter closes"),
-  );
+/** Read one nested component of the selected Round through its recorded step. */
+function* readStep(page: ReplPage, label: string): Operation<void> {
+  yield* openRoundSteps(page);
+  yield* page.press(label, { onRow: page.screen().rows.at(-1) ?? "" });
+  yield* page.until(`${label} read`, (one) => trail(one).includes(label));
 }
 
 function* focusExit(page: ReplPage): Operation<void> {
@@ -194,7 +192,12 @@ describe("REPL retained readings across every terminal size", () => {
       const base = route(yield* leaveWithLocation(page));
       return {
         marker,
-        location: encodeLocation({ ...base, scopes: ["entry-2"], at: marker, inspect: true }),
+        location: encodeLocation({
+          ...base,
+          scopes: ["entry-2", "Checklist-1"],
+          at: marker,
+          inspect: true,
+        }),
       };
     });
     const standing = yield* scoped(function* () {
@@ -207,14 +210,11 @@ describe("REPL retained readings across every terminal size", () => {
       expect(readsHistoryPosition(page.screen())).toBe(true);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(liveLabel(page.screen())).toBeDefined();
-      yield* selectCatalog(page, "component Checklist");
       expect(trail(page.screen())).toContain("Checklist");
       yield* intoComposer(page);
       yield* typed(page, "and what changed");
       yield* draftText(page, "keep this draft");
       yield* selectedWork(page);
-      yield* openEntryCatalog(page);
-      yield* closeDrawer(page);
       const kept = function* (): Operation<void> {
         expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
         expect(trail(page.screen())).toContain("Checklist");
@@ -222,12 +222,6 @@ describe("REPL retained readings across every terminal size", () => {
         yield* intoDraft(page);
         expect(page.screen().found("keep this draft", DRAFT_VALUE)).toBe(1);
         yield* selectedWork(page);
-        yield* openEntryCatalog(page);
-        const shown = page.screen();
-        expect(shown.shows("1. [ok] entry-1")).toBe(true);
-        expect(shown.shows("2. [unfinished] entry-2")).toBe(true);
-        expect(shown.shows("component Checklist")).toBe(true);
-        yield* closeDrawer(page);
       };
       for (const size of [{ columns: 120, rows: 30 }, NARROW]) {
         const resized = yield* page.resize(size);
@@ -243,12 +237,6 @@ describe("REPL retained readings across every terminal size", () => {
       yield* page.resize(WIDE);
       yield* kept();
       expect(composerHolds(page.screen(), "and what changed")).toBe(true);
-      for (const label of ["entry-1", "entry-2", "component Checklist"]) {
-        yield* selectCatalog(page, label);
-        expect(trail(page.screen())).toMatch(
-          label === "entry-1" ? /(?:Entry|Round) 1\b/ : /(?:Entry|Round) 2\b/,
-        );
-      }
       const location = yield* leaveWithLocation(page);
       const where = route(location);
       expect(where.scopes).toEqual(["entry-2", "Checklist-1"]);
@@ -294,11 +282,18 @@ describe("REPL retained readings across every terminal size", () => {
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(trail(page.screen())).toContain("Checklist");
       expect(liveLabel(page.screen())).toBeDefined();
-      yield* openEntryCatalog(page);
-      expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
-      expect(page.screen().shows("2. [unfinished] entry-2")).toBe(true);
-      expect(page.screen().shows("component Checklist")).toBe(true);
-      yield* closeDrawer(page);
+      // The frozen reading has no recorded steps to open, and refusing them
+      // moves neither the reading nor the location.
+      const crumbs = trail(page.screen());
+      const innermost = crumbs.lastIndexOf("›");
+      yield* page.press("›", {
+        onRow: crumbs,
+        within: { left: innermost, right: innermost + 1, top: 0, bottom: page.screen().size.rows },
+      });
+      yield* page.until("the frozen position refusing recorded steps", (one) =>
+        one.shows("a frozen position shows no recorded steps"),
+      );
+      expect(trail(page.screen())).toContain("Checklist");
       expect(yield* leaveWithLocation(page)).toBe(standing);
       expect(performed).toEqual({ reads: 0, compiles: 0, asked: 0 });
       expect(page.repl.fake.created).toEqual([]);
@@ -746,8 +741,6 @@ function* readTo(page: ReplPage, text: string): Operation<void> {
   if (page.screen().shows(text)) {
     return;
   }
-  yield* openEntryCatalog(page);
-  yield* closeDrawer(page);
   yield* page.resize(NARROW);
   for (let press = 0; press < 100 && !page.screen().shows(text); press += 1) {
     const before = page.screen().index;
@@ -823,10 +816,12 @@ describe("REPL original retained readings and navigation", () => {
       expect(page.screen().shows('"title": "Ship the REPL"')).toBe(true);
       yield* page.key("Escape");
       yield* page.until("the binding drawer closing", (one) => !one.shows("[close]"));
-      yield* openEntryCatalog(page);
-      expect(page.screen().shows(location.entry)).toBe(true);
-      expect(page.screen().shows(location.nested)).toBe(true);
-      yield* closeDrawer(page);
+      expect(railMark(page.screen(), 1)).toBeDefined();
+      expect(
+        (yield* retainedModel(page)).entries
+          .find((one) => one.scope.name === location.entry)
+          ?.scope.scopes.map((one) => one.name),
+      ).toContain(location.nested);
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
       yield* readTo(page, "Decision: approve");
       expect(yield* leaveWithLocation(page)).toBe(
@@ -841,7 +836,7 @@ describe("REPL original retained readings and navigation", () => {
   it("B3: an ancestor in the trail is a control, and it selects its own prefix", function* () {
     const page = yield* referencePage();
     yield* referenceAsking(page);
-    yield* selectCatalog(page, "component Checklist");
+    yield* readStep(page, "Checklist");
     const before = trail(page.screen());
     expect(before).toContain("Round 1");
     expect(before).toContain("Checklist");
@@ -852,9 +847,6 @@ describe("REPL original retained readings and navigation", () => {
       (one) => !trail(one).includes("Checklist"),
     );
     expect(trail(page.screen())).toContain("Round 1");
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
-    yield* closeDrawer(page);
     expect(route(yield* leaveWithLocation(page)).scopes).toEqual(["entry-1"]);
   });
 
@@ -925,7 +917,7 @@ describe("REPL original interaction costs and visible exit routes", () => {
       yield* pasteDraft(page, longEntry(lines));
       yield* page.press("Submit", { onRow: "Discard" });
       yield* entrySettles(page, 1, "ok");
-      yield* selectCatalog(page, "entry-1");
+      yield* chooseInlineRound(page, 1);
       yield* intoDraft(page);
       // Opening New Round can still publish its focus restoration. Begin
       // sampling once the editor has applied an actual edit.
@@ -1568,16 +1560,15 @@ describe("REPL original live output and entry lifecycle", () => {
     expect(failed.entries[0]?.bindings.find((one) => one.name === "token")?.value).toBe("alpha");
     yield* runSource(page, JOURNEY_THREE);
     yield* entrySettles(page, 3, "ok");
-    yield* selectCatalog(page, "entry-3");
+    for (const [index, status] of ["ok", "err", "ok"].entries()) {
+      expect(railMark(page.screen(), index + 1)).toBe(RAIL[status]);
+    }
+    yield* chooseInlineRound(page, 3);
     expect(page.screen().shows("Three: alpha-three")).toBe(true);
     const settled = yield* retainedModel(page);
     expect(settled.entries.map((one) => one.key)).toEqual(["entry-1", "entry-2", "entry-3"]);
     expect(settled.entries.map((one) => one.terminal?.status)).toEqual(["ok", "err", "ok"]);
-    yield* openEntryCatalog(page);
-    for (const [index, status] of ["ok", "err", "ok"].entries()) {
-      expect(page.screen().shows(`${index + 1}. [${status}] entry-${index + 1}`)).toBe(true);
-    }
-    yield* page.press("entry-1");
+    yield* chooseInlineRound(page, 1);
     yield* page.until("the first entry restored", (one) => /(?:Entry|Round) 1\b/.test(trail(one)));
     expect(page.screen().shows("One: alpha/go")).toBe(true);
     expect(page.screen().shows("Three: alpha-three")).toBe(false);
@@ -1703,12 +1694,9 @@ describe("REPL original first-use paths and question ownership", () => {
           yield* page.press("[submit]");
           yield* entrySettles(page, 1, "ok");
           expect(page.screen().shows("[close]")).toBe(false);
-          yield* openEntryCatalog(page);
-          expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
-          yield* closeDrawer(page);
+          expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
           yield* sessions(page);
-          yield* openEntryCatalog(page);
-          yield* closeDrawer(page);
+          yield* chooseInlineRound(page, 1);
           yield* draftText(page, "entry two");
           const admission = (yield* mountedReading(page.repl)).model.entries[0]?.checkpoints[0];
           expect(admission?.kind).toBe("entry");
@@ -1755,9 +1743,7 @@ describe("REPL original first-use paths and question ownership", () => {
     );
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("1. [unfinished] entry-1")).toBe(true);
-    yield* closeDrawer(page);
+    expect(railMark(page.screen(), 1)).toBe(RAIL.unfinished);
     yield* page.press("[answer]");
     yield* page.until(
       "the long question still pending",
@@ -2049,7 +2035,7 @@ function* fourEntries(page: ReplPage): Operation<void> {
   }
 }
 
-describe("REPL original complete History and cold catalog", () => {
+describe("REPL original complete History and cold selection", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("H5: inline History reaches every Round, and four resizes keep the reading", function* () {
     const page = yield* referencePage();
@@ -2125,10 +2111,10 @@ describe("REPL original complete History and cold catalog", () => {
     for (const label of ["[pause]", "[continue]", "HEAD · LIVE", "HEAD · SETTLING"]) {
       expect(page.screen().shows(label)).toBe(false);
     }
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("entry-1")).toBe(true);
-    expect(page.screen().shows("entry-2")).toBe(false);
-    yield* closeDrawer(page);
+    // The prefix gives an outcome only to the Round it holds.
+    expect(railMark(page.screen(), 1)).toBeDefined();
+    expect(railMark(page.screen(), 2)).toBeUndefined();
+    yield* selectedWork(page);
     const cold: string[] = [];
     for (const size of sizes) {
       const shown =
@@ -2143,15 +2129,15 @@ describe("REPL original complete History and cold catalog", () => {
     expect(yield* readTextFile(hot.path)).toBe(bytes);
   });
 
-  it("EC1: the same catalog and the same selected entry, with no work and no append", function* () {
-    const dataRoot = yield* useTemporary("xmd-cold-catalog-");
+  it("EC1: the same History marks and the same selected entry, with no work and no append", function* () {
+    const dataRoot = yield* useTemporary("xmd-cold-selection-");
     const hot = yield* scoped(function* () {
       const page = yield* referencePageFor(dataRoot);
       yield* runSource(page, FIRST_COLD);
       yield* entrySettles(page, 1, "ok");
       yield* runSource(page, SECOND_COLD);
       yield* entrySettles(page, 2, "ok");
-      yield* selectCatalog(page, "entry-2");
+      yield* chooseInlineRound(page, 2);
       return { location: yield* leaveWithLocation(page), path: yield* executionJournal(page) };
     });
     const bytes = yield* readTextFile(hot.path);
@@ -2159,10 +2145,8 @@ describe("REPL original complete History and cold catalog", () => {
     yield* noNewExecution();
     const work = yield* performedWork();
     const page = yield* useReplPage({ host, location: hot.location });
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("1. [ok] entry-1")).toBe(true);
-    expect(page.screen().shows("2. [ok] entry-2")).toBe(true);
-    yield* closeDrawer(page);
+    expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
+    expect(railMark(page.screen(), 2)).toBe(RAIL.ok);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
     expect(page.screen().shows("Two: alpha-again")).toBe(true);
     expect(page.screen().shows("One: alpha")).toBe(false);
@@ -2195,7 +2179,7 @@ describe("REPL original complete History and cold catalog", () => {
       if (newest === undefined) {
         throw new Error("the settled history retained no position");
       }
-      yield* selectCatalog(page, "entry-1");
+      yield* chooseInlineRound(page, 1);
       return {
         newest,
         location: yield* leaveWithLocation(page),
@@ -2227,9 +2211,9 @@ describe("REPL original complete History and cold catalog", () => {
     expect(exact(page.screen())).toBe(true);
     yield* pressLive(page);
     yield* page.until("the settled head", (one) => !readsHistoryPosition(one));
-    yield* selectCatalog(page, "entry-2");
+    yield* chooseInlineRound(page, 2);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
-    yield* selectCatalog(page, "entry-1");
+    yield* chooseInlineRound(page, 1);
     for (const size of [NARROW, { columns: 120, rows: 30 }, WIDE]) {
       const shown = yield* page.resize(size);
       expect(shown.rows.filter((row) => row.length > size.columns)).toEqual([]);
@@ -2600,8 +2584,8 @@ describe("REPL original retained schema and generated evidence", () => {
       if (generated?.kind !== "generated" || generated.source === undefined) {
         throw new Error("the reference retained no generated source");
       }
-      yield* selectCatalog(page, "entry-1");
-      yield* selectCatalog(page, "generated generated");
+      yield* chooseInlineRound(page, 1);
+      yield* readStep(page, "generated");
       const opening = '<Json value={{"title":"Ship the';
       const closing = 'REPL","steps":2}} />';
       expect(`${opening} ${closing}`).toBe(generated.source);
@@ -2623,7 +2607,7 @@ describe("REPL original retained schema and generated evidence", () => {
       if (page.screen().size.columns !== WIDE.columns) {
         yield* page.resize(WIDE);
       }
-      yield* selectCatalog(page, "entry-1");
+      yield* chooseInlineRound(page, 1);
       const outcome = (yield* retainedModel(page)).checkpoints.at(-1);
       expect(outcome?.kind).toBe("terminal");
       const base = route(yield* leaveWithLocation(page));
@@ -2679,10 +2663,9 @@ describe("REPL original retained schema and generated evidence", () => {
     yield* closeDrawer(page);
     expect(trail(page.screen())).toMatch(/(?:Entry|Round) 1\b/);
     expect(liveLabel(page.screen())).toBeDefined();
-    yield* openEntryCatalog(page);
-    expect(page.screen().shows("component Checklist")).toBe(true);
-    expect(page.screen().shows("generated generated")).toBe(true);
-    yield* closeDrawer(page);
+    expect((yield* retainedModel(page)).entries[0]?.scope.scopes.map((one) => one.name)).toEqual(
+      expect.arrayContaining(["Checklist", "generated"]),
+    );
     yield* page.press("answered ");
     yield* page.until(
       "the retained question reachable again",
@@ -2781,26 +2764,17 @@ describe("REPL original surface and entry selection marks", () => {
           expect(page.screen().shows("Transcript")).toBe(true);
         }
         expect(page.screen().rows).not.toEqual(before);
-        yield* openEntryCatalog(page);
-        if (size.columns === 72) {
-          expect(page.screen().shows("* Rounds")).toBe(true);
-        }
-        yield* closeDrawer(page);
         let first: readonly string[] = [];
-        for (const entry of ["entry-1", "entry-2"]) {
-          yield* selectCatalog(page, entry);
-          yield* openEntryCatalog(page);
-          for (const label of ["entry-1", "entry-2"]) {
-            const row = page.screen().rows.find((one) => one.includes(label)) ?? "";
-            expect([size.columns, entry, label, row.includes("*")]).toEqual([
-              size.columns,
-              entry,
-              label,
-              entry === label,
-            ]);
-          }
-          yield* closeDrawer(page);
-          if (entry === "entry-1") {
+        for (const order of [1, 2]) {
+          yield* chooseInlineRound(page, order);
+          // The selected Round is the one its History button and trail name.
+          expect([size.columns, order, page.screen().rows.at(-1)]).toEqual([
+            size.columns,
+            order,
+            expect.stringContaining(`Round ${order}`),
+          ]);
+          expect(trail(page.screen())).toMatch(new RegExp(`Round ${order}\\b`));
+          if (order === 1) {
             first = page.screen().rows;
           } else {
             expect(page.screen().rows).not.toEqual(first);
@@ -2808,10 +2782,7 @@ describe("REPL original surface and entry selection marks", () => {
         }
         yield* focusExit(page);
         yield* page.until("the way out keeping the entry selected", (one) => one.shows("> [exit]"));
-        yield* openEntryCatalog(page);
-        const selected = page.screen().rows.find((one) => one.includes("entry-2")) ?? "";
-        expect(selected).toContain("*");
-        yield* closeDrawer(page);
+        expect(trail(page.screen())).toMatch(/Round 2\b/);
         yield* sessions(page);
         expect(page.screen().shows("Sessions")).toBe(true);
       });

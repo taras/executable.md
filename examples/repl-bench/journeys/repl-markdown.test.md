@@ -45,11 +45,9 @@
       <ReplBench.WaitForText text="Rounds" row={1} as="roundsTab" />
       <ReplBench.Click at={roundsTab} />
       <ReplBench.WaitForText text="* Rounds" row={1} />
-      <ReplBench.WaitForText text="› Round 1" row={2} as="catalog" />
-      <ReplBench.Click at={catalog} />
-      <ReplBench.WaitForText text="1. [ok] entry-1" as="retainedEntry" />
-      <ReplBench.Click at={retainedEntry} />
-      <ReplBench.WaitForText text="Entry fixture heading" bold={true} />
+      <ReplBench.WaitForText text="› Round 1" row={2} />
+      <ReplBench.WaitForText text="Entry fixture heading" />
+      <ReplBench.WaitForText text="fixture heading" bold={true} />
       <ReplBench.WaitForText text="entry strong plain" bold={true} />
       <ReplBench.Screenshot name="markdown-reopen-output" />
       <ReplBench.Key key="Ctrl+C" />

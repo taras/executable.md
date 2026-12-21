@@ -3276,6 +3276,7 @@ export function reduceRepl(
         ...state,
         historySteps: { entry: round.key, first },
         restore: { kind: "reveal", key: first ?? "footer:history" },
+        draftOpen: false,
       });
     }
     case "history-scope": {
@@ -4675,7 +4676,7 @@ function editCaret(
   if (action.purpose !== undefined) {
     const top = state.route.drawers.at(-1);
     const available =
-      (action.purpose === "sidekick-answer"
+      action.purpose === "sidekick-answer"
         ? top === undefined &&
           asking !== undefined &&
           action.question === asking.key &&
@@ -4687,7 +4688,7 @@ function editCaret(
             presented.question === live.question
           : action.purpose === "configure-agent"
             ? top === undefined && configuring
-            : top === undefined && presented === undefined && asking === undefined && !configuring);
+            : top === undefined && presented === undefined && asking === undefined && !configuring;
     if (
       !available ||
       ((action.purpose === "answer" || action.purpose === "sidekick-answer") &&
@@ -16378,9 +16379,15 @@ function workspaceHeadings(
   const entry = workspaceEntry(view);
   if (entry === undefined) {
     items.push(
-      row("work:crumbs", "› No Round yet", { select: "reveal", key: "work:crumbs" }, styleOf("metadata"), {
-        here: view.focused,
-      }),
+      row(
+        "work:crumbs",
+        "› No Round yet",
+        { select: "reveal", key: "work:crumbs" },
+        styleOf("metadata"),
+        {
+          here: view.focused,
+        },
+      ),
     );
     return items;
   }
