@@ -2091,8 +2091,10 @@ editor is closed. While the Round runs, the row above it names the actual active
 agent tool beside **● Running**, as in `Read cart.md · ● Running`, right-aligned.
 Component expansion without an active tool call shows **● Running** alone. A
 long tool label shortens before it crowds Running. **Stop** for that Round sits
-at the right edge of the lower row and disappears when the Round settles,
-including after a failure. A Round the Sidekick started shows the same rows and
+on the lower row directly below **● Running**: both rows span the pane from its
+left edge to one cell short of its right, so Running and Stop end in the same
+column with exactly one pane cell after them, at every size. Stop disappears
+when the Round settles, including after a failure. A Round the Sidekick started shows the same rows and
 stays linked from its Sidekick turn. Output appears on the same Round as it
 arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript

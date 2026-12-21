@@ -116,7 +116,7 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
     divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
     divider("", "Sales tax: $1.60", ""),
     divider("", "          Read cart.md · ● Running", ""),
-    divider("", " + New Round                   Stop", ""),
+    divider("", " + New Round                  Stop", ""),
     " [History]",
   ]);
   try {
@@ -124,7 +124,11 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
       heading: "Round 1 › Totals",
       body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
       bar: "Read cart.md · ● Running",
-      actions: "+ New Round                   Stop",
+      actions: "+ New Round                  Stop",
+      // Running directly above Stop, both one cell inside the pane's last column.
+      right: 59,
+      barEnd: { row: 4, column: 58 },
+      actionsEnd: { row: 5, column: 58 },
       brackets: [],
     });
   } finally {

@@ -1041,9 +1041,13 @@ test releases its return.
 
 ## Round activity and footer
 
-While a Round runs, the bottom of the Round pane names the active agent tool beside **● Running**, then offers **+ New Round** at the left and **Stop** at the right. Stop leaves when the Round settles.
+While a Round runs, the bottom of the Round pane names the active agent tool beside **● Running**, then offers **+ New Round** at the left and **Stop** at the right. **● Running** sits directly above **Stop**: both end in the same column, one cell inside the pane's right edge. Stop leaves when the Round settles.
 
 <Let as="longTool" value="Read examples/repl-bench/fixtures/round-expansion/saturday-pickup-cart-with-a-long-name.md" />
+
+The cells where the activity row and the action row end, then the pane's last column, as each size draws them.
+
+<Let as="footerEnds" value={{"160x36": [{row: 33, column: 88}, {row: 34, column: 88}, 89], "72x20": [{row: 17, column: 70}, {row: 18, column: 70}, 71]}} />
 
 <Each in={[[160, 36], [72, 20]]} let="size">
   <Test name={"A long agent tool label shortens beside Running at " + size.join("×")} timeout="60s">
@@ -1070,6 +1074,7 @@ While a Round runs, the bottom of the Round pane names the active agent tool bes
 
           <Repl.Panes.Round text="" as="expanding" />
           <AssertEquals actual={expanding.bar} expected="● Running" />
+          <AssertEquals actual={[expanding.barEnd, expanding.actionsEnd, expanding.right]} expected={footerEnds[size.join("x")]} />
           <File path="release-1">first delta</File>
 
           ```sh exec silent
@@ -1087,6 +1092,8 @@ While a Round runs, the bottom of the Round pane names the active agent tool bes
           <AssertMatch actual={tool.bar} expected={/^Read examples\/\S*… · ● Running$/} />
           <AssertEquals actual={longTool.startsWith(tool.bar.split("…")[0])} expected={true} />
           <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+          <AssertEquals actual={[tool.barEnd, tool.actionsEnd, tool.right]} expected={footerEnds[size.join("x")]} />
+          <AssertEquals actual={[tool.actionsEnd.column - tool.barEnd.column, tool.actionsEnd.row - tool.barEnd.row, tool.right - tool.actionsEnd.column]} expected={[0, 1, 1]} />
           <Terminal.Screenshot name={"long-tool-" + size.join("x")} />
           <File path="release-3">second delta</File>
           <File path="release-4">settle</File>
@@ -1207,6 +1214,35 @@ while [ ! -f release-fail ]; do sleep 0.05; done
           <AssertEquals actual={failed.bar} expected="" />
           <AssertMatch actual={failed.actions} expected={/^(?:>\s*)?\+ New Round$/} />
           <Terminal.Screenshot name={"failed-" + size.join("x")} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
+
+<Each in={[[160, 36], [72, 20]]} let="size">
+  <Test name={"Stop answers at its last cell under Running at " + size.join("×")} timeout="60s">
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]}>
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={failing.trimEnd()} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+
+          ```sh exec silent
+          while [ ! -f at-fail ]; do sleep 0.05; done
+          ```
+
+          <Repl.Panes.Round text="Before the missing parcel." as="held" />
+          <AssertEquals actual={[held.barEnd, held.actionsEnd, held.right]} expected={footerEnds[size.join("x")]} />
+          <Terminal.WaitForText text="Stop" row={held.actionsEnd.row} as="stop" />
+          <AssertEquals actual={stop.column + "Stop".length - 1} expected={held.actionsEnd.column} />
+          <Terminal.Screenshot name={"stop-under-running-" + size.join("x")} />
+          <Terminal.Click at={held.actionsEnd} />
+          <Terminal.WaitForText text="1 -" row={size[1] - 1} />
+          <Terminal.WaitForText text="Stop" present={false} />
         </XMD.Repl>
       </XMD.Build>
     </TempDir>

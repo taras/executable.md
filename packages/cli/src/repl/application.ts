@@ -109,6 +109,7 @@ import {
   statedActionRowProps,
   statedPartProps,
   WORKSPACE_DRAFT_GAP,
+  roundFooterWidth,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
   workspaceBodyRows,
@@ -17453,7 +17454,7 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
     const tool = activeTool(view, open.key);
     const status = "● Running";
     // The tool label yields its cells before the status does.
-    const room = context.widths?.surfaceBody;
+    const room = roundFooterWidth(context.widths?.surface);
     const label =
       tool === undefined
         ? undefined
@@ -18793,6 +18794,7 @@ function workspacePresentation(input: {
     }
     const room = context.widths?.surfaceBody;
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
+    const footer = roundFooterWidth(inside) ?? room;
 
     if (!editing) {
       contents.push({ region, id: body, kind: "body" });
@@ -18907,7 +18909,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-activity",
               region,
-              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
+              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
               children: [
                 spacer("box:round-activity:space", region),
                 ...parts(["draft:running"], region),
@@ -18917,7 +18919,7 @@ function workspacePresentation(input: {
       box({
         id: "box:round-bar",
         region,
-        props: partsRowProps(1, editing ? 1 : WORKSPACE_DRAFT_GAP, room),
+        props: editing ? partsRowProps(1, 1, room) : partsRowProps(1, WORKSPACE_DRAFT_GAP, footer),
         children: editing
           ? [
               ...draftActions.map((one) =>

@@ -52,7 +52,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
   );
   const tabsBottom =
     transcriptTitle +
-    (sidebar[transcriptTitle]?.endsWith("Transcript") || /^TRANSCRIPT\b/.test(sidebar[transcriptTitle] ?? "")
+    (sidebar[transcriptTitle]?.endsWith("Transcript") ||
+    /^TRANSCRIPT\b/.test(sidebar[transcriptTitle] ?? "")
       ? 1
       : 2);
   const composer = input && {
@@ -159,6 +160,15 @@ export function viewport(backend: TerminalBackend, size: Size) {
         body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
         bar: bar < 0 ? "" : lines[bar].trim(),
         actions: actions < 0 ? "" : lines[actions].trim(),
+        // Where the pane and its footer rows end, in screen cells: the pane's
+        // last column, and the last drawn cell of the activity and action rows.
+        right: right - 1,
+        ...(bar >= 0 && {
+          barEnd: { row: title + bar, column: transcriptDivider + lines[bar].length },
+        }),
+        ...(actions >= 0 && {
+          actionsEnd: { row: title + actions, column: transcriptDivider + lines[actions].length },
+        }),
         // The colour of each body row's first angle bracket, which shows its call's state.
         brackets: lines.slice(headingHeight, bodyEnd).flatMap((line, index) => {
           const column = line.indexOf("<");
