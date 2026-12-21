@@ -2362,8 +2362,8 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="1 ✓" />
         </XMD.Repl>
+        <Terminal.Resize columns={72} rows={20} />
         <XMD.Repl resume={chosen.resume}>
-          <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Receipt · turn 5" />
           <Terminal.WaitForText text="Source" as="tabs" />
           <Terminal.WaitForText text={" ".repeat(72)} at={{row:tabs.row+1,column:0}} />
