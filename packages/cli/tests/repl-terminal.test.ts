@@ -1,4 +1,3 @@
-import { openHistoryRounds } from "./support/screen-journeys.ts";
 /**
  * The terminal platform (#848 F1, H1, H2).
  *
@@ -73,17 +72,16 @@ import type { ReplDispatched } from "../src/repl/reconcile.ts";
 import type { ReplInputEvent } from "../src/repl/description.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
+import type { ReplPage } from "./support/repl-page.ts";
 import {
-  closeDrawer,
   DRAFT_VALUE,
   draftShows,
   draftOpen,
   intoDraft,
   draftText,
-  drawerLines,
+  chooseInlineRound,
   entrySettles,
-  openHistoryPositions,
+  openEntryCatalog,
   pasteDraft,
   RAIL,
   railMark,
@@ -346,9 +344,9 @@ describe("REPL terminal: responsive semantic frames", () => {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
     }
     expect(frame.keys).toContain("sidekick:absent");
-    for (const key of ["footer:history", "footer:exit"]) {
-      expect([key, within(bounds("box:history"), frame.boundsOf(key))]).toEqual([key, true]);
-    }
+    expect(within(bounds("box:history"), frame.boundsOf("footer:exit"))).toBe(true);
+    // An empty History has no Round to choose, so the band offers no launcher.
+    expect(frame.keys).not.toContain("footer:history");
     expect(frame.keys).not.toContain("tray:queue");
     expect(frame.keys).not.toContain("follow");
   });
@@ -431,7 +429,8 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(history).toEqual({ x: 0, y: NARROW.rows - 1, width: 72, height: 1 });
     expect(layer.y + layer.height).toBeLessThanOrEqual(history.y);
     expect(app.presenter.grid.textIn(layer).join("\n")).toContain("Esc");
-    expect(opened.keys).toContain("footer:history");
+    expect(opened.keys).toContain("footer:exit");
+    expect(opened.keys).not.toContain("footer:history");
   });
 
   it("F1: narrow shows the routed surface, and no other surface is reachable", function* () {
@@ -553,9 +552,7 @@ describe("REPL terminal: responsive semantic frames", () => {
       const frame = yield* app.commit({ size });
       profiles.push(frame.committed.manifest.profile);
       const shared = frame.keys.filter((key) => keys.includes(key));
-      expect(shared).toEqual(
-        expect.arrayContaining(["draft:new", "footer:history", "footer:exit"]),
-      );
+      expect(shared).toEqual(expect.arrayContaining(["draft:new", "footer:exit"]));
       expect(frame.keys).toContain(focusedKey(app.presenter));
     }
 
@@ -573,7 +570,8 @@ describe("REPL terminal: responsive semantic frames", () => {
   });
 
   it("UI5: the History band is placed in the footer, not at the frame's origin", function* () {
-    const app = yield* useApplication(yield* emptyModel(), WIDE);
+    // Admitted Rounds, so the band carries its History launcher.
+    const app = yield* useApplication(yield* referenceModel(), WIDE);
     for (const size of [WIDE, NARROW]) {
       const frame = yield* app.commit({ size });
       const history = frame.regionOf("box:history");
@@ -2336,15 +2334,16 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
   it("I1: going back inside a drawer stays inside it", function* () {
     // Containment is the drawer's, not this key's. Backtab must traverse the
     // chain the drawer owns rather than escape to the reading behind it. The
-    // History controls belong to that chain: they stay reachable from inside
-    // an open drawer, where they belong to that drawer.
+    // footer's way out belongs to that chain: it stays reachable from inside
+    // an open drawer, where it belongs to that drawer. A drawer offers no
+    // History launcher.
     const app = yield* useApplication(yield* emptyModel(), WIDE);
     const opened = yield* app.commit({ state: app.opened });
     const owned = new Set([
       ...keysInside(app.presenter, opened, opened.regionOf(LAYER)),
       ...keysInside(app.presenter, opened, opened.regionOf("box:history")),
     ]);
-    expect(owned.size).toBeGreaterThan(2);
+    expect([...owned].sort()).toEqual(["drawer:close", "footer:exit"]);
     // Empty History has a stable reading anchor whose cell is blank.
     owned.add("drawer:reading:anchor");
     expect(owned.has(focusedKey(app.presenter) ?? "")).toBe(true);
@@ -2659,27 +2658,25 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
   beforeEach(journalBeforeEach(OWNER));
   it("TL6: a drawer is visible with its way out while the footer remains readable", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openHistoryRounds(page);
-    const opened = yield* page.until("the History drawer", (one) => one.shows("[close]"));
-    expect(opened.shows("History")).toBe(true);
-    expect(opened.rows.at(-1)).toContain("History");
-    expect(opened.shows("[exit]")).toBe(true);
+    yield* openEntryCatalog(page);
+    const opened = yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
+    expect(opened.shows("Entries")).toBe(true);
+    expect(opened.rows.at(-1)).toContain("[exit]");
   });
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
     const page = yield* useReplPage({ size: WIDE });
-    yield* openHistoryRounds(page);
-    yield* page.until("the History drawer", (one) => one.shows("[close]"));
+    yield* openEntryCatalog(page);
+    yield* page.until("the Entries catalog", (one) => one.shows("[close]"));
 
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("[close]")).toBe(true);
-    expect(narrow.rows.at(-1)).toContain("History");
-    expect(narrow.shows("[exit]")).toBe(true);
+    expect(narrow.rows.at(-1)).toContain("[exit]");
 
     const wide = yield* page.resize(WIDE);
     expect(wide.shows("[close]")).toBe(true);
-    expect(wide.shows("History")).toBe(true);
-    expect(wide.shows("[exit]")).toBe(true);
+    expect(wide.shows("Entries")).toBe(true);
+    expect(wide.rows.at(-1)).toContain("[exit]");
   });
 
   it("TL7: a press behind the modal is dropped by the reconciler, not by the engine's hit test", function* () {
@@ -2730,13 +2727,18 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     const page = yield* useReplPage({ size: WIDE });
     yield* intoDraft(page);
     yield* draftText(page, "kept in the Draft");
-    yield* openHistoryRounds(page);
-    yield* page.until("the History drawer", (one) => one.shows("[close]"));
+    yield* openEntryCatalog(page);
     yield* page.type("stray");
     yield* page.press("[close]");
-    const closed = yield* page.until("the drawer closing", (one) => !one.shows("[close]"));
-    expect(draftShows(closed, "kept in the Draft")).toBe(true);
-    expect(draftShows(closed, "stray")).toBe(false);
+    yield* page.until("the drawer closing", (one) => !one.shows("[close]"));
+    // The catalog is opened from the selected work, which puts the editor
+    // away; reopening it reads what the Draft holds.
+    yield* intoDraft(page);
+    const reopened = yield* page.until(
+      "the Draft again",
+      (one) => draftOpen(one) && draftShows(one, "kept in the Draft"),
+    );
+    expect(draftShows(reopened, "stray")).toBe(false);
   });
 });
 
@@ -3210,15 +3212,6 @@ describe("REPL terminal: a frame that cannot be placed on cell boundaries", () =
   });
 });
 
-/** The drawer's own "admitted"/"recorded" rows, trimmed. Read from the open
- * drawer rather than the transcript, which keeps showing an entry's text long
- * after admission. */
-function historyMarkers(reading: ScreenReading): string[] {
-  return drawerLines(reading)
-    .filter((row) => /(?:admitted|recorded)/.test(row))
-    .map((row) => row.trim());
-}
-
 /**
  * Submit one plain entry and wait for the next one to be invited.
  *
@@ -3259,24 +3252,19 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     // The draft survives every entry submitted before it.
     yield* draftText(page, "kept past the row-full point");
     expect(draftShows(page.screen(), "kept past the row-full point")).toBe(true);
-    // The drawer's own rows list what it actually admitted — not the
-    // transcript, which already shows an entry's text before the drawer ever
-    // opens and proves nothing about the drawer's own content.
-    yield* openHistoryPositions(page);
-    for (let step = 0; step < 150 && !page.screen().shows("Entry 1 admitted"); step++) {
-      yield* page.key("ArrowDown");
-      yield* sleep(10);
-    }
-    expect(historyMarkers(page.screen()).some((row) => row.includes("Entry 1 admitted"))).toBe(
-      true,
-    );
-    // Selecting an earlier position and closing the drawer keeps that
-    // selection and the draft untouched.
-    yield* page.press("Entry 1 admitted", { rightOf: "[Rounds]" });
-    yield* page.until("the first position retained", (one) => one.shows("[live]"));
-    yield* closeDrawer(page);
+    // The earliest Round is still reachable from History's own ranges — not
+    // from the transcript, which shows an entry's text whether or not History
+    // can reach it.
+    yield* chooseInlineRound(page, 1);
+    // Reading that earlier Round keeps the selection, and the draft it put
+    // away is untouched when the editor opens again.
+    expect(page.screen().rows.at(-1)).toContain("Round 1");
     expect(page.screen().shows("[live]")).toBe(true);
-    expect(draftShows(page.screen(), "kept past the row-full point")).toBe(true);
+    yield* intoDraft(page);
+    yield* page.until(
+      "the draft again",
+      (one) => draftOpen(one) && draftShows(one, "kept past the row-full point"),
+    );
   });
 
   it("bounds the same row at 200x36 without losing a control", function* () {

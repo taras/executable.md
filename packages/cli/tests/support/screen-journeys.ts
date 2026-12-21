@@ -421,24 +421,63 @@ export function* openEntryCatalog(page: ReplPage): Operation<void> {
   );
 }
 
-/** Reach the retained checkpoints through the live History ranges or from a frozen prefix. */
-export function* openHistoryRounds(page: ReplPage): Operation<void> {
-  yield* page.press("History", { onRow: "[exit]" });
-  const opened = yield* page.until("History opens", (one) => one.shows("Positions"));
-  if (!opened.shows("[Positions]")) {
-    yield* page.press("Positions", { onRow: "[exit]" });
+/**
+ * Read an older Round through inline History, the way a person does: History,
+ * the range holding the Round, then its chip. Older ranges are reached through
+ * `‹`. Ends with the Round's reading open and focus on its relabelled button.
+ */
+export function* chooseInlineRound(page: ReplPage, order: number): Operation<void> {
+  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
+  const pressOnBand = function* (pattern: RegExp, what: string): Operation<void> {
+    const shown = page.screen();
+    const row = band(shown);
+    const found = pattern.exec(row);
+    if (found === null) {
+      throw new Error(`${what} is not on the History row: ${JSON.stringify(row)}`);
+    }
+    const left = found.index + found[0].length - found[1].length;
+    yield* page.press(found[1], {
+      within: {
+        top: shown.rows.length - 1,
+        bottom: shown.rows.length,
+        left,
+        right: left + found[1].length,
+      },
+    });
+  };
+  const reading = /^\s*>?\s*(Round \d+)/.exec(band(page.screen()));
+  if (reading !== null) {
+    // A Round's steps are open: its relabelled button returns to the chips.
+    yield* pressOnBand(/^\s*>?\s*(Round \d+)/, "the selected Round's button");
+    yield* page.until("the History chips", (one) => /^\s*>?\s*History/.test(band(one)));
   }
-}
-
-/** Open the History drawer and wait for the positions it offers. */
-export function* openHistoryPositions(page: ReplPage): Operation<void> {
-  yield* openHistoryRounds(page);
-  yield* page.until(
-    "the History drawer owning its keys",
-    (one) => drawerOpen(one) && one.shows("[Positions]") && !one.shows("Enter opens"),
+  if (!/History\s+\d+–\d+/.test(band(page.screen()))) {
+    yield* page.press("History", { onRow: "[exit]" });
+    yield* page.until("History ranges", (one) => /\d+–\d+/.test(band(one)));
+  }
+  const holding = (one: ScreenReading) =>
+    [...band(one).matchAll(/(\d+)–(\d+)/g)].find(
+      (range) => Number(range[1]) <= order && order <= Number(range[2]),
+    );
+  while (holding(page.screen()) === undefined) {
+    const before = page.screen().index;
+    yield* pressOnBand(/(?:^|\s)(‹)(?=\s|$)/, "the older ranges control");
+    yield* page.until(
+      "older History ranges",
+      (one) => one.index > before && /\d+–\d+/.test(band(one)),
+    );
+  }
+  const range = holding(page.screen())!;
+  yield* pressOnBand(
+    new RegExp(`(?:^|\\s)(${range[1]}–${range[2]})(?=\\s|$)`),
+    `range ${range[0]}`,
   );
-  yield* page.press("[Positions]");
-  yield* page.until("all retained positions", (one) => one.shows("[Rounds]"));
+  const chip = new RegExp(`(?:^|\\s)(${order}(?: \\S)?)(?=\\s|$)`);
+  yield* page.until(`the chip for Round ${order}`, (one) => chip.test(band(one)));
+  yield* pressOnBand(chip, `the chip for Round ${order}`);
+  yield* page.until(`Round ${order} read from History`, (one) =>
+    band(one).includes(`Round ${order}`),
+  );
 }
 
 /** Put the open drawer away with its own Close. */
@@ -764,7 +803,7 @@ function drawerEdge(reading: ScreenReading): number {
     return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
   }
   return Math.min(
-    ...["[submit]", "[stop]", "[Rounds]", "[Positions]", "[close]"]
+    ...["[submit]", "[stop]", "[close]"]
       .filter((label) => reading.found(label, { onRow: "[close]" }) === 1)
       .map((label) => reading.locate(label, { onRow: "[close]" }).column),
   );

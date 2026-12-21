@@ -368,17 +368,13 @@
             <Terminal.WaitForText text="Second round receipt." />
             <Repl.Focus.History />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Positions" row={35} as="inlinePositions" />
-            <Terminal.Click at={inlinePositions} />
-            <Terminal.WaitForText text="[Positions]" as="drawerPositions" />
-            <Terminal.Click at={drawerPositions} />
-            <Terminal.WaitForText text="1 · Entry 1 admitted" as="firstCheckpoint" />
-            <Terminal.Click at={firstCheckpoint} />
-            <Terminal.WaitForText text="[live]" row={35} />
-            <Terminal.WaitForText text="reading earlier" row={35} />
-            <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text=">History" row={35} />
+            <Terminal.WaitForText text="1–2" row={35} as="firstRange" />
+            <Terminal.Click at={firstRange} />
+            <Terminal.WaitForText text="1 ✓" row={35} as="earlierRound" />
+            <Terminal.Click at={earlierRound} />
+            <Terminal.WaitForText text=">Round 1" row={35} />
             <Terminal.WaitForText text="[live]" row={35} as="liveControl" />
+            <Terminal.WaitForText text="reading earlier" row={35} present={false} />
             <Terminal.Click at={liveControl} />
             <Terminal.WaitForText text="> [live]" row={35} />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />

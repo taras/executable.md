@@ -153,35 +153,6 @@ export const HEAD_LABELS: Readonly<Record<ReplHeadState, string>> = Object.freez
 });
 
 /**
- * What one retained position is, said as a category and nothing more.
- *
- * The Positions view's row for a marker. `N` is its one-based ordinal in the full
- * list and `E` is the admitted order of the entry it belongs to — both
- * counted from the thin list itself, so no row needs a payload to describe
- * itself. The wording is the same live and historical: a recorded answer is
- * not somebody waiting, an admission is not an invocation that finished, and
- * an entry outcome is not cleanup that completed.
- */
-export function pointLabel(point: ReplNavigationPoint, ordinal: number, entry: number): string {
-  switch (point.kind) {
-    case "entry":
-      return `${ordinal} · Entry ${entry} admitted`;
-    case "scope":
-      return `${ordinal} · Component admitted`;
-    case "binding":
-      return `${ordinal} · Bindings recorded`;
-    case "generated":
-      return `${ordinal} · Generated XMD admitted`;
-    case "elicit":
-      return `${ordinal} · Answer recorded`;
-    case "agent":
-      return `${ordinal} · Agent turn recorded`;
-    case "terminal":
-      return `${ordinal} · Entry outcome recorded`;
-  }
-}
-
-/**
  * Every retained position with the entry it belongs to.
  *
  * The entry number is the count of `entry` kinds up to and including this

@@ -24,7 +24,13 @@ import type {
   ReplSelection,
 } from "../src/repl/route.ts";
 import { ROOT_IMPORT } from "../src/repl/entries.ts";
-import { initialState, NO_AGENT, readingKeyOf, reduceRepl } from "../src/repl/application.ts";
+import {
+  initialState,
+  NO_AGENT,
+  readingKeyOf,
+  reduceRepl,
+  stateFor,
+} from "../src/repl/application.ts";
 import type { ReplLive } from "../src/repl/application.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import { agentReferenceEvents, referenceEvents } from "./fixtures/repl/reference.ts";
@@ -513,6 +519,55 @@ describe("REPL route: a live question's drawer belongs to one place", () => {
     // And on the surface it does belong to, while a question is held, it resolves.
     const opened = resolved(model, `xmd://repl/${EXECUTION}/entries/entry-1/+elicit`, live);
     expect(opened.drawers).toEqual([{ kind: "live-elicit" }]);
+  });
+});
+
+describe("REPL route: a saved +history", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("still reads as grammar, opens nothing, and leaves the adopted state", function* () {
+    const events = yield* referenceEvents();
+    const head = projected(events);
+    const answered = head.entries[0]?.scope.elicitations[0];
+    if (answered === undefined) {
+      throw new Error("the reference journal records one answered question");
+    }
+    const historical = projected(events, answered.marker);
+    const query = `?at=${answered.marker}&inspect`;
+    const legacy = `xmd://repl/${EXECUTION}/entries/entry-1/+history${query}`;
+    const plain = `xmd://repl/${EXECUTION}/entries/entry-1${query}`;
+
+    expect(encodeLocation(decoded(legacy))).toBe(legacy);
+    expect(decoded(legacy).drawers).toEqual([{ kind: "history" }]);
+    expect(resolved(historical, legacy).drawers).toEqual([]);
+    const adopted = stateFor(legacy);
+    if (!adopted.ok) {
+      throw adopted.error;
+    }
+    expect(adopted.value.route).toEqual(decoded(plain));
+    expect(encodeLocation(adopted.value.route)).toBe(plain);
+
+    const nested = `xmd://repl/${EXECUTION}/entries/entry-1/+history/+elicit:${answered.marker}`;
+    const kept = stateFor(nested + query);
+    if (!kept.ok) {
+      throw kept.error;
+    }
+    expect(kept.value.route.drawers).toEqual([
+      { kind: "recorded-elicit", marker: answered.marker },
+    ]);
+
+    // Its grammar is checked before it is set aside, and nothing else it names
+    // is excused by it.
+    expect(refused(`xmd://repl/${EXECUTION}/entries/entry-1/+history:x`)).toContain(
+      "names a drawer",
+    );
+    expect(refused(`xmd://repl/${EXECUTION}/entries/entry-1/+history/Checklist-1`)).toContain(
+      "scopes precede its drawers",
+    );
+    expect(refused(`xmd://repl/${EXECUTION}/sessions/+history`)).toContain("Sessions surface");
+    expect(
+      unresolved(historical, `xmd://repl/${EXECUTION}/entries/entry-9/+history${query}`),
+    ).toContain("entry-9");
   });
 });
 

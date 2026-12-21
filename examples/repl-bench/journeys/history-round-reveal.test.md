@@ -218,21 +218,7 @@
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Screenshot name="filtered-divider-only-keyboard" />
 
-            {/* Live by pointer: read an earlier position, then return to the head */}
-            <Terminal.WaitForText text="Round 476" row={35} as="back476l" />
-            <Terminal.Click at={back476l} />
-            <Terminal.WaitForText text="History" row={35} as="historyLabel" />
-            <Terminal.Click at={historyLabel} />
-            <Terminal.WaitForText text="Positions" row={35} as="inlinePositions" />
-            <Terminal.Click at={inlinePositions} />
-            <Terminal.WaitForText text="[Positions]" as="drawerPositions" />
-            <Terminal.Click at={drawerPositions} />
-            <Terminal.WaitForText text="1030 · Agent turn recorded" as="checkpoint" />
-            <Terminal.Click at={checkpoint} />
-            <Terminal.WaitForText text="[live]" row={35} />
-            <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text="[Rounds]" present={false} />
-            <Terminal.WaitForText text=">History" row={35} />
+            {/* Live by pointer: from Round 476's reading, return to the head */}
             <Terminal.WaitForText text="› Round 476" row={1} />
             <Terminal.WaitForText text="[live]" row={35} as="liveControl" />
             <Terminal.Screenshot name="live-before" />
@@ -272,27 +258,15 @@
               <Terminal.Scroll at={{column:8,row:10}} delta={20} />
             </Terminal.Region>
             <Terminal.WaitForText text="[A] Stack pallet 12." row={33} />
-            <Terminal.WaitForText text="Round 479" row={35} as="back479l" />
-            <Terminal.Click at={back479l} />
-            <Terminal.WaitForText text="History" row={35} as="historyLabel2" />
-            <Terminal.Click at={historyLabel2} />
-            <Terminal.WaitForText text="Positions" row={35} as="inlinePositions2" />
-            <Terminal.Click at={inlinePositions2} />
-            <Terminal.WaitForText text="[Positions]" as="drawerPositions2" />
-            <Terminal.Click at={drawerPositions2} />
-            <Terminal.WaitForText text="> 1037 · Entry outcome recorded" />
-            <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="> 1036 · Agent turn recorded" />
+            <Terminal.WaitForText text=">Round 479" row={35} />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="[live]" row={35} />
-            <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text="[Rounds]" present={false} />
-            <Terminal.WaitForText text=">History" row={35} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> [exit]" row={35} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> [live]" row={35} />
+            <Terminal.WaitForText text="> 479" row={35} />
+            <Each in={["480","481","[exit]","[live]"]} let="control">
+              <Terminal.Key key="ArrowRight" />
+              <Terminal.WaitForText text={"> " + control} row={35} />
+            </Each>
             <Terminal.WaitForText text="› Round 479" row={1} />
+            <Terminal.WaitForText text="[A] Stack pallet 12." row={33} />
             <Terminal.Screenshot name="live-keyboard-before" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
@@ -307,30 +281,21 @@
             <Terminal.WaitForText text="> [live]" row={35} />
             <Terminal.WaitForText text="── Round 481" row={4} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
-            {/* Unfiltered, by keyboard, from Round 479's admission: a prefix that ends before Rounds 480 and 481 */}
+            {/* Unfiltered, by keyboard, from Round 479's reading */}
             <Terminal.WaitForText text="Clear" row={2} as="clearFilter" />
             <Terminal.Click at={clearFilter} />
             <Terminal.WaitForText text="Clear" row={2} present={false} />
-            <Terminal.WaitForText text="History" row={35} as="historyLabel3" />
-            <Terminal.Click at={historyLabel3} />
-            <Terminal.WaitForText text="Positions" row={35} as="inlinePositions3" />
-            <Terminal.Click at={inlinePositions3} />
-            <Terminal.WaitForText text="[Positions]" as="drawerPositions3" />
-            <Terminal.Click at={drawerPositions3} />
-            <Terminal.WaitForText text="> 1037 · Entry outcome recorded" as="newestPosition" />
-            <Terminal.Scroll at={newestPosition} delta={22} />
-            <Terminal.WaitForText text="971 · Entry 479 admitted" as="earlierPosition" />
-            <Terminal.Click at={earlierPosition} />
-            <Terminal.WaitForText text="[live]" row={35} />
-            <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text="[Rounds]" present={false} />
-            <Terminal.WaitForText text=">History" row={35} />
-            <Terminal.WaitForText text="Round 481" present={false} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> [exit]" row={35} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> [live]" row={35} />
-            <Terminal.Screenshot name="live-prefix-before" />
+            <Terminal.WaitForText text="479 ✓" row={35} as="chip479u" />
+            <Terminal.Click at={chip479u} />
+            <Terminal.WaitForText text=">Round 479" row={35} />
+            <Terminal.WaitForText text="› Round 479 · ✓ completed" row={1} />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="> 479" row={35} />
+            <Each in={["480","481","[exit]","[live]"]} let="control">
+              <Terminal.Key key="ArrowRight" />
+              <Terminal.WaitForText text={"> " + control} row={35} />
+            </Each>
+            <Terminal.Screenshot name="live-unfiltered-before" />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
             <Terminal.WaitForText text="481/481" row={1} />
@@ -338,7 +303,7 @@
             <Terminal.WaitForText text="── Round 481" row={3} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={4} />
             <Terminal.WaitForText text="Clear" present={false} />
-            <Terminal.Screenshot name="live-prefix-after" />
+            <Terminal.Screenshot name="live-unfiltered-after" />
             <Terminal.Resize columns={160} rows={37} />
             <Terminal.WaitForText text="> [live]" row={36} />
             <Terminal.WaitForText text="── Round 481" row={3} />
@@ -351,5 +316,5 @@
       </TempDir>
     </XMD.Build>
   </Let>
-  <AssertStringIncludes actual={captures} expected="live-prefix-after.svg" />
+  <AssertStringIncludes actual={captures} expected="live-unfiltered-after.svg" />
 </Test>

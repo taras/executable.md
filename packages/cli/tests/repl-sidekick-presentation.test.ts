@@ -16,7 +16,7 @@ import { chmod, realpath } from "node:fs/promises";
 import { API } from "@executablemd/runtime";
 import { useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { ensure, withResolvers, scoped, sleep, spawn, until } from "effection";
-import { decodeLocation } from "../src/repl/route.ts";
+import { decodeLocation, encodeLocation } from "../src/repl/route.ts";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import {
@@ -66,7 +66,7 @@ import {
   COMPOSER_VALUE,
   PLACEHOLDER,
   replaceAgent,
-  openHistoryPositions,
+  chooseInlineRound,
   openConfigure,
   tab,
   scrollDrawerTo,
@@ -432,9 +432,7 @@ function chatLines(reading: ScreenReading, anchor: string): string[] {
     );
   }
   const column = anchors[0].indexOf(anchor);
-  const end = composerShown(reading)
-    ? composerAt(reading).row - 2
-    : reading.locate("History", { onRow: "[exit]" }).row;
+  const end = composerShown(reading) ? composerAt(reading).row - 2 : reading.locate("[exit]").row;
 
   const start = reading.locate(SIDEKICK).row;
   return pane.slice(start + 1, end).map((row) => {
@@ -1341,18 +1339,25 @@ function* openedQuestion(page: ReplPage): Operation<void> {
   yield* page.until("the question form", (one) => one.shows("[submit]"));
 }
 
-function* historyOver(page: ReplPage): Operation<boolean> {
-  yield* openHistoryPositions(page);
-  yield* page.press("[close]");
-  yield* page.until(
-    "History leaving",
-    (one) => !one.shows("[close]") || one.shows("[submit]") || one.shows("[refresh]"),
-  );
-  return page.screen().shows("[submit]");
+/** The footer's History launcher, drawn beside `[exit]` when it is offered at all. */
+function historyLauncher(one: ScreenReading): boolean {
+  return one.found("History", { onRow: "[exit]" }) === 1;
+}
+
+/** A modal offers no History launcher, and `[exit]` stays where it always is. */
+function historyCovered(one: ScreenReading): boolean {
+  return one.found("History", { onRow: "[exit]" }) === 0 && one.shows("[exit]");
+}
+
+/** One admitted Round, so the footer has a History launcher to offer or withhold. */
+function* admittedRound(page: ReplPage): Operation<void> {
+  yield* entryRun(page, HI_FIRST, 1);
+  yield* page.until("the History launcher", historyLauncher);
 }
 
 function* filledQuestion(): Operation<ReplPage> {
   const page = yield* useReplPage();
+  yield* admittedRound(page);
   yield* pendingQuestion(page);
   yield* openedQuestion(page);
   yield* page.press("*message:");
@@ -1434,21 +1439,31 @@ describe("Sidekick question announcement and modal ownership", () => {
     expect(page.repl.fake.prompts).toEqual([]);
   });
 
-  it("Q-P2: History over an open form closes once and leaves the form waiting", function* () {
+  it("Q-P2: an open form offers no History launcher and leaves the form waiting", function* () {
     const page = yield* filledQuestion();
-    expect(yield* historyOver(page)).toBe(true);
+    expect(historyCovered(page.screen())).toBe(true);
+    yield* page.key("Escape");
+    yield* page.until(
+      "the held question beside a returned History launcher",
+      (one) => one.shows("[answer sidekick]") && !one.shows("[submit]") && historyLauncher(one),
+    );
+    yield* openedQuestion(page);
+    expect(historyCovered(page.screen())).toBe(true);
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("Sidekick asks.")).toBe(true);
     expect(page.screen().shows("message: partial")).toBe(true);
   });
 
-  it("Q-P2: control — History closes the same way with no form open", function* () {
+  it("Q-P2: control — with no form open, inline History leaves the question waiting", function* () {
     const page = yield* filledQuestion();
     yield* closeDrawer(page);
     yield* page.until("the question notice", (one) => one.shows("[answer sidekick]"));
-    expect(yield* historyOver(page)).toBe(false);
+    expect(historyLauncher(page.screen())).toBe(true);
+    yield* page.press("History", { onRow: "[exit]" });
+    yield* page.until("History ranges", (one) => /\d+–\d+/.test(one.rows.at(-1) ?? ""));
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("[answer sidekick]")).toBe(true);
+    expect(page.screen().shows("[submit]")).toBe(false);
   });
 });
 
@@ -1463,7 +1478,7 @@ function* configured(page: ReplPage): Operation<void> {
 
 describe("PV3/PV4: question and Configure editing", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("keeps each value's middle caret across close and a held History drawer", function* () {
+  it("keeps each value's middle caret across close and leaving the field", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
     yield* draftText(page, "draft-kept");
@@ -1495,18 +1510,11 @@ describe("PV3/PV4: question and Configure editing", () => {
     yield* page.key("Backspace");
     yield* page.until("the Agent value restored", (one) => one.shows("Agent  scribe"));
     yield* tab(page);
-    yield* tab(page);
-    yield* tab(page);
-    yield* page.key("Enter");
-    yield* page.until(
-      "History over Configure",
-      (one) => one.shows("History") && !one.shows("[refresh]"),
-    );
-    yield* page.key("Escape");
-    yield* page.until("the held Configure restored", (one) => one.shows("[refresh]"));
-    yield* page.until("Configure owns focus again", (one) => one.shows(">Agent"));
+    yield* page.until("focus leaving the Agent field", (one) => !one.shows(">Agent"));
+    yield* page.key("Backtab");
+    yield* page.until("the Agent field focused again", (one) => one.shows(">Agent"));
     yield* page.type("!");
-    yield* page.until("the Agent caret survived History", (one) => one.shows("Agent  s!cribe"));
+    yield* page.until("the Agent caret survived leaving", (one) => one.shows("Agent  s!cribe"));
     expect(draftShows(page.screen(), "draft-kept")).toBe(true);
   });
 });
@@ -1721,16 +1729,18 @@ describe("Configure keyboard, retained values and window ownership", () => {
     expect(yield* finishDraft(page)).toBe("note");
   });
 
-  it("CX3: Escape closes History first, and Configure under its own rule after", function* () {
+  it("CX3: Escape closes Configure under its own rule after an unapplied choice", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
+    yield* admittedRound(page);
     yield* draftText(page, "note");
     yield* configureOpened(page);
     yield* chooseOffered(page, "Fast");
-    yield* openHistoryPositions(page);
-    yield* page.key("Escape");
+    // Configure is modal: no History launcher is offered over it to Escape first.
+    expect(historyCovered(page.screen())).toBe(true);
+    yield* page.press("Agent", { onRow: "Agent  scribe" });
     yield* page.until(
-      "History closing over Configure",
+      "the Agent field focused in Configure",
       (one) => one.shows("[refresh]") && one.shows(">Agent  scribe"),
     );
     yield* page.key("End");
@@ -2389,17 +2399,21 @@ describe("Sidekick resize ownership", () => {
     expect(yield* finishDraft(page)).toBeUndefined();
   });
 
-  it("CFG6: History over Configure closes once, and Configure survives resizing", function* () {
+  it("CFG6: Configure offers no History launcher over it, and survives resizing", function* () {
     const page = yield* useReplPage();
     page.repl.fake.configuration(ADVERTISED);
+    yield* admittedRound(page);
     yield* draftText(page, "note");
     yield* configureOpened(page);
-    expect(yield* historyOver(page)).toBe(false);
+    expect(historyCovered(page.screen())).toBe(true);
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("[refresh]")).toBe(true);
-    expect((yield* page.resize(NARROW)).shows("[refresh]")).toBe(true);
+    const narrow = yield* page.resize(NARROW);
+    expect(narrow.shows("[refresh]")).toBe(true);
+    expect(historyCovered(narrow)).toBe(true);
     yield* page.resize(WIDE);
     yield* page.until("Configure returning", (one) => one.shows("Balanced"));
+    expect(historyCovered(page.screen())).toBe(true);
     yield* page.key("Escape");
     yield* configured(page);
     yield* draftText(page, "-more");
@@ -3303,8 +3317,9 @@ describe("Sidekick original multiline composer ownership", () => {
     expect(pasted.join(" ")).toContain("い");
     expect(chatHas(page.screen(), "SAID-10")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    for (const label of ["History", "[exit]"]) {
-      expect(page.screen().shows(label)).toBe(true);
+    // The footer keeps its row: the empty History map and the way out.
+    for (const label of ["── HEAD", "[exit]"]) {
+      expect(page.screen().found(label, { onRow: "[exit]" })).toBe(1);
     }
     expect(trayFound(page.screen(), SEND)).toBe(1);
     for (let i = 0; i < 12; i += 1) {
@@ -3435,10 +3450,27 @@ function* entryRun(page: ReplPage, source: string, ordinal: number): Operation<v
   yield* entrySettles(page, ordinal, "ok");
 }
 
-function* freezeFirst(page: ReplPage): Operation<void> {
-  yield* openHistoryPositions(page);
-  yield* page.press("2 · Entry outcome recorded");
-  yield* page.until("the first entry's outcome selected", (one) => one.shows("[live]"));
+/**
+ * Leave the command, and name the first entry's recorded outcome as the frozen
+ * position a saved location reopens at: the retained marker this journal holds.
+ */
+function* firstOutcomeLocation(page: ReplPage): Operation<string> {
+  const read = yield* settledReading(page.repl);
+  const outcome = read.model.entries[0]?.checkpoints.at(-1);
+  if (outcome?.kind !== "terminal") {
+    throw new Error("the first entry retained no recorded outcome");
+  }
+  const left = decodeLocation(yield* leaveLocation(page));
+  if (!left.ok) {
+    throw left.error;
+  }
+  return encodeLocation({
+    ...left.value,
+    surface: "entries",
+    scopes: ["entry-1"],
+    at: outcome.marker,
+    inspect: true,
+  });
 }
 
 function* leaveLocation(page: ReplPage): Operation<string> {
@@ -3474,14 +3506,11 @@ function* historicalSubmit(historical: boolean, failed: boolean): Operation<void
     const page = yield* useReplPage({ dataRoot });
     yield* entryRun(page, HI_FIRST, 1);
     yield* entryRun(page, HI_SECOND, 2);
-    if (historical) {
-      yield* freezeFirst(page);
-    }
-    return yield* leaveLocation(page);
+    return historical ? yield* firstOutcomeLocation(page) : yield* leaveLocation(page);
   });
   const page = yield* useReplPage({ dataRoot, location });
   if (historical) {
-    yield* closeDrawer(page);
+    yield* page.until("the first entry's outcome frozen", (one) => readsHistoryPosition(one));
     yield* page.press("[live]");
     yield* page.until("the acknowledged head", (one) => !readsHistoryPosition(one));
   }
@@ -3545,8 +3574,10 @@ describe("Sidekick original acknowledged history submission identity", () => {
       yield* compose(page, "run one that fails");
       yield* sendComposed(page);
       yield* hold.started();
-      yield* freezeFirst(page);
-      yield* closeDrawer(page);
+      // The earlier position a person selects in a running session: Round 1,
+      // read through inline History, with [live] offered back to the head.
+      yield* chooseInlineRound(page, 1);
+      yield* page.until("the first Round read with its way back", (one) => one.shows("[live]"));
       hold.release();
       yield* page.until("the failure's followup", (one) => sidekickShows(one, "Noted."));
       expect(page.screen().shows("[live]")).toBe(true);
@@ -3581,11 +3612,10 @@ describe("Sidekick original acknowledged history submission identity", () => {
       const page = yield* useReplPage({ dataRoot });
       yield* entryRun(page, HI_FIRST, 1);
       yield* entryRun(page, HI_SECOND, 2);
-      yield* freezeFirst(page);
-      return yield* leaveLocation(page);
+      return yield* firstOutcomeLocation(page);
     });
     const page = yield* useReplPage({ dataRoot, location });
-    yield* closeDrawer(page);
+    yield* page.until("the first entry's outcome frozen", (one) => readsHistoryPosition(one));
     yield* intoDraft(page);
     yield* page.type(HI_THIRD);
     yield* page.until("the frozen Draft holding its source", (one) => draftShows(one, HI_THIRD));
@@ -3935,17 +3965,20 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
 
-  it("UH5: History exposes Close, and closing keeps both texts", function* () {
+  it("UH5: History opens inline from the keyboard and keeps both texts", function* () {
     const page = yield* useReplPage();
+    yield* admittedRound(page);
     yield* draftText(page, "kept entry");
     yield* compose(page, "kept question");
     yield* tab(page);
+    yield* page.until("the History launcher focused", (one) =>
+      /^\s*>\s*History/.test(one.rows.at(-1) ?? ""),
+    );
     yield* page.key("Enter");
-    yield* page.until("the keyboard-opened History drawer", (one) => one.shows("[close]"));
-    expect(page.screen().shows("[close]")).toBe(true);
-    expect(page.screen().shows("Tab regions Alt↑↓")).toBe(false);
-    yield* page.key("Escape");
-    yield* page.until("History closing once", (one) => !one.shows("[close]"));
+    yield* page.until("the keyboard-opened History ranges", (one) =>
+      /^\s*>?\s*History\s+\d+–\d+/.test(one.rows.at(-1) ?? ""),
+    );
+    expect(page.screen().shows("[close]")).toBe(false);
     expect(composerHolds(page.screen(), "kept question")).toBe(true);
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
@@ -4449,13 +4482,19 @@ describe("Retained Sidekick token usage", () => {
   const USAGE_ON = "[x] Show token usage";
 
   it("toggles from the history controls and preserves both draft and message", function* () {
-    const page = yield* useReplPage({ size: NARROW });
+    const page = yield* useReplPage();
+    // An admitted Round, so the footer offers the History launcher the shortcut focuses.
+    yield* admittedRound(page);
+    yield* page.resize(NARROW);
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
     yield* page.type("\x072");
     yield* page.until("Transcript visible", (one) => one.shows("History"));
     yield* page.type("\x078");
     yield* page.until("History focused", (one) => one.shows(">History"));
+    // The admitted Round's chip is the row's next stop, then the way out.
+    yield* page.key("ArrowRight");
+    yield* page.until("the Round chip focused", (one) => one.shows("> 1 ✓"));
     yield* page.key("ArrowRight");
     yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
     yield* page.key("ArrowRight");

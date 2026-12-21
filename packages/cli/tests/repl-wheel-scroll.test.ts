@@ -1,4 +1,4 @@
-import { openHistoryRounds, submitTranscriptTurns } from "./support/screen-journeys.ts";
+import { submitTranscriptTurns } from "./support/screen-journeys.ts";
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
@@ -133,7 +133,7 @@ describe("wheel real consumers", () => {
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
-  it("Configure keeps its Agent caret under wheel and nested History", function* () {
+  it("Configure keeps its Agent caret under wheel", function* () {
     const page = yield* useReplPage({ size: { columns: 120, rows: 30 } });
     page.repl.fake.configuration({
       model: {
@@ -175,17 +175,10 @@ describe("wheel real consumers", () => {
     yield* key(page, "Backtab");
     yield* page.type("X");
     yield* page.until("Agent retained caret", (one) => one.shows("Agent  scribXe"));
-    yield* openHistoryRounds(page);
-    yield* page.until(
-      "nested History",
-      (one) => one.shows("History") && !one.shows("Agent  scribXe"),
-    );
-    yield* page.key("Escape");
-    yield* page.until("Configure restored", (one) => one.shows("Agent  scribXe"));
     yield* key(page, "Tab");
     yield* key(page, "Backtab");
     yield* page.type("Y");
-    yield* page.until("Agent caret after coverage", (one) => one.shows("Agent  scribXYe"));
+    yield* page.until("Agent caret after leaving the field", (one) => one.shows("Agent  scribXYe"));
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 

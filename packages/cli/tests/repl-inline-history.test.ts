@@ -123,54 +123,58 @@ function assertRailBounds(observed: Observed, size: ReplTerminalSize): void {
 }
 
 describe("Inline History navigation and pagination", () => {
-  it("reaches older ranges through ‹ by pointer and keyboard at 72x20 without overflowing", function* () {
-    const model = yield* manyEntries(80);
+  it("reaches every older range through ‹ by pointer and keyboard at 72x20 without overflowing", function* () {
+    const model = yield* manyEntries(155);
     const presenter = yield* usePresenter(NARROW);
     const closed = initialState("inline-history-older-ranges");
     const first = yield* presenter.commit(viewOf(closed, model, NARROW));
 
     const openRanges = yield* pointerAction(presenter, first, "footer:history");
-    const ranges = reduceRepl(closed, openRanges, model, LIVE_SETTLED).state;
-    const rangesFrame = yield* presenter.commit(viewOf(ranges, model, NARROW));
-    assertRailBounds(rangesFrame, NARROW);
+    let ranges = reduceRepl(closed, openRanges, model, LIVE_SETTLED).state;
+    let rangesFrame = yield* presenter.commit(viewOf(ranges, model, NARROW));
+    const seen: string[] = [];
+    for (;;) {
+      assertRailBounds(rangesFrame, NARROW);
+      expect(rangesFrame.keys).not.toContain("rail:positions");
+      const shown = rangesFrame.keys.filter((key) => key.startsWith("rail:range:"));
+      expect(shown.length).toBeGreaterThan(0);
+      seen.push(...shown);
+      if (!rangesFrame.keys.includes("rail:older")) {
+        break;
+      }
+      const olderByPointer = yield* pointerAction(presenter, rangesFrame, "rail:older");
+      const olderByKey = yield* keyAction(
+        presenter,
+        ranges,
+        model,
+        NARROW,
+        LIVE_SETTLED,
+        "rail:older",
+      );
+      expect(olderByKey).toEqual(olderByPointer);
+      // The older page begins with the first range this one left out.
+      const omitted = Number(shown.at(-1)?.slice("rail:range:".length)) - 10;
+      ranges = reduceRepl(ranges, olderByPointer, model, LIVE_SETTLED).state;
+      expect(ranges.restore).toEqual({ kind: "reveal", key: `rail:range:${omitted}` });
+      rangesFrame = yield* presenter.commit(viewOf(ranges, model, NARROW));
+      expect(rangesFrame.keys.find((key) => key.startsWith("rail:range:"))).toBe(
+        `rail:range:${omitted}`,
+      );
+    }
+    expect(seen).toEqual(Array.from({ length: 16 }, (_, at) => `rail:range:${155 - at * 10}`));
 
-    expect(rangesFrame.keys).toContain("rail:range:80");
-    expect(rangesFrame.keys).toContain("rail:older");
-    expect(rangesFrame.keys).not.toContain("rail:range:20");
-
-    const olderByPointer = yield* pointerAction(presenter, rangesFrame, "rail:older");
-    const olderByKey = yield* keyAction(
-      presenter,
-      ranges,
-      model,
-      NARROW,
-      LIVE_SETTLED,
-      "rail:older",
-    );
-    expect(olderByKey).toEqual(olderByPointer);
-
-    const olderRanges = reduceRepl(ranges, olderByPointer, model, LIVE_SETTLED).state;
-    expect(olderRanges.restore).toEqual({ kind: "reveal", key: "rail:range:30" });
-    const olderFrame = yield* presenter.commit(viewOf(olderRanges, model, NARROW));
-    assertRailBounds(olderFrame, NARROW);
-
-    expect(olderFrame.keys).toContain("rail:range:30");
-    expect(olderFrame.keys).toContain("rail:range:20");
-    expect(olderFrame.keys).toContain("rail:range:10");
-
-    const openBand = yield* pointerAction(presenter, olderFrame, "rail:range:20");
-    const bandState = reduceRepl(olderRanges, openBand, model, LIVE_SETTLED).state;
+    const openBand = yield* pointerAction(presenter, rangesFrame, "rail:range:5");
+    const bandState = reduceRepl(ranges, openBand, model, LIVE_SETTLED).state;
     const bandFrame = yield* presenter.commit(viewOf(bandState, model, NARROW));
     assertRailBounds(bandFrame, NARROW);
-    expect(bandFrame.keys).toContain("rail:round:11");
-    expect(bandFrame.keys).toContain("rail:round:14");
-    expect(bandFrame.keys).toContain("rail:round:20");
+    expect(bandFrame.keys).toContain("rail:round:1");
+    expect(bandFrame.keys).toContain("rail:round:5");
 
-    const chooseFourteen = yield* pointerAction(presenter, bandFrame, "rail:round:14");
-    const selected = reduceRepl(bandState, chooseFourteen, model, LIVE_SETTLED).state;
-    expect(selected.route.scopes).toEqual(["entry-14"]);
+    const chooseOne = yield* pointerAction(presenter, bandFrame, "rail:round:1");
+    const selected = reduceRepl(bandState, chooseOne, model, LIVE_SETTLED).state;
+    expect(selected.route.scopes).toEqual(["entry-1"]);
     expect(selected.route.tab).toBe("output");
-    expect(selected.historyLevel).toEqual({ level: "steps", end: 20, order: 14 });
+    expect(selected.historyLevel).toEqual({ level: "steps", end: 5, order: 1 });
   });
 
   it("paginates overflowing round chips through ‹ and › by pointer and keyboard at 72x20", function* () {
