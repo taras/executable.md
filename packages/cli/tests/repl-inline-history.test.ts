@@ -7,6 +7,7 @@ import {
   initialState,
   NO_AGENT,
   reduceRepl,
+  stateFor,
   viewFor,
   withWorkspace,
   workspaceOf,
@@ -17,6 +18,7 @@ import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplModel, ReplRecord } from "../src/repl/model.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
 import type { ReplHistoryNavigation } from "../src/repl/navigation.ts";
+import { encodeLocation } from "../src/repl/route.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { usePresenter } from "./fixtures/repl/presentation.ts";
@@ -435,6 +437,59 @@ describe("Inline History: one flat paged row of Round numbers", () => {
       expect(bounds?.y).toBe(NARROW.rows - 2);
       expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(NARROW.columns);
     }
+  });
+
+  it("reopens a saved step on its own later page, from the record, with the main page unmoved", function* () {
+    const model = withSteps(yield* manyEntries(155), 13, 10);
+    const presenter = yield* usePresenter(NARROW);
+    const read = reduceRepl(
+      initialState("inline-history-step-reopen"),
+      { kind: "history-round", entry: "entry-13", order: 13 },
+      model,
+      LIVE_SETTLED,
+    ).state;
+    const opened = reduceRepl(
+      read,
+      { kind: "history-steps", entry: "entry-13", open: true },
+      model,
+      LIVE_SETTLED,
+    ).state;
+    const first = yield* presenter.commit(viewOf(opened, model, NARROW));
+    const paged = reduceRepl(
+      opened,
+      yield* pointerAction(presenter, first, "history:steps:newer"),
+      model,
+      LIVE_SETTLED,
+    ).state;
+    const second = yield* presenter.commit(viewOf(paged, model, NARROW));
+    const chosen = reduceRepl(
+      paged,
+      yield* pointerAction(presenter, second, "history:step:file-step-10"),
+      model,
+      LIVE_SETTLED,
+    ).state;
+    expect(chosen.route.step).toBe("file-step-10");
+    const before = yield* presenter.commit(viewOf(chosen, model, NARROW));
+
+    // A cold open of the saved location, in a presenter that has drawn nothing.
+    const saved = stateFor(encodeLocation(chosen.route));
+    if (!saved.ok) {
+      throw saved.error;
+    }
+    expect(saved.value.route).toEqual(chosen.route);
+    const cold = yield* usePresenter(NARROW);
+    const reopened = yield* cold.commit(viewOf(saved.value, model, NARROW));
+    const steps = reopened.keys.filter((key) => key.startsWith("history:step"));
+    expect(steps).toContain("history:step:file-step-10");
+    expect(steps).toContain("history:steps:older");
+    expect(steps).not.toContain("history:step:file-step-1");
+    expect(reopened.boundsOf("history:step:file-step-10")?.y).toBe(NARROW.rows - 2);
+    // The occurrence is the recorded read, and the main row holds the same
+    // page of numbers with nothing remembered about paging it.
+    expect(cold.grid.rows().join("\n")).toContain("read part-10.md · 10 lines");
+    expect(saved.value.historyPage).toBeUndefined();
+    expect(numbersOf(reopened)).toEqual(numbersOf(before));
+    expect(numbersOf(reopened)).toContain(13);
   });
 
   it("keeps one numbered Live, selected while the newest Round is read and after focus moves", function* () {

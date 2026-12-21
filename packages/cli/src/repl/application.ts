@@ -1506,7 +1506,8 @@ export interface ReplState {
   readonly historyPage?: number;
   /**
    * The Round whose recorded steps are shown above History, and the first step
-   * of the page of them being browsed. Shown only while that Round is read.
+   * of the page of them being browsed, as its {@link historyStepKey}. Shown only
+   * while that Round is read.
    */
   readonly historySteps?: { readonly entry: string; readonly first?: string };
   /**
@@ -2480,7 +2481,12 @@ export function stateFor(location: string): Result<ReplState> {
       // chosen from showing, on the page that holds it.
       ...(route.step === undefined || route.scopes[0] === undefined
         ? {}
-        : { historySteps: Object.freeze({ entry: route.scopes[0], first: route.step }) }),
+        : {
+            historySteps: Object.freeze({
+              entry: route.scopes[0],
+              first: historyStepKey(route.step),
+            }),
+          }),
     }),
   );
 }
@@ -8590,9 +8596,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // steps; a frozen prefix keeps its inert map, and a covered screen offers no
   // launcher.
   const reading = inlineHistory ? historyChoice(view) : undefined;
-  const expanded = inlineHistory ? expandedSteps(view) : undefined;
   const historyWidth = context.wideHistoryMap ?? context.historySplit?.map;
-  const headingRight = inlineHistory ? historyEntryKey(view, historyWidth) : undefined;
+  // Built once each: the heading's arrows reach into the same numbers and steps
+  // this pass draws.
+  const roundItems = inlineHistory ? historyItems(view, historyWidth) : [];
+  const stepItems =
+    reading !== undefined && state.historySteps?.entry === reading.key
+      ? historyStepItems(view, view.size.columns)
+      : undefined;
+  // The first step's key while the chosen Round's steps are shown.
+  const expanded =
+    stepItems === undefined
+      ? undefined
+      : (stepItems.find((item) => item.action !== undefined)?.key ?? "history:steps:empty");
+  const headingRight = inlineHistory ? historyEntryKey(view, roundItems) : undefined;
   const reveal: Record<string, string> = {
     ...(headingRight === undefined ? {} : { ArrowRight: headingRight }),
     ...(expanded === undefined ? {} : { ArrowUp: expanded }),
@@ -8657,11 +8674,11 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (!modal) {
     if (history !== undefined && offering("footer:history")) {
       items.push(history);
-      for (const item of inlineHistory ? historyItems(view, historyWidth) : []) {
+      for (const item of roundItems) {
         items.push(historyControl(item, view.focused, claim));
       }
-      if (expanded !== undefined && historyFooterVisible(view)) {
-        for (const item of historyStepItems(view, view.size.columns)) {
+      if (stepItems !== undefined && historyFooterVisible(view)) {
+        for (const item of stepItems) {
           items.push(historyControl(item, view.focused, claim));
         }
       }
@@ -17779,11 +17796,9 @@ function historyPage(
   return found < 0 ? pages.length - 1 : found;
 }
 
-/** The key Right from the heading reaches: the Round being read, or the nearest edge. */
-function historyEntryKey(view: ReplView, width: number | undefined): string | undefined {
-  const drawn = historyItems(view, width)
-    .map((item) => item.key)
-    .filter((key) => key.startsWith("rail:round:"));
+/** The key Right from the heading reaches among `items`: the Round being read, or the nearest edge. */
+function historyEntryKey(view: ReplView, items: readonly HistoryItem[]): string | undefined {
+  const drawn = items.map((item) => item.key).filter((key) => key.startsWith("rail:round:"));
   const reading = historyChoice(view)?.order;
   const key = "rail:round:" + reading;
   if (drawn.includes(key)) {
@@ -17801,19 +17816,6 @@ function historyEntryKey(view: ReplView, width: number | undefined): string | un
  */
 function historyChoice(view: ReplView): ReplEntry | undefined {
   return view.selection.entry === undefined ? undefined : workspaceEntry(view);
-}
-
-/** The selected Round's steps, while they are shown: the first step's key. */
-function expandedSteps(view: ReplView): string | undefined {
-  const reading = historyChoice(view);
-  const steps = view.state.historySteps;
-  if (reading === undefined || steps === undefined || steps.entry !== reading.key) {
-    return undefined;
-  }
-  return (
-    historyStepItems(view, view.size.columns).find((item) => item.action !== undefined)?.key ??
-    "history:steps:empty"
-  );
 }
 
 /** The History heading: the Round chosen, at the width of the widest it can name. */
