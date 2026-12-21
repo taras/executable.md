@@ -3,7 +3,8 @@ import { expect } from "@executablemd/test-support/expect";
 import { scoped, sleep, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { lstat, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { exec, Stdio } from "@effectionx/process";
+import type { ProcessResult } from "@effectionx/process";
 import { readlink } from "node:fs/promises";
 import path from "node:path";
 import { useTempDirectory } from "@executablemd/test-support/temp";
@@ -96,9 +97,70 @@ function* git(args: string[]): Operation<{ code?: number; stdout: string }> {
   return yield* exec("git", { arguments: args, cwd: fileURLToPath(REPO_ROOT) }).join();
 }
 
-/** The pinned Deno running this suite, so a task runs under the version CI runs. */
+const MAX_DIAGNOSTIC_HEAD_CHARS = 4 * 1024;
+const MAX_DIAGNOSTIC_TAIL_CHARS = 12 * 1024;
+
+function formatChannel(name: string, text: string): string {
+  const trimmed = text.trimEnd();
+  if (trimmed.length === 0) {
+    return `--- ${name} (empty) ---`;
+  }
+  const omitted = trimmed.length - MAX_DIAGNOSTIC_HEAD_CHARS - MAX_DIAGNOSTIC_TAIL_CHARS;
+  if (omitted <= 0) {
+    return `--- ${name} ---\n${trimmed}`;
+  }
+  return [
+    `--- ${name} (${trimmed.length} chars; ${omitted} omitted) ---`,
+    trimmed.slice(0, MAX_DIAGNOSTIC_HEAD_CHARS),
+    `... [${omitted} chars omitted] ...`,
+    trimmed.slice(-MAX_DIAGNOSTIC_TAIL_CHARS),
+  ].join("\n");
+}
+
+function formatExitStatus(result: ProcessResult): string {
+  if (typeof result.code === "number") {
+    return result.signal
+      ? `exited with code ${result.code} (signal ${result.signal})`
+      : `exited with code ${result.code}`;
+  }
+  if (result.signal) {
+    return `terminated by signal ${result.signal}`;
+  }
+  return "exited with unknown status";
+}
+
+function formatDenoFailure(args: readonly string[], result: ProcessResult): string {
+  return [
+    `deno ${args.join(" ")} ${formatExitStatus(result)}`,
+    formatChannel("stderr", result.stderr),
+    formatChannel("stdout", result.stdout),
+  ].join("\n");
+}
+
+/**
+ * The pinned Deno running this suite, so a task runs under the version CI runs.
+ *
+ * Child stdio stays quiet on success; on failure, bounded stderr and stdout
+ * excerpts are attached to the thrown error so compact shard reporters
+ * (`--reporter=dot`) retain the failing task and build output (#1702).
+ */
 function* deno(args: string[]): Operation<void> {
-  yield* exec(Deno.execPath(), { arguments: args, cwd: fileURLToPath(REPO_ROOT) }).expect();
+  const result = yield* scoped(function* () {
+    yield* Stdio.around({
+      *stdout() {},
+      *stderr() {},
+    });
+    return yield* exec(Deno.execPath(), {
+      arguments: args,
+      cwd: fileURLToPath(REPO_ROOT),
+    }).join();
+  });
+
+  if (result.code === 0 && !result.signal) {
+    return;
+  }
+
+  throw new Error(formatDenoFailure(args, result));
 }
 
 /**
@@ -559,10 +621,7 @@ describe("client assets", () => {
     const scratch = yield* scratchDirectory("build-web-client-out-");
     const output = path.join(scratch, "client-bundle.ts");
 
-    yield* exec(Deno.execPath(), {
-      arguments: ["task", "build:web", "--out", output],
-      cwd: fileURLToPath(REPO_ROOT),
-    }).expect();
+    yield* deno(["task", "build:web", "--out", output]);
 
     expect(yield* readTextFile(pathToFileURL(output))).toEqual(result.module);
   });
@@ -613,5 +672,120 @@ describe("prepared Claude preflight", () => {
     expect(unprepared(root)).toContain("changed since dependencies were installed");
     expect(() => assertPrepared(root)).toThrow("deno task setup");
     yield* rm(new URL(path, root));
+  });
+});
+
+describe("deno task failure diagnostics", () => {
+  function* childScript(name: string, body: string): Operation<string> {
+    const file = path.join(yield* scratchDirectory("deno-diag-"), name);
+    yield* writeTextFile(file, body);
+    return file;
+  }
+
+  it("reports command, exit code, stderr and stdout when a child exits nonzero", function* () {
+    const script = yield* childScript(
+      "nonzero.ts",
+      [
+        'console.log("substep: compiling dist/xmd");',
+        'console.error("error: simulated compile failure");',
+        "Deno.exit(7);",
+      ].join("\n"),
+    );
+
+    let failure: unknown;
+    try {
+      yield* deno(["run", "--node-modules-dir=none", "--cached-only", "--frozen", script]);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure instanceof Error ? failure.message : String(failure);
+    expect(message).toContain(`deno run --node-modules-dir=none --cached-only --frozen ${script}`);
+    expect(message).toContain("exited with code 7");
+    expect(message).toContain("--- stderr ---");
+    expect(message).toContain("error: simulated compile failure");
+    expect(message).toContain("--- stdout ---");
+    expect(message).toContain("substep: compiling dist/xmd");
+  });
+
+  it("reports signal termination alongside captured stderr", function* () {
+    const script = yield* childScript(
+      "signal.ts",
+      [
+        'Deno.stderr.writeSync(new TextEncoder().encode("before-signal-stderr\\n"));',
+        'Deno.kill(Deno.pid, "SIGTERM");',
+      ].join("\n"),
+    );
+
+    let failure: unknown;
+    try {
+      yield* deno(["run", "--node-modules-dir=none", "--cached-only", "--frozen", script]);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure instanceof Error ? failure.message : String(failure);
+    expect(message).toContain("terminated by signal SIGTERM");
+    expect(message).toContain("before-signal-stderr");
+  });
+
+  it("bounds large stdout and stderr while keeping head, tail and omitted counts", function* () {
+    const script = yield* childScript(
+      "bounded.ts",
+      [
+        'console.log("OUT_HEAD\\n" + "o".repeat(24 * 1024) + "\\nOUT_TAIL");',
+        'console.error("ERR_HEAD\\n" + "e".repeat(24 * 1024) + "\\nERR_TAIL");',
+        "Deno.exit(1);",
+      ].join("\n"),
+    );
+
+    let failure: unknown;
+    try {
+      yield* deno(["run", "--node-modules-dir=none", "--cached-only", "--frozen", script]);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(Error);
+    const message = failure instanceof Error ? failure.message : String(failure);
+    expect(message).toContain("exited with code 1");
+    expect(message).toContain("ERR_HEAD");
+    expect(message).toContain("ERR_TAIL");
+    expect(message).toContain("OUT_HEAD");
+    expect(message).toContain("OUT_TAIL");
+    expect(message).toContain("chars omitted");
+    expect(message.length).toBeLessThan(36 * 1024);
+  });
+
+  it("keeps passing deno tasks quiet", function* () {
+    const script = yield* childScript(
+      "quiet.ts",
+      'console.log("QUIET_SUCCESS_STDOUT"); console.error("QUIET_SUCCESS_STDERR");\n',
+    );
+    let forwardedStdout = "";
+    let forwardedStderr = "";
+    const decoder = new TextDecoder();
+
+    yield* scoped(function* () {
+      // `{ at: "min" }` observes directly ahead of the host stream writers after
+      // `deno()` installs its own stdio silencer.
+      yield* Stdio.around(
+        {
+          *stdout([bytes]) {
+            forwardedStdout += decoder.decode(bytes);
+          },
+          *stderr([bytes]) {
+            forwardedStderr += decoder.decode(bytes);
+          },
+        },
+        { at: "min" },
+      );
+      yield* deno(["run", "--node-modules-dir=none", "--cached-only", "--frozen", script]);
+    });
+
+    expect(forwardedStdout).toBe("");
+    expect(forwardedStderr).toBe("");
   });
 });
