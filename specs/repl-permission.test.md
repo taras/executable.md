@@ -53,6 +53,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="completed" />
+    <ReplBench.WaitForText text="↳ Choice 99 ch… · decided by you" />
   </ReplBench>
 </Test>
 
