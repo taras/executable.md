@@ -254,7 +254,8 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="[close]" present={false} />
       <ReplBench.WaitForText text="[live]" as="live" />
       <ReplBench.Click at={live} />
-      <ReplBench.WaitForText text="[live]" present={false} />
+      <ReplBench.WaitForText text="> [live]" />
+      <ReplBench.WaitForText text="use Live" present={false} />
       <Repl.Focus.Message />
       <ReplBench.Type text="Run the two audit checks together." />
       <ReplBench.Key key="Enter" />

@@ -255,10 +255,7 @@ describe("Inline History navigation and pagination", () => {
       LIVE_SETTLED,
     ).state;
     expect(opened.historyLevel).toEqual({ level: "steps", end: 20, order: 14 });
-    expect(opened.restore).toEqual({
-      kind: "reveal",
-      key: `rail:step:${steppedEntry.scope.marker}`,
-    });
+    expect(opened.restore).toEqual({ kind: "reveal", key: "footer:history" });
 
     const presenter = yield* usePresenter(NARROW);
     const pageOneFrame = yield* presenter.commit(viewOf(opened, nonContiguous, NARROW));
@@ -283,5 +280,51 @@ describe("Inline History navigation and pagination", () => {
     const returnedFrame = yield* presenter.commit(viewOf(returned, nonContiguous, NARROW));
     assertRailBounds(returnedFrame, NARROW);
     expect(returnedFrame.keys).toContain(`rail:step:${steppedEntry.scope.marker}`);
+  });
+
+  it("returns through [live] to the head's newest Round and keeps focus on [live]", function* () {
+    const model = yield* manyEntries(3);
+    const prefix = yield* manyEntries(1);
+    const base = initialState("inline-history-live");
+    const frozen: ReplState = {
+      ...base,
+      route: Object.freeze({
+        ...base.route,
+        scopes: Object.freeze(["entry-1"]),
+        tab: "output" as const,
+        at: model.checkpoints[0].marker,
+      }),
+    };
+    const presenter = yield* usePresenter(NARROW);
+    // The control carries the head's newest Round, so a reducer handed a
+    // prefix that ends before it still opens that Round.
+    const head: ReplState = { ...frozen, route: Object.freeze({ ...frozen.route, at: undefined }) };
+    const headFrame = yield* presenter.commit(
+      viewOf(head, model, NARROW, LIVE_SETTLED, "footer:live"),
+    );
+    const live = yield* pointerAction(presenter, headFrame, "footer:live");
+    expect(live).toEqual({ kind: "go-live", round: { entry: "entry-3", settled: true } });
+    const returned = reduceRepl(frozen, live, prefix, LIVE_SETTLED).state;
+    expect(returned.route.at).toBeUndefined();
+    expect(returned.route.scopes).toEqual(["entry-3"]);
+    expect(returned.route.tab).toBe("output");
+    expect(returned.restore).toEqual({ kind: "focus", key: "footer:live" });
+
+    // At the head, `[live]` stays while it holds focus and goes once it does not.
+    const claimed = yield* presenter.commit(viewOf(returned, model, NARROW));
+    expect(claimed.keys).toContain("footer:live");
+    const spent: ReplState = { ...returned, restore: undefined };
+    const held = yield* presenter.commit(viewOf(spent, model, NARROW, LIVE_SETTLED, "footer:live"));
+    expect(held.keys).toContain("footer:live");
+    const left = yield* presenter.commit(
+      viewOf(spent, model, NARROW, LIVE_SETTLED, "footer:history"),
+    );
+    expect(left.keys).not.toContain("footer:live");
+
+    // Without a Round to carry — the refusal's way back — the reading is kept
+    // and nothing claims focus.
+    const kept = reduceRepl(frozen, { kind: "go-live" }, prefix, LIVE_SETTLED).state;
+    expect(kept.route.scopes).toEqual(["entry-1"]);
+    expect(kept.restore).toEqual(frozen.restore);
   });
 });

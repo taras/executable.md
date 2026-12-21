@@ -653,13 +653,15 @@ button with the selected number (for example, `Round 145`) and replaces the
 chips beside it with the Round’s recorded steps. A recorded File read shows its
 path and line count between the source and return steps. Activating a step
 opens its own reading at the Round address with the occurrence marker in
-`step`. Clicking the Round button or pressing Enter on it restores the
+`step`. Focus stays on that relabelled button whether or not the Round has
+recorded steps. Clicking the Round button or pressing Enter on it restores the
 numbered chips with focus on that Round and leaves the step open. A Round
 without steps opens its Output and shows “No recorded steps” beside the button.
 
 Activating a Round in inline History, by pointer or keyboard, also reveals
 that Round's group in the Sessions or Transcript pane when that pane is
-visible. Activating `[live]` does the same for the latest Round. A group is
+visible. Activating `[live]` returns to the head, opens the latest Round's
+reading and reveals that Round's group in the same way. A group is
 its divider and every displayed row up to the next Round's divider. A
 filtered Transcript group with no matching messages is its divider alone.
 
@@ -671,8 +673,9 @@ filtered Transcript group with no matching messages is its divider alone.
 - A Round with no group in the visible tab leaves its scroll position and
   whether it follows new rows unchanged.
 
-Focus stays on the History control or Live, and the active tab and
-exact-session filter stay as they were. Only the visible tab moves. A pane
+Focus stays on the History button or on `[live]`, and the active tab and
+exact-session filter stay as they were. At the head, `[live]` remains while it
+holds focus and goes once focus moves elsewhere. Only the visible tab moves. A pane
 that is not visible, the other tab and each tab's remembered row keep what
 they held. A reveal that leaves the Transcript above its newest rows stops it
 following them, as a scroll there would, so the revealed group stays in place

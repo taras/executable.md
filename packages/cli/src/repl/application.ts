@@ -147,6 +147,7 @@ import { placeScreen } from "./screen-regions.ts";
 import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { HEAD_LABELS, NO_NAVIGATION, numbered, pointLabel } from "./navigation.ts";
+import { entryKey } from "./entries.ts";
 import type { ReplHistoryNavigation } from "./navigation.ts";
 import { blankBand, EMPTY_BAND } from "./history-rail.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
@@ -3250,12 +3251,12 @@ export function reduceRepl(
       if (chosen.state.refusal !== undefined) {
         return chosen;
       }
-      const entry = model.entries.find((one) => one.order === action.order);
-      const first = entry && roundSteps(entry)[0];
       return settled({
         ...chosen.state,
         historyLevel: { level: "steps", end: action.end, order: action.order },
-        restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "footer:history" },
+        // Focus stays on the History button the chip was chosen from, now
+        // relabelled with the Round, whether or not steps replace the chips.
+        restore: { kind: "reveal", key: "footer:history" },
         roundReveal: { entry: action.entry },
       });
     }
@@ -4176,9 +4177,17 @@ export function reduceRepl(
       });
     }
     case "go-live": {
+      // `[live]` reads the head's newest Round the way a Round chosen in
+      // History reads its own, and keeps focus. A reading already inside that
+      // Round keeps its scopes, tab and step; any other is replaced by it.
+      const kept =
+        state.pinnedDocument === undefined ? state.route.scopes : state.route.scopes.slice(0, 1);
+      const round = action.round;
+      const opening = round !== undefined && kept[0] !== round.entry;
       return settled({
         ...state,
         roundReveal: { latest: true },
+        ...(round === undefined ? {} : { restore: { kind: "focus" as const, key: "footer:live" } }),
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -4187,7 +4196,15 @@ export function reduceRepl(
           ...state.route,
           at: undefined,
           inspect: false,
-          ...(state.pinnedDocument === undefined ? {} : { scopes: state.route.scopes.slice(0, 1) }),
+          scopes: opening ? Object.freeze([round.entry]) : kept,
+          ...(round === undefined ? {} : { surface: "entries" as const, view: undefined }),
+          ...(opening
+            ? {
+                tab: round.settled ? ("output" as const) : undefined,
+                step: undefined,
+                receipt: undefined,
+              }
+            : {}),
           // A recorded drawer may name something the head no longer selects.
           drawers: Object.freeze([]),
         }),
@@ -5144,6 +5161,25 @@ function offered(
  */
 function clamped(offset: number, furthest: number): number {
   return Math.min(Math.max(0, offset), furthest);
+}
+
+/**
+ * The head's newest Round, as `[live]` carries it.
+ *
+ * Read from the navigation rather than the model, because a view frozen at an
+ * earlier position projects a prefix that ends before it. Entry keys follow
+ * admission order, and a Round is settled once its outcome is recorded.
+ */
+function newestRound(view: ReplView): { readonly entry?: string; readonly settled?: boolean } {
+  const points = numbered(view.navigation);
+  const order = points.at(-1)?.entry ?? 0;
+  if (order < 1) {
+    return {};
+  }
+  return {
+    entry: entryKey(order),
+    settled: points.some((one) => one.entry === order && one.point.kind === "terminal"),
+  };
 }
 
 /**
@@ -8677,13 +8713,20 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       items.push(exit);
     }
   }
+  // Returning to the head keeps `[live]` while it holds focus, or is about to,
+  // so the control that was used still has it; it goes once focus moves on.
   if (
     (state.route.at !== undefined ||
-      (state.pinnedDocument !== undefined && view.roundDocument === state.pinnedDocument)) &&
+      (state.pinnedDocument !== undefined && view.roundDocument === state.pinnedDocument) ||
+      view.focused === "footer:live" ||
+      focusClaim(view) === "footer:live") &&
     offering("footer:live")
   ) {
     items.push(
-      row("footer:live", "[live]", { select: "live" }, styleOf("action"), { here: view.focused }),
+      row("footer:live", "[live]", { select: "live", ...newestRound(view) }, styleOf("action"), {
+        here: view.focused,
+        ...(focusClaim(view) === "footer:live" ? { focus: true } : {}),
+      }),
     );
   }
   // One control for both, because a person reaching for Pause is asking for the

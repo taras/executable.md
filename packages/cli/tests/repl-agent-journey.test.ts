@@ -46,7 +46,7 @@ import {
   recordingTerminal,
 } from "./support/mounted-repl.ts";
 import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
   openEntryCatalog,
@@ -1899,7 +1899,7 @@ function historyMarkers(one: ScreenReading): string[] {
 }
 
 function readingRetained(one: ScreenReading): boolean {
-  return one.shows("[live]");
+  return readsHistoryPosition(one);
 }
 
 function* chooseMarker(page: ReplPage, name: string): Operation<void> {

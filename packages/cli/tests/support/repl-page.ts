@@ -98,6 +98,16 @@ export interface ScreenReading {
   locate(text: string, scope?: ScreenScope): ScreenCell;
 }
 
+/**
+ * Whether the identity row names a frozen History position rather than the head.
+ *
+ * Not whether `[live]` is drawn: returning to the head keeps that control while
+ * it holds focus, so its absence no longer marks the head.
+ */
+export function readsHistoryPosition(one: ScreenReading): boolean {
+  return /\bHistory\b/.test(one.rows[0] ?? "");
+}
+
 export type PageKey =
   | "Enter"
   | "Ctrl+G"

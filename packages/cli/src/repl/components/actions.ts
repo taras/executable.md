@@ -221,8 +221,17 @@ export type ReplAction =
   /** Freeze the view at one history position. */
   | { readonly kind: "history-positions"; readonly marker?: string }
   | { readonly kind: "select-marker"; readonly marker: string }
-  /** Return to the Journal head. */
-  | { readonly kind: "go-live" }
+  /**
+   * Return to the Journal head.
+   *
+   * From `[live]`, carrying the head's newest Round, so the reading it opens is
+   * that Round's even when the view it was pressed in is a prefix that ends
+   * earlier. Without it, the reading is kept.
+   */
+  | {
+      readonly kind: "go-live";
+      readonly round?: { readonly entry: string; readonly settled: boolean };
+    }
   | { readonly kind: "pause" }
   | { readonly kind: "continue" }
   /** Answer the question waiting right now, from the form as it stands. */

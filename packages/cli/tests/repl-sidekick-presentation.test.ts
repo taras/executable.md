@@ -57,7 +57,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
 import { expect } from "@executablemd/test-support/expect";
 
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import {
   openEntryCatalog,
   composerAt,
@@ -3483,7 +3483,7 @@ function* historicalSubmit(historical: boolean, failed: boolean): Operation<void
   if (historical) {
     yield* closeDrawer(page);
     yield* page.press("[live]");
-    yield* page.until("the acknowledged head", (one) => !one.shows("[live]"));
+    yield* page.until("the acknowledged head", (one) => !readsHistoryPosition(one));
   }
   const source = failed ? HI_FAILING : HI_THIRD;
   page.repl.fake.script({ reply: submitting(source) });
@@ -3594,7 +3594,7 @@ describe("Sidekick original acknowledged history submission identity", () => {
     expect((yield* settledReading(page.repl)).model.entries).toHaveLength(2);
     expect(draftShows(page.screen(), HI_THIRD)).toBe(true);
     yield* page.press("[live]");
-    yield* page.until("the live head restored", (one) => !one.shows("[live]"));
+    yield* page.until("the live head restored", (one) => !readsHistoryPosition(one));
     yield* intoDraft(page);
     yield* page.key("Tab");
     yield* page.key("Tab");

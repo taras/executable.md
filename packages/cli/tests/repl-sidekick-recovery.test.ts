@@ -147,7 +147,7 @@ import {
   recordingTerminal,
 } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading } from "./support/repl-page.ts";
 import {
   composerHolds,
@@ -2895,7 +2895,7 @@ describe("Tier HI — a reopening reconciles against the acknowledged history", 
         // This location names a position and no drawer, so the way back is
         // reachable straight away.
         yield* page.press("[live]");
-        yield* page.until("the live head coming back", (one) => !one.shows("[live]"));
+        yield* page.until("the live head coming back", (one) => !readsHistoryPosition(one));
         yield* draftText(page, ORDINARY);
         yield* page.key("Tab");
         yield* page.key("Tab");

@@ -324,7 +324,10 @@ function activation(input: ReplViewData): ReplAction | undefined {
     return { kind: "open-drawer", drawer: { kind: "history" } };
   }
   if (select === "live") {
-    return { kind: "go-live" };
+    const { entry, settled } = named;
+    return typeof entry === "string" && typeof settled === "boolean"
+      ? { kind: "go-live", round: { entry, settled } }
+      : { kind: "go-live" };
   }
   if (select === "pause") {
     return { kind: "pause" };
