@@ -657,6 +657,27 @@ opens its own reading at the Round address with the occurrence marker in
 numbered chips with focus on that Round and leaves the step open. A Round
 without steps opens its Output and shows “No recorded steps” beside the button.
 
+Activating a Round in inline History, by pointer or keyboard, also reveals
+that Round's group in the Sessions or Transcript pane when that pane is
+visible. Activating `[live]` does the same for the latest Round. A group is
+its divider and every displayed row up to the next Round's divider. A
+filtered Transcript group with no matching messages is its divider alone.
+
+- A group already wholly visible keeps the pane's scroll position.
+- A group that fits but is cut off at either edge scrolls only as far as it
+  takes to show it whole.
+- A group taller than the pane puts its divider on the first row of the
+  scrollable section.
+- A Round with no group in the visible tab leaves its scroll position and
+  whether it follows new rows unchanged.
+
+Focus stays on the History control or Live, and the active tab and
+exact-session filter stay as they were. Only the visible tab moves. A pane
+that is not visible, the other tab and each tab's remembered row keep what
+they held. A reveal that leaves the Transcript above its newest rows stops it
+following them, as a scroll there would, so the revealed group stays in place
+in later frames. One that leaves it at its newest rows follows them again.
+
 Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
 ## Entries: a catalog you come back to

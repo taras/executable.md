@@ -4808,3 +4808,113 @@ describe("PV3: Clear lands where the unfiltered Transcript belongs on its first 
     expect(state.viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
   });
 });
+
+/** Where the frame measured the Transcript from, if it measured it at all. */
+function transcriptFrom(frame: { readonly committed: { readonly admission: ReplAdmission } }) {
+  return frame.committed.admission.windows.get(SESSIONS_WINDOW)?.from;
+}
+
+describe("PV4: History reveals the chosen Round's group in the visible Transcript from its first frame", () => {
+  beforeAll(() => useTempFileCompiler());
+  beforeEach(journalBeforeEach(OWNER));
+  function* opened(size: { readonly columns: number; readonly rows: number }) {
+    const scripts = Object.fromEntries(
+      Array.from({ length: 16 }, (_, at): [string, Script] => [`turn-${at}`, {}]),
+    );
+    const source = Array.from(
+      { length: 16 },
+      (_, at) => `<Session name="person-${at}"><Prompt text="turn-${at}" /></Session>`,
+    ).join("");
+    const { session } = yield* asking(scripts, "approve-reads", source);
+    yield* until(session, "sixteen recorded turns", () => recorded(session) === 16);
+    const presenter = yield* usePresenter(size);
+    let state: ReplState = onSessions(session);
+    function currentKey() {
+      const node = presenter.tree.focused();
+      return node === undefined ? undefined : presenter.tree.keyOf(node);
+    }
+    function* commit() {
+      const view = withWorkspace(
+        reading(state, session, size, currentKey()),
+        workspaceOf(session.model),
+      );
+      const frame = yield* presenter.commit(view);
+      state = focusSettled(view, currentKey(), frame.committed.admission);
+      return frame;
+    }
+    function* act(action: ReplAction) {
+      state = reduceRepl(
+        state,
+        action,
+        session.model,
+        liveReading(session),
+        presenter.last()?.committed.admission,
+      ).state;
+      return yield* commit();
+    }
+    const first = (yield* act({
+      kind: "select-conversation-tab",
+      tab: "transcript",
+    })).committed.admission.windows.get(SESSIONS_WINDOW);
+    if (first === undefined) {
+      throw new Error("the Transcript was not measured");
+    }
+    const latest = Math.max(0, first.total - first.capacity);
+    expect(latest).toBeGreaterThan(0);
+    expect(first.from).toBe(latest);
+    const entry = session.model.entries[0];
+    const round: ReplAction = {
+      kind: "history-round",
+      entry: entry.key,
+      order: entry.order,
+      end: entry.order,
+    };
+    return { session, presenter, act, commit, latest, entry, round, state: () => state };
+  }
+
+  it("keeps the latest rows for other History controls and puts a tall group's divider at the top", function* () {
+    const { presenter, act, commit, latest, entry, round, state } = yield* opened(WIDE);
+    // A History control that reveals itself is no reason to leave the latest
+    // rows: the first frame it draws is still the followed bottom.
+    const ranges = yield* act({ kind: "history-level", level: "ranges", end: entry.order });
+    expect(transcriptFrom(ranges)).toBe(latest);
+    expect(state().viewports.transcriptFollowing?.["*"] ?? true).toBe(true);
+
+    // The only Round is taller than the pane, so choosing it puts its divider on
+    // the first row on the first frame and every frame after it, and the
+    // Transcript stops following rather than snapping back. The Sessions tab and
+    // each tab's remembered row are left as they were.
+    const before = state();
+    const chosen = yield* act(round);
+    expect(transcriptFrom(chosen)).toBe(0);
+    const feed = presenter.grid
+      .rows()
+      .map((row) => row.split("│")[0])
+      .join("\n");
+    expect(feed).toContain("turn-0");
+    expect(feed).not.toContain("turn-15");
+    expect(state().roundReveal).toBeUndefined();
+    expect(state().viewports.transcriptFollowing?.["*"]).toBe(false);
+    expect(state().viewports.sessionsTab).toBe(before.viewports.sessionsTab);
+    expect(state().conversationFocus).toEqual(before.conversationFocus);
+    expect(state().conversationTab).toEqual(before.conversationTab);
+    expect(transcriptFrom(yield* commit())).toBe(0);
+
+    // Choosing it again moves nothing: its divider is already on the first row.
+    expect(transcriptFrom(yield* act(round))).toBe(0);
+  });
+
+  it("leaves a Transcript the narrow surface hides exactly as it was", function* () {
+    const { act, latest, round, state } = yield* opened(NARROW);
+    const before = state().viewports;
+    // Choosing a Round at this width reads it in place of the Sessions surface,
+    // so there is no visible pane to reveal anything in.
+    const chosen = yield* act(round);
+    expect(transcriptFrom(chosen)).toBeUndefined();
+    expect(state().roundReveal).toBeUndefined();
+    expect(state().viewports).toEqual(before);
+    // Back on Sessions, the Transcript still follows its latest rows.
+    const back = yield* act({ kind: "select-surface", surface: "sessions" });
+    expect(transcriptFrom(back)).toBe(latest);
+  });
+});
