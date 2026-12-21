@@ -853,6 +853,50 @@ function transcriptFollowingOf(state: ReplState): boolean {
   return state.viewports.transcriptFollowing?.[key] ?? true;
 }
 
+/**
+ * The state once the visible Sessions or Transcript window starts at `moved`.
+ *
+ * Each tab keeps its own offset, and only the visible one moves. A Transcript
+ * left at its newest rows follows them again; one left above them stops, and
+ * remembers what it had seen so the newer rows below are announced rather
+ * than pulled into view.
+ */
+function sessionsScrolledTo(
+  state: ReplState,
+  model: ReplModel,
+  live: ReplLive,
+  window: { readonly total: number; readonly capacity: number },
+  moved: number,
+): ReplState {
+  if (conversationTabOf(state) === "sessions") {
+    return Object.freeze({
+      ...state,
+      viewports: Object.freeze({ ...state.viewports, sessionsTab: moved }),
+    });
+  }
+  const filterKey = transcriptFilterKeyOf(state.route);
+  const atBottom = moved >= Math.max(0, window.total - window.capacity);
+  const nextSeen = { ...state.viewports.transcriptSeenTurns };
+  if (atBottom) {
+    delete nextSeen[filterKey];
+  } else if (nextSeen[filterKey] === undefined) {
+    nextSeen[filterKey] = transcriptRevisionOf(chronology(model, live), state.route.session);
+  }
+  return Object.freeze({
+    ...state,
+    viewports: Object.freeze({
+      ...state.viewports,
+      sessions: moved,
+      transcript: Object.freeze({ ...state.viewports.transcript, [filterKey]: moved }),
+      transcriptFollowing: Object.freeze({
+        ...state.viewports.transcriptFollowing,
+        [filterKey]: atBottom,
+      }),
+      transcriptSeenTurns: Object.freeze(nextSeen),
+    }),
+  });
+}
+
 function transcriptRevisionOf(
   turns: readonly ReplSessionTurn[],
   filter: string | undefined,
@@ -1353,6 +1397,17 @@ export interface ReplState {
     readonly focus?: string;
   };
   readonly historyPositions?: boolean;
+  /**
+   * The Round whose group inline History asked the visible Sessions or
+   * Transcript tab to show: one entry, or the newest Round on returning Live.
+   *
+   * A request rather than an offset, because only the next frame that measures
+   * that tab knows its height, its rows and where its window stands. That frame
+   * places it and the commit after it spends it, keeping the placed offset only
+   * when the window moved. The newest Round is read there too, since the
+   * reading Live was activated from may be a prefix that ends earlier.
+   */
+  readonly roundReveal?: { readonly entry: string } | { readonly latest: true };
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
   readonly confirmingDiscard?: boolean;
@@ -3201,6 +3256,7 @@ export function reduceRepl(
         ...chosen.state,
         historyLevel: { level: "steps", end: action.end, order: action.order },
         restore: { kind: "reveal", key: first ? "rail:step:" + first.marker : "footer:history" },
+        roundReveal: { entry: action.entry },
       });
     }
     case "open-catalog": {
@@ -3911,35 +3967,8 @@ export function reduceRepl(
         // that fits its region is not scrolled; it is shown.
         return settled({ ...state, refusal: undefined });
       }
-      const moved = scrolled(window, action.delta);
-      if (conversationTabOf(state) === "sessions") {
-        return settled({
-          ...state,
-          viewports: Object.freeze({ ...state.viewports, sessionsTab: moved }),
-          refusal: undefined,
-        });
-      }
-      const filterKey = transcriptFilterKeyOf(state.route);
-      const end = Math.max(0, window.total - window.capacity);
-      const atBottom = moved >= end;
-      const nextSeen = { ...state.viewports.transcriptSeenTurns };
-      if (atBottom) {
-        delete nextSeen[filterKey];
-      } else if (nextSeen[filterKey] === undefined) {
-        nextSeen[filterKey] = transcriptRevisionOf(chronology(model, live), state.route.session);
-      }
       return settled({
-        ...state,
-        viewports: Object.freeze({
-          ...state.viewports,
-          sessions: moved,
-          transcript: Object.freeze({ ...state.viewports.transcript, [filterKey]: moved }),
-          transcriptFollowing: Object.freeze({
-            ...state.viewports.transcriptFollowing,
-            [filterKey]: atBottom,
-          }),
-          transcriptSeenTurns: Object.freeze(nextSeen),
-        }),
+        ...sessionsScrolledTo(state, model, live, window, scrolled(window, action.delta)),
         refusal: undefined,
       });
     }
@@ -4149,6 +4178,7 @@ export function reduceRepl(
     case "go-live": {
       return settled({
         ...state,
+        roundReveal: { latest: true },
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -7073,6 +7103,29 @@ function withTabOffset(state: ReplState, id: string, from: number): ReplState {
   return Object.freeze({ ...state, tabOffsets });
 }
 
+/**
+ * The state after the frame that placed a Round reveal.
+ *
+ * The request is spent whatever happened to it: it belonged to the tab visible
+ * when the Round was chosen, so a frame without that tab leaves the tab's saved
+ * place alone. Only a window the reveal actually moved keeps the move, through
+ * the same rule a wheel scroll uses — so a group already in view, or a Round
+ * with no group, leaves both the offset and following as they were, and a
+ * Transcript moved above its newest rows stays where it was put.
+ */
+function roundRevealSettled(view: ReplView, state: ReplState, admission: ReplAdmission): ReplState {
+  const spent: ReplState = Object.freeze({ ...state, roundReveal: undefined });
+  const window = admission.windows.get(SESSIONS_WINDOW);
+  if (
+    window === undefined ||
+    staged(view) === undefined ||
+    window.from === standingSessionsOffset(view, window.total, window.capacity)
+  ) {
+    return spent;
+  }
+  return sessionsScrolledTo(spent, view.model, view.live, window, window.from);
+}
+
 export function focusSettled(
   view: ReplView,
   focused: string | undefined,
@@ -7126,6 +7179,9 @@ export function focusSettled(
         }),
       });
     }
+  }
+  if (state.roundReveal !== undefined && admission !== undefined) {
+    state = roundRevealSettled(view, state, admission);
   }
   let nextState = state;
   if (focused !== undefined && focused.startsWith("sessions:") && staged(view) !== undefined) {
@@ -15574,15 +15630,30 @@ function offsetFor(
     }
     return held;
   }
+  // A Round chosen in inline History, or the newest Round on returning Live,
+  // placed in whichever tab is visible against the window this frame measured,
+  // from where that window stands now: a group already in view moves nothing.
+  const chosenRound = view.state.roundReveal;
+  if (window === SESSIONS_WINDOW && staged(view) !== undefined && chosenRound !== undefined) {
+    return roundGroupStart(
+      sessions,
+      "entry" in chosenRound ? chosenRound.entry : view.model.entries.at(-1)?.key,
+      standingSessionsOffset(view, total, capacity),
+      capacity,
+      total,
+    );
+  }
   // Only Back's pinned row holds a following reading at its stored offset.
   // Clear and a tab change restore focus to a heading or a remembered row, and
   // a following reading is at its latest Round from the first frame they draw,
-  // however it grew or the terminal resized meanwhile.
+  // however it grew or the terminal resized meanwhile. A reveal of some other
+  // control — a History level, a drawer — is not a reason to leave the newest
+  // rows, so only a reveal of a row this window holds stops following.
   if (
     window === SESSIONS_WINDOW &&
     staged(view) !== undefined &&
     conversationTabOf(view.state) === "transcript" &&
-    view.state.restore?.kind !== "reveal" &&
+    !(view.state.restore?.kind === "reveal" && sessions.positions.has(view.state.restore.key)) &&
     !(
       view.state.restore?.kind === "focus" &&
       view.state.restore.pinned === true &&
@@ -15686,6 +15757,55 @@ function offsetFor(
  */
 function chatRead(view: ReplView): string {
   return view.live.sidekick?.reading ?? "";
+}
+
+/**
+ * Where the visible Sessions or Transcript window stands before a Round reveal
+ * places it: at the newest rows for a Transcript that follows them, and at the
+ * held offset otherwise, clamped as the window clamps it.
+ */
+function standingSessionsOffset(view: ReplView, total: number, capacity: number): number {
+  const furthest = Math.max(0, Math.floor(total) - Math.max(0, Math.floor(capacity)));
+  if (conversationTabOf(view.state) === "transcript" && transcriptFollowingOf(view.state)) {
+    return furthest;
+  }
+  return Math.min(Math.max(0, offsetOf(view, SESSIONS_WINDOW)), furthest);
+}
+
+/**
+ * The window start that shows one Round's group, from where the window stands.
+ *
+ * A group is its divider and every displayed row after it up to the next
+ * Round's divider, without the blank row that separates the two. A group with
+ * no matching messages is its divider alone. One wholly in view keeps the
+ * window where it stands. One that fits and is cut off at either edge moves
+ * the window only as far as it takes to show it whole. One taller than the
+ * window puts its divider on the first row. A Round with no group here leaves
+ * the window where it stands.
+ */
+function roundGroupStart(
+  sessions: ReplSessionSequence,
+  entry: string | undefined,
+  standing: number,
+  capacity: number,
+  total: number,
+): number {
+  const start = entry === undefined ? undefined : sessions.positions.get(`sessions:round:${entry}`);
+  if (start === undefined || capacity < 1) {
+    return standing;
+  }
+  let end = start + 1;
+  while (end < sessions.rows.length && !sessions.rows[end].key.startsWith("sessions:round:")) {
+    end += 1;
+  }
+  while (end > start + 1 && sessions.rows[end - 1].key.startsWith("sessions:gap:")) {
+    end -= 1;
+  }
+  if (start >= standing && end <= standing + capacity) {
+    return standing;
+  }
+  const first = end - start > capacity || start < standing ? start : end - capacity;
+  return Math.min(Math.max(0, first), Math.max(0, total - capacity));
 }
 
 /** How far one window is scrolled, as this process is holding it. */
