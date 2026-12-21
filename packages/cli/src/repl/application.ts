@@ -3258,14 +3258,8 @@ export function reduceRepl(
       });
     }
     case "open-round-steps": {
-      // The selected Round's recorded steps, on the History row. A frozen
-      // position keeps its map inert, so it has no steps to open there.
-      if (state.route.at !== undefined) {
-        return refuse(
-          state,
-          "a frozen position shows no recorded steps. Activate [live] to return to the head.",
-        );
-      }
+      // The selected Round's recorded steps, on the History row. At a frozen
+      // position the model is that prefix, so only what it admitted is listed.
       const round = model.entries.find((one) => one.key === action.entry);
       if (round === undefined) {
         return settled(state);
@@ -3275,6 +3269,7 @@ export function reduceRepl(
       return settled({
         ...state,
         historySteps: { entry: round.key, first },
+        historyPage: round.order,
         restore: { kind: "reveal", key: first ?? "footer:history" },
         draftOpen: false,
       });
@@ -4110,6 +4105,9 @@ export function reduceRepl(
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
         route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
+        // The position's map starts inert, whatever History had open.
+        historySteps: action.marker === state.route.at ? state.historySteps : undefined,
+        historyPage: action.marker === state.route.at ? state.historyPage : undefined,
         refusal: undefined,
       });
     }
@@ -6766,6 +6764,9 @@ function navigate(
     inspection:
       route.sidekick !== state.route.sidekick || leavingEvent ? undefined : state.inspection,
     ...(leavingEvent ? { conversationReturn: undefined } : {}),
+    // A position just entered shows its map inert, whatever History had open
+    // before; its recorded steps bring the controls back.
+    ...(route.at !== undefined && route.at !== state.route.at ? { historySteps: undefined, historyPage: undefined } : {}),
     refusal: undefined,
   });
 }
@@ -8547,11 +8548,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     items.push(line("notice:state", "× reply failed", styleOf("failed-outcome")));
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
-  const inlineHistory =
-    workspace !== undefined &&
-    state.route.at === undefined &&
-    model.entries.length > 0 &&
-    !modalOpen(view);
+  const inlineHistory = inlineHistoryOffered(view);
   // The empty live workspace keeps History as a place focus can go, so the
   // footer and the History shortcut stay where they will be once a Round is
   // admitted; with nothing to open, activating it only keeps focus there.
@@ -8560,9 +8557,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     state.route.at === undefined &&
     model.entries.length === 0 &&
     !modalOpen(view);
-  // Where there are Rounds, the heading names the Round chosen and opens its
-  // steps; a frozen prefix keeps its inert map, and a covered screen offers no
-  // launcher.
   const reading = inlineHistory ? historyChoice(view) : undefined;
   const historyWidth = context.wideHistoryMap ?? context.historySplit?.map;
   // Built once each: the heading's arrows reach into the same numbers and steps
@@ -17499,9 +17493,26 @@ function historyCells(label: string): number {
 /** The cells a page control takes, reserved on both sides once History pages. */
 const HISTORY_PAGE_CELLS = historyCells("‹");
 
-/** Round numbers on the inline row: every Round but the newest, which is Live. */
+/** Live owns the head number. A shorter prefix offers every admitted Round. */
 function historyRounds(view: ReplView): readonly ReplEntry[] {
-  return view.model.entries.slice(0, -1);
+  return view.model.entries.at(-1)?.order === numbered(view.navigation).at(-1)?.entry
+    ? view.model.entries.slice(0, -1) : view.model.entries;
+}
+
+/**
+ * Whether the History row offers its inline controls.
+ *
+ * A frozen position keeps the whole-file map inert. Opening the selected
+ * Round's recorded steps there brings the controls back, and they read only the
+ * frozen prefix the model is.
+ */
+function inlineHistoryOffered(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    !modalOpen(view) &&
+    view.model.entries.length > 0 &&
+    (view.state.route.at === undefined || view.state.historySteps !== undefined || view.state.historyPage !== undefined)
+  );
 }
 
 /**
@@ -17809,15 +17820,10 @@ function historyStepItems(view: ReplView, width: number): HistoryItem[] {
  * Built from the whole-file navigation, so frozen readings still show positions
  * after the selection without revealing their later outcomes. On live screens
  * the row pages through numbered Rounds; a frozen prefix keeps the inert map
- * beside Live.
+ * beside Live until the reader opens steps.
  */
 function prepareHistoryMarks(view: ReplView): (width?: number) => readonly ReplTokenRun[] {
-  if (
-    staged(view) !== undefined &&
-    !modalOpen(view) &&
-    view.state.route.at === undefined &&
-    view.model.entries.length > 0
-  ) {
+  if (inlineHistoryOffered(view)) {
     return (width) =>
       tokenRuns(
         historyItems(view, width).map((item) => ({

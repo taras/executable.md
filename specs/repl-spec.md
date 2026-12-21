@@ -2130,8 +2130,9 @@ moves to the innermost breadcrumb beside it. On successful completion the button
 final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
 itself is read, and the innermost breadcrumb of a nested reading open that
 Round's recorded steps on the History row, with focus on its first step. The
-reading, location and drafts stay as they are. A frozen position offers no
-recorded steps and refuses with the way back through `[live]`. There is no
+reading, location and drafts stay as they are. At a frozen position
+the steps are those of the frozen prefix: only the occurrences it admitted,
+numbered by it alone, and choosing one keeps the position and its inspection. There is no
 full-screen Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
@@ -2331,7 +2332,10 @@ and the numbers yield room before it does. It is where the History region
 begins: the History shortcut and Tab reach it, and Left and Right move along
 the row from there. Before any Round is admitted, the heading is a focus target
 only: activating it opens nothing and changes neither the route nor the
-reading. A frozen position keeps the map inert beside Live, and a screen with a
+reading. A frozen position keeps the map inert beside Live until the reader
+opens steps from the heading or innermost breadcrumb. The numbers then offer
+every earlier Round admitted by the prefix, including those without session
+activity. Choosing one or a step keeps the checkpoint and starts no work. A screen with a
 modal open offers no heading. Where no heading is offered, the History shortcut
 is unavailable; it never focuses `[exit]` or token usage in the heading's
 place. No trailing

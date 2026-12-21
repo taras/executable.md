@@ -282,18 +282,15 @@ describe("REPL retained readings across every terminal size", () => {
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(trail(page.screen())).toContain("Checklist");
       expect(liveLabel(page.screen())).toBeDefined();
-      // The frozen reading has no recorded steps to open, and refusing them
-      // moves neither the reading nor the location.
-      const crumbs = trail(page.screen());
-      const innermost = crumbs.lastIndexOf("›");
-      yield* page.press("›", {
-        onRow: crumbs,
-        within: { left: innermost, right: innermost + 1, top: 0, bottom: page.screen().size.rows },
-      });
-      yield* page.until("the frozen position refusing recorded steps", (one) =>
-        one.shows("a frozen position shows no recorded steps"),
-      );
-      expect(trail(page.screen())).toContain("Checklist");
+      // The frozen Round's recorded steps, read from the prefix whose Round 2
+      // is still unfinished: its nested component is a step, and choosing it
+      // keeps the reading, the checkpoint and the location.
+      yield* openRoundSteps(page);
+      expect(page.screen().rows.at(-2)).toContain("Checklist");
+      expect(liveLabel(page.screen())).toBeDefined();
+      yield* page.press("Checklist", { onRow: page.screen().rows.at(-2) ?? "" });
+      yield* page.until("the frozen nested reading", (one) => trail(one).includes("Checklist"));
+      expect(readsHistoryPosition(page.screen())).toBe(true);
       expect(yield* leaveWithLocation(page)).toBe(standing);
       expect(performed).toEqual({ reads: 0, compiles: 0, asked: 0 });
       expect(page.repl.fake.created).toEqual([]);
