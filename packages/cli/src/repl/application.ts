@@ -16800,19 +16800,15 @@ function workspaceHeadings(
   const position = readingRound
     ? `${entry.order}/${view.model.entries.length}`
     : roundStateWord(state);
-  const prompt = selectedPrompt(view);
-  const activity =
-    prompt && view.live.agent.slots.find((slot) => slot.key === prompt.key)?.activity;
   const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
-  const runningControl = head && state.style.role === "lifecycle-active";
+  // The footer says the Round is running. The header offers Follow only to a
+  // reader who has stopped following: one inspecting a definition or holding
+  // an older line by scrolling.
+  const runningControl = head && state.style.role === "lifecycle-active" && !followingLive(view);
   const completed =
     head &&
     entry.terminal?.status === "ok" &&
     (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
-  const toolAt =
-    activity?.toolCallId !== undefined && activity.finished === undefined
-      ? items.length
-      : undefined;
   if (runningControl || (completed && view.roundDocument?.inspection !== undefined)) {
     items.push(
       row(
@@ -16825,46 +16821,42 @@ function workspaceHeadings(
         { here: view.focused, button: true },
       ),
     );
-  } else {
+  } else if (!(head && state.style.role === "lifecycle-active")) {
     items.push(
       line("work:state", completed && !readingRound ? "completed" : position, state.style),
-    );
-  }
-  if (toolAt !== undefined && activity !== undefined) {
-    items.splice(
-      toolAt,
-      0,
-      line("work:state", activityLabel(activity.label, items, shown.width), state.style),
     );
   }
   return items;
 }
 
 /**
- * A running tool call's name, in the cells its header row leaves it.
+ * Whether the live Round reading is following its current instruction.
  *
- * The name is the agent's — a whole shell command, often — and nothing else
- * bounds it. The header's trailing group can take a row of its own, but that
- * row is still `width` cells: what the name may use is what the group's other
- * parts and the gaps between them leave over, and a name longer than that would
- * have the engine squeeze it onto a fraction of a cell.
+ * A reader stops following by inspecting a definition or by scrolling the
+ * reading to hold an older line, and Follow resumes it.
  */
-function activityLabel(label: string, items: readonly Described[], width?: number): string {
-  if (width === undefined) {
-    return label;
+function followingLive(view: ReplView): boolean {
+  const document = view.roundDocument;
+  if (document === undefined || document.inspection !== undefined) {
+    return false;
   }
-  const spec = WORKSPACE_HEADERS.find((header) => header.id === "work");
-  const trailing = new Set(headerKeysOf(spec?.right ?? [], items));
-  const gap = spec?.gap ?? 1;
-  // The gap the engine puts between the spacer and the group, then each part
-  // with the gap after it. Follow is drawn one cell wider than its text.
-  let room = width - gap;
-  for (const one of items.filter((item) => trailing.has(item.key))) {
-    const read = readDescription(one.description);
-    const text = measurementTextOf(read.component, read.input);
-    room -= text.length + (one.key === "work:follow" ? 1 : 0) + gap;
-  }
-  return elided(label, room);
+  const anchor = view.state.viewports.roundAnchor;
+  return anchor === undefined || anchor.reading !== entryReadingKeyOf(view.state, view.model);
+}
+
+/**
+ * The running Round's current agent tool, as the activity row names it.
+ *
+ * The latest unfinished tool call any Prompt of that entry reported, or none
+ * while its components expand without one.
+ */
+function activeTool(view: ReplView, entry: string): string | undefined {
+  return view.live.agent.slots.findLast(
+    (slot) =>
+      slot.entry === entry &&
+      slot.activity?.toolCallId !== undefined &&
+      slot.activity.finished === undefined,
+  )?.activity?.label;
 }
 
 /**
@@ -17453,16 +17445,29 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
   const running = view.live.running && view.state.route.at === undefined && open !== undefined;
   const items: Described[] = [];
   if (running) {
+    const tool = activeTool(view, open.key);
+    const status = "● Running";
+    // The tool label yields its cells before the status does.
+    const room = context.widths?.surfaceBody;
+    const label =
+      tool === undefined
+        ? undefined
+        : room === undefined
+          ? tool
+          : elided(tool, Math.max(1, room - status.length - 3 - WORKSPACE_DRAFT_GAP));
+    const activity = tokenRuns([
+      ...(label === undefined
+        ? []
+        : [
+            { text: label, token: "metadata" as const },
+            { text: " · ", token: "punctuation" as const },
+          ]),
+      { text: status, token: "lifecycle-active" },
+    ]);
     items.push(
       ...(view.state.draftOpen
         ? []
-        : [
-            line(
-              "draft:running",
-              open.key === view.state.humanRound ? "● running · user" : "● running",
-              styleOf("lifecycle-active"),
-            ),
-          ]),
+        : [line("draft:running", runText(activity), styleOf("lifecycle-active"), activity)]),
       row(
         "draft:stop",
         "Stop",
@@ -17471,6 +17476,14 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
         { here: view.focused },
       ),
     );
+  } else if (
+    !view.state.draftOpen &&
+    view.state.route.at === undefined &&
+    view.state.pinnedDocument !== undefined
+  ) {
+    // A reader pinned through settlement keeps the activity row's height, so
+    // the source they hold does not move when Running leaves.
+    items.push(line("draft:running", "", styleOf("lifecycle-active")));
   }
   if (view.state.draftOpen) {
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
@@ -18482,10 +18495,14 @@ function workspacePresentation(input: {
     return field;
   };
   /** One part of a row, exactly as wide as what it says. */
+  // The wide History holds New Round while the Round pane's own bar cannot:
+  // the editor is open there, or an inspection covers it.
+  const newRoundInHistory =
+    accepted && !modalOpen(view) && (view.state.draftOpen || inlineInspectionOpen(view));
   const offered = [
     ...of("action"),
     ...of("status"),
-    ...(accepted && !modalOpen(view) ? byKey("draft:new") : []),
+    ...(newRoundInHistory ? byKey("draft:new") : []),
   ];
   const showFooter = historyFooterVisible(view);
   const draftActions = !showFooter && outlet && !modalOpen(view) ? offered : [];
@@ -18877,6 +18894,21 @@ function workspacePresentation(input: {
             }),
           ]
         : reading),
+      // While a Round runs, its activity takes the row above the actions,
+      // right-aligned so a long tool label shortens beside Running.
+      ...(editing || byKey("draft:running").length === 0
+        ? []
+        : [
+            box({
+              id: "box:round-activity",
+              region,
+              props: partsRowProps(1, WORKSPACE_DRAFT_GAP, room),
+              children: [
+                spacer("box:round-activity:space", region),
+                ...parts(["draft:running"], region),
+              ],
+            }),
+          ]),
       box({
         id: "box:round-bar",
         region,
@@ -18891,7 +18923,11 @@ function workspacePresentation(input: {
               ...parts(["draft:close"], region),
               ...byKey("draft:send").map((one) => part(one, region)),
             ]
-          : parts(["draft:running", ...(accepted ? [] : ["draft:new"]), "draft:stop"], region),
+          : [
+              ...(newRoundInHistory ? [] : parts(["draft:new"], region)),
+              spacer("box:round-bar:space", region),
+              ...parts(["draft:stop"], region),
+            ],
       }),
     ];
   };

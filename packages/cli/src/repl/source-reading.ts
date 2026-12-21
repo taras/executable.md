@@ -390,9 +390,14 @@ export function documentLines(
     const text = part.reply ? "Reply\n\n" + (reply ?? "") + "▍" : part.text;
     const call = part.invocation;
     const observed = observation(call);
-    const badge = observed.closing ?? observed.opening;
-    const lines = call
-      ? plain(text, part.key, styleOf("source"))
+    // The brackets say the call is running, so the reading repeats no
+    // entered or active badge. A wait or an exit is still said beside it.
+    const badge = (observed.closing ?? observed.opening).filter(
+      (run) => run.token !== BADGES.enter.role && run.token !== BADGES.active.role,
+    );
+    const delimiter = call ?? part.closes;
+    const lines = delimiter
+      ? delimiterLines(plain(text, part.key, styleOf("source")), delimiter, "source")
       : written(text, part.key, styleOf("output"), formatted);
     return lines.map((one, i) => ({
       ...one,
@@ -406,10 +411,52 @@ export function documentLines(
           runs: tokenRuns([{ text: part.indent, token: "punctuation" }, ...one.runs]),
         }),
       instruction: i === 0 && part.instruction,
-      badge: i === 0 && badge.length ? badge : undefined,
+      badge: i === 0 && badge.some((run) => run.token !== "punctuation") ? badge : undefined,
       rail: observed.rail,
     }));
   });
+}
+
+/** A delimiter's lines, read as one tag so a closing bracket on a later line is found. */
+function delimiterLines<Line extends ReplReadingLine>(
+  lines: readonly Line[],
+  call: ReplOccurrence | undefined,
+  rest?: ReplPresentationRole,
+): readonly Line[] {
+  const runs = sourceDocumentRuns(lines.map((one) => one.text));
+  return lines.map((one, index) => ({
+    ...one,
+    runs: stateBrackets(runs[index] ?? one.runs, call, rest),
+  }));
+}
+
+/**
+ * A delimiter's runs with its angle brackets in its call's state: cyan while
+ * it runs, green once it returned and red when it failed. A pending or
+ * cancelled call keeps the source's own colours, and `rest` replaces every
+ * other role when the line is drawn in one.
+ */
+function stateBrackets(
+  runs: readonly ReplTokenRun[],
+  call: ReplOccurrence | undefined,
+  rest?: ReplPresentationRole,
+): readonly ReplTokenRun[] {
+  const state: ReplPresentationRole | undefined =
+    call === undefined
+      ? undefined
+      : call.phase === "settled"
+        ? "successful-outcome"
+        : call.phase === "failed"
+          ? "failed-outcome"
+          : call.phase === "cancelled"
+            ? undefined
+            : "lifecycle-active";
+  return tokenRuns(
+    runs.map((run) => ({
+      text: run.text,
+      token: run.token === "xmd-delimiter" ? (state ?? run.token) : (rest ?? run.token),
+    })),
+  );
 }
 
 function written(
@@ -713,6 +760,7 @@ class Build {
       observed.rail,
       `${prefix}:open`,
       opening,
+      call,
     );
     // What this element's enclosure holds: the fragment it generated, if it
     // admitted one, and otherwise the source its author wrote there.
@@ -745,6 +793,7 @@ class Build {
         observed.rail,
         `${prefix}:close`,
         observed.closing,
+        call,
       );
     }
   }
@@ -762,13 +811,16 @@ class Build {
     rail: ReplPresentationRole,
     prefix: string,
     badge: readonly ReplTokenRun[] | undefined,
+    call: ReplOccurrence | undefined,
   ): void {
     const shown = badge !== undefined && badge.length > 0 ? badge : undefined;
-    for (const [index, one] of text.split("\n").entries()) {
+    const pieces = text.split("\n");
+    const runs = sourceDocumentRuns(pieces);
+    for (const [index, one] of pieces.entries()) {
       this.#push({
         key: `${prefix}:${index}`,
         text: one,
-        runs: sourceRuns(one),
+        runs: stateBrackets(runs[index] ?? sourceRuns(one), call),
         rail,
         depth,
         badge: index === 0 ? shown : undefined,

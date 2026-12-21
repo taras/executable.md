@@ -92,6 +92,8 @@ export interface RoundPassage {
   readonly indent: string;
   readonly lineKeys?: readonly string[];
   readonly invocation?: ReplOccurrence;
+  /** The call a closing delimiter belongs to, which colours its brackets. */
+  readonly closes?: ReplOccurrence;
   readonly instruction?: boolean;
   readonly reply?: true;
 }
@@ -331,6 +333,7 @@ export function roundDocument(
           indentation(region.source, closing.start) +
           region.source.slice(closing.start, closing.end),
         indent,
+        closes: current,
       });
     }
     prose(end, region.end, true, false);

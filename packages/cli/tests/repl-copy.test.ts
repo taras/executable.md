@@ -971,7 +971,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     expect(composerHolds(afterExpiry, unsent)).toBe(true);
 
     // Footer controls remain usable.
-    yield* page.press("+ New Round", { onRow: "[exit]" });
+    yield* page.press("+ New Round");
     yield* page.until("footer control remained usable", (one) => one.shows("New round draft"));
   });
 

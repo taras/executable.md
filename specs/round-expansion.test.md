@@ -20,15 +20,16 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Terminal.Type text={order} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="● running · user" />
+        <Terminal.WaitForText text="● Running" />
 
         ```sh exec silent
         while [ ! -f at-root ]; do sleep 0.05; done
         ```
 
         <Repl.Panes.Round text="Saturday market order" as="root" />
-        <AssertMatch actual={root.heading} expected={/Round 1(?: · running)?\s+.*● running/} />
-        <AssertStringIncludes actual={root.bar} expected="● running" />
+        <AssertMatch actual={root.heading} expected={/Round 1(?: · running)?$/} />
+        <AssertStringIncludes actual={root.bar} expected="● Running" />
+        <AssertMatch actual={root.actions} expected={/\+ New Round\s+Stop$/} />
         <AssertEquals actual={documentTitles.filter(title => root.body.includes(title))} expected={["Saturday market order"]} />
         <AssertStringIncludes actual={root.body} expected="Mara packed two blue mugs for the morning pickup." />
         <AssertStringIncludes actual={root.body} expected="<Checkout />" />
@@ -44,8 +45,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Checkout receipt M-42" as="checkoutReceipt" />
-        <AssertMatch actual={checkoutReceipt.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s+.*● running/} />
-        <AssertStringIncludes actual={checkoutReceipt.bar} expected="● running" />
+        <AssertMatch actual={checkoutReceipt.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout$/} />
+        <AssertStringIncludes actual={checkoutReceipt.bar} expected="● Running" />
         <AssertEquals actual={documentTitles.filter(title => checkoutReceipt.body.includes(title))} expected={documentTitles.slice(0, 2)} />
         <AssertStringIncludes actual={checkoutReceipt.body} expected="Two blue mugs at $10.00 each." />
         <AssertStringIncludes actual={checkoutReceipt.body} expected="<Totals />" />
@@ -59,8 +60,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Order totals" as="totals" />
-        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/} />
-        <AssertStringIncludes actual={totals.bar} expected="● running" />
+        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals$/} />
+        <AssertStringIncludes actual={totals.bar} expected="● Running" />
         <AssertEquals actual={documentTitles.filter(title => totals.body.includes(title))} expected={documentTitles.slice(0, 3)} />
         <AssertStringIncludes actual={totals.body} expected="Merchandise subtotal: $20.00" />
         <AssertStringIncludes actual={totals.body} expected="<CalculateTax />" />
@@ -74,8 +75,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Sales tax calculation" as="calculation" />
-        <AssertMatch actual={calculation.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/} />
-        <AssertStringIncludes actual={calculation.bar} expected="● running" />
+        <AssertMatch actual={calculation.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax$/} />
+        <AssertStringIncludes actual={calculation.bar} expected="● Running" />
         <AssertEquals actual={documentTitles.filter(title => calculation.body.includes(title))} expected={documentTitles.slice(0, 4)} />
         <AssertStringIncludes actual={calculation.body} expected="Taxable amount: $20.00" />
         <AssertStringIncludes actual={calculation.body} expected="Tax rate: 8%" />
@@ -88,8 +89,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Sales tax: $1.60" as="afterTax" />
-        <AssertMatch actual={afterTax.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/} />
-        <AssertStringIncludes actual={afterTax.bar} expected="● running" />
+        <AssertMatch actual={afterTax.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals$/} />
+        <AssertStringIncludes actual={afterTax.bar} expected="● Running" />
         <AssertEquals actual={afterTax.body} expected={totals.body.replace("<CalculateTax />", "Sales tax: $1.60")} />
         <Terminal.Screenshot name="tax" />
 
@@ -100,8 +101,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Order total: $21.60" as="afterTotals" />
-        <AssertMatch actual={afterTotals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s+.*● running/} />
-        <AssertStringIncludes actual={afterTotals.bar} expected="● running" />
+        <AssertMatch actual={afterTotals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout$/} />
+        <AssertStringIncludes actual={afterTotals.bar} expected="● Running" />
         <AssertEquals actual={afterTotals.body} expected={checkoutReceipt.body.replace("<Totals />", "Order total: $21.60")} />
         <Terminal.Screenshot name="total" />
 
@@ -112,8 +113,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Receipt M-42 · Paid $21.60 for two mugs." as="afterCheckout" />
-        <AssertMatch actual={afterCheckout.heading} expected={/Round 1(?: · running)?\s+.*● running/} />
-        <AssertStringIncludes actual={afterCheckout.bar} expected="● running" />
+        <AssertMatch actual={afterCheckout.heading} expected={/Round 1(?: · running)?$/} />
+        <AssertStringIncludes actual={afterCheckout.bar} expected="● Running" />
         <AssertEquals actual={afterCheckout.body} expected={root.body.replace("<Checkout />", "Receipt M-42 · Paid $21.60 for two mugs.")} />
         <Terminal.Screenshot name="receipt" />
 
@@ -124,8 +125,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Saturday pickup schedule" as="pickup" />
-        <AssertMatch actual={pickup.heading} expected={/Round 1(?: · running)?\s*›\s*PickupWindow\s+.*● running/} />
-        <AssertStringIncludes actual={pickup.bar} expected="● running" />
+        <AssertMatch actual={pickup.heading} expected={/Round 1(?: · running)?\s*›\s*PickupWindow$/} />
+        <AssertStringIncludes actual={pickup.bar} expected="● Running" />
         <AssertEquals actual={documentTitles.filter(title => pickup.body.includes(title))} expected={[documentTitles[0], documentTitles[4]]} />
         <AssertStringIncludes actual={pickup.body} expected="The morning counter opens at 10 am." />
         <AssertStringIncludes actual={pickup.body} expected="Reserve a one-hour pickup window." />
@@ -138,8 +139,8 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         ```
 
         <Repl.Panes.Round text="Pickup confirmed for Saturday, 10–11 am." as="afterPickup" />
-        <AssertMatch actual={afterPickup.heading} expected={/Round 1(?: · running)?\s+.*● running/} />
-        <AssertStringIncludes actual={afterPickup.bar} expected="● running" />
+        <AssertMatch actual={afterPickup.heading} expected={/Round 1(?: · running)?$/} />
+        <AssertStringIncludes actual={afterPickup.bar} expected="● Running" />
         <AssertEquals actual={afterPickup.body} expected={afterCheckout.body.replace("<PickupWindow />", "Pickup confirmed for Saturday, 10–11 am.")} />
         <Terminal.Screenshot name="confirmation" />
 
@@ -179,12 +180,12 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Terminal.Type text={order} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="● running · user" />
+        <Terminal.WaitForText text="● Running" />
 
         <File path="release-root">enter Checkout</File>
         <File path="release-checkout">enter Totals</File>
         <Repl.Panes.Round text="Merchandise subtotal: $20.00" as="totals" />
-        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/} />
+        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals$/} />
 
         <Terminal.WaitForText text="› Checkout" as="ancestor" />
         <Terminal.Click at={ancestor} />
@@ -203,12 +204,12 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Repl.Panes.Round text="Checkout receipt M-42" as="pinned" />
         <AssertEquals actual={pinned.heading} expected={selected.heading} />
         <AssertEquals actual={pinned.body} expected={selected.body} />
-        <AssertStringIncludes actual={pinned.bar} expected="● running" />
+        <AssertStringIncludes actual={pinned.bar} expected="● Running" />
         <Terminal.Screenshot name="pinned-checkout" />
 
         <Terminal.Click at={pinned.control} />
         <Repl.Panes.Round text="Sales tax calculation" as="resumed" />
-        <AssertMatch actual={resumed.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/} />
+        <AssertMatch actual={resumed.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax$/} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -225,12 +226,12 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Terminal.Type text={order} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="● running · user" />
+        <Terminal.WaitForText text="● Running" />
 
         <File path="release-root">enter Checkout</File>
         <File path="release-checkout">enter Totals</File>
         <Repl.Panes.Round text="Merchandise subtotal: $20.00" as="totals" />
-        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s+.*● running/} />
+        <AssertMatch actual={totals.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals$/} />
 
         <Terminal.WaitForText text="› Totals" as="entries" />
         <Terminal.Click at={entries} />
@@ -257,12 +258,12 @@ Follow the two-mug order through the production REPL. The fixture waits at each 
         <Repl.Panes.Round text="Saturday market order" as="pinned" />
         <AssertEquals actual={pinned.heading} expected={selected.heading} />
         <AssertEquals actual={pinned.body} expected={selected.body} />
-        <AssertStringIncludes actual={pinned.bar} expected="● running" />
+        <AssertStringIncludes actual={pinned.bar} expected="● Running" />
         <Terminal.Screenshot name="pinned-root" />
 
         <Terminal.Click at={pinned.control} />
         <Repl.Panes.Round text="Sales tax calculation" as="resumed" />
-        <AssertMatch actual={resumed.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax\s+.*● running/} />
+        <AssertMatch actual={resumed.heading} expected={/Round 1(?: · running)?\s*›\s*Checkout\s*›\s*Totals\s*›\s*CalculateTax$/} />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
@@ -286,7 +287,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <Terminal.Type text={report} />
         <Terminal.WaitForText text="Submit" as="submit" />
         <Terminal.Click at={submit} />
-        <Terminal.WaitForText text="● running · user" />
+        <Terminal.WaitForText text="● Running" />
 
         ```sh exec silent
         while [ ! -f at-session ]; do sleep 0.05; done
@@ -312,6 +313,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <AssertStringIncludes actual={prefix.heading} expected="Session › Prompt" />
         <AssertStringIncludes actual={prefix.body} expected={question} />
         <AssertEquals actual={prefix.body.indexOf(question) < prefix.body.indexOf(first)} expected={true} />
+        <AssertEquals actual={prefix.bar} expected="● Running" />
         <Terminal.Screenshot name="first-delta" />
         <File path="release-2">Working</File>
 
@@ -321,7 +323,8 @@ The provider pauses between reply deltas, public activity and its final answer. 
 
         <Terminal.WaitForText text="Working" />
         <Repl.Panes.Round text={first} as="activity" />
-        <AssertStringIncludes actual={activity.heading} expected="Working" />
+        <AssertEquals actual={activity.bar} expected="Working · ● Running" />
+        <AssertEquals actual={activity.heading.includes("Working")} expected={false} />
         <AssertEquals actual={activity.body} expected={prefix.body} />
         <Terminal.Screenshot name="working" />
         <File path="release-3">second delta</File>
@@ -345,7 +348,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <AssertEquals actual={returned.heading} expected={session.heading} />
         <AssertStringIncludes actual={returned.heading} expected="Session" />
         <AssertEquals actual={returned.body} expected={session.body.replace(slot, answer)} />
-        <AssertStringIncludes actual={returned.bar} expected="● running" />
+        <AssertEquals actual={returned.bar} expected="● Running" />
         <Terminal.Screenshot name="session-after-return" />
         <File path="finish">finish</File>
         <Terminal.WaitForText text="1 ✓" />
@@ -418,7 +421,7 @@ The provider pauses between reply deltas, public activity and its final answer. 
         <Repl.Panes.Round text="End of the log." as="both" />
         <AssertEquals actual={both.body} expected={one.body.replace(slot,"Handed to Mara.")} />
         <AssertEquals actual={both.heading} expected={original.heading} />
-        <AssertStringIncludes actual={both.bar} expected="● running" />
+        <AssertStringIncludes actual={both.bar} expected="● Running" />
         <File path="finish">finish</File>
         <Terminal.WaitForText text="1 ✓" />
       </XMD.Repl>
@@ -459,7 +462,7 @@ test releases its return.
               <Terminal.Type text={entry.trimEnd()} />
               <Terminal.WaitForText text="Submit" as="submit" />
               <Terminal.Click at={submit} />
-              <Terminal.WaitForText text="● running · user" />
+              <Terminal.WaitForText text="● Running" />
 
               <Let as="invoice" value={fixture === "invoice"} />
               <Let as="first" value={invoice ? "Invoice begins." : "Packing list begins."} />
@@ -476,7 +479,10 @@ test releases its return.
               while [ ! -f at-b ]; do sleep 0.05; done
               ```
 
-              <Repl.Panes.Round text={"<B />"} phase="● ACTIVE" as="held" />
+              <Repl.Panes.Round text={"<B />"} brackets={0x7fd3e8} as="held" />
+              <AssertEquals actual={held.bar} expected="● Running" />
+              <AssertMatch actual={held.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+              <AssertEquals actual={/ACTIVE|● running/.test(held.heading + held.body)} expected={false} />
               <Terminal.Screenshot name={fixture + "-held-" + size.join("x")} />
 
               <File path="release-b">return the parcel count</File>
@@ -485,6 +491,10 @@ test releases its return.
               <Terminal.Screenshot name={fixture + "-returned-" + size.join("x")} />
               <File path="return-parent">finish the Round</File>
               <Terminal.WaitForText text="1 ✓" />
+              <Terminal.WaitForText text="Stop" present={false} />
+              <Repl.Panes.Round text="Parcel counted." as="settled" />
+              <AssertEquals actual={settled.bar} expected="" />
+              <AssertMatch actual={settled.actions} expected={/^(?:>\s*)?\+ New Round$/} />
             </XMD.Repl>
           </XMD.Build>
         </Dir>
@@ -506,11 +516,11 @@ test releases its return.
             <Terminal.Type text={"Packing begins.\n  <ParcelNote />\nPacking ends."} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
-            <Repl.Panes.Round text={"<B />"} phase="● ACTIVE" as="note" />
+            <Repl.Panes.Round text={"<B />"} brackets={0x7fd3e8} as="note" />
             <Let as="lines" value={note.body.split("\n")} />
             <Let as="margin" value={lines.find(line => line.includes("Packing begins.")).indexOf("Packing begins.")} />
             <Let as="slot" value={lines.findIndex(line => line.includes("Parcel note."))} />
-            <AssertEquals actual={lines.slice(slot,slot+3).map(line => line.slice(margin).trimEnd().split("● ACTIVE")[0].trimEnd())} expected={["  Parcel note.", "    <B />", "  End note."]} />
+            <AssertEquals actual={lines.slice(slot,slot+3).map(line => line.slice(margin).trimEnd())} expected={["  Parcel note.", "    <B />", "  End note."]} />
             <File path="release-b">return the parcel count</File>
             <Terminal.WaitForText text="1 ✓" />
           </XMD.Repl>
@@ -590,33 +600,42 @@ test releases its return.
           <Repl.Panes.Round text="Local tax rate: 8%" as="leafAgain" />
           <File path="hold-exit">pause before the call folds</File>
           <File path="release-tax-rate">start the ten-second timer</File>
-          <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="deepest" />
+          <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="deepest" />
           <Terminal.Screenshot name="active-path" />
           <Repl.Focus.SelectedWork />
           <Terminal.Key key="Enter" />
           <Repl.Panes.Round text="Invocation" as="timer" />
           <Terminal.Key key="ArrowRight" />
           <Terminal.Key key="Enter" />
-          <Repl.Panes.Round text={'<Sleep duration="10s" />'} phase="● ACTIVE" as="resumedTimer" />
+          <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="resumedTimer" />
           <Repl.Focus.SelectedWork />
           <Terminal.Resize columns={160} rows={36} />
-          <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="wide" />
+          <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="wide" />
           <Terminal.Screenshot name="taxrate-160x36" />
-          <Terminal.Hover at={wide.control} />
+          <Terminal.WaitForText text="› DemoSalesTax" as="wideSales" />
+          <Terminal.Click at={wideSales} />
+          <Repl.Panes.Round text="Markdown definition" as="widePinned" />
+          <Terminal.Hover at={widePinned.control} />
           <Terminal.WaitForText text="Follow running component" />
           <Terminal.Screenshot name="follow-160x36" />
+          <Terminal.Click at={widePinned.control} />
+          <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="wideResumed" />
           <Terminal.Hover at={{row: 0, column: 0}} />
           <Terminal.WaitForText text="Follow running component" present={false} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Rounds" as="rounds" />
           <Terminal.Click at={rounds} />
-          <Repl.Panes.Round text="<Sleep" phase="● ACTIVE" as="narrow" />
-          <Each in={[wide, narrow]} let="frame">
+          <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="narrow" />
+          <Each in={[wide, wideResumed, narrow]} let="frame">
             <AssertStringIncludes actual={frame.heading} expected={demoCalls.join(" › ")} />
+            <AssertEquals actual={frame.heading.includes("● running")} expected={false} />
+            <AssertEquals actual={frame.control} expected={undefined} />
+            <AssertEquals actual={frame.bar} expected="● Running" />
             <AssertEquals actual={frame.body.includes("<Demo")} expected={false} />
-            <AssertEquals actual={frame.body.split("● ACTIVE").length} expected={2} />
+            <AssertEquals actual={/ACTIVE|WAITING|EXIT/.test(frame.body)} expected={false} />
             <AssertEquals actual={frame.body.split("▶").length} expected={2} />
-            <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/> +● ACTIVE/} />
+            <AssertMatch actual={frame.body} expected={/▶ {2}<Sleep duration="10s" \/>$/m} />
+            <AssertEquals actual={frame.brackets.filter(one => one.foreground === 0x7fd3e8).map(one => one.line.includes('<Sleep duration="10s" />'))} expected={[true]} />
           </Each>
           <Let as="deepestLines" value={deepest.body.split("\n")} />
           <Let as="pendingSleeps" value={deepestLines.filter(line => line.includes('<Sleep duration="6s" />'))} />
@@ -626,9 +645,15 @@ test releases its return.
           <Let as="wideLines" value={wide.body.split("\n")} />
           <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
           <Terminal.Screenshot name="taxrate-72x20" />
-          <Terminal.Hover at={narrow.control} />
+          <Terminal.WaitForText text="› DemoSalesTax" as="narrowSales" />
+          <Terminal.Click at={narrowSales} />
+          <Repl.Panes.Round text="Markdown definition" as="narrowPinned" />
+          <Terminal.Hover at={narrowPinned.control} />
           <Terminal.WaitForText text="Follow running component" />
           <Terminal.Screenshot name="follow-72x20" />
+          <Terminal.Click at={narrowPinned.control} />
+          <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="narrowResumed" />
+          <AssertEquals actual={narrowResumed.control} expected={undefined} />
           <Terminal.Hover at={{row: 0, column: 0}} />
           <Terminal.WaitForText text="Follow running component" present={false} />
           <Terminal.WaitForText text="▶" as="timerRow" />
@@ -656,7 +681,7 @@ test releases its return.
           while [ ! -f tax-rate-returned ]; do sleep 0.05; done
           ```
           <Terminal.Click at={pinned.control} />
-          <Repl.Panes.Round text={'<Sleep duration="6s" />'} phase="● ACTIVE" as="returned" />
+          <Repl.Panes.Round text={'<Sleep duration="6s" />'} brackets={0x7fd3e8} as="returned" />
           <AssertEquals actual={returned.body.includes("<DemoTaxRate />")} expected={false} />
           <AssertEquals actual={/● ACTIVE|● WAITING|◀ EXIT|✓ SETTLED/.test(returned.body.split("\n").find(line => line.includes("Local tax rate: 8%")))} expected={false} />
           <Terminal.Screenshot name="salestax-return" />
@@ -838,7 +863,7 @@ test releases its return.
 
   </Each>
 
-  <Scenario title="Deepest Sleep has one badge and the complete execution breadcrumb">
+  <Scenario title="Only the deepest Sleep runs beneath the complete execution breadcrumb">
     <Given description="The five checkout definitions have expanded.">
       <File path="checkout/frames.json" as="raw" />
       <Let as="journey" value={JSON.parse(raw)} />
@@ -849,8 +874,12 @@ test releases its return.
     <Then description="Both widths show every caller in order.">
       <AssertEquals actual={frames.every(frame => frame.heading.includes(demoCalls.join(" › ")))} expected={true} />
     </Then>
-    <Then description="Only the timer has the instruction marker and active badge.">
-      <AssertEquals actual={frames.every(frame => frame.body.split("● ACTIVE").length === 2 && frame.body.split("▶").length === 2 && /▶ +<Sleep duration="10s" \/> +● ACTIVE/.test(frame.body))} expected={true} />
+    <Then description="Only the timer has the instruction marker and running brackets.">
+      <AssertEquals actual={frames.every(frame => frame.body.split("▶").length === 2 && /▶ +<Sleep duration="10s" \/>$/m.test(frame.body))} expected={true} />
+      <AssertEquals actual={frames.map(frame => frame.brackets.filter(one => one.foreground === 0x7fd3e8).length)} expected={[1, 1]} />
+    </Then>
+    <Then description="The reading repeats no active badge; the footer says Running.">
+      <AssertEquals actual={frames.map(frame => [frame.body.includes("ACTIVE"), frame.bar])} expected={[[false, "● Running"], [false, "● Running"]]} />
     </Then>
   </Scenario>
 
@@ -863,7 +892,8 @@ test releases its return.
       <Let as="body" value={journey.returned.body} />
     </When>
     <Then description="The SalesTax timer follows the returned rate.">
-      <AssertMatch actual={body} expected={/Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>[^\n]*● ACTIVE[\s\S]*Sales tax: \$1\.60/} />
+      <AssertMatch actual={body} expected={/Local tax rate: 8%[\s\S]*▶[^\n]*<Sleep duration="6s" \/>\n[\s\S]*Sales tax: \$1\.60/} />
+      <AssertEquals actual={journey.returned.brackets.filter(one => one.foreground === 0x7fd3e8).map(one => one.line.includes('<Sleep duration="6s" />'))} expected={[true]} />
     </Then>
   </Scenario>
 
@@ -876,7 +906,7 @@ test releases its return.
       <Let as="rows" value={journey.narrow.body.trimEnd().split("\n")} />
     </When>
     <Then description="The timer occupies the last document row.">
-      <AssertStringIncludes actual={rows.at(-1)} expected={"● ACTIVE"} />
+      <AssertMatch actual={rows.at(-1)} expected={/▶ +<Sleep duration="10s" \/>$/} />
     </Then>
   </Scenario>
 
@@ -999,3 +1029,145 @@ test releases its return.
     </Then>
   </Scenario>
 </TempDir>
+
+## Round activity and footer
+
+While a Round runs, the bottom of the Round pane names the active agent tool beside **● Running**, then offers **+ New Round** at the left and **Stop** at the right. Stop leaves when the Round settles.
+
+<Let as="longTool" value="Read examples/repl-bench/fixtures/round-expansion/saturday-pickup-cart-with-a-long-name.md" />
+
+<Test name="A long agent tool label shortens beside Running at 72×20" timeout="60s">
+  <TempDir>
+    <File path="tool-label">{longTool}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={72} rows={20} plugins={[checkout + "/" + directory + "/provider.ts"]}>
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.Type text={report} />
+        <Terminal.WaitForText text="Submit" as="submit" />
+        <Terminal.Click at={submit} />
+        <Terminal.WaitForText text="● Running" />
+
+        ```sh exec silent
+        while [ ! -f at-session ]; do sleep 0.05; done
+        ```
+
+        <File path="release-session">enter Prompt</File>
+
+        ```sh exec silent
+        while [ ! -f waiting-1 ]; do sleep 0.05; done
+        ```
+
+        <Repl.Panes.Round text="" as="expanding" />
+        <AssertEquals actual={expanding.bar} expected="● Running" />
+        <File path="release-1">first delta</File>
+
+        ```sh exec silent
+        while [ ! -f waiting-2 ]; do sleep 0.05; done
+        ```
+
+        <File path="release-2">long tool</File>
+
+        ```sh exec silent
+        while [ ! -f waiting-3 ]; do sleep 0.05; done
+        ```
+
+        <Terminal.WaitForText text="· ● Running" />
+        <Repl.Panes.Round text="" as="tool" />
+        <AssertMatch actual={tool.bar} expected={/^Read examples\/\S*… · ● Running$/} />
+        <AssertEquals actual={longTool.startsWith(tool.bar.split("…")[0])} expected={true} />
+        <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+        <Terminal.Screenshot name="long-tool-72x20" />
+        <File path="release-3">second delta</File>
+        <File path="release-4">settle</File>
+
+        ```sh exec silent
+        while [ ! -f returned ]; do sleep 0.05; done
+        ```
+
+        <Terminal.WaitForText text="· ● Running" present={false} />
+        <Repl.Panes.Round text="" as="returned" />
+        <AssertEquals actual={returned.bar} expected="● Running" />
+        <File path="finish">finish</File>
+        <Terminal.WaitForText text="1 ✓" />
+        <Terminal.WaitForText text="Stop" present={false} />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Let as="failing" select="code">
+~~~~xmd
+Before the missing parcel.
+
+```sh exec silent
+printf ready > at-fail
+while [ ! -f release-fail ]; do sleep 0.05; done
+```
+
+<Fail message="The parcel is missing." />
+~~~~
+</Let>
+
+<Each in={[[160, 36], [72, 20]]} let="size">
+  <Test name={"A failed Round loses Stop at " + size.join("×")} timeout="60s">
+    <TempDir>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]}>
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={failing.trimEnd()} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+
+          ```sh exec silent
+          while [ ! -f at-fail ]; do sleep 0.05; done
+          ```
+
+          <Repl.Panes.Round text="Before the missing parcel." as="held" />
+          <AssertEquals actual={held.bar} expected="● Running" />
+          <AssertMatch actual={held.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+          <Terminal.Screenshot name={"failing-" + size.join("x")} />
+          <File path="release-fail">fail</File>
+          <Terminal.WaitForText text="1 ×" />
+          <Terminal.WaitForText text="Stop" present={false} />
+          <Repl.Panes.Round text="Before the missing parcel." as="failed" />
+          <AssertStringIncludes actual={failed.heading} expected="× failed" />
+          <AssertEquals actual={failed.bar} expected="" />
+          <AssertMatch actual={failed.actions} expected={/^(?:>\s*)?\+ New Round$/} />
+          <Terminal.Screenshot name={"failed-" + size.join("x")} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
+
+<Test name="A Sidekick-started Round shows the same footer and stays linked in chat" timeout="90s">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} sidekick-agent={checkout + "/" + directory + "/sidekick-round.md"}>
+        <Terminal.Focus target="sidekick-composer" />
+        <Terminal.Type text="Count the Saturday parcels." />
+        <Terminal.Region name="sidekick-composer">
+          <Terminal.WaitForText text="Count the Saturday parcels." />
+        </Terminal.Region>
+        <Terminal.Key key="Enter" />
+
+        ```sh exec silent
+        while [ ! -f at-sidekick-round ]; do sleep 0.05; done
+        ```
+
+        <Repl.Panes.Round text="Sidekick parcel count." as="running" />
+        <AssertEquals actual={running.bar} expected="● Running" />
+        <AssertMatch actual={running.actions} expected={/^(?:>\s*)?\+ New Round\s+(?:>\s*)?Stop$/} />
+        <AssertEquals actual={running.heading.includes("● running")} expected={false} />
+        <Terminal.Screenshot name="sidekick-round-running" />
+        <File path="release-sidekick-round">finish</File>
+        <Terminal.WaitForText text="The parcel Round finished." />
+        <Terminal.WaitForText text="Stop" present={false} />
+        <Terminal.WaitForText text="[R] Round 1 · ✓ completed ›" />
+        <Terminal.Screenshot name="sidekick-round-settled" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>

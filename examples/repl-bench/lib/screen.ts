@@ -114,19 +114,22 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .join("")
           .trimEnd(),
       );
-      const bar = lines.findLastIndex((line) =>
-        /^\s*● running(?: · user)?\s+.*Stop\s*$/.test(line),
+      // A running Round's activity row, then its actions row.
+      const actions = lines.findLastIndex((line) =>
+        /^\s*(?:>\s*)?\+ New Round(?:\s+(?:>\s*)?Stop)?\s*$/.test(line),
+      );
+      const bar = lines.findLastIndex(
+        (line, index) => /● Running\s*$/.test(line) && (actions < 0 || index < actions),
       );
       const end = rows.findIndex((line) => /^\s*History\s/.test(line));
-      if (bar < 0 && end < 0) {
+      if (bar < 0 && actions < 0 && end < 0) {
         return undefined;
       }
       const channels = lines.findIndex((line) =>
         /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
       );
-      const settledBar = lines.findLastIndex((line) => /^\s*(?:>\s*)?\+ New Round\s*$/.test(line));
       const bodyEnd =
-        channels >= 0 ? channels : bar >= 0 ? bar : settledBar >= 0 ? settledBar : end - title;
+        channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
       let headingHeight = 1;
       while (
         /^\s*(?:>\s*)?(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")
@@ -155,6 +158,22 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .replace(/\s+›\s+/g, " › "),
         body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
         bar: bar < 0 ? "" : lines[bar].trim(),
+        actions: actions < 0 ? "" : lines[actions].trim(),
+        // The colour of each body row's first angle bracket, which shows its call's state.
+        brackets: lines.slice(headingHeight, bodyEnd).flatMap((line, index) => {
+          const column = line.indexOf("<");
+          return column < 0
+            ? []
+            : [
+                {
+                  line: line.trim(),
+                  foreground: foreground({
+                    row: title + headingHeight + index,
+                    column: transcriptDivider + 1 + column,
+                  }),
+                },
+              ];
+        }),
         ...(focus && { focus }),
         ...(control && { control, controlForeground: foreground(control) }),
       };

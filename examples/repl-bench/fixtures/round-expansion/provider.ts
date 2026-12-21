@@ -3,7 +3,7 @@ import type { AgentPromptEvent } from "@executablemd/agent/api";
 import { createAcpxProvider } from "@executablemd/acp";
 import { Plugin } from "@executablemd/core/api";
 import { cwd } from "@executablemd/runtime";
-import { exists, writeTextFile } from "@effectionx/fs";
+import { exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { sleep } from "effection";
 import { join } from "node:path";
 import {
@@ -36,10 +36,13 @@ export default Plugin({
           if (typeof session !== "object" || !session) {
             throw new Error("Expected a resolved Session");
           }
+          // A journey may name the tool to exercise a label longer than the pane.
+          const named = join(directory, "tool-label");
+          const label = (yield* exists(named)) ? (yield* readTextFile(named)).trim() : "Working";
           const events: AgentPromptEvent[] = [
             { type: "started", agent: "coder", session },
             { type: "text_delta", text: "Reading cart.md." },
-            { type: "tool_activity", toolCallId: "cart", label: "Working" },
+            { type: "tool_activity", toolCallId: "cart", label },
             {
               type: "text_delta",
               text: "\nThe subtotal has no starting value. An empty cart produces NaN.",

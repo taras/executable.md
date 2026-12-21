@@ -341,7 +341,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     // Each pane holds its own controls and no other pane's.
     expect(within(bounds("box:sidebar"), frame.boundsOf("conversation:tab:sessions"))).toBe(true);
     expect(within(bounds("box:transcript"), frame.boundsOf("work:crumbs"))).toBe(true);
-    expect(within(bounds("box:history"), frame.boundsOf("draft:new"))).toBe(true);
+    expect(within(bounds("box:transcript"), frame.boundsOf("draft:new"))).toBe(true);
     for (const key of ["tab:bindings", "tab:sidekick"]) {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
     }

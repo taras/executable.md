@@ -387,13 +387,14 @@ export function useDriver(options: Launch) {
             case "read-round-pane": {
               const read = (frame: ReturnType<typeof viewport>) => {
                 const reading = frame.readRoundPane();
-                const phase = command.phase;
-                if (phase === undefined) {
+                const brackets = command.brackets;
+                if (brackets === undefined) {
                   return reading?.body.includes(command.text) ? reading : undefined;
                 }
-                return reading?.body
-                  .split("\n")
-                  .some((line) => line.includes(command.text) && line.trimEnd().endsWith(phase))
+                // A call's state is the colour of its angle brackets.
+                return reading?.brackets.some(
+                  (one) => one.line.includes(command.text) && one.foreground === brackets,
+                )
                   ? reading
                   : undefined;
               };

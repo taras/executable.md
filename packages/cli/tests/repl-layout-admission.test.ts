@@ -1125,8 +1125,9 @@ describe("REPL layout: what the application admits at each size", () => {
             expect(actions.x).toBe(map.x + map.width + gap);
           }
           if (size === WIDE && count === 40) {
+            // With the editor closed, New Round sits in the Round pane above History.
             const opener = shown.boundsOf("draft:new")!;
-            expect(opener.x + opener.width).toBe(row.x + row.width);
+            expect(opener.y + opener.height).toBeLessThanOrEqual(row.y);
           }
           expect(shown.cells.get("footer:exit")).toContain("[exit]");
         });

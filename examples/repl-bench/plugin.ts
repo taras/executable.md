@@ -694,6 +694,8 @@ const sidekickActions = [
           heading: z.string(),
           body: z.string(),
           bar: z.string(),
+          actions: z.string(),
+          brackets: z.array(z.object({ line: z.string(), foreground: z.int().optional() })),
           focus: point.optional(),
           control: point.optional(),
           controlForeground: z.int().optional(),
@@ -702,12 +704,12 @@ const sidekickActions = [
           yield* action({
             action: "read-round-pane",
             text,
-            phase: z.string().optional().parse(props.phase),
+            brackets: z.int().optional().parse(props.brackets),
             timeout: yield* WaitTimeout.get(),
           }),
         );
     },
-    { text: string, phase: string },
+    { text: string, brackets: integer },
     ["text"],
   ),
   registration("Repl.Sidekick.ReadComposer", function* () {

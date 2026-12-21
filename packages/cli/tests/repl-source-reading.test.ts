@@ -185,6 +185,15 @@ function observing(occurrences: readonly Partial<ReplOccurrence>[]): ReplLifecyc
   });
 }
 
+/** The lines whose angle brackets say their call is running. */
+function runningBrackets(lines: readonly ReplReadingLine[]): readonly string[] {
+  return lines
+    .filter((line) =>
+      line.runs.some((run) => run.token === "lifecycle-active" && /[<>]/.test(run.text)),
+    )
+    .map((line) => line.text);
+}
+
 function at(offset: number) {
   return Object.freeze({
     path: "repl://entry-1",
@@ -287,11 +296,8 @@ describe("inline Round reading", () => {
 
   it("marks only the current instruction and folds the returning occurrence in place", function* () {
     const live = projection([first, second, timer]).lines;
-    expect(
-      live
-        .filter((line) => line.badge)
-        .map((line) => [line.text, line.depth, runText(line.badge!)]),
-    ).toEqual([['<Sleep duration="10s" />', 0, "● ACTIVE"]]);
+    expect(live.filter((line) => line.badge)).toEqual([]);
+    expect(runningBrackets(live)).toEqual(['<Sleep duration="10s" />']);
     expect(live.filter((line) => line.instruction).map((line) => line.text)).toEqual([
       '<Sleep duration="10s" />',
     ]);
@@ -316,7 +322,8 @@ describe("inline Round reading", () => {
       sleep,
       "Pending receipt",
     ]);
-    expect(returned.filter((line) => line.badge).map((line) => line.text)).toEqual([sleep]);
+    expect(returned.filter((line) => line.badge)).toEqual([]);
+    expect(runningBrackets(returned)).toEqual([sleep]);
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
   });
 
@@ -395,7 +402,8 @@ describe("inline Round reading", () => {
       );
       const lines = documentLines(document?.passages ?? []);
       expect(lines.map((line) => line.text)).toEqual(text.split("\n"));
-      expect(lines.filter((line) => line.badge).map((line) => line.text)).toEqual(["  <Sleep"]);
+      expect(lines.filter((line) => line.badge)).toEqual([]);
+      expect(runningBrackets(lines)).toEqual(["  <Sleep", "  />"]);
       for (const size of [WIDE, NARROW_SIZE]) {
         const prepared = yield* prepareReading(renderer, size, lines, size === WIDE ? 53 : 72);
         if (!prepared.ok) {
@@ -408,7 +416,7 @@ describe("inline Round reading", () => {
       }
     }));
 
-  it("keeps the marker and badge on the first display line of a wrapped invocation", () =>
+  it("keeps the marker on the first display line of a wrapped invocation without an active badge", () =>
     withRenderer(function* (renderer) {
       const lines = projection([first, second, timer]).lines;
       for (const width of [28, 72]) {
@@ -417,10 +425,10 @@ describe("inline Round reading", () => {
           throw prepared.error;
         }
         const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
-        const active = rows.filter((text) => text.endsWith("● ACTIVE"));
-        expect(active.length).toBe(1);
-        expect(active.map((text) => text.length)).toEqual([width]);
-        expect(rows.filter((text) => text.startsWith("▶"))).toEqual(active);
+        expect(rows.some((text) => text.includes("ACTIVE"))).toBe(false);
+        const marked = rows.filter((text) => text.startsWith("▶"));
+        expect(marked.length).toBe(1);
+        expect(marked[0]).toMatch(/^▶ +<Slee/);
         if (width === 28) {
           expect(
             prepared.value.rows.some(
@@ -507,15 +515,20 @@ describe("inline Round reading", () => {
     expect(liveTop.round?.rows[liveTop.from]?.key).toBe("instruction:entry-1#2");
   });
 
-  it("aligns badges at the inner status column across authored indentation and wrapping", () =>
+  it("aligns wait badges at the inner status column across authored indentation and wrapping", () =>
     withRenderer(function* (renderer) {
       const longCall = '<Sleep duration="10s" label="very-long-wrapped-attribute-value" />';
       const pairedText = ["<Outer>", `  ${longCall}`, `  ${sleep}`, "</Outer>"].join("\n");
       const pairedDocument = roundDocument(
         entryOf(pairedText),
         observing([
-          { name: "Outer", position: at(0) },
-          { name: "Sleep", parent: "entry-1#1", position: at(pairedText.indexOf(longCall)) },
+          { name: "Outer", position: at(0), waiting: ["expansion"] },
+          {
+            name: "Sleep",
+            parent: "entry-1#1",
+            position: at(pairedText.indexOf(longCall)),
+            waiting: ["question"],
+          },
         ]),
         undefined,
         undefined,
@@ -530,16 +543,17 @@ describe("inline Round reading", () => {
         throw new Error("Expected pending sibling line in paired Round");
       }
       expect(pendingLine.badge).toBeUndefined();
+      expect(runningBrackets(lines)).toEqual(["<Outer>", `  ${longCall}`, "</Outer>"]);
       for (const width of [42, 56]) {
         const prepared = yield* prepareReading(renderer, WIDE, lines, width);
         if (!prepared.ok) {
           throw prepared.error;
         }
         const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
-        const badged = rows.filter((text) => text.endsWith("● ACTIVE"));
+        const badged = rows.filter((text) => text.endsWith("● WAITING"));
         expect(badged.length).toBe(2);
         expect(badged.map((text) => text.length)).toEqual([width, width]);
-        expect(badged.every((text) => / ● ACTIVE$/.test(text))).toBe(true);
+        expect(badged.every((text) => / ● WAITING$/.test(text))).toBe(true);
         expect(badged[0]).toContain("<Outer>");
         expect(badged[1]).toContain("  <Sleep");
         expect(rows.filter((text) => text.startsWith("▶"))).toEqual([badged[1]]);
@@ -608,7 +622,7 @@ describe("inline Round reading", () => {
     });
   });
 
-  it("maps the follow control from running to Completed when pinned at completion", function* () {
+  it("offers the follow control only to a pinned reader, then Completed at completion", function* () {
     function followInput(state: ReturnType<typeof initialState>, model: ReplModel, live: ReplLive) {
       const built = viewFor(state, model, live, WIDE);
       if (!built.ok) {
@@ -654,11 +668,7 @@ describe("inline Round reading", () => {
       agent: NO_AGENT,
       lifecycle: activeLifecycle,
     });
-    expect(followInput(runningState, runningModel, runningLive)).toMatchObject({
-      label: "● running",
-      name: "Follow running component",
-      select: "live",
-    });
+    expect(followInput(runningState, runningModel, runningLive)).toBeUndefined();
 
     const pinnedDoc = roundDocument(
       recorded,
@@ -667,6 +677,17 @@ describe("inline Round reading", () => {
       undefined,
       roundSources(),
     );
+    expect(
+      followInput(
+        Object.freeze({ ...runningState, pinnedDocument: pinnedDoc }),
+        runningModel,
+        runningLive,
+      ),
+    ).toMatchObject({
+      label: "● running",
+      name: "Follow running component",
+      select: "live",
+    });
     const finishedEntry = entryOf(source, {
       scope: recorded.scope,
       terminal: settled("ok", "Final receipt"),

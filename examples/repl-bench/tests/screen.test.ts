@@ -115,14 +115,17 @@ Deno.test("reads the Round pane breadcrumb and body from one frame", () => {
     divider(" Sessions   Transcript", "Round 1 › Totals", " SIDEKICK"),
     divider("Sales tax", "Merchandise subtotal: $20.00", "unrelated"),
     divider("", "Sales tax: $1.60", ""),
-    divider("", " ● running · user  Stop", ""),
+    divider("", "          Read cart.md · ● Running", ""),
+    divider("", " + New Round                   Stop", ""),
     " [History]",
   ]);
   try {
     assert.deepEqual(screen.readRoundPane(), {
       heading: "Round 1 › Totals",
       body: "Merchandise subtotal: $20.00\nSales tax: $1.60",
-      bar: "● running · user  Stop",
+      bar: "Read cart.md · ● Running",
+      actions: "+ New Round                   Stop",
+      brackets: [],
     });
   } finally {
     backend.destroy();

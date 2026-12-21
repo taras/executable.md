@@ -1985,15 +1985,17 @@ An authored pair keeps its opening and closing delimiters around its content.
 The breadcrumb retains the complete entered path. Each caller keeps its
 surrounding text and pending instructions in document order.
 
-A visible entered delimiter carries its phase badge at the pane’s right inner
-edge on its first display line. Only the deepest current instruction carries
-the instruction marker. A running timer is active. A reported wait shows
-waiting. An exiting delimiter carries exit while it remains visible. On return
-the occurrence’s rendered contribution takes its slot. Pending instructions
-and returned values carry no badge.
+A visible entered delimiter shows its call's state in its angle brackets:
+cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
+Only the deepest current instruction carries the instruction marker. A running
+timer is active and carries no badge. A reported wait shows waiting, and an
+exiting delimiter carries exit while it remains visible, each at the pane’s
+right inner edge on its first display line. On return the occurrence’s rendered
+contribution takes its slot. Pending instructions and returned values carry no
+badge.
 
 A running Prompt shows its authored question and the cleared reply prefix for
-that invocation. Public tool activity is a separate status. An uncaptured
+that invocation. Public tool activity appears in the Round pane's activity row. An uncaptured
 Prompt contributes its accepted final return, even when it differs from the
 streamed text. A captured Prompt publishes its binding under the usual
 expansion rules. Reading a Round performs no component or provider work.
@@ -2006,8 +2008,10 @@ was recorded, the pane labels its verbatim source **Invocation**. The reader
 keeps the source, focus, text selection and scroll through child return,
 selected component return and Round completion.
 
-The standard button at the top right shows a static cyan (`#7fd3e8`)
-**● running**. Hovering over the button or focusing it with the keyboard displays
+While a reader is pinned — inspecting a definition or holding an older line
+by scrolling — the standard button at the top right shows a static cyan
+(`#7fd3e8`) **● running**. A reader following the live instruction sees no
+button there. Hovering over the button or focusing it with the keyboard displays
 **Follow running component** below it. Activating it follows the instruction executing at that moment
 and resumes automatic following. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
@@ -2027,8 +2031,9 @@ immediately below the question. Keep editing or Escape restores editor focus, te
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
-At 160×36, History marks the open draft with a pencil and places the single
-**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
+At 160×36, while the editor is open, History marks the open draft with a
+pencil and places the single **+ New Round** at its far right. History also
+holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
@@ -2037,8 +2042,15 @@ The compact editor keeps Exit (or Detach) and the current session actions
 reachable, including Pause during preparation, Continue while paused, and
 Answer for a waiting question. At 120×30 these controls sit in the identity
 header. At 72×20 they sit to the left of the draft actions while editing.
-The running bar offers **Stop** for that Round. Output appears on the same
-Round as it arrives. A refused submission retains the draft. Sidekick
+The bottom of the Round pane keeps **+ New Round** at its left edge while the
+editor is closed. While the Round runs, the row above it names the actual active
+agent tool beside **● Running**, as in `Read cart.md · ● Running`, right-aligned.
+Component expansion without an active tool call shows **● Running** alone. A
+long tool label shortens before it crowds Running. **Stop** for that Round sits
+at the right edge of the lower row and disappears when the Round settles,
+including after a failure. A Round the Sidekick started shows the same rows and
+stays linked from its Sidekick turn. Output appears on the same Round as it
+arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
 shows the round's `── Round n` divider alongside the conversation rows.
 
