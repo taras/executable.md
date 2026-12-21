@@ -113,7 +113,7 @@ import {
   executionRefusal,
   guidanceSentence,
   readinessOf,
-  readingReservesStatus,
+  readingColumns,
   selectedWorkLines,
   SIDEBAR_BODY,
   SIDEKICK_BODY,
@@ -7335,7 +7335,7 @@ export function* prepareFrame(
           selectedWorkLines(view, store?.formatted, store?.sourceInspections),
           widths.surfaceBody,
           store,
-          readingReservesStatus(view),
+          readingColumns(view),
         );
   // What this frame formatted is all the reading goes on holding.
   store?.formatted.settle();
