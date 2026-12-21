@@ -124,9 +124,9 @@ Deno.test("driver quotes the REPL's own failure when it exits during an action",
     assert.equal((yield* close()).code, 0);
   }));
 
-/** Hold one end signal back in the real driver for the rest of this scope. */
-function* holding(signal: "eof" | "exit", ms: number) {
-  const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS"];
+/** Hold one signal, or the rest of one read, back in the real driver for the rest of this scope. */
+function* holding(signal: "eof" | "exit" | "output", ms: number, after?: string) {
+  const names = ["BUN_OPTIONS", "REPL_BENCH_HOLD", "REPL_BENCH_HOLD_MS", "REPL_BENCH_HOLD_AFTER"];
   const saved: [string, string | undefined][] = names.map((name) => [name, Deno.env.get(name)]);
   yield* ensure(() => {
     for (const [name, value] of saved) {
@@ -142,6 +142,9 @@ function* holding(signal: "eof" | "exit", ms: number) {
   Deno.env.set("BUN_OPTIONS", "--preload=./examples/repl-bench/tests/fixtures/lifecycle-gate.ts");
   Deno.env.set("REPL_BENCH_HOLD", signal);
   Deno.env.set("REPL_BENCH_HOLD_MS", String(ms));
+  if (after !== undefined) {
+    Deno.env.set("REPL_BENCH_HOLD_AFTER", after);
+  }
 }
 
 const HELD: readonly { readonly held: "eof" | "exit"; readonly headline: string }[] = [
@@ -191,3 +194,47 @@ for (const { held, headline } of HELD) {
       assert.equal((yield* close()).code, 0);
     }));
 }
+
+Deno.test("driver reads the whole Round pane when one paint spans two PTY reads", () =>
+  run(function* () {
+    const cwd = yield* useTempDirectory("xmd-bench-driver-project-");
+    const size = { columns: 66, rows: 10 };
+    const divider = (left: string, middle: string, right: string) =>
+      left.padEnd(24) + "│" + middle.padEnd(30) + "│" + right;
+    const at = (row: number, text: string) => `\u001b[${row};1H${text}`;
+    // One paint, drawn footer first, whose body ends after the requested text.
+    const paint = [
+      "\u001b[2J",
+      at(1, " XMD REPL"),
+      at(2, divider(" Sessions   Transcript", "Round 1 › Pickup", " SIDEKICK")),
+      at(6, divider("", " + New Round", "")),
+      at(7, " [History]"),
+      at(3, divider("", "Pickup call returned", "")),
+      at(4, divider("", "Final note arrived", "")),
+    ].join("");
+    const { launch } = yield* prepareRun(cwd, size, [], {
+      command: ["sh", "-c", 'printf "%s" "$1"; exec sleep 600', "sh", paint],
+    });
+    yield* Stdio.around(
+      {
+        // deno-lint-ignore require-yield
+        *stdout() {},
+      },
+      { at: "min" },
+    );
+    // The driver sees a readable pane holding the requested text before the
+    // rest of the same paint reaches it.
+    yield* holding("output", 0, "Pickup call returned");
+    const { dispatch, close } = yield* connectDriver(launch);
+    const pane = yield* dispatch({ action: "read-round-pane", text: "Pickup call returned" });
+    assert.deepEqual(pane, {
+      heading: "Round 1 › Pickup",
+      body: "Pickup call returned\nFinal note arrived",
+      bar: "",
+      actions: "+ New Round",
+      right: 54,
+      actionsEnd: { row: 5, column: 36 },
+      brackets: [],
+    });
+    assert.equal((yield* close()).code, 0);
+  }));
