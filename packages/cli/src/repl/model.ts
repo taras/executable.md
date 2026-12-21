@@ -2137,11 +2137,12 @@ type ReplBindingMap = readonly ReplBinding[];
  * The instruction outcomes one result carries, agreed per opening delimiter.
  *
  * Read whole or not at all, like the bindings beside it. Every call must name
- * this entry, in the order it was observed and once; must be attributed to the
- * source this entry admitted; and must start at an opening delimiter there. A
- * record that says anything else is one this version cannot vouch for, and an
+ * this entry, with IDs ascending in the order the calls were first observed; must
+ * be attributed to the source this entry admitted; and must start at a `<` there.
+ * A record that says anything else is one this version cannot vouch for, and an
  * outcome it could not vouch for would be drawn as a fact about somebody's
- * document.
+ * document. A `<` that opens no instruction is accepted and never drawn: the
+ * reading colours only the elements whose opening delimiter starts there.
  */
 function readInstructionOutcomes(
   carried: Json | undefined,

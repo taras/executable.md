@@ -864,8 +864,10 @@ read back cold from the journal.
 An entry whose root settles with a document result may record, beside that
 result's output and bindings, which of its own instructions returned and which
 failed. Its document result keeps that record in an optional
-`replInstructionOutcomes` member: version `1`, then the occurrences in the order
-they settled. The REPL owns the member. It adds no durable step, no file and
+`replInstructionOutcomes` member: version `1`, then the occurrences in
+ascending entry-local lifecycle ID, which is the order their calls were first
+observed. A nested call can settle before its enclosing call, but it still
+follows it in the record. The REPL owns the member. It adds no durable step, no file and
 nothing a replay depends on. It is written into the root result before that
 result is appended, and it exists only when that append is acknowledged. An
 ordinary authored error still settles with a document result and carries the
@@ -891,8 +893,10 @@ source-coloured delimiters. An entry it shows as unfinished resumes without any
 new effect, and its eventual result carries the record. A historical prefix
 that ends before the root result sees no record. A record this version cannot
 read is an unreadable history, refused as above. That covers a wrong version or
-shape, an ID from another entry, IDs out of order, an offset that is not an
-authored opening delimiter, and an unknown outcome. Two entries with identical
+shape, an ID from another entry, IDs that do not strictly ascend, a source
+other than the admitted one, an offset outside it or not at a `<` in it, and an
+unknown outcome. An offset that starts no authored instruction colours
+nothing. Two entries with identical
 source but different outcomes produce different readings.
 
 ### Reading what an entry started with and what it handed on
