@@ -883,6 +883,46 @@ This comes from the file and from nothing else, so a later entry begins from the
 same values whether the earlier ones ran a moment ago in this process or were
 read back cold from the journal.
 
+### What a settled entry recorded about its instructions
+
+An entry whose root settles with a document result may record, beside that
+result's output and bindings, which of its own instructions returned and which
+failed. Its document result keeps that record in an optional
+`replInstructionOutcomes` member: version `1`, then the occurrences in
+ascending entry-local lifecycle ID, which is the order their calls were first
+observed. A nested call can settle before its enclosing call, but it still
+follows it in the record. The REPL owns the member. It adds no durable step, no file and
+nothing a replay depends on. It is written into the root result before that
+result is appended, and it exists only when that append is acknowledged. An
+ordinary authored error still settles with a document result and carries the
+record. A root that fails at the protocol level, or one that was cancelled,
+records nothing.
+
+An occurrence names its entry-local lifecycle ID, the source it was authored in,
+the offset of its opening delimiter in that source, and `ok` or `err`. Its
+outcome is the one its call completed with after dispatch and cleanup. A
+cleanup that fails makes the occurrence `err`. Only instructions authored in
+the entry's own admitted source are recorded, including nested ones. An
+imported definition or generated text is never recorded, even where its offset
+coincides with an authored one. An instruction that never settled, or was
+cancelled, has no occurrence. When one authored instruction settles more than
+once, its delimiters take an outcome colour only if every occurrence agrees.
+
+A settled reading colours an authored instruction's angle brackets from this
+record: green when it returned and red when it failed. An instruction the
+record does not name, and every instruction of an entry without a record, keeps
+the source colour. The same applies to a reopened file and to one read cold page
+by page. A history written before the record existed opens normally with
+source-coloured delimiters. An entry it shows as unfinished resumes without any
+new effect, and its eventual result carries the record. A historical prefix
+that ends before the root result sees no record. A record this version cannot
+read is an unreadable history, refused as above. That covers a wrong version or
+shape, an ID from another entry, IDs that do not strictly ascend, a source
+other than the admitted one, an offset outside it or not at a `<` in it, and an
+unknown outcome. An offset that starts no authored instruction colours
+nothing. Two entries with identical
+source but different outcomes produce different readings.
+
 ### Reading what an entry started with and what it handed on
 
 Select an entry, open the Bindings tab, and the pane shows that entry's
@@ -2017,15 +2057,19 @@ An authored pair keeps its opening and closing delimiters around its content.
 The breadcrumb retains the complete entered path. Each caller keeps its
 surrounding text and pending instructions in document order.
 
-A visible entered delimiter carries its phase badge at the pane’s right inner
-edge on its first display line. Only the deepest current instruction carries
-the instruction marker. A running timer is active. A reported wait shows
-waiting. An exiting delimiter carries exit while it remains visible. On return
-the occurrence’s rendered contribution takes its slot. Pending instructions
-and returned values carry no badge.
+A visible entered delimiter shows its call's state in its angle brackets:
+cyan (`#7fd3e8`) while it runs, green after it returns and red when it fails.
+Once the Round settles, its delimiters show the outcomes [its root result
+recorded](#what-a-settled-entry-recorded-about-its-instructions).
+Only the deepest current instruction carries the instruction marker. A running
+timer is active and carries no badge. A reported wait shows waiting, and an
+exiting delimiter carries exit while it remains visible, each at the pane’s
+right inner edge on its first display line. On return the occurrence’s rendered
+contribution takes its slot. Pending instructions and returned values carry no
+badge.
 
 A running Prompt shows its authored question and the cleared reply prefix for
-that invocation. Public tool activity is a separate status. An uncaptured
+that invocation. Public tool activity appears in the Round pane's activity row. An uncaptured
 Prompt contributes its accepted final return, even when it differs from the
 streamed text. A captured Prompt publishes its binding under the usual
 expansion rules. Reading a Round performs no component or provider work.
@@ -2038,9 +2082,14 @@ was recorded, the pane labels its verbatim source **Invocation**. The reader
 keeps the source, focus, text selection and scroll through child return,
 selected component return and Round completion.
 
-The standard button at the top right shows a static cyan (`#7fd3e8`)
-**● running**. Activating it follows the instruction executing at that moment
-and resumes automatic following. On successful completion the button reads
+While a reader is pinned — inspecting a definition or holding an older line
+by scrolling — the standard button at the top right shows a static cyan
+(`#7fd3e8`) **● running**. A reader following the live instruction sees no
+button there, and neither does a reader of a running Round that has no
+projected reading to follow. Hovering over the button or focusing it with the keyboard displays
+**Follow running component** below it. Activating it follows the instruction executing at that moment
+and resumes automatic following. The button then leaves, and keyboard focus
+moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
 final Output. The selected innermost breadcrumb opens the Entries catalog and
 regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
@@ -2058,8 +2107,9 @@ immediately below the question. Keep editing or Escape restores editor focus, te
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
-At 160×36, History marks the open draft with a pencil and places the single
-**+ New Round** at its far right. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
+At 160×36, while the editor is open, History marks the open draft with a
+pencil and places the single **+ New Round** at its far right. History also
+holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer contributes no focus targets. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
@@ -2068,8 +2118,17 @@ The compact editor keeps Exit (or Detach) and the current session actions
 reachable, including Pause during preparation, Continue while paused, and
 Answer for a waiting question. At 120×30 these controls sit in the identity
 header. At 72×20 they sit to the left of the draft actions while editing.
-The running bar offers **Stop** for that Round. Output appears on the same
-Round as it arrives. A refused submission retains the draft. Sidekick
+The bottom of the Round pane keeps **+ New Round** at its left edge while the
+editor is closed. While the Round runs, the row above it names the actual active
+agent tool beside **● Running**, as in `Read cart.md · ● Running`, right-aligned.
+Component expansion without an active tool call shows **● Running** alone. A
+long tool label shortens before it crowds Running. **Stop** for that Round sits
+on the lower row directly below **● Running**: both rows span the pane from its
+left edge to one cell short of its right, so Running and Stop end in the same
+column with exactly one pane cell after them, at every size. Stop disappears
+when the Round settles, including after a failure. A Round the Sidekick started shows the same rows and
+stays linked from its Sidekick turn. Output appears on the same Round as it
+arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
 shows the round's `── Round n` divider alongside the conversation rows.
 

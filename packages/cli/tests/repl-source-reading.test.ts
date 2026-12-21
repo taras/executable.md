@@ -52,22 +52,30 @@ import {
   reserveFor,
 } from "../src/repl/fitting.ts";
 import type { ReplFittedLine, ReplPreparedReading } from "../src/repl/fitting.ts";
-import { useCountingRenderer, usePresenter, windowOf } from "./fixtures/repl/presentation.ts";
+import {
+  measuringContext,
+  useCountingRenderer,
+  usePresenter,
+  windowOf,
+} from "./fixtures/repl/presentation.ts";
 import type { ReplCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplRenderer } from "../src/repl/renderer.ts";
-import { runText, tokenRuns } from "../src/repl/description.ts";
+import { fields, readDescription, runText, tokenRuns } from "../src/repl/description.ts";
+import type { ReplDescription } from "../src/repl/description.ts";
+import type { ReplAction } from "../src/repl/components/actions.ts";
 import { roundDocument, roundSources } from "../src/repl/round-document.ts";
 import { NO_LIFECYCLE } from "../src/repl/lifecycle.ts";
 import type { ReplLifecycleReading, ReplOccurrence } from "../src/repl/lifecycle.ts";
 import type { ReplEntry, ReplModel, ReplScope, ReplTerminal } from "../src/repl/model.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { LIFECYCLE, RAIL } from "./fixtures/repl/reference-style.ts";
-import { REPL_PALETTE, runStyleOf } from "../src/repl/presentation-style.ts";
+import { REPL_PALETTE, runStyleOf, styleOf } from "../src/repl/presentation-style.ts";
 import {
   focusSettled,
   initialState,
   NO_AGENT,
+  presentationFor,
   READING_WINDOW,
   reduceRepl,
   readingReservesStatus,
@@ -180,6 +188,15 @@ function observing(occurrences: readonly Partial<ReplOccurrence>[]): ReplLifecyc
   });
 }
 
+/** The lines whose angle brackets say their call is running. */
+function runningBrackets(lines: readonly ReplReadingLine[]): readonly string[] {
+  return lines
+    .filter((line) =>
+      line.runs.some((run) => run.token === "lifecycle-active" && /[<>]/.test(run.text)),
+    )
+    .map((line) => line.text);
+}
+
 function at(offset: number) {
   return Object.freeze({
     path: "repl://entry-1",
@@ -282,11 +299,8 @@ describe("inline Round reading", () => {
 
   it("marks only the current instruction and folds the returning occurrence in place", function* () {
     const live = projection([first, second, timer]).lines;
-    expect(
-      live
-        .filter((line) => line.badge)
-        .map((line) => [line.text, line.depth, runText(line.badge!)]),
-    ).toEqual([['<Sleep duration="10s" />', 0, "● ACTIVE"]]);
+    expect(live.filter((line) => line.badge)).toEqual([]);
+    expect(runningBrackets(live)).toEqual(['<Sleep duration="10s" />']);
     expect(live.filter((line) => line.instruction).map((line) => line.text)).toEqual([
       '<Sleep duration="10s" />',
     ]);
@@ -311,8 +325,72 @@ describe("inline Round reading", () => {
       sleep,
       "Pending receipt",
     ]);
-    expect(returned.filter((line) => line.badge).map((line) => line.text)).toEqual([sleep]);
+    expect(returned.filter((line) => line.badge)).toEqual([]);
+    expect(runningBrackets(returned)).toEqual([sleep]);
     expect(live.at(-1)?.key).toBe(returned.at(-1)?.key);
+  });
+
+  it("reads the caller’s Markdown child through two forwarding definitions", function* () {
+    const source = "<C>\n  <B />\n</C>";
+    const content = "<Content />";
+    const c = scope({
+      kind: "component",
+      key: "C-1",
+      name: "C",
+      path: "C.md",
+      position: at(0),
+      source: "<D>\n  <Content />\n</D>",
+      scopes: [
+        scope({
+          kind: "component",
+          key: "D-1",
+          name: "D",
+          source: content,
+          path: "D.md",
+          position: { ...at(0), path: "C.md" },
+        }),
+      ],
+    });
+    const b = scope({
+      kind: "component",
+      key: "B-1",
+      name: "B",
+      path: "B.md",
+      position: at(source.indexOf("<B")),
+      source: "<CountParcel />",
+    });
+    const entry = entryOf(source, { scope: scope({ source, scopes: [c, b] }) });
+    const calls = [
+      { name: "C", position: c.position },
+      { name: "D", parent: "entry-1#1", position: c.scopes[0].position },
+      { name: "B", parent: "entry-1#2", position: b.position },
+      { name: "CountParcel", parent: "entry-1#3", position: { ...at(0), path: "B.md" } },
+    ];
+    const sources = roundSources();
+    const live = roundDocument(entry, observing(calls), undefined, undefined, sources);
+    expect(live?.crumbs.map((crumb) => crumb.name)).toEqual([
+      "Round 1",
+      "C",
+      "D",
+      "B",
+      "CountParcel",
+    ]);
+    expect(live?.crumbs.find((crumb) => crumb.name === "B")?.scopes).toEqual(["entry-1", "B-1"]);
+    expect(documentLines(live?.passages ?? []).map((line) => line.text)).toEqual([
+      "<C>",
+      "  <CountParcel />",
+      "</C>",
+    ]);
+    const returned = observing(
+      calls.map((call, i) =>
+        i === 0 ? call : { ...call, phase: "settled", rendered: "Parcel counted." },
+      ),
+    );
+    expect(
+      documentLines(
+        roundDocument(entry, returned, undefined, undefined, sources)?.passages ?? [],
+      ).map((line) => line.text),
+    ).toEqual(["<C>", "  Parcel counted.", "</C>"]);
   });
 
   it("preserves the authored columns of a multiline delimiter at both sizes", () =>
@@ -327,7 +405,8 @@ describe("inline Round reading", () => {
       );
       const lines = documentLines(document?.passages ?? []);
       expect(lines.map((line) => line.text)).toEqual(text.split("\n"));
-      expect(lines.filter((line) => line.badge).map((line) => line.text)).toEqual(["  <Sleep"]);
+      expect(lines.filter((line) => line.badge)).toEqual([]);
+      expect(runningBrackets(lines)).toEqual(["  <Sleep", "  />"]);
       for (const size of [WIDE, NARROW_SIZE]) {
         const prepared = yield* prepareReading(renderer, size, lines, size === WIDE ? 53 : 72);
         if (!prepared.ok) {
@@ -340,7 +419,7 @@ describe("inline Round reading", () => {
       }
     }));
 
-  it("keeps the marker and badge on the first display line of a wrapped invocation", () =>
+  it("keeps the marker on the first display line of a wrapped invocation without an active badge", () =>
     withRenderer(function* (renderer) {
       const lines = projection([first, second, timer]).lines;
       for (const width of [28, 72]) {
@@ -349,10 +428,10 @@ describe("inline Round reading", () => {
           throw prepared.error;
         }
         const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
-        const active = rows.filter((text) => text.endsWith("● ACTIVE"));
-        expect(active.length).toBe(1);
-        expect(active.map((text) => text.length)).toEqual([width]);
-        expect(rows.filter((text) => text.startsWith("▶"))).toEqual(active);
+        expect(rows.some((text) => text.includes("ACTIVE"))).toBe(false);
+        const marked = rows.filter((text) => text.startsWith("▶"));
+        expect(marked.length).toBe(1);
+        expect(marked[0]).toMatch(/^▶ +<Slee/);
         if (width === 28) {
           expect(
             prepared.value.rows.some(
@@ -427,7 +506,82 @@ describe("inline Round reading", () => {
     );
     expect(folded.from).toBeLessThan(held.from);
     expect(presenter.grid.rows()[pendingRow]).toContain(pending);
+
+    // Resuming live follow clears the manual anchor and moves upward only far
+    // enough to place the earlier instruction on the first visible row.
+    const resumed = reduceRepl(scrolled, { kind: "go-live" }, live.model, live.live, before).state;
+    expect(resumed.viewports.roundAnchor).toBeUndefined();
+    const liveTop = windowOf(
+      (yield* presenter.commit(view(entered, resumed))).committed.admission,
+      READING_WINDOW,
+    );
+    expect(liveTop.round?.rows[liveTop.from]?.key).toBe("instruction:entry-1#2");
   });
+
+  it("aligns wait badges at the inner status column across authored indentation and wrapping", () =>
+    withRenderer(function* (renderer) {
+      const longCall = '<Sleep duration="10s" label="very-long-wrapped-attribute-value" />';
+      const pairedText = ["<Outer>", `  ${longCall}`, `  ${sleep}`, "</Outer>"].join("\n");
+      const pairedDocument = roundDocument(
+        entryOf(pairedText),
+        observing([
+          { name: "Outer", position: at(0), waiting: ["expansion"] },
+          {
+            name: "Sleep",
+            parent: "entry-1#1",
+            position: at(pairedText.indexOf(longCall)),
+            waiting: ["question"],
+          },
+        ]),
+        undefined,
+        undefined,
+        roundSources(),
+      );
+      if (pairedDocument === undefined) {
+        throw new Error("Expected a reading for the paired Round");
+      }
+      const lines = documentLines(pairedDocument.passages);
+      const pendingLine = lines.find((line) => line.text === `  ${sleep}`);
+      if (pendingLine === undefined) {
+        throw new Error("Expected pending sibling line in paired Round");
+      }
+      expect(pendingLine.badge).toBeUndefined();
+      expect(runningBrackets(lines)).toEqual(["<Outer>", `  ${longCall}`, "</Outer>"]);
+      for (const width of [42, 56]) {
+        const prepared = yield* prepareReading(renderer, WIDE, lines, width);
+        if (!prepared.ok) {
+          throw prepared.error;
+        }
+        const rows = prepared.value.rows.map((row) => runText(readingRuns(prepared.value, row)));
+        const badged = rows.filter((text) => text.endsWith("● WAITING"));
+        expect(badged.length).toBe(2);
+        expect(badged.map((text) => text.length)).toEqual([width, width]);
+        expect(badged.every((text) => / ● WAITING$/.test(text))).toBe(true);
+        expect(badged[0]).toContain("<Outer>");
+        expect(badged[1]).toContain("  <Sleep");
+        expect(rows.filter((text) => text.startsWith("▶"))).toEqual([badged[1]]);
+        expect(
+          prepared.value.rows.some(
+            (row) => row.line === "instruction:entry-1#2" && row.continuation,
+          ),
+        ).toBe(true);
+        expect(
+          prepared.value.rows
+            .filter((row) => row.continuation)
+            .every((row) => row.badge === undefined),
+        ).toBe(true);
+        expect(recovered(prepared.value).get(pendingLine.key)).toBe(`  ${sleep}`);
+        const pendingPrepared = prepared.value.rows.filter((row) => row.line === pendingLine.key);
+        expect(pendingPrepared.length).toBeGreaterThan(0);
+        if (width === 56) {
+          expect(pendingPrepared.length).toBe(1);
+        }
+        expect(pendingPrepared.every((row) => row.badge === undefined)).toBe(true);
+        expect(
+          pendingPrepared.every((row) => !runText(readingRuns(prepared.value, row)).includes("●")),
+        ).toBe(true);
+      }
+    }));
 
   it("reads the recorded definition and identifies a call without a recorded definition", function* () {
     const calls = [first, second, timer];
@@ -441,6 +595,146 @@ describe("inline Round reading", () => {
       source: '<Sleep duration="10s" />',
       passages: [],
     });
+    const tsSource = "<TaxRate />";
+    const tsEntry = entryOf(tsSource, {
+      scope: scope({
+        source: tsSource,
+        scopes: [
+          scope({
+            kind: "component",
+            name: "TaxRate",
+            key: "tax-rate-ts",
+            path: "TaxRate.ts",
+            source: "export default function TaxRate() { return '8%'; }",
+            position: at(0),
+          }),
+        ],
+      }),
+    });
+    const tsDocument = roundDocument(
+      tsEntry,
+      observing([{ name: "TaxRate", position: at(0) }]),
+      "entry-1#1",
+      undefined,
+      roundSources(),
+    );
+    expect(tsDocument).toMatchObject({
+      inspection: "Invocation",
+      source: tsSource,
+      passages: [],
+    });
+  });
+
+  it("offers the follow control only to a pinned reader, then Completed at completion", function* () {
+    function followInput(state: ReturnType<typeof initialState>, model: ReplModel, live: ReplLive) {
+      const built = viewFor(state, model, live, WIDE);
+      if (!built.ok) {
+        throw built.error;
+      }
+      const view = withWorkspace(built.value, workspaceOf(model));
+      const stack: ReplDescription<ReplAction>[] = [
+        ...presentationFor(view, measuringContext(WIDE)).descriptions,
+      ];
+      for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
+        const read = readDescription(current);
+        if (read.key === "work:follow") {
+          return fields(read.input);
+        }
+        stack.push(...read.children);
+      }
+      return undefined;
+    }
+
+    const activeLifecycle = observing([first, second, timer]);
+    const runningModel: ReplModel = Object.freeze({
+      selection: undefined,
+      head: true,
+      entries: Object.freeze([recorded]),
+      settled: false,
+      terminal: undefined,
+      checkpoints: Object.freeze([]),
+      transcript: Object.freeze([]),
+      turns: Object.freeze([]),
+      sessions: Object.freeze([]),
+    });
+    const base = initialState("exec-1");
+    const runningState = Object.freeze({
+      ...base,
+      route: Object.freeze({ ...base.route, scopes: Object.freeze([recorded.key]) }),
+    });
+    const runningLive: ReplLive = Object.freeze({
+      output: "",
+      question: undefined,
+      expansion: "playing",
+      pausable: false,
+      running: true,
+      agent: NO_AGENT,
+      lifecycle: activeLifecycle,
+    });
+    expect(followInput(runningState, runningModel, runningLive)).toBeUndefined();
+
+    // A running call the document cannot place leaves no projected document,
+    // and no anchor to scroll away from: the footer says Running, the header
+    // offers nothing to resume.
+    const unplaced = observing([{ name: "Sleep", position: at(source.length + 40) }]);
+    expect(roundDocument(recorded, unplaced, undefined, undefined, roundSources())).toBeUndefined();
+    expect(
+      followInput(
+        runningState,
+        runningModel,
+        Object.freeze({ ...runningLive, lifecycle: unplaced }),
+      ),
+    ).toBeUndefined();
+
+    const pinnedDoc = roundDocument(
+      recorded,
+      activeLifecycle,
+      "entry-1#2",
+      undefined,
+      roundSources(),
+    );
+    expect(
+      followInput(
+        Object.freeze({ ...runningState, pinnedDocument: pinnedDoc }),
+        runningModel,
+        runningLive,
+      ),
+    ).toMatchObject({
+      label: "● running",
+      name: "Follow running component",
+      select: "live",
+    });
+    const finishedEntry = entryOf(source, {
+      scope: recorded.scope,
+      terminal: settled("ok", "Final receipt"),
+      settled: true,
+    });
+    const finishedModel: ReplModel = Object.freeze({
+      ...runningModel,
+      entries: Object.freeze([finishedEntry]),
+      settled: true,
+      terminal: finishedEntry.terminal,
+    });
+    const finishedLive: ReplLive = Object.freeze({
+      ...runningLive,
+      running: false,
+      lifecycle: NO_LIFECYCLE,
+    });
+    const pinnedState = Object.freeze({ ...runningState, pinnedDocument: pinnedDoc });
+    expect(followInput(pinnedState, finishedModel, finishedLive)).toMatchObject({
+      label: "Completed",
+      select: "read-round",
+      entry: finishedEntry.key,
+      tab: "output",
+    });
+    const opened = reduceRepl(
+      pinnedState,
+      { kind: "read-round", entry: finishedEntry.key, tab: "output" },
+      finishedModel,
+      finishedLive,
+    ).state;
+    expect(opened.pinnedDocument).toBeUndefined();
+    expect(opened.route.tab).toBe("output");
   });
 });
 
@@ -471,6 +765,140 @@ function rightAligned(prepared: ReplPreparedReading): readonly boolean[] {
   }
   return ends;
 }
+
+/** Each bracketed line, with the role of every angle-bracket run on it. */
+function bracketRoles(lines: readonly ReplReadingLine[]) {
+  return lines.flatMap((line) => {
+    const marks = line.runs.filter((run) => /^[</>]+$/.test(run.text)).map((run) => run.token);
+    return marks.length === 0 ? [] : [[line.text.trim(), marks] as const];
+  });
+}
+
+describe("recorded instruction outcomes in a settled reading", () => {
+  const SOURCE = '<Each in={[1, 2]} let="n">\n<Json value={n} />\n</Each>\n\n<Json value={3} />\n';
+  const INNER = SOURCE.indexOf("<Json");
+  const LAST = SOURCE.lastIndexOf("<Json");
+
+  function finished(instructions: ReplTerminal["instructions"], source = SOURCE): ReplEntry {
+    return entryOf(source, {
+      scope: scope({ source }),
+      terminal: Object.freeze({ ...settled("err", ""), ...(instructions && { instructions }) }),
+      settled: true,
+    });
+  }
+
+  const recorded = [
+    { offset: 0, outcome: "ok" as const },
+    { offset: INNER, outcome: "err" as const },
+  ];
+  const expected = [
+    ['<Each in={[1, 2]} let="n">', ["successful-outcome", "successful-outcome"]],
+    ["<Json value={n} />", ["failed-outcome", "failed-outcome"]],
+    ["</Each>", ["successful-outcome", "successful-outcome"]],
+    ["<Json value={3} />", ["xmd-delimiter", "xmd-delimiter"]],
+  ];
+
+  it("colours each recorded instruction where the formatter moved it, and no other", function* () {
+    const reading = entryReading({
+      tab: "source",
+      entry: finished(recorded),
+      lifecycle: NO_LIFECYCLE,
+      live: "",
+      inspected: false,
+    });
+    // The formatter indents the nested call by two cells; its brackets follow.
+    expect(reading.source.lines.map((line) => line.text)).toContain("  <Json value={n} />");
+    expect(bracketRoles(reading.source.lines)).toEqual(expected);
+    // The same at a retained history position, and in the untabbed reading.
+    for (const request of [
+      { tab: "source" as const, inspected: true },
+      { tab: undefined, inspected: false },
+    ]) {
+      const other = entryReading({
+        ...request,
+        entry: finished(recorded),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+      });
+      expect(bracketRoles(other.source.lines)).toEqual(expected);
+    }
+  });
+
+  it("keeps source colours where nothing is recorded", function* () {
+    for (const instructions of [undefined, Object.freeze([])]) {
+      const reading = entryReading({
+        tab: "source",
+        entry: finished(instructions),
+        lifecycle: NO_LIFECYCLE,
+        live: "",
+        inspected: false,
+      });
+      expect(bracketRoles(reading.source.lines).flatMap(([, marks]) => marks)).toEqual(
+        Array(8).fill("xmd-delimiter"),
+      );
+    }
+  });
+
+  it("does not colour a generated element whose offset coincides with a recorded one", function* () {
+    const source = '<Evaluate lang="ts">\nconst x = 1;\n</Evaluate>\n';
+    const fragment = '<Elicit as="q" />\n';
+    const generated = scope({
+      key: "entry-1/generated-1",
+      kind: "generated",
+      name: "generated",
+      marker: "g1",
+      source: fragment,
+      position: Object.freeze({
+        path: "repl://entry-1",
+        generatedSource: undefined,
+        offset: 0,
+        line: 1,
+        column: 1,
+      }),
+    });
+    const entry = entryOf(source, {
+      scope: scope({
+        source,
+        generated: Object.freeze([
+          Object.freeze({
+            marker: "g1",
+            source: fragment,
+            decision: "admitted",
+            construct: undefined,
+          }),
+        ]),
+        scopes: Object.freeze([generated]),
+      }),
+      terminal: Object.freeze({
+        ...settled("ok", ""),
+        instructions: Object.freeze([{ offset: 0, outcome: "ok" as const }]),
+      }),
+      settled: true,
+    });
+    const reading = entryReading({ entry, lifecycle: NO_LIFECYCLE, live: "", inspected: false });
+    expect(bracketRoles(reading.source.lines)).toEqual([
+      ['<Evaluate lang="ts">', ["successful-outcome", "successful-outcome"]],
+      ['<Elicit as="q" />', ["xmd-delimiter", "xmd-delimiter"]],
+      ["</Evaluate>", ["successful-outcome", "successful-outcome"]],
+    ]);
+  });
+
+  it("reads identical source with different outcomes as two readings", function* () {
+    const store = createSourceInspectionStore();
+    const style = styleOf("source");
+    const first = store.settledSource(SOURCE, style, recorded);
+    expect(store.settledSource(SOURCE, style, recorded)).toBe(first);
+    const other = store.settledSource(SOURCE, style, [{ offset: LAST, outcome: "ok" }]);
+    expect(other).not.toBe(first);
+    expect(bracketRoles(other).map(([, marks]) => marks[0])).toEqual([
+      "xmd-delimiter",
+      "xmd-delimiter",
+      "xmd-delimiter",
+      "successful-outcome",
+    ]);
+    expect(bracketRoles(store.settledSource(SOURCE, style, recorded))).toEqual(expected);
+  });
+});
 
 describe("the reading one entry is shown as", () => {
   describe("S1 generated source replaces its producer where it was written", () => {

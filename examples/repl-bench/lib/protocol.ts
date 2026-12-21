@@ -40,7 +40,7 @@ export const command = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("read-round-pane"),
     text: z.string(),
-    phase: z.string().optional(),
+    brackets: z.int().optional(),
     timeout: z.int().positive().optional(),
   }),
   z.object({
@@ -53,6 +53,7 @@ export const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("type"), text: z.string() }),
   z.object({ action: z.literal("key"), key: z.string().min(1) }),
   z.object({ action: z.literal("click"), at: point }),
+  z.object({ action: z.literal("hover"), at: point }),
   z.object({
     action: z.literal("scroll"),
     delta: z.int(),

@@ -48,7 +48,13 @@ import { parseReplLocalRecord, REPL_REPOSITORY_LOCAL } from "./repositories/reco
 import { projectUsage, type ReplUsage } from "./usage.ts";
 import type { Close, DurableEvent, Json, Yield } from "@executablemd/durable-streams";
 
-import { entryKey, entryMarker, partitionEntrySegments } from "./entries.ts";
+import {
+  entryKey,
+  entryMarker,
+  partitionEntrySegments,
+  REPL_INSTRUCTION_OUTCOMES,
+  REPL_INSTRUCTION_OUTCOMES_VERSION,
+} from "./entries.ts";
 import type { EntrySegment } from "./entries.ts";
 import { plainFrozenJson } from "./retained-bindings.ts";
 
@@ -284,6 +290,22 @@ export interface ReplTerminal {
    * which says this outcome supplied no byproduct, not that its root was empty.
    */
   readonly bindings?: readonly ReplBinding[];
+  /**
+   * What the entry's own authored instructions completed with, by the offset of
+   * each one's opening delimiter in the admitted source.
+   *
+   * Only an offset whose every observed call agreed is here, so an instruction
+   * that ran more than once with different outcomes, one that never ran and one
+   * a result older than this evidence says nothing about are all absent. Absence
+   * is "not known", never "did not run".
+   */
+  readonly instructions?: readonly ReplInstructionOutcome[];
+}
+
+/** One authored instruction's agreed outcome, by its opening delimiter. */
+export interface ReplInstructionOutcome {
+  readonly offset: number;
+  readonly outcome: "ok" | "err";
 }
 
 /** One semantic transcript row. Never a record dump. */
@@ -940,7 +962,11 @@ function buildEntry(
         transcript.push({ kind: "effect", marker, type: "close", status: event.result.status });
         continue;
       }
-      const settled = readSettlement(event, readBinding);
+      const settled = readSettlement(event, readBinding, {
+        key: segment.key,
+        path: entry.path,
+        source: entry.source,
+      });
       if (settled === undefined) {
         return Err(
           new ReplProjectionError(
@@ -2024,6 +2050,7 @@ function readAdmission(event: Yield): Omit<ReplGenerated, "marker"> | undefined 
 function readSettlement(
   event: Close,
   readBinding: (value: Json) => Json,
+  admitted: { readonly key: string; readonly path: string; readonly source: string },
 ): ReplTerminal | undefined {
   if (event.result.status === "cancelled") {
     return { status: "cancelled", output: "", message: undefined };
@@ -2049,7 +2076,14 @@ function readSettlement(
   if (bindings === MALFORMED) {
     return undefined;
   }
-  const carried = bindings === undefined ? {} : { bindings };
+  const instructions = readInstructionOutcomes(record[REPL_INSTRUCTION_OUTCOMES], admitted);
+  if (instructions === MALFORMED) {
+    return undefined;
+  }
+  const carried = {
+    ...(bindings === undefined ? {} : { bindings }),
+    ...(instructions === undefined ? {} : { instructions }),
+  };
   if (status === "ok") {
     return { status, output, message: undefined, ...carried };
   }
@@ -2098,6 +2132,68 @@ function readResultBindings(
 
 /** One entry's computed root data, as the model holds it. */
 type ReplBindingMap = readonly ReplBinding[];
+
+/**
+ * The instruction outcomes one result carries, agreed per opening delimiter.
+ *
+ * Read whole or not at all, like the bindings beside it. Every call must name
+ * this entry, with IDs ascending in the order the calls were first observed; must
+ * be attributed to the source this entry admitted; and must start at a `<` there.
+ * A record that says anything else is one this version cannot vouch for, and an
+ * outcome it could not vouch for would be drawn as a fact about somebody's
+ * document. A `<` that opens no instruction is accepted and never drawn: the
+ * reading colours only the elements whose opening delimiter starts there.
+ */
+function readInstructionOutcomes(
+  carried: Json | undefined,
+  admitted: { readonly key: string; readonly path: string; readonly source: string },
+): readonly ReplInstructionOutcome[] | undefined | typeof MALFORMED {
+  if (carried === undefined) {
+    return undefined;
+  }
+  if (
+    !isJsonObject(carried) ||
+    Object.keys(carried).length !== 2 ||
+    carried["version"] !== REPL_INSTRUCTION_OUTCOMES_VERSION ||
+    !Array.isArray(carried["occurrences"])
+  ) {
+    return MALFORMED;
+  }
+  const agreed = new Map<number, "ok" | "err" | undefined>();
+  let previous = 0;
+  for (const one of carried["occurrences"]) {
+    if (!isJsonObject(one) || Object.keys(one).length !== 4) {
+      return MALFORMED;
+    }
+    const { id, source, offset, outcome } = one;
+    if (typeof id !== "string" || !id.startsWith(`${admitted.key}#`)) {
+      return MALFORMED;
+    }
+    const ordinal = id.slice(admitted.key.length + 1);
+    const sequence = Number(ordinal);
+    if (!/^[1-9][0-9]*$/.test(ordinal) || !Number.isSafeInteger(sequence) || sequence <= previous) {
+      return MALFORMED;
+    }
+    previous = sequence;
+    if (
+      source !== admitted.path ||
+      !isIndex(offset) ||
+      offset >= admitted.source.length ||
+      admitted.source[offset] !== "<" ||
+      (outcome !== "ok" && outcome !== "err")
+    ) {
+      return MALFORMED;
+    }
+    agreed.set(offset, agreed.has(offset) && agreed.get(offset) !== outcome ? undefined : outcome);
+  }
+  return Object.freeze(
+    [...agreed]
+      .filter((one): one is [number, "ok" | "err"] => one[1] !== undefined)
+      // oxlint-disable-next-line unicorn/no-array-sort -- sorts a fresh array; the Node typecheck targets ES2022.
+      .sort(([a], [b]) => a - b)
+      .map(([offset, outcome]) => freeze({ offset, outcome })),
+  );
+}
 
 function isJsonObject(value: Json | undefined): value is { [key: string]: Json } {
   return value !== null && typeof value === "object" && !Array.isArray(value);

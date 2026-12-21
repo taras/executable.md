@@ -109,15 +109,14 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
   },
 };
 
-/** The selected work's Stop shares its action row with the running indicator. */
+/** The selected work's Stop sits in the action row below the running activity. */
 export const ROUND_RUNNING: ScreenScope = {
   within: {
     name: "the running Round action row",
     of: (reading) => {
-      const top = reading.rows.findLastIndex(
-        (row) => row.includes("● running") && row.includes("Stop"),
-      );
-      return { top: Math.max(0, top), bottom: top + 1, left: 0, right: reading.size.columns };
+      const activity = reading.rows.findLastIndex((row) => row.includes("● Running"));
+      const top = activity < 0 ? 0 : activity + 1;
+      return { top, bottom: activity < 0 ? 0 : top + 1, left: 0, right: reading.size.columns };
     },
   },
 };

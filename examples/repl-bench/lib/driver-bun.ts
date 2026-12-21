@@ -387,13 +387,14 @@ export function useDriver(options: Launch) {
             case "read-round-pane": {
               const read = (frame: ReturnType<typeof viewport>) => {
                 const reading = frame.readRoundPane();
-                const phase = command.phase;
-                if (phase === undefined) {
+                const brackets = command.brackets;
+                if (brackets === undefined) {
                   return reading?.body.includes(command.text) ? reading : undefined;
                 }
-                return reading?.body
-                  .split("\n")
-                  .some((line) => line.includes(command.text) && line.trimEnd().endsWith(phase))
+                // A call's state is the colour of its angle brackets.
+                return reading?.brackets.some(
+                  (one) => one.line.includes(command.text) && one.foreground === brackets,
+                )
                   ? reading
                   : undefined;
               };
@@ -527,6 +528,12 @@ export function useDriver(options: Launch) {
               send(input);
               return null;
             }
+            case "hover":
+              if (command.at.row >= size.rows || command.at.column >= size.columns) {
+                throw new Error("Hover cell is outside the viewport");
+              }
+              send(`\x1b[<35;${command.at.column + 1};${command.at.row + 1}M`);
+              return null;
             case "click":
               if (command.at.row >= size.rows || command.at.column >= size.columns) {
                 throw new Error("Click cell is outside the viewport");

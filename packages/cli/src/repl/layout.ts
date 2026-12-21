@@ -1299,6 +1299,20 @@ const WORKSPACE_MEDIUM_CONVERSATION = 56;
  */
 export const WORKSPACE_DRAFT_GAP = 1;
 
+/**
+ * How wide a running Round's activity and action rows are in a pane `pane`
+ * cells wide.
+ *
+ * They start at the pane's left edge and stop one cell short of its right, so
+ * **● Running** and **Stop**, each placed at its row's trailing edge, end in
+ * the same column with one cell of the pane after them. The body's gutter would
+ * leave them four cells in. Declared once, because the row that places Running
+ * and the preparation that shortens a tool label beside it need the same answer.
+ */
+export function roundFooterWidth(pane: number | undefined): number | undefined {
+  return pane === undefined ? undefined : Math.max(0, pane - 1);
+}
+
 /** Bound the queue's viewport in terminal rows. */
 export function workspaceQueueRows(size: ReplTerminalSize): number {
   const profile = profileFor(size);

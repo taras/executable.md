@@ -986,14 +986,9 @@ function columnsOf(observed: Observed): Record<string, ReplBounds> {
 function expectRoundBar(observed: Observed, column: ReplBounds): void {
   const bar = regionOf(observed, "box:round-bar");
   expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y);
-  expect(
-    within(
-      placed(observed, "draft:new"),
-      regionOf(observed, "box:history").width === WIDE.columns
-        ? regionOf(observed, "box:history")
-        : bar,
-    ),
-  ).toBe(true);
+  // New Round sits at the round bar's left edge at every size while the editor is closed.
+  expect(within(placed(observed, "draft:new"), bar)).toBe(true);
+  expect(placed(observed, "draft:new").x).toBe(bar.x);
   expect(within(bar, column)).toBe(true);
 }
 
@@ -1170,7 +1165,9 @@ describe("REPL appearance - the archive's inks, from the mounted terminal", () =
       sidekickTabs: [{ id: "todo", label: "TODO" }],
     });
     const work = yield* presenter.commit(viewOf());
-    expect(inkIn(work, grid, "box:transcript:header", "● running").foreground).toBe(
+    // This running Round has no projected reading, so its header offers no
+    // Follow; the footer's activity row says it runs.
+    expect(inkIn(work, grid, "box:round-activity", "● Running").foreground).toBe(
       LIFECYCLE.active.colour,
     );
     const grounds = groundsOf(work, grid);
@@ -2775,9 +2772,10 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     ]);
     // And it is drawn in the archive's own literal for that phase.
     expect(inkOfSpan(grid, carrying.bounds, badge).foreground).toBe(LIFECYCLE.active.colour);
-    // The source beside it keeps its own colours, so the badge is not
-    // repainting the row it sits on.
-    expect(inkOfSpan(grid, carrying.bounds, "<").foreground).not.toBe(LIFECYCLE.active.colour);
+    // The angle brackets carry the running call's state, and the rest of the
+    // source keeps its own colours, so the badge is not repainting the row.
+    expect(inkOfSpan(grid, carrying.bounds, "<").foreground).toBe(LIFECYCLE.active.colour);
+    expect(inkOfSpan(grid, carrying.bounds, "value").foreground).not.toBe(LIFECYCLE.active.colour);
 
     // Exactly one row says it. "Only the first visual row carries each badge"
     // is frozen, and a second one would say the phase changed between two
@@ -5297,7 +5295,7 @@ describe("Tier BP5 — header space, the inset title and pane navigation", () =>
 });
 
 /** The four outcomes the screen's words give an entry, as the words themselves. */
-const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● running"] as const;
+const OUTCOMES = ["✓ completed", "× failed", "- interrupted", "● Running"] as const;
 
 /** The rows a long line was wrapped across, rejoined with one space where each row ended. */
 function wrappedRows(rows: readonly string[], start: string): string[] {
@@ -6462,7 +6460,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size !== WIDE) {
         yield* page.resize(size);
       }
-      // The running entry's outcome is the Round pane's own header; a narrow
+      // The running entry's outcome is the Round pane's activity row; a narrow
       // frame routes one outlet, and the conversation is the outlet the rest
       // are read in.
       const inks = new Map<string, CellStyle>();
@@ -6470,7 +6468,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
       if (size === SMALL) {
         yield* page.press("Rounds", { onRow: "Sessions" });
       }
-      yield* page.until("the running Round status", (one) => one.shows("● running"));
+      yield* page.until("the running Round status", (one) => one.shows("● Running"));
       outcomesNow(page, inks);
       if (size === SMALL) {
         yield* page.press("Sessions", { onRow: "Rounds" });
@@ -6513,7 +6511,7 @@ describe("Checkpoint #971 A4 — current outcomes, work and the waiting question
         roles: [
           inks.get("✓ completed")?.foreground,
           inks.get("× failed")?.foreground,
-          inks.get("● running")?.foreground,
+          inks.get("● Running")?.foreground,
         ],
       }).toEqual({ where, roles: [SEMANTIC.tick, SEMANTIC.exit, SEMANTIC.active] });
 

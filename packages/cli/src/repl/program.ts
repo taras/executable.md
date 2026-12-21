@@ -244,7 +244,7 @@ import {
   sidekickNoticeWidth,
   skeletonOps,
 } from "./layout.ts";
-import { focusHintOps, focusRouteHint } from "./focus-hints.ts";
+import { focusHintOps, focusRouteHint, followTooltipOps } from "./focus-hints.ts";
 import {
   createFitStore,
   createPlainFitStore,
@@ -3640,6 +3640,7 @@ function* drive(
           moved: boolean;
         };
     let activeDrag: ActiveDrag | undefined;
+    let followHover: ReplPointerAt | undefined;
     let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
     let copyGeneration = 0;
     let copyTask: Task<void> | undefined;
@@ -3705,10 +3706,11 @@ function* drive(
           ? readableHighlights(activeDrag.hit.rows, activeDrag.hit.anchor, activeDrag.current)
           : undefined;
       const receipt = copyReceipt?.label;
-      if (highlights === undefined && receipt === undefined) {
+      if (highlights === undefined && receipt === undefined && followHover === undefined) {
         return undefined;
       }
       return {
+        ...(followHover && { followHover }),
         ...(highlights === undefined ? {} : { highlights }),
         ...(receipt === undefined ? {} : { copyReceipt: receipt }),
       };
@@ -3998,6 +4000,9 @@ function* drive(
             continue;
           }
         }
+        if (wake.kind === "screen" && wake.event.kind !== "pointer-move") {
+          followHover = undefined;
+        }
         if (wake.kind === "session") {
           skipFrame = false;
           if (wake.arrivals !== undefined && wake.arrivals.length > 0) {
@@ -4099,6 +4104,13 @@ function* drive(
           }
         } else if (wake.event.kind === "pointer-move") {
           if (activeDrag === undefined) {
+            const at = wake.event.at;
+            const follow = committedFrame?.nodeByKey.get("work:follow");
+            const over = follow !== undefined && rendered?.map.at(at.column, at.row) === follow;
+            if (over !== (followHover !== undefined)) {
+              skipFrame = false;
+            }
+            followHover = over ? at : undefined;
             continue;
           }
           skipFrame = false;
@@ -6239,6 +6251,7 @@ function* perform(
  * terminal that has already changed, and nothing ends because a window moved.
  */
 interface ReplFrameOverlay {
+  readonly followHover?: ReplPointerAt;
   readonly highlights?: ReadonlyMap<string, { readonly from: number; readonly to: number }>;
   readonly copyReceipt?: string;
 }
@@ -6570,6 +6583,22 @@ export function* commitReplFrame(
   // ended up. A row's own `>` cue is the view's and is therefore a frame behind;
   // this is the frame's own answer.
   const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused(), overlay?.highlights);
+  const follow = prepared.value.followBounds;
+  const hover = overlay?.followHover;
+  if (
+    follow &&
+    !modalOpen(view) &&
+    view.model.entries.at(-1)?.terminal === undefined &&
+    nodeByKey.has("work:follow") &&
+    (keyOfFocus(tree) === "work:follow" ||
+      (hover &&
+        hover.column >= follow.x &&
+        hover.column < follow.x + follow.width &&
+        hover.row >= follow.y &&
+        hover.row < follow.y + follow.height))
+  ) {
+    ops.splice(-1, 0, ...followTooltipOps(follow));
+  }
   if (hintGeometry !== undefined) {
     ops.splice(-1, 0, ...focusHintOps(root, hintGeometry.value, view.size, offered));
   }
@@ -6635,6 +6664,7 @@ export interface ReplPrepared {
   readonly presentation: ReplPresentation;
   readonly admission: ReplAdmission;
   readonly footerTop: number | undefined;
+  readonly followBounds?: ReplBounds;
 }
 
 const MESSAGE_MIN_ROWS = 3;
@@ -7783,7 +7813,15 @@ export function* prepareFrame(
   }
   const footerBounds = geometry.boundsOf("box:footer") ?? geometry.boundsOf("box:round-bar");
   const footerTop = footerBounds === undefined ? undefined : Math.floor(footerBounds.y);
-  return Ok({ context, admission, presentation: presentationFor(view, context), footerTop });
+  const followBounds =
+    geometry.boundsOf("box:transcript:work:follow") ?? geometry.boundsOf("box:content:work:follow");
+  return Ok({
+    context,
+    admission,
+    presentation: presentationFor(view, context),
+    footerTop,
+    followBounds,
+  });
 }
 
 /**

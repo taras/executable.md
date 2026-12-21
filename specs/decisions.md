@@ -23,6 +23,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
 | Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
 | Transcript Round dividers and where Clear lands | [DEC-024](#dec-024-transcript-clear-lands-at-the-saved-unfiltered-position-from-its-first-frame); [the REPL specification](repl-spec.md#sessions-two-owners-and-which-conversation-you-are-reading) owns current behavior. |
+| Settled instruction outcome colours | [DEC-025](#dec-025-a-settled-entrys-instruction-outcomes-travel-in-its-root-document-result); [the REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions) owns current behavior. |
 
 ---
 
@@ -1107,3 +1108,27 @@ following. Only **Back**, which returns a row to its physical terminal row,
 now holds a following reading at its stored offset. Clear and a tab return
 still restore focus to the remembered row when the latest Round's frame
 draws it.
+
+## DEC-025: A settled entry's instruction outcomes travel in its root document result
+
+[Issue #1706](https://github.com/taras/executable.md/issues/1706) colours each
+instruction's angle brackets green when it returned and red when it failed, and
+keeps that colouring after the Round settles and when a file is reopened. The
+Round's own status could not stand in for its instructions: a failed Round can
+hold returned instructions, and a successful one can hold an instruction that
+never ran. Live lifecycle state could not either, because it ends with the
+entry and a reopened file has none.
+
+The outcomes are recorded in the existing root document result, as an optional
+REPL-owned `replInstructionOutcomes` member written before the root Close is
+appended. They do not get a durable step, a format layer, a Core API, a separate
+file or anything replay reads. An occurrence is identified by its entry-local
+lifecycle ID, its authored source and its opening-delimiter offset. The
+offset alone cannot tell an authored instruction from imported or generated
+text at the same position, so those are excluded. Repeated settlements
+colour a delimiter only when they agree. The record exists only once the Close
+is acknowledged. Histories without it, unfinished entries and prefixes that end
+before the Close therefore keep source colours instead of guessing. A record
+that cannot be read takes the existing unreadable-history refusal.
+[The REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions)
+owns current behavior.

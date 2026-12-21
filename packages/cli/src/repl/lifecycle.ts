@@ -3,9 +3,10 @@
  *
  * Core says where one expansion has reached; this is where the session keeps
  * what it was told, for as long as the entry that caused it is open. It is a
- * reading, not a record: nothing here reaches the Journal, a cold process
- * reconstructs none of it, and an entry that goes takes its observations with
- * it.
+ * reading, not a record: a cold process reconstructs none of it, and an entry
+ * that goes takes its observations with it. The one thing that outlives it is
+ * what the session copies out of `terminal()` into the root's own result as it
+ * closes, and that copy is the session's record, not this reading.
  *
  * ## One call, not one name
  *
@@ -32,7 +33,7 @@
  */
 
 import { createSignal, each, ensure, scoped, useScope } from "effection";
-import type { Operation, Scope, Stream } from "effection";
+import type { Operation, Scope, Stream, Task } from "effection";
 import { Component } from "@executablemd/core/api";
 import type { ComponentExpansionPhase, ComponentExpansionRequest } from "@executablemd/core/api";
 import { createContext } from "effection";
@@ -115,6 +116,16 @@ export interface ReplLifecycle extends ReplWaits {
   close(entry: string): void;
   /** What this entry is doing now. Detached: the caller may keep it. */
   reading(): ReplLifecycleReading;
+  /**
+   * This entry's reading once every observer has read every phase it was told.
+   *
+   * Core publishes a terminal phase synchronously, but each observer reads it on
+   * its own task, so a reading taken the moment the root returns can still say
+   * "running" about a call that already completed. This waits for those tasks,
+   * every one of which ends with its call's terminal phase. None when this is not
+   * the entry being observed.
+   */
+  terminal(entry: string): Operation<ReplLifecycleReading | undefined>;
   activity(): ReplActivity | undefined;
   readonly activityChanges: Stream<void, never>;
   /** Announced whenever the reading changed. */
@@ -168,6 +179,9 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
       let generation: string | undefined;
       let sequence = 0;
       const observed = new Map<string, Observed>();
+      // One per call this generation observed, each ending once its call's
+      // terminal phase has been read.
+      const observers: Task<void>[] = [];
       const activityChanges = createSignal<void, never>();
       const active = new Set<ActivityNode>();
       let round: ActivityNode | undefined;
@@ -338,14 +352,16 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
                 // Started before the delegation and owned by the session, so
                 // it is still there when the terminal phase is published after
                 // this handler has unwound.
-                owner.run(function* () {
-                  for (const phase of yield* each(request.phases)) {
-                    if (generation === entry) {
-                      yield* settle(key, phase);
+                observers.push(
+                  owner.run(function* () {
+                    for (const phase of yield* each(request.phases)) {
+                      if (generation === entry) {
+                        yield* settle(key, phase);
+                      }
+                      yield* each.next();
                     }
-                    yield* each.next();
-                  }
-                });
+                  }),
+                );
                 // The execution records what this call rendered at its site
                 // against the request it was issued, once it has cleared
                 // disclosure. Interest is registered before the delegation and
@@ -378,6 +394,7 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           generation = entry;
           sequence = 0;
           observed.clear();
+          observers.length = 0;
           active.clear();
           round = kind === "round" ? yield* start("Round", undefined) : undefined;
           announce();
@@ -388,12 +405,24 @@ export function useReplLifecycle(): Operation<ReplLifecycle> {
           }
           generation = undefined;
           observed.clear();
+          observers.length = 0;
           active.clear();
           round = undefined;
           changed();
           announce();
         },
         reading,
+        *terminal(entry: string): Operation<ReplLifecycleReading | undefined> {
+          // Indexed rather than iterated: a call the root started can still be
+          // observed while an earlier observer is being waited for.
+          for (let at = 0; at < observers.length; at += 1) {
+            if (generation !== entry) {
+              return undefined;
+            }
+            yield* observers[at];
+          }
+          return generation === entry ? reading() : undefined;
+        },
         activity() {
           cached ??= { activity: activePath() };
           return cached.activity;

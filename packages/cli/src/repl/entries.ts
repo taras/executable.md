@@ -33,7 +33,7 @@ import type { EntryPlacement } from "./entry-placement.ts";
 
 import { Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
-import type { DurableEvent, DurableStream, Yield } from "@executablemd/durable-streams";
+import type { DurableEvent, DurableStream, Json, Yield } from "@executablemd/durable-streams";
 
 import type { RetainedStream } from "./journal.ts";
 import { sealEvent } from "./retained-event.ts";
@@ -43,6 +43,42 @@ export const ROOT_IMPORT = "__root__";
 
 /** The coroutine an entry's root document runs on. */
 const ROOT_COROUTINE = "root";
+
+/**
+ * The REPL's own member of a root document result: what each call of the
+ * entry's own authored instructions completed with, as this session observed it.
+ *
+ * Optional and versioned. A result without it is an older one, or one whose
+ * session did not observe it, and is read exactly as before.
+ */
+export const REPL_INSTRUCTION_OUTCOMES = "replInstructionOutcomes";
+export const REPL_INSTRUCTION_OUTCOMES_VERSION = 1;
+
+/** The member as one root result records it. */
+export interface ReplInstructionOutcomesRecord {
+  readonly version: typeof REPL_INSTRUCTION_OUTCOMES_VERSION;
+  /** Every call observed to complete, in the order it was first observed. */
+  readonly occurrences: readonly {
+    /** The entry-local lifecycle key of this call, `<entry>#<n>`. */
+    readonly id: string;
+    /** The source this call was written in: the path the entry's admission named. */
+    readonly source: string;
+    /** Where its opening delimiter starts in that source. */
+    readonly offset: number;
+    readonly outcome: "ok" | "err";
+  }[];
+}
+
+/**
+ * What an entry's root result records of its own instructions.
+ *
+ * Asked once, at the terminal close, with the path the entry's admission named,
+ * and before that close is written: what it returns travels in the close or
+ * nowhere. None leaves the close as it was.
+ */
+export type ReplInstructionEvidence = (
+  source: string,
+) => Operation<ReplInstructionOutcomesRecord | undefined>;
 
 /** What the REPL could not read or write about an entry boundary. */
 export class ReplSegmentError extends Error {
@@ -262,6 +298,7 @@ export class EntrySegmentStream implements DurableStream {
   private readonly last: boolean;
   private closed: boolean;
   private readonly placement: EntryPlacement | undefined;
+  private evidence: ReplInstructionEvidence | undefined;
 
   constructor(physical: Pick<RetainedStream, "append">, view: EntrySegmentView = {}) {
     this.physical = physical;
@@ -277,6 +314,16 @@ export class EntrySegmentStream implements DurableStream {
   /** Whether this range holds its entry's terminal close. */
   get settled(): boolean {
     return this.closed;
+  }
+
+  /**
+   * Who answers for this entry's instructions when its root closes.
+   *
+   * Given by the session that runs the entry, which is the only thing that saw
+   * them complete. A range nobody attests closes exactly as it always did.
+   */
+  attest(evidence: ReplInstructionEvidence): void {
+    this.evidence = evidence;
   }
 
   // deno-lint-ignore require-yield
@@ -297,16 +344,20 @@ export class EntrySegmentStream implements DurableStream {
           "end of its own history.",
       );
     }
+    const attested = yield* this.attested(event);
     // Sealed before the write suspends, so what the caller does with its own
     // object afterwards reaches neither this range nor the physical stream.
     // Both keep this one graph: it is frozen, so neither side can edit it.
     const recorded = sealEvent(
       this.snapshot.length === 0 &&
-        rootAdmission(event) !== undefined &&
+        rootAdmission(attested) !== undefined &&
         this.placement !== undefined &&
-        event.type === "yield"
-        ? { ...event, description: { ...event.description, [PLACEMENT]: { ...this.placement } } }
-        : event,
+        attested.type === "yield"
+        ? {
+            ...attested,
+            description: { ...attested.description, [PLACEMENT]: { ...this.placement } },
+          }
+        : attested,
     );
 
     let retained = recorded;
@@ -319,6 +370,63 @@ export class EntrySegmentStream implements DurableStream {
       this.closed = true;
     }
   }
+
+  /**
+   * The root's own document result with this entry's instruction outcomes in it.
+   *
+   * Only a close that returned a document result: an authored failure is one,
+   * with `status: "err"` inside a durable `ok`. A protocol failure or a
+   * cancellation has no result to carry anything, and stays as it is. Asked
+   * before the physical append, so the evidence is part of the one record the
+   * file acknowledges and is published with it or not at all.
+   */
+  private *attested(event: DurableEvent): Operation<DurableEvent> {
+    if (
+      this.evidence === undefined ||
+      event.type !== "close" ||
+      event.coroutineId !== ROOT_COROUTINE ||
+      event.result.status !== "ok"
+    ) {
+      return event;
+    }
+    const value = event.result.value;
+    const admission = this.snapshot[0] && rootAdmission(this.snapshot[0]);
+    const admitted =
+      admission?.result.status === "ok" && isRecord(admission.result.value)
+        ? admission.result.value["path"]
+        : undefined;
+    if (
+      !isRecord(value) ||
+      typeof value["output"] !== "string" ||
+      REPL_INSTRUCTION_OUTCOMES in value ||
+      typeof admitted !== "string"
+    ) {
+      return event;
+    }
+    const outcomes = yield* this.evidence(admitted);
+    if (outcomes === undefined) {
+      return event;
+    }
+    // Copied member by member, so the record holds exactly the format and
+    // nothing else the evidence object happened to carry.
+    const recorded: Json = {
+      version: outcomes.version,
+      occurrences: outcomes.occurrences.map((one) => ({
+        id: one.id,
+        source: one.source,
+        offset: one.offset,
+        outcome: one.outcome,
+      })),
+    };
+    return {
+      ...event,
+      result: { ...event.result, value: { ...value, [REPL_INSTRUCTION_OUTCOMES]: recorded } },
+    };
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function retainedPlacement(admission: Yield): { placement?: EntryPlacement } {

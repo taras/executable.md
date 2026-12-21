@@ -117,7 +117,13 @@ import { useReplElicitation } from "./elicitation.ts";
 import { useReplLifecycle, type ReplLifecycle } from "./lifecycle.ts";
 import type { ReplLifecycleReading } from "./lifecycle.ts";
 import type { ReplElicitations, ReplQuestion } from "./elicitation.ts";
-import { EntrySegmentStream, entryKey, partitionEntrySegments } from "./entries.ts";
+import {
+  EntrySegmentStream,
+  entryKey,
+  partitionEntrySegments,
+  REPL_INSTRUCTION_OUTCOMES_VERSION,
+} from "./entries.ts";
+import type { ReplInstructionOutcomesRecord } from "./entries.ts";
 import { useExpansionController } from "./expansion.ts";
 import type { ExpansionController, ExpansionState } from "./expansion.ts";
 import type { ReplExecution } from "./journal.ts";
@@ -1790,6 +1796,12 @@ function* start(
           changes.send(model);
         });
         yield* lifecycle.open(key);
+        // What this entry's own instructions completed with, written into its
+        // root result as it closes. Read after every observer has read its
+        // call's terminal phase, and never after this entry's reading closes.
+        view.attest(function* (path) {
+          return instructionOutcomes(yield* lifecycle.terminal(key), path);
+        });
         // Registered before the controller is armed, and therefore run before
         // the two above it: an arming that never reached a hold must not outlive
         // the entry that asked for it. A startup that fails after this point —
@@ -2457,4 +2469,45 @@ function isReconstructionFailure(error: Error): boolean {
     error instanceof StaleInputError ||
     error instanceof MalformedDurableEventError
   );
+}
+
+/**
+ * The calls written in an entry's own admitted source, and what each completed
+ * with, as the root result records them.
+ *
+ * Written in that source means at a position naming its path and no generated
+ * fragment: an imported definition names its own file and generated text its
+ * fragment, so neither is attributed here even where an offset coincides. Only
+ * an authoritative completion is recorded — a call that was cancelled, or never
+ * reached a terminal phase, is left out and reads as not known.
+ */
+function instructionOutcomes(
+  reading: ReplLifecycleReading | undefined,
+  source: string,
+): ReplInstructionOutcomesRecord | undefined {
+  if (reading === undefined) {
+    return undefined;
+  }
+  return {
+    version: REPL_INSTRUCTION_OUTCOMES_VERSION,
+    occurrences: reading.occurrences.flatMap((one) => {
+      const at = one.position;
+      if (
+        at === undefined ||
+        at.generatedSource !== undefined ||
+        at.path !== source ||
+        (one.phase !== "settled" && one.phase !== "failed")
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: one.key,
+          source,
+          offset: at.offset,
+          outcome: one.phase === "settled" ? ("ok" as const) : ("err" as const),
+        },
+      ];
+    }),
+  };
 }

@@ -52,7 +52,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
   );
   const tabsBottom =
     transcriptTitle +
-    (sidebar[transcriptTitle]?.endsWith("Transcript") || /^TRANSCRIPT\b/.test(sidebar[transcriptTitle] ?? "")
+    (sidebar[transcriptTitle]?.endsWith("Transcript") ||
+    /^TRANSCRIPT\b/.test(sidebar[transcriptTitle] ?? "")
       ? 1
       : 2);
   const composer = input && {
@@ -114,21 +115,26 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .join("")
           .trimEnd(),
       );
-      const bar = lines.findLastIndex((line) =>
-        /^\s*● running(?: · user)?\s+.*Stop\s*$/.test(line),
+      // A running Round's activity row, then its actions row.
+      const actions = lines.findLastIndex((line) =>
+        /^\s*(?:>\s*)?\+ New Round(?:\s+(?:>\s*)?Stop)?\s*$/.test(line),
+      );
+      const bar = lines.findLastIndex(
+        (line, index) => /● Running\s*$/.test(line) && (actions < 0 || index < actions),
       );
       const end = rows.findIndex((line) => /^\s*History\s/.test(line));
-      if (bar < 0 && end < 0) {
+      if (bar < 0 && actions < 0 && end < 0) {
         return undefined;
       }
       const channels = lines.findIndex((line) =>
         /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
       );
-      const settledBar = lines.findLastIndex((line) => /^\s*(?:>\s*)?\+ New Round\s*$/.test(line));
       const bodyEnd =
-        channels >= 0 ? channels : bar >= 0 ? bar : settledBar >= 0 ? settledBar : end - title;
+        channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
       let headingHeight = 1;
-      while (/^\s*(?:>\s*)?(?:› |● running\s*$|completed\s*$)/.test(lines[headingHeight] ?? "")) {
+      while (
+        /^\s*(?:>\s*)?(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")
+      ) {
         headingHeight++;
       }
       const headerBox = {
@@ -142,7 +148,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
       );
       const control =
         matches("● running", headerBox).next().value ??
-        matches("completed", headerBox).next().value;
+        matches("Completed", headerBox).next().value;
       return {
         heading: lines
           .slice(0, headingHeight)
@@ -153,6 +159,31 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .replace(/\s+›\s+/g, " › "),
         body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
         bar: bar < 0 ? "" : lines[bar].trim(),
+        actions: actions < 0 ? "" : lines[actions].trim(),
+        // Where the pane and its footer rows end, in screen cells: the pane's
+        // last column, and the last drawn cell of the activity and action rows.
+        right: right - 1,
+        ...(bar >= 0 && {
+          barEnd: { row: title + bar, column: transcriptDivider + lines[bar].length },
+        }),
+        ...(actions >= 0 && {
+          actionsEnd: { row: title + actions, column: transcriptDivider + lines[actions].length },
+        }),
+        // The colour of each body row's first angle bracket, which shows its call's state.
+        brackets: lines.slice(headingHeight, bodyEnd).flatMap((line, index) => {
+          const column = line.indexOf("<");
+          return column < 0
+            ? []
+            : [
+                {
+                  line: line.trim(),
+                  foreground: foreground({
+                    row: title + headingHeight + index,
+                    column: transcriptDivider + 1 + column,
+                  }),
+                },
+              ];
+        }),
         ...(focus && { focus }),
         ...(control && { control, controlForeground: foreground(control) }),
       };
