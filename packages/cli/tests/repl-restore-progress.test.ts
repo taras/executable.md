@@ -28,6 +28,8 @@ const NARROW = { columns: 72, rows: 20 };
 const EARLIER = 2;
 const PARTWAY = "Restoring rounds · 42 / 155";
 const STOPPED = "Restoring rounds · 118 / 155 · stopped";
+const SIDEKICK = WIDE.columns - 70;
+const WHEEL_STEP = 3;
 const DIAGNOSTIC = "the recorded outcome of this entry cannot be read by this version of the REPL.";
 
 function gate() {
@@ -202,6 +204,21 @@ function shown(terminal: Terminal, text: string, after = -1): Operation<string[]
   );
 }
 
+function rowOf(lines: readonly string[], text: string): number {
+  return lines.findIndex((line) => line.slice(SIDEKICK).includes(text));
+}
+
+/** The highest visible reply, which stays visible after one upward step. */
+function topReply(lines: readonly string[]): { text: string; row: number } {
+  for (const [row, line] of lines.entries()) {
+    const text = /Saved Sidekick reply \d+ witness\./u.exec(line.slice(SIDEKICK))?.[0];
+    if (text !== undefined) {
+      return { text, row };
+    }
+  }
+  throw new Error(`No saved reply is visible\n${lines.join("\n")}`);
+}
+
 function bar(lines: readonly string[], restored: number, total: number): void {
   const cells = lines.map((line) => line.trim()).find((line) => /^[━─]+$/u.test(line)) ?? "";
   expect(cells.length).toBeGreaterThan(1);
@@ -266,8 +283,8 @@ describe("#1037 cold restore progress", () => {
 
     yield* shown(terminal, "Round 155");
     yield* shown(terminal, "Saved round 155 witness.");
-    yield* shown(terminal, "Saved Sidekick reply witness.");
-    yield* shown(terminal, "Restored 155 rounds in ");
+    const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
+    expect(opened.join("\n")).not.toContain("Restored 155 rounds");
     terminal.feed("\x074");
     yield* shown(terminal, "> + New Round");
     terminal.feed("\r");
@@ -279,7 +296,42 @@ describe("#1037 cold restore progress", () => {
     expect(heading).toBeGreaterThanOrEqual(0);
     expect(draft.slice(heading + 1).some((row) => row.includes("reopened-draft"))).toBe(true);
     expect(live.some((row) => row.slice(90).includes("reopened-draft"))).toBe(false);
-    expect(live.join("\n")).not.toContain("Restored 155 rounds in ");
+    expect(live.join("\n")).not.toContain("Restored 155 rounds");
+    terminal.end();
+    yield* bounded(command.terminal, "command teardown", command.task);
+    settled(command);
+    expect(command.status()).toBe(0);
+    yield* unchanged(held);
+  });
+
+  it("#1777 moves a reopened long Sidekick conversation by one normal wheel step", function* () {
+    const held = yield* savedRestoreFixture(yield* useMountedHost(), 3, 40);
+    const command = yield* openCold(`xmd://repl/${held.id}/entries/entry-3?view=sidekick`);
+    const { terminal } = command;
+    const opened = yield* shown(terminal, "Saved Sidekick reply 40 witness.");
+    expect(opened.join("\n")).not.toContain("Restored 3 rounds");
+    const message = topReply(opened);
+    const composer = rowOf(opened, PLACEHOLDER);
+    const column = SIDEKICK + 2;
+    const drawn = terminal.drawn;
+    terminal.feed(`\x1b[<64;${column + 1};${message.row + 1}M`);
+    const scrolled = yield* bounded(
+      terminal,
+      `${message.text} to move`,
+      (function* () {
+        while (true) {
+          const count = terminal.drawn;
+          const lines = terminal.screen?.rows() ?? [];
+          if (count > drawn && rowOf(lines, message.text) !== message.row) {
+            return lines;
+          }
+          yield* terminal.after(count);
+        }
+      })(),
+    );
+    expect(rowOf(scrolled, message.text) - message.row).toBe(WHEEL_STEP);
+    expect(rowOf(scrolled, PLACEHOLDER)).toBe(composer);
+    expect(scrolled.join("\n")).not.toContain("Restored 3 rounds");
     terminal.end();
     yield* bounded(command.terminal, "command teardown", command.task);
     settled(command);
