@@ -3684,7 +3684,8 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: Object.freeze([action.entry]),
-          at: undefined,
+          // The position and its inspect flag carry over: a frozen reading opens
+          // the Round inside its own prefix.
           view: undefined,
           tab: "output",
           step: undefined,
@@ -3737,7 +3738,8 @@ export function reduceRepl(
           ...state.route,
           surface: "entries",
           scopes: Object.freeze([action.entry]),
-          at: undefined,
+          // The position and its inspect flag carry over: a frozen reading opens
+          // the Round inside its own prefix.
           view: undefined,
           tab: "output",
           step: undefined,
