@@ -3267,12 +3267,24 @@ export function reduceRepl(
           state.configuring.open ||
           state.asking?.open === true ||
           state.catalog);
+      // Positions is read newest first, so each opening starts at the newest
+      // position rather than wherever an earlier opening was scrolled.
+      const opening =
+        action.drawer.kind === "history"
+          ? {
+              ...state,
+              historyLevel: undefined,
+              viewports: {
+                ...state.viewports,
+                readings: {
+                  ...state.viewports.readings,
+                  [readingKeyOf(state, action.drawer) ?? ""]: 0,
+                },
+              },
+            }
+          : state;
       return navigate(
-        heldHistory
-          ? { ...state, heldHistory: true, historyLevel: undefined }
-          : action.drawer.kind === "history"
-            ? { ...state, historyLevel: undefined }
-            : state,
+        heldHistory ? { ...opening, heldHistory: true } : opening,
         model,
         {
           ...state.route,

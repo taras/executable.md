@@ -230,7 +230,7 @@
                 <Terminal.Click at={older} />
                 <Terminal.WaitForText text="── Round 473" row={3} />
                 <Terminal.WaitForText text=">Round 473" row={size.rows-1} />
-                <Terminal.Screenshot name={"reveal-"+size.cols} format="png" />
+                <Terminal.Screenshot name={"reveal-"+size.cols} />
                 <Terminal.Key key="Enter" />
                 <Repl.Focus.History />
                 <Terminal.WaitForText text=">History" row={size.rows-1} />
@@ -248,7 +248,7 @@
                 <Terminal.WaitForText text="[live]" present={false} />
                 <Terminal.WaitForText text=">History" row={size.rows-1} />
                 <Terminal.WaitForText text="── Round 479" />
-                <Terminal.Screenshot name={"live-"+size.cols} format="png" />
+                <Terminal.Screenshot name={"live-"+size.cols} />
               </Each>
             </XMD.Repl>
           </Terminal>

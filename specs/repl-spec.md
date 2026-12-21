@@ -2197,7 +2197,7 @@ side by side.
 The Positions control in inline History opens the checkpoint drawer directly.
 Each row selects one exact retained marker, including entry admission, root
 outcome, component, binding, generated, answer and Agent positions. The drawer lists markers in descending journal
-order. Keyboard and pointer activation use the same retained markers.
+order, and each opening starts at the newest one. Keyboard and pointer activation use the same retained markers.
 Wheel and trackpad scrolling over the list moves three displayed rows per tick
 through the existing viewport, including batched ticks, clamped at both ends.
 Scrolling down reaches older positions and scrolling up returns to newer ones.

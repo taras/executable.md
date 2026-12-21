@@ -32,7 +32,7 @@
           <Terminal.Click at={positions} />
           <Terminal.WaitForText text="Entry 155 admitted" />
           <Terminal.WaitForText text="[Rounds]" present={false} />
-          <Terminal.Screenshot name={"positions-"+size.cols} format="png" />
+          <Terminal.Screenshot name={"positions-"+size.cols} />
           <Terminal.Key key="Escape" />
           <Terminal.WaitForText text="[close]" present={false} />
           <Repl.Focus.History />
