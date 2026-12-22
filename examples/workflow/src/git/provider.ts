@@ -37,40 +37,22 @@
  */
 
 import { type Operation } from "effection";
-import { Repository } from "../../../../packages/git/src/composition/api.ts";
-import type {
-  RepositoryRequest,
-  WorktreeRequest,
-} from "../../../../packages/git/src/composition/api.ts";
-import { Git } from "../../../../packages/git/src/composition/git-api.ts";
+import { Repository } from "@executablemd/git/api";
+import type { RepositoryRequest, WorktreeRequest } from "@executablemd/git/api";
+import { Git } from "@executablemd/git/api";
 import type {
   GitAddInvocation,
   GitCommitInvocation,
   GitPushInvocation,
   GitSwitchInvocation,
-} from "../../../../packages/git/src/composition/git-api.ts";
-import type {
-  GitAddResult,
-  GitCommitResult,
-  GitSwitchResult,
-} from "../../../../packages/git/src/composition/git-records.ts";
-import type { GitPushOutcome } from "../../../../packages/git/src/composition/git-push-records.ts";
-import type {
-  RepositoryRecord,
-  WorktreeRecord,
-} from "../../../../packages/git/src/composition/records.ts";
-import {
-  filteredRepositoryIdentity,
-  type RepositorySelection,
-} from "../../../../packages/git/src/composition/selection.ts";
-import {
-  GitOperationAdmissionError,
-  RepositorySelectionError,
-} from "../../../../packages/git/src/composition/errors.ts";
-import {
-  selectionRegistry,
-  type SelectionRegistry,
-} from "../../../../packages/git/src/deno/selections.ts";
+} from "@executablemd/git/api";
+import type { GitAddResult, GitCommitResult, GitSwitchResult } from "@executablemd/git";
+import type { GitPushOutcome } from "@executablemd/git";
+import type { RepositoryRecord, WorktreeRecord } from "@executablemd/git";
+import { filteredRepositoryIdentity } from "@executablemd/git";
+import { type RepositorySelection } from "@executablemd/git/api";
+import { GitOperationAdmissionError, RepositorySelectionError } from "@executablemd/git";
+import { selectionRegistry, type SelectionRegistry } from "@executablemd/git/deno";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
@@ -80,7 +62,7 @@ import {
   type RepositoryHost,
 } from "../../../../packages/git/src/deno/composition/host.ts";
 import type { GitAuthentication } from "../../../../packages/git/src/deno/composition/authentication.ts";
-import type { HelperAssembly } from "../../../../packages/git/src/deno/composition/credential-helper.ts";
+import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { WORKSPACE_REPOSITORY, WORKSPACE_WORKTREE } from "./effects.ts";
 import { stale, type Attached, type StaleReason } from "./identity.ts";
 import {

@@ -63,9 +63,9 @@
 
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { canonicalJson } from "@executablemd/core";
-import { GIT_HOST_EFFECT } from "../../../../packages/git/src/git-host/effect-type.ts";
-import { parseGitHostReconciliationRecord } from "../../../../packages/git/src/git-host/records.ts";
-import type { CompleteGitHostEffectRequest } from "../../../../packages/git/src/git-host/records.ts";
+import { GIT_HOST_EFFECT } from "@executablemd/git";
+import { parseGitHostReconciliationRecord } from "@executablemd/git";
+import type { CompleteGitHostEffectRequest } from "@executablemd/git";
 
 /** One retained record's identity, and what it was a record of. */
 export interface RetainedIdentity {

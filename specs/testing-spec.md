@@ -450,9 +450,7 @@ With `as`, the binding receives one outcome, and it is readable from the
 assertion body:
 
 ```ts
-type ExecutionOutcome =
-  | { kind: "settled"; result: Result<Json> }
-  | { kind: "suspended"; runId: string; suspensionId: string };
+type ExecutionOutcome = { kind: "settled"; result: Result<Json> };
 ```
 
 A settled `Ok` or `Err` is test data: the assertion body runs and can assert

@@ -285,22 +285,21 @@ Defined in [Workflow runs](workflow-spec.md) §10.
 | WF28 | A completed effect under a narrower policy | Replay restores the recorded outcome, asks no permission at all and enters no performer, and appends no journal event |
 | WF29 | Unrecorded work | After an interrupted run, the continuation's one unrecorded write asks current policy and is refused, while the recorded write ahead of it neither asks nor reaches the filesystem |
 
-## Tier WFC — `<Workflow.Start>` and `<Workflow.Resume>`
+## Tier WFC — Starting and resuming a run
 
 Defined in [Workflow workspaces](workflow-workspace-spec.md) §3.
 
 | # | Test | Verify |
 |---|------|--------|
-| WFC1 | Two starts | Two starts without `id` report two different run ids and both complete |
+| WFC1 | Two starts | Two starts without an ID report two different run ids and both complete |
 | WFC2 | Reuse | A compatible reuse of an explicit id addresses the same run; an incompatible one is refused, publishes no status and leaves the stored run as it was |
-| WFC3 | Properties | `props` is validated against the definition's own schema; `<Workflow.Resume>` declares none |
+| WFC3 | Properties | Root props are validated against the definition's own schema before a run exists |
 | WFC4 | Pinned bytes | An uncommitted working-tree edit does not reach the run: the committed document executes |
 | WFC5 | Resume | A resume names only a run and finds its definition through retained metadata |
 | WFC6 | Failure | A failing document exits 1 and retains `failed`; a compatible reuse replays that failure. The component search path is empty, so a component beside the definition never resolves |
 | WFC7 | Storage | A missing run and an unreadable database are reported without a status line, and the database is left byte-identical |
-| WFC8 | Declared props | A missing required prop and one the component does not declare are each refused before a run id is reported |
 | WFC12 | Leading dash | A definition path and a run id may begin with a dash |
-| WFC13 | Answer | Each of `id`, `suspension` and `value` is required, and a missing run is named by the refusal |
+| WFC13 | Answer | A missing run is named by the refusal |
 | WFC9 | Definition | A non-Markdown root and a path outside the repository fail before a run id is reported |
 | WFC10 | `xmd run` | Ordinary `xmd run` is unchanged and still writes into the caller's own filesystem |
 | WFC14 | Bundled stages | A root declaring five components reaches each of them, and a nested one, from the commit — while every checkout copy says something else |
@@ -318,7 +317,7 @@ the production Deno adapter, on real run files.
 |---|------|--------|
 | WLI1 | One snapshot, one moment | The record, executions, journal frontier and current Workspace root are read together, so no two of them describe different commits |
 | WLI2 | An absent run | Reported as absent, and no database is created by having looked |
-| WLI3 | Reading changes nothing | `Status`, `List` and `History` leave every byte, row and file mode as they found them |
+| WLI3 | Reading changes nothing | `status`, `list` and `history` leave every byte, row and file mode as they found them |
 | WLI4 | List order and namespace | Newest update first, and only the `<hash>.sqlite` namespace is enumerated |
 | WLI5/WLI5b/WLI5c | One bad candidate fails the list | A foreign candidate, a healthy database at another run's name, and a retained id no reader can see each fail the whole request rather than returning the healthy subset |
 | WLI6 | History is what was retained | Every event with its exact id, Workspace root and authored source |
@@ -340,17 +339,17 @@ the production Deno adapter, on real run files.
 |---|------|--------|
 | WFI1 | One installation, one execution | A run reaches core as exactly one `ExecutionInstallation` carrying its retained-run admission and its `prepare` hook, through exactly one execution — not an `executeInstalled()` followed by an `execute()` |
 | WFI2 | Completed replay attaches nothing | A live pass attaches the run's Workspace; a completed replay of the same journal attaches none |
-| WFI3 | Terminal resume refusal | A `failed` or `cancelled` run refuses `Resume`, and the substituted Git Api — which records every operation — is never invoked: no definition is retrieved, no Workspace attached, no executor run, no status line published, and status, stop reason, definition, props, retrieval metadata, every document-execution record and every journal entry under its own id remain structurally unchanged |
+| WFI3 | Terminal resume refusal | A `failed` or `cancelled` run refuses `resume`, and the substituted Git Api — which records every operation — is never invoked: no definition is retrieved, no Workspace attached, no executor run, no status line published, and status, stop reason, definition, props, retrieval metadata, every document-execution record and every journal entry under its own id remain structurally unchanged |
 | WFI4 | Admission controls | `completed` and `interrupted` runs are both admitted and both reach the executor; only the completed one is spared a Workspace |
-| WFI5 | Normal lifecycle-storage refusal | A refused completion record stops the run-state write from being attempted; a refused run-state write after a successful record keeps that failure; captured stderr carries no `workflow status:` line and does carry the refusal; both fail the element, and neither is relabelled `interrupted` |
+| WFI5 | Normal lifecycle-storage refusal | A refused completion record stops the run-state write from being attempted; a refused run-state write after a successful record keeps that failure; captured stderr carries no `workflow status:` line and does carry the refusal; both fail the request, and neither is relabelled `interrupted` |
 | WFI6 | Interruption lifecycle-storage refusal | Halting a live document at a barrier reaches the real interruption finalizer: a refused completion record attempts only `finish:interrupted`, a refused run state attempts both in order, neither publishes `workflow status: interrupted`, and the first refusal is reported |
 
 ## Tier WFH — Unsupported hosts
 
 | # | Test | Verify |
 |---|------|--------|
-| WFH1/WFH3 | Unsupported host | A host without a run store refuses `Start` and `Resume`, reports no run id or status, and creates no run store |
-| WFH4 | Unsupported delivery | The same host refuses `Answer`, writes no delivery line and creates no run store |
+| WFH1/WFH3 | Unsupported host | A host without a run store refuses `start` and `resume`, reports no run id or status, and creates no run store |
+| WFH4 | Unsupported delivery | The same host refuses `answer`, writes no delivery line and creates no run store |
 
 ## Tier WGP — Workflow Git push reconciliation
 
@@ -460,7 +459,7 @@ specification](../../specs/executable-mdx-spec.md).
 
 | # | Test | Verify |
 |---|------|--------|
-| FG22 | `<Workflow.Start>` | Retains its process results though it names no journal |
+| FG22 | A workflow run | Retains its process results though it names no journal |
 | DLC10 | Fail-closed Workspace | A missing Workspace provider activates fail-stop before execution or publication and persists no Yield or Close |
 | DLC11 | Workspace isolation | Replaceable context carries only provider routing; the selected provider directly invokes the credentialed execution-owned capability, while unrelated durable operations stay on the default coordinator |
 | DLC12 | Workspace replay | Replayed Workspace operations require no live provider |
@@ -476,3 +475,6 @@ specification](../../specs/executable-mdx-spec.md).
 | ORC6g | Workflow refusal rollback | A target or intermediate non-directory rolls back its mutation savepoint, publishes a sanitized refusal against the unchanged root, creates no partial parent and begins no content |
 | ORC6h | Workflow replay and cancellation | Completed replay restores the recorded success and retained root without ensuring again; cancellation before commit publishes neither, while later content cancellation preserves the committed directory and restores cwd |
 | ORC20 | Retained workflow regression | Repository and Worktree replay, transactional Git, Push and pull-request history evidence, Issue effects, forks and completed replay keep their records, identities, provider call counts and native-launch refusal unchanged; directory ensure adds only its own `workspace_file` event and resulting retained root |
+| WGAC4 | Host-owned roots | The stated ceiling is the run's retained roots and the root it is on, following the run as it moves, in a deterministic order; generated source cannot reach the component even while it is live |
+| WGAC14 | The admitted deletion | A write-only fragment holding one self-closing `<File.Delete>` removes the file from the run's own Workspace, read back through the run's own transaction; it performs exactly one further `workspace_file` effect, whose outcome is `{ kind: "deleted" }`; it is retained under `@executablemd/core#File.Delete` in the self-closing form; and it renders no synthetic receipt |
+| WGAC16 | Bundled continuation | `<Evaluate>` inside a committed bundled Markdown component, then a parent `<File>` write and the real `<Elicit>` outside it, for a generated read and a generated write alike: the real start suspends holding the exactly ordered `generated_xmd → nested workspace_file → parent workspace_file → suspension_request` subsequence; answer delivery and the completed resume leave the journal counts, that subsequence, the Workspace root-publication count and the authoritative current root unchanged; and the delivered value reaches the document after the wait. `API.Files` component calls are not evidence here — re-expansion legitimately enters that boundary before the durable effect restores |

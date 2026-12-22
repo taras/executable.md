@@ -16,8 +16,8 @@ import { ensure, resource, until } from "effection";
 import type { Operation } from "effection";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliCommand, launchEnvironment } from "@executablemd/test-support/launch";
-import { workflow } from "../support/plugin.ts";
+import { launchEnvironment } from "@executablemd/test-support/launch";
+import { hostCommand, workflow } from "../support/command.ts";
 
 const ORG = "https://github.com/orgs/github/projects/4247";
 const USER = "https://github.com/users/octocat/projects/7";
@@ -71,7 +71,7 @@ describe("GitHub project reads in a workflow run", () => {
     );
 
     const start = (definition: string, configuration?: string) => {
-      const { command, arguments: args } = cliCommand(workflow("start", { definition }));
+      const { command, arguments: args } = hostCommand(workflow("start", { definition }));
       return exec(command, {
         arguments: args,
         cwd: root,

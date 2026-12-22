@@ -15,11 +15,11 @@
  * missing binary is reported as the setup it is rather than as a failed assertion.
  */
 
-import { runCli } from "@executablemd/test-support/launch";
+import { launchEnvironment, runCli } from "@executablemd/test-support/launch";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, scoped, until } from "effection";
-import { ensureDir, exists, rm, writeTextFile } from "@effectionx/fs";
+import { ensureDir, exists, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { exec } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
 import type { ProcessResult } from "@effectionx/process";
@@ -35,9 +35,17 @@ const FIXTURE = path.join(ROOT, "packages/cli/tests/fixtures/plugins/external.mj
 const TIMEOUT = 120_000;
 
 /** Run the compiled binary somewhere that is not the checkout. */
-function* runBinary(args: readonly string[], cwd: string): Operation<ProcessResult> {
+function* runBinary(
+  args: readonly string[],
+  cwd: string,
+  env?: Record<string, string>,
+): Operation<ProcessResult> {
   const attempt = yield* timebox<ProcessResult>(TIMEOUT, function* () {
-    return yield* exec(BINARY, { arguments: [...args], cwd }).join();
+    return yield* exec(BINARY, {
+      arguments: [...args],
+      cwd,
+      ...(env === undefined ? {} : { env: launchEnvironment(env) }),
+    }).join();
   });
   if (attempt.timeout) {
     throw new Error(`the compiled binary timed out running ${args.join(" ")}`);
@@ -220,6 +228,35 @@ describe("compiled xmd", { sanitizeOps: false, sanitizeResources: false }, () =>
     });
   });
 });
+
+describe(
+  "compiled xmd with the workflow example",
+  { sanitizeOps: false, sanitizeResources: false },
+  () => {
+    it("loads the Plugin a relative directory names, and carries none of it", function* () {
+      if (!(yield* exists(BINARY))) {
+        throw new Error(`${BINARY} is missing — run \`deno task build\` before this case`);
+      }
+      // From the checkout root, because that is where the invocation is written.
+      const plugin = "--plugin=./examples/workflow";
+      const run = yield* runBinary([plugin, "run", "--eval", "document body"], ROOT);
+      expect(run.stderr).toBe("");
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("document body");
+
+      // Installing it reads where runs are kept, which nothing in the stock
+      // binary does, so this refusal can only come from the example.
+      const environment = { XMD_WORKFLOW_RUNS: "relative" };
+      const refused = yield* runBinary([plugin, "run", "--eval", "x"], ROOT, environment);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("a storage root must be absolute");
+
+      const stock = yield* runBinary(["run", "--eval", "x"], ROOT, environment);
+      expect(stock.code).toBe(0);
+      expect((yield* readTextFile(BINARY)).includes("XMD_WORKFLOW_RUNS")).toBe(false);
+    });
+  },
+);
 
 describe("the bundled Git Plugin", { sanitizeOps: false, sanitizeResources: false }, () => {
   it("is compiled in once, with its documentation and released origins", function* () {

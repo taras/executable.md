@@ -12,7 +12,7 @@
  * replayed the response or fetched it a second time.
  */
 
-import { workflow } from "../support/plugin.ts";
+import { hostCommand, runHost, workflow } from "../support/command.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, resource, scoped, spawn, withResolvers } from "effection";
@@ -25,7 +25,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
-import { cliCommand, runCli } from "@executablemd/test-support/launch";
+
 import { workflowRunPath } from "../../deno.ts";
 import { readRunDatabase } from "../../../../packages/cli/tests/support/run-database.ts";
 
@@ -211,7 +211,7 @@ describe("Tier FT — a workflow run's Fetch", () => {
 
       // Start the run in a real child and kill it once its Fetch has committed.
       yield* scoped(function* () {
-        const cli = cliCommand(workflow("start", { id: RUN_ID, definition: "flows/fetch.md" }));
+        const cli = hostCommand(workflow("start", { id: RUN_ID, definition: "flows/fetch.md" }));
         const child = yield* exec(cli.command, {
           arguments: cli.arguments,
           cwd: fixture.repository,
@@ -272,7 +272,7 @@ describe("Tier FT — a workflow run's Fetch", () => {
 
       // Open the gate the document waits on, then resume.
       yield* writeTextFile(fixture.gate, "open\n");
-      const resumed = yield* runCli(workflow("resume", { id: RUN_ID }), {
+      const resumed = yield* runHost(workflow("resume", { id: RUN_ID }), {
         cwd: fixture.repository,
         env: {
           HOME: fixture.home,

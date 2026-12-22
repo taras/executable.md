@@ -12,7 +12,7 @@
  * Workspace-bound ceiling and a basis that advances with the run. Every host
  * accepts the canonical `text` input and refuses `source` and `program`.
  *
- * It runs against the real attachment rather than a `<Workflow.Start>` element
+ * It runs against the real attachment rather than a started process
  * line, whose start/resume behavior is exercised separately by Tier WAL.
  */
 

@@ -23,8 +23,9 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
 | Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
 | Transcript Round dividers and where Clear lands | [DEC-024](#dec-024-transcript-clear-lands-at-the-saved-unfiltered-position-from-its-first-frame); [the REPL specification](repl-spec.md#sessions-two-owners-and-which-conversation-you-are-reading) owns current behavior. |
-| Workflow runs as an example Plugin | [DEC-026](#dec-026-workflow-runs-ship-as-an-example-plugin-not-in-xmd); [the example](../examples/workflow/README.md) owns current behavior. |
 | Settled instruction outcome colours | [DEC-025](#dec-025-a-settled-entrys-instruction-outcomes-travel-in-its-root-document-result); [the REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions) owns current behavior. |
+| A directory as a Plugin | [DEC-026](#dec-026-a-local-directory-can-be-selected-as-a-plugin); [the language specification](executable-mdx-spec.md#plugins) owns current behavior. |
+| Stable Git names | [DEC-027](#dec-027-git-names-that-operators-and-records-hold-do-not-change) lists the names and who holds them. |
 
 ---
 
@@ -799,17 +800,13 @@ preserves that distinction.
 ### Consequences
 
 Removing the bridge is DEC-034 conformance, **not** the continuation
-correction: the reproduced WGAC16 resume failed identically with and without
+correction: the reproduced resume failed identically with and without
 it, and exact journal order does not distinguish the bridge, because a re-run
 expansion re-offers the retained sequence either way. The observed defect was
 the exact root comparison rejecting the run's own progress, and the membership
 basis is what fixes it. No durable-stream protocol, journal or record schema
 changes, and no child durable coroutine exists: replay evidence is GX18a–d and
-GX22/GX22b–d in `packages/core/tests/generated-xmd.test.ts` and WGAC16's
-journal- and root-publication-stability snapshots in
-`examples/workflow/tests/host/workflow-suspension.test.ts`, where an `API.Files` call
-count is explicitly not once-only evidence — document re-expansion legitimately
-enters that boundary before the durable effect underneath restores.
+GX22/GX22b–d in `packages/core/tests/generated-xmd.test.ts`.
 
 ## DEC-016: Withdraw the unimplemented terminal-grid surface
 
@@ -945,8 +942,7 @@ the checkout's common Git directory, and held it until the entry was torn
 down. Two real sessions sharing one `.git` each selected a directory
 successfully and then met `CommonDirectoryLeaseError` on their next change, so
 neither could admit successors. The lock excluded only other XMD entries, not
-editors, shells or Git itself, and workflow runs already have their own
-executor lock.
+editors, shells or Git itself.
 
 ### Decision
 
@@ -955,8 +951,8 @@ directory. Entries share an ambient checkout and its repository the way two
 shells do, and native Git commands meet only Git's own locks. A managed slot
 remains the one REPL hold: one entry at a time owns a managed checkout, and a
 restored placement reacquires its slot at the first new operation inside it.
-Workflow executor locking, managed checkout ownership, placement admission and
-authorization are unchanged.
+Managed checkout ownership, placement admission and authorization are
+unchanged.
 
 ### Consequences
 
@@ -1020,7 +1016,7 @@ counts and continuations. REPL history processing keeps its existing order.
 ## DEC-021: Use the REPL GitHub read policy for repository search
 
 [PR #1531](https://github.com/taras/executable.md/pull/1531) installed retained
-search in REPL entries and required the workflow repository allowlist. This
+search in REPL entries and required a repository allowlist. This
 made finding a PR require extra authorization even when the same entry could
 already read the PR. [Issue #1682](https://github.com/taras/executable.md/issues/1682)
 supersedes that REPL admission decision. Search now shares the
@@ -1134,7 +1130,7 @@ that cannot be read takes the existing unreadable-history refusal.
 [The REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions)
 owns current behavior.
 
-## DEC-026: Workflow runs ship as an example Plugin, not in XMD
+## DEC-026: A local directory can be selected as a Plugin
 
 **Status:** Decided
 
@@ -1142,33 +1138,51 @@ owns current behavior.
 
 ### Context
 
-`xmd workflow` was an experimental command enabled by
-`XMD_EXPERIMENTAL_WORKFLOW`. Its run store, embedded filesystem and lifecycle
-shipped in every binary and in `@executablemd/git`'s dependencies, although
-`xmd run` and `xmd repl` use none of them.
+An example that ships in this repository is a package directory with a manifest.
+`--plugin` accepted a module file or a bare package, so an operator had to know
+which file inside the directory was the entry module.
 
 ### Decision
 
-Workflow runs move to `examples/workflow`, selected with
-`xmd --plugin=./examples/workflow`. The Plugin contract every other Plugin uses
-installs them. `--plugin` accepts a directory for this: a local directory resolves
-to the entry module its `package.json` names. Files and bare packages resolve as
-before.
-
-XMD ships no workflow command, help, environment switch, bundle or package. Runs
-and artifacts the command wrote carry no compatibility promise. The retained half
-of Git composition moves with the example. `@executablemd/git` keeps what ordinary
-runs and REPL entries use, and [the Git specification](git-spec.md) owns it.
-
-Names that other records or hosts already hold stay as they were: the component
-origin `@executablemd/workflow/composition`, the
-`executablemd.workflow.composition.*` Api names, and the `XMD_WORKFLOW_GITHUB_*`
-variables an ordinary run reads. Renaming them would change retained journals,
-cross-copy composition or operator configuration for no change in behavior.
+`--plugin=./examples/<name>` resolves a local directory to the entry module its
+`package.json` names. Files and bare packages resolve as before, and the loaded
+Plugin installs through the contract every other Plugin uses.
+[The language specification](executable-mdx-spec.md#plugins) owns the rule.
 
 ### Consequences
 
-A document reaches runs through `<Workflow.*>` components instead of a command
-line. A suspended run is a result the document reads, so the command exits 0. A
-failed run fails the document. Core's component bundle remains a host contract and
-loses the workflow name.
+The compiled binary loads such a directory from a checkout without carrying any
+of its dependencies. An experimental command, its environment switch and its
+package left XMD for an example selected this way, with no compatibility promise
+for what they wrote. [The example's decision log](../examples/workflow/decisions.md)
+records that move and the decisions behind it.
+
+## DEC-027: Git names that operators and records hold do not change
+
+**Status:** Decided
+
+**Date:** 2026-12-21
+
+### Context
+
+Some names in `@executablemd/git` still carry the word "workflow". They belong to
+the Git behavior ordinary `xmd run` and REPL entries use, not to an optional
+feature.
+
+### Decision
+
+These names stay:
+
+| Name | Who holds it |
+| --- | --- |
+| `XMD_WORKFLOW_GITHUB_ISSUES`, `XMD_WORKFLOW_GITHUB_PULL_REQUESTS` | Operators who configure GitHub access for `xmd run` |
+| Component origin `@executablemd/workflow/composition` | Component identity, the [construct inventory](construct-inventory.md) and retained records |
+| `executablemd.workflow.composition.*` Api names | Separately loaded copies of the package, which find each other by name |
+| Git identity `Executable.md workflow` | Git state written when no caller identity is supplied; an ordinary commit uses the caller's |
+| User-Agent `executablemd-workflow` | GitHub request logs and any policy matched to them |
+
+### Consequences
+
+Operators change nothing, and existing journals still replay. The words are
+labels: none of them selects a mode or an optional feature. A rename would need
+its own decision and a migration for each holder.

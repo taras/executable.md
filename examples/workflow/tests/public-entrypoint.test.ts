@@ -332,8 +332,7 @@ describe("the boundary between workflow and git", () => {
         importing.push(relative);
       }
     }
-    // The executor lock is the Git package's own file lock.
-    expect(importing).toEqual(["src/deno/advisory-lock.ts"]);
+    expect(importing).toEqual([]);
   });
 
   it("names this example in no module of the Git package", function* () {

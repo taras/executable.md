@@ -58,17 +58,14 @@ import { lstat } from "@effectionx/fs";
 import type { Stats } from "node:fs";
 import { realpath } from "node:fs/promises";
 import type { Json } from "@executablemd/durable-streams";
-import type {
-  GitCheckoutIdentity,
-  GitCheckoutState,
-} from "../../../../packages/git/src/composition/git-records.ts";
+import type { GitCheckoutIdentity, GitCheckoutState } from "@executablemd/git";
 import {
   sameRepositoryRecord,
   type RepositoryRecord,
   type WorktreeRecord,
-} from "../../../../packages/git/src/composition/records.ts";
-import { beneath, canonicalWorkspacePath } from "../../../../packages/git/src/composition/parse.ts";
-import { GitOperationAdmissionError } from "../../../../packages/git/src/composition/errors.ts";
+} from "@executablemd/git";
+import { beneath, canonicalWorkspacePath } from "./values.ts";
+import { GitOperationAdmissionError } from "@executablemd/git";
 import type { WorkflowWorkspaceReads } from "../../deno.ts";
 import type { StoredRepository, WorkspaceMetadataReads } from "./repositories.ts";
 import { gitSession, type GitSession } from "../../../../packages/git/src/deno/composition/git.ts";

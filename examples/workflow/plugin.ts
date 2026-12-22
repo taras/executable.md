@@ -2,28 +2,24 @@
  * Durable workflow runs, as an XMD Plugin.
  *
  * ```sh
- * xmd --plugin=./examples/workflow examples/workflow/start.md
+ * xmd --plugin=./examples/workflow run document.md
  * ```
  *
- * Selecting it registers the `<Workflow.*>` components and nothing else. No run
- * store is opened, and no directory created, until a document invokes one.
+ * Selecting it installs the run lifecycle and answer delivery as the providers
+ * of their contextual Apis, for the command that selected it. It adds nothing a
+ * document can write, and opens no run store and creates no directory until one
+ * of those Apis is asked for something.
  */
 
 import { until } from "effection";
 import type { Operation } from "effection";
-import { activePlugins, Plugin } from "@executablemd/core/api";
+import { Plugin } from "@executablemd/core/api";
 import type { PluginInstallation, PluginInstallRequest } from "@executablemd/core/api";
 
-const NAME = "executablemd-workflow-example";
-const BUNDLED_GIT = "@executablemd/git";
-
-/** The commands that run a document, or describe what one may write. */
-const DOCUMENT_COMMANDS: ReadonlySet<string> = new Set(["run", "plan", "syntax"]);
-
 export default Plugin({
-  name: NAME,
+  name: "executablemd-workflow-example",
   *install(request: PluginInstallRequest): Operation<PluginInstallation | undefined> {
-    if (!DOCUMENT_COMMANDS.has(request.command)) {
+    if (request.command !== "run") {
       return undefined;
     }
     if (!Reflect.has(globalThis, "Deno")) {
@@ -34,13 +30,10 @@ export default Plugin({
     }
     // Loaded after that refusal, because the run store imports `node:sqlite`
     // and a runtime without it would fail on the import instead.
-    const { useWorkflowComponents } = yield* until(import("./src/components.ts"));
-    yield* useWorkflowComponents({
-      // A run brings its own Git vocabulary, whose checkouts live in the run's
-      // Workspace, and starting a run from inside one is not supported.
-      plugins: (yield* activePlugins).filter(({ name }) => name !== NAME && name !== BUNDLED_GIT),
-      args: request.args,
-    });
+    const { useDenoWorkflowHost } = yield* until(import("./src/host/deno-workflow.ts"));
+    const host = yield* useDenoWorkflowHost();
+    yield* host.useLifecycle();
+    yield* host.useDelivery();
     return undefined;
   },
 });

@@ -440,19 +440,19 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "examples/workflow/tests/host/workflow-cli.test.ts",
     reason:
-      "drives `<Workflow.Start>` and `<Workflow.Resume>` against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
+      "starts and resumes runs against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
     path: "examples/workflow/tests/host/workflow-crash.test.ts",
     reason:
-      "kills a real `<Workflow.Start>` child with SIGKILL and reads the recovered node:sqlite run database it leaves behind; the run store opens on the Deno entrypoints alone",
+      "kills a real child starting a run with SIGKILL and reads the recovered node:sqlite run database it leaves behind; the run store opens on the Deno entrypoints alone",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
     path: "examples/workflow/tests/host/workflow-export-publication.test.ts",
     reason:
-      "starts the run it exports through `<Workflow.Start>`, which only the Deno entrypoints carry, and drives an export that takes the run's executor lock through `Deno.openSync`; under Node and Bun the lock cannot be taken",
+      "starts the run it exports through a run store only the Deno entrypoints open, and drives an export that takes the run's executor lock through `Deno.openSync`; under Node and Bun the lock cannot be taken",
     issue: DERIVED_SCOPE,
   },
   {
@@ -470,7 +470,7 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "examples/workflow/tests/host/workflow-retention.test.ts",
     reason:
-      "reads what `<Workflow.Start>` retained from its node:sqlite run store, which only the Deno entrypoints open; the portable half of the same contract is packages/cli/tests/process-retention.test.ts",
+      "reads what a started run retained from its node:sqlite run store, which only the Deno entrypoints open; the portable half of the same contract is packages/cli/tests/process-retention.test.ts",
     issue: "https://github.com/taras/executable.md/issues/366",
   },
   {
@@ -548,13 +548,13 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "examples/workflow/tests/host/workflow-lifecycle-control.test.ts",
     reason:
-      "drives `<Workflow.Cancel>` and `<Workflow.Delete>` against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
+      "cancels and deletes runs against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
     path: "examples/workflow/tests/host/workflow-fork.test.ts",
     reason:
-      "drives `<Workflow.Fork>` against a real node:sqlite run store, killing a child mid-commit and reading the run database it leaves; the run store opens on the Deno entrypoints alone, and the provider-neutral half — forkability and fork selection — runs on every runtime as examples/workflow/tests/workflow-fork.test.ts",
+      "forks runs against a real node:sqlite run store, killing a child mid-commit and reading the run database it leaves; the run store opens on the Deno entrypoints alone, and the provider-neutral half — forkability and fork selection — runs on every runtime as examples/workflow/tests/workflow-fork.test.ts",
     issue: "https://github.com/taras/executable.md/issues/368",
   },
   {
@@ -572,13 +572,13 @@ const DENO_ONLY_TOOLING: RuntimeExclusion[] = [
   {
     path: "examples/workflow/tests/host/workflow-inspection.test.ts",
     reason:
-      "drives `<Workflow.Status>`, `<Workflow.List>` and `<Workflow.History>` against a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
+      "reads status, list and history from a real node:sqlite run store, which only the Deno entrypoints open; Bun has no node:sqlite and Node 22 keeps it behind --experimental-sqlite",
     issue: "https://github.com/taras/executable.md/issues/367",
   },
   {
     path: "examples/workflow/tests/host/workflow-fetch.test.ts",
     reason:
-      "kills a real `<Workflow.Start>` child and reads the node:sqlite run store it left behind; the run store opens on the Deno entrypoints alone, and the portable half of the same Fetch retention contract is packages/cli/tests/fetch-cli.test.ts",
+      "kills a real child starting a run and reads the node:sqlite run store it left behind; the run store opens on the Deno entrypoints alone, and the portable half of the same Fetch retention contract is packages/cli/tests/fetch-cli.test.ts",
     issue: "https://github.com/taras/executable.md/issues/456",
   },
   {

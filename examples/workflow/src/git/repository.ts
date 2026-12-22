@@ -13,7 +13,7 @@ import { scoped, type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription, Json } from "@executablemd/durable-streams";
 import { ensureDir } from "@effectionx/fs";
-import { RepositoryCompositionProtocolError } from "../../../../packages/git/src/composition/errors.ts";
+import { RepositoryCompositionProtocolError } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import {
   parseRepositoryRecord,
@@ -22,7 +22,7 @@ import {
   type GitObjectFormat,
   type RepositoryCreationRequest,
   type RepositoryRecord,
-} from "../../../../packages/git/src/composition/records.ts";
+} from "@executablemd/git";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import {
@@ -39,10 +39,8 @@ import {
 } from "../../../../packages/git/src/deno/composition/git.ts";
 import { useGitAuthentication } from "../../../../packages/git/src/deno/composition/host.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
-import {
-  admitLocator,
-  locatorFingerprint,
-} from "../../../../packages/git/src/deno/composition/locator.ts";
+import { admitLocator } from "@executablemd/git";
+import { locatorFingerprint } from "@executablemd/git/deno";
 import {
   exportTree,
   importTree,
@@ -60,7 +58,7 @@ import {
   type CompositionOutcome,
   type MutationContext,
 } from "./effects.ts";
-import { repositoryRefused } from "../../../../packages/git/src/deno/composition/refusals.ts";
+import { repositoryRefused } from "./values.ts";
 import {
   agreedRepository,
   agreedStored,

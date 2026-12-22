@@ -16,7 +16,7 @@ import {
  * publishes its request and then does not return; the settlement that follows
  * is the production path, including the halt that tears the execution down.
  *
- * `<Workflow.Answer>` runs through the same module the CLI dispatches to, so
+ * A delivery runs through the module that owns run management, so
  * what is observed of a delivery is what a caller sees: one stdout line, no
  * status line, and a run whose lifecycle the delivery did not touch.
  *
@@ -38,8 +38,8 @@ import {
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { call, ensure, Err, Ok, resource, scoped } from "effection";
 import type { Operation, Result } from "effection";
 import { exists, rm, writeTextFile } from "@effectionx/fs";
@@ -989,7 +989,7 @@ function useRepositoryGit(repository: string): Operation<void> {
   );
 }
 
-/** What `<Workflow.Start>` establishes, through the command's own module. */
+/** What a start establishes. */
 function* startFor(fixture: Fixture): Operation<WorkflowStart> {
   const established = yield* establishDefinition(join(fixture.repository, "workflow.md"));
   if (!established.ok) {
@@ -1191,7 +1191,7 @@ describe("Tier CKX — a checkpoint a document asked for", () => {
     const reported = String(suspensionLine).slice("workflow suspension: ".length).trim();
 
     // Exactly these three, and nothing else: a caller reads the pair it needs
-    // for `<Workflow.Answer>` without parsing past anything.
+    // for a delivery without parsing past anything.
     expect(started.written.err).toEqual([
       `workflow run: ${runId}`,
       `workflow suspension: ${reported}`,
@@ -1703,7 +1703,7 @@ describe("marked workflow input in the foreground CLI assembly", () => {
       cwd: fixture.repository,
       env: { XMD_WORKFLOW_RUNS: store },
     };
-    const started = yield* runCli(
+    const started = yield* runHost(
       workflow("start", { id: "protected-run", definition: "workflow.md" }, [provider]),
       options,
     ).join();
@@ -1727,12 +1727,12 @@ describe("marked workflow input in the foreground CLI assembly", () => {
     const path = workflowRunPath(store, "protected-run");
     expect(journalled(path, "elicit")).toBe(1);
     expect(journalled(path, SUSPENSION_REQUEST)).toBe(1);
-    const delivered = yield* runCli(
+    const delivered = yield* runHost(
       workflow("answer", { id: "protected-run", suspension, value: { proceed: true } }),
       options,
     ).join();
     expect(delivered.code).toBe(0);
-    const resumed = yield* runCli(
+    const resumed = yield* runHost(
       workflow("resume", { id: "protected-run" }, [provider]),
       options,
     ).join();
@@ -1751,7 +1751,7 @@ describe("marked workflow input in the foreground CLI assembly", () => {
       observer.contains(started.stdout + started.stderr + resumed.stdout + resumed.stderr),
     ).toBe(false);
     const effects = orderedEffects(path);
-    const completed = yield* runCli(
+    const completed = yield* runHost(
       workflow("resume", { id: "protected-run" }, [provider]),
       options,
     ).join();

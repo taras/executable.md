@@ -43,8 +43,8 @@ import {
   GitOperationInfrastructureError,
   GitOperationProtocolError,
   PullRequestAdmissionError,
-} from "../../../../packages/git/src/composition/errors.ts";
-import { PULL_REQUEST_ELEMENT } from "../../../../packages/git/src/composition/components/PullRequest.ts";
+} from "@executablemd/git";
+import { PULL_REQUEST_ELEMENT } from "@executablemd/git";
 
 import {
   parsePullRequestRecord,
@@ -55,9 +55,9 @@ import {
   type PullRequestInputs,
   type PullRequestOutcome,
   type PullRequestRequest,
-} from "../../../../packages/git/src/composition/pull-request-records.ts";
-import { admitPushEvidence } from "../../../../packages/git/src/composition/push-evidence.ts";
-import { withGitHostProvider } from "../../../../packages/git/src/git-host/effect.ts";
+} from "@executablemd/git";
+import { admitPushEvidence } from "@executablemd/git";
+import { withGitHostProvider } from "@executablemd/git/api";
 import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
@@ -70,19 +70,18 @@ import {
 import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
-import { PullRequestAPI } from "../../../../packages/git/src/composition/pull-request-api.ts";
-import type { PullRequestResult } from "../../../../packages/git/src/composition/pull-request-records.ts";
-import type { SelectionRegistry } from "../../../../packages/git/src/deno/selections.ts";
-import type { RepositoryRecord } from "../../../../packages/git/src/composition/records.ts";
-import { GitOperationAdmissionError } from "../../../../packages/git/src/composition/errors.ts";
+import { PullRequestAPI } from "@executablemd/git/api";
+import type { PullRequestResult } from "@executablemd/git";
+import type { SelectionRegistry } from "@executablemd/git/deno";
+import type { RepositoryRecord } from "@executablemd/git";
+import { GitOperationAdmissionError } from "@executablemd/git";
+import { GITHUB, type GitHubPullRequestsOptions } from "@executablemd/git/deno";
 import {
   gitHubPullRequestAccess,
-  GITHUB,
   useGitHubPullRequestReads,
-  type GitHubPullRequestsOptions,
 } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { pullRequestProvider } from "../../../../packages/git/src/deno/composition/github-pull-request.ts";
-import { filteredRepositoryIdentity } from "../../../../packages/git/src/composition/selection.ts";
+import { filteredRepositoryIdentity } from "@executablemd/git";
 import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import { exportCheckoutFamily, prepareCheckout, selectGitCheckout } from "./operations.ts";
 

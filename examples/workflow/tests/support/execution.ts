@@ -1,92 +1,30 @@
 /**
- * Executing one retained run's document from inside another document.
+ * How the test host executes one run's document.
  *
- * A run is a root execution of its own. The document that starts it has its own
- * components, providers and output, and a run that inherited them would mean
- * something different for every document that resumed it. So a run executes in a
- * scope that descends from nothing, and this module restates in it what the run
- * needs: XMD's components, the Git vocabulary, whatever else the operator
- * selected with `--plugin`, and the directory the caller was standing in.
+ * `runWorkflow()` takes its document machinery as a parameter. This is that
+ * machinery with the components, Plugins and service denial a run's document
+ * gets, so a suite observes a run rather than a stand-in for one.
  */
 
-import { Stdio } from "@effectionx/process";
 import { forEach } from "@effectionx/stream-helpers";
-import { createScope, ensure, Err, Ok, scoped, useScope } from "effection";
+import { Err, Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 import { agentIdentityComponents } from "@executablemd/agent/host";
-import { compileDataUri } from "@executablemd/core";
 import type { Plugin } from "@executablemd/core/api";
 import { executeInstalled, useSecretInputs } from "@executablemd/core/host";
 import { gitPlugin } from "@executablemd/git";
-import { API, cwd } from "@executablemd/runtime";
 import { testHarnessInstallation } from "@executablemd/testing";
 import { installWebElicitation } from "@executablemd/web";
 import { installDocumentComponents } from "../../../../packages/cli/src/cli.ts";
 import { installPlugins } from "../../../../packages/cli/src/plugin-host.ts";
 import type { CommandPlugins } from "../../../../packages/cli/src/plugin-host.ts";
 import { useWorkflowServiceDenial } from "../../mod.ts";
-import { gitHostIdentityAdmission, issueIdentityAdmission } from "../git/identities.ts";
-import type { WorkflowExecution } from "./workflow.ts";
-
-/** What the command that hosts a run states about itself. */
-export interface RunProfile {
-  /** The Plugins a run installs for itself, beside the Git vocabulary. */
-  readonly plugins: readonly Plugin[];
-  /** The argv those Plugins are told about. */
-  readonly args: readonly string[];
-}
-
-/**
- * Run `body` in a scope that inherits nothing from the calling document.
- *
- * The caller still owns it: halting the calling component halts the body and
- * waits for its teardown.
- */
-export function* inIsolation<T>(body: () => Operation<T>): Operation<T> {
-  const directory = yield* cwd();
-  const command = yield* API.Env.operations.command([]);
-  return yield* scoped(function* () {
-    // What a run's commands print is displayed by the calling document's
-    // command, which is the one that knows whether standard output is free.
-    const caller = yield* useScope();
-    const [isolated, destroy] = createScope();
-    yield* ensure(() => destroy());
-    return yield* isolated.run(function* () {
-      yield* Stdio.around(
-        {
-          *stdout([bytes]) {
-            yield* caller.run(() => Stdio.operations.stdout(bytes));
-          },
-          *stderr([bytes]) {
-            yield* caller.run(() => Stdio.operations.stderr(bytes));
-          },
-        },
-        { at: "min" },
-      );
-      yield* API.Env.around(
-        {
-          // deno-lint-ignore require-yield
-          *cwd(): Operation<string> {
-            return directory;
-          },
-          // deno-lint-ignore require-yield
-          *command([args = []]) {
-            return [...command, ...args];
-          },
-          *compile([source, options]) {
-            return yield* compileDataUri(source, options);
-          },
-        },
-        { at: "min" },
-      );
-      return yield* body();
-    });
-  });
-}
+import { gitHostIdentityAdmission, issueIdentityAdmission } from "../../src/git/identities.ts";
+import type { WorkflowExecution } from "../../src/host/workflow.ts";
 
 /** Install the vocabulary a run's document may write. */
-export function useRunPlugins(profile: RunProfile): Operation<CommandPlugins> {
-  return installPlugins([gitPlugin, ...profile.plugins], { command: "run", args: profile.args });
+export function useRunPlugins(plugins: readonly Plugin[]): Operation<CommandPlugins> {
+  return installPlugins([gitPlugin, ...plugins], { command: "run", args: [] });
 }
 
 /**

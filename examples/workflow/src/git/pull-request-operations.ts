@@ -44,20 +44,19 @@
 
 import { retainGitHubSearch } from "../../../../packages/git/src/deno/composition/pull-request-operations.ts";
 import { getExpansion } from "@executablemd/core";
-import type { SearchResult } from "../../../../packages/git/src/composition/components/GitHubSearch.ts";
 import type { Operation } from "effection";
-import { PullRequestAPI } from "../../../../packages/git/src/composition/pull-request-api.ts";
+import { PullRequestAPI } from "@executablemd/git/api";
 import { PullRequestReadExecution } from "../../../../packages/git/src/composition/pull-request-read-execution.ts";
 import {
-  PullRequestOperations,
   type PullRequestReadInvocation,
   type PullRequestUpsertInvocation,
-} from "../../../../packages/git/src/composition/pull-request-operations.ts";
-import { readRequest } from "../../../../packages/git/src/composition/pull-request-read-records.ts";
-import type { PullRequestReadResult } from "../../../../packages/git/src/composition/pull-request-read-records.ts";
-import type { PullRequestResult } from "../../../../packages/git/src/composition/pull-request-records.ts";
+} from "@executablemd/git/api";
+import { PullRequestOperations } from "../../../../packages/git/src/composition/pull-request-operations.ts";
+import { readRequest } from "@executablemd/git";
+import type { PullRequestReadResult } from "@executablemd/git/api";
+import type { PullRequestResult } from "@executablemd/git";
 import { getWorkflowRun } from "../../mod.ts";
-import { retainPullRequestRead } from "../../../../packages/git/src/deno/composition/pull-request-read-retention.ts";
+import { retainPullRequestRead } from "@executablemd/git/deno";
 
 /**
  * Make an admitted read durable, for this scope and below.
@@ -69,7 +68,7 @@ import { retainPullRequestRead } from "../../../../packages/git/src/deno/composi
 export function useRetainedPullRequestReads(): Operation<void> {
   return PullRequestReadExecution.around(
     {
-      *search([repository, request, transport, validate]): Operation<SearchResult> {
+      *search([repository, request, transport, validate]): ReturnType<typeof transport> {
         const run = yield* getWorkflowRun();
         return yield* retainGitHubSearch(
           { runId: run.runId },

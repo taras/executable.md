@@ -226,10 +226,6 @@ export function repositoryRefused(name: string, reason: string): never {
   throw new CompositionRefusal("repository", reason, repositoryRefusal(name, reason).message);
 }
 
-export function worktreeRefused(name: string, reason: string): never {
-  throw new CompositionRefusal("worktree", reason, worktreeRefusal(name, reason).message);
-}
-
 /**
  * Refuse a Git operation under one word from the closed set.
  *

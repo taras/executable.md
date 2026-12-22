@@ -3,7 +3,7 @@
 import type { Operation } from "effection";
 import { env } from "@executablemd/runtime";
 import { getWorkflowRun } from "../run.ts";
-import { member, readJson } from "../../../../packages/git/src/deno/composition/github.ts";
+import { member, readJson } from "./values.ts";
 import { projectTarget } from "../../../../packages/git/src/deno/composition/project-items.ts";
 import type { RetainedProjectReads } from "../../../../packages/git/src/deno/composition/project-items.ts";
 

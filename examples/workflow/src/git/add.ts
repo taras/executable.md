@@ -16,23 +16,21 @@
 import { type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription, Json } from "@executablemd/durable-streams";
-import { GitOperationProtocolError } from "../../../../packages/git/src/composition/errors.ts";
+import { GitOperationProtocolError } from "@executablemd/git";
 import {
   gitAddResultJson,
   parseGitAddResult,
   type GitAddRequest,
   type GitAddResult,
   type GitCheckoutState,
-} from "../../../../packages/git/src/composition/git-records.ts";
-import { ADD, admitPathspecs } from "../../../../packages/git/src/composition/components/GitAdd.ts";
+} from "@executablemd/git";
+import { ADD, admitPathspecs } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { addPaths } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
-import {
-  gitOperationFingerprint,
-  type GitCheckout,
-} from "../../../../packages/git/src/deno/composition/operations.ts";
+import { gitOperationFingerprint } from "@executablemd/git/deno";
+import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import { performGitOperation } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 

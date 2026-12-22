@@ -1,5 +1,5 @@
 /**
- * Tier WFF — `<Workflow.Fork>`.
+ * Tier WFF — forking a run.
  *
  * A fork is a new run whose journal begins as somebody else's. Every run here
  * shells out, so what is observed is what a caller sees: the fork's own
@@ -10,7 +10,7 @@
  * definition is what Git holds and a run is a real file.
  */
 
-import { workflow } from "../support/plugin.ts";
+import { hostCommand, runHost, workflow } from "../support/command.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, scoped, spawn, until } from "effection";
@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import process from "node:process";
 import { when } from "@effectionx/converge";
-import { cliCommand, runCli } from "@executablemd/test-support/launch";
+
 import { workflowForkStaging, workflowRunPath } from "../../deno.ts";
 
 interface Fixture {
@@ -279,7 +279,7 @@ function useFixture<T>(
 }
 
 function xmd(fixture: Fixture, args: string[]) {
-  return runCli(args, {
+  return runHost(args, {
     cwd: fixture.repository,
     env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
   });
@@ -358,7 +358,7 @@ function killedFork(
   path: string,
 ): Operation<{ signal: string | null | undefined }> {
   return scoped(function* () {
-    const cli = cliCommand(
+    const cli = hostCommand(
       workflow("fork", {
         from: "source-1",
         at: checkpointEventId,
@@ -429,7 +429,7 @@ function committedEvents(path: string): string[] {
   }
 }
 
-describe("Tier WFF — Workflow.Fork", () => {
+describe("Tier WFF — forking a run", () => {
   it("WFF1: a compatible checkpoint admits a fork whose history begins as its own", function* () {
     yield* useFixture({ [DEFINITION]: SOURCE }, function* (fixture) {
       {
@@ -1034,24 +1034,6 @@ describe("Tier WFF — Workflow.Fork", () => {
       // Which checkpoints are *not* forkable is decided from retained event
       // types, and a history holding one is not something this fixture can
       // produce on purpose. Tier WFK exercises every blocker directly.
-    });
-  });
-
-  it("WFF8: a fork takes its own props, and no other component takes them", function* () {
-    yield* useFixture({ [DEFINITION]: SOURCE }, function* (fixture) {
-      const refusals: Array<[string, ReturnType<typeof workflow>]> = [
-        ["at", workflow("fork", { from: "source-1", definition: DEFINITION })],
-        ["definition", workflow("fork", { from: "source-1", at: "whatever" })],
-        ["from", workflow("fork", { at: "whatever", definition: DEFINITION })],
-        ["at", workflow("resume", { id: "source-1", at: "x" })],
-        ["props", workflow("history", { id: "source-1", props: { channel: "stable" } })],
-        ["forkable", workflow("status", { id: "source-1", forkable: true })],
-      ];
-      for (const [named, args] of refusals) {
-        const refused = yield* xmd(fixture, args).join();
-        expect(refused.code).toBe(1);
-        expect(refused.stderr).toContain(named);
-      }
     });
   });
 });

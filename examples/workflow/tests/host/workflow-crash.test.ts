@@ -1,5 +1,5 @@
 /**
- * Tier WFX — what a killed `<Workflow.Start>` leaves, and what a resume does
+ * Tier WFX — what a killed start leaves, and what a resume does
  * with it.
  *
  * The point of a retained workflow is that losing the host is survivable, so
@@ -21,7 +21,7 @@
  * about the CLI lifecycle built on top of it.
  */
 
-import { workflow } from "../support/plugin.ts";
+import { hostCommand, runHost, workflow } from "../support/command.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { all, ensure, scoped, spawn } from "effection";
@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { cliCommand, runCli } from "@executablemd/test-support/launch";
+
 import { workflowRunPath } from "../../deno.ts";
 import { readRunDatabase } from "../../../../packages/cli/tests/support/run-database.ts";
 
@@ -248,7 +248,7 @@ function signalledRun(
   const { document = "flows/many.md", reached = 3, awaited } = options;
   return scoped(function* () {
     const path = workflowRunPath(fixture.runs, RUN_ID);
-    const cli = cliCommand(workflow("start", { id: RUN_ID, definition: document }));
+    const cli = hostCommand(workflow("start", { id: RUN_ID, definition: document }));
     const child = yield* exec(cli.command, {
       arguments: cli.arguments,
       cwd: fixture.repository,
@@ -329,7 +329,7 @@ describe("Tier WFX — a killed workflow run resumes from its frontier", () => {
       expect(abandoned[0]?.stopped).toBe(false);
       const owner = abandoned[0]?.executionId;
 
-      const resumed = yield* runCli(workflow("resume", { id: RUN_ID }), {
+      const resumed = yield* runHost(workflow("resume", { id: RUN_ID }), {
         cwd: fixture.repository,
         env: {
           HOME: fixture.home,
@@ -412,7 +412,7 @@ describe("Tier WFX — a killed workflow run resumes from its frontier", () => {
       // what this resume proves by succeeding: acquisition is non-blocking and
       // refuses outright while an owner holds the lock, so a resume that gets as
       // far as running at all is a resume that found the run unowned.
-      const resumed = yield* runCli(workflow("resume", { id: RUN_ID }), {
+      const resumed = yield* runHost(workflow("resume", { id: RUN_ID }), {
         cwd: fixture.repository,
         env: {
           HOME: fixture.home,
@@ -471,8 +471,8 @@ describe("Tier WFX — a killed workflow run resumes from its frontier", () => {
       // document holds the winner at its wait for long enough that the loser
       // cannot mistake a finished run for a free one.
       const [first, second] = yield* all([
-        runCli(workflow("resume", { id: RUN_ID }), options).join(),
-        runCli(workflow("resume", { id: RUN_ID }), options).join(),
+        runHost(workflow("resume", { id: RUN_ID }), options).join(),
+        runHost(workflow("resume", { id: RUN_ID }), options).join(),
       ]);
 
       const winners = [first, second].filter((result) => result.code === 0);

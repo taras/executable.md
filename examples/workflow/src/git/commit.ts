@@ -1,8 +1,6 @@
 /** `<Git.Commit>` as one durable effect of a workflow run's Workspace. */
-import {
-  gitCommitMessageEvidence,
-  performCommit,
-} from "../../../../packages/git/src/deno/composition/commit.ts";
+import { gitCommitMessageEvidence } from "@executablemd/git/deno";
+import { performCommit } from "../../../../packages/git/src/deno/composition/commit.ts";
 import type {
   Committed,
   GitCommitMessageEvidence,
@@ -10,7 +8,7 @@ import type {
 import { type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription, Json } from "@executablemd/durable-streams";
-import { GitOperationProtocolError } from "../../../../packages/git/src/composition/errors.ts";
+import { GitOperationProtocolError } from "@executablemd/git";
 import {
   gitCommitResultJson,
   parseGitCommitResult,
@@ -18,19 +16,13 @@ import {
   type GitCommitMessageSource,
   type GitCommitRequest,
   type GitCommitResult,
-} from "../../../../packages/git/src/composition/git-records.ts";
-import {
-  admitCommitMessage,
-  admitMessageSource,
-  COMMIT,
-} from "../../../../packages/git/src/composition/components/GitCommit.ts";
+} from "@executablemd/git";
+import { admitCommitMessage, admitMessageSource, COMMIT } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
-import {
-  gitOperationFingerprint,
-  type GitCheckout,
-} from "../../../../packages/git/src/deno/composition/operations.ts";
+import { gitOperationFingerprint } from "@executablemd/git/deno";
+import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import { performGitOperation } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 

@@ -138,7 +138,7 @@ describe("the bundled profile, assembled", () => {
 
   it("runs a version-2 source-bundle workflow outside Git without reaching GitHub", function* () {
     // The real lifecycle, not a test-shaped run: a source-bundle creation
-    // begun through the same transitions `<Workflow.Start>` uses, so what
+    // begun through the same transitions a start uses, so what
     // executes below is a retained version-2 definition rather than a v1 Git
     // run that happens to render.
     const root = yield* useStorageRoot();

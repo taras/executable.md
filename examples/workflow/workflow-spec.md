@@ -1171,8 +1171,8 @@ transaction, so an interruption cannot consume an answer the journal does not
 hold, and a replay that finds the answer event restores the value without
 reaching the live route again.
 
-A host retains one such answer with `<Workflow.Answer>`, which is delivery and not execution: it takes no
-executor lock and leaves the run `suspended` until somebody resumes it. Resume
+A host retains one such answer with the `answer` action, which is delivery and
+not execution: it takes no executor lock and leaves the run `suspended` until somebody resumes it. Resume
 scheduling belongs to #300.
 
 Suspension is distinct from `<Elicit>` under `xmd run`, where the provider is a
@@ -1181,7 +1181,7 @@ a run it is the same mechanism reached from the same element: the host
 installs an Elicitation provider that calls `suspendFor()` with the rendered
 message as the request and the compiled schema as the response schema, so the
 retained request is what the person was asked and the delivered answer is judged
-against the schema the document compiled. `<Workflow.Answer>` recompiles that
+against the schema the document compiled. Delivery recompiles that
 schema through the same preparation `<Elicit>` used, so one compiler decides
 both ends. The host chooses no answer and the document chooses no transport.
 

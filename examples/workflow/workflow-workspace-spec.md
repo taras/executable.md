@@ -47,18 +47,9 @@ Pull request: {pullRequest}
 </Repository>
 ```
 
-A document starts that procedure as a run:
-
-```md
-<Workflow.Start definition="prepare-release.md" id="release-1.4" />
-```
-
-```sh
-xmd --plugin=./examples/workflow start-release.md
-```
-
-The run gets an implicit Workspace, its rendered output becomes the element's,
-and enough state is retained to continue after the process exits.
+A host starts that procedure as a run with `runWorkflow()` (§2.2). The run gets
+an implicit Workspace, its rendered output goes to the host, and enough state is
+retained to continue after the process exits.
 
 ## 2. The Plugin
 
@@ -67,47 +58,35 @@ and enough state is retained to continue after the process exits.
 `--plugin=./examples/workflow` names the directory. XMD loads the entry module
 its `package.json` declares in `main` and installs the Plugin that module
 exports, on the terms every explicitly selected Plugin is
-([Plugins](../../specs/executable-mdx-spec.md#plugins)). The Plugin is active for
-`run`, `plan` and `syntax`. It registers the `<Workflow.*>` components of §2.2
-and nothing else: no run store is opened, and no directory created, until a
-document invokes one.
+([Plugins](../../specs/executable-mdx-spec.md#plugins)). For `xmd run` it
+installs the run lifecycle and answer delivery as the providers of their
+contextual Apis. It installs nothing for another command.
 
-It adds no command. `xmd workflow` does not exist, and no environment variable
-enables anything. The run store needs Deno's SQLite and file locks, so
-installation refuses under Node and Bun with a sentence naming the runtimes that
-work.
+It adds no command and no component. A document that ignores the two Apis runs as
+it does without the Plugin. No run store is opened, and no directory created,
+until one of them is asked for something. The run store needs Deno's SQLite and
+file locks, so installation refuses under Node and Bun with a sentence naming
+the runtimes that work.
 
-### 2.2 The components
+### 2.2 The host operations
 
-Every element is self-closing.
+The example has no user interface for runs. Two operations in `src/host/` own
+every rule below, and a host or a test calls them:
 
-| Component | Required props | Optional props | Does |
-| --- | --- | --- | --- |
-| `<Workflow.Start />` | `definition` | `id`, `props`, `secretDetection`, `json` | Runs a document as a retained run (§3.1) |
-| `<Workflow.Resume />` | `id` | `secretDetection`, `json` | Continues a run, or replays a completed one (§3.1) |
-| `<Workflow.Fork />` | `from`, `at`, `definition` | `id`, `props`, `secretDetection`, `json` | Creates a run from another's history (§11) |
-| `<Workflow.Answer />` | `id`, `suspension`, `value` | `secretDetection`, `json` | Delivers one answer (§3.5) |
-| `<Workflow.Status />` | one of `id`, `artifact` | `json` | Reads one run (§4.1) |
-| `<Workflow.History />` | one of `id`, `artifact` | `forkable`, `json` | Reads one history (§4.2) |
-| `<Workflow.List />` | none | `status`, `json` | Lists runs (§4.1) |
-| `<Workflow.Cancel />` | `id` | `json` | Ends a stopped run (§3.6) |
-| `<Workflow.Delete />` | `id` | `json` | Removes a run (§12) |
-| `<Workflow.Export />` | `id`, `output` | `json` | Writes an artifact ([artifacts](xmd-artifact-spec.md)) |
+| Operation | Actions | Answers with |
+| --- | --- | --- |
+| `runWorkflow()` | `start`, `resume`, `fork` | how the run stopped (§3.7) |
+| `runWorkflowManagement()` | `answer`, `status`, `history`, `list`, `cancel`, `delete`, `export` | a value, and the same answer as text |
 
-`secretDetection` and `json` are booleans; `secretDetection` defaults to true and
-`json` to false. A prop a component does not declare is refused before anything
-executes. A relative `definition`, `artifact` or `output` resolves from the
-directory the calling document stands in.
-
-An element without `json` answers with text: the rendered output of the run for
-`Start`, `Resume` and `Fork`, and a fenced text table for the others. With `json`
-it answers with a value for `as` to bind. For the first three that value is
-`{ runId, status, suspensionId?, output }`.
+`WorkflowRequest` and `WorkflowManagementRequest` in `src/host/workflow.ts`
+declare what each action takes. Secret detection is part of a request, and the
+host chooses it. A relative definition, artifact or output path resolves from
+the host's working directory.
 
 ### 2.3 What a run may reach
 
-A run executes in isolation from the document that started it: none of that
-document's bindings, providers or working directory cross into the run.
+A run executes in isolation from the host that started it: no document binding,
+provider or working directory outside the run crosses into it.
 
 - Every run owns an implicit root Workspace, which supplies its filesystem,
   repository, process and working-directory capabilities.
@@ -119,9 +98,8 @@ document's bindings, providers or working directory cross into the run.
   Workspace directly. XMD performs its reads and mutations (§8).
 
 A run brings its own Git components, whose checkouts live in the Workspace, in
-place of the bundled Git Plugin's. Every other Plugin the command selected is
-installed into the run as well, so an authored element means the same thing in
-both. This Plugin's own components are not available inside a run. Durability
+place of the bundled Git Plugin's. The host decides which other Plugins a run
+gets. Durability
 comes from the run, not from another spelling of `<File>` or `<Git.Commit>`.
 
 ## 3. Workflow lifecycle
@@ -131,7 +109,7 @@ The immutable workflow definition is established by the workflow-run contract: a
 It is not an implicit Repository inside the Workspace. Repository components may therefore open two or
 more unrelated repositories without changing definition or run identity.
 
-`<Workflow.Start>` establishes a source bundle. Its `definition` is a document
+A `start` establishes a source bundle. Its definition is a document
 reference — a path, optionally followed by `#` and one target selector — and the
 file's current bytes are what the run is of, whether or not that file is tracked,
 committed or inside a repository at all.
@@ -146,7 +124,7 @@ whatever the same glob would name against a later checkout.
 
 ### 3.1 Source is proved before the lifecycle moves
 
-`Start` derives the logical entrypoint from the supplied file's NFC-normalized
+A `start` derives the logical entrypoint from the supplied file's NFC-normalized
 final filename segment. Git provenance is acquired opportunistically as optional
 metadata; failure to obtain it cannot fail a start.
 
@@ -208,49 +186,32 @@ underneath the bundle; the bundle adds names rather than replacing them.
 
 #### 3.1.1 Start and resume run in the foreground
 
-Starting the same definition twice creates two runs:
+Starting the same definition twice without an ID creates two runs. The
+operation completes when the run stops, and rendered output reaches the host as
+the run produces it. Run identity and lifecycle metadata go to standard error
+(§3.7).
 
-```md
-<Workflow.Start definition="prepare-release.md" />
-<Workflow.Start definition="prepare-release.md" />
-```
+A `resume` names the exact retained run and supplies neither the document nor its
+root props again. An `answer` names the run, the suspension inside it, and one
+JSON value.
 
-The element completes when the run does, and the run's rendered output is its
-result. Run identity and lifecycle metadata go to standard error (§3.7).
-
-`Resume` names the exact retained run and supplies neither the document nor its
-root props again:
-
-```md
-<Workflow.Resume id="run_01J..." />
-```
-
-An answer names the run, the wait inside it, and one JSON value:
-
-```md
-<Workflow.Answer id="run_01J..." suspension="9f2c..." value={{ approved: true }} />
-```
-
-An inspection names no document and reads no definition: `Status`, `List` and
-`History` reach neither Git nor the working tree. `Status` describes a
+An inspection names no document and reads no definition: `status`, `list` and
+`history` reach neither Git nor the working tree. `status` describes a
 source-bundle run by its entrypoint and bundle hash, with its exact target when
 it has one, and reports no base and no fabricated commit for it.
 
-`Start` executes until completion, failure, suspension or interruption.
-`Resume` continues an interrupted or ready suspended run under its retained
+A `start` executes until completion, failure, suspension or interruption. A
+`resume` continues an interrupted or ready suspended run under its retained
 definition and normalized props. A document path locates a definition; it never
 selects a previous run implicitly.
 
 ### 3.2 Root props are one object
 
-`props` is a JSON object, validated against the definition's own schema before a
-run exists:
+Root props are one JSON object, validated against the definition's own schema
+before a run exists:
 
-```md
-<Workflow.Start
-  definition="sync-sdk.md"
-  props={{ api: { repository: "https://github.com/fork/api.git", base: "feature/new-schema" } }}
-/>
+```json
+{ "api": { "repository": "https://github.com/fork/api.git", "base": "feature/new-schema" } }
 ```
 
 Repository locators are ordinary validated inputs. A value such as `"sdk"`
@@ -259,12 +220,8 @@ state; the host separately authorizes access and supplies credentials.
 
 ### 3.3 Callers may select a run ID
 
-Without `id`, the host generates an opaque public ID. Automation may provide
-an authorized stable ID:
-
-```md
-<Workflow.Start id="github-acme-project-release-1.4.0" definition="prepare-release.md" />
-```
+Without an ID, the host generates an opaque public ID. Automation may provide an
+authorized stable one, such as `github-acme-project-release-1.4.0`.
 
 Starting an unused ID creates its run. Compatible reuse addresses the same run.
 The immutable definition and normalized props must agree; incompatible reuse
@@ -305,7 +262,7 @@ passed or a PID disappeared. A new workflow executor proves staleness by
 acquiring the released executor lock. For a `running` run it atomically closes
 the exact execution and publishes `interrupted` before beginning another when
 retained history has no root Close. A Close restores its canonical terminal
-state. A `Cancel` that acquires the executor lock instead publishes
+state. A `cancel` that acquires the executor lock instead publishes
 `cancelled` without beginning another execution, also only when no root Close
 already won.
 For a replay whose terminal run status was preserved, recovery closes the
@@ -314,13 +271,13 @@ unchanged. An old workflow executor or invalidated executor lock cannot
 publish a later status.
 
 The host validates namespace permission. There is no separate public
-idempotency-key concept; every run-oriented command uses the public run ID.
+idempotency-key concept; every run-oriented request uses the public run ID.
 
 ### 3.4 Status vocabulary
 
 The initial statuses are:
 
-| Status | Meaning | `Resume` |
+| Status | Meaning | `resume` |
 | --- | --- | --- |
 | `running` | one workflow executor is active | follows or reports the active executor |
 | `suspended` | the workflow reached a deliberate durable wait | continues on the next explicit resume, from the answer delivered for that wait |
@@ -383,9 +340,9 @@ operation. The host's provider calls `suspendFor()` with the rendered message as
 the request and the compiled schema as the response schema, so what is retained
 is what the person was asked, and a delivered value is judged against the schema
 the document itself compiled. An `<Answers>` region installs nearer and answers
-first, so a document that already knows the answer never suspends. `Resume`
+first, so a document that already knows the answer never suspends. A `resume`
 accepts neither replacement root props nor an untyped generic answer. The host may schedule
-resumption when input arrives, or a caller may invoke `Resume`. If input remains
+resumption when input arrives, or a caller may resume it. If input remains
 absent, replay restores the same request event, performs no earlier effect,
 publishes no duplicate request, and returns incomplete again after teardown.
 Providers remain lazy and are not contacted for replayed effects.
@@ -397,7 +354,7 @@ Marked Elicit fields use foreground live input and Core’s receipt, rather than
 Delivery is an operation separate from execution. Its public correlation
 boundary is the retained suspension ID and response schema:
 
-`<Workflow.Answer>` records one pending answer and nothing else. It acquires no executor
+An `answer` records one pending answer and nothing else. It acquires no executor
 lock, starts and resumes no document execution, attaches no Workspace, fetches
 no definition, inserts no document-execution record, appends no journal event,
 changes no run status and publishes no `workflow status:` line. On success it
@@ -411,13 +368,13 @@ A value is accepted only when the run is `suspended`, its stop reason names a
 retained `suspension_request` event carrying the supplied suspension ID, and the
 value satisfies the response schema that request retained. Secret detection
 applies to the retained state and the answer event it would become, on the same
-terms as durable journal persistence, and is on unless `secretDetection={false}`
-disables it for that delivery. Duplicate, consumed, wrong-run, wrong-request,
+terms as durable journal persistence, unless the request turns it off for that
+delivery. Duplicate, consumed, wrong-run, wrong-request,
 late, invalid, cancelled-run and missing-run delivery is refused, and a refusal
 leaves the run's storage unchanged. A refusal retains neither the rejected value
 nor a secret match in its diagnostic.
 
-`<Workflow.Resume>` takes no answer. On a later explicit resume, `suspendFor()` continues only from
+A `resume` takes no answer. On a later explicit resume, `suspendFor()` continues only from
 retained pending answer state for the exact current unanswered request, and
 publishes one ordinary durable `suspension_answer` Yield before returning the
 value to the document. Consuming that pending state and appending that Yield are
@@ -429,18 +386,14 @@ This suspension and executor-lock-release contract folds issue #322 into #367;
 #322 is not a separate implementation prerequisite. Scheduling — automatic
 resume, watchers, unattended iteration and remote host selection — is #300's.
 Nothing above waits on it: a suspended run continues through
-`<Workflow.Answer>` followed by an explicit `<Workflow.Resume>`.
+an `answer` followed by an explicit `resume`.
 
 ### 3.6 Interruption and cancellation differ
 
 Interrupting foreground execution, including with Ctrl-C, releases the current
 executor lock and leaves the run `interrupted` and resumable.
 
-```md
-<Workflow.Cancel id="release-42" />
-```
-
-Explicit cancellation makes a run without a live workflow executor terminal.
+Explicit cancellation, the `cancel` action, makes a run without a live workflow executor terminal.
 It retains the journal and Workspace for inspection, training and an eligible
 history fork. It does not undo completed local or external effects.
 
@@ -470,16 +423,12 @@ into explicit cancellation.
 
 ### 3.7 What an execution reports
 
-`Start`, `Resume` and `Fork` have two outcomes a document continues from.
-`completed` answers with the rendered output. `suspended` answers the same way,
-and `json` adds `status` and `suspensionId`, which is what tells a document that
-the run is waiting. Neither fails the command.
+`start`, `resume` and `fork` have two successful outcomes. `completed` names the
+run. `suspended` also names the suspension it is waiting on, which is what an
+answer needs.
 
-Every other outcome fails the element: the run's failure, a missing run, an
-incompatible reuse, damaged storage or an unsupported host. Under `xmd run` that
-failure is the document's, so the process exits 1. The run's partial output is
-not rendered. The error carries the refusal's message and no cause, so a run
-whose history diverged is never reported as the calling document diverging.
+Every other outcome is an error: the run's failure, a missing run, an
+incompatible reuse, damaged storage or an unsupported host.
 
 Each publishes stable lines on standard error: the run identity once the run
 exists, and the status once it is retained.
@@ -507,9 +456,9 @@ suspension. The status line stays the closing word on every outcome.
 
 **A status line says what was retained**, so a lifecycle transition storage
 refused publishes none. Finishing the document-execution record and publishing
-the run state are one transaction; no element observes one without the other.
+the run state are one transaction; no reader observes one without the other.
 
-- **Ordinary settlement.** A refused settlement transition fails the element.
+- **Ordinary settlement.** A refused settlement transition is an error.
   The refusal is reported; a document failure that also occurred is reported too.
 - **Signal-driven interruption.** SIGINT begins orderly teardown and the process
   exits **130**, and a refused interruption write does not change that. The
@@ -574,7 +523,7 @@ changes neither the source run's retained state nor its authority over itself.
 
 ### 3.9 What is built
 
-`Cancel` and `Delete` take the executor lock before they change anything, which
+`cancel` and `delete` take the executor lock before they change anything, which
 is what makes them safe to offer at all: a live workflow executor holds that
 lock, and both refuse it rather than reaching past it (§3.6). Each answers with
 one line — `workflow cancel: <run-id> (<status>)` and
@@ -584,15 +533,15 @@ A refusal after the document finished is that refusal — never a host
 interruption, and a completed or failed document is never relabelled
 `interrupted` on the way out.
 
-**A run that ended is not a run to continue.** `Resume` admits `interrupted`,
+**A run that ended is not a run to continue.** `resume` admits `interrupted`,
 `suspended` and (as a full replay) `completed`; `failed` and `cancelled` are
 refused — before stale recovery, before a document-execution record
 is begun, before a Workspace is attached, and before anything is appended.
 Source is proved first, under the executor lock and before every one of those
 (§3.1), so a run whose source cannot be obtained is refused for that with its
 lifecycle and journal untouched. Reusing a
-compatible id through `Start` is a separate rule: it replays a failed run's
-retained failure, and that does not make the run eligible for `Resume`.
+compatible id through `start` is a separate rule: it replays a failed run's
+retained failure, and that does not make the run eligible for `resume`.
 
 - `definition` is exactly one Markdown document reference — a path, optionally
   followed by `#` and one target selector, with a literal `#` in a filename
@@ -600,7 +549,7 @@ retained failure, and that does not make the run eligible for `Resume`.
   random identifier, so starting the same document twice makes two runs; the
   caller may supply any storage-valid non-empty identifier, and hashing is what
   keeps it from becoming a path.
-- `Fork` takes the run it continues, the committed event it continues from and
+- `fork` takes the run it continues, the committed event it continues from and
   the definition it continues with, and every one of the three is required. Its
   `props` merge over the props the source retained (§11).
 - The document filesystem (§10.1), Repository/Worktree/Dir composition (§6),
@@ -619,7 +568,7 @@ retained failure, and that does not make the run eligible for `Resume`.
   specifier, an absolute path and a path that walks the tree are each refused
   rather than repaired.
 - A declared component that is not readable Markdown beside the root refuses
-  the `Start` before storage is created and before any component code runs.
+  the `start` before storage is created and before any component code runs.
 - The Deno entrypoint and the compiled binary own the local run store. Node and
   Bun refuse the Plugin before anything is created or executed.
 
@@ -643,8 +592,8 @@ resumes the run rather than on its own. Fork is built (§11): a run's history ca
 be continued under a changed definition from any committed checkpoint the
 retained events allow.
 
-The component bundle is built: a root declares one, `Start` reads it from beside
-the root, the definition retains its bytes, and `Resume` and completed replay
+The component bundle is built: a root declares one, `start` reads it from beside
+the root, the definition retains its bytes, and `resume` and completed replay
 execute the closure the lifecycle authenticated. The adversarial implementation
 loop those five stage names describe is not — its scheduling and unattended
 continuation belong to the durable-suspension stack. Generated-XMD admission is
@@ -706,26 +655,19 @@ artifact operations need no retained run to exist in this host's storage.
 
 ### 4.1 Status and list
 
-```md
-<Workflow.Status id="release-1.4" />
-<Workflow.Status id="release-1.4" json as="status" />
-<Workflow.List />
-<Workflow.List status="interrupted" />
-<Workflow.List status="completed" json as="completed" />
-```
-
-`Status` reports identity, status, immutable definition, normalized props,
+`status` reports identity, status, immutable definition, normalized props,
 timestamps, document executions, current journal frontier, current Workspace
 version, and — for a forked run — the source run, checkpoint and Workspace root
-it was admitted from. `List` reports visible runs newest-update first and
-optionally filters by status. `Status` and `History` require exactly one source:
-either one run `id` or one explicit `artifact` path. `List` accepts neither. A
+it was admitted from. `list` reports visible runs newest-update first and
+optionally filters by status. `status` and `history` require exactly one source:
+either one run ID or one explicit artifact path. `list` accepts neither. A
 filter names exactly one of the six statuses.
 
 Both use immutable lifecycle snapshots. They do not obtain an executor
 lock, replay, attach a Workspace, materialize a root, import a document,
 contact an Agent, process or external provider, reconcile an effect, or append.
-Human output is the default; `json` returns the same data structurally.
+The answer's value holds the data, and its text lays the same data out for a
+reader.
 
 An artifact source first passes the complete read-only recognition and manifest
 validation in [the XMD artifact specification](xmd-artifact-spec.md). It then projects the same lifecycle
@@ -736,16 +678,16 @@ never creates a SQLite sidecar.
 The projection is the same whichever profile the artifact holds. An artifact
 carrying Agent session portability evidence renders no classification, no
 provider checkpoint token and no Agent session bundle byte in any status or
-history form, including `forkable`, and an Agent turn is still
+history form, including the forkability columns, and an Agent turn is still
 `agent-state-unavailable` there.
 
-`List` discovers the run-storage root directly; no registry can disagree with
+`list` discovers the run-storage root directly; no registry can disagree with
 it. Each run contributes one database candidate. Exact advisory-lock sidecars —
 the executor lock and the recovery coordination sidecar — use a distinct
 provider-owned namespace and are not candidates. Every database
 candidate receives strict read-only recognition. A
 foreign, incompatible, damaged or unparseable candidate fails the request and
-is reported distinctly. The element does not return the healthy subset as
+is reported distinctly. The answer never holds the healthy subset as
 though it were complete, and it changes no candidate.
 
 A crash does not prevent read-only inspection of the last committed state.
@@ -777,15 +719,9 @@ cleanup. Known scratch residue cannot accompany a successful inspection.
 
 ### 4.2 History
 
-```md
-<Workflow.History id="release-1.4" />
-<Workflow.History id="release-1.4" forkable />
-<Workflow.History id="release-1.4" json as="history" />
-```
-
-`json` exposes every retained protocol event in append order and its
-stable public event ID. `Fork` accepts eligible IDs in `at` under §11. Human
-history presents durable operations without repeating protocol event kinds:
+The value holds every retained protocol event in append order and its stable
+public event ID. A `fork` accepts eligible IDs as its checkpoint under §11. The
+text presents durable operations without repeating protocol event kinds:
 
 ```text
 EVENT                                 OPERATION       SOURCE            RESULT     WORKSPACE
@@ -812,8 +748,8 @@ does not parse makes the entry unreadable rather than source-less, and its value
 is not repeated in the diagnostic.
 
 The protocol event supplies the phase, operation and normalized evaluated
-arguments where they exist, and its result or normalized error. JSON contains
-the full already-filtered structured event. Human output may summarize long
+arguments where they exist, and its result or normalized error. The value contains
+the full already-filtered structured event. The text may summarize long
 values, presents each Yield as its durable operation, and renders the root
 Close as the canonical outcome footer instead of another operation row. If
 structured execution produces child Closes, their terminal results remain
@@ -821,11 +757,10 @@ visible with the corresponding coroutine. A suspended, interrupted or
 cancelled run with no root Close says that no canonical document outcome was
 recorded. History never reconstructs a filtered value from the Workspace or
 provider, materializes the associated root, mixes rendered stdout into the
-trace, removes a retained event from JSON, or synthesizes a journal event.
+trace, removes a retained event from the value, or synthesizes a journal event.
 
-`json` always includes `forkability`, and `forkable` with `json` returns the same
-value. `forkable` adds `FORKABLE` and `BLOCKERS` to human output and keeps
-every row:
+The value always includes `forkability`. A request for `forkable` text adds
+`FORKABLE` and `BLOCKERS` columns, keeps every row and changes no value:
 
 ```json
 {
@@ -845,7 +780,7 @@ never because it failed to match something, so history a later build wrote
 reports `unsupported-effect` rather than a checkpoint this build is guessing
 about. Blocker output carries stable codes and retained event IDs and nothing
 else: no filtered values, props, provider diagnostics or secrets. Candidate
-definition and prop divergence are reported by `Fork`, not here.
+definition and prop divergence are reported by `fork`, not here.
 
 History is read-only. Event IDs are host-public run-history identifiers, not
 SQLite row numbers.
@@ -923,7 +858,7 @@ run asked for again is found rather than refused.
 
 A stop reason is a categorical host code or a reference to an already-filtered
 journal event. Arbitrary failure text is not retained beside the journal that
-filtered it, and `History` therefore exposes no value the journal's security
+filtered it, and `history` therefore exposes no value the journal's security
 policy has not already seen.
 
 A suspension request is one such filtered journal event. Its opaque suspension
@@ -2055,7 +1990,7 @@ from it, and the run simply holds zero associations. Only the association is
 absent; nothing about the completion is.
 
 **Nothing presents a checkpoint.** It is a way back into somebody's conversation,
-and neither the human nor the JSON form of `Status`, `List` or `History` carries
+and neither the text nor the value of `status`, `list` or `history` carries
 its kind or its value. The rendered Prompt output, the serialized `agent_prompt`
 result and the journal record are unchanged: what a run retains here is beside
 them, not in them.
@@ -2072,7 +2007,7 @@ A reached marked question on partial continuation obtains fresh missing input fr
 When a saved provider session fails to reattach before a Prompt is sent, the
 workflow reports that failure and preserves the run's provider identity. It
 offers no per-Prompt Retry control and performs no automatic resend or
-replacement. `<Workflow.Resume>` continues only a run whose retained state
+replacement. A `resume` continues only a run whose retained state
 permits continuation; the Session failure message does not promise that a
 failed workflow Prompt can be replayed. The one exception is ACP's bounded
 first-Prompt preparation recovery (specs/acp-client-spec.md §Creation): before
@@ -2313,8 +2248,8 @@ all, leaving the file, the current root and the effect history the ones the run
 had. The removal is the operation's only commit point, and nothing is acquired
 for it to release.
 
-This is deletion *inside* a run. Removing the run itself is
-`<Workflow.Delete>` (§12), which no document inside a run can reach.
+This is deletion *inside* a run. Removing the run itself is the `delete` action
+(§12), which no document can reach.
 
 ### 10.2 Git-host effects
 
@@ -2468,32 +2403,22 @@ against its pre-effect Workspace root.
 
 Normal resume always uses the same immutable definition, normalized props,
 journal and current Workspace frontier. Intentional definition changes create a
-new run:
+new run with the `fork` action.
 
-```md
-<Workflow.Fork
-  from="release-42"
-  at="E17"
-  id="release-42-corrected"
-  definition="flows/release.md"
-  props={{ release: { channel: "stable" } }}
-/>
-```
-
-`from` and `at` select an inherited journal prefix and Workspace root.
-`definition` supplies the new immutable definition. Forking from a sealed
+Its target run and its checkpoint, the retained event named in `at`, select an
+inherited journal prefix and Workspace root. `definition` supplies the new immutable definition. Forking from a sealed
 artifact is specified in [the XMD artifact
 specification](xmd-artifact-spec.md) and is not built.
 
 The new run inherits the source's retained normalized props by default. Explicit
-`props` add or override values, property by property,
+props add or override values, property by property,
 and the merged result is validated against the candidate definition before
 anything is created — a property the source retained and the candidate does not
 declare is refused here rather than reported later as divergence. Those merged
 props are what the preflight replays under, what the fork is admitted with, what
 the run retains, and one of the terms a reused fork ID is compared on.
 
-Fork generates a new run ID unless `id` is supplied, executes the new run in
+A fork gets a generated run ID unless the request supplies one, executes the new run in
 the foreground and reports its outcome as §3.7 states.
 
 ### 11.1 What a fork retains
@@ -2557,7 +2482,7 @@ selected event. It does not acquire the source executor lock and never writes
 the source run. Concurrent source appends after the selected checkpoint do not
 alter the admitted prefix or root.
 
-The fork's candidate is established exactly as a `Start`'s is: its own document
+The fork's candidate is established exactly as a `start`'s is: its own document
 reference, its own bytes, its own logical entrypoint and its own bundle. The
 fork is therefore a run of what that file said, and its retained source is
 independent of the source run's — deleting the source run, the candidate's file
@@ -2659,11 +2584,7 @@ expiration. A deployment may impose an external storage- or age-based policy.
 Lexical scope cleanup releases live attachments but does not delete run-owned
 state.
 
-```md
-<Workflow.Delete id="release-42" />
-```
-
-This is run deletion, not document deletion: `<File.Delete>` (§10.1) removes one
+The `delete` action is run deletion, not document deletion: `<File.Delete>` (§10.1) removes one
 file from a run's Workspace and is the only deletion a document can express.
 
 Delete targets one authorized run ID, accepts no wildcard and prompts for no
@@ -2792,7 +2713,7 @@ asynchronous continuation after mutation teardown. It distinguishes a documented
 refusal from infrastructure failure and cancellation, and activates the durable
 fail-stop fence for infrastructure failures. `<File>`, `<Glob>` and every other
 `API.Files` operation route to it through the transaction-bound Files provider.
-`Start`, `Resume` and `Fork` install that provider around each document
+`start`, `resume` and `fork` install that provider around each document
 execution. History remains read-only and does not invoke the Workspace
 materializer (§4).
 
@@ -2873,7 +2794,7 @@ providers, the durable effects and their record parsers.
 | retained run record and filtered journal | built by #291 |
 | caller-owned storage transaction | built by #291; Workspace mutations join it in #365 |
 | provider-backed retained Workspace | document filesystem built by #366 and repository composition by #293; document deletion (§10.1) built by #567 for both providers; mandatory directory ensure is specified by #643 for both providers; process capabilities unbuilt (#218) |
-| `<Workflow.Start>` / `<Workflow.Resume>` | built by #366, Deno entrypoints only; both acquire #367's executor lock |
+| `start` / `resume` | built by #366, Deno entrypoints only; both acquire #367's executor lock |
 | `<Repository>`, `<Worktree>` and `<Dir>` composition under a workflow run | Repository and Worktree built by #293, Deno provider only; `<Dir>`'s mandatory `API.Files.ensureDirectory` is specified by #643 as one transactional `workspace_file` mutation followed by lexical cwd installation |
 | transactional Git components (`Git.Switch`, `Git.Add`, `Git.Commit`) | built by #294, Deno provider only |
 | `<Issue>` read and upsert, and the `issue_effect` boundary (§10.3) | built by #296; GitHub middleware, Deno host |
@@ -2882,10 +2803,10 @@ providers, the durable effects and their record parsers.
 | lifecycle status/list/history | built by #367 |
 | lifecycle cancel/delete and executor lock | built by #367 |
 | durable suspension request and executor-lock release | built by #367 |
-| `<Workflow.Answer>` and the `suspension_answer` effect | built by #300 |
+| `answer` and the `suspension_answer` effect | built by #300 |
 | workflow scheduling (watchers, unattended iteration, remote hosts) | #300 |
 | history fork | built (§11); Deno provider only |
-| XMD artifact export, inspection and fork source | specified in [the XMD artifact specification](xmd-artifact-spec.md); `<Workflow.Export>` and artifact status and history are built, Deno provider only. The artifact-backed fork remains unbuilt |
+| XMD artifact export, inspection and fork source | specified in [the XMD artifact specification](xmd-artifact-spec.md); `export` and artifact status and history are built, Deno provider only. The artifact-backed fork remains unbuilt |
 | Agent session portability evidence in an artifact | specified in [the XMD artifact specification](xmd-artifact-spec.md) §2.5; the format and its complete verifier are built. Provider bundle capture, Agent-aware export, intrinsic Agent-aware inspection and artifact-backed fork are unbuilt |
 | workflow Agent isolation | built by #302: no directory attachment, an empty host-owned working directory, no MCP servers, an empty requested tool set and deny-all with a failing permission path; the portable no-tool proof is tracked by #496 |
 | workflow Agent session retention | built by #302; [§8.5](#85-agent-session-continuity) owns logical session identity, compatibility, first-turn publication and reattachment/refusal behavior |

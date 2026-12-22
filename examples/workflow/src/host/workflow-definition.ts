@@ -1,8 +1,7 @@
 /**
  * What a workflow run is a run of, established from the bytes the caller named.
  *
- * `<Workflow.Start definition="notes.md" />` names a file, and that file's current bytes are
- * what the run is of. They are read once, hashed, and retained with the run
+ * A start names a file, and that file's current bytes are what the run is of. They are read once, hashed, and retained with the run
  * before it becomes durable — so a file outside a repository, an untracked
  * file, and a file edited since its last commit all start, and all start from
  * what they actually say.

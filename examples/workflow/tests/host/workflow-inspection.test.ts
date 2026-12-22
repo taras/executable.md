@@ -1,5 +1,5 @@
 /**
- * Tier WFI — `<Workflow.Status>`, `<Workflow.List>` and `<Workflow.History>`.
+ * Tier WFI — run status, listing and history.
  *
  * Every run here shells out, so what is observed is what a caller sees: the
  * answer on standard output, diagnostics on standard error, and an exit code
@@ -25,8 +25,8 @@ import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { workflowRunPath } from "../../deno.ts";
 import { when } from "@effectionx/converge";
 import { writeXmdArtifact } from "../../src/deno/artifact/mod.ts";
@@ -105,7 +105,7 @@ function useFixture<T>(
 }
 
 function xmd(fixture: Fixture, args: string[]) {
-  return runCli(args, {
+  return runHost(args, {
     cwd: fixture.repository,
     env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
   });
@@ -224,7 +224,7 @@ interface HistoryRow {
   readonly source?: { readonly path?: string; readonly line: number; readonly column: number };
 }
 
-describe("Tier WFI — Workflow.Status, Workflow.List and Workflow.History", () => {
+describe("Tier WFI — run status, listing and history", () => {
   it("WFI1: status reports one run, and --json is the same answer structurally", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       yield* xmd(
@@ -520,21 +520,11 @@ describe("Tier WFI — Workflow.Status, Workflow.List and Workflow.History", () 
     });
   });
 
-  it("WFI7: each component refuses what it does not take", function* () {
+  it("WFI7: an id is read as written, so a pattern names no run", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
-      const refusals: Array<[string, ReturnType<typeof workflow>]> = [
-        ["forkable", workflow("status", { id: "r", forkable: true })],
-        ["id", workflow("list", { id: "release-1" })],
-        ["status", workflow("list", { status: "nowhere" })],
-        // `*` is a character in an id: what refuses this is the run it names.
-        ["release-*", workflow("delete", { id: "release-*" })],
-        ["id", workflow("status")],
-      ];
-      for (const [named, args] of refusals) {
-        const refused = yield* xmd(fixture, args).join();
-        expect(refused.code).toBe(1);
-        expect(refused.stderr).toContain(named);
-      }
+      const refused = yield* xmd(fixture, workflow("delete", { id: "release-*" })).join();
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("release-*");
     });
   });
 
@@ -709,7 +699,7 @@ function* exported(fixture: Fixture, runId: string, name: string): Operation<Exp
   };
 }
 
-describe("Tier WFI — Workflow.Status and Workflow.History over a sealed artifact", () => {
+describe("Tier WFI — status and history over a sealed artifact", () => {
   it("I1: an artifact answers the retained questions, and says which artifact it is", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const run = yield* exported(fixture, "release-1", "evidence.xmd");
@@ -896,7 +886,7 @@ describe("Tier WFI — Workflow.Status and Workflow.History over a sealed artifa
       yield* ensureDir(away);
       yield* ensureDir(emptyRuns);
       const detached = (args: string[]) =>
-        runCli(args, {
+        runHost(args, {
           cwd: away,
           env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: emptyRuns },
         });
@@ -958,26 +948,9 @@ describe("Tier WFI — Workflow.Status and Workflow.History over a sealed artifa
     });
   });
 
-  it("I5: exactly one source, and list stays a registry of runs", function* () {
+  it("I5: list stays a registry of runs", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const run = yield* exported(fixture, "release-1", "evidence.xmd");
-
-      for (const action of ["status", "history"]) {
-        // Neither source named.
-        const missing = yield* xmd(fixture, workflow(action)).join();
-        expect(missing.code).toBe(1);
-        expect(missing.stderr).toContain("id");
-        expect(missing.stderr).toContain("artifact");
-
-        // Both named: two subjects, and no preference between them.
-        const both = yield* xmd(
-          fixture,
-          workflow(action, { id: "release-1", artifact: run.artifact }),
-        ).join();
-        expect(both.code).toBe(1);
-        expect(both.stderr).toContain("not both");
-        expect(both.stdout).toBe("");
-      }
 
       // `list` reports this host's runs. An artifact beside the invocation is
       // a file, and discovery never widens to it.
@@ -987,18 +960,6 @@ describe("Tier WFI — Workflow.Status and Workflow.History over a sealed artifa
         "release-1",
       ]);
       expect(listed.stdout).not.toContain("evidence.xmd");
-
-      const listArtifact = yield* xmd(fixture, workflow("list", { artifact: run.artifact })).join();
-      expect(listArtifact.code).toBe(1);
-      expect(listArtifact.stderr).toContain("artifact");
-
-      // And it belongs to inspection alone: another action refuses it the same way.
-      const cancel = yield* xmd(
-        fixture,
-        workflow("cancel", { id: "release-1", artifact: run.artifact }),
-      ).join();
-      expect(cancel.code).toBe(1);
-      expect(cancel.stderr).toContain("artifact");
     });
   });
 

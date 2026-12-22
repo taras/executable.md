@@ -14,7 +14,7 @@
  * Under a workflow run it publishes a retained request, settles the run
  * `suspended`, and gives the executor lock back — so the process, the Workspace
  * attachment and the Agent processes need not stay alive while a person thinks.
- * `<Workflow.Answer>` retains the answer and `<Workflow.Resume>` continues.
+ * Delivery retains the answer, and resuming the run continues it.
  *
  * The document says none of that. It names no suspension, no run, no position
  * and no controller, and there is no v1 Markdown spelling for `suspendFor()`

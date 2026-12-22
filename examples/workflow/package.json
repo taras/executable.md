@@ -12,6 +12,7 @@
     "@effectionx/node": "0.2.5",
     "@effectionx/process": "0.8.1",
     "@effectionx/stream-helpers": "0.8.3",
+    "@effectionx/timebox": "0.4.3",
     "@executablemd/acp": "workspace:*",
     "@executablemd/agent": "workspace:*",
     "@executablemd/cli": "workspace:*",

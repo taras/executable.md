@@ -32,9 +32,9 @@
 
 import type { DurableEvent } from "@executablemd/durable-streams";
 import { canonicalJson } from "@executablemd/core";
-import { ISSUE_EFFECT } from "../../../../packages/git/src/issue/effect-type.ts";
-import { parseIssueRequest } from "../../../../packages/git/src/issue/records.ts";
-import type { IssueRequest } from "../../../../packages/git/src/issue/records.ts";
+import { ISSUE_EFFECT } from "@executablemd/git";
+import { parseIssueRequest } from "@executablemd/git";
+import type { IssueRequest } from "@executablemd/git";
 
 /** One retained record's identity, and what it was a record of. */
 export interface RetainedIssueIdentity {

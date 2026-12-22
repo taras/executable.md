@@ -2,8 +2,7 @@
  * Proving a candidate definition can carry somebody else's history, before a
  * fork exists.
  *
- * `<Workflow.Fork from at definition />` says: run *this*
- * document, but start it where that run had already got to. That only holds if
+ * A fork says: run *this* document, but start it where that run had already got to. That only holds if
  * the candidate definition, its component bundle and the fork's props produce
  * exactly the retained prefix when replayed. Anything else — an effect in a
  * different order, an effect that is no longer there, a document that finishes

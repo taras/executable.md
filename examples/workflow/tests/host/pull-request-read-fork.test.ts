@@ -23,8 +23,8 @@ import { ensureDir, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { usePullRequestServer } from "../../../../packages/cli/tests/support/pull-request-server.ts";
 import type { PullRequestServer } from "../../../../packages/cli/tests/support/pull-request-server.ts";
 
@@ -94,7 +94,7 @@ function useFixture<T>(source: string, body: (fixture: Fixture) => Operation<T>)
 }
 
 function xmd(fixture: Fixture, server: PullRequestServer, args: string[]) {
-  return runCli(args, {
+  return runHost(args, {
     cwd: fixture.repository,
     env: {
       HOME: fixture.home,

@@ -1313,8 +1313,7 @@ Session remedy: repeat the operation with the same `<Session>` when its caller
 permits it; a different `<Session>` starts another conversation. Neither an ACP
 code, provider name, message nor retryable hint decides eligibility. An identity
 mismatch refuses; an attempt whose prompt delivery is uncertain cannot use this
-pre-send rule. Classification never resends automatically. A workflow reports
-the failure under its retained run contract and offers no per-Prompt Retry.
+pre-send rule. Classification never resends automatically.
 
 ACP attaches the [selected bounded facts](#saved-prompt-failure-details) to the
 refusal under `executablemd.agent.prompt-diagnostic` with provider `acp`, stage

@@ -20,9 +20,9 @@ import {
   writeWorkspaceTextFile,
   type WorkflowWorkspaceAttachment,
 } from "../../deno.ts";
-import { sameRepositoryRecord } from "../../../../packages/git/src/composition/records.ts";
-import { SEARCH_ELEMENT } from "../../../../packages/git/src/composition/components/GitHubSearch.ts";
-import { GitOperationAdmissionError } from "../../../../packages/git/src/composition/errors.ts";
+import { sameRepositoryRecord } from "@executablemd/git";
+import { SEARCH_ELEMENT } from "./values.ts";
+import { GitOperationAdmissionError } from "@executablemd/git";
 import { agreedStored } from "./identity.ts";
 import { useProjectItems } from "../../../../packages/git/src/deno/composition/project-items.ts";
 import { useGitHubSearch } from "../../../../packages/git/src/deno/composition/github-search.ts";
@@ -31,13 +31,11 @@ import { useRetainedIssueOperations } from "./issue-effect.ts";
 import { denoRepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import { useGitHubPullRequests } from "./pull-request.ts";
-import {
-  gitHubPullRequestReadResolver,
-  type GitHubPullRequestsOptions,
-} from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
+import { type GitHubPullRequestsOptions } from "@executablemd/git/deno";
+import { gitHubPullRequestReadResolver } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/composition/github-check-log.ts";
 import { cwd } from "@executablemd/runtime";
-import type { HelperAssembly } from "../../../../packages/git/src/deno/composition/credential-helper.ts";
+import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import {
   useGitComposition,
   useRepositoryComposition,
@@ -48,10 +46,7 @@ import {
   useRetainedPullRequestOperations,
   useRetainedPullRequestReads,
 } from "./pull-request-operations.ts";
-import {
-  useGitHubIssues,
-  type GitHubIssuesOptions,
-} from "../../../../packages/git/src/deno/issue/github.ts";
+import { useDenoGitHubIssues, type GitHubIssuesOptions } from "@executablemd/git/deno";
 
 import { retainedProjectReads } from "./project-items.ts";
 
@@ -127,7 +122,7 @@ export function gitWorkspaceAttachment(
     // once a destination is its own, and passes an unauthorized one on to
     // `IssueApi`'s base — the same answer installing nothing used to give.
     yield* useProjectItems(retainedProjectReads);
-    yield* useGitHubIssues({ host: denoGitHubSource, ...options.gitHubIssues });
+    yield* useDenoGitHubIssues(options.gitHubIssues);
     // The retained lifecycle for both service-reaching vocabularies, above
     // whichever transport middleware this host installed for them.
     yield* useRetainedIssueOperations();

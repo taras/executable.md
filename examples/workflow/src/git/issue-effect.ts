@@ -41,30 +41,21 @@ import { getExpansion } from "@executablemd/core";
 import { getWorkflowRun } from "../../mod.ts";
 import { retainedIssueIdentitiesHere } from "./identities.ts";
 import { claimRetainedIssueIdentity, exhaustRetainedIssueIdentities } from "./issue-identities.ts";
-import { IssueOperations } from "../../../../packages/git/src/issue/operations.ts";
-import type {
-  IssueReadInvocation,
-  IssueUpsertInvocation,
-} from "../../../../packages/git/src/issue/operations.ts";
-import type { IssueDetails, IssueReference } from "../../../../packages/git/src/issue/api.ts";
-import { IssueProtocolError } from "../../../../packages/git/src/issue/errors.ts";
+import { IssueOperations } from "@executablemd/git/api";
+import type { IssueReadInvocation, IssueUpsertInvocation } from "@executablemd/git/api";
+import type { IssueDetails, IssueReference } from "@executablemd/git";
+import { IssueProtocolError } from "@executablemd/git";
 import {
   liveIssueRead,
   liveIssueUpsert,
   ownedUpsertKey,
-  ownedUpsertRequest,
   readOwnedIssue,
   upsertOwnedIssue,
-} from "../../../../packages/git/src/issue/owned.ts";
-import type {
-  IssueReadEffectRequest,
-  IssueUpsertEffectRequest,
-} from "../../../../packages/git/src/issue/owned.ts";
+} from "@executablemd/git";
 
-export type {
-  IssueReadEffectRequest,
-  IssueUpsertEffectRequest,
-} from "../../../../packages/git/src/issue/owned.ts";
+/** What one read or upsert asks for, as the envelope states it. */
+export type IssueReadEffectRequest = Parameters<typeof readOwnedIssue>[0]["request"];
+export type IssueUpsertEffectRequest = Parameters<typeof upsertOwnedIssue>[0]["request"];
 
 /**
  * Read one issue, as this run's next durable effect.
@@ -102,10 +93,13 @@ export function* upsertIssue(request: IssueUpsertEffectRequest): Operation<Issue
   // lending it an identity would buy nothing and cost the ordering the
   // inherited prefix is consumed in.
   const held = yield* retainedIssueIdentitiesHere();
-  const borrowed = claimRetainedIssueIdentity(
-    held,
-    ownedUpsertRequest({ owner: identity.runId, site: identity.expansionId, request }),
-  );
+  const borrowed = claimRetainedIssueIdentity(held, {
+    operation: "upsert",
+    identity,
+    target: request.target,
+    provider: request.provider ?? null,
+    issue: request.issue,
+  });
   const owner = borrowed ?? identity.runId;
   const key = ownedUpsertKey(owner, identity.expansionId, request.target);
 

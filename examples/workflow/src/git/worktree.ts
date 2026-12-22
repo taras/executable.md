@@ -13,7 +13,7 @@ import { scoped, type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription, Json } from "@executablemd/durable-streams";
 import { ensureDir } from "@effectionx/fs";
-import { RepositoryCompositionProtocolError } from "../../../../packages/git/src/composition/errors.ts";
+import { RepositoryCompositionProtocolError } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import {
   parseWorktreeRecord,
@@ -21,7 +21,7 @@ import {
   worktreeRecordJson,
   type WorktreeCreationRequest,
   type WorktreeRecord,
-} from "../../../../packages/git/src/composition/records.ts";
+} from "@executablemd/git";
 import { readWorkspaceMetadata, type StoredRepository } from "./repositories.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import {
@@ -50,7 +50,7 @@ import {
   type CompositionOutcome,
   type MutationContext,
 } from "./effects.ts";
-import { worktreeRefused } from "../../../../packages/git/src/deno/composition/refusals.ts";
+import { worktreeRefused } from "./values.ts";
 import {
   agreedRepository,
   agreedStored,

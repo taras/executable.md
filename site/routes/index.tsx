@@ -699,12 +699,13 @@ export default define.page(function Home({ url }) {
               <Step n="02" title="Keep a run's history." experimental>
                 <Terminal
                   lines={[[
-                    " xmd --plugin=./examples/workflow examples/workflow/start.md",
+                    " xmd --plugin=./examples/workflow run review.md",
                   ]]}
                 />
                 <p style={P_MEASURED}>
-                  The workflow example in the repository is a Plugin. It keeps
-                  its own journal and effect records, separate from{" "}
+                  The workflow example in the repository is a Plugin that supplies
+                  a run store. A stored run keeps its own journal and effect
+                  records, separate from{" "}
                   <Term>--journal</Term>.
                 </p>
               </Step>

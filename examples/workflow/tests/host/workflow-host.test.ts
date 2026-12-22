@@ -10,7 +10,7 @@
  * which is the one place runtime detection belongs.
  */
 
-import { workflow } from "../support/plugin.ts";
+import { PLUGIN } from "../support/command.ts";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, scoped } from "effection";
@@ -76,79 +76,20 @@ function useFixture<T>(body: (fixture: Fixture) => Operation<T>): Operation<T> {
 }
 
 describe("Tier WFH — workflow host boundary", () => {
-  it("WFH1: an unsupported host refuses before creating or executing anything", function* () {
+  it("WFH1: selecting the Plugin installs it, or refuses, and creates no store", function* () {
     yield* useFixture(function* (fixture) {
-      const result = yield* runCli(workflow("start", { definition: "flow.md" }), {
+      const result = yield* runCli([`--plugin=${PLUGIN}`, "run", "flow.md"], {
         cwd: fixture.dir,
-        env: {
-          HOME: fixture.home,
-          XMD_WORKFLOW_RUNS: fixture.runs,
-        },
+        env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
       }).join();
 
       if (cliRuntime() === "deno") {
-        // The Deno entrypoint has the capability. What it refuses here is the
-        // definition — the fixture is not in a repository — which is a
-        // different sentence and a different reason.
-        expect(result.stderr).not.toContain(UNSUPPORTED);
-        return;
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("Nothing");
+      } else {
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain(UNSUPPORTED);
       }
-
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain(UNSUPPORTED);
-      // Nothing was created: no run store, and no `workflow run:` line, so no
-      // run id was ever allocated.
-      expect(result.stderr).not.toContain("workflow run:");
-      expect(result.stderr).not.toContain("workflow status:");
-      expect(yield* exists(fixture.runs)).toBe(false);
-    });
-  });
-
-  it("WFH4: an unsupported host refuses a delivery, and retains nothing", function* () {
-    yield* useFixture(function* (fixture) {
-      const result = yield* runCli(
-        workflow("answer", { id: "any-run", suspension: "any-wait", value: { approved: true } }),
-        {
-          cwd: fixture.dir,
-          env: {
-            HOME: fixture.home,
-            XMD_WORKFLOW_RUNS: fixture.runs,
-          },
-        },
-      ).join();
-
-      expect(result.code).toBe(1);
-      if (cliRuntime() === "deno") {
-        // The Deno entrypoint has the capability, so what refuses here is the
-        // run this delivery named rather than the host.
-        expect(result.stderr).toContain("any-run");
-        expect(result.stderr).not.toContain(UNSUPPORTED);
-        return;
-      }
-      expect(result.stderr).toContain(UNSUPPORTED);
-      // Refused before the store is created, so nothing was retained and no
-      // delivery line was written.
-      expect(result.stdout).not.toContain("workflow answer:");
-      expect(yield* exists(fixture.runs)).toBe(false);
-    });
-  });
-
-  it("WFH3: an unsupported host refuses a resume too, and reads no store", function* () {
-    yield* useFixture(function* (fixture) {
-      const result = yield* runCli(workflow("resume", { id: "any-run" }), {
-        cwd: fixture.dir,
-        env: {
-          HOME: fixture.home,
-          XMD_WORKFLOW_RUNS: fixture.runs,
-        },
-      }).join();
-
-      expect(result.code).toBe(1);
-      if (cliRuntime() === "deno") {
-        expect(result.stderr).toContain("any-run");
-        return;
-      }
-      expect(result.stderr).toContain(UNSUPPORTED);
       expect(yield* exists(fixture.runs)).toBe(false);
     });
   });

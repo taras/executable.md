@@ -1,5 +1,5 @@
 /**
- * Tier WFC — `<Workflow.Start>` and `<Workflow.Resume>`.
+ * Tier WFC — starting and resuming a run.
  *
  * Every run here shells out, so exit status, the two stderr metadata lines and
  * the document's own stdout are observed exactly as a caller sees them. Each
@@ -18,8 +18,9 @@ import { exec } from "@effectionx/process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { workflow } from "../support/plugin.ts";
+import { runHost, workflow } from "../support/command.ts";
 import { runCli } from "@executablemd/test-support/launch";
+
 import { useWorkflowLifecycle, workflowRunPath } from "../../deno.ts";
 import { WorkflowLifecycle } from "../../mod.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -127,7 +128,7 @@ function useFixture<T>(
 }
 
 function xmd(fixture: Fixture, args: string[]) {
-  return runCli(args, {
+  return runHost(args, {
     cwd: fixture.repository,
     env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
   });
@@ -145,7 +146,7 @@ function reportedStatus(stderr: string): string | undefined {
   return line?.slice("workflow status: ".length).trim();
 }
 
-describe("Tier WFC — Workflow.Start and Workflow.Resume", () => {
+describe("Tier WFC — starting and resuming a run", () => {
   it("WFC1: two starts without an id make two runs", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const first = yield* xmd(
@@ -206,7 +207,7 @@ describe("Tier WFC — Workflow.Start and Workflow.Resume", () => {
     });
   });
 
-  it("WFC3: a start takes props, and a resume takes none", function* () {
+  it("WFC3: a start keeps the props it was given", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const started = yield* xmd(
         fixture,
@@ -218,14 +219,6 @@ describe("Tier WFC — Workflow.Start and Workflow.Resume", () => {
       ).join();
       expect(started.code).toBe(0);
       expect(started.stdout).toContain("Wrote: channel=-V");
-
-      const refused = yield* xmd(
-        fixture,
-        workflow("resume", { id: "props-1", props: { channel: "stable" } }),
-      ).join();
-      expect(refused.code).toBe(1);
-      expect(refused.stderr).toContain("props");
-      expect(reportedStatus(refused.stderr)).toBeUndefined();
     });
   });
 
@@ -338,71 +331,22 @@ describe("Tier WFC — Workflow.Start and Workflow.Resume", () => {
     });
   });
 
-  it("WFC8: each component refuses what it does not take", function* () {
+  it("WFC13: an answer names a run this host has", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
-      const unknown = yield* xmd(fixture, workflow("resurrect", { id: "release-1" })).join();
-      expect(unknown.code).toBe(1);
-      expect(unknown.stderr).toContain("Workflow.Resurrect");
-
-      // Every prop here is one the component takes, so what refuses is the run
-      // it names.
-      const control = yield* xmd(fixture, workflow("cancel", { id: "release-1" })).join();
-      expect(control.code).toBe(1);
-      expect(control.stderr).toContain("release-1");
-
-      const noDefinition = yield* xmd(fixture, workflow("start")).join();
-      expect(noDefinition.code).toBe(1);
-      expect(noDefinition.stderr).toContain("definition");
-
-      const twoDocuments = yield* xmd(
-        fixture,
-        workflow("resume", { id: "release-1", definition: "flows/release.md" }),
-      ).join();
-      expect(twoDocuments.code).toBe(1);
-      expect(twoDocuments.stderr).toContain("definition");
-    });
-  });
-
-  it("WFC13: answer takes a run, a wait and a value", function* () {
-    yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
-      const noRun = yield* xmd(
-        fixture,
-        workflow("answer", { id: "release-1", suspension: "wait-1", value: { approved: true } }),
-      ).join();
-      expect(noRun.code).toBe(1);
-      expect(noRun.stderr).toContain("release-1");
-
-      const noWait = yield* xmd(fixture, workflow("answer", { id: "release-1", value: {} })).join();
-      expect(noWait.code).toBe(1);
-      expect(noWait.stderr).toContain("suspension");
-
-      const noValue = yield* xmd(
-        fixture,
-        workflow("answer", { id: "release-1", suspension: "wait-1" }),
-      ).join();
-      expect(noValue.code).toBe(1);
-      expect(noValue.stderr).toContain("value");
-
       // A delivery writes retained state, so the secret gate is one of its own.
-      const optedOut = yield* xmd(
-        fixture,
-        workflow("answer", {
-          id: "release-1",
-          suspension: "wait-1",
-          value: {},
-          secretDetection: false,
-        }),
-      ).join();
-      expect(optedOut.code).toBe(1);
-      expect(optedOut.stderr).toContain("release-1");
-
-      // A resume names one run and carries no answer.
-      const resumeExtra = yield* xmd(
-        fixture,
-        workflow("resume", { id: "release-1", suspension: "wait-1" }),
-      ).join();
-      expect(resumeExtra.code).toBe(1);
-      expect(resumeExtra.stderr).toContain("suspension");
+      for (const secretDetection of [true, false]) {
+        const refused = yield* xmd(
+          fixture,
+          workflow("answer", {
+            id: "release-1",
+            suspension: "wait-1",
+            value: { approved: true },
+            secretDetection,
+          }),
+        ).join();
+        expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("release-1");
+      }
     });
   });
 
@@ -450,7 +394,10 @@ describe("Tier WFC — Workflow.Start and Workflow.Resume", () => {
 
   it("WFC10: ordinary xmd run is unchanged by any of this", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
-      const run = yield* xmd(fixture, ["run", "flows/release.md", "--props-channel=beta"]).join();
+      const run = yield* runCli(["run", "flows/release.md", "--props-channel=beta"], {
+        cwd: fixture.repository,
+        env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
+      }).join();
       expect(run.code).toBe(0);
       expect(run.stdout).toContain("Wrote: channel=beta");
       expect(run.stderr).not.toContain("workflow run:");
@@ -779,7 +726,7 @@ describe("Tier WFC — a workflow closed over a component bundle", () => {
  * and that every refusal leaves that path empty. What the artifact *contains*
  * is the workflow suites' business and is not re-proved here.
  */
-describe("Tier WFX — Workflow.Export", () => {
+describe("Tier WFX — exporting a run", () => {
   it("WFX1: seals a completed run and reports both digests", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const started = yield* xmd(
@@ -826,26 +773,12 @@ describe("Tier WFX — Workflow.Export", () => {
       const target = join(fixture.repository, "taken.xmd");
       yield* writeTextFile(target, "somebody else's file\n");
 
-      const refusals = [
-        // No destination at all.
-        workflow("export", { id: "release-1" }),
-        // A name that does not say what the file is.
-        workflow("export", { id: "release-1", output: join(fixture.repository, "run.db") }),
-        // A container cannot arrive on a stream.
-        workflow("export", { id: "release-1", output: "-" }),
-        // Somebody's file is not a destination.
+      const refused = yield* xmd(
+        fixture,
         workflow("export", { id: "release-1", output: target }),
-      ];
-
-      const codes: (number | undefined)[] = [];
-      for (const args of refusals) {
-        codes.push((yield* xmd(fixture, args).join()).code);
-      }
-      expect(codes).toEqual([1, 1, 1, 1]);
-
-      // The one that already existed is untouched, and the others made nothing.
+      ).join();
+      expect(refused.code).toBe(1);
       expect(yield* readTextFile(target)).toBe("somebody else's file\n");
-      expect(yield* exists(join(fixture.repository, "run.db"))).toBe(false);
     });
   });
 
@@ -886,7 +819,7 @@ function digest(output: string, label: string): string | undefined {
  * that none of them puts anything at the destination — including the temporary
  * directory an export builds beside it.
  */
-describe("Tier WFX — what Workflow.Export refuses", () => {
+describe("Tier WFX — what an export refuses", () => {
   it("WFX4: refuses a run an executor is holding, and writes nothing", function* () {
     yield* useFixture({ "flows/release.md": RELEASE }, function* (fixture) {
       const started = yield* xmd(
@@ -897,7 +830,7 @@ describe("Tier WFX — what Workflow.Export refuses", () => {
 
       const target = join(fixture.repository, "busy.xmd");
       const refused = yield* scoped(function* () {
-        // The acquisition `<Workflow.Start>` makes before it advances a run,
+        // The acquisition a start makes before it advances a run,
         // taken here and held across the command below. The lock is the
         // operating system's, so the exporting process meets the real one.
         yield* useWorkflowLifecycle({ root: fixture.runs });

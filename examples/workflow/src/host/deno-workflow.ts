@@ -14,14 +14,12 @@
  * project's runs apart from another's, never touches the default one.
  */
 
-import type { PromptUsageHost } from "@executablemd/acp";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Operation } from "effection";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { API, env as readEnv } from "@executablemd/runtime";
-import { XMD_VERSION } from "../../../../packages/cli/src/cli.ts";
 import {
   useWorkflowInputDelivery,
   useWorkflowLifecycle,
@@ -40,13 +38,6 @@ export const DEFAULT_RUN_STORAGE_ROOT: string = join(homedir(), ".xmd", "runs");
 
 /** The variable that names a different run store. Absolute, or it is refused. */
 export const RUN_STORAGE_ROOT_ENV = "XMD_WORKFLOW_RUNS";
-
-/**
- * What a run's retained Prompt usage says about the build that ran it.
- *
- * This checkout's own sources execute a run, whichever xmd loaded the Plugin.
- */
-const USAGE: PromptUsageHost = { host: "deno-source", xmd: { version: XMD_VERSION } };
 
 /**
  * How Git re-invokes this program as its credential helper.
@@ -71,9 +62,7 @@ function* helperAssembly(): Operation<HelperAssembly> {
     runtime: "source",
     platform,
     execPath: process.execPath,
-    modulePath: fileURLToPath(
-      new URL("../../../../packages/cli/src/credential-helper-entry.ts", import.meta.url),
-    ),
+    modulePath: fileURLToPath(new URL("../git/credential-helper-entry.ts", import.meta.url)),
     launcherEnvironment,
   };
 }
@@ -112,7 +101,6 @@ export function* useDenoWorkflowHost(): Operation<WorkflowHost> {
           useWorkflowAgentProfile({
             root,
             attachment,
-            promptUsageHost: USAGE,
           }),
       });
     },

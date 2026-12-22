@@ -50,11 +50,8 @@
 import { pushProvider } from "../../../../packages/git/src/deno/composition/push.ts";
 import { scoped, type Operation, type Result } from "effection";
 import { getExpansion } from "@executablemd/core";
-import {
-  GitOperationInfrastructureError,
-  GitOperationProtocolError,
-} from "../../../../packages/git/src/composition/errors.ts";
-import { PUSH } from "../../../../packages/git/src/composition/components/GitPush.ts";
+import { GitOperationInfrastructureError, GitOperationProtocolError } from "@executablemd/git";
+import { PUSH } from "@executablemd/git";
 import {
   destinationRefFor,
   GIT_PUSH,
@@ -67,11 +64,11 @@ import {
   type GitPushInputs,
   type GitPushOutcome,
   type GitPushRequest,
-} from "../../../../packages/git/src/composition/git-push-records.ts";
-import { withGitHostProvider } from "../../../../packages/git/src/git-host/effect.ts";
+} from "@executablemd/git";
+import { withGitHostProvider } from "@executablemd/git/api";
 import { reconcileGitHostEffect } from "./git-host-effect.ts";
-import { GIT_HOST_EFFECT } from "../../../../packages/git/src/git-host/effect-type.ts";
-import { parseGitHostReconciliationRecord } from "../../../../packages/git/src/git-host/records.ts";
+import { GIT_HOST_EFFECT } from "@executablemd/git";
+import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
@@ -93,13 +90,10 @@ import {
   type GitCheckoutSelection,
   type GitOperationRequest,
 } from "./operations.ts";
-import { gitRefusal } from "../../../../packages/git/src/deno/composition/refusals.ts";
+import { gitRefusal } from "@executablemd/git/deno";
 
-import {
-  filteredRepositoryIdentity,
-  sameRepositoryIdentity,
-} from "../../../../packages/git/src/composition/selection.ts";
-import type { RepositoryIdentity } from "../../../../packages/git/src/composition/selection.ts";
+import { filteredRepositoryIdentity, sameRepositoryIdentity } from "@executablemd/git";
+import type { RepositoryIdentity } from "@executablemd/git";
 function unusable(reason: string): never {
   throw new GitOperationInfrastructureError(PUSH, reason);
 }

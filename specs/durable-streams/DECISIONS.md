@@ -691,7 +691,7 @@ this.pending = p.catch(() => {});`
     since `Divergence.invoke()` and `scope.expect()` require it
 - **Rationale:** Following the same pattern Effection uses for its own built-in
   APIs (Scope, Main) ensures composability. Middleware is scope-scoped, so
-  different workflow runs can have different divergence policies. The `setup`
+  different durable runs can have different divergence policies. The `setup`
   callback on `durableRun` provides a clean injection point without requiring
   callers to manage scopes directly.
 - **Consequences:** Divergence handling is now a pluggable policy rather than a

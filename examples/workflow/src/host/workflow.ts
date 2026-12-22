@@ -47,7 +47,6 @@ import type {
 import type { SuspensionNotice } from "../../deno.ts";
 import { createSuspensionController, useWorkflowGenerated } from "../../deno.ts";
 import { SUSPENSION_REQUEST } from "../../mod.ts";
-import { describeError } from "../../../../packages/cli/src/props.ts";
 import { offering, useNoGeneratedEvaluation } from "./workflow-generated.ts";
 import { preflightFork } from "./workflow-fork.ts";
 import type { EstablishedDefinition, RetainedSources } from "./workflow-definition.ts";
@@ -96,6 +95,10 @@ export interface WorkflowHost {
    * recorded, so there is nothing to give a filesystem to.
    */
   attach<T>(database: WorkflowRunDatabase, operation: Operation<T>): Operation<T>;
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** A failure the host classified, rather than an exception message it retained. */

@@ -8,17 +8,12 @@
  * rather than a refusal, because the document did not ask for it and could not
  * have avoided it.
  */
-import { RepositoryStaleStateError } from "../../../../packages/git/src/composition/errors.ts";
-import type {
-  RepositoryRecord,
-  WorktreeRecord,
-} from "../../../../packages/git/src/composition/records.ts";
-import type { GitCheckoutIdentity } from "../../../../packages/git/src/composition/git-records.ts";
+import { RepositoryStaleStateError } from "@executablemd/git";
+import type { RepositoryRecord, WorktreeRecord } from "@executablemd/git";
+import type { GitCheckoutIdentity } from "@executablemd/git";
 import type { StoredRepository } from "./repositories.ts";
-import {
-  admitLocator,
-  locatorFingerprint,
-} from "../../../../packages/git/src/deno/composition/locator.ts";
+import { admitLocator } from "@executablemd/git";
+import { locatorFingerprint } from "@executablemd/git/deno";
 import { repositoryCheckoutPath, worktreeCheckoutPath } from "./checkout-paths.ts";
 
 /**

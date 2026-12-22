@@ -54,8 +54,8 @@ and both manifests are present.** That is the whole definition, and everything
 that selects release members uses it: the publish-workflow generator, the npm
 builder, `deno task bump`, both tag-time gates and the pull-request check.
 Membership is therefore the workspace and not a list — a new package joins by
-existing. `packages/test-support` and `examples/workflow` are the private
-members, and they stay at `0.0.0`.
+existing. `packages/test-support` and the members under `examples/` are private,
+and they stay at `0.0.0`.
 
 Identity comes from `deno.json` because that is the name the packages actually
 publish under. Nothing requires the two manifests to agree about it, so a

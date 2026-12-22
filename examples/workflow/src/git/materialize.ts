@@ -33,8 +33,8 @@ import { type Operation, until } from "effection";
 import { ensureDir, lstat, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import type { Stats } from "node:fs";
 import { chmod, readFile, readlink, realpath, symlink, writeFile } from "node:fs/promises";
-import { RepositoryStaleStateError } from "../../../../packages/git/src/composition/errors.ts";
-import { canonicalWorkspacePath } from "../../../../packages/git/src/composition/parse.ts";
+import { RepositoryStaleStateError } from "@executablemd/git";
+import { canonicalWorkspacePath } from "./values.ts";
 import type { WorkflowWorkspaceFilesystem } from "../../deno.ts";
 import type { WorkflowWorkspaceReads } from "../../deno.ts";
 

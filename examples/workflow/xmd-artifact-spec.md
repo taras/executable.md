@@ -1,7 +1,7 @@
 # XMD Artifact Specification
 
 - **Status:** Design contract
-- **Audience:** Workflow lifecycle, storage, CLI and CI integration implementors
+- **Audience:** Workflow lifecycle, storage and CI integration implementors
 
 This specification defines the portable evidence form of an Executable Markdown
 workflow run. An XMD artifact is one immutable `.xmd` file that can leave CI,
@@ -26,12 +26,9 @@ the same bytes. Continuing creates a new run with explicit lineage.
 
 ### 1.1 Export one run
 
-```md
-<Workflow.Export id="run_01J..." output="build-failure.xmd" />
-```
-
-The element writes one XMD artifact containing the run's committed retained
-state at one artifact frontier. It reports:
+The `export` action names a run and an output path. It writes one XMD artifact
+containing the run's committed retained state at one artifact frontier, and
+reports:
 
 ```text
 workflow artifact: build-failure.xmd
@@ -66,18 +63,8 @@ named.
 
 ### 1.2 Inspect the file anywhere
 
-The existing inspection shapes accept either one retained run ID or one
-explicit artifact path:
-
-```md
-<Workflow.Status artifact="build-failure.xmd" />
-<Workflow.Status artifact="build-failure.xmd" json as="status" />
-<Workflow.History artifact="build-failure.xmd" />
-<Workflow.History artifact="build-failure.xmd" forkable />
-<Workflow.History artifact="build-failure.xmd" json as="history" />
-```
-
-`id` and `artifact` are mutually exclusive. `<Workflow.List>` remains a
+The `status` and `history` actions accept either one retained run ID or one
+explicit artifact path, never both. `list` remains a
 list of live retained runs and accepts no artifact: a directory of downloaded
 files is not a run registry.
 
@@ -126,19 +113,11 @@ is read from its CI output directory, copied to a laptop, or mounted read-only.
 
 ### 1.3 Continue by forking
 
-An artifact is a source for the existing history-fork contract:
-
-```md
-<Workflow.Fork artifact="build-failure.xmd" at="2b8e..." id="local-investigation" />
-
-<Workflow.Fork artifact="build-failure.xmd" at="2b8e..." id="local-fix" definition="prepare-release.md" props={{ debug: true }} />
-```
-
-The first continues the exact embedded definition, and the second continues under
-a modified one.
+An artifact is a source for the existing history-fork contract. A fork either
+continues the exact embedded definition or names a modified one.
 
 **The artifact-backed fork is specified here and not built** (§8):
-`<Workflow.Fork>` declares no `artifact` prop. What this
+a `fork` request has no member that names an artifact. What this
 revision delivers is the authenticated source input it needs: the sealed closure
 carries the descriptor and the exact bytes behind it, which is sufficient to
 copy into a destination run without making the artifact path retrieval state.
@@ -181,8 +160,8 @@ discovered only from the path the caller supplies. It has no sidecars, no live
 connection identity and no location derived from its source run ID. Renaming or
 copying it does not change its identity.
 
-Nothing treats `.xmd` as permission to execute. In particular, `Resume`,
-`Answer`, `Cancel` and `Delete` declare no `artifact` prop.
+Nothing treats `.xmd` as permission to execute. In particular, `resume`,
+`answer`, `cancel` and `delete` requests cannot name an artifact.
 
 The absence is structural. Separate downloaded copies cannot coordinate a
 single live identity through SQLite locking, so they never attempt to advance
@@ -363,7 +342,7 @@ continuation. A checkpoint that cannot establish it is
 current permissions and credentials; the artifact grants neither.
 
 The same `workspace-root-unavailable` and `unsupported-effect` blockers apply to
-artifact history. `History` with `artifact` and `forkable` calculates them without
+artifact history. A `history` request for an artifact calculates them without
 executing the candidate. `fork` performs the complete compatibility replay
 before any discoverable new run exists.
 
@@ -626,7 +605,7 @@ Architecture review freezes these invariants before implementation:
 | Contract | Status at this design revision |
 | --- | --- |
 | XMD artifact terminology and structural boundary | specified in `architecture.md`; built |
-| `<Workflow.Export>` | specified; built, Deno provider only. A run exports from its own retained source, so export reaches no repository |
+| `export` | specified; built, Deno provider only. A run exports from its own retained source, so export reaches no repository |
 | the artifact format | specified; the manifest version, identity domain, closed inventory, source entry/content pairs and semantic verifier are built, Deno provider only |
 | artifact status/history and manifest verification | specified; built, Deno provider only. `inspectArtifact()` and `historyArtifact()` are sibling lifecycle operations, and history answers with an envelope |
 | version 1 Agent session portability evidence | specified; the two content kinds, the closed union and the complete post-identity profile verifier are built. Production export still emits merged-legacy V1, no provider bundle capture exists, and inspection carries none of it |

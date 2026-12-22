@@ -215,7 +215,7 @@ function retainedWait(
   ) {
     throw new WorkflowAnswerDeliveryError(
       `workflow run ${runId} is not waiting at ${suspensionId}. A run waits at one suspension ` +
-        "at a time, and `<Workflow.Status id />` names the request event it stopped on.",
+        "at a time, and its status names the request event it stopped on.",
     );
   }
 

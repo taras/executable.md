@@ -1,5 +1,5 @@
 /**
- * Tier WFC2 — `<Workflow.Cancel>` and `<Workflow.Delete>`.
+ * Tier WFC2 — cancelling and deleting a run.
  *
  * Shelled out, so the exit code and the two output streams are what a caller
  * sees. A management command reports its own request: cancelling a run that
@@ -17,8 +17,8 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { workflowRunLock, workflowRunPath } from "../../deno.ts";
 import { useWorkflowInputDelivery, useWorkflowLifecycle, useWorkflowRunHost } from "../../deno.ts";
 import type { WorkflowExecutionTransitions } from "../../deno.ts";
@@ -79,13 +79,13 @@ function useFixture<T>(body: (fixture: Fixture) => Operation<T>): Operation<T> {
 }
 
 function xmd(fixture: Fixture, args: string[]) {
-  return runCli(args, {
+  return runHost(args, {
     cwd: fixture.repository,
     env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
   });
 }
 
-describe("Tier WFC2 — Workflow.Cancel and Workflow.Delete", () => {
+describe("Tier WFC2 — cancelling and deleting a run", () => {
   it("WFC2-1: a completed run refuses cancellation and reports its own request", function* () {
     yield* useFixture(function* (fixture) {
       yield* xmd(fixture, workflow("start", { id: "release-1", definition: "flow.md" })).expect();

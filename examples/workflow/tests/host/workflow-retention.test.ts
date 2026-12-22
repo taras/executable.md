@@ -18,8 +18,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { workflowRunPath } from "../../deno.ts";
 
 /** One command, two channels, both distinctive. */
@@ -106,7 +106,7 @@ describe("Tier FG — workflow retention", () => {
    */
   it("FG22: a workflow run retains its process results without naming a journal", function* () {
     yield* useFixture(function* (fixture) {
-      const result = yield* runCli(
+      const result = yield* runHost(
         workflow("start", { id: RUN_ID, definition: "flows/prints.md" }),
         {
           cwd: fixture.repository,
@@ -151,7 +151,7 @@ describe("Tier FG — retained source", () => {
   ].join("\n");
 
   function* startRetained(fixture: Fixture, id: string, at: string): Operation<void> {
-    const started = yield* runCli(workflow("start", { id, definition: at }), {
+    const started = yield* runHost(workflow("start", { id, definition: at }), {
       cwd: fixture.repository,
       env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
     }).join();
@@ -159,7 +159,7 @@ describe("Tier FG — retained source", () => {
   }
 
   function resume(fixture: Fixture, id: string) {
-    return runCli(workflow("resume", { id }), {
+    return runHost(workflow("resume", { id }), {
       cwd: fixture.repository,
       env: { HOME: fixture.home, XMD_WORKFLOW_RUNS: fixture.runs },
     }).join();
@@ -263,7 +263,7 @@ describe("Tier FG — retained source", () => {
       // The same bytes under a different logical name: a different definition,
       // because source positions and later relative references use the name.
       yield* writeTextFile(join(fixture.repository, "flows/renamed.md"), RETAINED);
-      const renamed = yield* runCli(
+      const renamed = yield* runHost(
         workflow("start", {
           id: "named-1",
           definition: join(fixture.repository, "flows/renamed.md"),
@@ -275,7 +275,7 @@ describe("Tier FG — retained source", () => {
 
       // The same name over different bytes: also a different definition.
       yield* writeTextFile(join(fixture.home, "named.md"), `${RETAINED}\nand one more line\n`);
-      const changed = yield* runCli(
+      const changed = yield* runHost(
         workflow("start", { id: "named-1", definition: join(fixture.home, "named.md") }),
         { cwd: fixture.repository, env: environment },
       ).join();

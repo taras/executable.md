@@ -20,13 +20,11 @@
 
 import { WorkflowRecordMalformedError } from "../../mod.ts";
 import {
-  parseCheckoutPath,
-  parseFingerprint,
-  parseObjectFormat,
   type GitObjectFormat,
   type RepositoryRecord,
   type WorktreeRecord,
-} from "../../../../packages/git/src/composition/records.ts";
+} from "@executablemd/git";
+import { parseCheckoutPath, parseFingerprint, parseObjectFormat } from "./values.ts";
 import type {
   WorkflowWorkspaceReadStorage,
   WorkflowWorkspaceRow,

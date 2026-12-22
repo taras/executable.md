@@ -13,31 +13,25 @@
  * travels on untouched, which is what keeps a stale-state condition fatal and
  * cancellation cancellation.
  */
-import { CompositionRefusal } from "../../../../packages/git/src/deno/composition/refusals.ts";
+import { CompositionRefusal } from "@executablemd/git/deno";
 import { type Operation } from "effection";
 import type { EffectDescription, Json, Workflow } from "@executablemd/durable-streams";
 import { createHash } from "node:crypto";
-import {
-  GitOperationProtocolError,
-  RepositoryCompositionProtocolError,
-} from "../../../../packages/git/src/composition/errors.ts";
+import { GitOperationProtocolError, RepositoryCompositionProtocolError } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { WorkflowStorageError } from "../../mod.ts";
 import { createWorkflowWorkspaceEffect } from "../../deno.ts";
 import { isJournalableWorkspaceFailure, JournaledEffectFailure } from "../../deno.ts";
 import type { WorkflowWorkspaceFilesystem } from "../../deno.ts";
 import { createWorkspaceMetadata, type WorkspaceMetadata } from "./repositories.ts";
-import { GitRefusal } from "../../../../packages/git/src/deno/composition/git.ts";
+import { GitRefusal } from "@executablemd/git/deno";
 import {
-  gitRefused,
   refusalReason,
   repositoryRefusal,
-  repositoryRefused,
   restoredGitRefusal,
   worktreeRefusal,
-  worktreeRefused,
-  type RefusalKind,
-} from "../../../../packages/git/src/deno/composition/refusals.ts";
+} from "@executablemd/git/deno";
+import { gitRefused, repositoryRefused, worktreeRefused, type RefusalKind } from "./values.ts";
 
 /** The effect type a Repository's creation identity is recorded under. */
 export const WORKSPACE_REPOSITORY = "workspace_repository";

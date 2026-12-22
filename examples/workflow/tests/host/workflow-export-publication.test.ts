@@ -39,8 +39,8 @@ import { writeFileSync } from "node:fs";
 import process from "node:process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { workflow } from "../support/plugin.ts";
-import { runCli } from "@executablemd/test-support/launch";
+import { runHost, workflow } from "../support/command.ts";
+
 import { useWorkflowLifecycle, useWorkflowRunStorage } from "../../deno.ts";
 import { exportArtifact, type ExportFilesystem } from "../../src/host/workflow-management.ts";
 
@@ -94,7 +94,7 @@ function useExportedRun<T>(body: (fixture: Fixture) => Operation<T>): Operation<
       "definition",
     ]);
 
-    const started = yield* runCli(
+    const started = yield* runHost(
       workflow("start", { id: "release-1", definition: "flows/release.md" }),
       {
         cwd: fixture.repository,

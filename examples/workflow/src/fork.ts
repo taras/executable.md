@@ -82,7 +82,7 @@ export function selectForkPrefix(
     return Err(
       new WorkflowRequestError(
         `no retained event of this run is ${JSON.stringify(checkpointEventId)}. ` +
-          "`<Workflow.History id forkable />` lists the checkpoints a fork may select.",
+          "The run's forkable history lists the checkpoints a fork may select.",
       ),
     );
   }
