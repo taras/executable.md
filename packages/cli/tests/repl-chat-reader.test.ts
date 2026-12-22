@@ -7,8 +7,8 @@
  * is admitted or a running entry is asked for anything, so a read that evaluated
  * saved XMD fails there.
  *
- * The J row crosses the real owner: two agents, one paired history on disk, and
- * a cold reopening that reads it.
+ * The J row crosses the real owner: two agents and one history on disk, read by
+ * a second owner that starts after the first has been torn down.
  */
 
 import { beforeAll, beforeEach, describe, it } from "@executablemd/test-support/bdd";
@@ -16,7 +16,7 @@ import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/
 import { expect } from "@executablemd/test-support/expect";
 import process from "node:process";
 import { join } from "node:path";
-import { ensureDir, writeTextFile } from "@effectionx/fs";
+import { ensureDir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { ensure, Err, Ok, scoped, spawn, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import { serializeDurableEvent } from "@executablemd/durable-streams";
@@ -34,18 +34,20 @@ import {
 import { sidekickRequests } from "../src/repl/sidekick/requests.ts";
 import type { RootReading } from "../src/repl/sidekick/requests.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
+import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import type { SidekickRecord } from "../src/repl/sidekick/history.ts";
-import { chatActivity } from "../src/repl/sidekick/chat-inspection.ts";
 import type { InspectedChat } from "../src/repl/sidekick/chat-inspection.ts";
 import { readEntryJournal } from "../src/repl/sidekick/entry-inspection.ts";
 import { entryVocabulary } from "../src/repl-profile.ts";
 import { NO_PLUGINS } from "../src/plugin-host.ts";
 import type { ReplModel } from "../src/repl/model.ts";
-import { openReplSession } from "../src/repl/session.ts";
-import { useSidekickOwner } from "../src/repl/sidekick/owner.ts";
-import { rootReads } from "../src/repl/sidekick/requests.ts";
 import { API } from "@executablemd/runtime";
-import { AGENT, useHarness, useTemporary } from "./fixtures/repl/issue-883/sidekick-harness.ts";
+import {
+  AGENT,
+  records as chatRecords,
+  useHarness,
+  useTemporary,
+} from "./fixtures/repl/issue-883/sidekick-harness.ts";
 
 const OWNER = "packages/cli/tests/repl-chat-reader.test.ts";
 
@@ -183,8 +185,8 @@ function chatsOf(records: readonly SidekickRecord[]): Result<InspectedChat> {
         conversations: read.value.conversations,
         chat: read.value.chat,
         feedback: read.value.feedback,
-        activity: chatActivity(records),
         active: read.value.active,
+        records,
       })
     : read;
 }
@@ -357,11 +359,14 @@ const transcriptPage = z.object({
   current: z.boolean(),
   items: z.array(
     z.object({
+      item: z.number(),
       kind: z.string(),
       author: z.object({ kind: z.string(), agent: z.string().optional() }),
       turn: z.number().nullable(),
-      text: z.string(),
+      text: z.string().nullable(),
       failure: z.string().nullable(),
+      withheld: z.boolean(),
+      more: z.array(z.json()),
     }),
   ),
   offset: z.number(),
@@ -370,6 +375,40 @@ const transcriptPage = z.object({
   previous: z.json(),
   next: z.json(),
 });
+
+const chatWindow = z.object({
+  source: z.object({ conversation: z.string(), item: z.number() }),
+  field: z.string(),
+  text: z.string(),
+  offset: z.number(),
+  length: z.number(),
+  previous: z.json(),
+  next: z.json(),
+});
+
+/** Shaped like a credential and assembled here, so this file does not hold one. */
+const CREDENTIAL = ["ghp", "_", "abcdefghijklmnopqrstuvwxyz0123456789"].join("");
+
+/** One saved message from the person, for the rows about what a message holds. */
+function said(conversation: string, id: string, turn: number, text: string): SidekickRecord {
+  return {
+    kind: "message",
+    id,
+    origin: { kind: "ui" },
+    conversation,
+    turn,
+    revision: turn,
+    text,
+  };
+}
+
+/** What one control answers over these records, or undefined where it refused. */
+function* asks(source: string, records: readonly SidekickRecord[]): Operation<Json | undefined> {
+  const asked = fresh();
+  answered(yield* replyThrough(source, () => chatsOf(records), asked));
+  expect(asked.settled).toHaveLength(1);
+  return asked.settled[0].observed;
+}
 
 describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
   beforeEach(journalBeforeEach(OWNER));
@@ -631,9 +670,9 @@ describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
           reopened,
         ),
       );
-      const opened = transcriptPage.parse(observed(reopened, 0));
-      expect(opened.conversation).toBe(GPT);
-      expect(opened.items.map((one) => one.text)).toEqual([text]);
+      const opened = chatWindow.parse(observed(reopened, 0));
+      expect(opened.source.conversation).toBe(GPT);
+      expect(opened.text).toBe(text);
       expect([...text].slice(match.offset).join("").startsWith("release target")).toBe(true);
     }
 
@@ -656,20 +695,6 @@ describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
   });
 
   it("1814 A8: a chat search continues across messages and chats without repeating", function* () {
-    const said = (
-      conversation: string,
-      id: string,
-      turn: number,
-      text: string,
-    ): SidekickRecord => ({
-      kind: "message",
-      id,
-      origin: { kind: "ui" },
-      conversation,
-      turn,
-      revision: turn,
-      text,
-    });
     const records = [
       ...switchedHistory(),
       said(CLAUDE, "c1", 1, "needle ".repeat(15)),
@@ -732,11 +757,12 @@ describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
     expect(listPage.parse(observed(asked, 0)).length).toBe(2);
   });
 
-  it("1814 A10: a project's own Query component leaves the reply's Query and Cwd to core", function* () {
+  it("1814 A10: a project's own Query, Cwd and Elicit leave a reply core's", function* () {
     const project = yield* useTemporary("xmd-chat-query-");
     yield* ensureDir(join(project, "components"));
-    yield* writeTextFile(join(project, "components", "Query.md"), "project query\n");
-    yield* writeTextFile(join(project, "components", "Cwd.md"), "project cwd\n");
+    for (const name of ["Query", "Cwd", "Elicit"]) {
+      yield* writeTextFile(join(project, "components", `${name}.md`), "project component\n");
+    }
     const before = process.cwd();
     // Default component lookup is relative to the process, not to a provider.
     process.chdir(project);
@@ -749,6 +775,153 @@ describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
       ),
     );
     expect(answer.output.trim()).toBe("2");
+  });
+
+  it("1814 A11: withheld text reaches no page, window, binding or record", function* () {
+    const secret = `Use ${CREDENTIAL} for the needle deploy.`;
+    const records = [
+      ...switchedHistory().map((record): SidekickRecord => {
+        if (record.kind === "feedback") {
+          return { ...record, text: secret };
+        }
+        return record.kind === "event" && record.sequence === 1
+          ? {
+              ...record,
+              event: serializeDurableEvent(completedTurn(2, "gpt", secret, SAVED_EFFECT_TEXT)),
+            }
+          : record;
+      }),
+      said(GPT, "m2", 3, secret),
+      said(GPT, "m3", 4, "A plain needle."),
+    ];
+    const windows = [2, 4].map((item) => {
+      const request = { conversation: GPT, item, field: "text", offset: 0, limit: 640 };
+      return `<REPL.Chat request={${JSON.stringify(request)}} />\n`;
+    });
+    const asked = fresh();
+    const answer = answered(
+      yield* replyThrough(
+        `<REPL.Chat conversation="${GPT}" as="page" />\n` +
+          "<Output><Json value={page} /></Output>\n" +
+          '<REPL.Search query="needle" scope="chat" />\n' +
+          windows.join(""),
+        () => chatsOf(records),
+        asked,
+      ),
+    );
+    const { items } = transcriptPage.parse(observed(asked, 0));
+    // The feedback and the message say they are withheld; the rest still reads.
+    expect(items.map((one) => [one.kind, one.withheld, one.text])).toEqual([
+      ["person", false, QUESTION],
+      ["reply", false, DECISION],
+      ["feedback", true, null],
+      ["reply", false, SAVED_EFFECT_TEXT],
+      ["person", true, null],
+      ["person", false, "A plain needle."],
+    ]);
+    expect(observed(asked, 1)).toMatchObject({ matches: [{ source: { item: 5 } }], next: null });
+    expect(asked.settled.map((one) => one.ok)).toEqual([true, true, false, false]);
+    expect(answer.output).toContain("A plain needle.");
+    expect(JSON.stringify([asked, answer.output])).not.toContain(CREDENTIAL);
+  });
+
+  it("1814 A12: large messages stay bounded, and a reference opens the passage that matched", function* () {
+    // Astral characters, so a window counted in anything but code points moves.
+    const long = "𝒙".repeat(9000) + "needle" + "𝒙".repeat(9000);
+    const records = [
+      ...switchedHistory(),
+      said(CLAUDE, "c1", 1, long),
+      ...Array.from({ length: 30 }, (_, at) => said(CLAUDE, `s${at}`, at + 2, "y".repeat(1000))),
+    ];
+    const read = (source: string) => asks(source, records);
+
+    // One oversized message is a page by itself, cut, and says how to go on.
+    const first = transcriptPage.parse(yield* read(`<REPL.Chat conversation="${CLAUDE}" />`));
+    expect(first.items.map((one) => one.item)).toEqual([0]);
+    expect(first.items[0].text).toBe("𝒙".repeat(4096));
+    expect(first.next).toEqual({ conversation: CLAUDE, offset: 1, limit: 20 });
+
+    // Following what it returns reassembles the message exactly.
+    let whole = first.items[0].text ?? "";
+    let next = first.items[0].more[0];
+    while (next !== null) {
+      const part = chatWindow.parse(yield* read(`<REPL.Chat request={${JSON.stringify(next)}} />`));
+      expect([...part.text].length).toBeLessThanOrEqual(4096);
+      whole += part.text;
+      next = part.next;
+    }
+    expect(whole === long).toBe(true);
+
+    // Ordinary messages fill a page together, and paging skips none.
+    const seen: number[] = [];
+    let at = first.next;
+    while (at !== null) {
+      const { offset } = z.object({ offset: z.number() }).parse(at);
+      const page = transcriptPage.parse(
+        yield* read(`<REPL.Chat conversation="${CLAUDE}" offset={${offset}} />`),
+      );
+      expect(page.items.length).toBeLessThanOrEqual(4);
+      seen.push(...page.items.map((one) => one.item));
+      at = page.next;
+    }
+    expect(seen).toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+
+    const found = z
+      .object({ matches: z.array(z.object({ offset: z.number(), ref: z.json() })) })
+      .parse(yield* read('<REPL.Search query="needle" scope="chat" />'));
+    expect(found.matches).toHaveLength(1);
+    const [match] = found.matches;
+    const passage = chatWindow.parse(
+      yield* read(`<REPL.Chat request={${JSON.stringify(match.ref)}} />`),
+    );
+    expect([...passage.text]).toHaveLength(640);
+    expect([...passage.text].slice(match.offset - passage.offset).join("")).toMatch(/^needle/);
+    expect(passage).toMatchObject({ offset: 8760, length: 18006 });
+
+    expect(yield* read(`<REPL.Chat conversation="${CLAUDE}" limit={21} />`)).toBeUndefined();
+  });
+
+  it("1814 A13: a reference that is malformed, stale or another kind is refused", function* () {
+    const args = { conversation: GPT, item: 1, field: "text", offset: 0, limit: 640 };
+    const read = (request: Json) =>
+      asks(`<REPL.Chat request={${JSON.stringify(request)}} />`, switchedHistory());
+    expect(yield* read({ reader: "REPL.Chat", args })).toMatchObject({ text: DECISION });
+    const refused: Json[] = [
+      {},
+      { reader: "REPL.File.Read", args },
+      { reader: "REPL.Chat", args, extra: true },
+      { reader: "REPL.Chat", args: { conversation: GPT, offset: 0, limit: 1 } },
+      { conversation: GPT, item: 1, field: "text", offset: 0 },
+      { ...args, extra: 1 },
+      { ...args, conversation: "chat-gone" },
+      { ...args, item: 4 },
+      { ...args, item: -1 },
+      { ...args, item: 0.5 },
+      { ...args, field: "failure" },
+      { ...args, field: "source" },
+      { ...args, offset: DECISION.length },
+      { ...args, offset: -1 },
+      { ...args, limit: 0 },
+      { ...args, limit: 4097 },
+    ];
+    for (const request of refused) {
+      expect([request, yield* read(request)]).toEqual([request, undefined]);
+    }
+    // A continuation is spent only on the scope that returned it.
+    const crossed: [string, Json][] = [
+      ["chat", { entry: 1, part: 0 }],
+      ["chat", { path: "note.txt" }],
+      ["history", { chat: 0, part: 0 }],
+    ];
+    for (const [scope, source] of crossed) {
+      const after = JSON.stringify({ source, offset: 0 });
+      expect(
+        yield* asks(
+          `<REPL.Search query="x" scope="${scope}" after={${after}} />`,
+          switchedHistory(),
+        ),
+      ).toBeUndefined();
+    }
   });
 
   it("1814 A6: a chat read refuses where this response holds no saved chats", function* () {
@@ -768,131 +941,138 @@ describe("REPL.Chat — a decision made with another agent, after reopening", ()
   beforeEach(journalBeforeEach(OWNER));
 
   it("1814 J1: the new agent finds the exchange and the entry behind it, and nothing runs again", function* () {
+    const other = "other-sidekick";
+    const dataRoot = yield* useTemporary("xmd-chat-reopen-");
     let launches = 0;
-    const held = yield* useHarness(undefined, {
-      entryInstallation: {
-        *install() {
-          yield* API.Process.around({
-            *exec([options], next) {
-              launches += 1;
-              return yield* next(options);
-            },
-          });
-        },
+    const counted = {
+      *install(): Operation<void> {
+        yield* API.Process.around({
+          *exec([options], next) {
+            launches += 1;
+            return yield* next(options);
+          },
+        });
       },
-    });
+    };
     const effect = "```bash exec\nprintf 'adapter landed'\n```";
-    held.fake.script({
-      reply:
-        '<Let as="code" select="code">\n````xmd\n' +
-        effect +
-        "\n````\n</Let>\n<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />\n",
+    // The message carries the very program the reply then runs, and controls.
+    const request =
+      `${QUESTION} Run this first:\n${effect}\n` +
+      "<REPL.EntryInput>again</REPL.EntryInput>\n<REPL.Submit />";
+
+    // Another REPL beside this one, with a real chat of its own.
+    const foreign = yield* scoped(function* () {
+      const held = yield* useHarness(undefined, { dataRoot });
+      held.fake.script({ reply: "<Output>Elsewhere.</Output>\n" });
+      return completed(yield* held.owner.message("hello")).conversation;
     });
-    held.fake.script({ reply: `<Output>${DECISION}</Output>\n` });
-    const asked = yield* held.owner.message(QUESTION);
-    if (!asked.ok) {
-      throw asked.error;
-    }
+
+    const earlier = yield* scoped(function* () {
+      const held = yield* useHarness(undefined, { dataRoot, entryInstallation: counted });
+      held.fake.script({
+        reply:
+          '<Let as="code" select="code">\n````xmd\n' +
+          effect +
+          "\n````\n</Let>\n<REPL.EntryInput>{code}</REPL.EntryInput>\n<REPL.Submit />\n",
+      });
+      held.fake.script({ reply: `<Output>${DECISION}</Output>\n` });
+      const { conversation } = completed(yield* held.owner.message(request));
+      completed(yield* held.owner.select(other));
+      expect(held.fake.prompts).toHaveLength(2);
+      return { conversation, execution: held.execution.id };
+    });
     expect(launches).toBe(1);
-    const earlier = asked.value.conversation;
 
-    const switched = yield* held.owner.select("other-sidekick");
-    if (!switched.ok) {
-      throw switched.error;
-    }
+    // The first owner, its session and its provider are gone. This one is
+    // started under the first agent and has a provider of its own.
+    const held = yield* useHarness(undefined, {
+      dataRoot,
+      reopen: earlier.execution,
+      entryInstallation: counted,
+    });
+    const { entries: file } = pairedLocation(join(dataRoot, "repl"), earlier.execution);
+    const saved = yield* readTextFile(file);
 
-    const cold = yield* held.repository.open(held.execution.id);
-    if (cold.chat.form !== "paired") {
-      throw new Error("this execution has no chat history");
-    }
-    const chat = cold.chat;
-    const session = yield* openReplSession({
-      execution: cold,
-      includes: held.profile.includes,
-      installations: held.profile.installations,
-    });
-    if (!session.ok) {
-      throw session.error;
-    }
-    const reopened = yield* useSidekickOwner({
-      assembly: held.profile.sidekickAssembly,
-      workspace: held.workspace,
-      chat,
-      // deno-lint-ignore require-yield
-      *establish() {
-        return Ok(chat);
-      },
-      root: {
-        ...rootReads(session.value, held.profile),
-        // deno-lint-ignore require-yield
-        *fill(): Operation<Result<void>> {
-          throw new Error("reading history filled the draft");
-        },
-      },
-      submit: noSubmission,
-      revision: () => 0,
-      *acknowledge() {},
-      draft: () => "",
-    });
-
-    const base = held.fake.prompts.length;
-    held.fake.script({
-      reply: '<REPL.Chat />\n<REPL.Search query="release target" scope="chat" />\n',
-    });
     held.fake.script({
       reply:
-        `<REPL.Chat conversation="${earlier}" />\n` +
-        "<REPL.Entry.Journal entry={1} yq={'[.records[] | select(.type == \"exec\") | .exec]'} />\n",
+        "<REPL.Chat />\n" +
+        '<REPL.Search query="adapter landed" scope="chat" as="found" />\n' +
+        '<Query value={found} yq=".matches[0].ref" as="ref" />\n' +
+        '<REPL.Chat request={ref} as="passage" />\n' +
+        `<REPL.Chat conversation="${earlier.conversation}" as="page" />\n` +
+        `<REPL.Chat conversation="${foreign}" />\n` +
+        "<REPL.Entry.Journal entry={1} yq={'[.records[] | select(.type == \"exec\") | .exec]'} />\n" +
+        '<Output><Query value={passage} yq=".text" />\n' +
+        '<Query value={page} yq=".items[-1].text" /></Output>\n',
     });
     held.fake.script({ reply: "<Output>The adapter landed first.</Output>\n" });
-    const answer = yield* reopened.message("Why did we commit to that release target?");
-    if (!answer.ok) {
-      throw answer.error;
-    }
-    expect(answer.value.output).toContain("The adapter landed first.");
-    expect(answer.value.conversation).not.toBe(earlier);
+    const answer = completed(yield* held.owner.message("Why that release target?"));
+    expect(answer.output).toContain("The adapter landed first.");
+    expect(answer.conversation).not.toBe(earlier.conversation);
 
-    const found = observations(yield* chat.writer.readAll(), answer.value.conversation);
+    // Both turns went to a session of the agent switched to. The one the command
+    // started with was asked for nothing.
+    expect(new Set(held.fake.ensured.map((one) => one.agent))).toEqual(new Set([other]));
+    const sessions = new Set(held.fake.ensured.map((one) => one.sessionKey));
+    expect(held.fake.turns.map((one) => sessions.has(one.handle.sessionKey))).toEqual([true, true]);
+
+    const after = yield* chatRecords(held.execution);
+    const outcomes = after.flatMap((record) =>
+      record.kind === "control-outcome" && record.conversation === answer.conversation
+        ? [record]
+        : [],
+    );
+    // The other REPL's chat is real, and is the one refusal here.
+    expect(outcomes.map((one) => one.outcome.status)).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "ok",
+      "err",
+      "ok",
+    ]);
+    const found = outcomes.map((one) => one.observed);
     expect(listPage.parse(found[0]).chats).toEqual([
-      { conversation: answer.value.conversation, agent: "other-sidekick", current: true },
-      { conversation: earlier, agent: AGENT, current: false },
+      { conversation: answer.conversation, agent: other, current: true },
+      { conversation: earlier.conversation, agent: AGENT, current: false },
     ]);
-    const hits = z
-      .object({
-        matches: z.array(
-          z.object({ source: z.object({ conversation: z.string(), author: z.json() }) }),
-        ),
-      })
-      .parse(found[1]).matches;
-    expect(hits.map((one) => one.source)).toEqual([
-      { conversation: earlier, author: { kind: "person" } },
-      { conversation: earlier, author: { kind: "agent", agent: AGENT } },
-      { conversation: answer.value.conversation, author: { kind: "person" } },
+    // The reference came from the search and was followed by the reply itself.
+    expect(chatWindow.parse(found[2])).toMatchObject({
+      source: { conversation: earlier.conversation, item: 0 },
+      text: request,
+    });
+    const transcript = transcriptPage.parse(found[3]);
+    expect(transcript.items.map((one) => [one.kind, one.author])).toEqual([
+      ["person", { kind: "person" }],
+      ["reply", { kind: "agent", agent: AGENT }],
+      ["feedback", { kind: "control" }],
+      ["reply", { kind: "agent", agent: AGENT }],
     ]);
-    const transcript = transcriptPage.parse(found[2]);
-    expect(transcript.items.map((one) => [one.kind, one.author.kind])).toEqual([
-      ["person", "person"],
-      ["reply", "agent"],
-      ["feedback", "control"],
-      ["reply", "agent"],
-    ]);
-    expect(transcript.items[0].text).toBe(QUESTION);
-    expect(transcript.items[3].text).toContain(DECISION);
-    expect(found[3]).toMatchObject({ value: [{ exitCode: 0, stdout: "adapter landed" }] });
+    expect(transcript.items[0].text).toBe(request);
+    expect(found[5]).toMatchObject({ value: [{ exitCode: 0, stdout: "adapter landed" }] });
 
-    // The saved program that ran the command is in this history. Finding and
-    // reading the chat that holds it launched nothing and admitted no entry.
+    // Rendered into the reply's own Output through Query, as text.
+    const output = after
+      .flatMap((record) =>
+        record.kind === "response" && record.conversation === answer.conversation
+          ? [record.output]
+          : [],
+      )
+      .join("\n");
+    expect(output).toContain(JSON.stringify(request));
+    expect(output).toContain("release target because");
+
+    // That text held a program and the controls to run it. Nothing ran.
     expect(launches).toBe(1);
-    expect(session.value.model.entries).toHaveLength(1);
-    expect(held.fake.prompts).toHaveLength(base + 3);
+    expect(held.state().draft).toBe("");
+    expect(held.session.model.entries).toHaveLength(1);
+    expect(yield* readTextFile(file)).toBe(saved);
   });
 });
 
-/** What each control of one conversation answered with, in record order. */
-function observations(records: readonly SidekickRecord[], conversation: string): unknown[] {
-  return records.flatMap((record) =>
-    record.kind === "control-outcome" && record.conversation === conversation
-      ? [record.observed]
-      : [],
-  );
+function completed<T>(result: Result<T>): T {
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
 }

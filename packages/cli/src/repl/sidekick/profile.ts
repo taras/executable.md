@@ -68,8 +68,7 @@ import { fatalFailure } from "./testing.ts";
  * references. Both follow the current profile and selected Plugins.
  */
 
-import { Component, Execution, SYNTAX_COMPONENT } from "@executablemd/core";
-import { coreComponentDefinition } from "@executablemd/core/host";
+import { Component, Execution, selectComponent, SYNTAX_COMPONENT } from "@executablemd/core";
 import type { GeneratedSelection, InvocationForm, Json } from "@executablemd/core";
 import type {
   ComponentAnswerInstallation,
@@ -295,14 +294,6 @@ export function sidekickCeilingInstallation(ceiling: ResponseCeiling): Execution
       owned.set(control.name, control.definition);
     }
   }
-  // A project may define a component of the same name for its documents. Left to
-  // the import chain it would answer here and refuse the whole conversation.
-  for (const { name } of ordinaryReads(ceiling)) {
-    const definition = coreComponentDefinition(name);
-    if (definition !== undefined) {
-      owned.set(name, definition);
-    }
-  }
   const selection = sidekickSelection(ceiling);
   const answers: ComponentAnswerInstallation = {
     origin: CONTROL_ORIGIN,
@@ -324,12 +315,25 @@ export function sidekickCeilingInstallation(ceiling: ResponseCeiling): Execution
        * name was already settled — leaving its selected controls unresolvable.
        */
       const settled = new Set<string>();
+      const answered = new Map(owned);
+      // The names this conversation selects and core defines. A project may
+      // define one for its documents; left to the import chain, that component
+      // would answer the capture and refuse the whole conversation. Searching
+      // no directory selects core's exact definition instead.
+      for (const name of Object.keys(selection)) {
+        if (!owned.has(name) && !(ceiling.components ?? []).some((one) => one.name === name)) {
+          const core = yield* selectComponent(name, { includes: [] });
+          if (core.kind === "registered") {
+            answered.set(name, core.definition);
+          }
+        }
+      }
       yield* registrar.around(function* (request, next) {
-        const definition = owned.get(request.name);
+        const definition = answered.get(request.name);
         if (definition === undefined || settled.has(request.name)) {
-          // Every other name — this conversation's protected `Elicit` included,
-          // and every later import of a name already answered for: the chain
-          // answers, and for a protected name that is core's own tier.
+          // Every other name, and every later import of a name already
+          // answered for: the chain answers, and for a protected name that is
+          // core's own tier.
           return yield* next();
         }
         settled.add(request.name);

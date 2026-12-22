@@ -48,6 +48,7 @@ type SearchMatch = {
     | {
         kind: "chat";
         conversation: string;
+        item: number;
         author: ChatAuthor;
         turn: number | null;
       };
@@ -145,13 +146,20 @@ function* chatSources(history: InspectedChat): Generator<TextSource> {
         label: {
           kind: "chat",
           conversation: held.id,
+          item: part,
           author: item.author,
           turn: item.turn,
         },
         text: item.text,
-        ref: () => ({
+        ref: (offset) => ({
           reader: "REPL.Chat",
-          args: { conversation: held.id, offset: part, limit: 1 },
+          args: {
+            conversation: held.id,
+            item: part,
+            field: "text",
+            offset: Math.max(0, offset - 240),
+            limit: 640,
+          },
         }),
       };
     }
@@ -186,6 +194,9 @@ export function* searchWorkspace(
     return Err(new Error("Use the continuation returned by Workspace Search."));
   }
   const cursor = parsed?.data;
+  if (cursor !== undefined && "chat" in cursor.source !== (scope === "chat")) {
+    return Err(new Error("This continuation belongs to a Search of another scope."));
+  }
   const chats = scope === "chat" ? chat() : undefined;
   if (chats?.ok === false) {
     return chats;

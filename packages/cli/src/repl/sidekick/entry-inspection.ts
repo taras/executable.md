@@ -385,7 +385,7 @@ function textPage(
 }
 
 /** One window of text, in code points, and where the ones either side start. */
-function windowOf(
+export function windowOf(
   text: string,
   stated: number | undefined,
   limit: number,
