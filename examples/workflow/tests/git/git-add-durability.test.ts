@@ -48,6 +48,7 @@ import {
   countingOptions,
   gitEvents,
   gitOutcomes,
+  hosted,
   physicalGitApiCopy,
   raised,
   retainedRepositories,
@@ -408,7 +409,7 @@ describe("workflow Git.Add durability", () => {
 
       yield* scoped(function* () {
         const task = yield* spawn(() =>
-          runDocument(database, source(remote.locator), { composition: { host } }),
+          runDocument(database, source(remote.locator), { composition: hosted(host) }),
         );
         yield* blocked.operation;
         yield* task.halt();

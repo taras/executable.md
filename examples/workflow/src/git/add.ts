@@ -15,23 +15,20 @@
  */
 import { type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
-import type { EffectDescription, Json } from "@executablemd/durable-streams";
+import type { EffectDescription } from "@executablemd/durable-streams";
 import { GitOperationProtocolError } from "@executablemd/git";
 import {
   gitAddResultJson,
   parseGitAddResult,
   type GitAddRequest,
   type GitAddResult,
-  type GitCheckoutState,
 } from "@executablemd/git";
 import { ADD, admitPathspecs } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
-import { addPaths } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { gitOperationFingerprint } from "@executablemd/git/deno";
-import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
-import { performGitOperation } from "./operations.ts";
+import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 
 /** The effect type one staging command is recorded under. */
@@ -78,27 +75,23 @@ function* describeAdd(admitted: GitAddRequest): Operation<EffectDescription> {
 function performGitAdd(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: LocalGitOperations,
   admitted: GitAddRequest,
 ): Operation<CompositionOutcome> {
-  return performGitOperation(
+  return performInCheckout(
     context,
     host,
     ADD,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    (checkout: GitCheckout) =>
-      addPaths(checkout.git, {
-        operation: ADD,
-        workingDirectory: checkout.workingDirectory,
-        checkout: checkout.directory,
-        paths: admitted.paths,
-      }),
-    (checkout, before: GitCheckoutState, after: GitCheckoutState): Json =>
-      gitAddResultJson({
-        checkout: checkout.identity,
-        paths: admitted.paths,
-        before,
-        after,
-      }),
+    function* (checkout) {
+      const operations = yield* useOperations();
+      const added = yield* operations.add(
+        registeredCheckout(checkout, admitted.repository),
+        checkout.workingDirectory,
+        admitted.paths,
+      );
+      return gitAddResultJson({ ...added, checkout: checkout.identity });
+    },
   );
 }
 
@@ -106,6 +99,7 @@ function performGitAdd(
 export function* createGitAdd(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: LocalGitOperations,
   request: GitAddRequest,
 ): Operation<GitAddResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.
@@ -122,7 +116,7 @@ export function* createGitAdd(
   });
 
   const outcome = yield* settled("git", ADD, database, yield* describeAdd(admitted), (context) =>
-    performGitAdd(context, host, admitted),
+    performGitAdd(context, host, useOperations, admitted),
   );
   const result = parseGitAddResult(outcome, admitted);
   if (result === undefined || !checkoutPathAgrees(result.checkout, admitted.repository)) {

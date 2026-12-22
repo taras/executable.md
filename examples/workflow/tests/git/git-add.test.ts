@@ -57,6 +57,7 @@ import {
   countingOptions,
   gitEvents,
   gitOutcomes,
+  hosted,
   raised,
   removeWorkspacePath,
   retainedRepositories,
@@ -314,7 +315,7 @@ describe("workflow Git.Add staging", () => {
       };
 
       expect(
-        yield* raised(runDocument(database, source, { composition: { host: failing } })),
+        yield* raised(runDocument(database, source, { composition: hosted(failing) })),
       ).not.toBe(undefined);
       expect(yield* gitEvents(database)).toHaveLength(0);
 
@@ -1160,7 +1161,7 @@ describe("what a native Add classifies to, and what an interrupted one leaves", 
       };
 
       const error = yield* raised(
-        runDocument(database, source, { composition: { host: unclassified } }),
+        runDocument(database, source, { composition: hosted(unclassified) }),
       );
       // Named by what this provider was doing, and nothing Git printed travels
       // with it — so a reader is told the run is untouched rather than given a
@@ -1204,7 +1205,7 @@ describe("what a native Add classifies to, and what an interrupted one leaves", 
 
       yield* scoped(function* () {
         const task = yield* spawn(() =>
-          runDocument(database, source, { composition: { host: held } }),
+          runDocument(database, source, { composition: hosted(held) }),
         );
         // The marker says the descendant really ran and is holding the pipes.
         yield* appears(marker);

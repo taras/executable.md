@@ -76,7 +76,8 @@ import {
 } from "./repository.ts";
 import { createWorktree, prepareWorktreeAttachment, worktreeDisagreement } from "./worktree.ts";
 
-import { createGitSwitch, type SwitchOperations } from "./switch.ts";
+import { createGitSwitch } from "./switch.ts";
+import type { LocalGitOperations } from "./operations.ts";
 import { createGitAdd } from "./add.ts";
 import { createGitCommit } from "./commit.ts";
 import { createGitPush } from "./push.ts";
@@ -101,12 +102,12 @@ export interface CompositionObserver {
 export interface CompositionProviderOptions {
   readonly host?: RepositoryHost;
   /**
-   * How `<Git.Switch>` acquires the Git package's own switch.
+   * How `<Git.Switch>` and `<Git.Add>` acquire the Git package's own operations.
    *
-   * `host` does not reach it. A suite that has to see or stop the native
+   * `host` does not reach them. A suite that has to see or stop the native
    * command supplies both. Absent, the shipped operations are used.
    */
-  readonly operations?: SwitchOperations;
+  readonly operations?: LocalGitOperations;
   readonly observe?: CompositionObserver;
   /**
    * What the host lends a Git command that transports to a remote.
@@ -358,7 +359,7 @@ export function useGitComposition(
 
       *add([invocation]: [GitAddInvocation]): Operation<GitAddResult> {
         observe.effect?.("git", "add");
-        return yield* createGitAdd(database, host, {
+        return yield* createGitAdd(database, host, useOperations, {
           repository: selections.authenticate(invocation.repository, () => unselected("<Git.Add>")),
           workingDirectory: invocation.workingDirectory,
           paths: invocation.paths,

@@ -59,7 +59,9 @@ import type { Stats } from "node:fs";
 import { realpath } from "node:fs/promises";
 import type { Json } from "@executablemd/durable-streams";
 import type { GitCheckoutIdentity, GitCheckoutState } from "@executablemd/git";
+import type { DenoRepositoryOperations, RegisteredCheckout } from "@executablemd/git/deno";
 import {
+  filteredRepositoryIdentity,
   sameRepositoryRecord,
   type RepositoryRecord,
   type WorktreeRecord,
@@ -87,6 +89,29 @@ import {
 import { attempted, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { repositoryDisagreement } from "./repository.ts";
 import { worktreeDisagreement } from "./worktree.ts";
+
+/** Acquires the Git package's local operations, for the scope that asks. */
+export type LocalGitOperations = () => Operation<Pick<DenoRepositoryOperations, "switch" | "add">>;
+
+/**
+ * The exported checkout, as the Git package's operations take one.
+ *
+ * Its result names this directory. What a run retains instead is the checkout's
+ * own identity, which outlives the export.
+ */
+export function registeredCheckout(
+  checkout: GitCheckout,
+  repository: RepositoryRecord,
+): RegisteredCheckout {
+  return {
+    root: checkout.directory,
+    identity: filteredRepositoryIdentity(repository),
+    repositoryName: checkout.identity.repositoryName,
+    worktreeName: checkout.identity.worktreeName,
+    // A local operation publishes nothing, so it is given nowhere to publish to.
+    origin: undefined,
+  };
+}
 
 /** What a component supplies about where its operation belongs. */
 export interface GitOperationRequest {

@@ -4,7 +4,6 @@ import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription } from "@executablemd/durable-streams";
 import { GitOperationProtocolError } from "@executablemd/git";
 import {
-  filteredRepositoryIdentity,
   gitSwitchResultJson,
   parseGitSwitchResult,
   type GitSwitchRequest,
@@ -14,12 +13,9 @@ import { SWITCH } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
-import { gitOperationFingerprint, type DenoRepositoryOperations } from "@executablemd/git/deno";
-import { performInCheckout } from "./operations.ts";
+import { gitOperationFingerprint } from "@executablemd/git/deno";
+import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
-
-/** Acquires the one native operation a switch needs, for the scope that asks. */
-export type SwitchOperations = () => Operation<Pick<DenoRepositoryOperations, "switch">>;
 
 /** The effect type one branch change is recorded under. */
 export const WORKSPACE_GIT_SWITCH = "workspace_git_switch";
@@ -73,7 +69,7 @@ function* describeSwitch(admitted: GitSwitchRequest): Operation<EffectDescriptio
 function performGitSwitch(
   context: MutationContext,
   host: RepositoryHost,
-  useOperations: SwitchOperations,
+  useOperations: LocalGitOperations,
   admitted: GitSwitchRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
@@ -84,20 +80,11 @@ function performGitSwitch(
     function* (checkout) {
       const operations = yield* useOperations();
       const switched = yield* operations.switch(
-        {
-          root: checkout.directory,
-          identity: filteredRepositoryIdentity(admitted.repository),
-          repositoryName: checkout.identity.repositoryName,
-          worktreeName: checkout.identity.worktreeName,
-          // A switch publishes nothing, so it is given nowhere to publish to.
-          origin: undefined,
-        },
+        registeredCheckout(checkout, admitted.repository),
         checkout.workingDirectory,
         admitted.branch,
         admitted.base,
       );
-      // The result names the exported directory. What this run retains is the
-      // checkout's own identity, which outlives the export.
       return gitSwitchResultJson({ ...switched, checkout: checkout.identity });
     },
   );
@@ -107,7 +94,7 @@ function performGitSwitch(
 export function* createGitSwitch(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
-  useOperations: SwitchOperations,
+  useOperations: LocalGitOperations,
   request: GitSwitchRequest,
 ): Operation<GitSwitchResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.
