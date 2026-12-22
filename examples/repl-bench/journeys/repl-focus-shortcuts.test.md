@@ -82,14 +82,15 @@
 
       <Repl.Focus.SelectedWork />
       <Terminal.WaitForText text="> › No Round yet" />
-      <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="[close]" />
+      <Repl.Focus.Message />
+      <Terminal.WaitForText text="codex" as="configure" />
+      <Terminal.Click at={configure} />
+      <Terminal.WaitForText text="[refresh]" />
       <Terminal.Key key="Ctrl+G" />
       <Terminal.Key key="1" />
-      <Terminal.WaitForText text="[close]" />
-      <Terminal.WaitForText text="narrow-message" present={false} />
+      <Terminal.WaitForText text="[refresh]" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="[close]" present={false} />
+      <Terminal.WaitForText text="[refresh]" present={false} />
 
       <Repl.Focus.Message />
       <Terminal.Region name="sidekick-composer" focused={true}>

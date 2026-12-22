@@ -1367,8 +1367,9 @@ export function workspaceConversationWidth(size: ReplTerminalSize): number | und
  * product fact rather than a second measurement.
  *
  * It is the remainder because this is the column whose room is spent before a
- * reader sees any of it: the reading inside reserves a rail, two separators and
- * the widest badge it could hold, and what survives that is the source.
+ * reader sees any of it: a reading that shows lifecycle status reserves a rail,
+ * two separators and the widest badge it could hold, and what survives that is
+ * the source.
  */
 export function workspaceWorkWidth(size: ReplTerminalSize): number | undefined {
   const left = workspaceTranscriptWidth(size);

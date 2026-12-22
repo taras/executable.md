@@ -692,7 +692,11 @@ describe("how a REPL entry gets its repository behavior", () => {
       const size = { columns: 160, rows: 36 };
       const before = viewFor(selected.state, model, live, size);
       expect(before.ok && before.value.roundDocument?.source).toBe(source);
-      const step = roundSteps(entry)[1];
+      // The File read comes after the source step and every nested occurrence,
+      // which is the ordinal its heading names.
+      const steps = roundSteps(entry);
+      expect(steps.map((one) => one.label)).toEqual(["source", "generated", "File"]);
+      const step = steps[2];
       const openedStep = reduceRepl(
         selected.state,
         { kind: "history-step", marker: step.marker },
@@ -704,7 +708,7 @@ describe("how a REPL entry gets its repository behavior", () => {
         throw shown.error;
       }
       expect(selectedWorkLines(shown.value).map((line) => line.text)).toEqual([
-        "Step 2 · File",
+        "Step 3 · File",
         step.text,
       ]);
       return events;

@@ -9,13 +9,14 @@ import type { Operation } from "effection";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
+import type { PageKey, ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
 import {
+  chooseInlineRound,
+  openRoundSteps,
   applyConfigure,
   footerHeading,
   intoDraft,
   openConfigure,
-  openEntryCatalog,
   replaceAgent,
   sendMessage,
   SIDEKICK_PANE,
@@ -75,16 +76,6 @@ function* ticks(
     yield* wheel(page, direction, at);
   }
 }
-function catalogRow(page: ReplPage, order: number): string {
-  const match = page.screen().rows.find((row) => new RegExp(`(?:^|\\s)${order}\\. \\[`).test(row));
-  if (match === undefined) {
-    throw new Error(page.describe());
-  }
-  return match;
-}
-function hasCatalogRow(page: ReplPage, order: number): boolean {
-  return page.screen().rows.some((row) => new RegExp(`(?:^|\\s)${order}\\. \\[`).test(row));
-}
 function absentButtons(page: ReplPage): void {
   for (const label of ["[↑ earlier]", "[↓ later]", "[Scroll up]", "[Scroll down]"]) {
     expect(page.screen().shows(label)).toBe(false);
@@ -122,7 +113,7 @@ describe("wheel remaining migration journeys", () => {
     expect(page.repl.fake.decisions).toHaveLength(0);
   });
 
-  it("narrow catalog reveals nested scopes and its final entry without selecting on wheel", function* () {
+  it("narrow History reaches the oldest Round and its nested scope, whose reading the wheel scrolls without selecting", function* () {
     const page = yield* useReplPage({
       size: { columns: 72, rows: 20 },
       includes: [REFERENCE_DIRECTORY],
@@ -153,49 +144,14 @@ describe("wheel remaining migration journeys", () => {
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* openEntryCatalog(page);
-    yield* page.until("catalog", (one) => one.shows("[close]"));
-    yield* key(page, "Tab");
-    const cell = page.screen().locate("1. [", { onRow: catalogRow(page, 1) });
-    yield* wheel(page, "down", cell);
-    expect(hasCatalogRow(page, 1)).toBe(false);
-    yield* wheel(page, "up", cell);
-    expect(hasCatalogRow(page, 1)).toBe(true);
-    for (const size of [
-      { columns: 160, rows: 36 },
-      { columns: 120, rows: 30 },
-      { columns: 72, rows: 20 },
-    ]) {
-      yield* page.resize(size);
-      const body = page.screen().locate("1. [", { onRow: catalogRow(page, 1) });
-      yield* wheel(page, "down", body);
-      expect(hasCatalogRow(page, 1)).toBe(false);
-      yield* wheel(page, "up", body);
-      expect(hasCatalogRow(page, 1)).toBe(true);
-    }
-    const catalog: string[] = [];
-    for (let tick = 0; tick < 16; tick += 1) {
-      yield* wheel(page, "down", cell);
-      catalog.push(...page.screen().rows);
-    }
-    expect(catalog.join("\n")).toContain("8. [");
-    const catalogEnd = [...page.screen().rows];
-    yield* wheel(page, "down", cell);
-    expect(page.screen().rows).toEqual(catalogEnd);
-    yield* ticks(page, "up", cell, 16);
-    yield* key(page, "Backtab");
-    for (let at = 0; at < 7; at += 1) {
-      yield* key(page, "ArrowDown");
-    }
-    expect(page.screen().shows("8. [")).toBe(true);
-    yield* key(page, "Enter");
-    yield* page.until("selected", (one) => !one.shows("[close]"));
-    yield* openEntryCatalog(page);
-    yield* page.until("reopened", (one) => one.shows("[close]"));
-    yield* key(page, "ArrowRight");
-    expect(page.screen().shows("component Checklist")).toBe(true);
-    yield* key(page, "Enter");
-    yield* page.until("nested selection", (one) => !one.shows("[close]") && one.shows("Checklist"));
+    // The oldest Round, from inline History, then its first nested call from
+    // the Round's recorded steps.
+    yield* chooseInlineRound(page, 1);
+    yield* openRoundSteps(page);
+    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
+    expect(band(page.screen())).toContain("Checklist #1");
+    yield* page.press("Checklist #1", { onRow: band(page.screen()) });
+    yield* page.until("nested selection", (one) => one.shows("› Checklist"));
     yield* page.until("nested output", (one) => one.shows("Nested work 00"));
     const nested = page.screen().locate("Nested work 00");
     yield* wheel(page, "down", nested);
@@ -247,10 +203,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
     yield* page.press("[submit]");
     yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
-    yield* openEntryCatalog(page);
-    yield* page.until("catalog", (one) => one.shows("[close]"));
-    yield* page.press("1. [");
-    yield* page.until("catalog closed", (one) => !one.shows("[close]"));
+    yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     yield* page.until("recorded opener", (one) => one.shows("answered "));
     yield* page.press("answered ");
@@ -355,11 +308,11 @@ describe("wheel remaining migration journeys", () => {
     yield* page.until("focus survived", (one) => one.shows("draft-retained!"));
     yield* page.type("\x073");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
-    yield* openEntryCatalog(page);
-    yield* page.until("catalog remount", (one) => one.shows("[close]"));
+    // A modal over the reading takes the wheel; the reading behind it stays.
+    yield* openConfigure(page);
     yield* wheel(page, "down", cell);
     yield* page.key("Escape");
-    yield* page.until("work returns", (one) => !one.shows("[close]"));
+    yield* page.until("work returns", (one) => !one.shows("[refresh]"));
     expect(page.screen().shows("Resize work 09")).toBe(true);
     yield* intoDraft(page);
     expect(page.screen().shows("draft-retained!")).toBe(true);

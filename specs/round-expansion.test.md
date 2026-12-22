@@ -219,9 +219,9 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
   </TempDir>
 </Test>
 
-## Choose the order root in the Entries catalog
+## Choose the order root from the Round heading
 
-<Test name="The catalog root stays pinned until live following resumes" timeout="60s">
+<Test name="The heading's root stays pinned until live following resumes" timeout="60s">
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={240} rows={64} include={[checkout + "/" + directory]}>
@@ -241,11 +241,8 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <Terminal.WaitForText text="› Totals" as="entries" />
         <Terminal.Click at={entries} />
         <Repl.Panes.Round text="Markdown definition" as="totalsSource" />
-        <Terminal.WaitForText text="› Totals" as="selectedTotals" />
-        <Terminal.Click at={selectedTotals} />
-        <Terminal.WaitForText text="entry-1" as="root" />
+        <Terminal.WaitForText text="› Round 1" as="root" />
         <Terminal.Click at={root} />
-        <Terminal.WaitForText text="1. [unfinished] entry-1" present={false} />
         <Repl.Panes.Round text="Saturday market order" as="selected" />
         <AssertEquals actual={documentTitles.filter(title => selected.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={selected.heading} expected={/Round 1(?: · running)?\s+.*● running/} />
@@ -1123,6 +1120,111 @@ The cells where the activity row and the action row end, then the pane's last co
           <File path="finish">finish</File>
           <Terminal.WaitForText text="1 Live ✓" />
           <Terminal.WaitForText text="Stop" present={false} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+</Each>
+
+## Source beside a running tool
+
+The Prompt names a path longer than the pane, so its rows fill the reading to the last cell. The provider holds before its tool starts, while the tool runs and after it finishes. The same Source rows stay in place throughout.
+
+<File path={directory + "/long-prompt.md"} as="longPrompt" />
+
+Each Source row starts with the execution rail or the current instruction's marker, two cells inside the pane.
+
+<Let as="railed" value={/^ {2}[│▶]/} />
+
+<Each in={[[160, 36], [72, 20]]} let="size">
+  <Test name={"A long Prompt keeps its full-width rows while a tool runs at " + size.join("×")} timeout="60s">
+    <TempDir>
+      <File path="tool-label">Read cart.md</File>
+      <File path="hold-answer">hold</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]} plugins={[checkout + "/" + directory + "/provider.ts"]}>
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={longPrompt.trimEnd()} />
+          <Terminal.WaitForText text="Release checkout." />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+
+          ```sh exec silent
+          while [ ! -f waiting-1 ]; do sleep 0.05; done
+          ```
+
+          <File path="release-1">first delta</File>
+
+          ```sh exec silent
+          while [ ! -f waiting-2 ]; do sleep 0.05; done
+          ```
+
+          <Repl.Panes.Round text="<Prompt text=" as="before" />
+          <AssertEquals actual={before.bar} expected="● Running" />
+          <Let as="rows" value={before.body.split("\n")} />
+          <Let as="source" value={rows.slice(0, rows.findIndex(row => row.endsWith("/>")) + 1)} />
+          <AssertEquals actual={source.filter(row => row.startsWith("  ▶      <Prompt text=")).length} expected={1} />
+          <AssertEquals actual={rows.filter(row => row && !railed.test(row))} expected={[]} />
+          <Terminal.Screenshot name={"source-before-tool-" + size.join("x")} />
+
+          The longest row ends two cells inside the pane's last column.
+
+          <Let as="longest" value={source.reduce((longest, row) => row.length > longest.length ? row : longest).trim()} />
+          <Terminal.WaitForText text={longest} as="edge" />
+          <AssertEquals actual={edge.column + longest.length - 1} expected={before.right - 2} />
+
+          <File path="release-2">start the tool</File>
+          <Terminal.WaitForText text="Read cart.md · ● Running" />
+          <Repl.Panes.Round text="<Prompt text=" as="during" />
+          <AssertEquals actual={during.bar} expected="Read cart.md · ● Running" />
+          <AssertMatch actual={during.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+          <AssertEquals actual={during.body.split("\n").slice(0, source.length)} expected={source} />
+          <Terminal.Screenshot name={"source-during-tool-" + size.join("x")} />
+
+          <File path="release-3">second delta</File>
+          <File path="release-4">finish the tool</File>
+
+          ```sh exec silent
+          while [ ! -f waiting-answer ]; do sleep 0.05; done
+          ```
+
+          <Terminal.WaitForText text="· ● Running" present={false} />
+          <Repl.Panes.Round text="<Prompt text=" as="after" />
+          <AssertEquals actual={after.bar} expected="● Running" />
+          <AssertMatch actual={after.actions} expected={/^(?:>\s*)?\+ New Round\s+Stop$/} />
+          <AssertEquals actual={after.body.split("\n").slice(0, source.length)} expected={source} />
+          <Terminal.Screenshot name={"source-after-tool-" + size.join("x")} />
+
+          <File path="release-answer">return the answer</File>
+          <Terminal.WaitForText text="1 Live ✓" />
+          <Terminal.WaitForText text="Stop" present={false} />
+        </XMD.Repl>
+      </XMD.Build>
+    </TempDir>
+  </Test>
+
+  <Test name={"Stop ends the Round while its tool runs at " + size.join("×")} timeout="60s">
+    <TempDir>
+      <File path="tool-label">Read cart.md</File>
+      <XMD.Build checkout={checkout}>
+        <XMD.Repl columns={size[0]} rows={size[1]} plugins={[checkout + "/" + directory + "/provider.ts"]}>
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.Type text={longPrompt.trimEnd()} />
+          <Terminal.WaitForText text="Release checkout." />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <File path="release-1">first delta</File>
+          <File path="release-2">start the tool</File>
+          <Terminal.WaitForText text="Read cart.md · ● Running" />
+          <Repl.Panes.Round text="<Prompt text=" as="held" />
+          <Terminal.WaitForText text="Stop" row={held.actionsEnd.row} as="stop" />
+          <AssertEquals actual={stop.column + "Stop".length - 1} expected={held.actionsEnd.column} />
+          <Terminal.Click at={stop} />
+          <Terminal.WaitForText text="1 Live -" row={size[1] - 1} />
+          <Terminal.WaitForText text="Stop" present={false} />
+          <Terminal.WaitForText text="● Running" present={false} />
         </XMD.Repl>
       </XMD.Build>
     </TempDir>

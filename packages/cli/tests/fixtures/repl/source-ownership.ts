@@ -1,4 +1,7 @@
-import { collect, Elicitation, inlineSource } from "@executablemd/core";
+import { EntrySegmentStream } from "../../../src/repl/entries.ts";
+import { entryInitialBindings, type ReplModel } from "../../../src/repl/model.ts";
+import { projected } from "./journals.ts";
+import { useTempFileCompiler, collect, Elicitation, inlineSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
@@ -44,4 +47,38 @@ export function legacyOwners(events: readonly DurableEvent[]): DurableEvent[] {
     const { [OWNER_FIELD]: _owner, ...description } = event.description;
     return { ...event, description };
   });
+}
+
+/**
+ * A Round without a session, the two-call owner Round, and a later Round, as
+ * one journal whose questions answer with their own message.
+ */
+export function* frozenJournal(): Operation<{
+  readonly events: readonly DurableEvent[];
+  readonly model: ReplModel;
+}> {
+  yield* useTempFileCompiler();
+  const physical = new InMemoryStream();
+  for (const source of ["Sample round 1.\n", OWNER_ENTRY, "Sample round 3.\n"]) {
+    const settled = yield* physical.readAll();
+    yield* scoped(function* () {
+      yield* Elicitation.around({
+        *elicit([request]) {
+          return request.message.trim();
+        },
+      });
+      const execution = yield* executeInstalled(
+        {
+          ...inlineSource(source),
+          stream: new EntrySegmentStream(physical),
+          includes: [OWNER_DIRECTORY],
+        },
+        [],
+        { initialBindings: settled.length === 0 ? {} : entryInitialBindings(projected(settled)) },
+      );
+      yield* collect(execution);
+    });
+  }
+  const events = yield* physical.readAll();
+  return { events, model: projected(events) };
 }

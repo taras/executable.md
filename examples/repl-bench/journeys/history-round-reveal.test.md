@@ -88,7 +88,8 @@
             <File path="release-bay-6">release</File>
             <Terminal.WaitForText text="[A] Load bay 23." />
             <File path="release-bay-24">release</File>
-            <Terminal.WaitForText text="Ready for Round 482" />
+            {/* Round 481 runs 52 sequential prompts before the oversized groups can be inspected. */}
+            <Terminal.WaitForText text="Ready for Round 482" timeout="60s" />
             <Terminal.WaitForText text="[A] Load bay 40." row={33} />
 
             {/* Transcript, taller than the pane, by pointer: its divider goes to the first row */}

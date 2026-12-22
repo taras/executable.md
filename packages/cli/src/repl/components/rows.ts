@@ -605,11 +605,22 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "history-steps", entry, open }
       : undefined;
   }
-  if (select === "catalog") {
-    return { kind: "open-catalog" };
+  if (select === "round-steps" && typeof named["entry"] === "string") {
+    return { kind: "open-round-steps", entry: named["entry"] };
   }
-  if (select === "catalog-close") {
-    return { kind: "close-catalog" };
+  if (select === "history-scope") {
+    const { scopes, marker } = named;
+    if (!Array.isArray(scopes) || scopes.length === 0 || typeof marker !== "string") {
+      return undefined;
+    }
+    const keys: string[] = [];
+    for (const key of scopes) {
+      if (typeof key !== "string") {
+        return undefined;
+      }
+      keys.push(key);
+    }
+    return { kind: "history-scope", scopes: keys, marker };
   }
   if (select === "stop-entry") {
     // The entry this control was drawn against, and only a real one: a row
