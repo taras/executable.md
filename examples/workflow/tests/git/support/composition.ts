@@ -130,15 +130,16 @@ export function countingHost(inner: RepositoryHost = denoRepositoryHost()): Coun
 }
 
 /**
- * One substituted host, under the example's own Git and the Git package's.
- *
- * The local Git elements run through that package's handle, which `host` alone
- * does not reach.
+ * One substituted host, for the directories the example works in and for the
+ * Git package's operations.
  */
 export function hosted(
   host: RepositoryHost,
-): Pick<CompositionProviderOptions, "host" | "operations"> {
-  return { host, operations: () => repositoryOperationsOver(host) };
+): Pick<CompositionProviderOptions, "useDirectory" | "operations"> {
+  return {
+    useDirectory: () => host.useDirectory(),
+    operations: () => repositoryOperationsOver(host),
+  };
 }
 
 export function countingOptions(counting: CountingHost): GitWorkspaceOptions {

@@ -72,7 +72,7 @@ import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import {
   exportCheckoutFamily,
   prepareCheckout,
@@ -243,7 +243,7 @@ function* admitInputs(
  */
 export function* createGitPush(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: GitPushRequest,
 ): Operation<GitPushOutcome> {
@@ -259,7 +259,7 @@ export function* createGitPush(
   });
 
   return yield* scoped(function* () {
-    const root = yield* host.useDirectory();
+    const root = yield* useDirectory();
     const operations = yield* useOperations();
 
     // Which moment this invocation is naming its request from. Read before the

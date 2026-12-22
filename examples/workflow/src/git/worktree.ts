@@ -24,7 +24,7 @@ import {
 } from "@executablemd/git";
 import { readWorkspaceMetadata, type StoredRepository } from "./repositories.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import {
   canonicalizeAdministration,
   exportTree,
@@ -75,7 +75,7 @@ export function* describeWorktree(request: WorktreeCreationRequest): Operation<E
 
 function* retainWorktree(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: WorktreeCreationRequest,
   repository: StoredRepository,
@@ -92,7 +92,7 @@ function* retainWorktree(
     .map((worktree) => agreedWorktree(worktree, worktreeSubject(worktree.name)).checkoutPath);
 
   const record: WorktreeRecord = yield* scoped(function* () {
-    const root = yield* host.useDirectory();
+    const root = yield* useDirectory();
     const operations = yield* useOperations();
 
     // Every retained worktree is materialized beside the repository, not only
@@ -153,7 +153,7 @@ function* retainWorktree(
 
 export function* performWorktree(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: WorktreeCreationRequest,
 ): Operation<CompositionOutcome> {
@@ -180,7 +180,7 @@ export function* performWorktree(
     "worktree",
     request.name,
     worktreeSubject(request.name),
-    retainWorktree(context, host, useOperations, request, repository),
+    retainWorktree(context, useDirectory, useOperations, request, repository),
   );
 }
 
@@ -257,7 +257,7 @@ export function* worktreeDisagreement(
 /** The whole of what `<Worktree>` asks for, on the same terms as Repository. */
 export function* createWorktree(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: WorktreeCreationRequest,
 ): Operation<WorktreeRecord> {
@@ -266,7 +266,7 @@ export function* createWorktree(
     request.name,
     database,
     yield* describeWorktree(request),
-    (context) => performWorktree(context, host, useOperations, request),
+    (context) => performWorktree(context, useDirectory, useOperations, request),
   );
   const record = parseWorktreeRecord(outcome);
   if (record === undefined) {

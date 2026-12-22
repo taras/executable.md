@@ -36,7 +36,7 @@ import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/compositio
 import { cwd } from "@executablemd/runtime";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import {
-  hostOf,
+  scratchOf,
   operationsOf,
   useGitComposition,
   useRepositoryComposition,
@@ -168,7 +168,7 @@ export function gitWorkspaceAttachment(
     });
     yield* useGitHubPullRequests(
       database,
-      hostOf(composition),
+      scratchOf(composition),
       operationsOf(composition),
       gitHubReads,
       selections,

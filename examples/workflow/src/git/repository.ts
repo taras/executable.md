@@ -26,7 +26,7 @@ import {
 } from "@executablemd/git";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import { admitLocator } from "@executablemd/git";
 import { locatorFingerprint } from "@executablemd/git/deno";
 import {
@@ -92,7 +92,7 @@ export function* describeRepository(
  */
 function* retainRepository(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: RepositoryCreationRequest,
   locator: string,
@@ -101,7 +101,7 @@ function* retainRepository(
   const checkoutPath = repositoryCheckoutPath(request.name);
 
   const record: RepositoryRecord = yield* scoped(function* () {
-    const root = yield* host.useDirectory();
+    const root = yield* useDirectory();
     const operations = yield* useOperations();
     const made = yield* operations.selectRepository(`${root}/slot`, {
       name: request.name,
@@ -132,7 +132,7 @@ function* retainRepository(
 
 export function* performRepository(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: RepositoryCreationRequest,
 ): Operation<CompositionOutcome> {
@@ -161,7 +161,7 @@ export function* performRepository(
     "repository",
     request.name,
     repositorySubject(request.name),
-    retainRepository(context, host, useOperations, request, locator, identity),
+    retainRepository(context, useDirectory, useOperations, request, locator, identity),
   );
 }
 
@@ -239,7 +239,7 @@ export function* repositoryDisagreement(
  */
 export function* createRepository(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: RepositoryCreationRequest,
 ): Operation<RepositoryRecord> {
@@ -249,7 +249,7 @@ export function* createRepository(
     request.name,
     database,
     yield* describeRepository(request, admitted === undefined ? "" : locatorFingerprint(admitted)),
-    (context) => performRepository(context, host, useOperations, request),
+    (context) => performRepository(context, useDirectory, useOperations, request),
   );
   const record = parseRepositoryRecord(outcome);
   if (record === undefined) {

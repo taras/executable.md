@@ -25,7 +25,7 @@ import {
 } from "@executablemd/git";
 import { ADD, admitPathspecs } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { gitOperationFingerprint } from "@executablemd/git/deno";
 import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
@@ -74,13 +74,13 @@ function* describeAdd(admitted: GitAddRequest): Operation<EffectDescription> {
 
 function performGitAdd(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   admitted: GitAddRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
     context,
-    host,
+    useDirectory,
     useOperations,
     ADD,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
@@ -98,7 +98,7 @@ function performGitAdd(
 /** The whole of what `<Git.Add>` asks for: one durable effect, exactly parsed. */
 export function* createGitAdd(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: GitAddRequest,
 ): Operation<GitAddResult> {
@@ -116,7 +116,7 @@ export function* createGitAdd(
   });
 
   const outcome = yield* settled("git", ADD, database, yield* describeAdd(admitted), (context) =>
-    performGitAdd(context, host, useOperations, admitted),
+    performGitAdd(context, useDirectory, useOperations, admitted),
   );
   const result = parseGitAddResult(outcome, admitted);
   if (result === undefined || !checkoutPathAgrees(result.checkout, admitted.repository)) {

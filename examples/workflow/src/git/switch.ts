@@ -11,7 +11,7 @@ import {
 } from "@executablemd/git";
 import { SWITCH } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { gitOperationFingerprint } from "@executablemd/git/deno";
 import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
@@ -68,13 +68,13 @@ function* describeSwitch(admitted: GitSwitchRequest): Operation<EffectDescriptio
  */
 function performGitSwitch(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   admitted: GitSwitchRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
     context,
-    host,
+    useDirectory,
     useOperations,
     SWITCH,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
@@ -93,7 +93,7 @@ function performGitSwitch(
 /** The whole of what `<Git.Switch>` asks for: one durable effect, exactly parsed. */
 export function* createGitSwitch(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: GitSwitchRequest,
 ): Operation<GitSwitchResult> {
@@ -116,7 +116,7 @@ export function* createGitSwitch(
     SWITCH,
     database,
     yield* describeSwitch(admitted),
-    (context) => performGitSwitch(context, host, useOperations, admitted),
+    (context) => performGitSwitch(context, useDirectory, useOperations, admitted),
   );
   // Read for this request rather than merely read: a result that does not
   // describe the checkout, branch, base and transition this invocation asked for

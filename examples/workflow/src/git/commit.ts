@@ -17,7 +17,7 @@ import {
 } from "@executablemd/git";
 import { admitCommitMessage, admitMessageSource, COMMIT } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
@@ -77,13 +77,13 @@ function* describeCommit(admitted: GitCommitRequest): Operation<EffectDescriptio
 
 function performGitCommit(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   admitted: GitCommitRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
     context,
-    host,
+    useDirectory,
     useOperations,
     COMMIT,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
@@ -103,7 +103,7 @@ function performGitCommit(
 /** The whole of what `<Git.Commit>` asks for: one durable effect, exactly parsed. */
 export function* createGitCommit(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: GitCommitRequest,
 ): Operation<GitCommitResult> {
@@ -127,7 +127,7 @@ export function* createGitCommit(
     COMMIT,
     database,
     yield* describeCommit(admitted),
-    (context) => performGitCommit(context, host, useOperations, admitted),
+    (context) => performGitCommit(context, useDirectory, useOperations, admitted),
   );
   // Read for this request rather than merely read: a result whose checkout,
   // message evidence or object graph does not describe this invocation is not

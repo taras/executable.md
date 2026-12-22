@@ -64,7 +64,7 @@ import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import { PullRequestAPI } from "@executablemd/git/api";
 import type { PullRequestResult } from "@executablemd/git";
 import type { SelectionRegistry } from "@executablemd/git/deno";
@@ -138,7 +138,7 @@ function* admitInputs(
  */
 export function* upsertPullRequest(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: PullRequestRequest,
   source: GitHubSource = denoGitHubSource(),
@@ -158,7 +158,7 @@ export function* upsertPullRequest(
   });
 
   return yield* scoped(function* () {
-    const root = yield* host.useDirectory();
+    const root = yield* useDirectory();
     const operations = yield* useOperations();
 
     // Held open for the export alone. Everything after this reads files, and a
@@ -241,7 +241,7 @@ export function* upsertPullRequest(
  */
 export function* useGitHubPullRequests(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   options: GitHubPullRequestsOptions,
   selections: SelectionRegistry<RepositoryRecord>,
@@ -256,7 +256,7 @@ export function* useGitHubPullRequests(
       }
       const outcome = yield* upsertPullRequest(
         database,
-        host,
+        useDirectory,
         useOperations,
         {
           // The record this provider itself holds for the selection, never the

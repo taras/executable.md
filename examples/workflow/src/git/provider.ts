@@ -60,10 +60,7 @@ import {
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
-import {
-  denoRepositoryHost,
-  type RepositoryHost,
-} from "../../../../packages/git/src/deno/composition/host.ts";
+import { useScratchDirectory, type ScratchDirectory } from "./scratch.ts";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { WORKSPACE_REPOSITORY, WORKSPACE_WORKTREE } from "./effects.ts";
 import { stale, type Attached, type StaleReason } from "./identity.ts";
@@ -98,12 +95,12 @@ export interface CompositionObserver {
 }
 
 export interface CompositionProviderOptions {
-  readonly host?: RepositoryHost;
+  readonly useDirectory?: ScratchDirectory;
   /**
    * How this run's elements acquire the Git package's own operations.
    *
-   * `host` does not reach them. A suite that has to see or stop the native
-   * command supplies both. Absent, the shipped operations are used.
+   * A suite that has to see or stop the native command supplies these. Absent,
+   * the shipped operations are used.
    */
   readonly operations?: GitOperations;
   readonly observe?: CompositionObserver;
@@ -145,13 +142,13 @@ export function operationsOf(options: CompositionProviderOptions): GitOperations
  */
 function* attach(
   database: WorkflowRunDatabase,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   subject: string,
   prepare: (workspace: WorkflowWorkspaceSnapshot, root: string) => Operation<Attached>,
   disagreement: (operations: LocalGit, attached: Attached) => Operation<StaleReason | undefined>,
 ): Operation<void> {
-  const root = yield* host.useDirectory();
+  const root = yield* useDirectory();
   const prepared = yield* readWorkflowWorkspace(database, {}, (workspace) =>
     prepare(workspace, root),
   );
@@ -165,9 +162,9 @@ function* attach(
   }
 }
 
-/** The host the local reads and directories use. It reaches no remote, so it needs no helper. */
-export function hostOf(options: CompositionProviderOptions): RepositoryHost {
-  return options.host ?? denoRepositoryHost();
+/** The directories this run's elements work in, unless a suite supplies its own. */
+export function scratchOf(options: CompositionProviderOptions): ScratchDirectory {
+  return options.useDirectory ?? useScratchDirectory;
 }
 
 /**
@@ -220,7 +217,7 @@ export function useRepositoryComposition(
   database: WorkflowRunDatabase,
   options: CompositionProviderOptions = {},
 ): Operation<void> {
-  const host = hostOf(options);
+  const useDirectory = scratchOf(options);
   const useOperations = operationsOf(options);
   const observe = options.observe ?? {};
   const selections = options.selections ?? workflowSelections();
@@ -229,7 +226,7 @@ export function useRepositoryComposition(
     {
       *select([request]: [RepositoryRequest]): Operation<RepositorySelection> {
         observe.effect?.("repository", request.name);
-        const record = yield* createRepository(database, host, useOperations, {
+        const record = yield* createRepository(database, useDirectory, useOperations, {
           name: request.name,
           locator: request.locator,
           base: request.base,
@@ -237,7 +234,7 @@ export function useRepositoryComposition(
         observe.attachment?.("repository", record.name);
         yield* attach(
           database,
-          host,
+          useDirectory,
           useOperations,
           `repository ${JSON.stringify(record.name)}`,
           (workspace, root) =>
@@ -276,7 +273,7 @@ export function useRepositoryComposition(
           () => new RepositorySelectionError("<Worktree>"),
         );
         observe.effect?.("worktree", request.name);
-        const record = yield* createWorktree(database, host, useOperations, {
+        const record = yield* createWorktree(database, useDirectory, useOperations, {
           repositoryName: owner.name,
           name: request.name,
           branch: request.branch,
@@ -285,7 +282,7 @@ export function useRepositoryComposition(
         observe.attachment?.("worktree", record.name);
         yield* attach(
           database,
-          host,
+          useDirectory,
           useOperations,
           `worktree ${JSON.stringify(record.name)}`,
           (workspace, root) =>
@@ -335,7 +332,7 @@ export function useGitComposition(
   database: WorkflowRunDatabase,
   options: CompositionProviderOptions = {},
 ): Operation<void> {
-  const host = hostOf(options);
+  const useDirectory = scratchOf(options);
   const useOperations = operationsOf(options);
   const observe = options.observe ?? {};
   const selections = options.selections ?? workflowSelections();
@@ -344,7 +341,7 @@ export function useGitComposition(
     {
       *switch([invocation]: [GitSwitchInvocation]): Operation<GitSwitchResult> {
         observe.effect?.("git", "switch");
-        return yield* createGitSwitch(database, host, useOperations, {
+        return yield* createGitSwitch(database, useDirectory, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Switch>"),
           ),
@@ -356,7 +353,7 @@ export function useGitComposition(
 
       *add([invocation]: [GitAddInvocation]): Operation<GitAddResult> {
         observe.effect?.("git", "add");
-        return yield* createGitAdd(database, host, useOperations, {
+        return yield* createGitAdd(database, useDirectory, useOperations, {
           repository: selections.authenticate(invocation.repository, () => unselected("<Git.Add>")),
           workingDirectory: invocation.workingDirectory,
           paths: invocation.paths,
@@ -365,7 +362,7 @@ export function useGitComposition(
 
       *commit([invocation]: [GitCommitInvocation]): Operation<GitCommitResult> {
         observe.effect?.("git", "commit");
-        return yield* createGitCommit(database, host, useOperations, {
+        return yield* createGitCommit(database, useDirectory, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Commit>"),
           ),
@@ -377,7 +374,7 @@ export function useGitComposition(
 
       *push([invocation]: [GitPushInvocation]): Operation<GitPushOutcome> {
         observe.effect?.("git", "push");
-        return yield* createGitPush(database, host, useOperations, {
+        return yield* createGitPush(database, useDirectory, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Push>"),
           ),

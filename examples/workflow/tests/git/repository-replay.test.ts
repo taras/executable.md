@@ -12,7 +12,19 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { ensure, resource, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
-import { chmod, mkdtemp, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdirSync } from "node:fs";
+import {
+  chmod,
+  mkdtemp,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { exists, lstat, readTextFile, writeTextFile } from "@effectionx/fs";
 import { tmpdir } from "node:os";
@@ -25,6 +37,7 @@ import {
 } from "../../../../packages/git/src/composition/errors.ts";
 import type { WorkflowRunDatabase } from "../../src/storage/api.ts";
 import { exportTree, importTree } from "../../src/git/materialize.ts";
+import { useScratchDirectory } from "../../src/git/scratch.ts";
 import { denoRepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { writeMetadata } from "../../../../packages/git/src/deno/run-composition/checkouts.ts";
 import { metadataOf } from "../../../../packages/git/src/deno/run-composition/checkout-layout.ts";
@@ -1165,6 +1178,80 @@ describe("what the repository host's own acquisitions do when halted", () => {
     // And published nothing: a sidecar is renamed into place only by a write
     // that finished.
     expect(yield* exists(metadataOf(slot))).toBe(false);
+  });
+
+  it("removes the example's scratch directory however its scope ends", function* () {
+    // A private temporary root, so everything in it is this case's own.
+    const temporary = yield* until(mkdtemp(join(tmpdir(), "xmd-scratch-root-")));
+    const inherited = process.env["TMPDIR"];
+    yield* ensure(function* () {
+      if (inherited === undefined) {
+        delete process.env["TMPDIR"];
+      } else {
+        process.env["TMPDIR"] = inherited;
+      }
+      yield* until(rm(temporary, { recursive: true, force: true }));
+    });
+    process.env["TMPDIR"] = temporary;
+    const present = () => until(readdir(temporary));
+
+    yield* scoped(function* () {
+      const directory = yield* useScratchDirectory();
+      expect(directory).toBe(yield* until(realpath(directory)));
+      yield* until(writeFile(join(directory, "exported"), "content"));
+      // Two attempts in one scope never share one.
+      expect(yield* useScratchDirectory()).not.toBe(directory);
+      expect(yield* present()).toHaveLength(2);
+    });
+    expect(yield* present()).toEqual([]);
+
+    const failed = yield* raised(
+      scoped(function* () {
+        yield* useScratchDirectory();
+        throw new Error("the attempt failed");
+      }),
+    );
+    expect(String(failed)).toContain("the attempt failed");
+    expect(yield* present()).toEqual([]);
+
+    // Halted once the directory exists and before its path was handed over.
+    let delivered = false;
+    const taking = yield* spawn(function* () {
+      yield* useScratchDirectory();
+      delivered = true;
+      yield* suspend();
+    });
+    // Synchronous, because an asynchronous look would let the path be handed over.
+    // oxlint-disable-next-line local/no-sync-filesystem
+    while (readdirSync(temporary).length === 0) {
+      yield* until(Promise.resolve());
+    }
+    expect(delivered).toBe(false);
+    yield* taking.halt();
+    expect(delivered).toBe(false);
+    expect(yield* present()).toEqual([]);
+
+    // The shipped path, with nothing substituted: one element that succeeds,
+    // and one that is refused.
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const held = function* (): Operation<string[]> {
+      return (yield* present()).filter((name) => name.startsWith("xmd-workflow-git-"));
+    };
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* runDocument(database, `<Repository name="kept" url="${remote.locator}" as="kept" />`);
+      expect(yield* retainedRepositories(database)).toHaveLength(1);
+      expect(yield* held()).toEqual([]);
+      yield* raised(
+        runDocument(
+          database,
+          `<Repository name="refused" url="${remote.locator}" base="no-such-ref" as="refused" />`,
+        ),
+      );
+      expect(yield* retainedRepositories(database)).toHaveLength(1);
+      expect(yield* held()).toEqual([]);
+    });
   });
 
   it("waits for a pending isolation directory and removes what it delivers", function* () {

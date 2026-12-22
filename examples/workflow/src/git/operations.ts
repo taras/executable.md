@@ -68,7 +68,7 @@ import { beneath, canonicalWorkspacePath } from "./values.ts";
 import { GitOperationAdmissionError } from "@executablemd/git";
 import type { WorkflowWorkspaceReads } from "../../deno.ts";
 import type { StoredRepository, WorkspaceMetadataReads } from "./repositories.ts";
-import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
+import type { ScratchDirectory } from "./scratch.ts";
 import {
   agreedStored,
   agreedWorktree,
@@ -428,7 +428,7 @@ export function* prepareCheckout(
 
 function runInCheckout(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   operation: string,
   selection: GitCheckoutSelection,
@@ -436,7 +436,7 @@ function runInCheckout(
 ): Operation<Json> {
   const record = selection.repository.record;
   return scoped(function* () {
-    const root = yield* host.useDirectory();
+    const root = yield* useDirectory();
     const operations = yield* useOperations();
 
     const exported = yield* exportCheckoutFamily(context.filesystem, root, selection);
@@ -470,7 +470,7 @@ function runInCheckout(
  */
 export function* performInCheckout(
   context: MutationContext,
-  host: RepositoryHost,
+  useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   operation: string,
   request: GitOperationRequest,
@@ -482,6 +482,6 @@ export function* performInCheckout(
     "git",
     operation,
     selection.subject,
-    runInCheckout(context, host, useOperations, operation, selection, perform),
+    runInCheckout(context, useDirectory, useOperations, operation, selection, perform),
   );
 }
