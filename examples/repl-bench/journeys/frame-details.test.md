@@ -98,7 +98,9 @@
         <Terminal.WaitForText text="claude · coder · streaming" />
         <File path="tool">release</File>
         <Terminal.WaitForText text="Reading cart.md." />
-        <Terminal.WaitForText text="1 Live" row={leaving[2] - 1} />
+        <Terminal.WaitForText text="1 Live ●" row={leaving[2] - 1} />
+        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+        <Terminal.Screenshot name={"running-header-" + leaving.slice(1).join("x")} />
         <Terminal.Type text="kept message" />
         <Terminal.Region name="sidekick-composer" focused={true}>
           <Terminal.WaitForText text="kept message" />

@@ -293,7 +293,7 @@
           <Terminal.WaitForText text="Discard" as="bar" />
           <Terminal.WaitForText text="Submit" row={bar.row} as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="Round 9 running" row={0} />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.WaitForText text="9 Live ⠋" row={35} />
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
           <Terminal.Click at={seven} />
@@ -411,7 +411,7 @@
           <Terminal.WaitForText text="357 Live ⠋" row={35} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="357 Live ⠋" row={19} />
-          <Terminal.WaitForText text="Round 357 running" row={0} />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Screenshot name="running-newest-narrow" />
           <File path="release-last">release</File>
           <Terminal.WaitForText text="357 Live ✓" row={19} />

@@ -30,8 +30,8 @@ export function identityQuiet(rows: readonly string[]): boolean {
  *
  * Two facts, because neither is enough. The rail marks the newest entry as soon
  * as its outcome is recorded, while its work may still be unwinding; and the
- * identity row states every reason a submission would be refused, that one
- * included, but not which Round it is about.
+ * identity row names settlement but stays quiet during ordinary running.
+ * The rail distinguishes that running Round from one with an outcome.
  */
 export function readyForRound(rows: readonly string[], next: number): boolean {
   const rail = rows.findLast((row) => row.trim() !== "") ?? "";

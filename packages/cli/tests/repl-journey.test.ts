@@ -2369,7 +2369,7 @@ describe("REPL original visible guidance and controlled typing", () => {
     yield* runSource(page, '```js eval\nyield* fetch("https://held.invalid/finish");\n```');
     yield* page.until(
       "the running first entry",
-      (one) => one.shows("Round 1 running") && !one.shows("New round draft"),
+      (one) => one.rows.at(-1)?.includes("1 Live ⠋") === true && !one.shows("New round draft"),
     );
     const text = "second entry, typed while the first is running";
     yield* runSource(page, text);

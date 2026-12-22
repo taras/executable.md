@@ -17591,7 +17591,7 @@ export function historyMapWidth(
  */
 function identityRuns(view: ReplView): readonly ReplTokenRun[] {
   const readiness = readinessOf(view);
-  if (admitsSubmission(readiness)) {
+  if (admitsSubmission(readiness) || (readiness.kind === "running" && !roundEditorVisible(view))) {
     return [];
   }
   const narrow = profileFor(view.size) === "narrow";

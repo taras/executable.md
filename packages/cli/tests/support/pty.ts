@@ -651,7 +651,7 @@ function* settledEntry(
 /**
  * Wait until this process owns none of entry `order`'s work any more.
  *
- * The identity header says nothing beside its button only then: while the
+ * Check both the outcome and the quiet header. While the
  * recorded close is still unwinding it says `Round N settling`, and a rail mark
  * is drawn as soon as the outcome is recorded, so the mark alone does not wait
  * for it.

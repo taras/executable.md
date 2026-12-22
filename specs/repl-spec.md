@@ -1713,9 +1713,8 @@ following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
 
-Outside drawers, the identity header explains whatever keeps the next Round from
-starting and the action available, and says nothing once the next Round may
-start. The Round editor heading reads **New round draft**. Other focus destinations remain available
+Outside drawers, the [execution state](#what-the-screen-says-the-execution-is-doing)
+explains what keeps the next Round from starting. The Round editor heading reads **New round draft**. Other focus destinations remain available
 through the existing Tab traversal and Ctrl+G hints.
 
 The Round editor holds this execution's next document. Its Submit runs that
@@ -2084,7 +2083,7 @@ question stays unanswered and an unfinished entry stays unfinished.
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row, with a chosen Round's steps line directly above it while it is open |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar, when present, is directly above History, with a chosen Round's steps line between it and History while it is open. History names the selected Round and its outcome in every outlet, and nothing repeats them above it. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar, when present, is directly above History, with a chosen Round's steps line between it and History while it is open. History names the selected Round and its outcome in every outlet, and nothing repeats them above it. The newest Live number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2443,9 +2442,13 @@ its existing map, head or frozen-position label, and admitted actions.
 
 ## What the screen says the execution is doing
 
-The identity header shows what the execution is doing and any action needed to
-proceed, using compact wording at 72×20. Once the next Round may start there is
-nothing to act on, so the header holds **XMD REPL** alone. A visible execution
+While a Round runs with History visible and the editor closed, the top bar
+holds **XMD REPL** alone. The newest Live number marks the running Round even
+when an older Round is selected. The Round pane shows activity above its actions.
+A question or permission request still names the action needed in the header.
+The header also reports a frozen position, unfinished work, settlement or a
+busy editor, using compact wording at 72×20. Once the next Round may start,
+the header holds **XMD REPL** alone. A visible execution
 action refusal appears within the header, wrapping at the
 measured width as needed. Keep the execution's state visible during a refusal. The refusal
 gives the reason and any available recovery. When the refusal exceeds the
@@ -3744,9 +3747,8 @@ owns query scoping, response validation and replay.
 Seven states and no eighth, in one precedence, each a fact about retained
 records and about work this process actually owns. The inert History map ends
 with this reading at a frozen position, and before any Round is admitted. A live
-reading with Rounds says it in the identity header instead — `Round n settling`
-until the newest Round's work has come down, then nothing — and marks the newest
-Round's outcome on Live:
+reading with Rounds marks the newest Round on Live. After an outcome arrives,
+the header says **Round n settling** until that Round’s work has come down.
 
 | | Reading | When |
 | --- | --- | --- |

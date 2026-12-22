@@ -99,7 +99,7 @@ export interface ScreenReading {
   focuses(label: string): boolean;
   /** The label holding focus on this row, counted from the end when negative. */
   focusedAt(row: number): string | undefined;
-  /** Whether the identity row states nothing that would refuse a submission. */
+  /** Whether the header and History show no impediment to submission. */
   readonly admitting: boolean;
   /** Whether a submission would be admitted now, as this Round. */
   readyFor(round: number): boolean;
@@ -345,7 +345,7 @@ function reading(
     focuses: (label) => focused.some((one) => one.text.trimStart().startsWith(label)),
     focusedAt: (row) =>
       focused.find((one) => one.row === (row < 0 ? rows.length + row : row))?.text.trim(),
-    admitting: identityQuiet(rows),
+    admitting: identityQuiet(rows) && !/Live [●⠋]/.test(rows.at(-1) ?? ""),
     readyFor: (round) => readyForRound(rows, round),
     shows: (text) => rows.some((row) => row.includes(text)),
     occurrences: (text) => rows.reduce((count, row) => count + offsetsIn(row, text).length, 0),

@@ -195,7 +195,10 @@ describe("reopening a REPL with silent work", () => {
       });
       yield* page.until(
         "the selected entry beside the running entry",
-        (one) => one.shows("Saved entry") && one.shows("Round 2 running"),
+        (one) =>
+          one.shows("Saved entry") &&
+          railMark(one, 2) === RAIL.unfinished &&
+          one.shows("● Running"),
       );
       yield* awaitedFact("the operation resumed", function* () {
         return runningCalls === 2;
