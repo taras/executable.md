@@ -432,3 +432,7 @@ The self-closing form with `url` reads an existing issue and binds it. The
 paired form with `title` files a new one, with the content as the body — which
 is how a document that finds something wrong can record it where the next person
 will look.
+
+Write the filing inside an `<IssueTracker>` to say where it goes. In a REPL entry
+you may leave that out: the issue goes to the GitHub repository of the checkout
+the entry is working in. `xmd run` and workflows always need the tracker.

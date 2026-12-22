@@ -65,7 +65,7 @@ import {
   useReplProjectItems,
 } from "@executablemd/git/deno";
 import type { DenoPullRequestOperations, DenoRepositoryOperations } from "@executablemd/git/deno";
-import { Repository } from "@executablemd/git/api";
+import { currentRepository, Repository } from "@executablemd/git/api";
 import type { RepositoryRequest, WorktreeRequest } from "@executablemd/git/api";
 import type { RepositorySelection } from "@executablemd/git/api";
 import { Git } from "@executablemd/git/api";
@@ -76,7 +76,7 @@ import {
   denoIdentityReader,
 } from "@executablemd/git/deno";
 import type { CommitVerifier, GitCommitIdentity, IdentityReader } from "@executablemd/git/deno";
-import { lazily } from "@executablemd/git/deno";
+import { gitHubIssueTracker, lazily } from "@executablemd/git/deno";
 import { useLeases } from "@executablemd/git/deno";
 import type { Leases, SlotKind } from "@executablemd/git/deno";
 import type { RegisteredCheckout } from "@executablemd/git/deno";
@@ -96,7 +96,11 @@ import type { ReplPushAccess, ReplPushEntry } from "./push.ts";
 import { replIssueAdmission, replIssuePolicy, useEntryIssueTransport } from "./issues.ts";
 import { replPullRequestPolicy } from "./pull-request.ts";
 import { replPullRequestReadAdmission, replPullRequestReadPolicy } from "./pull-request-reads.ts";
-import { GitOperationAdmissionError, pushDeclaration } from "@executablemd/git";
+import {
+  GitOperationAdmissionError,
+  pushDeclaration,
+  RepositorySelectionError,
+} from "@executablemd/git";
 import { issueDeclaration } from "@executablemd/git";
 import { pullRequestDeclaration } from "@executablemd/git";
 import type { BindOperations } from "@executablemd/git";
@@ -193,6 +197,19 @@ function replPullRequestOperations(
   return (site: string) => ({ read: read(site).read, upsert: upsert(site) });
 }
 
+/** What one initialized entry delivers into its own capability's closure. */
+interface ReplEntryState extends ReplPushEntry {
+  /**
+   * The origin of the repository an element here acts on, or `undefined`.
+   *
+   * The rule a Git element follows: the lexical Repository, or the checkout the
+   * element's own directory is in, answering as this entry's selection of it
+   * when the entry made one. It asks local Git questions only and records
+   * nothing, so what the caller learns is the caller's to write down.
+   */
+  selectedOrigin(): Operation<string | undefined>;
+}
+
 export function useReplRepositoryRecording(options: ReplRecordingOptions = {}): Operation<void> {
   return initializeReplRepository(options);
 }
@@ -232,7 +249,7 @@ export function* replRepositoryInstallation(
   owner: string,
   options: ReplRecordingOptions = {},
 ): Operation<ExecutionInstallation> {
-  const held: { entry?: ReplPushEntry; files?: MountFileEntry } = {};
+  const held: { entry?: ReplEntryState; files?: MountFileEntry } = {};
   let usable = false;
 
   yield* Execution.around({
@@ -276,7 +293,13 @@ export function* replRepositoryInstallation(
   // evidence read is named after the occurrence that asked for it.
   const components: readonly IdentityComponent[] = [
     pushDeclaration(replPushPolicy(owner, access)),
-    issueDeclaration(replIssuePolicy(owner)),
+    issueDeclaration(
+      replIssuePolicy(owner, function* () {
+        const entry = access();
+        const origin = entry === undefined ? undefined : yield* entry.selectedOrigin();
+        return origin === undefined ? undefined : gitHubIssueTracker(origin);
+      }),
+    ),
     pullRequestDeclaration(replPullRequestOperations(owner, access, () => pullRequests)),
     ...PULL_REQUEST_READ_KINDS.map((kind) =>
       pullRequestReadDeclaration(
@@ -346,7 +369,7 @@ export function* replRepositoryInstallation(
  */
 function* initializeReplRepository(
   options: ReplRecordingOptions,
-  deliver?: (entry: ReplPushEntry) => void,
+  deliver?: (entry: ReplEntryState) => void,
   deliverFiles?: (entry: MountFileEntry) => void,
 ): Operation<void> {
   const entryDirectory = yield* cwd();
@@ -667,6 +690,20 @@ function* initializeReplRepository(
     serialize,
     selections,
     checkouts: () => gitCheckouts,
+    *selectedOrigin(): Operation<string | undefined> {
+      const lexical = yield* currentRepository();
+      if (lexical !== undefined) {
+        return yield* selections
+          .authenticate(lexical, () => new RepositorySelectionError("<Issue>"))
+          .origin();
+      }
+      const found = yield* useAmbientRepository(yield* cwd());
+      if (found === undefined) {
+        return undefined;
+      }
+      const managed = selectionEntry.managed(found.checkoutRoot);
+      return managed === undefined ? found.origin : yield* managed.origin();
+    },
   });
 }
 

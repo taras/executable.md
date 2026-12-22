@@ -30,6 +30,7 @@ export {
 } from "./src/deno/composition/provider.ts";
 export {
   GITHUB,
+  gitHubIssueTracker,
   parseGitHubIssueTarget,
   recognizesGitHubUrl,
   useGitHubIssues,

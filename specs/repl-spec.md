@@ -3565,23 +3565,51 @@ without asking GitHub anything. The Sidekick reads this as `<Guide.CI />`.
 
 ### The issue an entry filed, and the one it read
 
-An entry files and reads issues wherever you started the REPL, inside a checkout
-or not. Nothing about it needs one: no repository is discovered, no managed root
-is made and no lock is taken.
+In a REPL started in a checkout of a GitHub repository, file an issue there by
+writing it:
 
 ```markdown
-<IssueTracker url="https://github.com/octo/project">
-  <Issue title="The REPL loses a pasted newline" as="filed">
-    Pasting two lines into the draft submits the first one.
-  </Issue>
-  <Issue url={filed.url} as="found" />
-</IssueTracker>
+<Issue title="The REPL loses a pasted newline" as="filed">
+  Pasting two lines into the draft submits the first one.
+</Issue>
+<Issue url={filed.url} as="found" />
 
 Filed {found.url}, titled {found.title}.
 ```
 
-`<Issue title=…>…</Issue>` files one issue in the enclosing `<IssueTracker>`,
-using its expanded content as the description, and binds `{ url }`.
+`<Issue title=…>…</Issue>` files one issue, using its expanded content as the
+description, and binds `{ url }`. An entry you typed and one the Sidekick
+submitted choose the tracker in the same way:
+
+1. An enclosing `<IssueTracker>` decides. One that names no usable tracker
+   refuses; it is not replaced by a default.
+2. Otherwise the filing goes to the repository a Git element in the same place
+   would act on: the lexical `<Repository>` or `<Worktree>`, or the checkout the
+   element's [directory is in](#the-repository-a-directory-is-in). At the top of
+   an entry that is the checkout you started the REPL in. Its tracker is the
+   GitHub repository its origin names on `github.com`.
+3. When there is no such repository, or its origin names no GitHub repository,
+   the element refuses and asks for `<IssueTracker url="…">` around it. No
+   other checkout is tried and no tracker is contacted.
+
+To file somewhere else, name the tracker:
+
+```markdown
+<IssueTracker url="https://github.com/octo/other">
+  <Issue title="Document the paste rules">The guide does not mention them.</Issue>
+</IssueTracker>
+```
+
+A GitHub Enterprise repository needs an `<IssueTracker>` with
+`provider="github"`, because its origin does not say which service it is.
+
+Finding the default asks the checkout local Git questions only. It takes no lock,
+makes no managed root, reads no credential and grants nothing: the provider and
+its permissions apply to a default tracker as they do to a written one. A filing
+inside an `<IssueTracker>` and every read look for no checkout, so both work
+wherever you started the REPL. Other hosts have no default. A filing under
+`xmd run` or in a workflow needs its `<IssueTracker>`.
+
 `<Issue url=… />` reads one and binds the fields every tracker has: the URL, the
 title, the description, the tags and the assignee. Both are the ordinary
 components the language already documents, and a REPL entry writes them exactly
@@ -3602,8 +3630,17 @@ is already there. One issue is filed, not two. A read has no key and reconciles
 nothing — an interrupted one is simply made again, which is what a second
 observation of a live object is.
 
+The key names the tracker, so a default tracker is written down before the
+filing is asked for. Continue the entry after the checkout's origin has changed,
+or after the checkout is gone, and the filing goes to the tracker it was given
+the first time, under the same key. Finding no tracker is written down too: a
+filing that was refused stays refused on continuation, even if the checkout has
+an origin by then. A new filing looks again. The record holds the tracker's URL
+and never the origin it came from. A saved destination this host cannot read, or
+one another entry wrote, stops the continuation before anything is filed.
+
 With the Git Plugin active on a host that supplies the GitHub issue provider,
-REPL reads the supplied issue URL and files in the explicitly selected tracker.
+REPL reads the supplied issue URL and files in the selected tracker.
 Both work from an empty directory or a Git checkout. REPL uses the caller's
 GitHub authentication and needs no repository allowlist.
 

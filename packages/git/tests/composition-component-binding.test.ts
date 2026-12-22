@@ -426,4 +426,64 @@ describe("one registry for every repository operation, and the policy an executi
     expect(seen.performed).toEqual([`upsert ${TRACKER}`]);
     expect(seen.sites).toHaveLength(1);
   });
+
+  it("asks a declaring host for a tracker only when a filing has none of its own", function* () {
+    const root = yield* useRoot();
+    const seen = watched();
+    let asked = 0;
+    const policy = fakeIssuePolicy(seen);
+    const path = join(root, `entry-${crypto.randomUUID()}.md`);
+    const ran = yield* run(
+      root,
+      path,
+      yield* useJournalStream(path),
+      [
+        `<Issue title="Bare" as="bare">described</Issue>`,
+        `<IssueTracker url=${JSON.stringify(TRACKER)}>`,
+        `<Issue title="Wrapped" as="wrapped">described</Issue>`,
+        `</IssueTracker>`,
+        `<Issue url=${JSON.stringify(`${TRACKER}/issues/7`)} as="found" />`,
+        "",
+      ].join("\n"),
+      [
+        {
+          components: [
+            issueDeclaration((site) => ({
+              ...policy(site),
+              // deno-lint-ignore require-yield
+              *defaultTracker() {
+                asked += 1;
+                return { url: "https://github.com/chosen/default" };
+              },
+            })),
+          ],
+        },
+      ],
+    );
+
+    expect(ran.refusal).toBe(undefined);
+    expect(seen.performed).toEqual([
+      "upsert https://github.com/chosen/default",
+      `upsert ${TRACKER}`,
+      `read ${TRACKER}/issues/7`,
+    ]);
+    expect(asked).toBe(1);
+  });
+
+  it("refuses a filing with no tracker under a host that supplies none", function* () {
+    const root = yield* useRoot();
+    const seen = watched();
+    const bare = `<Issue title="Bare" as="bare">described</Issue>\n`;
+    const owned = join(root, `entry-${crypto.randomUUID()}.md`);
+    const ordinary = join(root, `entry-${crypto.randomUUID()}.md`);
+
+    const declared = yield* run(root, owned, yield* useJournalStream(owned), bare, [
+      declaring({ issue: fakeIssuePolicy(seen) }),
+    ]);
+    const registered = yield* run(root, ordinary, yield* useJournalStream(ordinary), bare, []);
+
+    expect(declared.refusal).toContain("Write <IssueTracker url=");
+    expect(registered.refusal).toContain("Write <IssueTracker url=");
+    expect(seen.performed).toEqual([]);
+  });
 });
