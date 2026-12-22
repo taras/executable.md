@@ -1,6 +1,9 @@
 import type { HostFilesAccess } from "@executablemd/runtime";
 import { readHistoryWindow, readProjectFile, searchWorkspace } from "./workspace-search.ts";
+import type { ReadChat } from "./workspace-search.ts";
 import { resolveJournalMaxBytes } from "./journal-policy.ts";
+import { chatSelection, readChat } from "./chat-inspection.ts";
+import type { ChatListPage, ChatTranscriptPage } from "./chat-inspection.ts";
 import type { ReplTesting } from "./testing.ts";
 /**
  * What the root actually does when a reply asks, and where each answer comes from.
@@ -236,11 +239,26 @@ export function sidekickRequests(
   test?: ReplTesting,
   joined?: () => ReplPrinting | undefined,
   importAsset?: SidekickRequests["importAsset"],
+  /** The saved chats, from the owner that projects them. Absent, chat reads refuse. */
+  chat: ReadChat = refusedChat,
 ): SidekickRequests {
   return {
     ...(test === undefined ? {} : { test }),
     importAsset: importAsset ?? refusedImport,
-    search: (request) => searchWorkspace(request, root.projectAccess, () => root.acknowledged()),
+    search: (request) =>
+      searchWorkspace(request, root.projectAccess, () => root.acknowledged(), chat),
+    // deno-lint-ignore require-yield
+    *readChat(
+      request: Json,
+      reference?: Json,
+    ): Operation<Result<ChatListPage | ChatTranscriptPage>> {
+      const selection = chatSelection(request, reference);
+      if (!selection.ok) {
+        return selection;
+      }
+      const held = chat();
+      return held.ok ? readChat(selection.value, held.value) : held;
+    },
     projectFile: (request) => readProjectFile(request, root.projectAccess),
     historyWindow: (reader, request) =>
       readHistoryWindow(reader, request, () => root.acknowledged()),
@@ -372,6 +390,10 @@ function statusOf(terminal: "ok" | "err" | "cancelled" | undefined): ObservedEnt
       // whatever it has printed so far.
       return "running";
   }
+}
+
+function refusedChat(): ReturnType<ReadChat> {
+  return Err(new Error("This response cannot read saved Sidekick chats."));
 }
 
 function* refusedImport(): Operation<Result<string>> {

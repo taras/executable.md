@@ -16,10 +16,13 @@ import { useHostFiles } from "@executablemd/runtime";
 import type { HostFilesAccess } from "@executablemd/runtime";
 import { z } from "zod";
 import type { ReplModel } from "../model.ts";
+import { chatTranscript } from "./chat-inspection.ts";
+import type { ChatAuthor, InspectedChat } from "./chat-inspection.ts";
 
 const sourceSchema = z.union([
   z.strictObject({ path: z.string().min(1) }),
   z.strictObject({ entry: z.int().positive(), part: z.int().nonnegative() }),
+  z.strictObject({ chat: z.int().nonnegative(), part: z.int().nonnegative() }),
 ]);
 const reference = z.strictObject({
   source: sourceSchema,
@@ -32,15 +35,22 @@ export type HistoryReader =
   | "REPL.Entry.Output"
   | "REPL.Entry.Prompt"
   | "REPL.Entry.Journal";
-type ReaderRef = { reader: HistoryReader | "REPL.File.Read" | "File"; args: Json };
-type Scope = "files" | "history" | "both";
+type ReaderRef = { reader: HistoryReader | "REPL.File.Read" | "File" | "REPL.Chat"; args: Json };
+/** `both` is files and entries, and the default. Chats are searched only when named. */
+type Scope = "files" | "history" | "both" | "chat";
 
 export type SearchRequest = { query: string; scope?: Scope; after?: Json };
 
 type SearchMatch = {
   source:
     | { kind: "file"; path: string }
-    | { kind: "history"; entry: number; field: string; marker?: string };
+    | { kind: "history"; entry: number; field: string; marker?: string }
+    | {
+        kind: "chat";
+        conversation: string;
+        author: ChatAuthor;
+        turn: number | null;
+      };
   line: number;
   offset: number;
   excerpt: string;
@@ -55,14 +65,20 @@ export type SearchPage = {
 export type HistoryWindow = { source: SearchMatch["source"]; offset: number; text: string };
 
 type ReadHistory = () => Result<ReplModel>;
+export type ReadChat = () => Result<InspectedChat>;
 type TextSource = {
   id: Source;
+  label: SearchMatch["source"];
+  text: string;
+  /** What opens this text at one match. */
+  ref(offset: number): ReaderRef;
+};
+type HistorySource = TextSource & {
   label: Extract<SearchMatch["source"], { kind: "history" }>;
   reader: HistoryReader;
-  text: string;
 };
 
-function* historySources(model: ReplModel): Generator<TextSource> {
+function* historySources(model: ReplModel): Generator<HistorySource> {
   for (const entry of model.entries) {
     const item = (
       part: number,
@@ -70,7 +86,7 @@ function* historySources(model: ReplModel): Generator<TextSource> {
       text: string,
       reader: HistoryReader,
       marker?: string,
-    ): TextSource => ({
+    ): HistorySource => ({
       reader,
       id: { entry: entry.order, part },
       label: {
@@ -80,6 +96,16 @@ function* historySources(model: ReplModel): Generator<TextSource> {
         ...(marker === undefined ? {} : { marker }),
       },
       text,
+      ref: (offset) => ({
+        reader,
+        args: {
+          entry: entry.order,
+          field,
+          ...(marker === undefined ? {} : { marker }),
+          offset: Math.max(0, offset - 240),
+          limit: 640,
+        },
+      }),
     });
     yield item(0, "source", entry.source, "REPL.Entry.Source");
     if (entry.terminal !== undefined) {
@@ -105,17 +131,51 @@ function* historySources(model: ReplModel): Generator<TextSource> {
   }
 }
 
+/** What people and agents said, each at the transcript position its reference opens. */
+function* chatSources(history: InspectedChat): Generator<TextSource> {
+  // The order chats were opened in, which only grows at the end. A later message
+  // reorders the list read, and must not reorder a continuation.
+  for (const [chat, held] of history.conversations.entries()) {
+    for (const [part, item] of chatTranscript(history, held.id).entries()) {
+      if (item.author.kind === "control") {
+        continue;
+      }
+      yield {
+        id: { chat, part },
+        label: {
+          kind: "chat",
+          conversation: held.id,
+          author: item.author,
+          turn: item.turn,
+        },
+        text: item.text,
+        ref: () => ({
+          reader: "REPL.Chat",
+          args: { conversation: held.id, offset: part, limit: 1 },
+        }),
+      };
+    }
+  }
+}
+
 function compare(left: Source, right: Source): number {
   if ("path" in left) {
     return "path" in right ? Number(left.path > right.path) - Number(left.path < right.path) : -1;
   }
-  return "path" in right ? 1 : left.entry - right.entry || left.part - right.part;
+  if ("path" in right) {
+    return 1;
+  }
+  if ("chat" in left) {
+    return "chat" in right ? left.chat - right.chat || left.part - right.part : 1;
+  }
+  return "chat" in right ? -1 : left.entry - right.entry || left.part - right.part;
 }
 
 export function* searchWorkspace(
   request: SearchRequest,
   access: HostFilesAccess | undefined,
   history: ReadHistory,
+  chat: ReadChat,
 ): Operation<Result<SearchPage>> {
   const { query, scope = "both", after } = request;
   if (!validSearchQuery(query)) {
@@ -126,7 +186,11 @@ export function* searchWorkspace(
     return Err(new Error("Use the continuation returned by Workspace Search."));
   }
   const cursor = parsed?.data;
-  const model = scope === "files" ? undefined : history();
+  const chats = scope === "chat" ? chat() : undefined;
+  if (chats?.ok === false) {
+    return chats;
+  }
+  const model = scope === "files" || scope === "chat" ? undefined : history();
   if (model?.ok === false) {
     return model;
   }
@@ -140,7 +204,10 @@ export function* searchWorkspace(
     });
   }
 
-  if (scope !== "history" && (cursor === undefined || "path" in cursor.source)) {
+  if (
+    (scope === "files" || scope === "both") &&
+    (cursor === undefined || "path" in cursor.source)
+  ) {
     if (access === undefined) {
       return Err(new Error("Project file search is unavailable."));
     }
@@ -166,39 +233,29 @@ export function* searchWorkspace(
       return page(true);
     }
   }
-  if (model?.ok) {
-    for (const item of historySources(model.value)) {
-      const order = cursor === undefined ? 1 : compare(item.id, cursor.source);
-      if (order < 0 || !(yield* retainsOptionalText(item.text))) {
-        continue;
-      }
-      const remaining = SEARCH_PAGE_SIZE - matches.length;
-      const found = yield* searchText(
-        item.text,
-        query,
-        order === 0 ? (cursor?.offset ?? -1) : -1,
-        remaining + 1,
-      );
-      for (const match of found.slice(0, remaining)) {
-        matches.push({
-          ...match,
-          source: item.label,
-          ref: {
-            reader: item.reader,
-            args: {
-              entry: item.label.entry,
-              field: item.label.field,
-              ...(item.label.marker === undefined ? {} : { marker: item.label.marker }),
-              offset: Math.max(0, match.offset - 240),
-              limit: 640,
-            },
-          },
-        });
-        position = { source: item.id, offset: match.offset };
-      }
-      if (found.length > remaining) {
-        return page(true);
-      }
+  const retained: Iterable<TextSource> = chats?.ok
+    ? chatSources(chats.value)
+    : model?.ok
+      ? historySources(model.value)
+      : [];
+  for (const item of retained) {
+    const order = cursor === undefined ? 1 : compare(item.id, cursor.source);
+    if (order < 0 || !(yield* retainsOptionalText(item.text))) {
+      continue;
+    }
+    const remaining = SEARCH_PAGE_SIZE - matches.length;
+    const found = yield* searchText(
+      item.text,
+      query,
+      order === 0 ? (cursor?.offset ?? -1) : -1,
+      remaining + 1,
+    );
+    for (const match of found.slice(0, remaining)) {
+      matches.push({ ...match, source: item.label, ref: item.ref(match.offset) });
+      position = { source: item.id, offset: match.offset };
+    }
+    if (found.length > remaining) {
+      return page(true);
     }
   }
   return page(false);

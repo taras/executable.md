@@ -69,6 +69,7 @@ import { fatalFailure } from "./testing.ts";
  */
 
 import { Component, Execution, SYNTAX_COMPONENT } from "@executablemd/core";
+import { coreComponentDefinition } from "@executablemd/core/host";
 import type { GeneratedSelection, InvocationForm, Json } from "@executablemd/core";
 import type {
   ComponentAnswerInstallation,
@@ -203,6 +204,19 @@ export function sidekickResponseCeiling(
   };
 }
 
+/** Core's own reads a reply may write, each returning to the reply itself. */
+const ORDINARY_READS = [
+  { name: "Cwd", props: [] },
+  { name: "Query", props: ["value", "yq"] },
+] as const;
+
+/** Those reads, less any a Plugin contributes its own component for. */
+function ordinaryReads(ceiling: ResponseCeiling) {
+  return ORDINARY_READS.filter(
+    ({ name }) => !(ceiling.components ?? []).some((component) => component.name === name),
+  );
+}
+
 /**
  * The selection this conversation's execution captures.
  *
@@ -214,8 +228,8 @@ export function sidekickResponseCeiling(
  */
 export function sidekickSelection(ceiling: ResponseCeiling): GeneratedSelection {
   const selection: Record<string, readonly InvocationForm[]> = {};
-  if (!(ceiling.components ?? []).some((component) => component.name === "Cwd")) {
-    selection.Cwd = ["self-closing"];
+  for (const { name } of ordinaryReads(ceiling)) {
+    selection[name] = ["self-closing"];
   }
   for (const control of ceiling.controls) {
     selection[control.name] = [...(selection[control.name] ?? []), control.form];
@@ -279,6 +293,14 @@ export function sidekickCeilingInstallation(ceiling: ResponseCeiling): Execution
       !(ceiling.components ?? []).some((one) => one.name === control.name)
     ) {
       owned.set(control.name, control.definition);
+    }
+  }
+  // A project may define a component of the same name for its documents. Left to
+  // the import chain it would answer here and refuse the whole conversation.
+  for (const { name } of ordinaryReads(ceiling)) {
+    const definition = coreComponentDefinition(name);
+    if (definition !== undefined) {
+      owned.set(name, definition);
     }
   }
   const selection = sidekickSelection(ceiling);
@@ -362,17 +384,14 @@ export interface SurfaceEntry {
  * gaining a prop cannot leave this description behind.
  */
 export function responseSurface(ceiling: ResponseCeiling): readonly SurfaceEntry[] {
-  const entries: SurfaceEntry[] = [];
-  if (!(ceiling.components ?? []).some((component) => component.name === "Cwd")) {
-    entries.push({
-      name: "Cwd",
-      effect: "read",
-      form: "self-closing",
-      props: [],
-      requiresCapture: false,
-      designated: false,
-    });
-  }
+  const entries: SurfaceEntry[] = ordinaryReads(ceiling).map(({ name, props }) => ({
+    name,
+    effect: "read",
+    form: "self-closing",
+    props,
+    requiresCapture: false,
+    designated: false,
+  }));
   entries.push({
     // Admitted by the execution that evaluates the root, not by this
     // ceiling, so it is named here rather than read off the entries. It

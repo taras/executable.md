@@ -400,14 +400,31 @@ function windowOf(
   // Once, here: every position below is in code points, and splitting twice
   // would let two halves of one read disagree about how long the text is.
   const points = [...text];
-  const offset = resolveOffset(stated, limit, points.length, how);
+  const bounds = windowBounds(points.length, stated, limit, how);
+  return {
+    text: points.slice(bounds.offset, bounds.offset + limit).join(""),
+    length: points.length,
+    ...bounds,
+  };
+}
+
+/** Where one window starts, and where the windows either side of it do. */
+export function windowBounds(
+  length: number,
+  stated: number | undefined,
+  limit: number,
+  how: { readonly tail: boolean },
+): {
+  readonly offset: number;
+  readonly previous: number | undefined;
+  readonly next: number | undefined;
+} {
+  const offset = resolveOffset(stated, limit, length, how);
   const end = offset + limit;
   return {
-    text: points.slice(offset, end).join(""),
     offset,
-    length: points.length,
     previous: offset > 0 ? Math.max(0, offset - limit) : undefined,
-    next: end < points.length ? end : undefined,
+    next: end < length ? end : undefined,
   };
 }
 
@@ -453,7 +470,7 @@ function resolveOffset(
   return whole < 0 ? Math.max(0, length + whole) : whole;
 }
 
-function resolveLimit(stated: number | undefined, fallback: number): Result<number> {
+export function resolveLimit(stated: number | undefined, fallback: number): Result<number> {
   if (stated === undefined) {
     return Ok(fallback);
   }

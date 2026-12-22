@@ -4351,6 +4351,9 @@ layering those live values over retained head values.
 
 A reply's own vocabulary and an entry's are described separately, because they
 differ: a construct that is ordinary in an entry can be unavailable in a reply.
+A reply may write core's own `<Cwd />` and `<Query />` beside its controls, and
+their results belong to the reply rather than to feedback. A project component
+of either name serves documents and does not replace them in a reply.
 The compact response surface is derived from what is admitted. A control
 supplied with a definition that declares `returns` is listed with an `as`
 binding in each admitted form. The paired `Sidekick.Todo` edit requires an
@@ -4809,8 +4812,9 @@ that entry.
 Use `<REPL.Search query="error message" />` in a Sidekick response to find
 text before you know its path or entry number. The query is a case-sensitive
 literal of 1 to 160 Unicode code points on one line. `scope` is `"both"` by
-default. Use `"files"` for the launch project or `"history"` for this REPL's
-acknowledged entries.
+default, which is files and entries. Use `"files"` for the launch project,
+`"history"` for this REPL's acknowledged entries or `"chat"` for its
+[saved Sidekick chats](#reading-saved-sidekick-chats).
 
 In a Git worktree, file candidates are tracked files plus nonignored
 untracked files below the launch project, with paths relative to that
@@ -4845,7 +4849,14 @@ retained fields and records. Within each text, matches follow its original
 order. Each match provides `source`, a one-based `line`, a zero-based Unicode
 code point `offset`, an `excerpt` of at most 320 code points and a `ref`.
 A file source names the current project path. A history source names an
-absolute entry number, field and, where applicable, record marker.
+absolute entry number, field and, where applicable, record marker. A chat
+source names its `conversation`, `author` and `turn`.
+
+Chat scope matches what people sent and what agents replied, in every saved
+chat of this REPL. Chats come in the order they were opened, so a message saved
+between two pages does not reorder the continuation. Control feedback and this
+host's own status text are not matched. An unreadable chat history refuses the
+search.
 
 `next` is null at the end. Otherwise reuse its `query`, `scope` and `after`
 on the next Search. The continuation advances within the last source and
@@ -4858,10 +4869,67 @@ reference as the named reader's `request` in a follow-up response. File matches
 use `REPL.File.Read`. Retained references use the corresponding
 `REPL.Entry.Source`, `REPL.Entry.Output`, `REPL.Entry.Prompt` or
 `REPL.Entry.Journal`. Each revalidates the selector and disclosure before
-returning at most 640 code points from a search reference. The reference never admits or resumes an
+returning at most 640 code points from a search reference. Chat matches use
+`REPL.Chat` and open the one complete message that matched; the match's `offset`
+is its position in that message's text. The reference never admits or resumes an
 entry. A file open reads the currently authorized file and states whether it
 changed since the search. `REPL.File.Read` also accepts a direct request
 such as `{"path":"note.txt","lines":"38:46"}`.
+
+### Reading saved Sidekick chats
+
+A chat keeps the agent it was opened with, so changing agent starts another
+chat and leaves the earlier one saved. `REPL.Chat` lets a reply read any saved
+chat of its own REPL:
+
+```xmd
+<REPL.Chat />
+<REPL.Chat conversation="chat-01" />
+```
+
+The first lists the chats as
+`{chats,offset,limit,length,previous,next}`. Each row is
+`{conversation,agent,current}`: the stable conversation ID, the agent the chat
+was opened with and whether an explicit message would continue it. Rows are in
+order of most recent activity, which is the position of the last record saved
+for that chat. The history keeps no clock, and the list states no time. A setup
+that never activated is not a chat and is not listed.
+
+The second reads one chat as
+`{conversation,agent,current,items,offset,limit,length,previous,next}`. Each
+item is `{kind,author,turn,text,failure}`, in recorded order:
+
+| `kind` | `author` | `text` |
+| --- | --- | --- |
+| `person` | `{kind:"person"}` | The exact message sent |
+| `reply` | `{kind:"agent",agent}` | The Output that response rendered, with its `failure` if it failed |
+| `incomplete` | `{kind:"agent",agent}` | What the turn streamed before it ended, with its `failure` |
+| `feedback` | `{kind:"control"}` | The control results delivered to the turn that follows |
+| `saved` | `{kind:"control"}` | This host's status for a completed turn that recorded no reply |
+
+`agent` is the agent of that chat, whichever agent is reading. `turn` is null
+where the history establishes none. An ID this REPL has no saved chat for
+refuses, including the ID of another REPL's chat.
+
+`offset` and `limit` count chats or items, with 20 as the default limit. They
+otherwise follow the entry readers' text windows: a negative offset counts back
+from the end, a limit is a positive whole number, and `previous` and `next` are
+null or the complete arguments of the read beside it. A transcript's arguments
+carry its `conversation`. `request` accepts a Search reference by itself.
+
+A read selects from the acknowledged chat history and performs nothing else. It
+evaluates none of the XMD a chat holds, opens no conversation, prompts no agent
+and admits, resumes or changes no entry. Its page is feedback, and `as` binds
+the same page for `Query`:
+
+```xmd
+<REPL.Chat conversation="chat-01" as="page" />
+<Output><Query value={page} yq={'[.items[] | select(.author.kind == "person") | .text]'} /></Output>
+```
+
+Listing, searching and reading an earlier exchange is how a new agent answers
+for a decision it did not make. `REPL.Entry.Journal` reads the entry that
+exchange names.
 
 ### Reading one entry
 

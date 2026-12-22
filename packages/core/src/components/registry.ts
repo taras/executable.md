@@ -40,7 +40,7 @@ import Glob, {
   returns as globReturns,
 } from "./Glob.ts";
 import Json, { props as jsonProps } from "./Json.ts";
-import Query, { props as queryProps } from "./Query.ts";
+import Query, { props as queryProps, generated as queryGenerated } from "./Query.ts";
 import Yaml, { props as yamlProps } from "./Yaml.ts";
 import Parse, { props as parseProps, returns as parseReturns } from "./Parse.ts";
 import SafeParse, { props as safeParseProps, returns as safeParseReturns } from "./SafeParse.ts";
@@ -161,9 +161,9 @@ export const ELICIT_COMPONENT = "Elicit";
 /**
  * The exact definition canonical core registered for this name.
  *
- * Read by evaluation-profile capture, and by nothing else: a component-answer
- * entry naming core's own identity is admitted only when what the import chain
- * produced *is* this object. A registration a nested scope layered over, a
+ * Read by evaluation-profile capture, and by a host that answers a selected name
+ * with core's own component: a component-answer entry naming core's own identity
+ * is admitted only when what the import chain produced *is* this object. A registration a nested scope layered over, a
  * repository component of the same name and a middleware's replacement are all
  * other objects, so none of them receives the grant.
  */
@@ -320,7 +320,7 @@ export const CORE_REGISTRY: ComponentRegistry = new Map<string, RegistryEntry>([
       as: "Optional. Binds the selected value as data instead of writing it as JSON.",
       context: null,
     },
-    { forms: ["self-closing"] },
+    { forms: ["self-closing"], generated: queryGenerated },
   ),
   core(
     "Yaml",

@@ -249,6 +249,15 @@ function requests(
         offset: 0,
         text: "",
       }),
+    readChat: () =>
+      answer("readChat", {
+        chats: [],
+        offset: 0,
+        limit: 20,
+        length: 0,
+        previous: null,
+        next: null,
+      }),
     bindings: () => answer<Json>("bindings", { names: ["Ada", "Grace"] }),
     entrySyntax: (names) =>
       answer(
@@ -730,6 +739,7 @@ describe("Tier R3 — what the ceiling admits, and what it does not", () => {
         // ceiling, and described here because a reply has to know it may ask.
         "Syntax",
         "Cwd",
+        "Query",
         // Core's own too, admitted by this ceiling rather than installed
         // beside it: the canonical question, under its own name.
         "Elicit",
@@ -749,6 +759,7 @@ describe("Tier R3 — what the ceiling admits, and what it does not", () => {
         "REPL.Entry.Journal",
         "REPL.Search",
         "REPL.File.Read",
+        "REPL.Chat",
         "Sidekick.Todo",
         "Sidekick.Todo",
       ].sort(),
@@ -850,6 +861,7 @@ describe("Tier R3 — what the ceiling admits, and what it does not", () => {
         "REPL.Entry.Journal",
         "REPL.Search",
         "REPL.File.Read",
+        "REPL.Chat",
         "Sidekick.Todo",
         "Sidekick.Todo",
       ].sort(),

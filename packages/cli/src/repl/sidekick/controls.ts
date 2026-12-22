@@ -79,6 +79,7 @@ import type {
   EntryReadRequest,
   EntryTextPage,
 } from "./entry-inspection.ts";
+import type { ChatListPage, ChatTranscriptPage } from "./chat-inspection.ts";
 
 /** Where this feature's pinned identities come from. */
 const ORIGIN = "@executablemd/cli:repl/sidekick";
@@ -163,6 +164,8 @@ export interface SidekickRequests {
   inspectOutput(request: EntryReadRequest): Operation<Result<EntryTextPage>>;
   /** Read where one entry's saved evidence is, and what it failed at. */
   inspectJournal(request: EntryJournalRequest): Operation<Result<EntryJournalPage>>;
+  /** List this REPL's saved Sidekick chats, or read the one a request names. */
+  readChat(request: Json, reference?: Json): Operation<Result<ChatListPage | ChatTranscriptPage>>;
 }
 
 export interface SubmitReceipt {
@@ -356,6 +359,7 @@ export const DESIGNATED: ReadonlySet<string> = new Set([
   ...ENTRY_INSPECTIONS,
   "REPL.Search",
   "REPL.File.Read",
+  "REPL.Chat",
   ELICIT_CONTROL,
   ...GUIDE_CHAPTERS.map((chapter) => `Guide.${chapter}`),
 ]);
@@ -636,12 +640,13 @@ export function sidekickObservations(
       kind: "function",
       name: "REPL.Search",
       description:
-        'Find literal text with `<REPL.Search query="error message" />`. Pass the returned reference as request to its named reader.',
+        'Find literal text with `<REPL.Search query="error message" />`. Pass the returned reference as request to its named reader. ' +
+        'Add scope="chat" to search saved user and Sidekick messages in this REPL instead of files and entries.',
       props: {
         type: "object",
         properties: {
           query: { type: "string", minLength: 1, maxLength: 160 },
-          scope: { type: "string", enum: ["files", "history", "both"] },
+          scope: { type: "string", enum: ["files", "history", "both", "chat"] },
           after: { type: "object" },
         },
         required: ["query"],
@@ -651,7 +656,11 @@ export function sidekickObservations(
         const { query, scope, after } = props;
         if (
           typeof query !== "string" ||
-          (scope !== undefined && scope !== "files" && scope !== "history" && scope !== "both")
+          (scope !== undefined &&
+            scope !== "files" &&
+            scope !== "history" &&
+            scope !== "both" &&
+            scope !== "chat")
         ) {
           throw new Error("Invalid Workspace Search arguments.");
         }
@@ -659,6 +668,39 @@ export function sidekickObservations(
           journal,
           { component: "REPL.Search", arguments: { ...props } },
           () => requests.search({ query, scope, after }),
+        );
+      },
+    }),
+    reading("REPL.Chat", "Read saved Sidekick chats of this REPL", {
+      kind: "function",
+      name: "REPL.Chat",
+      description:
+        "Read what was said in an earlier Sidekick chat of this REPL. " +
+        "`<REPL.Chat />` lists the saved chats, most recently active first. " +
+        '`<REPL.Chat conversation="chat-01" />` reads that chat\'s messages, replies and control ' +
+        "feedback in recorded order. Offset and limit count chats or items; reuse the returned " +
+        "previous or next arguments. Reading evaluates none of the XMD a chat holds.",
+      props: {
+        type: "object",
+        properties: {
+          request: { type: "object" },
+          conversation: { type: "string", minLength: 1 },
+          offset: { type: "number" },
+          limit: { type: "number" },
+        },
+        additionalProperties: false,
+      },
+      *fn(props: Record<string, Json>): Operation<ChatListPage | ChatTranscriptPage | string> {
+        const { request, ...written } = props;
+        return yield* inspected<ChatListPage | ChatTranscriptPage>(
+          journal,
+          { component: "REPL.Chat", arguments: { ...props } },
+          () =>
+            request === undefined || Object.keys(written).length === 0
+              ? requests.readChat(written, request)
+              : (function* () {
+                  return Err(new Error("Pass a chat request by itself."));
+                })(),
         );
       },
     }),
