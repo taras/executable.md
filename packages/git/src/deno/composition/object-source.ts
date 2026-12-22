@@ -45,9 +45,8 @@ import { realpath } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { GitOperationInfrastructureError } from "../../composition/errors.ts";
 import type { GitObjectFormat } from "../../composition/records.ts";
-import { commonDirectory, gitSession, initControlPlane, type GitSession } from "./git.ts";
+import { gitSession, initControlPlane, type GitSession } from "./git.ts";
 import type { RepositoryHost } from "./host.ts";
-import type { GitCheckout } from "./operations.ts";
 
 /**
  * A source the transport may read, once something needs it.
@@ -406,25 +405,6 @@ function* containedAlternates(
 }
 
 /**
- * The Git administration directory an exported checkout family shares.
- *
- * The proof for an exported checkout, kept with the caller that needs it: a retained run
- * materializes a checkout under the repository directory it exported, so the
- * directory Git reports as common has to be that export's own. A linked
- * worktree shares it, which is why one proof covers both kinds of checkout.
- */
-function* exportedFamily(checkout: GitCheckout, operation: string): Operation<string> {
-  const administration = `${checkout.repositoryDirectory}/.git`;
-  if ((yield* commonDirectory(checkout.git, checkout.directory)) !== administration) {
-    uncontained(
-      operation,
-      "the checkout it ran in does not share the retained repository's object database",
-    );
-  }
-  return administration;
-}
-
-/**
  * The object database beneath one authenticated administration directory, once
  * it is contained.
  *
@@ -435,11 +415,12 @@ function* exportedFamily(checkout: GitCheckout, operation: string): Operation<st
  * entry beneath it, and every object directory the alternates chain names — has
  * to resolve inside it.
  *
- * Which administration directory that is belongs to the caller. A retained run
- * proves its exported family above; a REPL entry hands over the canonical
- * common directory its own private placement already authenticated, which is
- * the same answer for a primary checkout, a linked worktree and a repository
- * whose administration lives somewhere else entirely.
+ * Which administration directory that is belongs to the caller. A REPL
+ * entry hands over the canonical common directory its own private placement
+ * already authenticated, which is the same answer for a primary checkout, a
+ * linked worktree and a repository whose administration lives somewhere else
+ * entirely. A host that exports a checkout proves first that the checkout uses
+ * the administration it exported.
  */
 function* containedObjectDatabase(administration: string, operation: string): Operation<string> {
   const objects = `${administration}/objects`;
@@ -459,61 +440,19 @@ function* containedObjectDatabase(administration: string, operation: string): Op
 }
 
 /**
- * A source for one push, built the first time something needs to read it.
- *
- * The directory is acquired by the caller's scope, so it is removed with the
- * push whether or not anything was ever built inside it. What is deferred is
- * every Git command and every filesystem walk: on a completed replay none of
- * them happens, because no provider is reached to ask.
- */
-export function objectSource(
-  host: RepositoryHost,
-  root: string,
-  checkout: GitCheckout,
-  format: GitObjectFormat,
-  operation: string,
-): PushObjectSource {
-  return controlPlaneSource(
-    host,
-    root,
-    () => exportedFamily(checkout, operation),
-    format,
-    operation,
-  );
-}
-
-/**
  * A source for one push from an administration directory the caller
  * authenticated.
  *
- * The same control repository, the same read-only alternate and the same
- * containment proof as above. What differs is who decided which administration
- * directory this is: here it arrives already authenticated, so nothing asks
- * Git where the checkout's common directory is.
+ * Nothing here asks Git where the checkout's common directory is. The directory
+ * is acquired by the caller's scope, so it is removed with the push whether or
+ * not anything was ever built inside it. What is deferred is every Git command
+ * and every filesystem walk: on a completed replay none of them happens,
+ * because no provider is reached to ask.
  */
 export function objectSourceAt(
   host: RepositoryHost,
   root: string,
   administration: string,
-  format: GitObjectFormat,
-  operation: string,
-): PushObjectSource {
-  // deno-lint-ignore require-yield
-  return controlPlaneSource(
-    host,
-    root,
-    function* () {
-      return administration;
-    },
-    format,
-    operation,
-  );
-}
-
-function controlPlaneSource(
-  host: RepositoryHost,
-  root: string,
-  administration: () => Operation<string>,
   format: GitObjectFormat,
   operation: string,
 ): PushObjectSource {
@@ -524,7 +463,7 @@ function controlPlaneSource(
     git,
     *ready(): Operation<string> {
       if (!built) {
-        const objects = yield* containedObjectDatabase(yield* administration(), operation);
+        const objects = yield* containedObjectDatabase(administration, operation);
         yield* initControlPlane(git, root, directory, format);
         yield* ensureDir(`${directory}/objects/info`);
         yield* writeTextFile(`${directory}/objects/info/alternates`, `${objects}\n`);

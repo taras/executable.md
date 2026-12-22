@@ -91,7 +91,16 @@ import { worktreeDisagreement } from "./worktree.ts";
 
 /** Acquires the Git package's own operations, for the scope that asks. */
 export type GitOperations = () => Operation<
-  Pick<DenoRepositoryOperations, "selectRepository" | "switch" | "add" | "commit">
+  Pick<
+    DenoRepositoryOperations,
+    | "selectRepository"
+    | "switch"
+    | "add"
+    | "commit"
+    | "currentBranch"
+    | "resolveCommit"
+    | "pushProvider"
+  >
 >;
 
 /**

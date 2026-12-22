@@ -65,7 +65,8 @@ import { GITHUB, useGitHubIssues } from "../../../../packages/git/src/deno/issue
 import { IssueApi } from "@executablemd/git/api";
 import { transactWorkspaceRoots } from "../../src/deno/workspace/private.ts";
 import type { WorkflowRunDatabase } from "../../src/storage/api.ts";
-import { createRun, useStorageRoot, withStorage } from "../support/storage.ts";
+import { createRun, runPath, useStorageRoot, withStorage } from "../support/storage.ts";
+import { dropRootClose } from "./support/replay.ts";
 import {
   remoteBranch,
   remoteRefs,
@@ -487,6 +488,25 @@ describe("workflow ambient Git authentication", () => {
       expect(subcommands(counting.counters)).not.toContain("clone");
       // And no remote was contacted, authenticated or otherwise.
       expect(served.requests).toHaveLength(before);
+    });
+  });
+
+  it("opens no session when a run continues past a completed Push", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const source = published(remote.locator, `<Git.Push />`);
+      yield* runWorkflowDocument(database, source);
+      dropRootClose(runPath(root, "release-1.4"));
+
+      const reached: string[] = [];
+      const counting = countingHost(denoRepositoryHost({ authentication: forbidden(reached) }));
+      yield* runWorkflowDocument(database, source, countingOptions(counting));
+
+      expect(reached).toEqual([]);
+      expect(yield* gitHostOutcomes(database)).toHaveLength(1);
     });
   });
 

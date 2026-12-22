@@ -166,11 +166,9 @@ function* attach(
   }
 }
 
+/** The host the local reads and directories use. It reaches no remote, so it needs no helper. */
 function hostOf(options: CompositionProviderOptions): RepositoryHost {
-  return (
-    options.host ??
-    denoRepositoryHost(options.helper === undefined ? {} : { helper: options.helper })
-  );
+  return options.host ?? denoRepositoryHost();
 }
 
 /**
@@ -373,7 +371,7 @@ export function useGitComposition(
 
       *push([invocation]: [GitPushInvocation]): Operation<GitPushOutcome> {
         observe.effect?.("git", "push");
-        return yield* createGitPush(database, host, {
+        return yield* createGitPush(database, host, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Push>"),
           ),

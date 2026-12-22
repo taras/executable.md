@@ -47,7 +47,6 @@
  * source commit — no host path, no locator, no credential and nothing Git said.
  */
 
-import { pushProvider } from "../../../../packages/git/src/deno/composition/push.ts";
 import { scoped, type Operation, type Result } from "effection";
 import { getExpansion } from "@executablemd/core";
 import { GitOperationInfrastructureError, GitOperationProtocolError } from "@executablemd/git";
@@ -66,21 +65,15 @@ import {
   type GitPushRequest,
 } from "@executablemd/git";
 import { withGitHostProvider } from "@executablemd/git/api";
+import type { GitHostProvider } from "@executablemd/git/api";
 import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import { GIT_HOST_EFFECT } from "@executablemd/git";
 import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import {
-  currentBranch,
-  gitSession,
-  resolveCommit,
-} from "../../../../packages/git/src/deno/composition/git.ts";
-import { objectSource } from "../../../../packages/git/src/deno/composition/object-source.ts";
-import { useGitAuthentication } from "../../../../packages/git/src/deno/composition/host.ts";
+import { commonDirectory, gitSession } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
-import type { GitAuthenticationSession } from "../../../../packages/git/src/deno/composition/authentication.ts";
 import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import {
   exportCheckoutFamily,
@@ -88,9 +81,10 @@ import {
   selectGitCheckout,
   type ExportedCheckouts,
   type GitCheckoutSelection,
+  type GitOperations,
   type GitOperationRequest,
 } from "./operations.ts";
-import { gitRefusal } from "@executablemd/git/deno";
+import { gitRefusal, type DenoRepositoryOperations } from "@executablemd/git/deno";
 
 import { filteredRepositoryIdentity, sameRepositoryIdentity } from "@executablemd/git";
 import type { RepositoryIdentity } from "@executablemd/git";
@@ -191,24 +185,40 @@ function prepareRequestSource(
 }
 
 /**
- * The session this operation already holds, as the provider's lazy accessor.
+ * The provider, held to the administration this operation exported.
  *
- * A workflow run opens one for the whole reconciliation before the provider
- * exists; a REPL entry opens one the first time a phase needs it. The provider
- * asks either way, which is what keeps one implementation for both.
+ * The Git package reads objects from the directory it is given and never asks
+ * whether the checkout uses it. A checkout whose administration points at
+ * another repository would have its branch and commit read from there, so this
+ * is asked before the first observation, and never on a completed replay.
  */
-// deno-lint-ignore require-yield
-function* acquired(session: GitAuthenticationSession): Operation<GitAuthenticationSession> {
-  return session;
+function contained(
+  provider: GitHostProvider,
+  checkout: GitCheckout,
+  administration: string,
+): GitHostProvider {
+  return {
+    *observe(request) {
+      if ((yield* commonDirectory(checkout.git, checkout.directory)) !== administration) {
+        unusable("the checkout it ran in does not share the retained repository's object database");
+      }
+      return yield* provider.observe(request);
+    },
+    perform: provider.perform,
+  };
 }
 
 /** What this invocation publishes: the branch the checkout is on, at its commit. */
-function* admitInputs(checkout: GitCheckout, admitted: GitPushRequest): Operation<GitPushInputs> {
-  const branch = yield* currentBranch(checkout.git, checkout.directory);
+function* admitInputs(
+  operations: Pick<DenoRepositoryOperations, "currentBranch" | "resolveCommit">,
+  checkout: GitCheckout,
+  admitted: GitPushRequest,
+): Operation<GitPushInputs> {
+  const branch = yield* operations.currentBranch(checkout.directory);
   if (branch === undefined) {
     throw gitRefusal(PUSH, "unnamed-branch");
   }
-  const sourceCommit = yield* resolveCommit(checkout.git, checkout.directory, "HEAD");
+  const sourceCommit = yield* operations.resolveCommit(checkout.directory, "HEAD");
   if (sourceCommit === undefined) {
     unusable("the checkout it ran in did not report the commit its branch holds");
   }
@@ -232,6 +242,7 @@ function* admitInputs(checkout: GitCheckout, admitted: GitPushRequest): Operatio
 export function* createGitPush(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: GitPushRequest,
 ): Operation<GitPushOutcome> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.
@@ -248,6 +259,7 @@ export function* createGitPush(
   return yield* scoped(function* () {
     const root = yield* host.useDirectory();
     const git = gitSession(host, root);
+    const operations = yield* useOperations();
 
     // Which moment this invocation is naming its request from. Read before the
     // transaction, because it is a question about retained history rather than
@@ -268,32 +280,22 @@ export function* createGitPush(
     const { selection, exported } = prepared.value;
 
     const checkout = yield* prepareCheckout(root, git, selection, exported, PUSH);
-    const inputs = yield* admitInputs(checkout, admitted);
+    const inputs = yield* admitInputs(operations, checkout, admitted);
 
     // The exact retained locator, authenticated against its own fingerprint
     // when the row was read, rather than `remote.origin.url` or a `pushurl` out
     // of a configuration file this run merely stores.
     const locator = selection.repository.locator;
-    // Its directory is acquired here, so it is removed with this push whether
-    // or not anything is built inside it. Everything else the source does waits
-    // until a live provider asks: a completed replay reaches none.
-    const source = objectSource(
-      host,
-      yield* host.useDirectory(),
-      checkout,
-      inputs.repository.objectFormat,
-      PUSH,
-    );
-
-    // One session for this whole reconciliation, opened after the inputs were
-    // admitted and shared by its observations and its mutation, so a push and
+    // One session for this whole reconciliation, opened when a live provider
+    // first asks and shared by its observations and its mutation, so a push and
     // the observation that decided it go out under one identity. It is released
-    // with the scope below; a later attempt on an interrupted request opens its
-    // own.
-    const session = yield* useGitAuthentication(host, locator);
+    // with this scope: a later attempt on an interrupted request opens its own,
+    // and a completed replay opens none.
+    const administration = `${checkout.repositoryDirectory}/.git`;
+    const provider = yield* operations.pushProvider(administration, locator, inputs);
 
     const record = yield* withGitHostProvider(
-      pushProvider(source, locator, inputs, () => acquired(session)),
+      contained(provider, checkout, administration),
       reconcileGitHostEffect({
         kind: GIT_PUSH,
         inputs: gitPushInputsJson(inputs),

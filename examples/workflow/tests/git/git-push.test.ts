@@ -1096,6 +1096,35 @@ describe("workflow Git.Push containment", () => {
   });
 
   /**
+   * A checkout's own configuration can say it has no working tree. A push reads
+   * a branch, a commit and an object database, so that word decides nothing.
+   */
+  it("publishes from a checkout whose configuration says it is bare", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* runWorkflowDocument(
+        database,
+        document(remote.locator, `<Git.Switch branch="${BRANCH}" />`, `<Plant />`, `<Git.Push />`),
+        {},
+        (run) =>
+          scoped(function* () {
+            yield* registerComponents([plant(database, "[core]\n\tbare = true\n", "#!/bin/sh\n")]);
+            return yield* run();
+          }),
+      );
+
+      const checkout = yield* checkoutPath(database);
+      const bare = yield* inCheckout(database, checkout, (run) => run(["config", "core.bare"]));
+      expect(String(bare).trim()).toBe("true");
+      const head = yield* headCommit(database, checkout);
+      expect(remoteBranch(remote, BRANCH)).toBe(head.commit);
+    });
+  });
+
+  /**
    * What public Git-host middleware is shown, and what it can do with it.
    *
    * One frozen routing request describing the detached ask, and nothing that is
@@ -1271,6 +1300,57 @@ describe("workflow Git.Push containment", () => {
 });
 
 describe("workflow Git.Push object-source containment", () => {
+  /**
+   * `.git/commondir` makes a primary checkout share another repository's refs
+   * and objects. The other repository here is a clone of the same remote on the
+   * same branch, so the retained identity still agrees and only the place the
+   * objects would be read from differs.
+   */
+  it("refuses a checkout that shares another repository's administration", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const elsewhere = yield* useTempDirectory("xmd-push-shared-");
+    nativeGit(["clone", "--quiet", remote.locator, "other"], elsewhere, elsewhere);
+    nativeGit(["branch", BRANCH], `${elsewhere}/other`, elsewhere);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const counting = countingHost();
+      const failure = yield* raised(
+        runWorkflowDocument(
+          database,
+          document(
+            remote.locator,
+            `<Git.Switch branch="${BRANCH}" />`,
+            `<Plant />`,
+            `<Git.Push />`,
+          ),
+          countingOptions(counting),
+          (run) =>
+            scoped(function* () {
+              yield* registerComponents([
+                plantObjectGraph(database, function* (workspace, checkout) {
+                  yield* workspace.filesystem.writeFile(
+                    `${checkout}/.git/commondir`,
+                    `${elsewhere}/other/.git\n`,
+                  );
+                }),
+              ]);
+              return yield* run();
+            }),
+        ),
+      );
+
+      expect(String(failure)).toContain("executed and published nothing");
+      expect(String(failure)).not.toContain(elsewhere);
+      expect(subcommands(counting.counters)).not.toContain("ls-remote");
+      expect(subcommands(counting.counters)).not.toContain("push");
+      expect(yield* gitHostEvents(database)).toHaveLength(0);
+      expect(remoteRefs(remote).has(DESTINATION)).toBe(false);
+      expect(yield* survivingRoots(counting.counters)).toEqual([]);
+    });
+  });
+
   /**
    * The alternate an author can write, and what happens when they do.
    *
