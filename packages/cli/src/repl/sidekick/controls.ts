@@ -79,7 +79,7 @@ import type {
   EntryReadRequest,
   EntryTextPage,
 } from "./entry-inspection.ts";
-import type { ChatListPage, ChatTranscriptPage } from "./chat-inspection.ts";
+import type { ChatPage } from "./chat-inspection.ts";
 
 /** Where this feature's pinned identities come from. */
 const ORIGIN = "@executablemd/cli:repl/sidekick";
@@ -165,7 +165,7 @@ export interface SidekickRequests {
   /** Read where one entry's saved evidence is, and what it failed at. */
   inspectJournal(request: EntryJournalRequest): Operation<Result<EntryJournalPage>>;
   /** List this REPL's saved Sidekick chats, or read the one a request names. */
-  readChat(request: Json, reference?: Json): Operation<Result<ChatListPage | ChatTranscriptPage>>;
+  readChat(request: Json, reference?: Json): Operation<Result<ChatPage>>;
 }
 
 export interface SubmitReceipt {
@@ -671,15 +671,16 @@ export function sidekickObservations(
         );
       },
     }),
-    reading("REPL.Chat", "Read saved Sidekick chats of this REPL", {
+    reading("REPL.Chat", "Chat", {
       kind: "function",
       name: "REPL.Chat",
       description:
         "Read what was said in an earlier Sidekick chat of this REPL. " +
         "`<REPL.Chat />` lists the saved chats, most recently active first. " +
         '`<REPL.Chat conversation="chat-01" />` reads that chat\'s messages, replies and control ' +
-        "feedback in recorded order. Offset and limit count chats or items; reuse the returned " +
-        "previous or next arguments. Reading evaluates none of the XMD a chat holds.",
+        "feedback in recorded order. Offset and limit count chats or items, at most 20; reuse the " +
+        "returned previous or next arguments. Pass a Search reference, or an entry of an item's " +
+        "more, as request to read part of one message. Reading evaluates none of the XMD a chat holds.",
       props: {
         type: "object",
         properties: {
@@ -690,9 +691,9 @@ export function sidekickObservations(
         },
         additionalProperties: false,
       },
-      *fn(props: Record<string, Json>): Operation<ChatListPage | ChatTranscriptPage | string> {
+      *fn(props: Record<string, Json>): Operation<ChatPage | string> {
         const { request, ...written } = props;
-        return yield* inspected<ChatListPage | ChatTranscriptPage>(
+        return yield* inspected<ChatPage>(
           journal,
           { component: "REPL.Chat", arguments: { ...props } },
           () =>

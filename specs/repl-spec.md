@@ -4353,7 +4353,8 @@ A reply's own vocabulary and an entry's are described separately, because they
 differ: a construct that is ordinary in an entry can be unavailable in a reply.
 A reply may write core's own `<Cwd />` and `<Query />` beside its controls, and
 their results belong to the reply rather than to feedback. A project component
-of either name serves documents and does not replace them in a reply.
+named `Cwd`, `Query` or `Elicit` serves documents and does not replace core's in
+a reply.
 The compact response surface is derived from what is admitted. A control
 supplied with a definition that declares `returns` is listed with an `as`
 binding in each admitted form. The paired `Sidekick.Todo` edit requires an
@@ -4850,7 +4851,7 @@ order. Each match provides `source`, a one-based `line`, a zero-based Unicode
 code point `offset`, an `excerpt` of at most 320 code points and a `ref`.
 A file source names the current project path. A history source names an
 absolute entry number, field and, where applicable, record marker. A chat
-source names its `conversation`, `author` and `turn`.
+source names its `conversation`, `item`, `author` and `turn`.
 
 Chat scope matches what people sent and what agents replied, in every saved
 chat of this REPL. Chats come in the order they were opened, so a message saved
@@ -4859,7 +4860,8 @@ host's own status text are not matched. An unreadable chat history refuses the
 search.
 
 `next` is null at the end. Otherwise reuse its `query`, `scope` and `after`
-on the next Search. The continuation advances within the last source and
+on the next Search. A chat continuation used with another scope refuses, as does
+another scope's continuation used with chat. The continuation advances within the last source and
 recomputes against readable project files and retained evidence on each call.
 File edits can move an occurrence across the saved offset. Search retains no
 index or collection of future matches.
@@ -4870,8 +4872,7 @@ use `REPL.File.Read`. Retained references use the corresponding
 `REPL.Entry.Source`, `REPL.Entry.Output`, `REPL.Entry.Prompt` or
 `REPL.Entry.Journal`. Each revalidates the selector and disclosure before
 returning at most 640 code points from a search reference. Chat matches use
-`REPL.Chat` and open the one complete message that matched; the match's `offset`
-is its position in that message's text. The reference never admits or resumes an
+`REPL.Chat` on the same terms, and open the passage around the match. The reference never admits or resumes an
 entry. A file open reads the currently authorized file and states whether it
 changed since the search. `REPL.File.Read` also accepts a direct request
 such as `{"path":"note.txt","lines":"38:46"}`.
@@ -4897,7 +4898,8 @@ that never activated is not a chat and is not listed.
 
 The second reads one chat as
 `{conversation,agent,current,items,offset,limit,length,previous,next}`. Each
-item is `{kind,author,turn,text,failure}`, in recorded order:
+item is `{item,kind,author,turn,text,failure,withheld,more}`, in recorded order.
+`item` is its position in the chat, counted as `offset` counts:
 
 | `kind` | `author` | `text` |
 | --- | --- | --- |
@@ -4911,11 +4913,33 @@ item is `{kind,author,turn,text,failure}`, in recorded order:
 where the history establishes none. An ID this REPL has no saved chat for
 refuses, including the ID of another REPL's chat.
 
-`offset` and `limit` count chats or items, with 20 as the default limit. They
-otherwise follow the entry readers' text windows: a negative offset counts back
-from the end, a limit is a positive whole number, and `previous` and `next` are
-null or the complete arguments of the read beside it. A transcript's arguments
-carry its `conversation`. `request` accepts a Search reference by itself.
+`offset` and `limit` count chats or items. A limit is a whole number from 1 to
+20, and 20 is the default. As in the entry readers, a negative offset counts back
+from the end, and `previous` and `next` are null or the complete arguments of
+the read beside it. A transcript's arguments carry its `conversation`.
+
+A page is also bounded by what its messages hold. Items join it while their
+`text` and `failure` total at most 4096 code points, and `next` starts at the
+first item left out. An item larger than that is a page by itself, with each of
+the two cut at 4096 code points and `more` holding the request that reads the
+rest of each one cut. `more` is otherwise empty.
+
+`request` reads one window of one message. It takes a Search reference, a
+request from `more`, or the `previous` or `next` of another window, by itself:
+
+```ts
+{ conversation: string; item: number; field: "text" | "failure"; offset: number; limit: number }
+```
+
+Here `offset` and `limit` count code points, and a limit is at most 4096. The
+answer is `{source,field,text,offset,length,limit,previous,next}`. A reference
+that names another reader, omits or adds a member, or names a chat, item, field
+or offset this REPL's history does not hold refuses.
+
+Each message is checked whole by the same disclosure policy as Search and the
+entry references, before any part of it is returned. On a page, a message that
+does not clear has null `text` and `failure` and `withheld: true`, and its
+neighbours still read. A window of one refuses.
 
 A read selects from the acknowledged chat history and performs nothing else. It
 evaluates none of the XMD a chat holds, opens no conversation, prompts no agent

@@ -106,15 +106,16 @@ readable, whichever agent they were with. Search what was said in them:
 ```
 
 Each match names its `conversation` and `author`. Pass its `ref` as `request` to
-`REPL.Chat` to open that message, or read around it with the conversation ID:
+`REPL.Chat` to open the passage that matched, or read the chat it came from:
 
 ```xmd
 <REPL.Chat conversation="chat-01" />
 ```
 
 `<REPL.Chat />` alone lists the chats, most recently active first, and marks the
-current one. Reuse a page's `next` or `previous` arguments to keep reading. Use
-`as` to select part of a page:
+current one. Reuse a page's `next` or `previous` arguments to keep reading. When
+a long message is cut, pass an entry of its `more` as `request` to read the rest.
+Use `as` to select part of a page:
 
 ```xmd
 <REPL.Chat conversation="chat-01" as="page" />

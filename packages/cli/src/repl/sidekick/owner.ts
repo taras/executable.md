@@ -155,7 +155,6 @@ import {
   sidekickResponseCeiling,
 } from "./profile.ts";
 import { sidekickRequests } from "./requests.ts";
-import { chatActivity } from "./chat-inspection.ts";
 import type { RootReading } from "./requests.ts";
 import type { ControlJournal, SubmitReceipt } from "./controls.ts";
 import type { SidekickRoundDelivery } from "./history.ts";
@@ -793,9 +792,7 @@ export function useSidekickOwner(input: SidekickOwnerInput): Operation<SidekickO
             () => servingNow().output(),
             (source, destination) => servingNow().importAsset(source, destination),
             () =>
-              reading.ok
-                ? Ok({ ...reading.value, activity: chatActivity(projected?.records ?? []) })
-                : reading,
+              reading.ok ? Ok({ ...reading.value, records: projected?.records ?? [] }) : reading,
           ),
           ...(input.workspace !== undefined
             ? { inspectImage: (path: string) => servingNow().inspectImage(path) }

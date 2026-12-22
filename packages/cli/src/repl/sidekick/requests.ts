@@ -2,8 +2,7 @@ import type { HostFilesAccess } from "@executablemd/runtime";
 import { readHistoryWindow, readProjectFile, searchWorkspace } from "./workspace-search.ts";
 import type { ReadChat } from "./workspace-search.ts";
 import { resolveJournalMaxBytes } from "./journal-policy.ts";
-import { chatSelection, readChat } from "./chat-inspection.ts";
-import type { ChatListPage, ChatTranscriptPage } from "./chat-inspection.ts";
+import { readChat } from "./chat-inspection.ts";
 import type { ReplTesting } from "./testing.ts";
 /**
  * What the root actually does when a reply asks, and where each answer comes from.
@@ -247,17 +246,9 @@ export function sidekickRequests(
     importAsset: importAsset ?? refusedImport,
     search: (request) =>
       searchWorkspace(request, root.projectAccess, () => root.acknowledged(), chat),
-    // deno-lint-ignore require-yield
-    *readChat(
-      request: Json,
-      reference?: Json,
-    ): Operation<Result<ChatListPage | ChatTranscriptPage>> {
-      const selection = chatSelection(request, reference);
-      if (!selection.ok) {
-        return selection;
-      }
+    *readChat(request, reference) {
       const held = chat();
-      return held.ok ? readChat(selection.value, held.value) : held;
+      return held.ok ? yield* readChat(request, reference, held.value) : held;
     },
     projectFile: (request) => readProjectFile(request, root.projectAccess),
     historyWindow: (reader, request) =>

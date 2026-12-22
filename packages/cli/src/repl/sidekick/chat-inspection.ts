@@ -11,41 +11,31 @@
  */
 
 import { Err, Ok } from "effection";
-import type { Result } from "effection";
+import type { Operation, Result } from "effection";
 import type { Json } from "@executablemd/core";
-import { readerArguments } from "@executablemd/core/host";
+import { readerArguments, retainsOptionalText } from "@executablemd/core/host";
 import { z } from "zod";
 
-import { EntryInspectionError, resolveLimit, windowBounds } from "./entry-inspection.ts";
+import {
+  DEFAULT_TEXT_LIMIT,
+  EntryInspectionError,
+  resolveLimit,
+  windowBounds,
+  windowOf,
+} from "./entry-inspection.ts";
 import type { SidekickRecord } from "./history.ts";
 import type { SidekickChatItem, SidekickReading } from "./model.ts";
 
-/** The default page, in chats or transcript items, when a read states no limit. */
-const DEFAULT_CHAT_LIMIT = 20;
+/** The most chats or transcript items one page holds, and the default. */
+const CHAT_LIMIT = 20;
 
 /** The retained facts a chat read selects within. */
 export interface InspectedChat extends Pick<
   SidekickReading,
   "conversations" | "chat" | "feedback" | "active"
 > {
-  /** Where each chat's last record sits, from {@link chatActivity}. */
-  readonly activity: ReadonlyMap<string, number>;
-}
-
-/**
- * Where each chat's last record sits, which is the order chats are listed in.
- *
- * Read from every record rather than from the messages: a chat the person has
- * just switched to has said nothing and is still the most recent activity.
- */
-export function chatActivity(records: readonly SidekickRecord[]): ReadonlyMap<string, number> {
-  const last = new Map<string, number>();
-  for (const [at, record] of records.entries()) {
-    if ("conversation" in record && typeof record.conversation === "string") {
-      last.set(record.conversation, at);
-    }
-  }
-  return last;
+  /** The records that reading projects, whose order is the chats' recency. */
+  readonly records: readonly SidekickRecord[];
 }
 
 /** Who said one transcript item. `control` is this host, reporting. */
@@ -65,7 +55,7 @@ type ListContinuation = { readonly offset: number; readonly limit: number };
 type TranscriptContinuation = ListContinuation & { readonly conversation: string };
 
 /** One page of this REPL's saved chats, most recently active first. */
-export type ChatListPage = {
+type ChatListPage = {
   readonly chats: ChatRow[];
   readonly offset: number;
   readonly limit: number;
@@ -83,9 +73,33 @@ type ChatTranscriptItem = {
   readonly failure: string | null;
 };
 
+const chatWindow = z.strictObject({
+  conversation: z.string().min(1),
+  item: z.int().nonnegative(),
+  field: z.enum(["text", "failure"]),
+  offset: z.int().nonnegative(),
+  limit: z.int().min(1).max(DEFAULT_TEXT_LIMIT),
+});
+
+type ChatWindowRequest = z.infer<typeof chatWindow>;
+
+type ChatPageItem = {
+  /** Its position in the transcript, counted as a page's offset counts. */
+  readonly item: number;
+  readonly kind: ChatTranscriptItem["kind"];
+  readonly author: ChatAuthor;
+  readonly turn: number | null;
+  /** Null where disclosure withholds the message, as `withheld` then states. */
+  readonly text: string | null;
+  readonly failure: string | null;
+  readonly withheld: boolean;
+  /** What reads the rest of each text this page cut. */
+  readonly more: ChatWindowRequest[];
+};
+
 /** One page of one saved chat, in recorded order. */
-export type ChatTranscriptPage = ChatRow & {
-  readonly items: ChatTranscriptItem[];
+type ChatTranscriptPage = ChatRow & {
+  readonly items: ChatPageItem[];
   readonly offset: number;
   readonly limit: number;
   readonly length: number;
@@ -93,29 +107,31 @@ export type ChatTranscriptPage = ChatRow & {
   readonly next: TranscriptContinuation | null;
 };
 
+/** One window of one message, as a Search reference or a cut item reads it. */
+type ChatWindow = {
+  readonly source: {
+    readonly kind: "chat";
+    readonly conversation: string;
+    readonly item: number;
+    readonly author: ChatAuthor;
+    readonly turn: number | null;
+  };
+  readonly field: ChatWindowRequest["field"];
+  readonly text: string;
+  readonly offset: number;
+  readonly length: number;
+  readonly limit: number;
+  readonly previous: ChatWindowRequest | null;
+  readonly next: ChatWindowRequest | null;
+};
+
+export type ChatPage = ChatListPage | ChatTranscriptPage | ChatWindow;
+
 const chatRequest = z.strictObject({
   conversation: z.string().min(1).optional(),
   offset: z.number().optional(),
   limit: z.number().optional(),
 });
-
-type ChatReadRequest = z.infer<typeof chatRequest>;
-
-/** The selection one `REPL.Chat` states, directly or as a Search reference. */
-export function chatSelection(props: Json, reference: Json | undefined): Result<ChatReadRequest> {
-  let value = props;
-  if (reference !== undefined) {
-    try {
-      value = readerArguments(reference, "REPL.Chat");
-    } catch (error) {
-      return Err(error instanceof Error ? error : new Error("Invalid saved chat reference."));
-    }
-  }
-  const parsed = chatRequest.safeParse(value);
-  return parsed.success
-    ? Ok(parsed.data)
-    : Err(new EntryInspectionError("a chat read takes conversation, offset and limit."));
-}
 
 /** Everything said in one chat, in the order its records were written. */
 export function chatTranscript(
@@ -171,15 +187,17 @@ export function chatTranscript(
     });
 }
 
-/** Read one page of the saved chats, or of the chat the request names. */
-export function readChat(
-  request: ChatReadRequest,
+/**
+ * List the saved chats, read one of them, or read one window a reference names.
+ *
+ * Every message is cleared whole, by the policy the entry readers and Search
+ * use, before any part of it reaches the page.
+ */
+export function* readChat(
+  request: Json,
+  reference: Json | undefined,
   history: InspectedChat,
-): Result<ChatListPage | ChatTranscriptPage> {
-  const limit = resolveLimit(request.limit, DEFAULT_CHAT_LIMIT);
-  if (!limit.ok) {
-    return limit;
-  }
+): Operation<Result<ChatPage>> {
   // A setup that never activated is an attempt to open a chat. It was never
   // prompted, so it holds nothing anybody said.
   const chats = history.conversations
@@ -191,16 +209,34 @@ export function readChat(
         current: one.id === history.active,
       }),
     );
-  const { conversation } = request;
+  if (reference !== undefined) {
+    return yield* readChatWindow(reference, chats, history);
+  }
+  const parsed = chatRequest.safeParse(request);
+  if (!parsed.success) {
+    return Err(new EntryInspectionError("a chat read takes conversation, offset and limit."));
+  }
+  const { conversation, offset: stated } = parsed.data;
+  const limited = resolveLimit(parsed.data.limit, CHAT_LIMIT);
+  if (!limited.ok) {
+    return limited;
+  }
+  const limit = limited.value;
+  if (limit > CHAT_LIMIT) {
+    return Err(new EntryInspectionError(`a chat page holds at most ${CHAT_LIMIT}.`));
+  }
   if (conversation === undefined) {
-    const at = (row: ChatRow) => history.activity.get(row.conversation) ?? -1;
+    const last = lastRecords(history.records);
+    const at = (row: ChatRow) => last.get(row.conversation) ?? -1;
     chats.sort((left, right) => at(right) - at(left));
-    const { items, previous, next, ...page } = pageOf(chats, request.offset, limit.value);
+    const { offset, previous, next } = windowBounds(chats.length, stated, limit, { tail: false });
     return Ok({
-      chats: items,
-      ...page,
-      previous: previous === undefined ? null : { offset: previous, limit: limit.value },
-      next: next === undefined ? null : { offset: next, limit: limit.value },
+      chats: chats.slice(offset, offset + limit),
+      offset,
+      limit,
+      length: chats.length,
+      previous: previous === undefined ? null : { offset: previous, limit },
+      next: next === undefined ? null : { offset: next, limit },
     });
   }
   const row = chats.find((one) => one.conversation === conversation);
@@ -213,24 +249,113 @@ export function readChat(
     );
   }
   const transcript = chatTranscript(history, conversation);
-  const { previous, next, ...page } = pageOf(transcript, request.offset, limit.value);
+  const { offset, previous } = windowBounds(transcript.length, stated, limit, { tail: false });
+  const items: ChatPageItem[] = [];
+  let room = DEFAULT_TEXT_LIMIT;
+  for (const [at, one] of transcript.slice(offset, offset + limit).entries()) {
+    const shown = yield* pageItem(conversation, offset + at, one);
+    room -= points(shown.text) + points(shown.failure);
+    // The first is kept whatever its size, already cut, so every page advances.
+    if (room < 0 && items.length > 0) {
+      break;
+    }
+    items.push(shown);
+  }
+  const end = offset + items.length;
   return Ok({
     ...row,
-    ...page,
-    previous:
-      previous === undefined ? null : { conversation, offset: previous, limit: limit.value },
-    next: next === undefined ? null : { conversation, offset: next, limit: limit.value },
+    items,
+    offset,
+    limit,
+    length: transcript.length,
+    previous: previous === undefined ? null : { conversation, offset: previous, limit },
+    next: end < transcript.length ? { conversation, offset: end, limit } : null,
   });
 }
 
-function pageOf<T>(all: readonly T[], stated: number | undefined, limit: number) {
-  const { offset, previous, next } = windowBounds(all.length, stated, limit, { tail: false });
-  return {
-    items: all.slice(offset, offset + limit),
-    offset,
-    limit,
-    length: all.length,
-    previous,
-    next,
+function* pageItem(
+  conversation: string,
+  item: number,
+  { text, failure, ...said }: ChatTranscriptItem,
+): Operation<ChatPageItem> {
+  if (!(yield* retainsOptionalText(text)) || !(yield* retainsOptionalText(failure ?? ""))) {
+    return { item, ...said, text: null, failure: null, withheld: true, more: [] };
+  }
+  const more: ChatWindowRequest[] = [];
+  const cut = (field: ChatWindowRequest["field"], whole: string) => {
+    const window = windowOf(whole, 0, DEFAULT_TEXT_LIMIT, { tail: false });
+    if (window.next !== undefined) {
+      more.push({ conversation, item, field, offset: window.next, limit: DEFAULT_TEXT_LIMIT });
+    }
+    return window.text;
   };
+  return {
+    item,
+    ...said,
+    text: cut("text", text),
+    failure: failure === null ? null : cut("failure", failure),
+    withheld: false,
+    more,
+  };
+}
+
+function* readChatWindow(
+  reference: Json,
+  chats: readonly ChatRow[],
+  history: InspectedChat,
+): Operation<Result<ChatWindow>> {
+  let args: Json;
+  try {
+    args = readerArguments(reference, "REPL.Chat");
+  } catch (error) {
+    return Err(error instanceof Error ? error : new Error("Invalid saved chat reference."));
+  }
+  const parsed = chatWindow.safeParse(args);
+  if (!parsed.success) {
+    return Err(new EntryInspectionError("Use the arguments supplied with this chat reference."));
+  }
+  const { conversation, item, field, offset, limit } = parsed.data;
+  const said = chats.some((one) => one.conversation === conversation)
+    ? chatTranscript(history, conversation)[item]
+    : undefined;
+  const whole = said?.[field];
+  if (said === undefined || typeof whole !== "string" || !(yield* retainsOptionalText(whole))) {
+    return Err(new EntryInspectionError("This saved chat window is unavailable."));
+  }
+  const window = windowOf(whole, offset, limit, { tail: false });
+  if (offset >= window.length) {
+    return Err(new EntryInspectionError("This saved chat window is unavailable."));
+  }
+  const beside = (at: number | undefined): ChatWindowRequest | null =>
+    at === undefined ? null : { conversation, item, field, offset: at, limit };
+  return Ok({
+    source: { kind: "chat", conversation, item, author: said.author, turn: said.turn },
+    field,
+    text: window.text,
+    offset,
+    length: window.length,
+    limit,
+    previous: beside(window.previous),
+    next: beside(window.next),
+  });
+}
+
+/**
+ * Where each chat's last record sits, which is the order chats are listed in.
+ *
+ * Read from every record rather than from the messages: a chat the person has
+ * just switched to has said nothing and is still the most recent activity.
+ */
+function lastRecords(records: readonly SidekickRecord[]): ReadonlyMap<string, number> {
+  const last = new Map<string, number>();
+  for (const [at, record] of records.entries()) {
+    if ("conversation" in record && typeof record.conversation === "string") {
+      last.set(record.conversation, at);
+    }
+  }
+  return last;
+}
+
+function points(text: string | null): number {
+  return text === null ? 0 : [...text].length;
 }

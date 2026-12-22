@@ -110,6 +110,10 @@ export function* useHarness(
   failSource?: string,
   /** The seams a lifetime case needs, and an ordinary case leaves alone. */
   extra: {
+    /** A data root the case owns, so REPLs can share it and outlive this harness. */
+    readonly dataRoot?: string;
+    /** The execution in that root to reopen, instead of creating one. */
+    readonly reopen?: string;
     /**
      * One extra installation for the *entry* session, so a case can hold a real
      * entry's startup open.
@@ -160,7 +164,7 @@ export function* useHarness(
   // a harness without it would run entries that fail for a reason nothing in
   // these rows is about.
   yield* useTempFileCompiler();
-  const dataRoot = yield* useTemporary("xmd-sidekick-journey-");
+  const dataRoot = extra.dataRoot ?? (yield* useTemporary("xmd-sidekick-journey-"));
   yield* useNodeReplProjectAccess();
   yield* installReplHost({
     dataRoot: () => dataRoot,
@@ -176,7 +180,8 @@ export function* useHarness(
   });
 
   const repository = pairedReplRepository(join(dataRoot, "repl"));
-  const execution = yield* repository.create();
+  const execution =
+    extra.reopen === undefined ? yield* repository.create() : yield* repository.open(extra.reopen);
 
   const fake = createFakeAcp();
   const agent = extra.agent ?? AGENT;
