@@ -27,10 +27,13 @@ import { stripVTControlCharacters } from "node:util";
 import { copyPreparedCandidate } from "./candidate-copy.ts";
 import { compileArguments, PREPARED_NOTICES } from "../lib/compile.ts";
 import {
+  replOpened,
   allocate,
   focusPtyDraft,
   settledEntry,
   showing,
+  focusing,
+  leaveRepl,
 } from "../../packages/cli/tests/support/pty.ts";
 import { click, ended } from "../../packages/cli/tests/support/repl-issues-journey.ts";
 import { printedLocation } from "../../packages/cli/tests/support/repl-files-journey.ts";
@@ -170,26 +173,26 @@ describe("the prepared terminal runtime in the canonical host binary", () => {
         [binary, "repl", ...args, "--deny-all"].map(shellQuote).join(" "),
       ].join("; ");
     const first = yield* allocate(repl([]), home);
-    yield* showing(first, "[exit]", 180_000);
+    yield* replOpened(first, 180_000);
     yield* focusPtyDraft(first, 60_000);
     yield* first.type(`${SHORT}\n\n${LONG}`);
     yield* showing(first, "01fda4", 60_000);
     yield* first.type("\t");
-    yield* showing(first, "> Discard", 60_000);
+    yield* focusing(first, "Discard", 60_000);
     yield* first.type("\t");
-    yield* showing(first, ">Submit", 60_000);
+    yield* focusing(first, "Submit", 60_000);
     yield* first.type("\r");
     yield* settledEntry(first, 1, "ok", 60_000);
     yield* showing(first, "01fda4", 60_000);
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
     const second = yield* allocate(repl([location]), home);
-    yield* showing(second, "[exit]", 180_000);
+    yield* replOpened(second, 180_000);
     yield* showing(second, "022aa2", 60_000);
     yield* showing(second, "01fda4", 60_000);
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });
 });

@@ -6,7 +6,7 @@
  * emphasizes the label after reconciliation, leaving the measured width intact.
  *
  * Text remains sufficient without colour: outcomes spell `[ok]` or `[err]`,
- * selection keeps `*`, and focus keeps `>`.
+ * selection keeps `*`, and the focused control's label is bold and underlined.
  */
 
 import { rgba } from "../../generated/tty/mod.js";
@@ -55,8 +55,12 @@ export type ReplPresentationRole =
   | "json-null"
   /** Characters that join a reading rather than say anything themselves. */
   | "punctuation"
-  /** The cue in front of the row a keystroke reaches. */
-  | "focus-marker"
+  /** The blank cells in front of a control's label, which focus never underlines. */
+  | "control-room"
+  /** The title over the draft while it holds focus. */
+  | "focused-title"
+  /** What a restore is doing now. */
+  | "restore-active"
   | "caret"
   | "selection"
   /** What a run produced: the thing a reader came for. */
@@ -226,12 +230,13 @@ export const REPL_PALETTE = Object.freeze({
   /** Where the next keystroke lands. */
   focus: 0x7fd3e8,
   focusHint: 0xffd35a,
-  /** Behind a selected row, for the whole width the frame measured it at. */
-  selectedSurface: 0x122026,
+  /**
+   * Behind a selected row and behind the control holding focus, for the whole
+   * width the frame measured it at. Focus also makes the label bold and
+   * underlined, which is what tells the two apart.
+   */
+  highlightSurface: 0x30505e,
   configureSurface: 0x11171b,
-  configureSelected: 0x515151,
-  focusSurface: 0x243747,
-  selectedFocusSurface: 0x264853,
   /** Highlight surface for selected text inside a readable pane or editor. */
   selectionSurface: 0x2a4f66,
   /** Surface and ink for the transient confirmed-copy receipt overlay. */
@@ -408,9 +413,10 @@ export function runStyleOf(
   const struck = row.role === "subdued-strikethrough";
   return Object.freeze({
     colour:
-      focused && (role === "field-label" || role === "metadata" || role === "field-hint")
+      (focused || row.selected) &&
+      (role === "field-label" || role === "metadata" || role === "field-hint")
         ? REPL_PALETTE.heading
-        : row.role === "configure-model" && row.selected && role !== "focus-marker"
+        : row.role === "configure-model" && row.selected
           ? REPL_PALETTE.output
           : struck && !focused
             ? REPL_PALETTE.historical
@@ -418,7 +424,7 @@ export function runStyleOf(
     attrs:
       attrsOf(role) |
       (struck ? 64 | (focused ? 0 : 2) : 0) |
-      (focused && row.role !== "configure-agent" ? BOLD | UNDERLINE : 0),
+      (focused && role !== "control-room" ? BOLD | UNDERLINE : 0),
   });
 }
 
@@ -439,21 +445,14 @@ const INHERITS_ROW_COLOUR: ReadonlySet<ReplPresentationRole> = new Set([
  * of them.
  */
 export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undefined {
+  if (focused || style.selected) {
+    return REPL_PALETTE.highlightSurface;
+  }
   if (style.role === "configure-agent") {
     return undefined;
   }
   if (style.role === "configure-model") {
-    return style.selected
-      ? REPL_PALETTE.configureSelected
-      : focused
-        ? REPL_PALETTE.focusSurface
-        : REPL_PALETTE.buttonSurface;
-  }
-  if (focused) {
-    return style.selected ? REPL_PALETTE.selectedFocusSurface : REPL_PALETTE.focusSurface;
-  }
-  if (style.selected) {
-    return REPL_PALETTE.selectedSurface;
+    return REPL_PALETTE.buttonSurface;
   }
   if (style.role === "draft") {
     return REPL_PALETTE.draftSurface;
@@ -495,6 +494,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "emphasis":
     case "markdown-strong":
     case "markdown-em":
+    case "focused-title":
     case "output":
     case "selection":
     case "field-value":
@@ -519,7 +519,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "xmd-tag":
     case "caret":
     case "configure-effort-active":
-    case "focus-marker":
+    case "restore-active":
       return REPL_PALETTE.focus;
     case "xmd-attribute":
       return REPL_PALETTE.attribute;
@@ -621,6 +621,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.originRepl;
     case "queued":
       return REPL_PALETTE.queued;
+    case "control-room":
     case "source":
     case "status":
     case "draft":
@@ -638,6 +639,8 @@ function attrsOf(role: ReplPresentationRole): number {
       return UNDERLINE;
     case "subdued-strikethrough":
       return 64 | 2;
+    case "focused-title":
+      return BOLD | UNDERLINE;
     case "pane-heading":
     case "drawer-title":
     case "question-title":

@@ -32,12 +32,14 @@ import { chmod, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import {
+  replOpened,
   allocate,
   focusPtyDraft,
   headSettled,
   settledEntry,
   showing,
   showingAcross,
+  leaveRepl,
 } from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
@@ -121,7 +123,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(away)} && ${shim.prefix} ${repl(args)}`;
 
     const first = yield* allocate(open(["repl", "--deny-all", "--allow-absolute"]), home);
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
     yield* focusPtyDraft(first, ACT_MS);
     yield* first.type(entry(origin, "notes.md"));
     yield* sleep(500);
@@ -144,7 +146,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(primary).toMatch(/^[0-9a-f]{40}$/);
     expect(primary).not.toBe(published);
 
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
@@ -160,7 +162,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     yield* writeTextFile(shim.log, "");
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     yield* showing(second, "waiting for an answer", ACT_MS);
 
     // The acknowledged publication did not happen again: no `git` ran at all,
@@ -185,13 +187,13 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     expect(yield* remoteRef(origin, BRANCH, home)).toBe(published);
 
     yield* headSettled(second, 1, ACT_MS);
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
 
     // A separate new entry: its publication is new work, so it resolves today's
     // branch and advances the destination to what the checkout holds now.
     const third = yield* allocate(open(["repl", location, "--deny-all", "--allow-absolute"]), home);
-    yield* showing(third, "[exit]", REACH_MS);
+    yield* replOpened(third, REACH_MS);
     yield* focusPtyDraft(third, ACT_MS);
     yield* third.type(republishing(origin));
     yield* sleep(500);
@@ -203,7 +205,7 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
 
     yield* settledEntry(third, 2, "ok", ACT_MS);
     yield* headSettled(third, 2, ACT_MS);
-    yield* click(third, "[exit]");
+    yield* leaveRepl(third);
     expect(yield* ended(third)).toBe(0);
   });
 }
@@ -229,7 +231,7 @@ export function replUnsupportedPush(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(home)} && ${shim.prefix} ${repl(["repl", "--deny-all"])}`,
       home,
     );
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     yield* focusPtyDraft(pty, ACT_MS);
     yield* pty.type(
       [
@@ -255,7 +257,7 @@ export function replUnsupportedPush(repl: ReplCommand): Operation<void> {
 
     yield* settledEntry(pty, 1, "ok", ACT_MS);
     yield* headSettled(pty, 1, ACT_MS);
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }

@@ -14,7 +14,8 @@ import { PagedHistory } from "../src/repl/paged-history.ts";
 import type { EntryRestoreProgress } from "../src/repl/paged-history.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { unsupportedWorkflowHost } from "../src/workflow.ts";
-import { recordingTerminal, useMountedHost } from "./support/mounted-repl.ts";
+import { focusedOn } from "./support/focused-control.ts";
+import { awaited, recordingTerminal, useMountedHost } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
 import { invalidRestoreEntries, savedRestoreFixture } from "./support/restore-progress.ts";
 import type { RetainedRestoreFixture } from "./support/restore-progress.ts";
@@ -286,9 +287,9 @@ describe("#1037 cold restore progress", () => {
     const opened = yield* shown(terminal, "Saved Sidekick reply witness.");
     expect(opened.join("\n")).not.toContain("Restored 155 rounds");
     terminal.feed("\x074");
-    yield* shown(terminal, "> + New Round");
+    yield* awaited("New Round focused", () => focusedOn(terminal.screen, "+ New Round"));
     terminal.feed("\r");
-    yield* shown(terminal, "> New round draft");
+    yield* awaited("the draft focused", () => focusedOn(terminal.screen, "New round draft"));
     terminal.feed("reopened-draft");
     const live = yield* shown(terminal, "reopened-draft");
     const draft = live.map((row) => row.slice(36, 90));
@@ -352,6 +353,7 @@ describe("#1037 cold restore progress", () => {
     expect(failure).toContain("Round 119 of 155 could not be restored");
     expect(failure).not.toContain("Open read-only");
     expect(failure).not.toContain("[exit]");
+    expect(failure).not.toContain("+ New Round");
     for (const action of ["Retry", "Show error details", "Quit"]) {
       expect(failure).toContain(`[${action}]`);
     }
@@ -415,6 +417,7 @@ describe("#1037 cold restore progress", () => {
     const partial = yield* shown(terminal, "Restoring rounds · 2 / unknown · stopped");
     expect(partial.some((row) => /^[━─]+$/u.test(row.trim()))).toBe(false);
     expect(partial.join("\n")).not.toContain("[exit]");
+    expect(partial.join("\n")).not.toContain("+ New Round");
     const diagnostic = partial
       .filter((row) => row.startsWith("│"))
       .map((row) => row.slice(1, row.lastIndexOf("│")).trim())

@@ -55,7 +55,7 @@ import {
 import { decodeLocation } from "../src/repl/route.ts";
 import { projectSidekick } from "../src/repl/sidekick/model.ts";
 import { settledReading } from "./support/mounted-history.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import { generateTypingHistory, typingReading, typingView } from "./support/typing-history.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-typing.test.ts";
@@ -80,14 +80,14 @@ describe("1048 — prepare only admitted chat descriptions", () => {
         const keys: string[] = [];
         const sessionKeys: string[] = [];
         const sessionBuild = store.sessions.materialize;
-        store.sessions.materialize = (one, focused, claim) => {
+        store.sessions.materialize = (one, claim) => {
           sessionKeys.push(one.key);
-          return sessionBuild(one, focused, claim);
+          return sessionBuild(one, claim);
         };
         const build = store.materialize;
-        store.materialize = (one, focused) => {
+        store.materialize = (one) => {
           keys.push(one.key);
-          return build(one, focused);
+          return build(one);
         };
         const next = yield* prepareFrame(
           renderer,
@@ -775,7 +775,7 @@ describe("1048 — generated retained output", () => {
     // The History heading takes focus away from the editor without changing the
     // reading: the submitted Round's heading shows its steps and reads nothing.
     expect(footerHeading(page.screen())).toBe("Round 2");
-    yield* page.press("Round 2", { onRow: "[exit]" });
+    yield* page.press("Round 2", HISTORY_ROW);
     yield* page.until("the History heading focused", headingFocused);
     yield* intoDraft(page);
     yield* page.type("!");
@@ -791,7 +791,7 @@ describe("1048 — generated retained output", () => {
     yield* page.until(
       "Transcript stays separate from private Sidekick",
       (one) =>
-        one.shows("> Transcript") &&
+        one.focuses("Transcript") &&
         one.shows("── Round 1") &&
         one.shows("Round 1 result sent to") &&
         one.shows("Round 2 result sent to"),
@@ -818,7 +818,7 @@ describe("1048 — generated retained output", () => {
     expect(page.screen().shows("draf!t")).toBe(true);
     expect(yield* settledReading(page.repl)).toEqual(replaced);
     expect(page.repl.fake.prompts).toHaveLength(4);
-    yield* page.press("[exit]");
+    yield* page.leave();
     yield* awaited("the journey's location", () => page.repl.outcome() !== undefined);
     const outcome = page.repl.outcome();
     if (outcome === undefined || !outcome.ok) {

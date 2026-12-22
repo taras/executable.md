@@ -76,7 +76,9 @@
       <Terminal.WaitForText text="* Rounds" row={1} />
       <Terminal.WaitForText text="Checkout output witness." />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="[exit]" row={35} as="exit" />
+      <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
+      <Terminal.Click at={details} />
+      <Terminal.WaitForText text="Exit REPL" as="exit" />
       <Terminal.Click at={exit} />
     </XMD.Repl>
     <AssertEquals actual={closed.exitCode} expected={0} />

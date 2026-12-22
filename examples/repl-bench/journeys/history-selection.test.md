@@ -4,7 +4,8 @@
     <TempDir>
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Round 1" />
+          <Terminal.WaitForText text="HEAD · EMPTY" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -39,7 +40,7 @@
             </Loop>
             <Terminal.WaitForText text="148 ✓" row={last} as="n148" />
             <Terminal.Click at={n148} />
-            <Terminal.WaitForText text=">Round 148" row={last} />
+            <Terminal.WaitForText text="Round 148" focused={true} row={last} />
             <Terminal.WaitForText text="Round 148 · ✓ completed" />
             <Terminal.WaitForText text="148/155" />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
@@ -58,7 +59,7 @@
             </Loop>
             <Terminal.WaitForText text="149 ✓" row={last} as="n149" />
             <Terminal.Click at={n149} />
-            <Terminal.WaitForText text=">Round 149" row={last} />
+            <Terminal.WaitForText text="Round 149" focused={true} row={last} />
             <Terminal.WaitForText text="Round 149 · ✓ completed" />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.WaitForText text="weighs 42 kg" present={false} />
@@ -70,23 +71,23 @@
             <Terminal.WaitForText text="const weight = 40 + 2;" present={false} />
             {/* The keyboard reaches the same numbers from the heading. Moving reads nothing; Enter reads Source. */}
             <Repl.Focus.History />
-            <Terminal.WaitForText text=">Round 149" row={last} />
+            <Terminal.WaitForText text="Round 149" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 149 ✓" row={last} />
+            <Terminal.WaitForText text="149 ✓" focused={true} row={last} />
             <Terminal.Key key="ArrowLeft" />
-            <Terminal.WaitForText text="> 148 ✓" row={last} />
+            <Terminal.WaitForText text="148 ✓" focused={true} row={last} />
             <Terminal.WaitForText text="weighs 42 kg" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text=">Round 148" row={last} />
+            <Terminal.WaitForText text="Round 148" focused={true} row={last} />
             <Terminal.WaitForText text="Round 148 · ✓ completed" />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="QX-148-7731" present={false} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 148 ✓" row={last} />
+            <Terminal.WaitForText text="148 ✓" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 149 ✓" row={last} />
+            <Terminal.WaitForText text="149 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text=">Round 149" row={last} />
+            <Terminal.WaitForText text="Round 149" focused={true} row={last} />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
             {/* The heading shows the chosen Round's steps on the line above and puts them away. */}
             <Terminal.Key key="Enter" />
@@ -136,11 +137,11 @@
             <Terminal.WaitForText text="148 ✓" row={last} />
             <Terminal.Screenshot name={"steps-148-" + size.cols} />
             {/* Moving onto File reads nothing; activating it reads that recorded step. */}
-            <Terminal.WaitForText text=">Round 148" row={last} />
+            <Terminal.WaitForText text="Round 148" focused={true} row={last} />
             <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="> source" row={last - 1} />
+            <Terminal.WaitForText text="source" focused={true} row={last - 1} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> File" row={last - 1} />
+            <Terminal.WaitForText text="File" focused={true} row={last - 1} />
             <Terminal.WaitForText text="Step 2 ·" present={false} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Step 2 · File" />
@@ -179,7 +180,7 @@
             {/* Live reads the newest Round and holds focus through a resize and after focus moves. */}
             <Terminal.WaitForText text="155 Live ✓" row={last} as="liveControl" />
             <Terminal.Click at={liveControl} />
-            <Terminal.WaitForText text="> 155 Live ✓" row={last} />
+            <Terminal.WaitForText text="155 Live ✓" focused={true} row={last} />
             <Terminal.WaitForText text="Round 155 · ✓ completed" />
             <Terminal.WaitForText text="Requested changes:" />
             <Terminal.WaitForText text="<Output>Requested" present={false} />
@@ -187,21 +188,21 @@
             <Terminal.WaitForText text="return" row={last - 1} present={false} />
             <Terminal.Screenshot name={"live-155-" + size.cols} />
             <Terminal.Resize columns={120} rows={30} />
-            <Terminal.WaitForText text="> 155 Live ✓" row={29} />
+            <Terminal.WaitForText text="155 Live ✓" focused={true} row={29} />
             <Terminal.Screenshot name={"live-155-120-from-" + size.cols} />
             <Terminal.Resize columns={size.cols} rows={size.rows} />
-            <Terminal.WaitForText text="> 155 Live ✓" row={last} />
+            <Terminal.WaitForText text="155 Live ✓" focused={true} row={last} />
             <Repl.Focus.SelectedWork />
-            <Terminal.WaitForText text="> 155 Live" present={false} />
+            <Terminal.WaitForText text="155 Live" focused={true} present={false} />
             <Terminal.WaitForText text="155 Live ✓" row={last} count={1} />
             {/* Left and Right walk every earlier Round once each way, across every page, reading nothing. */}
             <Repl.Focus.History />
-            <Terminal.WaitForText text=">Round 155" row={last} />
+            <Terminal.WaitForText text="Round 155" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 154 ✓" row={last} />
+            <Terminal.WaitForText text="154 ✓" focused={true} row={last} />
             <Each in={Array.from({length:153}, (_, i) => 153 - i)} let="n">
               <Terminal.Key key="ArrowLeft" />
-              <Terminal.WaitForText text={"> " + n + " ✓"} row={last} />
+              <Terminal.WaitForText text={n + " ✓"} focused={true} row={last} />
               <Terminal.WaitForText text="155 Live ✓" row={last} count={1} />
             </Each>
             <Terminal.WaitForText text="‹" row={last} present={false} />
@@ -210,22 +211,22 @@
             <Terminal.Screenshot name={"oldest-page-" + size.cols} />
             <Each in={Array.from({length:153}, (_, i) => i + 2)} let="n">
               <Terminal.Key key="ArrowRight" />
-              <Terminal.WaitForText text={"> " + n + " ✓"} row={last} />
+              <Terminal.WaitForText text={n + " ✓"} focused={true} row={last} />
               <Terminal.WaitForText text="155 Live ✓" row={last} count={1} />
             </Each>
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 155 Live ✓" row={last} />
+            <Terminal.WaitForText text="155 Live ✓" focused={true} row={last} />
             <Terminal.WaitForText text="Round 155 · ✓ completed" />
             {/* Live by keyboard, after reading an older Round. */}
             <Terminal.Key key="ArrowLeft" />
-            <Terminal.WaitForText text="> 154 ✓" row={last} />
+            <Terminal.WaitForText text="154 ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Round 154 · ✓ completed" />
-            <Terminal.WaitForText text=">Round 154" row={last} />
+            <Terminal.WaitForText text="Round 154" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 154 ✓" row={last} />
+            <Terminal.WaitForText text="154 ✓" focused={true} row={last} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> 155 Live ✓" row={last} />
+            <Terminal.WaitForText text="155 Live ✓" focused={true} row={last} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Round 155 · ✓ completed" />
             <Terminal.WaitForText text="Requested changes:" />
@@ -274,7 +275,8 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Round 1" />
+          <Terminal.WaitForText text="HEAD · EMPTY" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -296,7 +298,7 @@
           <Terminal.WaitForText text="7 ✓" row={35} as="seven" />
           <Terminal.Click at={seven} />
           <Terminal.WaitForText text="Round 7 · ✓ completed" />
-          <Terminal.WaitForText text=">Round 7" row={35} />
+          <Terminal.WaitForText text="Round 7" focused={true} row={35} />
           <Terminal.WaitForText text="Review case 6" as="six" />
           <Terminal.Scroll at={six} delta={1} />
           <Terminal.WaitForText text="Review case 1:" present={false} />
@@ -304,9 +306,10 @@
           <Terminal.WaitForText text="9 Live ⠋" row={35} />
           <File path="round-release">release</File>
           {/* Live is found once Round 9 has finished settling: until then the controls beside it still move. */}
-          <Terminal.WaitForText text="Ready for Round 10" row={0} />
+          <Terminal.WaitForText text="9 Live ✓" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.WaitForText text="9 Live ✓" row={35} as="nine" />
-          <Terminal.WaitForText text=">Round 7" row={35} />
+          <Terminal.WaitForText text="Round 7" focused={true} row={35} />
           <Terminal.WaitForText text="Review case 6" row={anchor.row} />
           <Terminal.WaitForText text="Round 7 · ✓ completed" />
           <Terminal.WaitForText text="7/9" />
@@ -348,26 +351,26 @@
             <Terminal.WaitForText text={"Round "+round.id+" · ✓ completed"} />
             <Terminal.WaitForText text={round.output} />
           </Each>
-          <Terminal.WaitForText text="> 3 Live ✓" row={35} />
+          <Terminal.WaitForText text="3 Live ✓" focused={true} row={35} />
           {/* The keyboard walks the same row: Enter on a number reads it and focuses the heading. */}
           <Terminal.Key key="ArrowLeft" />
-          <Terminal.WaitForText text="> 2 ✓" row={35} />
+          <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 2 · ✓ completed" />
-          <Terminal.WaitForText text=">Round 2" row={35} />
+          <Terminal.WaitForText text="Round 2" focused={true} row={35} />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="> 2 ✓" row={35} />
+          <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
           <Terminal.Key key="ArrowLeft" />
-          <Terminal.WaitForText text="> 1 ✓" row={35} />
+          <Terminal.WaitForText text="1 ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 1 · ✓ completed" />
           <Terminal.WaitForText text="The invoice totals" />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="> 1 ✓" row={35} />
+          <Terminal.WaitForText text="1 ✓" focused={true} row={35} />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="> 2 ✓" row={35} />
+          <Terminal.WaitForText text="2 ✓" focused={true} row={35} />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="> 3 Live ✓" row={35} />
+          <Terminal.WaitForText text="3 Live ✓" focused={true} row={35} />
           <Terminal.Key key="Enter" />
           <Terminal.WaitForText text="Round 3 · ✓ completed" />
           <Terminal.WaitForText text="All parcels" />
@@ -386,7 +389,8 @@
 
       <Terminal columns={160} rows={36}>
         <XMD.Repl expectExit={true} as="seed">
-          <Terminal.WaitForText text="Ready for Round 1" />
+          <Terminal.WaitForText text="HEAD · EMPTY" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
         <Let as="home" value={seed.resume.home} />
@@ -411,11 +415,12 @@
           <Terminal.Screenshot name="running-newest-narrow" />
           <File path="release-last">release</File>
           <Terminal.WaitForText text="357 Live ✓" row={19} />
-          <Terminal.WaitForText text="Ready for Round 358" row={0} />
+          <Terminal.WaitForText text="357 Live ✓" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Resize columns={160} rows={36} />
           <Terminal.WaitForText text="357 Live ✓" row={35} as="tip" />
           <Terminal.Click at={tip} />
-          <Terminal.WaitForText text="> 357 Live ✓" row={35} />
+          <Terminal.WaitForText text="357 Live ✓" focused={true} row={35} />
           <Terminal.WaitForText text="Round 357" row={35} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
@@ -479,13 +484,14 @@
             <Terminal.WaitForText text="Second round receipt." />
             <Terminal.WaitForText text="1 ✓" row={35} as="earlierRound" />
             <Terminal.Click at={earlierRound} />
-            <Terminal.WaitForText text=">Round 1" row={35} />
+            <Terminal.WaitForText text="Round 1" focused={true} row={35} />
             <Terminal.WaitForText text="2 Live ✓" row={35} as="liveControl" />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />
             <Terminal.Click at={liveControl} />
-            <Terminal.WaitForText text="> 2 Live ✓" row={35} />
+            <Terminal.WaitForText text="2 Live ✓" focused={true} row={35} />
             <Terminal.WaitForText text="reading earlier" row={35} present={false} />
-            <Terminal.WaitForText text="Ready for Round 3" row={0} />
+            <Terminal.WaitForText text="2 Live ✓" />
+            <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.Region name="sidekick-composer">
               <Terminal.WaitForText text="keep sidekick note" />
@@ -498,13 +504,13 @@
             <AssertEquals actual={beforeReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />
             <Terminal.WaitForText text="1 ✓" row={35} as="roundOne" />
             <Terminal.Click at={roundOne} />
-            <Terminal.WaitForText text=">Round 1" row={35} />
+            <Terminal.WaitForText text="Round 1" focused={true} row={35} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="File" row={34} />
             <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="> source" row={34} />
+            <Terminal.WaitForText text="source" focused={true} row={34} />
             <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="> File" row={34} />
+            <Terminal.WaitForText text="File" focused={true} row={34} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Step 2 · File" />
             <Terminal.WaitForText text="read cart.md · 3 lines" />

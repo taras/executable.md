@@ -17,6 +17,7 @@ import type { Operation } from "effection";
 import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
+import { frameOpened } from "./repl-frame.ts";
 import type { Terminal } from "./mounted-repl.ts";
 import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
 
@@ -86,7 +87,7 @@ export const COMPOSER_VALUE: ScreenScope = {
  * composer's rows are below it too, so a case that must tell one field from the
  * other asks for this and for {@link COMPOSER_VALUE} being empty of it.
  */
-export const DRAFT_VALUE: ScreenScope = { after: DRAFT };
+export const DRAFT_VALUE: ScreenScope = { after: DRAFT, rightOf: DRAFT, rightOffset: -2 };
 
 /**
  * The Sidekick's own Send and Stop, found from its composer rather than its tab.
@@ -193,11 +194,11 @@ export function* intoDraft(page: ReplPage, route: readonly PageKey[] = []): Oper
     yield* page.key("4");
     const ready = yield* page.until(
       "the Draft shortcut",
-      (one) => one.shows("> New round draft") || one.shows("> + New Round"),
+      (one) => one.focuses("New round draft") || one.focuses("+ New Round"),
     );
-    if (ready.shows("> + New Round")) {
+    if (ready.focuses("+ New Round")) {
       yield* page.key("Enter");
-      yield* page.until("Round editor focus", (one) => one.shows("> New round draft"));
+      yield* page.until("Round editor focus", (one) => one.focuses("New round draft"));
     }
     return;
   }
@@ -279,7 +280,7 @@ export function* submitTranscriptTurns(page: ReplPage, count: number): Operation
   });
   yield* pasteDraft(page, ['<Session name="manifest">', ...prompts, "</Session>"].join("\n"));
   yield* page.press("Submit");
-  yield* page.until("the retained Transcript", (one) => one.shows("Ready for Round 2"));
+  yield* page.until("the retained Transcript", (one) => one.readyFor(2));
 }
 
 /** Submit the composer's text with the Sidekick action shown in the tray. */
@@ -391,18 +392,15 @@ export function railMark(reading: ScreenReading, order: number): string | undefi
 }
 
 /**
- * The History heading on the footer row beside `[exit]`, as drawn: `History`
- * until a Round is selected, then `Round N`. None where no heading is offered.
+ * The History heading that starts the History row, as drawn: `History` until a Round is selected, then `Round N`. None where no heading is offered.
  */
 export function footerHeading(reading: ScreenReading): string | undefined {
-  const row = reading.rows.find((one) => one.includes("[exit]")) ?? "";
-  return /^\s*>?\s*(History|Round \d+)\b/.exec(row)?.[1];
+  return /^\s*(History|Round \d+)\b/.exec(reading.rows.at(-1) ?? "")?.[1];
 }
 
-/** Whether focus is on the History heading beside `[exit]`. */
+/** Whether focus is on the History heading. */
 export function headingFocused(reading: ScreenReading): boolean {
-  const row = reading.rows.find((one) => one.includes("[exit]")) ?? "";
-  return /^\s*>\s*(History|Round \d+)\b/.test(row);
+  return /^(History|Round \d+)\b/.test(reading.focusedAt(-1) ?? "");
 }
 
 /** The footer's numbered way back to the newest Round, as drawn: `N Live`. */
@@ -477,8 +475,7 @@ export function* openRoundSteps(page: ReplPage): Operation<void> {
   }
   const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
   const opened = (one: ScreenReading) =>
-    /^\s*>?\s*Round \d+\s/.test(band(one)) &&
-    /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
+    /^\s*Round \d+\s/.test(band(one)) && /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
   for (let press = 0; press < 2 && !opened(page.screen()); press += 1) {
     const heading = breadcrumb(page.screen())!;
     const offset = heading.lastIndexOf("›");
@@ -594,7 +591,7 @@ export function* drawnScreen(terminal: Terminal): Operation<Operation<void>> {
   yield* ReplTerminal.around({
     *write([bytes], next) {
       yield* next(bytes);
-      if ((terminal.screen?.rows() ?? []).some((row) => row.includes("[exit]"))) {
+      if (frameOpened(terminal.screen?.rows() ?? [])) {
         first.resolve();
       }
     },
@@ -776,8 +773,11 @@ export function chosen(page: ReplPage, name: string): boolean {
   }
   const at = reading.locate(name, { onRow });
   const style = page.repl.terminal.screen?.styleAt(at.column, at.row);
+  // Focus shares the chosen model's surface and leaves its label's own colour.
   return (
-    style?.background === REPL_PALETTE.configureSelected || style?.foreground === REPL_PALETTE.focus
+    (style?.background === REPL_PALETTE.highlightSurface &&
+      style.foreground === REPL_PALETTE.output) ||
+    style?.foreground === REPL_PALETTE.focus
   );
 }
 

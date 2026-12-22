@@ -160,6 +160,7 @@ const wait = z.object({
   count: z.int().nonnegative().optional(),
   present: z.boolean().optional(),
   bold: z.boolean().optional(),
+  focused: z.boolean().optional(),
   endOfLine: z.boolean().optional(),
 });
 const bench = size.partial().extend({
@@ -835,7 +836,7 @@ const terminalActions = [
   registration(
     "Terminal.WaitForText",
     function* (props) {
-      const { timeout, ...options } = wait.parse(props);
+      const { timeout, focused: holdsFocus, ...options } = wait.parse(props);
       const unique = yield* hasBinding();
       if (options.count !== undefined && (unique || options.present !== undefined)) {
         throw new Error("WaitForText count cannot be combined with as or present");
@@ -844,6 +845,7 @@ const terminalActions = [
         action: "wait",
         ...options,
         unique,
+        holdsFocus,
         region: yield* RegionContext.get(),
         focused: yield* RegionFocus.get(),
         timeout:
@@ -861,6 +863,7 @@ const terminalActions = [
       count: integer,
       present: boolean,
       bold: boolean,
+      focused: boolean,
       endOfLine: boolean,
     },
     ["text"],

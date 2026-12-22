@@ -60,17 +60,17 @@
           <Terminal.Click at={heading15} />
           <Terminal.WaitForText text="File" row={34} present={false} />
           <Repl.Focus.History />
-          <Terminal.WaitForText text=">Round 15" row={35} />
+          <Terminal.WaitForText text="Round 15" focused={true} row={35} />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text="> 15 ✓" row={35} />
+          <Terminal.WaitForText text="15 ✓" focused={true} row={35} />
           <Each in={[14, 13, 12, 11, 10, 9, 8, 7, 6]} let="order">
             <Terminal.Key key="ArrowLeft" />
-            <Terminal.WaitForText text={"> " + order + " ✓"} row={35} />
+            <Terminal.WaitForText text={order + " ✓"} focused={true} row={35} />
           </Each>
           <XMD.Repl.SidekickPrompt text="Check parcel 17." />
           <Terminal.WaitForText text="15/17" />
           <Terminal.WaitForText text="17 Live ✓" row={35} />
-          <Terminal.WaitForText text="> 6 ✓" row={35} />
+          <Terminal.WaitForText text="6 ✓" focused={true} row={35} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
       </Terminal>

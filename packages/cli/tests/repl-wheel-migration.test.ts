@@ -8,7 +8,7 @@ import { scoped, sleep, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import type { PageKey, ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
 import {
   chooseInlineRound,
@@ -54,10 +54,10 @@ function* heldStepTo(page: ReplPage, name: PageKey, order: number): Operation<vo
   yield* awaitedFact(`the frame carrying ${name} held`, function* () {
     return page.repl.terminal.holdPresent !== undefined;
   });
-  expect(page.screen().shows(`>${choiceLabel(order)}`)).toBe(false);
+  expect(page.screen().focuses(`${choiceLabel(order)}`)).toBe(false);
   page.repl.terminal.holdPresent?.release();
   yield* page.until(`focus on ${choiceLabel(order)} after the released ${name}`, (one) =>
-    one.shows(`>${choiceLabel(order)}`),
+    one.focuses(`${choiceLabel(order)}`),
   );
 }
 function* wheel(page: ReplPage, direction: "up" | "down", at: ScreenCell): Operation<void> {
@@ -106,9 +106,9 @@ describe("wheel remaining migration journeys", () => {
     // The request opens itself with focus beside its choices, deciding nothing;
     // the person moves to the first choice.
     yield* page.until("permission pending", (one) => one.shows("Choice 00"));
-    expect(page.screen().shows(">Choice")).toBe(false);
+    expect(page.screen().focuses("Choice")).toBe(false);
     yield* page.key("ArrowDown");
-    yield* page.until("first option", (one) => one.shows(">Choice 00"));
+    yield* page.until("first option", (one) => one.focuses("Choice 00"));
     yield* heldStepTo(page, "ArrowDown", 1);
     expect(page.repl.fake.decisions).toHaveLength(0);
   });
@@ -136,7 +136,7 @@ describe("wheel remaining migration journeys", () => {
       );
       yield* page.until("source ready", (one) => one.shows(`steps={${at}}`));
       yield* page.press("Submit", { onRow: "Discard" });
-      yield* page.until("settled entry", (one) => one.shows(`Ready for Round ${at + 1}`));
+      yield* page.until("settled entry", (one) => one.readyFor(at + 1));
     }
     yield* intoDraft(page);
     yield* page.type("draft-held");
@@ -202,7 +202,7 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type(Array.from({ length: 80 }, (_, at) => `Answer witness ${at}`).join(" "));
     yield* page.until("value", (one) => one.shows("Answer witness 79"));
     yield* page.press("[submit]");
-    yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("settled", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     yield* page.until("recorded opener", (one) => one.shows("answered "));
@@ -213,9 +213,9 @@ describe("wheel remaining migration journeys", () => {
         one.shows("Recorded answer") && one.shows("[close]") && one.shows("Enter does nothing"),
     );
     yield* key(page, "Home");
-    // The footer control a drawer reparents into its own branch; History offers
+    // The button a drawer reparents into its own branch; History offers
     // no launcher while a modal is open.
-    for (const label of ["Recorded answer", "[close]", "[exit]"]) {
+    for (const label of ["Recorded answer", "[close]", "XMD REPL"]) {
       yield* wheel(page, "down", page.screen().locate(label));
       expect(page.screen().found('"type": "object"', { after: "Recorded answer" })).toBe(1);
     }
@@ -250,7 +250,7 @@ describe("wheel remaining migration journeys", () => {
     );
     yield* page.until("source", (one) => one.shows("Resize work 89"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("settled", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("settled", (one) => one.readyFor(2));
     yield* intoDraft(page);
     yield* page.type("draft-retained");
     yield* page.until("Draft", (one) => one.shows("draft-retained"));
@@ -273,7 +273,7 @@ describe("wheel remaining migration journeys", () => {
     const heading = footerHeading(page.screen()) ?? "History";
     for (const target of [
       page.screen().locate("+ New Round"),
-      page.screen().locate(heading, { onRow: "[exit]" }),
+      page.screen().locate(heading, HISTORY_ROW),
       page.screen().locate("BINDINGS"),
     ]) {
       yield* wheel(page, "down", target);
@@ -337,7 +337,7 @@ describe("wheel remaining migration journeys", () => {
       yield* replaceAgent(page, OTHER_MOUNTED_AGENT);
       yield* applyConfigure(page);
       yield* page.until("new chat", (one) => one.shows("No messages yet."));
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* awaited("first command closed", () => page.repl.outcome() !== undefined);
       return { execution: read.execution, older: id };
     });

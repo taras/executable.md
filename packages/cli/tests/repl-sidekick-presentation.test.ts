@@ -57,7 +57,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import type { Operation } from "effection";
 import { expect } from "@executablemd/test-support/expect";
 
-import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
+import { readsHistoryPosition, useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import {
   answerField,
   applyConfigure,
@@ -296,7 +296,7 @@ describe("987 — mounted original recovery", () => {
     );
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the independent question", (one) => one.shows("[answer]"));
     yield* page.press("[answer]");
@@ -436,7 +436,7 @@ function chatLines(reading: ScreenReading, anchor: string): string[] {
     );
   }
   const column = anchors[0].indexOf(anchor);
-  const end = composerShown(reading) ? composerAt(reading).row - 2 : reading.locate("[exit]").row;
+  const end = composerShown(reading) ? composerAt(reading).row - 2 : reading.rows.length - 1;
 
   const start = reading.locate(SIDEKICK).row;
   return pane.slice(start + 1, end).map((row) => {
@@ -687,40 +687,34 @@ describe("Flow 1 composer presentation", () => {
     expect(ink(ready.column - 1, ready.row).background).toBe(SPEC.buttonFill);
     expect(ink(ready.column - 2, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on Send: the marker takes the fill's first cell and the
-    // focus surface replaces the fill, with the title and the row unmoved.
+    // Keyboard focus on Send: the focus surface replaces the fill, with the
+    // title and the row unmoved and the cell before the title still blank.
     yield* page.key("Alt+ArrowUp");
-    const focused = yield* page.until(
-      "keyboard focus on Send",
-      (one) => one.found(`>${SEND}`, TRAY_CONTROLS) === 1,
-    );
+    const focused = yield* page.until("keyboard focus on Send", (one) => one.focuses(SEND));
     expect(focused.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
     expect(focused.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
-    expect(ink(ready.column - 1, ready.row).foreground).toBe(REPL_PALETTE.focus);
+    expect(focused.rows[ready.row]?.charAt(ready.column - 1)).toBe(" ");
     for (let column = fill.from; column <= fill.to; column += 1) {
       expect([column, ink(column, ready.row).background]).toEqual([
         column,
-        REPL_PALETTE.focusSurface,
+        REPL_PALETTE.highlightSurface,
       ]);
     }
     expect(ink(fill.from - 1, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on the toggle, one step left of Send: its marker takes
-    // its first cell and the focus surface fills its three cells, with the
-    // glyph unmoved. Space and Enter each toggle it in place.
+    // Keyboard focus on the toggle, one step left of Send: the focus surface
+    // fills its three cells, with the glyph unmoved. Space and Enter each toggle it in place.
     yield* page.key("Alt+ArrowUp");
-    const onToggle = yield* page.until(
-      "keyboard focus on the loop toggle",
-      (one) => one.found(`>${LOOP}`, TRAY_CONTROLS) === 1,
+    const onToggle = yield* page.until("keyboard focus on the loop toggle", (one) =>
+      one.focuses(LOOP),
     );
     expect(onToggle.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
     expect(onToggle.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
     expect(onToggle.loop).toBe("pressed");
-    expect(ink(loop.column - 1, loop.row).foreground).toBe(REPL_PALETTE.focus);
     for (const column of [loop.column - 1, loop.column, loop.column + 1]) {
       expect([column, ink(column, loop.row).background]).toEqual([
         column,
-        REPL_PALETTE.focusSurface,
+        REPL_PALETTE.highlightSurface,
       ]);
     }
     yield* page.type(" ");
@@ -728,13 +722,13 @@ describe("Flow 1 composer presentation", () => {
       "Space releasing the toggle",
       (one) => one.loop === "released",
     );
-    expect(released.found(`>${LOOP}`, TRAY_CONTROLS)).toBe(1);
+    expect(released.focuses(LOOP)).toBe(true);
     expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOff);
     expect(released.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
     yield* page.key("Enter");
     yield* page.until("Enter pressing the toggle again", (one) => one.loop === "pressed");
     expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOn);
-    expect(page.screen().found(`>${LOOP}`, TRAY_CONTROLS)).toBe(1);
+    expect(page.screen().focuses(LOOP)).toBe(true);
     // Neither key sent the draft.
     expect(composerHolds(page.screen(), "Hello World!")).toBe(true);
     yield* page.key("Alt+ArrowDown");
@@ -826,25 +820,15 @@ describe("Flow 1 composer beside waiting messages", () => {
     // The keyboard walks the controls as they are drawn: Enqueue, ∞, then Stop.
     // The waiting message's X comes first from the composer, as it always has.
     yield* focusMessage(page);
-    for (
-      let step = 0;
-      step < 4 && page.screen().found(`>${ENQUEUE}`, TRAY_CONTROLS) === 0;
-      step++
-    ) {
+    for (let step = 0; step < 4 && !page.screen().focuses(ENQUEUE); step++) {
       const index = page.screen().index;
       yield* page.key("Alt+ArrowUp");
       yield* page.until("the next keyboard stop", (one) => one.index > index);
     }
-    yield* page.until(
-      "keyboard focus on Enqueue",
-      (one) => one.found(`>${ENQUEUE}`, TRAY_CONTROLS) === 1,
-    );
+    yield* page.until("keyboard focus on Enqueue", (one) => one.focuses(ENQUEUE));
     for (const control of [LOOP, STOP]) {
       yield* page.key("Alt+ArrowUp");
-      yield* page.until(
-        `keyboard focus on ${control}`,
-        (one) => one.found(`>${control}`, TRAY_CONTROLS) === 1,
-      );
+      yield* page.until(`keyboard focus on ${control}`, (one) => one.focuses(control));
     }
     expect(page.screen().loop).toBe("pressed");
     page.repl.fake.releaseTurn();
@@ -926,7 +910,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
         yield* pasteDraft(page, TWO_STEP_ENTRY);
         yield* page.key("Tab");
         yield* page.key("Tab");
-        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+        yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
         yield* page.key("Enter");
         yield* running.started();
         yield* page.until("the admitted source leaving the draft", (one) => !draftOpen(one));
@@ -1085,7 +1069,7 @@ describe("Sidekick acquisition, durable handoff and acknowledgements", () => {
     yield* pasteDraft(page, TWO_STEP_ENTRY);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry output without input", (one) => one.shows("step-two"));
@@ -1113,7 +1097,7 @@ describe("Sidekick texts and reading across every profile", () => {
           ? page.screen()
           : yield* page.resize(size);
       expect(drawn.rows).toHaveLength(size.rows);
-      expect(drawn.shows("[exit]")).toBe(true);
+      expect(drawn.shows("XMD REPL")).toBe(true);
       expect(composerHolds(drawn, "ask")).toBe(true);
       expect(composerShown(drawn)).toBe(true);
       expect(trayFound(drawn, SEND)).toBe(1);
@@ -1170,7 +1154,7 @@ describe("Sidekick texts and reading across every profile", () => {
     yield* pasteDraft(page, TWO_STEP_ENTRY);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* chooseInlineRound(page, 1);
@@ -1337,14 +1321,14 @@ function* openedQuestion(page: ReplPage): Operation<void> {
   yield* page.until("the question form", (one) => one.shows("[submit]"));
 }
 
-/** The footer's History heading, drawn beside `[exit]` when it is offered at all. */
+/** The footer's History heading, drawn when it is offered at all. */
 function historyLauncher(one: ScreenReading): boolean {
   return footerHeading(one) !== undefined;
 }
 
-/** A modal offers no History heading, and `[exit]` stays where it always is. */
+/** A modal offers no History heading, and the XMD REPL button stays where it always is. */
 function historyCovered(one: ScreenReading): boolean {
-  return footerHeading(one) === undefined && one.shows("[exit]");
+  return footerHeading(one) === undefined && one.shows("XMD REPL");
 }
 
 /** One admitted Round, so the footer has a History launcher to offer or withhold. */
@@ -1378,7 +1362,7 @@ describe("Sidekick question announcement and modal ownership", () => {
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       yield* chooseInlineRound(page, 1);
@@ -1428,7 +1412,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     const fed = page.repl.terminal.fed;
     yield* page.until("the entry announcing without input", (one) => one.shows("[answer]"));
@@ -1459,7 +1443,7 @@ describe("Sidekick question announcement and modal ownership", () => {
     // The submitted Round is the one selected, so its heading opens its steps
     // on the line above the footer.
     expect(footerHeading(page.screen())).toBe("Round 1");
-    yield* page.press("Round 1", { onRow: "[exit]" });
+    yield* page.press("Round 1", HISTORY_ROW);
     yield* page.until("Round 1's steps line", (one) =>
       (one.rows.at(-2) ?? "").includes("No recorded steps"),
     );
@@ -1512,9 +1496,9 @@ describe("PV3/PV4: question and Configure editing", () => {
     yield* page.key("Backspace");
     yield* page.until("the Agent value restored", (one) => one.shows("Agent  scribe"));
     yield* tab(page);
-    yield* page.until("focus leaving the Agent field", (one) => !one.shows(">Agent"));
+    yield* page.until("focus leaving the Agent field", (one) => !one.focuses("Agent"));
     yield* page.key("Backtab");
-    yield* page.until("the Agent field focused again", (one) => one.shows(">Agent"));
+    yield* page.until("the Agent field focused again", (one) => one.focuses("Agent"));
     yield* page.type("!");
     yield* page.until("the Agent caret survived leaving", (one) => one.shows("Agent  s!cribe"));
     expect(draftShows(page.screen(), "draft-kept")).toBe(true);
@@ -1553,10 +1537,10 @@ describe("Configure keyboard, retained values and window ownership", () => {
     const selected = page.screen().locate("Fast (fast)");
     const unselected = page.screen().locate("Balanced (balanced)");
     expect(terminal.styleAt(selected.column, selected.row).background).toBe(
-      REPL_PALETTE.configureSelected,
+      REPL_PALETTE.highlightSurface,
     );
     expect(terminal.styleAt(unselected.column, unselected.row).background).not.toBe(
-      REPL_PALETTE.configureSelected,
+      REPL_PALETTE.highlightSurface,
     );
     yield* page.press("Agent");
     yield* completedKey(page, "Home");
@@ -1594,11 +1578,11 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.press("Agent", { onRow: "Agent  scribe" });
     for (let index = 0; index < choices.length + ADVERTISED.model.choices.length; index++) {
       yield* completedKey(page, "Alt+ArrowDown");
-      if (page.screen().shows(`>${wrapped.name}`)) {
+      if (page.screen().focuses(`${wrapped.name}`)) {
         break;
       }
     }
-    expect(page.screen().shows(`>${wrapped.name}`)).toBe(true);
+    expect(page.screen().focuses(`${wrapped.name}`)).toBe(true);
     yield* page.key("Enter");
     yield* page.until("wrapped choice selected by keyboard", () => chosen(page, wrapped.name));
     yield* chooseOffered(page, last.name);
@@ -1649,14 +1633,13 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.until(
       "the model choices and focused Agent field",
       (one) =>
-        one.rows.some((row) => row.trimEnd().endsWith("Model 1 (model-1)")) &&
-        one.shows(">Agent  scribe"),
+        one.rows.some((row) => row.trimEnd().endsWith("Model 1 (model-1)")) && one.focuses("Agent"),
     );
     expect(page.screen().shows("Model 64 (model-64)")).toBe(false);
     for (const choice of many) {
       yield* page.key("Alt+ArrowDown");
       yield* page.until(`keyboard focus on ${choice.name}`, (one) =>
-        one.rows.some((row) => row.includes(`>${choice.name} (${choice.id})`)),
+        one.focuses(`${choice.name} (${choice.id})`),
       );
     }
     yield* page.key("Enter");
@@ -1741,7 +1724,7 @@ describe("Configure keyboard, retained values and window ownership", () => {
     yield* page.press("Agent", { onRow: "Agent  scribe" });
     yield* page.until(
       "the Agent field focused in Configure",
-      (one) => one.shows("[refresh]") && one.shows(">Agent  scribe"),
+      (one) => one.shows("[refresh]") && one.focuses("Agent"),
     );
     yield* page.key("End");
     yield* page.type("X");
@@ -1933,7 +1916,7 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* pasteDraft(page, '<Session name="planner"><Prompt text="ask-entry" /></Session>\n');
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.repl.fake.holdingTurns(1);
     yield* sendMessage(page, "ask side");
@@ -2353,7 +2336,7 @@ function* questionThroughKeyboard(explicit: boolean): Operation<ReplPage> {
     yield* intoComposer(page);
   } else {
     yield* intoDraft(page);
-    for (let press = 0; press < 4; press += 1) {
+    for (let press = 0; press < 5; press += 1) {
       yield* page.key("Backtab");
     }
   }
@@ -2486,7 +2469,7 @@ describe("Sidekick drawers across every supported size", () => {
       expect(reading.shows("Fill this in.")).toBe(true);
       expect(reading.shows("one: first")).toBe(true);
       expect(reading.occurrences("[close]")).toBe(1);
-      expect(reading.shows("[exit]")).toBe(true);
+      expect(reading.shows("XMD REPL")).toBe(true);
       if (size.columns > NARROW.columns) {
         expect(reading.found("mine", DRAFT_VALUE)).toBe(1);
       } else {
@@ -2528,7 +2511,7 @@ describe("Sidekick drawers across every supported size", () => {
       expect(chosen(page, "Fast")).toBe(true);
       expect(reading.shows("[refresh]")).toBe(true);
       expect(reading.occurrences("Close")).toBe(1);
-      expect(reading.shows("[exit]")).toBe(true);
+      expect(reading.shows("XMD REPL")).toBe(true);
       if (size.columns > NARROW.columns) {
         expect(reading.found("note", DRAFT_VALUE)).toBe(1);
       } else {
@@ -2790,7 +2773,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
       );
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* first.fake.holdingTurns(1);
       execution = yield* mountedExecution(page.repl);
@@ -2833,7 +2816,7 @@ describe("Older chats retain their identity across failure and cold opening", ()
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       execution = yield* mountedExecution(page.repl);
@@ -3064,7 +3047,7 @@ describe("Sidekick original provider membership and cancelled append", () => {
     yield* pasteDraft(page, promptEntry("entry-ask"));
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry turn recorded", (one) => transcriptHas(one, "ENTRY-REPLY"));
     yield* compose(page, "chat ask");
@@ -3216,7 +3199,7 @@ describe("Sidekick original provider membership and cancelled append", () => {
       yield* pasteDraft(page, TWO_STEP_ENTRY);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       const first = yield* settledReading(page.repl);
@@ -3227,7 +3210,7 @@ describe("Sidekick original provider membership and cancelled append", () => {
       yield* pasteDraft(page, promptEntry("later-entry"));
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* page.until("the second entry recorded", (one) =>
         settledTranscriptHas(one, "[A] later-entry"),
@@ -3319,10 +3302,9 @@ describe("Sidekick original multiline composer ownership", () => {
     expect(pasted.join(" ")).toContain("い");
     expect(chatHas(page.screen(), "SAID-10")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
-    // The footer keeps its row: the empty History map and the way out.
-    for (const label of ["── HEAD", "[exit]"]) {
-      expect(page.screen().found(label, { onRow: "[exit]" })).toBe(1);
-    }
+    // The History row keeps its place, and so does the way to the exit.
+    expect(page.screen().found("── HEAD", HISTORY_ROW)).toBe(1);
+    expect(page.screen().rows[0]).toContain("XMD REPL");
     expect(trayFound(page.screen(), SEND)).toBe(1);
     for (let i = 0; i < 12; i += 1) {
       yield* page.key("Backspace");
@@ -3447,7 +3429,7 @@ function* entryRun(page: ReplPage, source: string, ordinal: number): Operation<v
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, ordinal, "ok");
 }
@@ -3633,7 +3615,7 @@ describe("Sidekick original acknowledged history submission identity", () => {
     yield* intoDraft(page);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 3, "ok");
     expect(draftOpen(page.screen())).toBe(false);
@@ -4051,8 +4033,9 @@ describe("Sidekick original interrupted identities and native input routes", () 
     yield* draftText(page, "kept entry");
     yield* compose(page, "kept question");
     yield* tab(page);
-    yield* page.until("the History heading focused", (one) =>
-      /^\s*>\s*Round 1\b/.test(one.rows.at(-1) ?? ""),
+    yield* page.until(
+      "the History heading focused",
+      (one) => one.focusedAt(-1)?.startsWith("Round 1") === true,
     );
     yield* page.key("Enter");
     yield* page.until("the keyboard-opened steps line", (one) =>
@@ -4066,7 +4049,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
   it("UH4: resizing through narrow and back keeps both texts, and narrow grows no tabs", function* () {
     const page = yield* useReplPage();
     yield* draftText(page, "kept entry");
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const index = page.screen().index;
       yield* page.key("Backtab");
       yield* page.until("the default composer's route", (one) => one.index > index);
@@ -4247,7 +4230,7 @@ describe("Sidekick original reveal and cold decision coverage", () => {
     yield* pasteDraft(page, '<Session name="planner"><Prompt text="control-ask" /></Session>\n');
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until(
       "the entry's recorded provider turn",
@@ -4288,7 +4271,7 @@ describe("Sidekick original populated chat profiles", () => {
         throw new Error(`the older last turn at ${size.columns}: ${page.describe()}`);
       }
       expect(one.shows("[Back to current chat]")).toBe(true);
-      expect(one.shows("[exit]")).toBe(true);
+      expect(one.shows("XMD REPL")).toBe(true);
       assertReadOnly(one);
       if (size.columns >= 120) {
         expect(one.shows("Transcript")).toBe(true);
@@ -4316,7 +4299,7 @@ describe("Sidekick original populated chat profiles", () => {
     yield* compose(page, "my q");
     for (const size of PROFILES) {
       const one = yield* atSize(page, size);
-      expect(one.shows("[exit]")).toBe(true);
+      expect(one.shows("XMD REPL")).toBe(true);
       expect(one.shows("[Back to current chat]")).toBe(true);
       expect(composerHolds(one, "my q")).toBe(true);
       expect(chatHas(one, "Older answer.")).toBe(true);
@@ -4486,7 +4469,7 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
       );
       expect(host.fake.prompts).toHaveLength(3);
       const execution = yield* mountedExecution(page.repl);
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* awaited("the first command returning", () => page.repl.outcome() !== undefined);
       const outcome = page.repl.outcome();
       if (outcome === undefined || !outcome.ok) {
@@ -4558,37 +4541,33 @@ describe("1137 — recovery stays among the fixed conversation controls", () => 
 
 describe("Retained Sidekick token usage", () => {
   beforeEach(journalBeforeEach(OWNER));
-  const USAGE_OFF = "[ ] Show token usage";
-  const USAGE_ON = "[x] Show token usage";
+  const USAGE_OFF = "☐ Show token usage";
+  const USAGE_ON = "☑ Show token usage";
 
-  it("toggles from the history controls and preserves both draft and message", function* () {
+  it("toggles from the Transcript heading and preserves both draft and message", function* () {
     const page = yield* useReplPage();
-    // An admitted Round, so the footer offers the History launcher the shortcut focuses.
     yield* admittedRound(page);
     yield* page.resize(NARROW);
     yield* intoDraft(page);
     yield* typed(page, "unsent Draft");
     yield* page.type("\x072");
-    yield* page.until("Transcript visible", (one) => footerHeading(one) !== undefined);
-    yield* page.type("\x078");
-    yield* page.until("History focused", (one) => one.shows(">Round 1"));
-    // The admitted Round is the newest, so its Live is the row's next stop,
-    // then the way out.
-    yield* page.key("ArrowRight");
-    yield* page.until("Live focused", (one) => one.shows("> 1 Live"));
-    yield* page.key("ArrowRight");
-    yield* page.until("Exit focused", (one) => one.shows("> [exit]"));
-    yield* page.key("ArrowRight");
-    yield* page.until("usage checkbox focused", (one) => one.shows(`> ${USAGE_OFF}`));
+    yield* page.until("Transcript visible", (one) => one.shows(USAGE_OFF));
+    for (let step = 0; step < 6 && !page.screen().focuses(USAGE_OFF); step += 1) {
+      const before = page.screen().index;
+      yield* page.key("ArrowDown");
+      yield* page.until("the next Transcript control", (one) => one.index > before);
+    }
+    yield* page.until("usage checkbox focused", (one) => one.focuses(USAGE_OFF));
     yield* page.type(" ");
-    yield* page.until("Space checks usage", (one) => one.shows(`> ${USAGE_ON}`));
+    yield* page.until("Space checks usage", (one) => one.focuses(USAGE_ON));
     yield* page.key("Enter");
-    yield* page.until("Enter unchecks usage in place", (one) => one.shows(`> ${USAGE_OFF}`));
+    yield* page.until("Enter unchecks usage in place", (one) => one.focuses(USAGE_OFF));
     yield* intoDraft(page);
     expect(page.screen().shows("unsent Draft")).toBe(true);
     yield* page.type("\x071");
     yield* page.until("Message focused", (one) => composerFocused(one));
     yield* typed(page, "unsent Message");
+    yield* page.resize(WIDE);
     yield* page.press(USAGE_OFF);
     const checked = yield* page.until(
       "click shows usage without changing focus",
@@ -4621,8 +4600,31 @@ describe("Retained Sidekick token usage", () => {
       },
     };
     const size = { columns: 160, rows: 50 };
-    const providerTotal = "1,400 in subtotal · 206 out";
-    const entryTotal = "Entry agents · 600 in · 90 out";
+    const sessionTotal = "2,000 in subtotal · 296 out";
+    const turnUsage = "Usage · 600 in · 90 out";
+    const usageShown = (one: ScreenReading): boolean =>
+      one.shows("Session total") && one.shows(sessionTotal) && one.shows(turnUsage);
+    /** The saved turns as one line, whatever width they were wrapped at. */
+    const savedTurns = (one: ScreenReading): string => {
+      const at = one.rows.findIndex((row) => row.includes("SAVED TURNS"));
+      const column = (one.rows[at] ?? "").indexOf("SAVED TURNS");
+      return at < 0
+        ? ""
+        : one.rows
+            .slice(at)
+            .map((row) => (row.slice(column).split("│")[0] ?? "").trim())
+            .join(" ");
+    };
+    /** Read one saved Sidekick turn, which is where its own usage is said. */
+    function* readSaved(page: ReplPage, reply: string, usage: readonly string[]): Operation<void> {
+      yield* page.press(`[S] ${reply}`);
+      yield* page.until(`the saved turn saying ${usage.join(", ")}`, (one) => {
+        const said = savedTurns(one);
+        return usage.every((part) => said.includes(part));
+      });
+      yield* page.key("Escape");
+      yield* page.until("the saved turn closed", (one) => !one.shows("SAVED TURNS"));
+    }
     const location = yield* scoped(function* () {
       const host = yield* useMountedHost(options);
       const page = yield* useReplPage({ host, size });
@@ -4666,25 +4668,27 @@ describe("Retained Sidekick token usage", () => {
         "the failed feedback settling while usage stays hidden",
         (one) => one.shows("Controlled feedback failure") && sidekickIdle(one),
       );
-      for (const label of ["Usage unavailable", "Sidekick total", "Entry agents ·", "1,200 in"]) {
+      for (const label of ["Usage unavailable", "Session total", "Entry agents ·", "1,200 in"]) {
         expect(hidden.shows(label)).toBe(false);
       }
       expect(hidden.shows(USAGE_OFF)).toBe(true);
       yield* dismissFailureNotice(page);
       yield* page.press(USAGE_OFF);
       const settled = yield* page.until(
-        "separate Sidekick and round usage",
-        (one) => one.shows(providerTotal) && one.shows(entryTotal),
+        "the turn's usage and the session total in the Transcript",
+        usageShown,
       );
       expect(settled.shows(USAGE_ON)).toBe(true);
-      expect(settled.shows("1,200 in · 180 out")).toBe(true);
-      expect(settled.shows("200 in · 20 out")).toBe(true);
-      expect(settled.shows("0 in · 0 out")).toBe(true);
-      expect(settled.shows("in unknown · 6 out")).toBe(true);
-      expect(settled.shows("last request")).toBe(true);
-      yield* page.until("usage unavailable visible after dismissing notice", (one) =>
-        one.shows("Usage unavailable"),
-      );
+      expect(settled.shows("1 turn unavailable")).toBe(true);
+      expect(settled.shows("1,200 in")).toBe(false);
+      yield* readSaved(page, "Missing report.", ["Usage unavailable"]);
+      yield* readSaved(page, "Reported zero.", ["0 in · 0 out"]);
+      yield* readSaved(page, "Missing input count.", ["in unknown · 6 out"]);
+      yield* readSaved(page, "Running the token example.", [
+        "1,200 in · 180 out",
+        "200 in · 20 out",
+        "last request",
+      ]);
       expect(host.fake.prompts).toHaveLength(6);
       expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);
       return yield* leaveLocation(page);
@@ -4692,15 +4696,12 @@ describe("Retained Sidekick token usage", () => {
     const cold = yield* useMountedHost(options);
     const page = yield* useReplPage({ host: cold, location, size });
     expect(page.screen().shows(USAGE_OFF)).toBe(true);
-    expect(page.screen().shows(providerTotal)).toBe(false);
-    expect(page.screen().shows(entryTotal)).toBe(false);
+    expect(page.screen().shows("Session total")).toBe(false);
+    expect(page.screen().shows(turnUsage)).toBe(false);
     const read = yield* settledReading(page.repl);
     const before = yield* pairBytes(cold.root, read.execution);
     yield* page.press(USAGE_OFF);
-    yield* page.until(
-      "retained Sidekick and round usage",
-      (one) => one.shows(providerTotal) && one.shows(entryTotal),
-    );
+    yield* page.until("the retained usage and session total", usageShown);
     expect(cold.fake.prompts).toHaveLength(0);
     expect(cold.fake.ensured).toHaveLength(0);
     expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);

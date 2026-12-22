@@ -12,7 +12,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -21,16 +21,17 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
+            <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> BINDINGS" />
+            <Terminal.WaitForText text="BINDINGS" focused={true} />
             <Repl.Focus.Draft />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.WaitForText text="Submit" as="disabled" />
             <Terminal.Click at={disabled} />
             <Terminal.WaitForText text="Executable Markdown" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -40,7 +41,7 @@
   <Then description="The editor keeps focus and empty Submit admits nothing.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="Executable Markdown" />
     <AssertStringIncludes actual={screen} expected="2 ✎" />
     <AssertStringIncludes actual={screen} expected="1 Live ✓" />
@@ -60,7 +61,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -91,7 +92,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.WaitForText text="└─" row={33} as="edge" />
             <Terminal.WaitForText text="Discard" row={edge.row+1} as="discard" />
@@ -124,12 +125,12 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
+            <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Submit" bold={true} />
+            <Terminal.WaitForText text="Submit" focused={true} bold={true} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -154,7 +155,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -163,7 +164,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -191,7 +192,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -200,7 +201,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -212,7 +213,7 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Resize columns={120} rows={30} />
             <Terminal.WaitForText text="Discard" row={29} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
             <Terminal.Key key="Backspace" />
@@ -223,14 +224,14 @@
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="move focus" present={false} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
+            <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Submit" bold={true} />
+            <Terminal.WaitForText text="Submit" focused={true} bold={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> BINDINGS" />
+            <Terminal.WaitForText text="BINDINGS" focused={true} />
             <Repl.Focus.Message />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> [exit]" row={0} />
+            <Terminal.WaitForText text="XMD REPL" focused={true} row={0} />
             <Terminal.WaitForText text="New round draft" />
             <Terminal.Screenshot name="draft-120" />
           </XMD.Repl>
@@ -238,10 +239,10 @@
       </XMD.Build>
     </Let>
   </When>
-  <Then description="Tab reaches Bindings after Submit and the header Exit after Message. The draft stays open.">
+  <Then description="Tab reaches Bindings after Submit and the XMD REPL after Message. The draft stays open.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/draft-120\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> [exit]" />
+    <AssertFalse expr={screen.includes("[exit]")} />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} />
@@ -259,7 +260,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -268,7 +269,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -279,10 +280,10 @@
             <Terminal.Key key="Backspace" />
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Resize columns={120} rows={30} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Resize columns={72} rows={20} />
             <Terminal.WaitForText text="Discard" row={19} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
             <Terminal.Key key="Backspace" />
@@ -293,13 +294,13 @@
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="move focus" present={false} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
+            <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Submit" bold={true} />
+            <Terminal.WaitForText text="Submit" focused={true} bold={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> [exit]" row={19} />
+            <Terminal.WaitForText text="XMD REPL" focused={true} row={0} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">   Sessions" row={1} />
+            <Terminal.WaitForText text="Sessions" focused={true} row={1} />
             <Terminal.WaitForText text="New round draft" />
             <Terminal.Screenshot name="draft-72" />
           </XMD.Repl>
@@ -307,10 +308,10 @@
       </XMD.Build>
     </Let>
   </When>
-  <Then description="Tab reaches Exit after Submit, then Sessions on the surface bar. The draft stays open.">
+  <Then description="Tab reaches XMD REPL after Submit, then Sessions on the surface bar. The draft stays open.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/draft-72\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected=">   Sessions" />
+    <AssertStringIncludes actual={screen} expected="XMD REPL" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} />
@@ -328,7 +329,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -337,7 +338,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -348,10 +349,10 @@
             <Terminal.Key key="Backspace" />
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Resize columns={72} rows={20} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="Discard" row={34} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
             <Terminal.Key key="Backspace" />
@@ -365,7 +366,7 @@
   <Then description="The editor keeps the text, caret and focus at the new size.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/draft-160\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertEquals actual={/^\s*>?\s*(History|Round \d+)\b/m.test(screen)} expected={true} />
@@ -383,7 +384,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -392,7 +393,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
             <Terminal.WaitForText text="› Round 1" />
@@ -425,7 +426,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -434,7 +435,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -446,7 +447,7 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="> Keep editing" />
+            <Terminal.WaitForText text="Keep editing" focused={true} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -458,7 +459,7 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <Let as="rows" value={screen.split("\n").map(row => row.trim())} />
     <Let as="question" value={rows.indexOf("Discard this draft?")} />
-    <AssertEquals actual={rows.slice(question, question + 3)} expected={["Discard this draft?", "> Keep editing", "Discard"]} />
+    <AssertEquals actual={rows.slice(question, question + 3)} expected={["Discard this draft?", "Keep editing", "Discard"]} />
   </Then>
 </Scenario>
 
@@ -473,7 +474,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -482,7 +483,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -494,10 +495,10 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="> Keep editing" />
+            <Terminal.WaitForText text="Keep editing" focused={true} />
             <Terminal.Screenshot name="keep-Enter" />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
             <Terminal.Key key="Backspace" />
@@ -511,7 +512,7 @@
   <Then description="The prompt closes with focus and the original text restored.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={screen.includes("Discard this draft?")} />
@@ -529,7 +530,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -538,7 +539,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -550,10 +551,10 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="> Keep editing" />
+            <Terminal.WaitForText text="Keep editing" focused={true} />
             <Terminal.Screenshot name="keep-Escape" />
             <Terminal.Key key="Escape" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
             <Terminal.Key key="Backspace" />
@@ -567,7 +568,7 @@
   <Then description="The prompt closes with focus and the original text restored.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="> New round draft" />
+    <AssertStringIncludes actual={screen} expected="New round draft" />
     <AssertStringIncludes actual={screen} expected="│ First line." />
     <AssertStringIncludes actual={screen} expected="│ Second line." />
     <AssertFalse expr={screen.includes("Discard this draft?")} />
@@ -585,7 +586,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -594,7 +595,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -606,8 +607,8 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="> Keep editing" />
-            <Terminal.WaitForText text="> Keep editing" as="keep" />
+            <Terminal.WaitForText text="Keep editing" focused={true} />
+            <Terminal.WaitForText text="Keep editing" focused={true} as="keep" />
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="› Round 1" />
@@ -641,7 +642,7 @@
             <Terminal.Type text="unsent message witness" />
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -650,7 +651,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Second line." />
@@ -662,8 +663,8 @@
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.Click at={discard} />
-            <Terminal.WaitForText text="> Keep editing" />
-            <Terminal.WaitForText text="> Keep editing" as="keep" />
+            <Terminal.WaitForText text="Keep editing" focused={true} />
+            <Terminal.WaitForText text="Keep editing" focused={true} as="keep" />
             <Terminal.WaitForText text="Discard" row={keep.row + 1} as="confirm" />
             <Terminal.Click at={confirm} />
             <Terminal.WaitForText text="› Round 1" />
@@ -708,7 +709,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -717,7 +718,7 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="<HeldTax />" />
             <Terminal.WaitForText text="Submit" as="send" />
             <Terminal.Click at={send} />
@@ -783,7 +784,7 @@
           <XMD.Repl columns={size.columns} rows={size.rows}>
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text={receipt} />
             <Terminal.WaitForText text="Submit" as="submit" />
             <Terminal.Click at={submit} />
@@ -792,12 +793,12 @@
             <Terminal.WaitForText text="match." at={{row:items.row+1,column:items.column}} />
             <Terminal.WaitForText text="+ New Round" as="newRound" />
             <Terminal.Click at={newRound} />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="<HeldTax />" />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text="> Discard" />
+            <Terminal.WaitForText text="Discard" focused={true} />
             <Terminal.Key key="Tab" />
-            <Terminal.WaitForText text=">Submit" />
+            <Terminal.WaitForText text="Submit" focused={true} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="Round 2 · running" />
             <Terminal.WaitForText text="2 Live ⠋" />

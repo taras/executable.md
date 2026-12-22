@@ -26,7 +26,7 @@
         </Terminal.Region>
         <Terminal.Click at={firstClear} />
         <Terminal.WaitForText text="Clear" present={false} />
-        <Terminal.WaitForText text="> Transcript" row={1} />
+        <Terminal.WaitForText text="Transcript" focused={true} row={1} />
 
         {/* Remember a message in the unfiltered Transcript */}
         <Terminal.Region name="transcript">
@@ -36,7 +36,7 @@
         <Terminal.WaitForText text="Originating Round  Round 1" />
         <Terminal.WaitForText text="‹ Back" as="northBack" />
         <Terminal.Click at={northBack} />
-        <Terminal.WaitForText text="> [A] Count the northbound" row={northMsg.row} />
+        <Terminal.WaitForText text="[A] Count the northbound" focused={true} row={northMsg.row} />
 
         {/* Selecting a session keeps the unfiltered memory and remembers its own message */}
         <Terminal.Click at={sessionsTab} />
@@ -49,25 +49,25 @@
         <Terminal.WaitForText text="Session identity  fixture:codex:route-south" />
         <Terminal.WaitForText text="‹ Back" as="southBack" />
         <Terminal.Click at={southBack} />
-        <Terminal.WaitForText text="> [A] Read the south manifest." row={southMsg.row} />
+        <Terminal.WaitForText text="[A] Read the south manifest." focused={true} row={southMsg.row} />
 
         {/* Clear returns focus to the message the unfiltered Transcript last held */}
         <Terminal.Click at={southClear} />
         <Terminal.WaitForText text="Clear" present={false} />
-        <Terminal.WaitForText text="> [A] Count the northbound" row={northMsg.row} />
+        <Terminal.WaitForText text="[A] Count the northbound" focused={true} row={northMsg.row} />
 
         {/* Selecting the session again returns focus to its own remembered message */}
         <Terminal.Click at={sessionsTab} />
         <Terminal.Click at={southRow} />
         <Terminal.WaitForText text="Clear" />
-        <Terminal.WaitForText text="> [A] Read the south manifest." row={southMsg.row} />
+        <Terminal.WaitForText text="[A] Read the south manifest." focused={true} row={southMsg.row} />
 
         {/* Switching tabs keeps each tab's own focus */}
         <Terminal.Click at={sessionsTab} />
-        <Terminal.WaitForText text="> Codex · route review" row={southRow.row} />
+        <Terminal.WaitForText text="Codex · route review" focused={true} row={southRow.row} />
         <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
-        <Terminal.WaitForText text="> [A] Read the south manifest." row={southMsg.row} />
+        <Terminal.WaitForText text="[A] Read the south manifest." focused={true} row={southMsg.row} />
       </XMD.Repl>
     </Terminal>
   </TempDir>
@@ -106,10 +106,10 @@
 
         {/* Back restores the message at its physical row, and it stays there */}
         <Terminal.Click at={back} />
-        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
+        <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
         <File path="arrival-2">release</File>
         <Terminal.WaitForText text="jump to latest" count={1} />
-        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
+        <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
 
         {/* A tab switch returns to the same message at the same row */}
         <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
@@ -117,7 +117,7 @@
         <Terminal.WaitForText text="Codex · route review" />
         <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
-        <Terminal.WaitForText text="> [A] Parcel check 11" row={held.row} />
+        <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
         <Terminal.WaitForText text="jump to latest" count={1} />
         <Terminal.WaitForText text="jump to latest" as="jump" />
 
@@ -174,45 +174,45 @@
         <Terminal.Click at={last} />
         <Terminal.WaitForText text="Originating Round  Round 7" />
         <Terminal.Key key="Escape" />
-        <Terminal.WaitForText text="> [A] Final dispatch note." row={last.row} />
+        <Terminal.WaitForText text="[A] Final dispatch note." focused={true} row={last.row} />
 
         <Each
           in={[
-            "> ── Round 7",
-            "> ── Round 6",
-            "> [A] Recount: Count the north",
-            "> ── Round 5",
-            "> ── Round 4",
-            "> [A] Compare north dispatch",
-            "> ── Round 3",
-            "> ── Round 2",
-            "> [A] Count the northbound",
-            "> ── Round 1",
+            "── Round 7",
+            "── Round 6",
+            "[A] Recount: Count the north",
+            "── Round 5",
+            "── Round 4",
+            "[A] Compare north dispatch",
+            "── Round 3",
+            "── Round 2",
+            "[A] Count the northbound",
+            "── Round 1",
           ]}
           let="focused"
         >
           <Terminal.Key key="ArrowUp" />
-          <Terminal.WaitForText text={focused} />
+          <Terminal.WaitForText text={focused} focused={true} />
         </Each>
         <Terminal.WaitForText text="Final dispatch note." present={false} />
 
         <Each
           in={[
-            "> [A] Count the northbound",
-            "> ── Round 2",
-            "> ── Round 3",
-            "> [A] Compare north dispatch",
-            "> ── Round 4",
-            "> ── Round 5",
-            "> [A] Recount: Count the north",
-            "> ── Round 6",
-            "> ── Round 7",
-            "> [A] Final dispatch note.",
+            "[A] Count the northbound",
+            "── Round 2",
+            "── Round 3",
+            "[A] Compare north dispatch",
+            "── Round 4",
+            "── Round 5",
+            "[A] Recount: Count the north",
+            "── Round 6",
+            "── Round 7",
+            "[A] Final dispatch note.",
           ]}
           let="focused"
         >
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text={focused} />
+          <Terminal.WaitForText text={focused} focused={true} />
         </Each>
         <Terminal.WaitForText text="── Round 1" present={false} />
       </XMD.Repl>

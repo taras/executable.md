@@ -139,6 +139,9 @@ export type ReplAction =
    */
   | { readonly kind: "toggle-follow" }
   | { readonly kind: "toggle-usage" }
+  /** Open the details under the XMD REPL button. */
+  | { readonly kind: "open-details" }
+  | { readonly kind: "close-details" }
   | { readonly kind: "stop-sidekick" }
   | { readonly kind: "remove-sidekick-message"; readonly message: string }
   | { readonly kind: "resume-sidekick-queue" }

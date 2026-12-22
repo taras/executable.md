@@ -31,12 +31,14 @@ import { useIssueTrackerServer } from "../../../git/tests/support/issue-tracker-
 import type { IssueTrackerServer } from "../../../git/tests/support/issue-tracker-server.ts";
 import { credential } from "../../../git/tests/support/issue-tracker-server.ts";
 import {
+  replOpened,
   allocate,
   focusPtyDraft,
   headSettled,
   settledEntry,
   showing,
   showingAcross,
+  leaveRepl,
 } from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
@@ -163,7 +165,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
       inside(["repl", "--deny-all", "--github-base-url", "https://unused.invalid"], credential()),
       home,
     );
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
 
     // Typed as a person types it: one paste carrying newlines, then Enter.
     yield* focusPtyDraft(first, ACT_MS);
@@ -183,7 +185,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
     // And the write after the question has not happened.
     yield* showing(first, "waiting for an answer", ACT_MS);
 
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
@@ -228,7 +230,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
       ),
       home,
     );
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     yield* showing(second, "waiting for an answer", ACT_MS);
     expect(creates(server)).toBe(1);
     expect(yield* exists(join(home, "after.md"))).toBe(false);
@@ -250,7 +252,7 @@ export function replIssuesJourney(repl: ReplCommand): Operation<void> {
 
     // The outcome mark precedes teardown; Exit moves when settling finishes.
     yield* headSettled(second, 1, ACT_MS);
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });
 }
@@ -289,7 +291,7 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
       ].join("; ");
 
     const first = yield* allocate(inside(["repl", "--deny-all"]), home);
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
     yield* focusPtyDraft(first, ACT_MS);
     yield* first.type(ENTRY);
     yield* sleep(500);
@@ -303,13 +305,13 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
 
     // Left while the request is in flight: the entry is cancelled and the
     // command still prints the location it ended at.
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
     release.resolve();
 
     const second = yield* allocate(inside(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     // The same owner and the same site, so the same key: the adapter finds its
     // own mark on the issue that is already there and adopts it.
     yield* showingAcross(second, `filed at ${TRACKER}/issues/1`, ACT_MS);
@@ -318,7 +320,7 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
 
     // Printed output precedes Elicit: its answer control moves Exit in the footer.
     yield* showing(second, "[answer]", ACT_MS);
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });
 }
@@ -343,7 +345,7 @@ export function replIssuesUnsupported(repl: ReplCommand): Operation<void> {
     ].join("; ");
 
     const pty = yield* allocate(line, home);
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     yield* focusPtyDraft(pty, ACT_MS);
     yield* pty.type(ENTRY);
     yield* sleep(500);
@@ -355,7 +357,7 @@ export function replIssuesUnsupported(repl: ReplCommand): Operation<void> {
     // that would have installed a lifecycle, not the operator's configuration.
     expect(server.requests).toEqual([]);
 
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }

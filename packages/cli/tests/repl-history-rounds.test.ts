@@ -259,7 +259,7 @@ function* frame(scene: Scene, state: ReplState, expected: Expected): Operation<O
     history: observed.keys.includes("footer:history"),
     live: observed.keys.includes("footer:live"),
   }).toEqual(expected);
-  expect(observed.keys).toContain("footer:exit");
+  expect(observed.keys).toContain("identity:repl");
   if (observed.keys.some((key) => key.startsWith("rail:"))) {
     assertRailBounds(observed, size);
   }
@@ -520,7 +520,7 @@ describe("History round controls", () => {
         kind: "reveal",
         key: "footer:history",
       });
-      expect(blank.keys).toContain("footer:exit");
+      expect(blank.keys).toContain("identity:repl");
       expect(presenter.grid.rows().filter((row) => row.includes("Positions"))).toEqual([]);
 
       const scene = sceneOf(presenter, settled, size);
@@ -545,8 +545,8 @@ describe("History round controls", () => {
       const answering = yield* presenter.commit(viewOf(asking, question));
       expect(answering.keys).not.toContain("footer:history");
       expect(answering.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
-      expect(answering.keys).toContain("footer:exit");
-      const exit = answering.nodeOf("footer:exit");
+      expect(answering.keys).toContain("identity:repl");
+      const exit = answering.nodeOf("identity:repl");
       expect(answering.targets.some((one) => one.node === exit)).toBe(true);
       expect(presenter.grid.rows().filter((row) => row.includes("Positions"))).toEqual([]);
     }

@@ -56,8 +56,13 @@ function scopeOf(region: Region | undefined): ScreenScope | undefined {
 }
 
 function* wait(page: ReplPage, command: Extract<Command, { action: "wait" }>): Operation<unknown> {
-  if (command.at !== undefined || command.row !== undefined || command.bold !== undefined) {
-    throw unanswered("a wait by cell, row or weight");
+  if (
+    command.at !== undefined ||
+    command.row !== undefined ||
+    command.bold !== undefined ||
+    command.holdsFocus !== undefined
+  ) {
+    throw unanswered("a wait by cell, row, weight or focus");
   }
   const scope = scopeOf(command.region);
   const holds = (reading: ScreenReading): boolean => {

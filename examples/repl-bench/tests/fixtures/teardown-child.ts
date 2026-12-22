@@ -8,29 +8,14 @@
  * Sidekick command line the outer test samples; `ps` forwards the real `ps`.
  */
 import { ensureDir, exists, readdir, writeTextFile } from "@effectionx/fs";
-import {
-  all,
-  ensure,
-  exit,
-  main,
-  resource,
-  run,
-  suspend,
-  until,
-} from "effection";
+import { all, ensure, exit, main, resource, run, suspend, until } from "effection";
 import type { Operation } from "effection";
 import { open, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
 export const Double = z.object({
-  mode: z.enum([
-    "missing-reason",
-    "pass",
-    "ps-failure",
-    "output-rejection",
-    "held-sample",
-  ]),
+  mode: z.enum(["missing-reason", "pass", "ps-failure", "output-rejection", "held-sample"]),
   token: z.string(),
   directory: z.string(),
   launch: z.array(z.string()),
@@ -85,10 +70,7 @@ function* emit(
   emitted.push(bytes);
 }
 
-function useProcess(
-  args: string[],
-  stdout: "piped" | "null",
-): Operation<Deno.ChildProcess> {
+function useProcess(args: string[], stdout: "piped" | "null"): Operation<Deno.ChildProcess> {
   return resource(function* (provide) {
     let process: Deno.ChildProcess | undefined;
     yield* ensure(function* () {
@@ -126,31 +108,16 @@ function* waitForSighting(gate: string, ppid: number, pid: number) {
 
 function* repl(double: Double) {
   const worker = yield* useProcess(
-    [
-      ...double.launch,
-      "worker",
-      double.entry,
-      "test-agent",
-      "--connect",
-      double.token,
-    ],
+    [...double.launch, "worker", double.entry, "test-agent", "--connect", double.token],
     "null",
   );
   yield* waitForSighting(join(double.directory, "gate"), Deno.pid, worker.pid);
   worker.kill();
   yield* until(worker.status);
-  yield* emit(
-    Deno.stdout.writable,
-    [],
-    encoder.encode(JSON.stringify({ worker: worker.pid })),
-  );
+  yield* emit(Deno.stdout.writable, [], encoder.encode(JSON.stringify({ worker: worker.pid })));
 }
 
-function* launchRepl(
-  double: Double,
-  record: z.infer<typeof ChildRecord>,
-  reason?: string,
-) {
+function* launchRepl(double: Double, record: z.infer<typeof ChildRecord>, reason?: string) {
   const process = yield* useProcess([...double.launch, "repl"], "piped");
   const output = yield* until(process.output());
   const { worker } = z
@@ -180,46 +147,21 @@ function* child(double: Double) {
   };
   yield* ensure(function* () {
     if (double.mode === "ps-failure") {
-      yield* emit(
-        Deno.stdout.writable,
-        stdout,
-        channelBytes(double.token, "stdout", "tail"),
-      );
-      yield* emit(
-        Deno.stderr.writable,
-        stderr,
-        channelBytes(double.token, "stderr", "tail"),
-      );
+      yield* emit(Deno.stdout.writable, stdout, channelBytes(double.token, "stdout", "tail"));
+      yield* emit(Deno.stderr.writable, stderr, channelBytes(double.token, "stderr", "tail"));
     }
-    yield* until(
-      writeFile(join(double.directory, "emitted-stdout.bin"), concat(stdout)),
-    );
-    yield* until(
-      writeFile(join(double.directory, "emitted-stderr.bin"), concat(stderr)),
-    );
-    yield* writeTextFile(
-      join(double.directory, "record.json"),
-      JSON.stringify(record),
-    );
+    yield* until(writeFile(join(double.directory, "emitted-stdout.bin"), concat(stdout)));
+    yield* until(writeFile(join(double.directory, "emitted-stderr.bin"), concat(stderr)));
+    yield* writeTextFile(join(double.directory, "record.json"), JSON.stringify(record));
   });
-  yield* emit(
-    Deno.stdout.writable,
-    stdout,
-    channelBytes(double.token, "stdout", "head"),
-  );
-  yield* emit(
-    Deno.stderr.writable,
-    stderr,
-    channelBytes(double.token, "stderr", "head"),
-  );
+  yield* emit(Deno.stdout.writable, stdout, channelBytes(double.token, "stdout", "head"));
+  yield* emit(Deno.stderr.writable, stderr, channelBytes(double.token, "stderr", "head"));
   if (double.mode === "ps-failure") {
     yield* writeTextFile(join(double.directory, "ready"), "");
     yield* suspend();
   }
   const scripted = double.mode === "pass" ? scriptedReasons : [undefined];
-  const repls = yield* all(
-    scripted.map((reason) => launchRepl(double, record, reason)),
-  );
+  const repls = yield* all(scripted.map((reason) => launchRepl(double, record, reason)));
   if (double.mode === "output-rejection" || double.mode === "held-sample") {
     yield* suspend();
   }
@@ -232,31 +174,19 @@ function* child(double: Double) {
       lines.push(`${reason}`, `Evidence: ${evidence}`);
     }
   } else {
-    lines.push(
-      ...reasons.filter((reason) => reason !== omittedReason),
-      ...scriptedReasons,
-    );
+    lines.push(...reasons.filter((reason) => reason !== omittedReason), ...scriptedReasons);
   }
-  yield* emit(
-    Deno.stdout.writable,
-    stdout,
-    encoder.encode(`${lines.join("\n")}\n`),
-  );
+  yield* emit(Deno.stdout.writable, stdout, encoder.encode(`${lines.join("\n")}\n`));
   yield* exit(1);
 }
 
 /** In `ps-failure` mode, forward until one sample follows the child's readiness, then refuse. */
 function* refuses(double: Double) {
-  if (
-    double.mode !== "ps-failure" ||
-    !(yield* exists(join(double.directory, "ready")))
-  ) {
+  if (double.mode !== "ps-failure" || !(yield* exists(join(double.directory, "ready")))) {
     return false;
   }
   try {
-    const marker = yield* until(
-      open(join(double.directory, "forwarded-after-ready"), "wx"),
-    );
+    const marker = yield* until(open(join(double.directory, "forwarded-after-ready"), "wx"));
     yield* until(marker.close());
     return false;
   } catch {
@@ -270,11 +200,7 @@ function* ps(double: Double, args: string[]) {
   yield* writeTextFile(join(runs, `${Deno.pid}.started`), "");
   yield* ensure(() => writeTextFile(join(runs, `${Deno.pid}.ended`), ""));
   if (yield* refuses(double)) {
-    yield* emit(
-      Deno.stderr.writable,
-      [],
-      encoder.encode(`ps double refused ${double.token}\n`),
-    );
+    yield* emit(Deno.stderr.writable, [], encoder.encode(`ps double refused ${double.token}\n`));
     yield* exit(1);
   }
   const snapshot = yield* until(
@@ -286,10 +212,7 @@ function* ps(double: Double, args: string[]) {
   const gate = join(double.directory, "gate");
   for (const name of yield* readdir(gate)) {
     const pair = name.match(/^(\d+)-(\d+)\.sock$/);
-    if (
-      pair !== null &&
-      new RegExp(`^\\s*${pair[2]}\\s+${pair[1]}\\s`, "m").test(listed)
-    ) {
+    if (pair !== null && new RegExp(`^\\s*${pair[2]}\\s+${pair[1]}\\s`, "m").test(listed)) {
       try {
         const connection = yield* until(
           Deno.connect({ transport: "unix", path: join(gate, name) }),
@@ -310,9 +233,7 @@ function* ps(double: Double, args: string[]) {
 
 if (import.meta.main) {
   await main(function* (args) {
-    const double = Double.parse(
-      JSON.parse(Deno.env.get("TEARDOWN_DOUBLE") ?? ""),
-    );
+    const double = Double.parse(JSON.parse(Deno.env.get("TEARDOWN_DOUBLE") ?? ""));
     const [role, ...rest] = args;
     if (role === "child") {
       yield* child(double);
@@ -330,9 +251,7 @@ if (import.meta.main) {
 
 // The preload controls only native collection promises; real child/status and ps remain owned.
 if (!import.meta.main && Deno.env.get("TEARDOWN_COLLECTION_GATE") === "1") {
-  const double = Double.parse(
-    JSON.parse(Deno.env.get("TEARDOWN_DOUBLE") ?? ""),
-  );
+  const double = Double.parse(JSON.parse(Deno.env.get("TEARDOWN_DOUBLE") ?? ""));
   const rejected = Promise.withResolvers<void>();
   const spawnCommand = Deno.Command.prototype.spawn;
   const collectCommand = Deno.Command.prototype.output;
@@ -351,10 +270,7 @@ if (!import.meta.main && Deno.env.get("TEARDOWN_COLLECTION_GATE") === "1") {
         run(function* () {
           const result = yield* until(status);
           yield* until(draining);
-          yield* writeTextFile(
-            join(double.directory, "status-joined"),
-            JSON.stringify(result),
-          );
+          yield* writeTextFile(join(double.directory, "status-joined"), JSON.stringify(result));
           return result;
         }),
     });
@@ -365,10 +281,7 @@ if (!import.meta.main && Deno.env.get("TEARDOWN_COLLECTION_GATE") === "1") {
         return run(function* () {
           yield* until(rejected.promise);
           Deno.kill(child.pid, 0);
-          yield* writeTextFile(
-            join(double.directory, "rejected-live"),
-            String(child.pid),
-          );
+          yield* writeTextFile(join(double.directory, "rejected-live"), String(child.pid));
           throw new Error(`controlled output rejection ${double.token}`);
         });
       },
@@ -382,9 +295,9 @@ if (!import.meta.main && Deno.env.get("TEARDOWN_COLLECTION_GATE") === "1") {
     const pendingTask = run(function* () {
       const snapshot = yield* until(captured);
       const listed = new TextDecoder().decode(snapshot.stdout);
-      const pair = listed.split("\n").find((line) =>
-        line.includes(double.token) && line.includes("test-agent --connect")
-      );
+      const pair = listed
+        .split("\n")
+        .find((line) => line.includes(double.token) && line.includes("test-agent --connect"));
       if (pair === undefined) {
         return snapshot;
       }

@@ -383,7 +383,7 @@ describe("1113: session scopes retain their restrictions", () => {
     );
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* awaitedFact("manual redirected write entry settles", function* () {
       return (yield* settledReading(page.repl)).model.entries[0]?.settled === true;
@@ -771,7 +771,7 @@ describe("1113: project selection belongs to the actual entry", () => {
     yield* pasteDraft(page, "<Cwd />");
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     page.repl.fake.script({
@@ -831,7 +831,7 @@ describe("1113: project selection belongs to the actual entry", () => {
     yield* pasteDraft(page, source);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     page.repl.fake.script({ reply: submit(source) });

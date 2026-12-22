@@ -97,7 +97,7 @@ describe("REPL focus regions: the normal screen", () => {
       }
       yield* key(page, "Alt+ArrowDown");
       expect(page.screen().shows("draft-kept-returned")).toBe(true);
-      expect(page.screen().shows("Ready for Round 1")).toBe(true);
+      expect(page.screen().admitting).toBe(true);
       yield* draftFocus(page);
       yield* key(page, "Tab");
       yield* key(page, "Backtab");
@@ -112,23 +112,23 @@ describe("REPL focus regions: the normal screen", () => {
     // History offers its launcher only once a Round has been admitted.
     yield* pasteDraft(page, "# Round one\n\nFirst reading.\n");
     yield* page.press("Submit");
-    yield* page.until("the first Round settled", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("the first Round settled", (one) => one.readyFor(2));
     yield* draftFocus(page);
     yield* key(page, "Tab");
     yield* key(page, "Tab");
     yield* key(page, "ArrowLeft");
-    expect(page.screen().shows("> SIDEKICK")).toBe(true);
+    expect(page.screen().focuses("SIDEKICK")).toBe(true);
     yield* key(page, "ArrowRight");
-    expect(page.screen().shows("> BINDINGS")).toBe(true);
+    expect(page.screen().focuses("BINDINGS")).toBe(true);
     expect(composerShown(page.screen())).toBe(true);
     expect(page.screen().shows("[refresh]")).toBe(false);
     yield* page.key("Enter");
     yield* page.until("Bindings selected", (one) => !composerShown(one));
     // The heading names the Round the submission selected.
-    for (let at = 0; at < 5 && !page.screen().shows(">Round 1"); at++) {
+    for (let at = 0; at < 5 && !page.screen().focuses("Round 1"); at++) {
       yield* key(page, "Tab");
     }
-    expect(page.screen().shows(">Round 1")).toBe(true);
+    expect(page.screen().focuses("Round 1")).toBe(true);
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
@@ -210,7 +210,7 @@ describe("REPL focus regions: Unicode caret editing", () => {
     yield* page.until("Message preserved caret", (one) => one.shows("X中!YZ"));
     expect(page.screen().shows("é中!界")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
-    expect(page.screen().shows("Ready for Round 1")).toBe(true);
+    expect(page.screen().admitting).toBe(true);
   });
 });
 
@@ -222,7 +222,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.type(Array.from({ length: 50 }, (_, at) => `Reading row ${at}`).join("\n"));
     yield* page.until("the complete source", (one) => one.shows("Reading row 49"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("the entry settled", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("the entry settled", (one) => one.readyFor(2));
     yield* draftFocus(page);
     yield* typed(page, "kept-draft");
     yield* page.type("\x073");
@@ -247,7 +247,7 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.until("the same final Output row", (one) => documentContains(one, 49));
     yield* draftFocus(page);
     expect(page.screen().shows("kept-draft")).toBe(true);
-    expect(page.screen().shows("Ready for Round 2")).toBe(true);
+    expect(page.screen().admitting).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 
@@ -303,33 +303,33 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
       yield* typed(page, `<Checklist title="Plan ${order}" steps={1} />`);
       yield* page.press("Submit", { onRow: "Discard" });
       yield* page.until(`entry ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
-      yield* page.until(`ready for entry ${order + 1}`, (one) =>
-        one.shows(`Ready for Round ${order + 1}`),
-      );
+      yield* page.until(`ready for entry ${order + 1}`, (one) => one.readyFor(order + 1));
     }
     const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
     // The Round focus shortcut reaches the heading; Enter opens the steps on
     // the History row and moves focus onto the first of them.
     yield* page.key("Ctrl+G");
     yield* page.type("3");
-    yield* page.until("the Round region focused", (one) => one.shows("> "));
-    for (let move = 0; move < 4 && !page.screen().shows("> › Round 2"); move += 1) {
+    yield* page.until("the Round region focused", (one) => one.focused.length > 0);
+    for (let move = 0; move < 4 && !page.screen().focuses("› Round 2"); move += 1) {
       yield* key(page, "Alt+ArrowUp");
     }
-    expect(page.screen().shows("> › Round 2")).toBe(true);
+    expect(page.screen().focuses("› Round 2")).toBe(true);
     yield* key(page, "Enter");
-    yield* page.until("the steps holding focus", (one) =>
-      /^\s*>\s*source\s+Checklist\s+return/.test(band(one)),
+    yield* page.until(
+      "the steps holding focus",
+      (one) => /^\s*source\s+Checklist\s+return/.test(band(one)) && one.focusedAt(-2) === "source",
     );
     expect(page.screen().shows("[close]")).toBe(false);
     yield* key(page, "ArrowRight");
-    expect(band(page.screen())).toMatch(/>\s*Checklist/);
+    expect(page.screen().focusedAt(-2)).toBe("Checklist");
     yield* key(page, "Enter");
     yield* page.until("the nested reading", (one) => one.shows("› Checklist"));
-    expect(band(page.screen())).toMatch(/^\s*source\s*>\s*Checklist\s+return/);
+    expect(band(page.screen())).toMatch(/^\s*source\s+Checklist\s+return/);
+    expect(page.screen().focusedAt(-2)).toBe("Checklist");
     expect(page.screen().shows("Plan 2")).toBe(true);
     yield* key(page, "ArrowDown");
-    expect(page.screen().rows.at(-1)).toMatch(/^\s*>\s*Round 2/);
+    expect(page.screen().focusedAt(-1)).toBe("Round 2");
     yield* key(page, "Enter");
     yield* page.until("steps hidden", (one) => !band(one).includes("Checklist"));
     expect(page.screen().rows.at(-1)).toContain("1 ✓");
@@ -448,6 +448,7 @@ describe("REPL focus regions: owned composition invariants", () => {
         "sidekick:anchor",
         "sidekick:message",
         "footer:history",
+        "identity:repl",
         "conversation:tab:sessions",
         "work:crumbs",
         "draft:new",
@@ -466,6 +467,7 @@ describe("REPL focus regions: owned composition invariants", () => {
       expect(back).toEqual([
         "work:crumbs",
         "conversation:tab:sessions",
+        "identity:repl",
         "footer:history",
         "sidekick:message",
         "sidekick:anchor",
@@ -712,7 +714,7 @@ describe("REPL focus regions: Sidekick reading keys", () => {
     yield* key(page, "ArrowUp");
     expect(page.screen().shows("message kept")).toBe(true);
     expect(page.screen().shows("draft kept")).toBe(true);
-    expect(page.screen().shows("Ready for Round 1")).toBe(true);
+    expect(page.screen().admitting).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(1);
   });
 });

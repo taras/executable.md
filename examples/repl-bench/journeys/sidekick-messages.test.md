@@ -63,7 +63,9 @@
           <Let as="session" value={held[0].session} />
           <AssertEquals actual={typeof session === "string" && session.length > 0} expected={true} />
           <File path="first-session">{session}</File>
-          <Terminal.WaitForText text="[exit]" as="exit" />
+          <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
+          <Terminal.Click at={details} />
+          <Terminal.WaitForText text="Exit REPL" as="exit" />
           <Terminal.Click at={exit} />
         </XMD.Repl>
         <AssertEquals actual={closed.exitCode} expected={0} />

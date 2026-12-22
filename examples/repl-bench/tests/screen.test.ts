@@ -14,6 +14,11 @@ function ink(colour: number, text: string): string {
   return `\x1b[38;2;${colour >> 16};${(colour >> 8) & 255};${colour & 255}m${text}\x1b[39m`;
 }
 
+/** A label drawn the way the control holding focus is. */
+function focusedLabel(text: string): string {
+  return paint(REPL_PALETTE.highlightSurface, `\x1b[1;4m${text}`);
+}
+
 /** Three rows of a box drawn with one edge colour, holding this text, at this indent. */
 function boxed(edge: number, text: string, indent: number, width: number): string[] {
   const inner = width - 2;
@@ -36,7 +41,11 @@ Deno.test("finds the composer's bordered input whatever it holds, and reads focu
     [REPL_PALETTE.focus, "Hello World!", true],
     [REPL_PALETTE.muted, "Hello World!", false],
   ] satisfies readonly (readonly [number, string, boolean])[]) {
-    const { backend, screen } = screenOf(["   ∞   Send ", ...boxed(edge, held, 1, 40), "  [exit]"]);
+    const { backend, screen } = screenOf([
+      "   ∞   Send ",
+      ...boxed(edge, held, 1, 40),
+      "  History",
+    ]);
     try {
       assert.deepEqual(screen.box("sidekick-composer"), { top: 2, bottom: 3, left: 2, right: 40 });
       assert.equal(screen.composerFocused, focused);
@@ -99,7 +108,7 @@ Deno.test("finds the Sidekick tab below a notice that names the Sidekick", () =>
 
     const surfaces =
       paint(REPL_PALETTE.paneHeaderSurface, "     Sessions      Entries  ") +
-      paint(REPL_PALETTE.selectedSurface, "  * Sidekick");
+      paint(REPL_PALETTE.highlightSurface, "  * Sidekick");
     backend.feed(encoder.encode(surfaces));
     assert.deepEqual(viewport(backend, size).sidekickControl(), { row: 2, column: 32 });
   } finally {
@@ -140,7 +149,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
   const { backend, screen } = screenOf([
     " XMD REPL",
     "    Sessions    * Rounds      Sidekick",
-    "   › DemoTotals " + ink(REPL_PALETTE.focus, "> ") + "› DemoSalesTax",
+    "   › DemoTotals   " + focusedLabel("› DemoSalesTax"),
     "                                                   " + ink(REPL_PALETTE.focus, "Completed"),
     "",
     "  │  Sales tax: $1.60",
@@ -154,7 +163,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
       "› DemoTotals › DemoSalesTax                                                    Completed",
     );
     assert.equal(pane.body, "\n  │  Sales tax: $1.60");
-    assert.deepEqual(pane.focus, { row: 2, column: 16 });
+    assert.deepEqual(pane.focus, { row: 2, column: 18 });
     assert.deepEqual(pane.control, { row: 3, column: 51 });
     assert.equal(pane.controlForeground, REPL_PALETTE.focus);
   } finally {
@@ -162,7 +171,7 @@ Deno.test("reads a narrow pinned definition beneath a wrapped heading and above 
   }
 });
 
-Deno.test("classifies startup timeout between silence, blank current screen, and incomplete markers", () => {
+Deno.test("classifies startup timeout between silence, blank current screen, and a missing button", () => {
   const cases: readonly {
     readonly bytes?: string;
     readonly expected: string | undefined;
@@ -196,17 +205,28 @@ Deno.test("classifies startup timeout between silence, blank current screen, and
     },
     {
       bytes: "\u001b[?1049h XMD REPL",
-      expected: 'Timed out waiting for the REPL screen: visible screen missing "[exit]"',
+      expected:
+        'Timed out waiting for the REPL screen: visible screen missing the "XMD REPL" button',
     },
     {
       bytes: "\u001b[?1049h [exit]",
-      expected: 'Timed out waiting for the REPL screen: visible screen missing "XMD REPL"',
+      expected:
+        'Timed out waiting for the REPL screen: visible screen missing the "XMD REPL" button',
     },
     {
       bytes: "\u001b[?1049h Loading workspace...",
       expected:
-        'Timed out waiting for the REPL screen: visible screen missing "XMD REPL" and "[exit]"',
+        'Timed out waiting for the REPL screen: visible screen missing the "XMD REPL" button',
     },
+    {
+      bytes: `\u001b[?1049h${paint(REPL_PALETTE.buttonSurface, " XMD REPL ")}`,
+      expected: undefined,
+    },
+    {
+      bytes: `\u001b[?1049h${paint(REPL_PALETTE.highlightSurface, " XMD REPL ")}`,
+      expected: undefined,
+    },
+    // A build from before the button, held beside this one for comparison.
     {
       bytes: "\u001b[?1049h XMD REPL\r\n[exit]",
       expected: undefined,

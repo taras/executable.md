@@ -28,12 +28,14 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  replOpened,
   allocate,
   focusPtyDraft,
   headSettled,
   settledEntry,
   showing,
   showingAcross,
+  leaveRepl,
 } from "./pty.ts";
 import type { Pty } from "./pty.ts";
 
@@ -191,7 +193,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(checkout)} && ${repl(args)}`;
 
     const first = yield* allocate(inside(["repl", "--deny-all"]), home);
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
 
     // Typed as a person types it: one paste carrying newlines, then Enter.
     yield* focusPtyDraft(first, ACT_MS);
@@ -214,8 +216,8 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // is answered rather than on the surface behind it.
     yield* showing(first, "waiting for an answer", ACT_MS);
 
-    // Left through [exit], with the question still open.
-    yield* click(first, "[exit]");
+    // Left through Exit REPL, with the question still open.
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
@@ -226,7 +228,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
 
     // Reopened at the live head, in the same data root.
     const second = yield* allocate(inside(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     // The question is offered again, which is what says the unfinished entry
     // started once rather than being replayed into a settled state.
     yield* showing(second, "waiting for an answer", ACT_MS);
@@ -257,7 +259,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // The suffix write executed, for the first time, on the answer.
     yield* holding(join(checkout, "after.md"), "continued");
 
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
 
     // A separate new entry, opened at the same location: its read is new work,
@@ -270,7 +272,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     // focus defect the enum above is clicked for, and typing through it is not
     // what this journey is about.
     const third = yield* allocate(inside(["repl", location, "--deny-all"]), home);
-    yield* showing(third, "[exit]", REACH_MS);
+    yield* replOpened(third, REACH_MS);
     yield* focusPtyDraft(third, ACT_MS);
     yield* third.type(LIVE_READ);
     yield* sleep(500);
@@ -279,7 +281,7 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     yield* settledEntry(third, 2, "ok", ACT_MS);
     yield* headSettled(third, 2, ACT_MS);
 
-    yield* click(third, "[exit]");
+    yield* leaveRepl(third);
     expect(yield* ended(third)).toBe(0);
   });
 }
@@ -452,7 +454,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
       outside(["repl", "--deny-all", ...(through === "worktree" ? ["--allow-absolute"] : [])]),
       home,
     );
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
     yield* focusPtyDraft(first, ACT_MS);
     yield* first.type(managedEntry(through, origin));
     yield* sleep(500);
@@ -472,7 +474,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     expect(yield* exists(join(working, "after.md"))).toBe(false);
     yield* showing(first, "waiting for an answer", ACT_MS);
 
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
@@ -481,7 +483,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* writeTextFile(join(working, "obsolete.md"), "back again");
 
     const second = yield* allocate(outside(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     yield* showing(second, "waiting for an answer", ACT_MS);
 
     // No completed operation ran again — the selection included. A reselected
@@ -503,7 +505,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     // checkout the restored placement named.
     yield* holding(join(working, "after.md"), "continued");
 
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
 
     // A separate new entry, selecting the same placement afresh: its selection
@@ -518,7 +520,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
       ]),
       home,
     );
-    yield* showing(third, "[exit]", REACH_MS);
+    yield* replOpened(third, REACH_MS);
     yield* focusPtyDraft(third, ACT_MS);
     yield* third.type(managedLiveRead(through, origin));
     yield* sleep(500);
@@ -527,7 +529,7 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* settledEntry(third, 2, "ok", ACT_MS);
     yield* headSettled(third, 2, ACT_MS);
 
-    yield* click(third, "[exit]");
+    yield* leaveRepl(third);
     expect(yield* ended(third)).toBe(0);
   });
 }
@@ -548,7 +550,7 @@ export function replUnsupportedSelection(repl: ReplCommand): Operation<void> {
     const away = join(home, "away");
     yield* until(mkdir(away, { recursive: true }));
     const pty = yield* allocate(`cd ${shellQuote(away)} && ${repl(["repl", "--deny-all"])}`, home);
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     yield* focusPtyDraft(pty, ACT_MS);
     yield* pty.type(
       [
@@ -566,7 +568,7 @@ export function replUnsupportedSelection(repl: ReplCommand): Operation<void> {
     // Nothing was placed: no managed layout was created at all.
     expect(yield* exists(join(home, ".xmd", "repositories", "repositories"))).toBe(false);
 
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }
@@ -587,7 +589,7 @@ export function replOrdinaryFileWork(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(checkout)} && ${repl(["repl", "--deny-all"])}`,
       home,
     );
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     yield* focusPtyDraft(pty, ACT_MS);
     yield* pty.type(ENTRY);
     yield* sleep(500);
@@ -601,7 +603,7 @@ export function replOrdinaryFileWork(repl: ReplCommand): Operation<void> {
     expect(yield* exists(join(checkout, "after.md"))).toBe(false);
 
     yield* showing(pty, "[answer]", ACT_MS);
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }
@@ -822,7 +824,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
       open(["repl", "--deny-all", ...(through === "worktree" ? ["--allow-absolute"] : [])]),
       home,
     );
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
     yield* focusPtyDraft(first, ACT_MS);
     yield* first.type(gitEntry(through, origin));
     yield* sleep(500);
@@ -849,7 +851,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // below say something.
     expect((yield* logged(shim.log)).length > 0).toBe(true);
 
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
 
@@ -873,7 +875,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     yield* writeTextFile(shim.log, "");
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     yield* showing(second, "waiting for an answer", ACT_MS);
 
     // No completed operation ran again, and no `git` ran at all — not a
@@ -895,7 +897,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The suffix write executed, for the first time, on the answer.
     yield* holding(join(working, "after.md"), "continued");
 
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
 
     // A separate new entry: its Add and its Commit are new work, so they stage
@@ -909,7 +911,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
       ]),
       home,
     );
-    yield* showing(third, "[exit]", REACH_MS);
+    yield* replOpened(third, REACH_MS);
     yield* focusPtyDraft(third, ACT_MS);
     yield* third.type(gitLiveCommit(through, origin));
     yield* sleep(500);
@@ -926,7 +928,7 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // The commit and its output precede completion, which removes footer controls.
     yield* settledEntry(third, 2, "ok", ACT_MS);
     yield* headSettled(third, 2, ACT_MS);
-    yield* click(third, "[exit]");
+    yield* leaveRepl(third);
     expect(yield* ended(third)).toBe(0);
   });
 }
@@ -954,7 +956,7 @@ export function replUnsupportedGit(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(checkout)} && ${shim.prefix} ${repl(["repl", "--deny-all"])}`,
       home,
     );
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     // All three in one printing region, because an absent provider is an
     // ordinary refusal a region recovers: each of them reports, and the
     // ordinary file work after them still runs.
@@ -983,7 +985,7 @@ export function replUnsupportedGit(repl: ReplCommand): Operation<void> {
 
     yield* settledEntry(pty, 1, "ok", ACT_MS);
     yield* headSettled(pty, 1, ACT_MS);
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }

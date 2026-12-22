@@ -9,7 +9,8 @@
       <Terminal.Type text={'<AgentProvider name="north" defaultAgent="Codex"><Session name="cap"><Prompt text={"\\n\\n  Count every northbound carton and crate on dock four. END-1771\\nSECOND-CAP-1771 stays in the event."} /></Session><Session name="wide"><Prompt text={"Wide ' + "\\u754c".repeat(40) + ' END-WIDE-1771\\nSECOND-WIDE-1771 stays in the event."} /></Session></AgentProvider>'} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
-      <Terminal.WaitForText text="Ready for Round 2" />
+      <Terminal.WaitForText text="1 Live ✓" />
+      <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
 
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Sessions" row={1} as="surface" />
@@ -39,7 +40,7 @@
       <Terminal.WaitForText text="SECOND-WIDE-1771 stays in the event." />
       <Terminal.Screenshot name="first-line-event-compact" />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text={"> [A] Wide " + "\u754c".repeat(29) + "\u2026"} endOfLine={true} row={wide.row} />
+      <Terminal.WaitForText text={"[A] Wide " + "\u754c".repeat(29) + "\u2026"} focused={true} endOfLine={true} row={wide.row} />
     </XMD.Repl>
   </TempDir>
 </Test>

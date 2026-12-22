@@ -23,25 +23,27 @@
 
       {/* Keyboard-only entry into Transcript: Tab -> Round 1 heading -> Tab -> Sessions -> ArrowRight -> Transcript */}
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text=">Round 1" />
+      <Terminal.WaitForText text="Round 1" focused={true} />
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Sessions" />
+      <Terminal.WaitForText text="Sessions" focused={true} />
       <Terminal.Key key="ArrowRight" />
-      <Terminal.WaitForText text="> Transcript" />
+      <Terminal.WaitForText text="Transcript" focused={true} />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="[A] [north] turn-12" />
         <Terminal.WaitForText text="[A] [north] turn-00" present={false} />
       </Terminal.Region>
 
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> [A] [north] turn-04" />
+      <Terminal.WaitForText text="Show token usage" focused={true} />
+      <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="[A] [north] turn-04" focused={true} />
       <Each in={["03", "02", "01", "00"]} let="turn">
         <Terminal.Key key="ArrowUp" />
-        <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
+        <Terminal.WaitForText text={"[A] [north] turn-" + turn} focused={true} />
       </Each>
       <Each in={["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"]} let="turn">
         <Terminal.Key key="ArrowDown" />
-        <Terminal.WaitForText text={"> [A] [north] turn-" + turn} />
+        <Terminal.WaitForText text={"[A] [north] turn-" + turn} focused={true} />
       </Each>
 
       <Terminal.Region name="sidekick-composer">
@@ -75,16 +77,16 @@
     <Repl.Focus.RightReading />
     <ReplBench.Key key="Home" />
     <ReplBench.WaitForText text="│[U] Initialize this" />
-    <Each in={["> [S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => [">│[U] turn-"+turn,"> [S] Reply witness "+turn+"."])]} let="focused">
+    <Each in={["[S] Scripted Sidekick ready.",...["00","01","02","03","04","05","06","07","08","09","10","11","12"].flatMap((turn) => ["│[U] turn-"+turn,"[S] Reply witness "+turn+"."])]} let="focused">
       <Loop max={3}>
         <Try>
-          <ReplBench.WaitForText text={focused} timeout="300ms" />
+          <ReplBench.WaitForText text={focused} focused={true} timeout="300ms" />
           <Break />
           <Catch></Catch>
         </Try>
         <ReplBench.Key key="Alt+ArrowDown" />
         <Try>
-          <ReplBench.WaitForText text={focused} timeout="1s" />
+          <ReplBench.WaitForText text={focused} focused={true} timeout="1s" />
           <Break />
           <Catch>
             <Repl.Focus.RightReading />

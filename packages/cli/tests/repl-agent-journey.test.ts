@@ -878,7 +878,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
       yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 2\s/);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 2\s/);
 
       yield* page.until(
         "both replies",
@@ -1080,27 +1080,25 @@ describe("J3 — durable truth, and a cold process over it", () => {
       expect(settledAgentTurns(frozen)).toHaveLength(1);
 
       // A frozen reading offers no History launcher, so the History shortcut is
-      // unavailable: its digit leaves the hints open and lands on neither Exit
-      // nor token usage.
+      // unavailable: its digit leaves the hints open and lands on neither the
+      // footer nor the XMD REPL button.
       yield* page.key("Ctrl+G");
       const hinted = yield* page.until("focus hints", (frame) => frame.shows("[2]"));
       expect(hinted.shows("[8]")).toBe(false);
       yield* page.type("8");
       yield* page.type("2");
       const transcript = yield* page.until("hints dismissed", (frame) => !frame.shows("[2]"));
-      expect(transcript.rows.at(-1)).not.toContain("> [exit]");
-      expect(transcript.rows.at(-1)).not.toMatch(/> 3 Live/);
-      expect(transcript.shows("> [ ] Show token usage")).toBe(false);
-      // Backwards from the Transcript is the footer, whose numbered Live comes
-      // before Exit.
+      expect(transcript.focusedAt(-1)).toBeUndefined();
+      expect(transcript.focuses("XMD REPL")).toBe(false);
+      // Backwards from the Transcript is the XMD REPL button, and then the
+      // footer's numbered Live.
       yield* page.key("Backtab");
-      const footer = yield* page.until("the footer focused", (frame) =>
-        /> (\[exit\]|3 Live)/.test(frame.rows.at(-1) ?? ""),
+      yield* page.until("the XMD REPL button focused", (frame) => frame.focuses("XMD REPL"));
+      yield* page.key("Backtab");
+      yield* page.until(
+        "Live focused",
+        (frame) => frame.focusedAt(-1)?.startsWith("3 Live") === true,
       );
-      if (footer.rows.at(-1)?.includes("> [exit]") === true) {
-        yield* page.key("ArrowLeft");
-      }
-      yield* page.until("Live focused", (frame) => /> 3 Live/.test(frame.rows.at(-1) ?? ""));
       expect(readingRetained(page.screen())).toBe(true);
       yield* page.key("Enter");
 
@@ -1113,14 +1111,14 @@ describe("J3 — durable truth, and a cold process over it", () => {
           frame.shows("── Round 3") &&
           frame.shows(replies[2]),
       );
-      expect(head.rows.at(-1)).toMatch(/> 3 Live/);
+      expect(head.focusedAt(-1)).toMatch(/^3 Live/);
       for (const size of [{ columns: 200, rows: 61 }, TALL]) {
         yield* page.resize(size);
         const kept = yield* page.until(
           `the Round 3 reading at ${size.columns}x${size.rows}`,
           (frame) => frame.rows.length === size.rows,
         );
-        expect(kept.rows.at(-1)).toMatch(/> 3 Live/);
+        expect(kept.focusedAt(-1)).toMatch(/^3 Live/);
         expect(kept.shows("› Round 3")).toBe(true);
         expect(kept.shows("── Round 3")).toBe(true);
       }
@@ -1228,7 +1226,7 @@ describe("J2 — three conversations at once, through the terminal", () => {
       const standing = conversationFilter(page.screen());
 
       yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 1\s/);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*Round 1\s/);
       expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);
@@ -1490,7 +1488,7 @@ describe("X1 — how this command ends, with work still in flight", () => {
     });
   });
 
-  it("UI2: [exit] while a request is waiting denies nothing and answers nothing", function* () {
+  it("UI2: Exit REPL while a request is waiting denies nothing and answers nothing", function* () {
     const fake = createFakeAcp();
     fake.script({ reply: PARTIAL, requestsTool: "rm -rf /", manual: true });
     const hostRoot = yield* untilResolved(mkdtemp(join(tmpdir(), "xmd-repl-journey-")));
@@ -1499,7 +1497,7 @@ describe("X1 — how this command ends, with work still in flight", () => {
       const page = yield* inFlight(fake, hostRoot, "rm -rf /");
       const before = recorded(yield* journal(hostRoot));
 
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* ending(page);
 
       expect(fake.decisions).toEqual([]);
@@ -1680,7 +1678,7 @@ function* submitted(page: ReplPage, text: string, order: number): Operation<void
   yield* pasteDraft(page, text);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Send focused", (frame) => frame.shows(">Submit"));
+  yield* page.until("Send focused", (frame) => frame.focuses("Submit"));
   yield* page.key("Enter");
   yield* page.until(
     `the draft becoming entry ${order}`,
@@ -2008,7 +2006,7 @@ function readingRetained(one: ScreenReading): boolean {
 function sessionTurns(one: ScreenReading): string[] {
   return one.rows
     .map((row) => row.split("│", 1)[0] ?? "")
-    .filter((row) => /^\s*(?:[*>] )?\[A\] /.test(row));
+    .filter((row) => /^\s*(?:\* )?\[A\] /.test(row));
 }
 
 /** Both Plan prompts reuse one recorded participant. Read its long replies through the terminal. */

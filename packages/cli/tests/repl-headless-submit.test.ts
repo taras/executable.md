@@ -25,6 +25,7 @@ import { useSecretScannerFactory } from "../../core/src/secrets/policy.ts";
 import { recordingTerminal } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
 import { attachChildUi } from "../src/headless/ui.ts";
+import { focusedOn } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-submit.test.ts";
 
@@ -91,7 +92,7 @@ function* openHumanDraft(fixture: Fixture, terminal: Terminal): Operation<void> 
   expect(row).toBeGreaterThanOrEqual(0);
   expect(column).toBeGreaterThanOrEqual(0);
   yield* fixture.input.input(terminal, `\x1b[<0;${column + 2};${row + 1}M`);
-  expect(terminal.screen?.rows().some((row) => /> New round draft/.test(row))).toBe(true);
+  expect(focusedOn(terminal.screen, "New round draft")).toBe(true);
 }
 function child(fixture: Fixture) {
   const root = fixture.children[0];
@@ -945,7 +946,7 @@ describe("direct headless submission", () => {
         yield* fixture.input.input(terminal.terminal, "Person draft source.");
         yield* fixture.input.input(terminal.terminal, "\t");
         yield* fixture.input.input(terminal.terminal, "\t");
-        expect(terminal.terminal.screen?.rows().join("\n")).toContain(">Submit");
+        expect(focusedOn(terminal.terminal.screen, "Submit")).toBe(true);
         yield* fixture.input.input(terminal.terminal, "\r");
       } else {
         fixture.host.fake.script({

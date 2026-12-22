@@ -59,6 +59,7 @@ import {
 import type { GitHostReconciliationRecord } from "@executablemd/git";
 import type { DurableEvent } from "@executablemd/durable-streams";
 import {
+  replOpened,
   allocate,
   focusPtyDraft,
   headSettled,
@@ -66,6 +67,7 @@ import {
   showing,
   showingAcross,
   terminalDataHome,
+  leaveRepl,
 } from "./pty.ts";
 import type { Pty } from "./pty.ts";
 import {
@@ -284,7 +286,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(away)} && ${shim.prefix} ${configured(service)} ${repl(args)}`;
 
     const first = yield* allocate(open(["repl", "--deny-all", "--allow-absolute"]), home);
-    yield* showing(first, "[exit]", REACH_MS);
+    yield* replOpened(first, REACH_MS);
     yield* focusPtyDraft(first, REACH_MS);
     yield* first.type(entry());
     yield* sleep(500);
@@ -325,7 +327,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     expect(yield* exists(join(working, "fresh.md"))).toBe(false);
     expect(reviewReads(service)).toBe(1);
 
-    yield* click(first, "[exit]");
+    yield* leaveRepl(first);
     expect(yield* ended(first)).toBe(0);
     const location = printedLocation(yield* first.finalOutput());
     // The screen never showed the credential.
@@ -378,7 +380,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     service.requests.length = 0;
 
     const second = yield* allocate(open(["repl", location, "--deny-all"]), home);
-    yield* showing(second, "[exit]", REACH_MS);
+    yield* replOpened(second, REACH_MS);
     yield* showing(second, "waiting for an answer", ACT_MS);
 
     // And the two first-run files are still exactly as that run left them:
@@ -414,8 +416,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // here instead. Read before the answer is given.
     //
     // Only here, and not on the first run: opening this drawer changes which
-    // controls the footer offers, and the first run has to walk to `[exit]`
-    // afterwards. What the first run resolved is already established by
+    // controls the footer offers. What the first run resolved is already established by
     // opened.md and evidence.md, written from the same bindings.
     yield* showingAcross(second, ASKED, ACT_MS);
     yield* click(second, "( ) continue");
@@ -451,7 +452,7 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     expect(JSON.stringify(answered)).not.toContain(TOKEN);
 
     yield* headSettled(second, 1, ACT_MS);
-    yield* click(second, "[exit]");
+    yield* leaveRepl(second);
     expect(yield* ended(second)).toBe(0);
   });
 }
@@ -482,7 +483,7 @@ export function replUnsupportedPullRequest(repl: ReplCommand): Operation<void> {
       `cd ${shellQuote(home)} && ${shim.prefix} ${configured(service)} ${repl(["repl", "--deny-all"])}`,
       home,
     );
-    yield* showing(pty, "[exit]", REACH_MS);
+    yield* replOpened(pty, REACH_MS);
     yield* focusPtyDraft(pty, REACH_MS);
     yield* pty.type(
       [
@@ -515,7 +516,7 @@ export function replUnsupportedPullRequest(repl: ReplCommand): Operation<void> {
 
     yield* settledEntry(pty, 1, "ok", ACT_MS);
     yield* headSettled(pty, 1, ACT_MS);
-    yield* click(pty, "[exit]");
+    yield* leaveRepl(pty);
     expect(yield* ended(pty)).toBe(0);
   });
 }

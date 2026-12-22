@@ -9,8 +9,7 @@ import { fileURLToPath } from "node:url";
 import { denoCommand, root } from "../lib/run.ts";
 
 const decoder = new TextDecoder();
-const testName =
-  "failed journeys keep evidence and reap the REPL and scripted Sidekick";
+const testName = "failed journeys keep evidence and reap the REPL and scripted Sidekick";
 const journey = "examples/repl-bench/journeys/timeout-controls.md";
 const sampleIntervalMs = 200;
 const expectedFailures = [
@@ -35,41 +34,20 @@ interface Sample {
   rows: { pid: number; ppid: number; line: string }[];
 }
 
-function* assertReaped(
-  log: string,
-  reason: string,
-  workers: Map<number, Set<number>>,
-) {
-  const directory = log.slice(log.indexOf(reason)).match(/^Evidence: (.+)$/m)
-    ?.[1];
+function* assertReaped(log: string, reason: string, workers: Map<number, Set<number>>) {
+  const directory = log.slice(log.indexOf(reason)).match(/^Evidence: (.+)$/m)?.[1];
   assert.ok(directory, `Missing evidence for ${reason}`);
   const pid = Number((yield* readTextFile(join(directory, "pid"))).trim());
-  assert.ok(
-    Number.isSafeInteger(pid) && pid > 0,
-    `Invalid REPL PID in ${directory}`,
-  );
+  assert.ok(Number.isSafeInteger(pid) && pid > 0, `Invalid REPL PID in ${directory}`);
   assert.ok((yield* stat(join(directory, "screen.txt"))).size > 0);
   assert.ok((yield* stat(join(directory, "terminal.ansi"))).size > 0);
-  const closed = JSON.parse(
-    yield* readTextFile(join(directory, "closed.json")),
-  );
+  const closed = JSON.parse(yield* readTextFile(join(directory, "closed.json")));
   assert.equal(closed.pid, pid);
-  assert.throws(
-    () => process.kill(pid, 0),
-    { code: "ESRCH" },
-    `REPL ${pid} survived`,
-  );
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `REPL ${pid} survived`);
   const children = workers.get(pid);
-  assert.ok(
-    children?.size,
-    `No scripted Sidekick worker observed for REPL ${pid}`,
-  );
+  assert.ok(children?.size, `No scripted Sidekick worker observed for REPL ${pid}`);
   for (const worker of children) {
-    assert.throws(
-      () => process.kill(worker, 0),
-      { code: "ESRCH" },
-      `Worker ${worker} survived`,
-    );
+    assert.throws(() => process.kill(worker, 0), { code: "ESRCH" }, `Worker ${worker} survived`);
   }
 }
 
@@ -86,10 +64,7 @@ function describeError(error: unknown) {
 
 /** Each worker pair's first and last sighting; sampling only bounds when the process lived. */
 function sightings(samples: Sample[]) {
-  const pairs = new Map<
-    string,
-    { ppid: number; pid: number; first: Sample; last: Sample }
-  >();
+  const pairs = new Map<string, { ppid: number; pid: number; first: Sample; last: Sample }>();
   for (const sample of samples) {
     for (const { pid, ppid } of sample.rows) {
       const seen = pairs.get(`${ppid}:${pid}`);
@@ -139,17 +114,12 @@ function* saveFailureBundle(
       JSON.stringify(observations, null, 2),
     );
     written.push("observations.json");
-    yield* writeTextFile(
-      join(directory, "manifest.json"),
-      JSON.stringify(manifest, null, 2),
-    );
+    yield* writeTextFile(join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
     process.stderr.write(`Teardown failure diagnostics: ${directory}\n`);
   } catch (error) {
     process.stderr.write(
       `Teardown failure diagnostics were not saved to ${directory} ` +
-        `(written: ${written.join(", ") || "none"}): ${
-          describeError(error).stack ?? error
-        }\n`,
+        `(written: ${written.join(", ") || "none"}): ${describeError(error).stack ?? error}\n`,
     );
   }
 }
@@ -160,13 +130,11 @@ function* verifyTeardown() {
   const startedAt = new Date().toISOString();
   const id = randomUUID();
   const configured = Deno.env.get("XMD_TEST_ARTIFACTS");
-  const artifacts = configured !== undefined && configured.length > 0
-    ? resolve(Deno.cwd(), configured)
-    : join(root, ".xmd", "test-artifacts");
-  const bundle = join(
-    artifacts,
-    `teardown-${startedAt.replaceAll(":", "-")}-${id}`,
-  );
+  const artifacts =
+    configured !== undefined && configured.length > 0
+      ? resolve(Deno.cwd(), configured)
+      : join(root, ".xmd", "test-artifacts");
+  const bundle = join(artifacts, `teardown-${startedAt.replaceAll(":", "-")}-${id}`);
   const [command, ...args] = denoCommand(["test", journey]);
   const samples: Sample[] = [];
   const workers = new Map<number, Set<number>>();
@@ -189,10 +157,8 @@ function* verifyTeardown() {
     const channel = (name: "stdout" | "stderr") =>
       result === undefined
         ? {
-          unavailable: output === undefined
-            ? "not launched"
-            : describeError(outputError),
-        }
+            unavailable: output === undefined ? "not launched" : describeError(outputError),
+          }
         : { file: `${name}.bin`, bytes: result[name].byteLength };
     yield* saveFailureBundle(
       bundle,
@@ -222,18 +188,14 @@ function* verifyTeardown() {
     );
   });
   try {
-    source = yield* sourceDigest(
-      relative(root, fileURLToPath(import.meta.url)),
-    );
+    source = yield* sourceDigest(relative(root, fileURLToPath(import.meta.url)));
     journeySource = yield* sourceDigest(journey);
     assert.ok(command);
     yield* scoped(function* () {
       let settled = false;
       yield* ensure(function* () {
         settled = true;
-        if (
-          child === undefined || output === undefined || result !== undefined
-        ) {
+        if (child === undefined || output === undefined || result !== undefined) {
           return;
         }
         try {
@@ -262,9 +224,7 @@ function* verifyTeardown() {
       }).spawn();
       launchedMs = elapsed();
       output = child.output();
-      const workerCommand = `${
-        join(root, "packages/cli/src/deno.ts")
-      } test-agent --connect `;
+      const workerCommand = `${join(root, "packages/cli/src/deno.ts")} test-agent --connect `;
       const poll = yield* spawn(function* () {
         let sampling: Promise<Deno.CommandOutput> | undefined;
         let sampleStartedAt = "";
@@ -331,19 +291,12 @@ function* verifyTeardown() {
       exitObservedMs = elapsed();
       settled = true;
       yield* poll;
-      const log = decoder.decode(result.stderr) + "\n" +
-        decoder.decode(result.stdout);
+      const log = decoder.decode(result.stderr) + "\n" + decoder.decode(result.stdout);
       try {
-        assert.equal(
-          result.code,
-          1,
-          "The intentional failures must exit with status 1",
-        );
+        assert.equal(result.code, 1, "The intentional failures must exit with status 1");
         const failures = [...expectedFailures, ...scriptedFailures];
         assert.ok(
-          log.includes(
-            `tests failed: ${failures.length} of ${failures.length} tests failed`,
-          ),
+          log.includes(`tests failed: ${failures.length} of ${failures.length} tests failed`),
         );
         for (const reason of failures) {
           assert.ok(log.includes(reason), `Missing test failure: ${reason}`);

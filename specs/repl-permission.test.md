@@ -13,32 +13,32 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="</AgentProvider>" />
     <ReplBench.Key key="Tab" />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">Submit" />
+    <ReplBench.WaitForText text="Submit" focused={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" timeout="5s" />
-    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.WaitForText text="Choice" focused={true} present={false} />
     <ReplBench.WaitForText text="Enter does nothing" present={false} />
     <ReplBench.WaitForText text="Tab regions" present={false} />
     <ReplBench.Key key="Enter" />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" />
-    <ReplBench.WaitForText text=">Choice" present={false} />
-    <ReplBench.WaitForText text="Ready for Round 2" present={false} />
+    <ReplBench.WaitForText text="Choice" focused={true} present={false} />
+    <ReplBench.WaitForText text="1 Live ✓" present={false} />
     <ReplBench.WaitForText text="call call-1" present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <ReplBench.Key key="Tab" />
     <ReplBench.Key key="Shift+Tab" />
-    <ReplBench.WaitForText text=">Choice 00" as="first" />
+    <ReplBench.WaitForText text="Choice 00" focused={true} as="first" />
     <ReplBench.WaitForText text="Choice 06" row={first.row} />
     <ReplBench.WaitForText text="Choice 07" row={first.row + 1} />
     <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text=">Choice 01" row={first.row} />
+    <ReplBench.WaitForText text="Choice 01" focused={true} row={first.row} />
     <ReplBench.Key key="ArrowLeft" />
-    <ReplBench.WaitForText text=">Choice 00" row={first.row} />
-    <ReplBench.WaitForText text="Ready for Round 2" present={false} />
+    <ReplBench.WaitForText text="Choice 00" focused={true} row={first.row} />
+    <ReplBench.WaitForText text="1 Live ✓" present={false} />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Sessions" />
-    <ReplBench.WaitForText text=">Choice 00" as="compact" />
+    <ReplBench.WaitForText text="Choice 00" focused={true} as="compact" />
     <ReplBench.WaitForText text="Choice 03" row={compact.row} />
     <ReplBench.WaitForText text="Choice 04" row={compact.row} present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
@@ -46,10 +46,11 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Key key="PageDown" />
     </Each>
     <ReplBench.WaitForText text="Escape or close denies" as="dismissal" />
-    <ReplBench.WaitForText text=">Choice" />
+    <ReplBench.WaitForText text="Choice" focused={true} />
     <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 1} as="last" />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="Ready for Round 2" />
+    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="completed" />
@@ -138,7 +139,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="</AgentProvider>" />
       <ReplBench.Key key="Tab" />
       <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
+      <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Deny once" as="deny" />
       <ReplBench.WaitForText text="Let Sidekick decide" present={false} />
@@ -179,7 +180,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="</AgentProvider>" />
       <ReplBench.Key key="Tab" />
       <ReplBench.Key key="Tab" />
-      <ReplBench.WaitForText text=">Submit" />
+      <ReplBench.WaitForText text="Submit" focused={true} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="[answer]" as="question" />
       <ReplBench.Click at={question} />
@@ -212,13 +213,16 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Permission d… · decided by you" row={heading.row + 3} as="dismissal" />
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
-      <ReplBench.WaitForText text="Ready for Round 3" />
+      <ReplBench.WaitForText text="2 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <File path="permission-peer.log" as="finished" />
       <AssertEquals actual={finished.trim().split("\n").map(line => JSON.parse(line))} expected={[{turn:"audit-A",optionId:"deny-A"},{turn:"audit-B",optionId:"deny-B"}]} />
       <File path="sidekick-prompts.jsonl" as="done" />
       <AssertEquals actual={done.includes("Permission decision request")} expected={false} />
       <ReplBench.WaitForText text="2 Live ✓" />
-      <ReplBench.WaitForText text="[exit]" as="exit" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
+      <ReplBench.Click at={details} />
+      <ReplBench.WaitForText text="Exit REPL" as="exit" />
       <ReplBench.Click at={exit} />
     </ReplBench>
     <AssertEquals actual={typeof closed.location === "string" && !closed.location.includes("+permission")} expected={true} />
@@ -238,7 +242,9 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
       <ReplBench.WaitForText text="1 Live ✓" />
-      <ReplBench.WaitForText text="[exit]" as="exit" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
+      <ReplBench.Click at={details} />
+      <ReplBench.WaitForText text="Exit REPL" as="exit" />
       <ReplBench.Click at={exit} />
     </ReplBench>
     <AssertEquals actual={new URL(closed.location).searchParams.get("at")} expected={null} />

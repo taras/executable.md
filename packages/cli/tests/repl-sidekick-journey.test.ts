@@ -2316,7 +2316,7 @@ describe("Tier R5 — a mounted message prepares and submits a real entry", () =
       yield* page.until("the reserved source restored", (one) => draftShows(one, reserved));
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* page.until("the manual entry running", (one) => one.shows("The manual entry ran."));
       yield* entrySettles(page, 3, "ok");
@@ -2528,7 +2528,7 @@ describe("Tier TE — a published binding becomes real greetings, and then a rea
     yield* pasteDraft(page, seed(names));
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 1, "ok");
     yield* page.until("the seed entry publishing its names", (one) =>
@@ -5060,7 +5060,7 @@ describe("993 mounted nested Output journeys", () => {
       yield* pasteDraft(page, source);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       const expected = ready ? "Review complete." : "Review pending.";

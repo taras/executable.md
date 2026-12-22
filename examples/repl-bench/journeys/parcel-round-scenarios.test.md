@@ -32,7 +32,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
@@ -75,18 +76,19 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="Round 475" as="group" />
               <Terminal.Key key="ArrowDown" />
-              <Terminal.WaitForText text="> ── Round 473" />
+              <Terminal.WaitForText text="── Round 473" focused={true} />
               <Each in={["Codex · route review","Claude · label proof","── Round 474","Codex · route review","Claude · copy edit","── Round 475","Codex · route review","Codex · route review"]} let="label">
                 <Terminal.Key key="ArrowDown" />
-                <Terminal.WaitForText text={"> " + label} />
+                <Terminal.WaitForText text={label} focused={true} />
               </Each>
-              <Terminal.WaitForText text="> Codex · route review" row={group.row+2} />
+              <Terminal.WaitForText text="Codex · route review" focused={true} row={group.row+2} />
               <Terminal.Key key="Enter" />
               <Terminal.WaitForText text="Clear" as="clear" />
               <Terminal.WaitForText text="Codex · route review" row={clear.row} />
@@ -136,7 +138,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
@@ -200,7 +203,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
@@ -258,7 +262,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
@@ -313,7 +318,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
@@ -376,7 +382,8 @@
             ```
 
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
-              <Terminal.WaitForText text="Ready for Round 480" />
+              <Terminal.WaitForText text="479 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] north Prepare the final" />
               <Terminal.WaitForText text="── Round 479" as="latest" />
               <Terminal.Scroll at={latest} delta={-200} />

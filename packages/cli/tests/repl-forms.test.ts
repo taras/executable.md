@@ -1615,8 +1615,8 @@ describe("F1 — the form's conditional means exactly what Core validates", () =
  *
  * A drawn control Tab cannot reach is a control only a pointer-using person has,
  * and this product's keyboard path is meant to be complete. The ring is recorded
- * from the tree's own answer rather than from the screen, because a focus marker
- * is one frame behind and `>` appears on the screen for other reasons.
+ * from the tree's own answer rather than from the screen, because the ring is
+ * what the tree owns and a drawn row says only which control holds focus now.
  */
 /**
  * Every key the open drawer owns, read from the described tree.

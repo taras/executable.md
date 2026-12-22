@@ -1094,7 +1094,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       yield* pasteDraft(page, OWN_ENTRY);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* closing.started();
 
@@ -1143,7 +1143,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       // And nothing of that attempt was persisted to preserve a screen: a cold
       // reopen of this same history has no account of it.
       const execution = yield* mountedExecution(repl);
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* awaited("the command returning", () => repl.outcome() !== undefined);
       const againPage = yield* useReplPage({
         host,
@@ -1179,7 +1179,7 @@ describe("Tier PV — generation that ended without a reply", () => {
       yield* stopSidekick(page);
       yield* page.until("Stop finishing", (one) => sidekickIdle(one));
       const execution = yield* mountedExecution(repl);
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* awaited("the first command closing", () => repl.outcome() !== undefined);
       page = yield* useReplPage({ host, location: `xmd://repl/${execution}/entries` });
       repl = page.repl;
@@ -1266,7 +1266,7 @@ describe("Tier PV — generation that ended without a reply", () => {
     // The reopen below shares the same fake, so what it must add is nothing.
     const asked = first.fake.prompts.length;
     const opened = first.fake.ensured.length;
-    yield* firstPage.press("[exit]");
+    yield* firstPage.leave();
     yield* awaited("the first command returning", () => first.outcome() !== undefined);
     const written = yield* until(
       readFile(join(host.root, PAIRED_DIRECTORY, execution, SIDEKICK_FILE), "utf8"),
@@ -1323,7 +1323,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
     yield* pasteDraft(page, SUSPENDS);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry being admitted", (one) => one.shows("Round 1"));
     if (draft !== undefined) {
@@ -1370,7 +1370,7 @@ describe("Tier R6 — leaving, with Sidekick work in flight", () => {
 
   it("M8: Exit joins the owner and the entry before the command returns", function* () {
     yield* leaving(function* (page: ReplPage): Operation<void> {
-      yield* page.press("[exit]");
+      yield* page.leave();
     });
   });
 
@@ -1832,7 +1832,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -1887,7 +1887,7 @@ describe("Tier MQ — two questions, two answers, and Stop", () => {
     yield* pasteDraft(page, ENTRY_ASKS);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -2001,7 +2001,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
     yield* pasteDraft(page, ENTRY_WAITS);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's question announcing itself", (one) => one.shows("[answer]"));
 
@@ -2069,7 +2069,7 @@ describe("Tier MQ — leaving with questions pending, and the cold reopen after"
 
   it("MQ5: Exit answers neither question and restores the terminal once", function* () {
     yield* leavingWithQuestions(function* (page: ReplPage): Operation<void> {
-      yield* page.press("[exit]");
+      yield* page.leave();
     });
   });
 
@@ -2152,7 +2152,7 @@ describe("Tier CFG — a preference being written when the command leaves", () =
       yield* saving.started();
 
       // Leave while it is in flight.
-      yield* page.press("[exit]");
+      yield* page.leave();
       yield* lingering();
 
       // The command has not returned: it is waiting for the record it admitted.

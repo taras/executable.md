@@ -26,6 +26,8 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ensure, type Operation, scoped, sleep, withResolvers } from "effection";
 
+import type { FocusedLabel } from "./focused-control.ts";
+import { DETACH, DETAILS_BUTTON, EXIT, readyForRound, frameOpened } from "./repl-frame.ts";
 import { readScreen, usedRows } from "./terminal-screen.ts";
 
 /** The window the pty is given, which is a size this REPL draws at. */
@@ -222,6 +224,8 @@ interface Pty {
   finalOutput(): Operation<string>;
   /** The screen, one string per row. */
   shows(): Operation<string[]>;
+  /** Every label the screen draws as the control holding focus. */
+  focused(): Operation<readonly FocusedLabel[]>;
   /** Type these bytes. Nothing closes the input. */
   type(bytes: string): Operation<void>;
   /** The exit status once the command has ended, or none while it runs. */
@@ -339,10 +343,10 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
     );
   }
   /** The screen, or the reason there is no reading it — never a blank one. */
-  function* captured(joinWrapped = false): Operation<string> {
+  function* captured(...options: string[]): Operation<string> {
     const pane = yield* attempted(
       "tmux",
-      control("capture-pane", "-p", joinWrapped ? "-J" : "-N", "-S", "0", "-t", name),
+      control("capture-pane", "-p", ...options, "-S", "0", "-t", name),
     );
     if (!pane.ok) {
       // An unreadable screen used to read as an empty one, which this file then
@@ -353,9 +357,13 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
     return pane.output;
   }
   return {
-    finalOutput: () => captured(true),
+    finalOutput: () => captured("-J"),
     *shows(): Operation<string[]> {
-      return (yield* captured()).split("\n");
+      return (yield* captured("-N")).split("\n");
+    },
+    *focused(): Operation<readonly FocusedLabel[]> {
+      const styled = (yield* captured("-N", "-e")).trimEnd().replaceAll("\n", "\r\n");
+      return readScreen(WINDOW, [styled], (screen) => screen.focused());
     },
     *type(bytes: string): Operation<void> {
       // Literal, so what the decoder receives is what a keyboard sends.
@@ -370,7 +378,7 @@ function* tmuxPty(inside: string, home: string): Operation<Pty> {
       }
     },
     *status(): Operation<number | undefined> {
-      const found = (yield* captured()).match(new RegExp(`${SENTINEL}([0-9]+)`));
+      const found = (yield* captured("-N")).match(new RegExp(`${SENTINEL}([0-9]+)`));
       return found === null ? undefined : Number(found[1]);
     },
   };
@@ -392,6 +400,10 @@ function* scriptPty(inside: string): Operation<Pty> {
     // deno-lint-ignore require-yield
     *shows(): Operation<string[]> {
       return replayed(owned.written());
+    },
+    // deno-lint-ignore require-yield
+    *focused(): Operation<readonly FocusedLabel[]> {
+      return readScreen(WINDOW, [owned.written()], (screen) => screen.focused());
     },
     // deno-lint-ignore require-yield
     *type(bytes: string): Operation<void> {
@@ -433,18 +445,102 @@ function* showing(pty: Pty, what: string, within: number): Operation<void> {
   }
 }
 
+/** Wait until focus is on a control whose label starts with this text. */
+function* focusing(pty: Pty, label: string, within: number): Operation<void> {
+  const deadline = Date.now() + within;
+  while (true) {
+    const focused = yield* pty.focused();
+    if (focused.some((one) => one.text.trimStart().startsWith(label))) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `focus never reached ${label} within ${within}ms. focused=${JSON.stringify(focused)} ` +
+          `screen=${JSON.stringify((yield* pty.shows()).filter((line) => line.trim() !== ""))}`,
+      );
+    }
+    yield* sleep(150);
+  }
+}
+
+/** Press and release the pointer at the first cell showing this text. */
+function* click(pty: Pty, text: string): Operation<void> {
+  const screen = yield* pty.shows();
+  const row = screen.findIndex((line) => line.includes(text));
+  if (row === -1) {
+    throw new Error(
+      `the terminal shows no ${text} to click. screen=` +
+        JSON.stringify(screen.map((line) => line.trimEnd()).filter((line) => line !== "")),
+    );
+  }
+  const column = screen[row].indexOf(text) + 1;
+  yield* pty.type(`\x1b[<0;${column};${row + 1}M`);
+  yield* pty.type(`\x1b[<0;${column};${row + 1}m`);
+  yield* sleep(150);
+}
+
+/** Open the details and press their way out. Sends nothing after that press. */
+function* leaveRepl(pty: Pty, within = 30_000): Operation<void> {
+  yield* click(pty, DETAILS_BUTTON);
+  const deadline = Date.now() + within;
+  while (true) {
+    const screen = yield* pty.shows();
+    const label = [EXIT, DETACH].find((one) => screen.some((line) => line.includes(one)));
+    if (label !== undefined) {
+      yield* click(pty, label);
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`the REPL details never opened. screen=${JSON.stringify(screen)}`);
+    }
+    yield* sleep(150);
+  }
+}
+
+/** Wait until the REPL has opened its workspace, past any restoring of a location. */
+function* replOpened(pty: Pty, within: number): Operation<void> {
+  const deadline = Date.now() + within;
+  while (!frameOpened(yield* pty.shows())) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the REPL never opened within ${within}ms. screen=` +
+          JSON.stringify((yield* pty.shows()).filter((line) => line.trim() !== "")),
+      );
+    }
+    yield* sleep(150);
+  }
+}
+
+/** Wait until a submission would be admitted, as this Round. */
+function* readyFor(pty: Pty, round: number, within: number): Operation<void> {
+  const deadline = Date.now() + within;
+  while (true) {
+    const screen = yield* pty.shows();
+    if (readyForRound(screen, round)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the REPL was never ready for Round ${round} within ${within}ms. screen=` +
+          JSON.stringify(screen.map((line) => line.trimEnd()).filter((line) => line !== "")),
+      );
+    }
+    yield* sleep(150);
+  }
+}
+
 /** Move to Draft and wait for its focus cue before sending entry text. */
 export function* focusPtyDraft(pty: Pty, within: number): Operation<void> {
   yield* pty.type("\x074");
   const deadline = Date.now() + within;
   while (Date.now() <= deadline) {
-    const screen = yield* pty.shows();
-    if (screen.some((row) => row.includes("> New round draft"))) {
+    const focused = yield* pty.focused();
+    if (focused.some((one) => one.text.includes("New round draft"))) {
       return;
     }
-    if (screen.some((row) => row.includes("> + New Round"))) {
+    if (focused.some((one) => one.text.includes("+ New Round"))) {
       yield* pty.type("\r");
-      yield* showing(pty, "> New round draft", within);
+      yield* focusing(pty, "New round draft", within);
       return;
     }
     yield* sleep(150);
@@ -555,13 +651,24 @@ function* settledEntry(
 /**
  * Wait until this process owns none of entry `order`'s work any more.
  *
- * The identity header says `Ready for Round N+1` only then: while the recorded
- * close is still unwinding it says `Round N settling`, and a rail mark is drawn
- * as soon as the outcome is recorded, so the mark alone does not wait for it.
+ * The identity header says nothing beside its button only then: while the
+ * recorded close is still unwinding it says `Round N settling`, and a rail mark
+ * is drawn as soon as the outcome is recorded, so the mark alone does not wait
+ * for it.
  */
 function* headSettled(pty: Pty, order: number, within: number): Operation<void> {
-  yield* showing(pty, `Ready for Round ${order + 1}`, within);
+  yield* readyFor(pty, order + 1, within);
 }
 
 export type { Pty };
-export { allocate, headSettled, settledEntry, showing, showingAcross };
+export {
+  allocate,
+  focusing,
+  headSettled,
+  leaveRepl,
+  readyFor,
+  settledEntry,
+  showing,
+  showingAcross,
+  replOpened,
+};

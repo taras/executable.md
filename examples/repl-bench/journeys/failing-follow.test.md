@@ -48,7 +48,7 @@
     <XMD.Repl columns={72} rows={20} resume={closed.resume} waitTimeout="8s">
       <Each in={[[72,20],[160,36],[120,30]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
-        <Terminal.WaitForText text="[exit]" row={size[1] - 1} />
+        <Terminal.WaitForText text="Round 1" row={size[1] - 1} />
         <Repl.Focus.Message />
         <Terminal.WaitForText text="Clean ownership" />
         <Terminal.WaitForText text="[Start new chat]" />
@@ -68,9 +68,9 @@
         <AssertEquals actual={start.column} expected={marker.column+4} />
       </Each>
       <Repl.Focus.Message />
-      <Each in={[">Send",">∞",">xmd-test-",">     [Start new chat]",">     [Use saved instruction]"]} let="focused">
+      <Each in={["Send","∞","xmd-test-","[Start new chat]","[Use saved instruction]"]} let="focused">
         <Terminal.Key key="Alt+ArrowUp" />
-        <Terminal.WaitForText text={focused} />
+        <Terminal.WaitForText text={focused} focused={true} />
       </Each>
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Confirm the parcel inventory." count={2} />

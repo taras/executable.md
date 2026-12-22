@@ -32,6 +32,15 @@ import { ReplTerminal } from "../../src/repl/terminal.ts";
 import type { ReplTerminalSize } from "../../src/repl/terminal.ts";
 import { composerInput, loopState } from "./composer-input.ts";
 import type { ComposerInput, LoopState } from "./composer-input.ts";
+import type { FocusedLabel } from "./focused-control.ts";
+import {
+  DETACH,
+  DETAILS_BUTTON,
+  EXIT,
+  frameOpened,
+  identityQuiet,
+  readyForRound,
+} from "./repl-frame.ts";
 import { MOUNTED_DEADLINE_MS, useMountedRepl } from "./mounted-repl.ts";
 import type { MountedRepl } from "./mounted-repl.ts";
 
@@ -84,6 +93,16 @@ export interface ScreenReading {
   readonly composer: ComposerInput | undefined;
   /** Whether the Sidekick's loop toggle is drawn on, off, or not at all. */
   readonly loop: LoopState | undefined;
+  /** Every label drawn as the control holding focus. */
+  readonly focused: readonly FocusedLabel[];
+  /** Whether focus is on a control whose label starts with this text. */
+  focuses(label: string): boolean;
+  /** The label holding focus on this row, counted from the end when negative. */
+  focusedAt(row: number): string | undefined;
+  /** Whether the identity row states nothing that would refuse a submission. */
+  readonly admitting: boolean;
+  /** Whether a submission would be admitted now, as this Round. */
+  readyFor(round: number): boolean;
   shows(text: string): boolean;
   /** How many times the text appears, over every row, counting repeats in one row. */
   occurrences(text: string): number;
@@ -107,6 +126,19 @@ export interface ScreenReading {
 export function readsHistoryPosition(one: ScreenReading): boolean {
   return /\bHistory\b/.test(one.rows[0] ?? "");
 }
+
+/** The row History is drawn on, which is the last one the application draws. */
+export const HISTORY_ROW: ScreenScope = {
+  within: {
+    name: "the History row",
+    of: (one) => ({
+      top: one.rows.length - 1,
+      bottom: one.rows.length,
+      left: 0,
+      right: one.size.columns,
+    }),
+  },
+};
 
 export type PageKey =
   | "Enter"
@@ -171,6 +203,8 @@ export interface ReplPage {
   after(index: number): Operation<void>;
   /** Press and release the pointer at the first cell of this label. Waits for nothing. */
   press(label: string, scope?: ScreenScope): Operation<void>;
+  /** Open the details and press their way out. Sends nothing after that press. */
+  leave(): Operation<void>;
   /** Press the left mouse button at one cell without releasing. Waits for nothing. */
   pointerDown(at: ScreenCell): Operation<void>;
   /** Move the pointer while holding the left mouse button. Waits for nothing. */
@@ -252,6 +286,7 @@ function reading(
   cells: string[][],
   composer: ComposerInput | undefined,
   loop: LoopState | undefined,
+  focused: readonly FocusedLabel[],
 ): ScreenReading {
   const rows = cells.map((line) => line.join("").trimEnd());
   const columns = cells.map((line) => columnsOf(line));
@@ -306,6 +341,12 @@ function reading(
     rows,
     composer,
     loop,
+    focused,
+    focuses: (label) => focused.some((one) => one.text.trimStart().startsWith(label)),
+    focusedAt: (row) =>
+      focused.find((one) => one.row === (row < 0 ? rows.length + row : row))?.text.trim(),
+    admitting: identityQuiet(rows),
+    readyFor: (round) => readyForRound(rows, round),
     shows: (text) => rows.some((row) => row.includes(text)),
     occurrences: (text) => rows.reduce((count, row) => count + offsetsIn(row, text).length, 0),
     found: (text, scope) => matches(text, scope, `looking for ${JSON.stringify(text)}`).length,
@@ -371,7 +412,14 @@ export function* useReplPage(
         const ink = (row: number, column: number) => screen.styleAt(column, row).foreground;
         const surface = (row: number, column: number) => screen.styleAt(column, row).background;
         const composer = composerInput(cells, ink, cells.length, surface);
-        latest = reading(count, screen.size, cells, composer, loopState(cells, ink, composer));
+        latest = reading(
+          count,
+          screen.size,
+          cells,
+          composer,
+          loopState(cells, ink, composer),
+          screen.focused(),
+        );
         for (const wake of Array.from(wakers)) {
           wake();
         }
@@ -457,6 +505,12 @@ export function* useReplPage(
     );
   }
 
+  function* leave(): Operation<void> {
+    yield* press(DETAILS_BUTTON);
+    const opened = yield* until("the REPL details", (one) => one.shows(EXIT) || one.shows(DETACH));
+    yield* press(opened.shows(EXIT) ? EXIT : DETACH);
+  }
+
   function* pointerDown(at: ScreenCell): Operation<void> {
     repl.terminal.feed(`\x1b[<0;${at.column + 1};${at.row + 1}M`);
   }
@@ -511,13 +565,14 @@ export function* useReplPage(
     );
   }
 
-  // A screen a person can act on. Usually that is the footer's way out; at a
+  // A screen a person can act on. Usually that is the button holding the way
+  // out, which a screen refusing the history offers in its footer instead; at a
   // terminal below the minimum it is the refusal naming the size, which draws
   // no control at all and is still a screen to act on — grow the window, or
   // press Escape.
   yield* until(
     "a screen a person can act on",
-    (one) => one.shows("[exit]") || one.shows("needs at least"),
+    (one) => frameOpened(one.rows) || one.shows("[exit]") || one.shows("needs at least"),
   );
 
   return {
@@ -526,6 +581,7 @@ export function* useReplPage(
     until,
     after,
     press,
+    leave,
     pointerDown,
     pointerMove,
     pointerUp,

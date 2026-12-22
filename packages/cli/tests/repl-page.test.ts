@@ -90,7 +90,7 @@ describe("REPL page — Send and its visible scope", () => {
     yield* page.key("ArrowLeft");
     yield* page.key("Tab");
     yield* page.key("Tab");
-    const send = yield* page.until("narrow Send focused", (one) => one.shows(">Submit"));
+    const send = yield* page.until("narrow Send focused", (one) => one.focuses("Submit"));
     expect(send.shows("New round draft")).toBe(true);
     expect(send.shows("Enter adds a line")).toBe(false);
     if (!draftShows(send, "𐐀tail")) {
@@ -98,16 +98,16 @@ describe("REPL page — Send and its visible scope", () => {
     }
     yield* page.key("Backtab");
     yield* page.key("Backtab");
-    yield* page.until("editor refocused", (one) => one.shows("> New round draft"));
+    yield* page.until("editor refocused", (one) => one.focuses("New round draft"));
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Send focused again", (one) => one.shows(">Submit"));
+    yield* page.until("Send focused again", (one) => one.focuses("Submit"));
     const wide = yield* page.resize(WIDE);
     expect(wide.shows("New round draft")).toBe(true);
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("New round draft")).toBe(true);
     yield* page.press("𐐀tail");
-    yield* page.until("pointer refocused the editor", (one) => one.shows("> New round draft"));
+    yield* page.until("pointer refocused the editor", (one) => one.focuses("New round draft"));
     yield* page.type("X");
     yield* page.until("the same caret was used", (one) => draftShows(one, "𐐀taiXl"));
   });
@@ -117,13 +117,13 @@ describe("REPL page — Send and its visible scope", () => {
     yield* typed(page, "unsent Message");
     yield* page.press("+ New Round");
     const opened = yield* page.until("focused Round editor", (one) =>
-      one.shows("> New round draft"),
+      one.focuses("New round draft"),
     );
     expect(opened.found("Submit", ROUND_BAR)).toBe(1);
     expect(opened.found("Send", SIDEKICK_SEND)).toBe(1);
 
     yield* tab(page);
-    yield* page.until("Discard focused", (one) => one.shows("> Discard"));
+    yield* page.until("Discard focused", (one) => one.focuses("Discard"));
     yield* page.key("Backtab");
     yield* typed(page, "first line");
     yield* page.key("Enter");
@@ -195,7 +195,7 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     yield* typed(page, "first");
     const terminal = page.repl.terminal;
     const before = page.screen();
-    expect(before.shows("[exit]")).toBe(true);
+    expect(before.shows("XMD REPL")).toBe(true);
     expect(composerShown(before)).toBe(true);
 
     // The emulator drops its bottom rows on the way down and appends blank ones
@@ -205,7 +205,7 @@ describe("REPL page — resize, a modal, and writes that never land", () => {
     yield* typed(page, " second");
 
     const after = page.screen();
-    expect(after.shows("[exit]")).toBe(true);
+    expect(after.shows("XMD REPL")).toBe(true);
     expect(composerShown(after)).toBe(true);
     expect(after.rows.filter((row) => row.trim() !== "").length).toBe(
       before.rows.filter((row) => row.trim() !== "").length,
@@ -305,7 +305,7 @@ describe("REPL page — a column is a terminal cell, not a string offset", () =>
   });
 });
 
-const DRAFT_FOCUS = "> New round draft";
+const DRAFT_FOCUS = "New round draft";
 
 /** What a question form asks for, so its second field is a real text field. */
 const REVIEW = {
@@ -353,10 +353,10 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     page.repl.fake.script({ reply: "<Output>AUTHORED</Output>\n" });
     yield* asked(page, "author a component", "AUTHORED");
 
-    expect(page.screen().shows(DRAFT_FOCUS)).toBe(false);
+    expect(page.screen().focuses(DRAFT_FOCUS)).toBe(false);
 
     yield* intoDraft(page);
-    expect(page.screen().shows(DRAFT_FOCUS)).toBe(true);
+    expect(page.screen().focuses(DRAFT_FOCUS)).toBe(true);
 
     yield* typed(page, "<Output>the first entry</Output>");
     const drafted = page.screen();

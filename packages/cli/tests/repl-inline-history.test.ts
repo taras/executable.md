@@ -506,7 +506,9 @@ describe("Inline History: one flat paged row of Round numbers", () => {
       model,
       LIVE_SETTLED,
     ).state;
-    const older = yield* presenter.commit(viewOf(read, model, NARROW, LIVE_SETTLED, "footer:exit"));
+    const older = yield* presenter.commit(
+      viewOf(read, model, NARROW, LIVE_SETTLED, "identity:repl"),
+    );
     expect(older.keys).toContain("footer:live");
     const live = yield* pointerAction(presenter, older, "footer:live");
     expect(live).toEqual({ kind: "go-live", round: { entry: "entry-155", settled: true } });
@@ -516,7 +518,7 @@ describe("Inline History: one flat paged row of Round numbers", () => {
     expect([returned.historyPage, returned.historySteps]).toEqual([undefined, undefined]);
     // Live stays once focus moves on.
     const away = yield* presenter.commit(
-      viewOf({ ...returned, restore: undefined }, model, NARROW, LIVE_SETTLED, "footer:exit"),
+      viewOf({ ...returned, restore: undefined }, model, NARROW, LIVE_SETTLED, "identity:repl"),
     );
     expect(away.keys).toContain("footer:live");
     expect(numbersOf(away).at(-1)).toBe(154);

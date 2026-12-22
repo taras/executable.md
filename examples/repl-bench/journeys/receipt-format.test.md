@@ -47,15 +47,15 @@
       <If condition={size[0] === 160}>
         <Terminal.Scroll at={round} delta={-12} />
         <Repl.Focus.RightReading />
-        <Each in={["> [S] Parcel fixture ready.",">│[U] Review the parcel","> [S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "> [R] Round " + (i+1)),">     ↳ [X] Round 1,",">     ↳ [X] REPL.Bindings"]} let="focused">
+        <Each in={["[S] Parcel fixture ready.","│[U] Review the parcel","[S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "[R] Round " + (i+1)),"↳ [X] Round 1,","↳ [X] REPL.Bindings"]} let="focused">
           <Terminal.Key key="Alt+ArrowDown" />
-          <Terminal.WaitForText text={focused} as="selected" />
-          <If condition={focused === "> [R] Round 4"}>
+          <Terminal.WaitForText text={focused} focused={true} as="selected" />
+          <If condition={focused === "[R] Round 4"}>
             <Terminal.Scroll at={selected} delta={4} />
           </If>
         </Each>
         <Terminal.Key key="Alt+ArrowUp" />
-        <Terminal.WaitForText text=">     ↳ [X] Round 1," />
+        <Terminal.WaitForText text="↳ [X] Round 1," focused={true} />
         <Terminal.Key key="Enter" />
         <Else>
           <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="currentContinuation" />

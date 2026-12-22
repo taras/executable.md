@@ -2900,7 +2900,7 @@ describe("Tier HI — a reopening reconciles against the acknowledged history", 
         yield* draftText(page, ORDINARY);
         yield* page.key("Tab");
         yield* page.key("Tab");
-        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+        yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
         yield* page.key("Enter");
         yield* admission.started();
 
@@ -3328,7 +3328,7 @@ describe("975 — placement survives cold Submit reconciliation", () => {
         yield* draftText(page, "manual successor waits");
         yield* page.key("Tab");
         yield* page.key("Tab");
-        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+        yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
         yield* page.key("Enter");
         yield* page.until("the refused successor after reconciliation", (one) =>
           one.shows("has not finished"),
@@ -5149,7 +5149,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       yield* draftText(page, entryText);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* entrySettles(page, 1, "ok");
       host.fake.script({ reply: "<REPL.Bindings />" });
@@ -5444,7 +5444,7 @@ describe("resume retention and mounted retained recovery corrections", () => {
       expect(composerHolds(frame, savedText)).toBe(true);
       expect(frame.shows("Send")).toBe(true);
       expect(frame.rows.at(-1)).toContain("History");
-      expect(frame.rows.at(-1)).toContain("[exit]");
+      expect(frame.rows[0]).toContain("XMD REPL");
     }
     yield* page.resize({ columns: 72, rows: 20 });
     yield* page.press("[Start new chat]");

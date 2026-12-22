@@ -51,15 +51,15 @@
       {/* End-of-journey keyboard handoff from composer -> Round 1 heading -> Transcript */}
       <Repl.Focus.Message />
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text=">Round 1" />
+      <Terminal.WaitForText text="Round 1" focused={true} />
       <Terminal.Key key="Tab" />
-      <Terminal.WaitForText text="> Sessions" />
+      <Terminal.WaitForText text="Sessions" focused={true} />
       <Terminal.Key key="ArrowRight" />
-      <Terminal.WaitForText text="> Transcript" />
+      <Terminal.WaitForText text="Transcript" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> ── Round 1" />
+      <Terminal.WaitForText text="── Round 1" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> [A] [north] turn-00" />
+      <Terminal.WaitForText text="[A] [north] turn-00" focused={true} />
 
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="message-kept" at={message} />
@@ -112,9 +112,9 @@
 
     <Repl.Focus.RightReading />
     <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text="> [S] Scripted Sidekick ready." />
+    <ReplBench.WaitForText text="[S] Scripted Sidekick ready." focused={true} />
     <ReplBench.Key key="Alt+ArrowDown" />
-    <ReplBench.WaitForText text=">│[U] turn-00" />
+    <ReplBench.WaitForText text="│[U] turn-00" focused={true} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="message-kept" at={message} />
     </ReplBench.Region>

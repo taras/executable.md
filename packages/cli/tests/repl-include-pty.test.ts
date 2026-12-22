@@ -18,8 +18,17 @@ import { fileURLToPath } from "node:url";
 import { platform } from "node:os";
 import { platformDataRoot } from "../src/repl-assembly.ts";
 import { projectRepl } from "../src/repl/model.ts";
-import { allocate, focusPtyDraft, showing, showingAcross } from "./support/pty.ts";
+import {
+  allocate,
+  focusing,
+  focusPtyDraft,
+  showing,
+  showingAcross,
+  leaveRepl,
+  readyFor,
+} from "./support/pty.ts";
 import { printedLocation } from "./support/repl-files-journey.ts";
+import { identityQuiet } from "./support/repl-frame.ts";
 import type { Pty } from "./support/pty.ts";
 
 const ACT_MS = 30_000;
@@ -87,7 +96,7 @@ function modelOf(bytes: string) {
 
 function* completed(pty: Pty, history: string, count: number): Operation<string> {
   // Ready requires the journal close and the entry's joined teardown.
-  yield* showing(pty, `Ready for Round ${count + 1}`, ACT_MS);
+  yield* readyFor(pty, count + 1, ACT_MS);
   const bytes = yield* readTextFile(history);
   const model = modelOf(bytes);
   if (
@@ -102,7 +111,7 @@ function* completed(pty: Pty, history: string, count: number): Operation<string>
 }
 
 function* leave(pty: Pty): Operation<string> {
-  yield* click(pty, "[exit]");
+  yield* leaveRepl(pty);
   const deadline = Date.now() + ACT_MS;
   while ((yield* pty.status()) === undefined) {
     if (Date.now() > deadline) {
@@ -130,10 +139,10 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      /^\s*>?\s*Round \d+\b/.test(screen[bar + 1] ?? "") &&
-      screen.some((row) => row.includes("> New round draft")) &&
+      /^\s*Round \d+\b/.test(screen[bar + 1] ?? "") &&
+      (yield* pty.focused()).some((one) => one.text.includes("New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
-      screen[0]?.includes("Ready for Round") === true &&
+      identityQuiet(screen) &&
       !screen.some((row) => row.includes(`<${name} />`))
     ) {
       return;
@@ -187,7 +196,7 @@ describe("REPL includes through the production source terminal", () => {
     let history = "";
     yield* scoped(function* () {
       const pty = yield* allocate(line(includes), home);
-      yield* showing(pty, "Ready for Round 1", REACH_MS);
+      yield* readyFor(pty, 1, REACH_MS);
       history = yield* historyPath(home);
       yield* submit(pty, '<Greeting fromFirst="ok" />\n<ExternalOnly />');
       retained = yield* completed(pty, history, 1);
@@ -220,7 +229,7 @@ describe("REPL includes through the production source terminal", () => {
     yield* writeTextFile(join(workspace, "witness.txt"), "external edit survives");
     yield* scoped(function* () {
       const pty = yield* allocate(line([location, ...includes]), home);
-      yield* showing(pty, "Ready for Round 3", REACH_MS);
+      yield* readyFor(pty, 3, REACH_MS);
       // An earlier Round is chosen from inline History.
       yield* showing(pty, "1 ✓", ACT_MS);
       yield* click(pty, "1 ✓");
@@ -249,7 +258,7 @@ describe("REPL includes through the production source terminal", () => {
           line(reversed ? [`--include=${second}`, "--include", "../first"] : []),
           privateHome,
         );
-        yield* showing(pty, "Ready for Round 1", REACH_MS);
+        yield* readyFor(pty, 1, REACH_MS);
         const history = yield* historyPath(privateHome);
         yield* submit(pty, reversed ? '<Greeting fromSecond="ok" />' : "<Local />\n<RootLocal />");
         const bytes = yield* completed(pty, history, 1);
@@ -400,7 +409,9 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
       yield* showing(pty, "› OwnerLeaf", ACT_MS);
     }
     function* finish(pty: Pty): Operation<string> {
-      yield* activateLabel(pty, "[exit]");
+      yield* activateLabel(pty, "XMD REPL");
+      yield* focusing(pty, "Exit REPL", ACT_MS);
+      yield* activateLabel(pty, "Exit REPL");
       const deadline = Date.now() + ACT_MS;
       while ((yield* pty.status()) === undefined) {
         if (Date.now() > deadline) {
@@ -413,7 +424,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     }
     yield* scoped(function* () {
       const pty = yield* allocate(line([]), home);
-      yield* showing(pty, "Ready for Round 1", REACH_MS);
+      yield* readyFor(pty, 1, REACH_MS);
       history = yield* historyPath(home);
       yield* submit(pty, source);
       retained = yield* completed(pty, history, 1);
@@ -425,7 +436,7 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     yield* rm(includes, { recursive: true });
     yield* scoped(function* () {
       const pty = yield* allocate(line([location]), home);
-      yield* showing(pty, "Ready for Round 2", REACH_MS);
+      yield* readyFor(pty, 2, REACH_MS);
       // The saved component location reopens read-only on its own reading.
       yield* showing(pty, "› OwnerLeaf", ACT_MS);
       yield* activateLabel(pty, "BINDINGS");

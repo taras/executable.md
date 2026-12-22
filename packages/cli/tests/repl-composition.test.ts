@@ -1674,6 +1674,7 @@ import { projectRepl } from "../src/repl/model.ts";
 import { refusedStandardInput } from "./support/standard-input.ts";
 import { refusedPluginModules } from "./support/plugin-modules.ts";
 import { unsupportedWorkflowHost } from "../src/workflow.ts";
+import { focusedOn } from "./support/focused-control.ts";
 
 describe("1075 invocation to REPL entry", () => {
   it("the boolean flag reaches actual terminal-submitted work and cannot widen an enclosing refusal", function* () {
@@ -1743,19 +1744,15 @@ describe("1075 invocation to REPL entry", () => {
         );
         yield* awaited("initial REPL frame", () => recording.terminal.drawn > 1);
         recording.terminal.feed("\x074\r");
-        yield* awaited(
-          "Round editor ready",
-          () =>
-            recording.terminal.screen?.rows().some((row) => row.includes("> New round draft")) ===
-            true,
+        yield* awaited("Round editor ready", () =>
+          focusedOn(recording.terminal.screen, "New round draft"),
         );
         recording.terminal.feed(
           `<Dir path=${JSON.stringify(external)}><File path="input.txt" /></Dir>`,
         );
         recording.terminal.feed("\t\t");
-        yield* awaited(
-          "Round Submit focused",
-          () => recording.terminal.screen?.rows().some((row) => row.includes(">Submit")) === true,
+        yield* awaited("Round Submit focused", () =>
+          focusedOn(recording.terminal.screen, "Submit"),
         );
         recording.terminal.feed("\r");
         yield* awaitedFact("submitted entry settlement", function* () {

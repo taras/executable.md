@@ -301,6 +301,7 @@ export function useDriver(options: Launch) {
         unique = false,
         bold,
         endOfLine,
+        holdsFocus,
         focused,
         timeout = ACTION_TIMEOUT,
       } = query;
@@ -326,6 +327,7 @@ export function useDriver(options: Launch) {
               (row === undefined || row === hit.row) &&
               (at === undefined || (at.row === hit.row && at.column === hit.column)) &&
               (bold === undefined || frame.bold(hit) === bold) &&
+              (holdsFocus === undefined || frame.holdsFocus(hit) === holdsFocus) &&
               (!endOfLine || frame.textAfter(hit) === text),
           );
           if (expected !== undefined && hits.length !== expected) {
@@ -358,8 +360,7 @@ export function useDriver(options: Launch) {
             case "ready":
               return yield* wait(
                 "the REPL screen",
-                (frame) =>
-                  frame.matches("XMD REPL").next().value && frame.matches("[exit]").next().value,
+                (frame) => (frame.ready ? true : undefined),
                 START_TIMEOUT,
                 (frame) =>
                   readyTimeoutMessage(frame, {

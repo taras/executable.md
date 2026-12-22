@@ -204,7 +204,7 @@ describe("reopening a REPL with silent work", () => {
       expect(yield* entry.stream.readAll()).toEqual(before.events);
       if (scenario.stop) {
         yield* page.press("Stop", ROUND_RUNNING);
-        yield* page.until("the stopped entry is joined", (one) => one.shows("Ready for Round 3"));
+        yield* page.until("the stopped entry is joined", (one) => one.readyFor(3));
         expect((yield* mountedReading(page.repl)).model.entries[1].terminal?.status).toBe(
           "cancelled",
         );

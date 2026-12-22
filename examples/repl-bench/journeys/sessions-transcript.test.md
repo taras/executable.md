@@ -235,12 +235,12 @@
           {/* Sessions remembers its selected/focused row (Round 3 north) and resumes keyboard navigation from it */}
           <Terminal.WaitForText text="Codex · Unnamed session" />
           <Terminal.WaitForText text="── Round 3" as="r3Remembered" />
-          <Terminal.WaitForText text="> Codex · route review" row={r3Remembered.row + 1} />
+          <Terminal.WaitForText text="Codex · route review" focused={true} row={r3Remembered.row + 1} />
           <Terminal.WaitForText text="── Round 7" as="r7Div" />
         </Terminal.Region>
         <Terminal.Key key="ArrowDown" />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="> Codex · route review" row={r3Remembered.row + 2} />
+          <Terminal.WaitForText text="Codex · route review" focused={true} row={r3Remembered.row + 2} />
         </Terminal.Region>
         <Terminal.Click at={r7Div} />
         <Terminal.WaitForText text="Dispatch receipt signed." />
@@ -281,7 +281,7 @@
         {/* Back restores exact filter, focus, and non-zero scrolled screen row */}
         <Terminal.WaitForText text="Clear" />
         <Terminal.WaitForText text="── Round 1" present={false} />
-        <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
+        <Terminal.WaitForText text="[A] Compare south depot label." focused={true} row={narrowSouthMsg.row} />
         <Terminal.Screenshot name="transcript-restored-compact" as="compactAfterBack" />
         {/* Keyboard Enter reopens the exact same event; Escape returns to exact scrolled row */}
         <Terminal.Key key="Enter" />
@@ -290,7 +290,7 @@
         <Terminal.Key key="Escape" />
         <Terminal.WaitForText text="Clear" />
         <Terminal.WaitForText text="── Round 1" present={false} />
-        <Terminal.WaitForText text="> [A] Compare south depot label." row={narrowSouthMsg.row} />
+        <Terminal.WaitForText text="[A] Compare south depot label." focused={true} row={narrowSouthMsg.row} />
         {/* Navigating away from an open event overlay at 72x20 clears it */}
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Originating Round  Round 3" />
