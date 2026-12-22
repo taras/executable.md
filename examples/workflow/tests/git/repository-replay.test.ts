@@ -743,6 +743,64 @@ describe("workflow Repository substituted checkouts", () => {
     });
   });
 
+  for (const setting of ["bare = true", "worktree = /nowhere"]) {
+    it(`reattaches a checkout configured with \`${setting}\``, function* () {
+      const root = yield* useStorageRoot();
+      const remote = yield* useBareRemote(REMOTE);
+
+      yield* withStorage(root, function* () {
+        const database = yield* createRun();
+        const document = `<Repository name="project" url="${remote.locator}">child marker</Repository>`;
+        yield* runDocument(database, document);
+        const [before] = yield* retainedRepositories(database);
+        const config = `${before?.record.checkoutPath ?? ""}/.git/config`;
+        const written = yield* workspaceText(database, config);
+        yield* writeWorkspaceFile(database, config, `${written}\n[core]\n\t${setting}\n`);
+        dropRootClose(runPath(root, "release-1.4"));
+
+        const counting = countingHost();
+        const rendered = yield* runDocument(database, document, countingOptions(counting));
+        expect(String(rendered)).toContain("child marker");
+        // It was asked, rather than answered from the journal.
+        expect(subcommands(counting.counters)).toContain("config");
+        expect(subcommands(counting.counters)).not.toContain("clone");
+      });
+    });
+  }
+
+  it("reports a damaged checkout before a wrong origin, and names no configured URL", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const document = `<Repository name="project" url="${remote.locator}">child marker</Repository>`;
+      yield* runDocument(database, document);
+      const [before] = yield* retainedRepositories(database);
+      const administration = `${before?.record.checkoutPath ?? ""}/.git`;
+      const written = yield* workspaceText(database, `${administration}/config`);
+      yield* writeWorkspaceFile(
+        database,
+        `${administration}/config`,
+        `${written}\n[remote "origin"]\n\turl = https://someone:hunter2@example.invalid/x.git\n`,
+      );
+      dropRootClose(runPath(root, "release-1.4"));
+
+      const elsewhere = yield* raised(runDocument(database, document));
+      expect(causedBy(elsewhere, isStale)?.message).toContain("came from a different repository");
+      expect(String(elsewhere)).not.toContain("hunter2");
+      expect(String(elsewhere)).not.toContain("example.invalid");
+
+      yield* removeWorkspacePath(database, `${administration}/HEAD`);
+      const counting = countingHost();
+      const damaged = yield* raised(runDocument(database, document, countingOptions(counting)));
+      expect(causedBy(damaged, isStale)?.message).toContain("no longer a readable Git checkout");
+      expect(String(damaged)).not.toContain("child marker");
+      // The first question settled it.
+      expect(subcommands(counting.counters)).toEqual(["rev-parse"]);
+    });
+  });
+
   it("still attaches after a later Git effect would have moved HEAD", function* () {
     const root = yield* useStorageRoot();
     const a = yield* useBareRemote({

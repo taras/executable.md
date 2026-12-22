@@ -60,7 +60,6 @@ import {
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
-import { gitSession, type GitSession } from "../../../../packages/git/src/deno/composition/git.ts";
 import {
   denoRepositoryHost,
   type RepositoryHost,
@@ -150,11 +149,7 @@ function* attach(
   useOperations: GitOperations,
   subject: string,
   prepare: (workspace: WorkflowWorkspaceSnapshot, root: string) => Operation<Attached>,
-  disagreement: (
-    operations: LocalGit,
-    git: GitSession,
-    attached: Attached,
-  ) => Operation<StaleReason | undefined>,
+  disagreement: (operations: LocalGit, attached: Attached) => Operation<StaleReason | undefined>,
 ): Operation<void> {
   const root = yield* host.useDirectory();
   const prepared = yield* readWorkflowWorkspace(database, {}, (workspace) =>
@@ -164,8 +159,7 @@ function* attach(
     throw prepared.error;
   }
 
-  const git: GitSession = gitSession(host, root);
-  const found = yield* disagreement(yield* useOperations(), git, prepared.value);
+  const found = yield* disagreement(yield* useOperations(), prepared.value);
   if (found !== undefined) {
     throw stale(subject, found);
   }
@@ -253,10 +247,9 @@ export function useRepositoryComposition(
               record,
               `repository ${JSON.stringify(record.name)}`,
             ),
-          (operations, git, attached) =>
+          (operations, attached) =>
             repositoryDisagreement(
               operations,
-              git,
               attached,
               record.objectFormat,
               record.creationCommit,
@@ -302,7 +295,7 @@ export function useRepositoryComposition(
               record,
               `worktree ${JSON.stringify(record.name)}`,
             ),
-          (operations, git, attached) => worktreeDisagreement(operations, git, attached, record),
+          (operations, attached) => worktreeDisagreement(operations, attached, record),
         );
         // The owner's identity, because that is the repository this checkout
         // belongs to, and the worktree's own name and path, because that is

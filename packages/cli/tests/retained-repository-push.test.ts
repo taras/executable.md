@@ -226,6 +226,10 @@ function countingOperations(
         yield* note("commitPresent");
         return yield* operations.commitPresent(directory, commit);
       },
+      *inspectRepository(directory) {
+        yield* note("inspectRepository");
+        return yield* operations.inspectRepository(directory);
+      },
       *pushProvider(commonDirectory, origin, inputs) {
         yield* note("pushProvider");
         const provider = yield* operations.pushProvider(commonDirectory, origin, inputs);

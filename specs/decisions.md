@@ -27,6 +27,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | A directory as a Plugin | [DEC-026](#dec-026-a-local-directory-can-be-selected-as-a-plugin); [the language specification](executable-mdx-spec.md#plugins) owns current behavior. |
 | Stable Git names | [DEC-027](#dec-027-git-names-that-operators-and-records-hold-do-not-change) lists the names and who holds them. |
 | Linked checkouts at a caller's own path | [DEC-028](#dec-028-a-retaining-host-can-create-a-linked-checkout-at-its-own-path); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
+| Repository identity read from a checkout | [DEC-029](#dec-029-a-retaining-host-can-read-what-a-repository-says-it-is); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 
 ---
 
@@ -1222,3 +1223,40 @@ caller keeps selection, locking, siblings, import and cleanup.
 The handle has thirteen methods. Managed selection does not change. A caller
 that cannot discard its directories after a refusal should use
 `selectWorktree()`.
+
+## DEC-029: A retaining host can read what a repository says it is
+
+**Status:** Decided
+
+**Date:** 2026-12-22
+
+### Context
+
+The workflow example rebuilds a checkout from retained files and must prove it
+is the one its record names before it runs anything there. It needs the common
+Git directory, the object format and the origin's fingerprint.
+`ambientRepository()` answers those too, but it starts from the working tree. It
+finds nothing in a checkout configured `core.bare` or with a `core.worktree`
+elsewhere, and both of those attach and publish today.
+
+### Decision
+
+The Deno repository handle gains `inspectRepository()`, and the Deno host surface
+exports its result type `RepositoryInspection`. It answers for exactly the
+directory it is given. The caller chooses which directory to ask about, compares
+the answer with its record, and decides what to refuse and in which order.
+
+### Alternatives
+
+- Using `ambientRepository()` would refuse checkouts that work today.
+- Three separate reads would publish three methods for one question.
+- Returning the configured URL would hand every caller a value that can carry a
+  credential, when a comparison needs only the fingerprint.
+- Passing the expected identity in and answering yes or no would move the
+  caller's refusal order and wording into this package.
+
+### Consequences
+
+The handle has fourteen methods. The origin is read whenever a repository is
+found, so a caller that needs only `commonDirectory` pays for one more local Git
+command.

@@ -24,10 +24,6 @@ import {
 } from "@executablemd/git";
 import { readWorkspaceMetadata, type StoredRepository } from "./repositories.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
-import {
-  commonDirectory,
-  type GitSession,
-} from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import {
   canonicalizeAdministration,
@@ -240,21 +236,18 @@ export function* prepareWorktreeAttachment(
  */
 export function* worktreeDisagreement(
   operations: LocalGit,
-  git: GitSession,
   attached: Attached,
   record: WorktreeRecord,
 ): Operation<StaleReason | undefined> {
   if ((yield* operations.resolveCommit(attached.directory, "HEAD")) === undefined) {
     return "administration";
   }
-  if (
-    (yield* commonDirectory(git, attached.directory)) !== `${attached.repositoryDirectory}/.git`
-  ) {
+  const found = yield* operations.inspectRepository(attached.directory);
+  if (found?.commonDirectory !== `${attached.repositoryDirectory}/.git`) {
     return "linkage";
   }
   return yield* repositoryDisagreement(
     operations,
-    git,
     attached,
     attached.repository.objectFormat,
     record.creationCommit,

@@ -26,8 +26,10 @@
  * leaving a reader to infer it.
  */
 
-import type { Operation } from "effection";
+import { realpath } from "node:fs/promises";
+import { until, type Operation } from "effection";
 import type { GitObjectFormat } from "../../composition/records.ts";
+import { locatorFingerprint } from "./locator.ts";
 import {
   GitOperationInfrastructureError,
   type GitFailureReason,
@@ -619,6 +621,62 @@ export function* commonDirectory(
     return undefined;
   }
   return reported.startsWith("/") ? reported : `${directory}/${reported}`;
+}
+
+/** What one repository says it is, read back from its own files. */
+export interface RepositoryInspection {
+  /** The canonical common Git directory: a linked worktree answers its repository's. */
+  readonly commonDirectory: string;
+  /** `undefined` for an algorithm this package does not know. */
+  readonly objectFormat: GitObjectFormat | undefined;
+  /**
+   * The digest of the configured `origin`, or `undefined` when there is none.
+   *
+   * Never the URL: a configured remote can carry a credential.
+   */
+  readonly originFingerprint: string | undefined;
+}
+
+/**
+ * The identity a directory's repository reports, or `undefined` when Git finds
+ * no usable one there.
+ *
+ * It asks for no working tree, because `--show-toplevel` fails in a checkout
+ * configured `core.bare` and names another directory under `core.worktree`.
+ */
+export function* inspectRepository(
+  git: GitSession,
+  directory: string,
+): Operation<RepositoryInspection | undefined> {
+  const reported = yield* git.read(
+    ["rev-parse", "--git-common-dir", "--show-object-format"],
+    directory,
+  );
+  if (reported === undefined) {
+    return undefined;
+  }
+  // The format is the last line, and a path may itself hold a newline.
+  const end = reported.lastIndexOf("\n");
+  const common = reported.slice(0, end);
+  const format = reported.slice(end + 1);
+  const resolved = yield* canonical(common.startsWith("/") ? common : `${directory}/${common}`);
+  if (resolved === undefined) {
+    return undefined;
+  }
+  const origin = yield* originLocator(git, directory);
+  return Object.freeze({
+    commonDirectory: resolved,
+    objectFormat: format === "sha1" || format === "sha256" ? format : undefined,
+    originFingerprint: origin === undefined ? undefined : locatorFingerprint(origin),
+  });
+}
+
+function* canonical(path: string): Operation<string | undefined> {
+  try {
+    return yield* until(realpath(path));
+  } catch {
+    return undefined;
+  }
 }
 
 /**

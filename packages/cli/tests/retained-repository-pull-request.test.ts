@@ -679,6 +679,10 @@ function countingOperations(
         counted.methods.push("commitPresent");
         return yield* operations.commitPresent(directory, commit);
       },
+      *inspectRepository(directory) {
+        counted.methods.push("inspectRepository");
+        return yield* operations.inspectRepository(directory);
+      },
       *pushProvider(commonDirectory, origin, inputs) {
         counted.methods.push("pushProvider");
         const provider = yield* operations.pushProvider(commonDirectory, origin, inputs);
@@ -742,6 +746,9 @@ function refusingOperations(counted: Counters): () => Operation<DenoRepositoryOp
       },
       *commitPresent() {
         return yield* refuse("commitPresent");
+      },
+      *inspectRepository() {
+        return yield* refuse("inspectRepository");
       },
       *observe() {
         return yield* refuse("observe");

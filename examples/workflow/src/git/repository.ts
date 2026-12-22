@@ -26,11 +26,6 @@ import {
 } from "@executablemd/git";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import {
-  originLocator,
-  readObjectFormat,
-  type GitSession,
-} from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { admitLocator } from "@executablemd/git";
 import { locatorFingerprint } from "@executablemd/git/deno";
@@ -215,7 +210,6 @@ export function* prepareRepositoryAttachment(
  */
 export function* repositoryDisagreement(
   operations: LocalGit,
-  git: GitSession,
   attached: Attached,
   objectFormat: GitObjectFormat,
   creationCommit: string,
@@ -224,14 +218,13 @@ export function* repositoryDisagreement(
     return "administration";
   }
 
-  const origin = yield* originLocator(git, attached.repositoryDirectory);
-  if (
-    origin === undefined ||
-    locatorFingerprint(origin) !== attached.repository.locatorFingerprint
-  ) {
+  // Asked of the repository, because a linked worktree can configure an origin
+  // of its own, and the record names the one its repository was cloned from.
+  const found = yield* operations.inspectRepository(attached.repositoryDirectory);
+  if (found?.originFingerprint !== attached.repository.locatorFingerprint) {
     return "origin";
   }
-  if ((yield* readObjectFormat(git, attached.repositoryDirectory)) !== objectFormat) {
+  if (found.objectFormat !== objectFormat) {
     return "object-format";
   }
   if (!(yield* operations.commitPresent(attached.directory, creationCommit))) {

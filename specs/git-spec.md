@@ -2061,6 +2061,28 @@ no sidecar and undoes nothing, so after a refusal or a cancellation the caller
 discards what it was working in. `selectWorktree()` remains the managed
 selection of §2, with its own layout, sidecar and reuse rules.
 
+`inspectRepository(directory)` answers what the repository at `directory` says
+it is, so a host can compare its own copy of a checkout with the identity it
+retained. A `RepositoryInspection` has three members:
+
+| Member | Meaning |
+| --- | --- |
+| `commonDirectory` | The canonical common Git directory. A linked worktree answers its repository's. |
+| `objectFormat` | `sha1` or `sha256`, or `undefined` for any other algorithm |
+| `originFingerprint` | The §2.1 locator fingerprint of the configured `origin`, or `undefined` when there is none |
+
+It answers `undefined` when Git finds no usable repository there. A directory
+that does not exist is an error, not `undefined`. The working tree is not
+consulted, so `core.bare` and `core.worktree` change nothing. The configured URL
+is never returned, because it can carry a credential.
+
+A linked worktree can configure an `origin` of its own, and the method answers
+for the directory it is given. A caller that means the repository's origin asks
+about the repository's directory. Each call runs two local Git commands, or one
+when there is no repository. It contacts no remote, and it decides nothing: the
+caller compares and refuses. It does not check HEAD or that any commit is
+present; `resolveCommit()` and `commitPresent()` answer those.
+
 The repository and local Git seams have these identities and operation members:
 
 | API | Contextual identity | Operations |

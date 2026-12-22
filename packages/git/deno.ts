@@ -83,6 +83,7 @@ export { gitPluginWithIssueOptions } from "./src/deno/issue/configuration.ts";
 export { useDenoGitHubIssues } from "./src/deno/issue/github-host.ts";
 export { useDenoRepositoryOperations } from "./src/deno/repository-operations.ts";
 export type { DenoRepositoryOperations } from "./src/deno/repository-operations.ts";
+export type { RepositoryInspection } from "./src/deno/composition/git.ts";
 export type { AmbientRepository } from "./src/deno/run-composition/ambient.ts";
 export {
   checkoutOf,

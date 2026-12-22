@@ -145,6 +145,10 @@ export function countingEntryOperations(
         yield* note("commitPresent");
         return yield* operations.commitPresent(directory, commit);
       },
+      *inspectRepository(directory) {
+        yield* note("inspectRepository");
+        return yield* operations.inspectRepository(directory);
+      },
       *observe(element, request, place, verifier) {
         counted.reads.push(request);
         yield* note("observe");

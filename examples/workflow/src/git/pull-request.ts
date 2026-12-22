@@ -62,7 +62,6 @@ import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import { gitSession } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
@@ -78,11 +77,11 @@ import {
 } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { pullRequestProvider } from "../../../../packages/git/src/deno/composition/github-pull-request.ts";
 import { filteredRepositoryIdentity } from "@executablemd/git";
-import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import {
   exportCheckoutFamily,
   prepareCheckout,
   selectGitCheckout,
+  type PreparedCheckout,
   type GitOperations,
   type LocalGit,
 } from "./operations.ts";
@@ -100,7 +99,7 @@ function unusable(reason: string): never {
 /** What this invocation asks for: the branch the checkout is on, at its commit. */
 function* admitInputs(
   operations: LocalGit,
-  checkout: GitCheckout,
+  checkout: PreparedCheckout,
   admitted: PullRequestRequest,
 ): Operation<PullRequestInputs> {
   const headBranch = yield* operations.currentBranch(checkout.directory);
@@ -160,7 +159,6 @@ export function* upsertPullRequest(
 
   return yield* scoped(function* () {
     const root = yield* host.useDirectory();
-    const git = gitSession(host, root);
     const operations = yield* useOperations();
 
     // Held open for the export alone. Everything after this reads files, and a
@@ -184,7 +182,6 @@ export function* upsertPullRequest(
     const checkout = yield* prepareCheckout(
       root,
       operations,
-      git,
       selection,
       exported,
       PULL_REQUEST_ELEMENT,

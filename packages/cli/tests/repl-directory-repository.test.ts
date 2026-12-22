@@ -185,6 +185,10 @@ function countingOperations(seen: Counted): () => Operation<DenoRepositoryOperat
         seen.calls.push("commitPresent");
         return yield* real.commitPresent(directory, commit);
       },
+      *inspectRepository(directory) {
+        seen.calls.push("inspectRepository");
+        return yield* real.inspectRepository(directory);
+      },
       *observe(element, request, place, verifier) {
         seen.calls.push("observe");
         return yield* real.observe(element, request, place, verifier);

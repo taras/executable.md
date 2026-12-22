@@ -619,6 +619,9 @@ function failingOperations(acquired: Acquisitions): () => Operation<DenoReposito
       *commitPresent() {
         return yield* refuse("commitPresent");
       },
+      *inspectRepository() {
+        return yield* refuse("inspectRepository");
+      },
       *observe() {
         return yield* refuse("observe");
       },

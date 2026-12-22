@@ -1099,30 +1099,44 @@ describe("workflow Git.Push containment", () => {
    * A checkout's own configuration can say it has no working tree. A push reads
    * a branch, a commit and an object database, so that word decides nothing.
    */
-  it("publishes from a checkout whose configuration says it is bare", function* () {
-    const root = yield* useStorageRoot();
-    const remote = yield* useBareRemote(REMOTE);
+  for (const [key, value] of [
+    ["bare", "true"],
+    ["worktree", "/nowhere"],
+  ] as const) {
+    it(`publishes from a checkout configured with \`${key} = ${value}\``, function* () {
+      const root = yield* useStorageRoot();
+      const remote = yield* useBareRemote(REMOTE);
 
-    yield* withStorage(root, function* () {
-      const database = yield* createRun();
-      yield* runWorkflowDocument(
-        database,
-        document(remote.locator, `<Git.Switch branch="${BRANCH}" />`, `<Plant />`, `<Git.Push />`),
-        {},
-        (run) =>
-          scoped(function* () {
-            yield* registerComponents([plant(database, "[core]\n\tbare = true\n", "#!/bin/sh\n")]);
-            return yield* run();
-          }),
-      );
+      yield* withStorage(root, function* () {
+        const database = yield* createRun();
+        yield* runWorkflowDocument(
+          database,
+          document(
+            remote.locator,
+            `<Git.Switch branch="${BRANCH}" />`,
+            `<Plant />`,
+            `<Git.Push />`,
+          ),
+          {},
+          (run) =>
+            scoped(function* () {
+              yield* registerComponents([
+                plant(database, `[core]\n\t${key} = ${value}\n`, "#!/bin/sh\n"),
+              ]);
+              return yield* run();
+            }),
+        );
 
-      const checkout = yield* checkoutPath(database);
-      const bare = yield* inCheckout(database, checkout, (run) => run(["config", "core.bare"]));
-      expect(String(bare).trim()).toBe("true");
-      const head = yield* headCommit(database, checkout);
-      expect(remoteBranch(remote, BRANCH)).toBe(head.commit);
+        const checkout = yield* checkoutPath(database);
+        const configured = yield* inCheckout(database, checkout, (run) =>
+          run(["config", `core.${key}`]),
+        );
+        expect(String(configured).trim()).toBe(value);
+        const head = yield* headCommit(database, checkout);
+        expect(remoteBranch(remote, BRANCH)).toBe(head.commit);
+      });
     });
-  });
+  }
 
   /**
    * What public Git-host middleware is shown, and what it can do with it.

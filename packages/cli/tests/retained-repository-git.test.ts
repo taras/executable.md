@@ -257,6 +257,10 @@ function countingOperations(
         yield* note("commitPresent");
         return yield* operations.commitPresent(directory, commit);
       },
+      *inspectRepository(directory) {
+        yield* note("inspectRepository");
+        return yield* operations.inspectRepository(directory);
+      },
       *observe(element, request, place, verifier) {
         yield* note("observe");
         return yield* operations.observe(element, request, place, verifier);

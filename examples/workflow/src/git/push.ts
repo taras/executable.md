@@ -72,15 +72,14 @@ import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import { commonDirectory, gitSession } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
-import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import {
   exportCheckoutFamily,
   prepareCheckout,
   selectGitCheckout,
   type ExportedCheckouts,
   type GitCheckoutSelection,
+  type PreparedCheckout,
   type GitOperations,
   type GitOperationRequest,
   type LocalGit,
@@ -195,12 +194,14 @@ function prepareRequestSource(
  */
 function contained(
   provider: GitHostProvider,
-  checkout: GitCheckout,
+  operations: LocalGit,
+  checkout: PreparedCheckout,
   administration: string,
 ): GitHostProvider {
   return {
     *observe(request) {
-      if ((yield* commonDirectory(checkout.git, checkout.directory)) !== administration) {
+      const found = yield* operations.inspectRepository(checkout.directory);
+      if (found?.commonDirectory !== administration) {
         unusable("the checkout it ran in does not share the retained repository's object database");
       }
       return yield* provider.observe(request);
@@ -212,7 +213,7 @@ function contained(
 /** What this invocation publishes: the branch the checkout is on, at its commit. */
 function* admitInputs(
   operations: LocalGit,
-  checkout: GitCheckout,
+  checkout: PreparedCheckout,
   admitted: GitPushRequest,
 ): Operation<GitPushInputs> {
   const branch = yield* operations.currentBranch(checkout.directory);
@@ -259,7 +260,6 @@ export function* createGitPush(
 
   return yield* scoped(function* () {
     const root = yield* host.useDirectory();
-    const git = gitSession(host, root);
     const operations = yield* useOperations();
 
     // Which moment this invocation is naming its request from. Read before the
@@ -280,7 +280,7 @@ export function* createGitPush(
     }
     const { selection, exported } = prepared.value;
 
-    const checkout = yield* prepareCheckout(root, operations, git, selection, exported, PUSH);
+    const checkout = yield* prepareCheckout(root, operations, selection, exported, PUSH);
     const inputs = yield* admitInputs(operations, checkout, admitted);
 
     // The exact retained locator, authenticated against its own fingerprint
@@ -296,7 +296,7 @@ export function* createGitPush(
     const provider = yield* operations.pushProvider(administration, locator, inputs);
 
     const record = yield* withGitHostProvider(
-      contained(provider, checkout, administration),
+      contained(provider, operations, checkout, administration),
       reconcileGitHostEffect({
         kind: GIT_PUSH,
         inputs: gitPushInputsJson(inputs),

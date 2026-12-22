@@ -24,11 +24,11 @@ import { readTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { git as nativeGit, useBareRemote } from "./support/git-remotes.ts";
 import { REMOTE } from "./support/run-composition-tier.ts";
-import { readdir, realpath } from "node:fs/promises";
+import { readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GitRefusal, useDenoRepositoryOperations } from "../deno.ts";
+import { GitRefusal, locatorFingerprint, useDenoRepositoryOperations } from "../deno.ts";
 import { repositoryOperationsOver } from "../src/deno/repository-operations.ts";
-import type { DenoRepositoryOperations } from "../deno.ts";
+import type { DenoRepositoryOperations, RepositoryInspection } from "../deno.ts";
 import type { HelperAssembly } from "../credential-helper.ts";
 import { collect, execute, inlineSource } from "@executablemd/core";
 import type { InMemoryStream } from "@executablemd/durable-streams";
@@ -36,6 +36,7 @@ import { useHostFiles } from "@executablemd/runtime";
 import { useRunComposition } from "../src/deno/run-composition/provider.ts";
 import { useCompositionComponents } from "../src/composition/installation.ts";
 import { Repository } from "@executablemd/git/api";
+import { denoRepositoryHost } from "../src/deno/composition/host.ts";
 import type { RepositoryHost, GitInvocation, GitOutcome } from "../src/deno/composition/host.ts";
 import { journalBeforeEach, useJournalStream } from "@executablemd/test-support/failure-journal";
 
@@ -177,7 +178,7 @@ function* ambient(): Operation<boolean> {
   }
 }
 
-/** The thirteen credential-free methods this package publishes, and only these. */
+/** The fourteen credential-free methods this package publishes, and only these. */
 const PUBLISHED_METHODS: readonly string[] = [
   "add",
   "ambientCheckout",
@@ -186,6 +187,7 @@ const PUBLISHED_METHODS: readonly string[] = [
   "commitPresent",
   "createWorktree",
   "currentBranch",
+  "inspectRepository",
   "observe",
   "pushProvider",
   "resolveCommit",
@@ -267,9 +269,9 @@ describe("what the published repository handle is, and what constructing it cost
     });
   });
 
-  it("hands back exactly the thirteen credential-free methods, and nothing else", function* () {
+  it("hands back exactly the fourteen credential-free methods, and nothing else", function* () {
     const operations: DenoRepositoryOperations = yield* useDenoRepositoryOperations();
-    // Every own name, so a member added beside the thirteen is a failure here
+    // Every own name, so a member added beside the fourteen is a failure here
     // rather than a surprise at a caller — and every own member is a function.
     // A handle that carried a session, a host or an open attachment would have
     // to hand it over as a value, and naming the members and their types
@@ -317,6 +319,89 @@ describe("what the published repository handle is, and what constructing it cost
         }
       }
       expect(reasons).toEqual(["branch-checked-out-elsewhere", "unresolved-base"]);
+    });
+  });
+
+  it("reads what a repository says it is, whatever its working tree says", function* () {
+    const remote = yield* useBareRemote(REMOTE);
+    yield* scoped(function* () {
+      const directory = yield* until(realpath(yield* useTempDirectory("xmd-handle-inspect")));
+      const repository = join(directory, "repository");
+      const linked = join(directory, "linked");
+      nativeGit(["clone", "--quiet", remote.locator, repository], directory, directory);
+      nativeGit(["worktree", "add", "--quiet", "-b", "linked", linked], repository, directory);
+      const configure = (...args: string[]) =>
+        nativeGit(["config", ...args], repository, directory);
+
+      const shipped = denoRepositoryHost();
+      const commands: string[][] = [];
+      const operations = yield* repositoryOperationsOver({
+        ...shipped,
+        *git(invocation) {
+          commands.push([...invocation.args]);
+          return yield* shipped.git(invocation);
+        },
+      });
+      const cloned: RepositoryInspection = {
+        commonDirectory: join(repository, ".git"),
+        objectFormat: "sha1",
+        originFingerprint: locatorFingerprint(remote.locator),
+      };
+
+      expect(yield* operations.inspectRepository(repository)).toEqual(cloned);
+      expect(commands).toHaveLength(2);
+      expect(yield* operations.inspectRepository(linked)).toEqual(cloned);
+
+      configure("core.bare", "true");
+      expect(yield* operations.inspectRepository(repository)).toEqual(cloned);
+      configure("core.bare", "false");
+      configure("core.worktree", directory);
+      expect(yield* operations.inspectRepository(repository)).toEqual(cloned);
+      configure("--unset", "core.worktree");
+
+      // A linked worktree's own configuration answers for it, and for it alone.
+      const secret = "https://someone:hunter2@example.invalid/fork.git";
+      configure("extensions.worktreeConfig", "true");
+      nativeGit(["config", "--worktree", "remote.origin.url", secret], linked, directory);
+      const overridden = yield* operations.inspectRepository(linked);
+      expect(overridden).toEqual({ ...cloned, originFingerprint: locatorFingerprint(secret) });
+      expect(JSON.stringify(overridden)).not.toContain("hunter2");
+      expect(JSON.stringify(overridden)).not.toContain("example.invalid");
+      expect(yield* operations.inspectRepository(repository)).toEqual(cloned);
+
+      nativeGit(["remote", "remove", "origin"], repository, directory);
+      expect(yield* operations.inspectRepository(repository)).toEqual({
+        ...cloned,
+        originFingerprint: undefined,
+      });
+    });
+  });
+
+  it("finds no repository in a damaged checkout, and refuses a missing directory", function* () {
+    const remote = yield* useBareRemote(REMOTE);
+    yield* scoped(function* () {
+      const directory = yield* until(realpath(yield* useTempDirectory("xmd-handle-damaged")));
+      const operations = yield* useDenoRepositoryOperations();
+      const clone = (name: string): string => {
+        nativeGit(["clone", "--quiet", remote.locator, name], directory, directory);
+        return join(directory, name);
+      };
+
+      const headless = clone("headless");
+      yield* until(rm(join(headless, ".git/HEAD")));
+      expect(yield* operations.inspectRepository(headless)).toBe(undefined);
+
+      const unreadable = clone("unreadable");
+      yield* until(writeFile(join(unreadable, ".git/config"), "[core\n"));
+      expect(yield* operations.inspectRepository(unreadable)).toBe(undefined);
+
+      let missing: unknown;
+      try {
+        yield* operations.inspectRepository(join(directory, "never-created"));
+      } catch (error) {
+        missing = error;
+      }
+      expect(missing).toBeInstanceOf(Error);
     });
   });
 

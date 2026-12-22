@@ -13,7 +13,7 @@
  * a `GitSession` and an authentication session carry an identity. Handing any of
  * those to a caller would put a credential, a command runner and a configuration
  * override in a public return graph, where the only thing protecting them would
- * be nobody looking. So what crosses this boundary is thirteen operations that
+ * be nobody looking. So what crosses this boundary is fourteen operations that
  * take and answer domain data — paths, identities, object ids, normalized
  * results — and one provider whose own surface is `observe` and `perform`.
  *
@@ -43,9 +43,10 @@ import {
   commitPresent,
   currentBranch,
   gitSession,
+  inspectRepository,
   resolveCommit,
 } from "./composition/git.ts";
-import type { GitSession } from "./composition/git.ts";
+import type { GitSession, RepositoryInspection } from "./composition/git.ts";
 import type { HelperAssembly } from "./composition/credential-helper.ts";
 import { objectSourceAt } from "./composition/object-source.ts";
 import { pushProvider } from "./composition/push.ts";
@@ -76,7 +77,7 @@ import type { GitObservationRequest, GitObservationValue } from "../composition/
 import type { GitHostProvider } from "../git-host/api.ts";
 
 /**
- * Thirteen native operations over domain data.
+ * Fourteen native operations over domain data.
  *
  * No options bag, no host or session getter, no arbitrary command runner, no
  * environment, no observer, no authentication override and no raw attachment.
@@ -132,6 +133,14 @@ export interface DenoRepositoryOperations {
   currentBranch(directory: string): Operation<string | undefined>;
   resolveCommit(directory: string, revision: string): Operation<string | undefined>;
   commitPresent(directory: string, commit: string): Operation<boolean>;
+  /**
+   * What the repository at `directory` says it is, or `undefined` when Git
+   * finds no usable one there. A directory that does not exist is an error.
+   *
+   * It answers for the directory it is given: a linked worktree can configure an
+   * `origin` of its own, so a caller asking about the repository names that.
+   */
+  inspectRepository(directory: string): Operation<RepositoryInspection | undefined>;
   /**
    * One contained read. A commit read that asks to verify runs the verifier the
    * calling host trusts, and only then.
@@ -242,6 +251,9 @@ export function* repositoryOperationsOver(
     },
     *commitPresent(directory: string, commit: string): Operation<boolean> {
       return yield* commitPresent(yield* useGit(), directory, commit);
+    },
+    *inspectRepository(directory: string): Operation<RepositoryInspection | undefined> {
+      return yield* inspectRepository(yield* useGit(), directory);
     },
     observe(
       element: string,

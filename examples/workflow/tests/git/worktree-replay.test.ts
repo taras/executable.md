@@ -13,7 +13,7 @@ import type { Operation } from "effection";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { exists, lstat, readTextFile } from "@effectionx/fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { StaleInputError } from "@executablemd/durable-streams";
 import {
   RepositoryCompositionError,
@@ -79,6 +79,44 @@ import {
  * check caught it rather than that something did.
  */
 describe("workflow Worktree substituted checkouts", () => {
+  it("reattaches a Worktree that configures an origin of its own", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const document = [
+        `<Repository name="project" url="${remote.locator}">`,
+        `<Worktree name="implementation" branch="feature/new">child marker</Worktree>`,
+        "</Repository>",
+      ].join("\n");
+      yield* runDocument(database, document);
+      const [repository] = yield* retainedRepositories(database);
+      const [worktree] = yield* retainedWorktrees(database, "project");
+      const administration = `${repository?.record.checkoutPath ?? ""}/.git`;
+      const slot = `worktrees/${basename(worktree?.checkoutPath ?? "")}`;
+      const written = yield* workspaceText(database, `${administration}/config`);
+      yield* writeWorkspaceFile(
+        database,
+        `${administration}/config`,
+        `${written}\n[extensions]\n\tworktreeConfig = true\n`,
+      );
+      yield* writeWorkspaceFile(
+        database,
+        `${administration}/${slot}/config.worktree`,
+        `[remote "origin"]\n\turl = https://example.invalid/fork.git\n`,
+      );
+      dropRootClose(runPath(root, "release-1.4"));
+
+      // The record names the origin its Repository was cloned from, and that is
+      // the Repository's to answer.
+      const counting = countingHost();
+      const rendered = yield* runDocument(database, document, countingOptions(counting));
+      expect(String(rendered)).toContain("child marker");
+      expect(subcommands(counting.counters)).not.toContain("worktree");
+    });
+  });
+
   /** A host directory holding `tree`, ready to be imported over `workspacePath`. */
   it("refuses a Worktree checkout that is not a worktree of its Repository", function* () {
     const root = yield* useStorageRoot();
