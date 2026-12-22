@@ -231,6 +231,69 @@
   </XMD.Repl>
 </Test>
 
+<Each in={[["event","keyboard",160,36],["event","pointer",120,30],["event","keyboard",72,20],["saved turn","pointer",160,36]]} let="over">
+  <Test name={"#1817 the details open over an inspected " + over[0] + " and leave by " + over[1] + " at " + over[2] + "x" + over[3]} timeout="60s">
+    <XMD.Repl columns={over[2]} rows={over[3]} plugins={[fixtures + "/parcel-sessions.ts"]} scenario={fixtures + "/repl-sidekick-transcript.md"} expectExit={true} as="closed">
+      <If condition={over[0] === "event"}>
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.Type text={'<AgentProvider name="parcel-sessions-provider" defaultAgent="codex"><Session name="route review"><Prompt text="Count parcels." /></Session></AgentProvider>'} />
+        <Terminal.WaitForText text="Submit" as="submit" />
+        <Terminal.Click at={submit} />
+        <Terminal.WaitForText text="1 Live ✓" row={over[3] - 1} />
+        <Repl.Focus.Transcript />
+        <Terminal.WaitForText text="Transcript" as="tab" />
+        <Terminal.Click at={tab} />
+        <Terminal.WaitForText text="[A] Count parcels." as="inspected" />
+        <Else>
+          <Terminal.WaitForText text="[S] Scripted Sidekick ready." as="inspected" />
+        </Else>
+      </If>
+      <Let as="reading" value={over[0] === "event" ? "Originating Round  Round 1" : "SAVED TURNS"} />
+      <Let as="way" value={over[0] === "event" ? "‹ Back" : "[close]"} />
+      <Terminal.Click at={inspected} />
+      <Terminal.WaitForText text={reading} as="shown" />
+      <Terminal.WaitForText text={way} as="back" />
+      <Loop max={6}>
+        <Try>
+          <Terminal.WaitForText text={way} focused={true} at={back} timeout="400ms" />
+          <Break />
+          <Catch></Catch>
+        </Try>
+        <Terminal.Key key="Tab" />
+      </Loop>
+      <Terminal.WaitForText text={way} focused={true} at={back} />
+      <Terminal.Screenshot name={"inspection-" + over.slice(2).join("x")} />
+
+      {/* Escape closes the details and leaves the inspection, with its focus, under them */}
+      <Terminal.WaitForText text="XMD REPL" row={0} as="button" />
+      <Terminal.Click at={button} />
+      <Terminal.WaitForText text="Exit REPL" focused={true} />
+      <Terminal.Screenshot name={"details-inspection-" + over.slice(2).join("x")} />
+      <Terminal.Key key="Escape" />
+      <Terminal.WaitForText text="Exit REPL" present={false} />
+      <Terminal.WaitForText text={reading} at={shown} />
+      <Terminal.WaitForText text={way} focused={true} at={back} />
+
+      {/* The next Escape is the inspection's own */}
+      <Terminal.Key key="Escape" />
+      <Terminal.WaitForText text={reading} present={false} />
+      <Terminal.Click at={inspected} />
+      <Terminal.WaitForText text={reading} at={shown} />
+
+      <Terminal.Click at={button} />
+      <Terminal.WaitForText text="Exit REPL" focused={true} as="exit" />
+      <If condition={over[1] === "pointer"}>
+        <Terminal.Click at={exit} />
+        <Else>
+          <Terminal.Key key="Enter" />
+        </Else>
+      </If>
+    </XMD.Repl>
+    <AssertEquals actual={closed.exitCode} expected={0} />
+  </Test>
+</Each>
+
 <Test name="#1817 the Sidekick view names the selected Round once, in History" timeout="60s">
   <XMD.Repl columns={72} rows={20}>
     <Repl.Focus.Draft />

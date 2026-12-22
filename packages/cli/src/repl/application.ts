@@ -8842,18 +8842,27 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     );
   }
 
+  // One panel, inside whatever contains focus: the modal drawer it is opened
+  // over, or the screen itself, which an inline inspection is part of.
   const details = detailsOpen(view) ? detailsFor(view) : undefined;
-  const drawer = drawerFor(view, context, drawable ? wayOut : undefined, details);
-  if (drawer === undefined) {
-    return details === undefined
-      ? { items, rows: items }
-      : { items: [...items, details.panel], rows: [...items, ...details.rows] };
+  const inline = inlineInspectionOpen(view);
+  const drawer = drawerFor(
+    view,
+    context,
+    drawable ? wayOut : undefined,
+    inline ? undefined : details,
+  );
+  if (drawer !== undefined) {
+    items.push(drawer.drawer);
   }
-  items.push(drawer.drawer);
-  // The drawer's own rows are inside its description rather than beside it, so
-  // they are collected here: a box built for one of them has to be able to ask
-  // what that row meant.
-  return { items, rows: [...items, ...drawer.rows] };
+  const beside = inline || drawer === undefined ? details : undefined;
+  if (beside !== undefined) {
+    items.push(beside.panel);
+  }
+  // The rows of a drawer and of the details are inside their descriptions
+  // rather than beside them, so they are collected here: a box built for one of
+  // them has to be able to ask what that row meant.
+  return { items, rows: [...items, ...(drawer?.rows ?? []), ...(beside?.rows ?? [])] };
 }
 
 const BINDINGS_VIEWS: readonly ReplBindingsView[] = ["input", "output"];
@@ -11019,7 +11028,7 @@ function drawerFor(
     ...(context.headerRefusalWindow !== undefined && !inline ? [refusalViewport()] : []),
     // The innermost modal, so it takes focus from the drawer it is opened over
     // and gives it back.
-    ...(details === undefined || inline ? [] : [details.panel.description]),
+    ...(details === undefined ? [] : [details.panel.description]),
   ];
   const drawer: Described = {
     key: "drawer:open",
