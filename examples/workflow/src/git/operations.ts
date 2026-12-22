@@ -374,18 +374,12 @@ export function* prepareCheckout(
   return checkout;
 }
 
-function runInCheckout<T>(
+function runInCheckout(
   context: MutationContext,
   host: RepositoryHost,
   operation: string,
   selection: GitCheckoutSelection,
-  perform: (checkout: GitCheckout, before: GitCheckoutState) => Operation<T>,
-  describe: (
-    checkout: GitCheckout,
-    before: GitCheckoutState,
-    after: GitCheckoutState,
-    performed: T,
-  ) => Json,
+  perform: (checkout: GitCheckout) => Operation<Json>,
 ): Operation<Json> {
   const record = selection.repository.record;
   return scoped(function* () {
@@ -396,9 +390,7 @@ function runInCheckout<T>(
     const { repositoryDirectory, directory, worktreeDirectories } = exported;
     const checkout = yield* prepareCheckout(root, git, selection, exported, operation);
 
-    const before = yield* checkoutState(git, directory, operation);
-    const performed = yield* perform(checkout, before);
-    const after = yield* checkoutState(git, directory, operation);
+    const result = yield* perform(checkout);
 
     yield* canonicalizeAdministration(
       root,
@@ -411,7 +403,7 @@ function runInCheckout<T>(
       yield* importTree(context.filesystem, root, worktree.checkoutPath);
     }
 
-    return describe(checkout, before, after, performed);
+    return result;
   });
 }
 
@@ -423,7 +415,25 @@ function runInCheckout<T>(
  * not move; a Workspace that could not retain what Git produced fails the run;
  * and a stale-state condition or a cancellation travels on untouched.
  */
-export function* performGitOperation<T>(
+export function* performInCheckout(
+  context: MutationContext,
+  host: RepositoryHost,
+  operation: string,
+  request: GitOperationRequest,
+  perform: (checkout: GitCheckout) => Operation<Json>,
+): Operation<CompositionOutcome> {
+  const selection = selectGitCheckout(context.metadata, operation, request);
+  return yield* attempted(
+    context,
+    "git",
+    operation,
+    selection.subject,
+    runInCheckout(context, host, operation, selection, perform),
+  );
+}
+
+/** The same envelope, with the checkout read on either side of the work. */
+export function performGitOperation<T>(
   context: MutationContext,
   host: RepositoryHost,
   operation: string,
@@ -436,12 +446,10 @@ export function* performGitOperation<T>(
     performed: T,
   ) => Json,
 ): Operation<CompositionOutcome> {
-  const selection = selectGitCheckout(context.metadata, operation, request);
-  return yield* attempted(
-    context,
-    "git",
-    operation,
-    selection.subject,
-    runInCheckout(context, host, operation, selection, perform, describe),
-  );
+  return performInCheckout(context, host, operation, request, function* (checkout) {
+    const before = yield* checkoutState(checkout.git, checkout.directory, operation);
+    const performed = yield* perform(checkout, before);
+    const after = yield* checkoutState(checkout.git, checkout.directory, operation);
+    return describe(checkout, before, after, performed);
+  });
 }

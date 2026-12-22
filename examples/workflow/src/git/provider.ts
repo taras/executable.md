@@ -52,7 +52,11 @@ import type { RepositoryRecord, WorktreeRecord } from "@executablemd/git";
 import { filteredRepositoryIdentity } from "@executablemd/git";
 import { type RepositorySelection } from "@executablemd/git/api";
 import { GitOperationAdmissionError, RepositorySelectionError } from "@executablemd/git";
-import { selectionRegistry, type SelectionRegistry } from "@executablemd/git/deno";
+import {
+  selectionRegistry,
+  useDenoRepositoryOperations,
+  type SelectionRegistry,
+} from "@executablemd/git/deno";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
@@ -72,7 +76,7 @@ import {
 } from "./repository.ts";
 import { createWorktree, prepareWorktreeAttachment, worktreeDisagreement } from "./worktree.ts";
 
-import { createGitSwitch } from "./switch.ts";
+import { createGitSwitch, type SwitchOperations } from "./switch.ts";
 import { createGitAdd } from "./add.ts";
 import { createGitCommit } from "./commit.ts";
 import { createGitPush } from "./push.ts";
@@ -96,6 +100,13 @@ export interface CompositionObserver {
 
 export interface CompositionProviderOptions {
   readonly host?: RepositoryHost;
+  /**
+   * How `<Git.Switch>` acquires the Git package's own switch.
+   *
+   * `host` does not reach it. A suite that has to see or stop the native
+   * command supplies both. Absent, the shipped operations are used.
+   */
+  readonly operations?: SwitchOperations;
   readonly observe?: CompositionObserver;
   /**
    * What the host lends a Git command that transports to a remote.
@@ -327,6 +338,7 @@ export function useGitComposition(
   options: CompositionProviderOptions = {},
 ): Operation<void> {
   const host = hostOf(options);
+  const useOperations = options.operations ?? useDenoRepositoryOperations;
   const observe = options.observe ?? {};
   const selections = options.selections ?? workflowSelections();
 
@@ -334,7 +346,7 @@ export function useGitComposition(
     {
       *switch([invocation]: [GitSwitchInvocation]): Operation<GitSwitchResult> {
         observe.effect?.("git", "switch");
-        return yield* createGitSwitch(database, host, {
+        return yield* createGitSwitch(database, host, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Switch>"),
           ),

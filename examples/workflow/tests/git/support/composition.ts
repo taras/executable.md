@@ -40,6 +40,7 @@ import {
   WORKSPACE_GIT_SWITCH,
   WORKSPACE_REPOSITORY,
   WORKSPACE_WORKTREE,
+  type CompositionProviderOptions,
 } from "../../../src/git/provider.ts";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,7 @@ import {
   useGitAuthentication,
 } from "../../../../../packages/git/src/deno/composition/host.ts";
 import type { GitAuthenticationSession } from "../../../../../packages/git/src/deno/composition/authentication.ts";
+import { repositoryOperationsOver } from "../../../../../packages/git/src/deno/repository-operations.ts";
 import type {
   GitInvocation,
   GitOutcome,
@@ -127,10 +129,22 @@ export function countingHost(inner: RepositoryHost = denoRepositoryHost()): Coun
   };
 }
 
+/**
+ * One substituted host, under the example's own Git and under its switch.
+ *
+ * `<Git.Switch>` runs through the Git package's handle, which `host` alone does
+ * not reach.
+ */
+export function hosted(
+  host: RepositoryHost,
+): Pick<CompositionProviderOptions, "host" | "operations"> {
+  return { host, operations: () => repositoryOperationsOver(host) };
+}
+
 export function countingOptions(counting: CountingHost): GitWorkspaceOptions {
   return {
     composition: {
-      host: counting.host,
+      ...hosted(counting.host),
       observe: {
         effect: (kind, name) => counting.counters.effects.push(`${kind}:${name}`),
         attachment: (kind, name) => counting.counters.attachments.push(`${kind}:${name}`),

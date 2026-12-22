@@ -55,6 +55,7 @@ import {
   countingOptions,
   gitEvents,
   gitOutcomes,
+  hosted,
   physicalGitApiCopy,
   raised,
   retainedRepositories,
@@ -799,7 +800,7 @@ describe("workflow Git.Switch failure kinds", () => {
             "later",
             "</PrintErrors>",
           ].join("\n"),
-          { composition: { host: broken } },
+          { composition: hosted(broken) },
         ),
       );
 
@@ -840,7 +841,7 @@ describe("workflow Git.Switch failure kinds", () => {
             "later",
             "</PrintErrors>",
           ].join("\n"),
-          { composition: { host: unfamiliar } },
+          { composition: hosted(unfamiliar) },
         ),
       );
 
