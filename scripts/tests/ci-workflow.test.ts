@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 import { resolveTestTarget } from "../../packages/cli/src/test-target.ts";
+import { INSTALL_STEP } from "../lib/main-health.ts";
 import { applicableTestFiles } from "../lib/test-files.ts";
 import { partitionTests } from "../lib/test-shards.ts";
 import { parseTestWeights, weightsFile } from "../lib/test-weights.ts";
@@ -1584,5 +1585,46 @@ describe("the verify tasks", () => {
       expect(coordinator).not.toContain(gone);
     }
     expect(coordinator).toContain("PROBE_TIMEOUT_MILLISECONDS");
+  });
+});
+
+describe("Main Health install-step coverage", () => {
+  const DEPS_COMMAND = "deno task deps";
+  const FILESYSTEM_INSTALL_COMMAND =
+    "deno install --entrypoint --frozen packages/runtime/tests/host-files.test.ts";
+
+  it("aligns pure deno task deps steps with INSTALL_STEP and excludes other commands", function* () {
+    const parsed = yield* workflow();
+    const allSteps = Object.entries(parsed).flatMap(([id, entry]) =>
+      entry.steps.map((step) => ({
+        id,
+        name: step.name,
+        run: step.run?.trim(),
+      })),
+    );
+
+    const depsSteps = allSteps.filter((step) => step.run === DEPS_COMMAND);
+    expect(depsSteps.length).toBeGreaterThan(0);
+    for (const step of depsSteps) {
+      expect({ id: step.id, name: step.name }).toEqual({ id: step.id, name: INSTALL_STEP });
+    }
+
+    const installSteps = allSteps.filter((step) => step.name === INSTALL_STEP);
+    expect(installSteps.length).toBeGreaterThan(0);
+    for (const step of installSteps) {
+      const allowed =
+        step.run === DEPS_COMMAND ||
+        (step.id === "filesystem-contract" && step.run === FILESYSTEM_INSTALL_COMMAND);
+      expect({ id: step.id, run: step.run, allowed }).toEqual({
+        id: step.id,
+        run: step.run,
+        allowed: true,
+      });
+    }
+    expect(
+      installSteps.some(
+        (step) => step.id === "filesystem-contract" && step.run === FILESYSTEM_INSTALL_COMMAND,
+      ),
+    ).toBe(true);
   });
 });

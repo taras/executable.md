@@ -904,6 +904,9 @@ const OPENED = {
 describe("a lost npm download", () => {
   it("is recognized in the real log of incident #1681", function* () {
     expect(lostNpmDownload(LOST_DOWNLOAD_LOG)).toEqual(true);
+    expect(
+      lostNpmDownload(LOST_DOWNLOAD_LOG.replace("    error reading", "    0: error reading")),
+    ).toEqual(true);
   });
 
   it("needs the dropped body inside the cache error's own cause chain", function* () {
