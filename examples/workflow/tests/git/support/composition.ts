@@ -132,8 +132,8 @@ export function countingHost(inner: RepositoryHost = denoRepositoryHost()): Coun
 /**
  * One substituted host, under the example's own Git and the Git package's.
  *
- * `<Git.Switch>` and `<Git.Add>` run through that package's handle, which `host`
- * alone does not reach.
+ * The local Git elements run through that package's handle, which `host` alone
+ * does not reach.
  */
 export function hosted(
   host: RepositoryHost,

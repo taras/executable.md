@@ -51,14 +51,13 @@
  * that says only "switched" cannot be checked against anything.
  */
 
-import { checkoutState } from "../../../../packages/git/src/deno/composition/operations.ts";
 import type { GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
 import { scoped, type Operation, until } from "effection";
 import { lstat } from "@effectionx/fs";
 import type { Stats } from "node:fs";
 import { realpath } from "node:fs/promises";
 import type { Json } from "@executablemd/durable-streams";
-import type { GitCheckoutIdentity, GitCheckoutState } from "@executablemd/git";
+import type { GitCheckoutIdentity } from "@executablemd/git";
 import type { DenoRepositoryOperations, RegisteredCheckout } from "@executablemd/git/deno";
 import {
   filteredRepositoryIdentity,
@@ -91,7 +90,9 @@ import { repositoryDisagreement } from "./repository.ts";
 import { worktreeDisagreement } from "./worktree.ts";
 
 /** Acquires the Git package's local operations, for the scope that asks. */
-export type LocalGitOperations = () => Operation<Pick<DenoRepositoryOperations, "switch" | "add">>;
+export type LocalGitOperations = () => Operation<
+  Pick<DenoRepositoryOperations, "switch" | "add" | "commit">
+>;
 
 /**
  * The exported checkout, as the Git package's operations take one.
@@ -455,26 +456,4 @@ export function* performInCheckout(
     selection.subject,
     runInCheckout(context, host, operation, selection, perform),
   );
-}
-
-/** The same envelope, with the checkout read on either side of the work. */
-export function performGitOperation<T>(
-  context: MutationContext,
-  host: RepositoryHost,
-  operation: string,
-  request: GitOperationRequest,
-  perform: (checkout: GitCheckout, before: GitCheckoutState) => Operation<T>,
-  describe: (
-    checkout: GitCheckout,
-    before: GitCheckoutState,
-    after: GitCheckoutState,
-    performed: T,
-  ) => Json,
-): Operation<CompositionOutcome> {
-  return performInCheckout(context, host, operation, request, function* (checkout) {
-    const before = yield* checkoutState(checkout.git, checkout.directory, operation);
-    const performed = yield* perform(checkout, before);
-    const after = yield* checkoutState(checkout.git, checkout.directory, operation);
-    return describe(checkout, before, after, performed);
-  });
 }

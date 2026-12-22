@@ -1,18 +1,16 @@
 /** `<Git.Commit>` as one durable effect of a workflow run's Workspace. */
-import { gitCommitMessageEvidence } from "@executablemd/git/deno";
-import { performCommit } from "../../../../packages/git/src/deno/composition/commit.ts";
-import type {
-  Committed,
-  GitCommitMessageEvidence,
-} from "../../../../packages/git/src/deno/composition/commit.ts";
+import {
+  gitCommitMessageEvidence,
+  gitOperationFingerprint,
+  type GitCommitIdentity,
+} from "@executablemd/git/deno";
 import { type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
-import type { EffectDescription, Json } from "@executablemd/durable-streams";
+import type { EffectDescription } from "@executablemd/durable-streams";
 import { GitOperationProtocolError } from "@executablemd/git";
 import {
   gitCommitResultJson,
   parseGitCommitResult,
-  type GitCheckoutState,
   type GitCommitMessageSource,
   type GitCommitRequest,
   type GitCommitResult,
@@ -21,13 +19,25 @@ import { admitCommitMessage, admitMessageSource, COMMIT } from "@executablemd/gi
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
-import { gitOperationFingerprint } from "@executablemd/git/deno";
-import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
-import { performGitOperation } from "./operations.ts";
+import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 
 /** The effect type one commit is recorded under. */
 export const WORKSPACE_GIT_COMMIT = "workspace_git_commit";
+
+/**
+ * Who every commit of a run is by.
+ *
+ * Fixed, because a run's retained state must not depend on whose machine made
+ * it. Neither the checkout's configuration nor the invoking person's replaces
+ * it.
+ */
+const RUN_IDENTITY: GitCommitIdentity = Object.freeze({
+  authorName: "Executable.md workflow",
+  authorEmail: "workflow@executable.md.invalid",
+  committerName: "Executable.md workflow",
+  committerEmail: "workflow@executable.md.invalid",
+});
 
 /**
  * How one commit is identified.
@@ -68,29 +78,25 @@ function* describeCommit(admitted: GitCommitRequest): Operation<EffectDescriptio
 function performGitCommit(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: LocalGitOperations,
   admitted: GitCommitRequest,
-  evidence: GitCommitMessageEvidence,
 ): Operation<CompositionOutcome> {
-  return performGitOperation(
+  return performInCheckout(
     context,
     host,
     COMMIT,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    (checkout: GitCheckout, before: GitCheckoutState) =>
-      performCommit(checkout, before, admitted.message, evidence),
-    (checkout, before: GitCheckoutState, after: GitCheckoutState, performed: Committed): Json =>
-      gitCommitResultJson({
-        checkout: checkout.identity,
-        messageSource: admitted.messageSource,
-        messageDigest: evidence.digest,
-        messageLength: evidence.length,
-        parent: performed.parent,
-        tree: performed.tree,
-        commit: performed.commit,
-        committedAt: performed.committedAt,
-        before,
-        after,
-      }),
+    function* (checkout) {
+      const operations = yield* useOperations();
+      const committed = yield* operations.commit(
+        registeredCheckout(checkout, admitted.repository),
+        checkout.workingDirectory,
+        admitted.message,
+        admitted.messageSource,
+        RUN_IDENTITY,
+      );
+      return gitCommitResultJson({ ...committed, checkout: checkout.identity });
+    },
   );
 }
 
@@ -98,6 +104,7 @@ function performGitCommit(
 export function* createGitCommit(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: LocalGitOperations,
   request: GitCommitRequest,
 ): Operation<GitCommitResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.
@@ -120,7 +127,7 @@ export function* createGitCommit(
     COMMIT,
     database,
     yield* describeCommit(admitted),
-    (context) => performGitCommit(context, host, admitted, evidence),
+    (context) => performGitCommit(context, host, useOperations, admitted),
   );
   // Read for this request rather than merely read: a result whose checkout,
   // message evidence or object graph does not describe this invocation is not

@@ -56,6 +56,7 @@ import {
   countingOptions,
   gitEvents,
   gitOutcomes,
+  hosted,
   headCommit,
   inCheckout,
   raised,
@@ -318,7 +319,7 @@ describe("workflow Git.Commit", () => {
         useDirectory: inner.useDirectory,
       };
 
-      yield* runDocument(database, staging(remote.locator, "timed"), { composition: { host } });
+      yield* runDocument(database, staging(remote.locator, "timed"), { composition: hosted(host) });
       const after = Math.floor(Date.now() / 1000);
 
       const [, outcome] = yield* gitOutcomes(database);
@@ -1060,7 +1061,7 @@ describe("workflow Git.Commit transition", () => {
 
       const failure = yield* raised(
         runDocument(database, staging(remote.locator, "tidied   \n\ncontent\n"), {
-          composition: { host },
+          composition: hosted(host),
         }),
       );
 
@@ -1273,7 +1274,7 @@ describe("workflow Git.Commit repository configuration", () => {
     };
     yield* scoped(function* () {
       const task = yield* spawn(() =>
-        runDocument(database, written, { composition: { host: held } }),
+        runDocument(database, written, { composition: hosted(held) }),
       );
       yield* blocked.operation;
       yield* task.halt();
@@ -1371,6 +1372,48 @@ describe("workflow Git.Commit repository configuration", () => {
       expect(subcommands(replayed.counters)).not.toContain("commit");
       expect(yield* gitEvents(database)).toHaveLength(2);
       expect(yield* left(marks.post)).toBe(false);
+    });
+  });
+
+  it("records the run's identity, not one a checkout configures", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const written = staging(remote.locator, "whose commit");
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* stopped(database, written);
+      const checkoutPath = yield* checkout(database);
+      yield* configure(database, checkoutPath, [
+        "[user]",
+        "\tname = Somebody",
+        "\temail = somebody@example.invalid",
+        "[author]",
+        "\tname = An Author",
+        "[committer]",
+        "\tname = A Committer",
+      ]);
+      // A mailmap renames people when Git reports them. The commit is read back
+      // to check who it is by, so one must not change that answer.
+      yield* writeCheckoutFile(
+        database,
+        `${checkoutPath}/.mailmap`,
+        "Renamed <renamed@example.invalid> <workflow@executable.md.invalid>\n",
+        0o644,
+      );
+
+      yield* runDocument(database, written);
+
+      const people = yield* inCheckout(database, checkoutPath, function* (git) {
+        return (yield* git(["cat-file", "commit", "HEAD"]))
+          .split("\n")
+          .filter((line) => /^(author|committer) /.test(line))
+          .map((line) => line.slice(0, line.indexOf(">") + 1));
+      });
+      expect(people).toEqual([
+        "author Executable.md workflow <workflow@executable.md.invalid>",
+        "committer Executable.md workflow <workflow@executable.md.invalid>",
+      ]);
     });
   });
 

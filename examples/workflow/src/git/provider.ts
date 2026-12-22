@@ -102,7 +102,7 @@ export interface CompositionObserver {
 export interface CompositionProviderOptions {
   readonly host?: RepositoryHost;
   /**
-   * How `<Git.Switch>` and `<Git.Add>` acquire the Git package's own operations.
+   * How the local Git elements acquire the Git package's own operations.
    *
    * `host` does not reach them. A suite that has to see or stop the native
    * command supplies both. Absent, the shipped operations are used.
@@ -368,7 +368,7 @@ export function useGitComposition(
 
       *commit([invocation]: [GitCommitInvocation]): Operation<GitCommitResult> {
         observe.effect?.("git", "commit");
-        return yield* createGitCommit(database, host, {
+        return yield* createGitCommit(database, host, useOperations, {
           repository: selections.authenticate(invocation.repository, () =>
             unselected("<Git.Commit>"),
           ),
