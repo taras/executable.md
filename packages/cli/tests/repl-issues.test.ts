@@ -598,6 +598,9 @@ function failingOperations(acquired: Acquisitions): () => Operation<DenoReposito
       *selectWorktree() {
         return yield* refuse("selectWorktree");
       },
+      *createWorktree() {
+        return yield* refuse("createWorktree");
+      },
       *switch() {
         return yield* refuse("switch");
       },

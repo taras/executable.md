@@ -157,6 +157,10 @@ function countingOperations(seen: Counted): () => Operation<DenoRepositoryOperat
         seen.calls.push("selectWorktree");
         return yield* real.selectWorktree(slot, creation);
       },
+      *createWorktree(repositoryDirectory, checkoutDirectory, branch, base) {
+        seen.calls.push("createWorktree");
+        return yield* real.createWorktree(repositoryDirectory, checkoutDirectory, branch, base);
+      },
       *switch(checkout, workingDirectory, branch, base) {
         seen.calls.push("switch");
         return yield* real.switch(checkout, workingDirectory, branch, base);

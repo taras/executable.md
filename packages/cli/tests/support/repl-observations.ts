@@ -106,6 +106,15 @@ export function countingEntryOperations(
         yield* note("selectWorktree");
         return yield* operations.selectWorktree(slot, creation);
       },
+      *createWorktree(repositoryDirectory, checkoutDirectory, branch, base) {
+        yield* note("createWorktree");
+        return yield* operations.createWorktree(
+          repositoryDirectory,
+          checkoutDirectory,
+          branch,
+          base,
+        );
+      },
       *switch(checkout, workingDirectory, branch, base) {
         yield* note("switch");
         return yield* operations.switch(checkout, workingDirectory, branch, base);

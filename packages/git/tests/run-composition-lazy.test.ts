@@ -18,14 +18,15 @@
 
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, scoped, spawn } from "effection";
+import { all, scoped, spawn, until } from "effection";
 import type { Operation } from "effection";
 import { readTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { useBareRemote } from "./support/git-remotes.ts";
+import { git as nativeGit, useBareRemote } from "./support/git-remotes.ts";
 import { REMOTE } from "./support/run-composition-tier.ts";
+import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { useDenoRepositoryOperations } from "../deno.ts";
+import { GitRefusal, useDenoRepositoryOperations } from "../deno.ts";
 import { repositoryOperationsOver } from "../src/deno/repository-operations.ts";
 import type { DenoRepositoryOperations } from "../deno.ts";
 import type { HelperAssembly } from "../credential-helper.ts";
@@ -176,13 +177,14 @@ function* ambient(): Operation<boolean> {
   }
 }
 
-/** The twelve credential-free methods this package publishes, and only these. */
+/** The thirteen credential-free methods this package publishes, and only these. */
 const PUBLISHED_METHODS: readonly string[] = [
   "add",
   "ambientCheckout",
   "ambientRepository",
   "commit",
   "commitPresent",
+  "createWorktree",
   "currentBranch",
   "observe",
   "pushProvider",
@@ -265,9 +267,9 @@ describe("what the published repository handle is, and what constructing it cost
     });
   });
 
-  it("hands back exactly the twelve credential-free methods, and nothing else", function* () {
+  it("hands back exactly the thirteen credential-free methods, and nothing else", function* () {
     const operations: DenoRepositoryOperations = yield* useDenoRepositoryOperations();
-    // Every own name, so a member added beside the twelve is a failure here
+    // Every own name, so a member added beside the thirteen is a failure here
     // rather than a surprise at a caller — and every own member is a function.
     // A handle that carried a session, a host or an open attachment would have
     // to hand it over as a value, and naming the members and their types
@@ -276,6 +278,46 @@ describe("what the published repository handle is, and what constructing it cost
     // `public-entrypoint.test.ts`.
     const values = Object.entries(operations).map(([name, held]) => `${name}: ${typeof held}`);
     expect([...values].sort()).toEqual(PUBLISHED_METHODS.map((name) => `${name}: function`));
+  });
+
+  it("creates a linked checkout at exactly the directory it was given", function* () {
+    const remote = yield* useBareRemote(REMOTE);
+    yield* scoped(function* () {
+      const directory = yield* until(realpath(yield* useTempDirectory("xmd-handle-worktree")));
+      const repository = join(directory, "repository");
+      nativeGit(["clone", "--quiet", remote.locator, repository], directory, directory);
+      const head = nativeGit(["rev-parse", "HEAD"], repository, directory);
+      const operations = yield* useDenoRepositoryOperations();
+
+      const checkout = join(directory, "chosen-by-the-caller");
+      const made = yield* operations.createWorktree(repository, checkout, "linked", undefined);
+      // The commit and nothing else: no slot, no session, no administration.
+      expect(made).toEqual({ commit: head });
+
+      // Git's own record is of that directory, under that directory's name.
+      expect(yield* until(readdir(join(repository, ".git/worktrees")))).toEqual([
+        "chosen-by-the-caller",
+      ]);
+      expect(nativeGit(["rev-parse", "--abbrev-ref", "HEAD"], checkout, directory)).toBe("linked");
+      // Nothing of a managed slot: no sidecar beside it, and no `checkout` inside.
+      expect([...(yield* until(readdir(directory)))].sort()).toEqual([
+        "chosen-by-the-caller",
+        "repository",
+      ]);
+
+      const reasons: string[] = [];
+      for (const [branch, base] of [
+        ["linked", undefined],
+        ["another", "no-such-ref"],
+      ] as const) {
+        try {
+          yield* operations.createWorktree(repository, join(directory, "refused"), branch, base);
+        } catch (error) {
+          reasons.push(error instanceof GitRefusal ? error.reason : String(error));
+        }
+      }
+      expect(reasons).toEqual(["branch-checked-out-elsewhere", "unresolved-base"]);
+    });
   });
 
   it("returns a push provider holding exactly observe and perform", function* () {

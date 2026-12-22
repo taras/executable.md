@@ -975,6 +975,13 @@ checkout path. These records describe creation alone. Current HEAD, refs, index,
 checkout and linked-worktree administration live solely in the versioned
 Workspace filesystem, with no competing unversioned current-commit column.
 
+Creation writes the Repository and every sibling Worktree into one temporary
+directory, asks Git for the new checkout at its final place in that directory
+([Git §10](../../specs/git-spec.md#10-package-boundaries)), and imports the
+result inside the effect's transaction. The run's transaction is what keeps
+other writers out. A refusal, a failed import or a cancellation discards the
+temporary directory and publishes no Worktree record and no Workspace root.
+
 ### 6.3 Directory context
 
 `<Dir>` creates or adopts a directory and gives its content that lexical cwd.

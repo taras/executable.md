@@ -26,6 +26,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Settled instruction outcome colours | [DEC-025](#dec-025-a-settled-entrys-instruction-outcomes-travel-in-its-root-document-result); [the REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions) owns current behavior. |
 | A directory as a Plugin | [DEC-026](#dec-026-a-local-directory-can-be-selected-as-a-plugin); [the language specification](executable-mdx-spec.md#plugins) owns current behavior. |
 | Stable Git names | [DEC-027](#dec-027-git-names-that-operators-and-records-hold-do-not-change) lists the names and who holds them. |
+| Linked checkouts at a caller's own path | [DEC-028](#dec-028-a-retaining-host-can-create-a-linked-checkout-at-its-own-path); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 
 ---
 
@@ -1186,3 +1187,38 @@ These names stay:
 Operators change nothing, and existing journals still replay. The words are
 labels: none of them selects a mode or an optional feature. A rename would need
 its own decision and a migration for each holder.
+
+## DEC-028: A retaining host can create a linked checkout at its own path
+
+**Status:** Decided
+
+**Date:** 2026-12-22
+
+### Context
+
+The workflow example keeps each checkout at a path it chose and works on a
+temporary copy. `selectWorktree()` always creates `<slot>/checkout`, and Git
+names a worktree's administration after that last segment. The example would have
+retained `checkout` and `checkout1` instead of its own names. Moving the checkout
+afterwards leaves Git's back-pointer on the old path, so Git reports the worktree
+as prunable and the next materialization is refused.
+
+### Decision
+
+The Deno repository handle gains `createWorktree()`. It creates one linked
+checkout at the path the caller gives and answers with its creation commit. The
+caller keeps selection, locking, siblings, import and cleanup.
+
+### Alternatives
+
+- Rewriting Git's administration after `selectWorktree()` would make the example
+  maintain a private Git layout.
+- Changing the example's retained paths to end in `/checkout` would change
+  retained state to suit another host's layout.
+- Exposing the Git session would hand callers a command runner.
+
+### Consequences
+
+The handle has thirteen methods. Managed selection does not change. A caller
+that cannot discard its directories after a refusal should use
+`selectWorktree()`.

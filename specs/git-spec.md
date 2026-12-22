@@ -2039,6 +2039,28 @@ parsers. `@executablemd/git/deno` exports the host adapters;
 Each API is published from exactly one route and is not re-exported from
 another.
 
+`useDenoRepositoryOperations()`, exported by `@executablemd/git/deno`, gives a
+host that retains its own state a handle over native Git. It is not a contextual
+API: no middleware sees it and no document reaches it. Its methods take and
+answer paths, identities, object ids and normalized results, and none of them
+answers with a Git host, session, credential or command runner. It acquires
+nothing until a method needs it.
+
+`createWorktree(repositoryDirectory, checkoutDirectory, branch, base)` creates
+one linked checkout at exactly `checkoutDirectory` and answers `{ commit }`, the
+commit it was created at. It follows §2.2's branch rules: an existing branch is
+checked out, and a missing one starts at `base`, or at the repository
+directory's current commit when `base` is absent. A refusal is a `GitRefusal`
+whose reason is `unresolved-base`, `branch-checked-out-elsewhere` or
+`unusable-repository`.
+
+The caller owns both directories. It creates the checkout's parent, keeps anyone
+else out of the repository, and makes every sibling checkout present first,
+because Git treats an absent one as abandoned. The method takes no lock, writes
+no sidecar and undoes nothing, so after a refusal or a cancellation the caller
+discards what it was working in. `selectWorktree()` remains the managed
+selection of §2, with its own layout, sidecar and reuse rules.
+
 The repository and local Git seams have these identities and operation members:
 
 | API | Contextual identity | Operations |

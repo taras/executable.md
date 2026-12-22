@@ -154,6 +154,9 @@ function countingOperations(counted: Counters): () => Operation<DenoRepositoryOp
       selectWorktree: note("selectWorktree", (slot, creation) =>
         operations.selectWorktree(slot, creation),
       ),
+      createWorktree: note("createWorktree", (repository, checkout, branch, base) =>
+        operations.createWorktree(repository, checkout, branch, base),
+      ),
       add: note("add", (checkout, directory, paths) => operations.add(checkout, directory, paths)),
       switch: note("switch", (checkout, directory, branch, base) =>
         operations.switch(checkout, directory, branch, base),

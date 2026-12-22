@@ -271,7 +271,7 @@ export function useRepositoryComposition(
           () => new RepositorySelectionError("<Worktree>"),
         );
         observe.effect?.("worktree", request.name);
-        const record = yield* createWorktree(database, host, {
+        const record = yield* createWorktree(database, host, useOperations, {
           repositoryName: owner.name,
           name: request.name,
           branch: request.branch,

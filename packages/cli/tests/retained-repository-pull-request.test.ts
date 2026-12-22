@@ -722,6 +722,9 @@ function refusingOperations(counted: Counters): () => Operation<DenoRepositoryOp
       *selectWorktree() {
         return yield* refuse("selectWorktree");
       },
+      *createWorktree() {
+        return yield* refuse("createWorktree");
+      },
       *switch() {
         return yield* refuse("switch");
       },

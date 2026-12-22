@@ -14,7 +14,9 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { createRun, useStorageRoot, withStorage } from "../support/storage.ts";
+import { WorkflowRunStorage } from "../../mod.ts";
+import { createRun, runPath, useStorageRoot, withStorage } from "../support/storage.ts";
+import { dropRootClose } from "./support/replay.ts";
 import {
   git,
   moveRemoteBranch,
@@ -23,6 +25,7 @@ import {
 import {
   countingHost,
   countingOptions,
+  inCheckout,
   retainedRepositories,
   retainedWorktrees,
   runDocument,
@@ -549,6 +552,81 @@ describe("workflow Worktree retention", () => {
       expect(yield* workspaceText(database, `${administration}/gitdir`)).toBe(
         `${worktree?.checkoutPath}/.git\n`,
       );
+    });
+  });
+});
+
+describe("workflow sibling Worktrees across a reopened run", () => {
+  it("reopens two siblings as worktrees Git still recognizes", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote({
+      commits: [{ message: "first", entries: [{ path: "which.txt", content: "first\n" }] }],
+    });
+    const source = [
+      `<Repository name="project" url="${remote.locator}">`,
+      `<Worktree name="first" branch="feature/first" as="first" />`,
+      `<Worktree name="second" branch="feature/second" as="second" />`,
+      "</Repository>",
+    ].join("\n");
+
+    yield* withStorage(root, function* () {
+      yield* runDocument(yield* createRun(), source);
+    });
+    // Everything the run holds now comes from its own database.
+    dropRootClose(runPath(root, "release-1.4"));
+    yield* remote.remove();
+
+    yield* withStorage(root, function* () {
+      const opened = yield* WorkflowRunStorage.operations.lookup("release-1.4");
+      if (!opened.ok) {
+        throw opened.error;
+      }
+      const database = opened.value;
+      const counting = countingHost();
+      yield* runDocument(database, source, countingOptions(counting));
+      expect(subcommands(counting.counters)).not.toContain("clone");
+      expect(subcommands(counting.counters)).not.toContain("worktree");
+
+      const [repository] = yield* retainedRepositories(database);
+      const primary = repository?.record.checkoutPath ?? "";
+      const worktrees = yield* retainedWorktrees(database, "project");
+      expect(worktrees.map((worktree) => worktree.name)).toEqual(["first", "second"]);
+
+      // Git names a worktree's administration after its final directory, so the
+      // retained names are the proof that neither checkout was made elsewhere
+      // and moved.
+      for (const worktree of worktrees) {
+        const name = worktree.checkoutPath.slice(worktree.checkoutPath.lastIndexOf("/") + 1);
+        expect(yield* workspaceText(database, `${worktree.checkoutPath}/.git`)).toBe(
+          `gitdir: ${primary}/.git/worktrees/${name}\n`,
+        );
+      }
+
+      yield* inCheckout(database, primary, function* (run) {
+        const top = (yield* run(["rev-parse", "--show-toplevel"])).trim();
+        const host = top.slice(0, top.length - primary.length);
+        const listed = yield* run(["worktree", "list", "--porcelain"]);
+        expect(
+          listed
+            .split("\n")
+            .filter((line) => /^(worktree|branch|prunable)/.test(line))
+            .map((line) => line.replace(host, "")),
+        ).toEqual([
+          `worktree ${primary}`,
+          "branch refs/heads/main",
+          `worktree ${worktrees[0]?.checkoutPath}`,
+          "branch refs/heads/feature/first",
+          `worktree ${worktrees[1]?.checkoutPath}`,
+          "branch refs/heads/feature/second",
+        ]);
+        expect(yield* run(["worktree", "prune", "--dry-run", "--verbose"])).toBe("");
+      });
+      for (const worktree of worktrees) {
+        yield* inCheckout(database, worktree.checkoutPath, function* (run) {
+          expect((yield* run(["rev-parse", "HEAD"])).trim()).toBe(worktree.creationCommit);
+          expect(yield* run(["status", "--porcelain"])).toBe("");
+        });
+      }
     });
   });
 });

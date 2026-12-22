@@ -269,7 +269,7 @@ function asked(): Asked {
  * What the four provider-free rows below need: any operation at all defeats
  * what those rows assert, so the refusal says which one was reached rather than
  * pretending to perform it. Nothing beneath a method can be acquired without
- * entering one, so recording the twelve is recording the whole surface.
+ * entering one, so recording the thirteen is recording the whole surface.
  */
 function refusingOperations(seen: Asked): () => Operation<DenoRepositoryOperations> {
   function* refuse(method: string): Operation<never> {
@@ -290,6 +290,9 @@ function refusingOperations(seen: Asked): () => Operation<DenoRepositoryOperatio
       },
       *selectWorktree() {
         return yield* refuse("selectWorktree");
+      },
+      *createWorktree() {
+        return yield* refuse("createWorktree");
       },
       *switch() {
         return yield* refuse("switch");

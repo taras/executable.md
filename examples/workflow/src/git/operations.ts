@@ -94,6 +94,7 @@ export type GitOperations = () => Operation<
   Pick<
     DenoRepositoryOperations,
     | "selectRepository"
+    | "createWorktree"
     | "switch"
     | "add"
     | "commit"

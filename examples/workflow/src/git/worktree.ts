@@ -25,10 +25,8 @@ import {
 import { readWorkspaceMetadata, type StoredRepository } from "./repositories.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import {
-  addWorktree,
   checkoutReadable,
   commonDirectory,
-  gitSession,
   type GitSession,
 } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
@@ -62,6 +60,7 @@ import {
   type StaleReason,
 } from "./identity.ts";
 import { repositoryDisagreement } from "./repository.ts";
+import type { GitOperations } from "./operations.ts";
 
 export function* describeWorktree(request: WorktreeCreationRequest): Operation<EffectDescription> {
   const expansion = yield* getExpansion();
@@ -82,6 +81,7 @@ export function* describeWorktree(request: WorktreeCreationRequest): Operation<E
 function* retainWorktree(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: WorktreeCreationRequest,
   repository: StoredRepository,
 ): Operation<Json> {
@@ -98,7 +98,7 @@ function* retainWorktree(
 
   const record: WorktreeRecord = yield* scoped(function* () {
     const root = yield* host.useDirectory();
-    const git = gitSession(host, root);
+    const operations = yield* useOperations();
 
     // Every retained worktree is materialized beside the repository, not only
     // the one being added. Git decides what a repository's worktrees are by
@@ -126,8 +126,7 @@ function* retainWorktree(
 
     const directory = `${root}${checkoutPath}`;
     yield* ensureDir(parentOf(directory));
-    const added = yield* addWorktree(
-      git,
+    const added = yield* operations.createWorktree(
       repositoryDirectory,
       directory,
       request.branch,
@@ -160,6 +159,7 @@ function* retainWorktree(
 export function* performWorktree(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: WorktreeCreationRequest,
 ): Operation<CompositionOutcome> {
   const repository = context.metadata.readRepository(request.repositoryName);
@@ -185,7 +185,7 @@ export function* performWorktree(
     "worktree",
     request.name,
     worktreeSubject(request.name),
-    retainWorktree(context, host, request, repository),
+    retainWorktree(context, host, useOperations, request, repository),
   );
 }
 
@@ -264,6 +264,7 @@ export function* worktreeDisagreement(
 export function* createWorktree(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: WorktreeCreationRequest,
 ): Operation<WorktreeRecord> {
   const outcome = yield* settled(
@@ -271,7 +272,7 @@ export function* createWorktree(
     request.name,
     database,
     yield* describeWorktree(request),
-    (context) => performWorktree(context, host, request),
+    (context) => performWorktree(context, host, useOperations, request),
   );
   const record = parseWorktreeRecord(outcome);
   if (record === undefined) {
