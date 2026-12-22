@@ -17,8 +17,8 @@
  * 3. The transaction closes. Everything after it reads files.
  * 4. The exported checkout is prepared and authenticated, and its current
  *    branch and `HEAD` are read from it — never from a document.
- * 5. A provider is asked for, which reads where the host's operator said the
- *    API lives. It reads no token and sends nothing until it is used.
+ * 5. Where the host's operator said the API lives is read, so a setting nobody
+ *    can use is refused here. No token is read and nothing is sent.
  * 6. This run's own journal is read, and a compatible successful `<Git.Push>`
  *    result is proven, before a token is read or a single request is sent.
  *
@@ -58,7 +58,6 @@ import {
   type PullRequestRequest,
 } from "@executablemd/git";
 import { admitPushEvidence } from "@executablemd/git";
-import { withGitHostProvider } from "@executablemd/git/api";
 import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
@@ -192,27 +191,28 @@ export function* upsertPullRequest(
     // closure and reaches no durable or public value.
     const locator = selection.repository.locator;
 
-    // Asked for before the evidence below, so an operator's unusable setting is
-    // reported ahead of a branch nobody published. One access session serves
-    // this whole reconciliation, shared by its observations and its mutation, so
-    // a pull request is not created under one identity and observed under
-    // another. It is disposed with this scope; a later attempt on an interrupted
-    // request opens its own.
-    const provider = yield* publication.provider(locator, inputs);
+    // Asked for and released here, so an operator's unusable setting is reported
+    // in its own words and ahead of a branch nobody published. Inside the
+    // attempt its sentence would be withheld, and a replay would never read it.
+    yield* scoped(() => publication.provider(locator, inputs));
 
-    // Before a token is read and before anything is sent. What admits a pull request is this run's own record of
-    // publishing the branch, so a refusal here happens with the Git host never
-    // having been asked anything.
+    // Before a token is read and before anything is sent. What admits a pull
+    // request is this run's own record of publishing the branch, so a refusal
+    // here happens with the Git host never having been asked anything.
     const events = yield* database.journal.readAll();
     admitPushEvidence(events, inputs);
 
-    const record = yield* withGitHostProvider(
-      provider,
-      reconcileGitHostEffect({
+    const record = yield* reconcileGitHostEffect(
+      {
         kind: PULL_REQUEST,
         inputs: pullRequestInputsJson(inputs),
         naturalKey: pullRequestNaturalKeyJson(pullRequestNaturalKey(inputs)),
-      }),
+      },
+      // One access session for this whole reconciliation, shared by its
+      // observations and its mutation, so a pull request is not created under
+      // one identity and observed under another. It closes with the attempt: a
+      // later attempt on an interrupted request opens its own.
+      () => publication.provider(locator, inputs),
     );
 
     // Read for this invocation rather than merely read. The shared engine has

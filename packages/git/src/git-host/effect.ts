@@ -9,13 +9,9 @@
  * remote mutation and local publication, the same external identity lets observation
  * adopt completion without repeating it.
  *
- * Two entrypoints reach that machinery, and they differ in what a live attempt
- * is. {@link reconcileCompleteGitHostEffect} uses the provider installed around
- * it, and refuses live work for a request named by a borrowed identity.
  * {@link reconcileOwnedGitHostEffect} runs its caller's provider and validation
- * inside one scope joined before publication. Both share the attempt, the
- * decision, the coordinator and the readback, and both refuse a live attempt
- * that stepped over retained history.
+ * inside one scope joined before publication, and refuses a live attempt that
+ * stepped over retained history.
  *
  * The complete detached request's digest names the durable operation, so changed
  * inputs cannot consume an earlier answer.
@@ -84,11 +80,6 @@ import {
 } from "./records.ts";
 
 export { GIT_HOST_EFFECT } from "./effect-type.ts";
-
-/** A request named by a retained record, and how to retire the rest of them. */
-export interface BorrowedIdentity {
-  exhaust(): void;
-}
 
 /**
  * What one attempt itself decided, kept where no replaceable code can reach it.
@@ -471,10 +462,7 @@ function* reconcile(
  * an unpublished failure activates the run's existing fail-stop state instead
  * of quietly stepping aside.
  */
-function gitHostCoordinator(
-  settlement: GitHostSettlement,
-  borrowed: BorrowedIdentity | undefined,
-): LiveDurableOperationCoordinator {
+function gitHostCoordinator(settlement: GitHostSettlement): LiveDurableOperationCoordinator {
   return {
     *run<T extends Json>(
       execute: () => Operation<T>,
@@ -485,23 +473,19 @@ function gitHostCoordinator(
     ): Operation<DurableResult> {
       // Reached only live, and never on replay.
       //
-      // Two ways a live attempt here is not this run's to make, and neither is
-      // decided by anything a document supplies. `steppedOver` is the engine's
-      // own account of the coroutine: it walked away from retained history it
+      // `steppedOver` is the engine's own account of the coroutine, and nothing a
+      // document supplies decides it: it walked away from retained history it
       // never consumed, so records still ahead of it describe work that already
       // happened at a service this journal does not enclose — and doing any of
       // it again is exactly what this boundary exists to prevent. It stays true
       // for every operation after the one that diverged, which is the whole
       // point: guarding only the diverging position leaves every position after
-      // it open. `borrowed` says the request was named by a retained record,
-      // which cannot be a live request either.
+      // it open.
       //
-      // The first is the load-bearing one: it holds whether or not the retained
-      // identities reached this copy, so erasing or replacing them cannot buy a
-      // live effect. Nothing has been executed yet, so the Git host is never
-      // reached and nothing is published.
-      if (abandoned.steppedOver || borrowed !== undefined) {
-        borrowed?.exhaust();
+      // It holds whatever a caller believes about its retained identities, so
+      // erasing or replacing them cannot buy a live effect. Nothing has been
+      // executed yet, so the Git host is never reached and nothing is published.
+      if (abandoned.steppedOver) {
         throw activateFailure(
           new GitHostProviderError(
             "this run walked away from retained history it never consumed, so a Git-host " +
@@ -540,7 +524,6 @@ function errorOf(value: unknown): Error {
 
 function* attempt(
   description: EffectDescription,
-  borrowed: BorrowedIdentity | undefined,
   execute: (settlement: GitHostSettlement) => Operation<Json>,
 ): Workflow<unknown> {
   // One settlement per attempt, created here and reachable only from the two
@@ -548,16 +531,15 @@ function* attempt(
   // can put a decision in it.
   const settlement: GitHostSettlement = {};
   return yield createDurableOperation(description, () => execute(settlement), {
-    coordinator: gitHostCoordinator(settlement, borrowed),
+    coordinator: gitHostCoordinator(settlement),
   });
 }
 
 /**
  * The record this retained value is for this request, or the refusal it is not.
  *
- * The same two questions on both entrypoints: the journal's value parses as a
- * reconciliation record, and the request inside it is the request being made
- * now. A retained result is consumed by the effect that produced it rather than
+ * Two questions: the journal's value parses as a reconciliation record, and the
+ * request inside it is the request being made now. A retained result is consumed by the effect that produced it rather than
  * by whatever arrives at the same journal position.
  */
 function readback(
@@ -585,7 +567,7 @@ function readback(
  * effect-specific ones are the caller's and are read exactly once, through the
  * same total parse a journal value gets.
  */
-export function completeGitHostEffectRequest(
+function completeGitHostEffectRequest(
   runId: string,
   expansionId: string,
   request: unknown,
@@ -604,40 +586,6 @@ export function completeGitHostEffectRequest(
     );
   }
   return complete;
-}
-
-/**
- * Reconcile one external Git-host effect, and answer with what the run retains.
- *
- * Live, this observes and then adopts, performs or refuses. Replayed, it hands
- * back the record already published without selecting a provider, contacting a
- * Git host, or appending anything — and parses that record, and holds it to the
- * request being made now, before it does.
- */
-export function* reconcileCompleteGitHostEffect(
-  complete: CompleteGitHostEffectRequest,
-  borrowed?: BorrowedIdentity,
-): Operation<GitHostReconciliationRecord> {
-  const expansion = yield* getExpansion();
-  const description: EffectDescription = {
-    type: GIT_HOST_EFFECT,
-    name: yield* gitHostRequestFingerprint(complete),
-    // Where the authored component asking for this effect was written —
-    // diagnostic journal data, never part of the fingerprint, the request, or
-    // the reconciliation record.
-    ...sourceDescription(expansion.position),
-  };
-
-  let retained: unknown;
-  try {
-    retained = yield* attempt(description, borrowed, (settlement) =>
-      reconcile(complete, settlement),
-    );
-  } catch (error) {
-    throw gitHostFailure(error);
-  }
-
-  return readback(retained, complete);
 }
 
 /**
@@ -682,12 +630,9 @@ export interface OwnedGitHostLive {
 /**
  * Reconcile one external effect under the identity its owner states.
  *
- * The same complete-request, attempt, decision and readback machinery
- * {@link reconcileCompleteGitHostEffect} uses, with two differences and no
- * others. The identity is exactly the supplied owner and site — no retained
- * identity is borrowed — and the live attempt installs the caller's provider and runs the caller's validation inside one
- * scope that is torn down and joined before publication can acknowledge
- * anything.
+ * The identity is exactly the supplied owner and site. The live attempt installs
+ * the caller's provider and runs the caller's validation inside one scope that
+ * is torn down and joined before publication can acknowledge anything.
  *
  * That ordering is the whole of what this entrypoint adds. A successful
  * outcome, and an ordinary conflict, ambiguity or unavailability the worker
@@ -719,13 +664,7 @@ export function* reconcileOwnedGitHostEffect(
 
   let retained: unknown;
   try {
-    // No borrowed identity: this owner and site are the ones supplied, and a
-    // name taken from a retained record is not something this entrypoint can
-    // be asked to perform under. The abandoned-history guard inside the
-    // coordinator still applies.
-    retained = yield* attempt(description, undefined, (settlement) =>
-      owned(complete, settlement, live),
-    );
+    retained = yield* attempt(description, (settlement) => owned(complete, settlement, live));
   } catch (error) {
     throw gitHostFailure(error);
   }

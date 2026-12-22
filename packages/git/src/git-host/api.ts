@@ -115,7 +115,7 @@ export interface GitHostApi {
    * Route one Git-host request.
    *
    * The public call answers nothing: a return value is not evidence, and
-   * `reconcileGitHostEffect()` ignores it.
+   * `reconcileOwnedGitHostEffect()` ignores it.
    */
   route(call: GitHostCall): Operation<unknown>;
 }

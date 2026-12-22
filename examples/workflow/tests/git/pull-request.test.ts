@@ -27,7 +27,8 @@ import {
 import { useCompositionComponents } from "../../../../packages/git/src/composition/installation.ts";
 import { parseGitHostReconciliationRecord } from "../../../../packages/git/src/git-host/records.ts";
 import type { WorkflowRunDatabase } from "../../src/storage/api.ts";
-import { createRun, useStorageRoot, withStorage } from "../support/storage.ts";
+import { createRun, runPath, useStorageRoot, withStorage } from "../support/storage.ts";
+import { dropRootClose } from "./support/replay.ts";
 import {
   remoteBranch,
   remoteRefs,
@@ -567,6 +568,38 @@ describe("workflow PullRequest over the shipped publication", () => {
       expect(String(failure)).toContain("XMD_WORKFLOW_GITHUB_PULL_REQUESTS is not usable");
       expect(causedBy(failure, isAdmissionFailure)).toBe(undefined);
       expect(yield* gitHostEvents(database)).toHaveLength(0);
+    });
+  });
+
+  it("fails a replay over an unusable setting, and sends nothing", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const { store } = fixture(remote);
+    const endpoint = yield* useGitHubServer(store);
+    const authored = published(...pullRequest());
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun({ runId: "retained-setting" });
+      yield* scoped(function* () {
+        yield* configured(JSON.stringify({ allowed: ["https://github.com/octo/other"], endpoint }));
+        yield* runWorkflowDocument(database, authored, {
+          composition: hosted(rewriting(remote.locator)),
+        });
+      });
+      const sent = store.requests.length;
+      dropRootClose(runPath(root, "retained-setting"));
+
+      yield* configured("{");
+      const failure = yield* raised(
+        runWorkflowDocument(database, authored, {
+          composition: hosted(rewriting(remote.locator)),
+        }),
+      );
+      // The setting is refused before the retained record is reached, and a run
+      // that leaves a record unread is reported as that.
+      expect(String(failure)).toContain("first unreached entry is git_host_effect");
+      expect(yield* gitHostEvents(database)).toHaveLength(2);
+      expect(store.requests).toHaveLength(sent);
     });
   });
 

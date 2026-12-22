@@ -25,7 +25,6 @@ import {
   retainedIssueIdentitiesHere,
 } from "../../src/git/identities.ts";
 import { GIT_HOST_EFFECT } from "../../../../packages/git/src/git-host/effect.ts";
-import { withGitHostProvider } from "@executablemd/git/api";
 import type { GitHostProvider } from "@executablemd/git/api";
 import type { GitHostEffectRequest } from "../../../../packages/git/src/git-host/records.ts";
 import type {
@@ -102,7 +101,7 @@ const LIVE: GitHostProvider = {
  * Reading a context journals nothing, so the recording pass and every replay
  * expand the same document and retain the same events.
  */
-function useEffectComponent(observed: Seen): Operation<void> {
+function useEffectComponent(observed: Seen, provider: GitHostProvider): Operation<void> {
   return registerComponents([
     {
       name: "Effect",
@@ -120,7 +119,10 @@ function useEffectComponent(observed: Seen): Operation<void> {
           })),
         );
         observed.issue.push(yield* retainedIssueIdentitiesHere());
-        yield* reconcileGitHostEffect(PUSH);
+        // deno-lint-ignore require-yield
+        yield* reconcileGitHostEffect(PUSH, function* () {
+          return provider;
+        });
         return "";
       },
     },
@@ -152,9 +154,9 @@ function* execute(options: {
   readonly observed: Seen;
 }): Operation<void> {
   yield* scoped(function* () {
-    yield* useEffectComponent(options.observed);
+    yield* useEffectComponent(options.observed, options.provider);
     try {
-      yield* withGitHostProvider(options.provider, document(options));
+      yield* document(options);
     } catch (error) {
       // A failed document is one of the outcomes under test. What each case
       // measures is what the execution saw and what the journal holds, and both
@@ -164,13 +166,6 @@ function* execute(options: {
   });
 }
 
-/**
- * The document itself, as an operation the provider scope encloses.
- *
- * Deferred rather than started here: an execution built before
- * {@link withGitHostProvider} runs would look for a provider that is not
- * installed yet.
- */
 function* document(options: {
   readonly stream: InMemoryStream;
   readonly run: WorkflowRun;

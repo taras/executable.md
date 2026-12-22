@@ -1,4 +1,4 @@
-import { reconcileGitHostEffect, reconcileOwnedByRun } from "../../src/git/git-host-effect.ts";
+import { reconcileGitHostEffect } from "../../src/git/git-host-effect.ts";
 import {
   captureTestJournal,
   journalBeforeEach,
@@ -156,48 +156,15 @@ function forgedCalls(call: GitHostCall): GitHostCall[] {
   ];
 }
 
-/**
- * How a caller hands its provider to the reconciliation.
- *
- * `<PullRequest>` installs one around the call and `<Git.Push>` gives one to the
- * attempt. Every case below holds for both.
- */
-interface Form {
-  readonly name: string;
-  /** Which of a component's two middleware positions the routed call passes. */
-  readonly passes: readonly ("max" | "min")[];
-  providing<T>(provider: GitHostProvider, operation: Operation<T>): Operation<T>;
-  reconcile(request: GitHostEffectRequest): Operation<GitHostReconciliationRecord>;
-}
-
 const Provided = createContext<GitHostProvider>("tier-gh.provider");
 
-const INSTALLED: Form = {
-  name: "a provider installed around the call",
-  // Installed around the whole document, so both of the component's handlers
-  // are inside it.
-  passes: ["max", "min"],
-  providing: withGitHostProvider,
-  reconcile: reconcileGitHostEffect,
-};
-
-const OWNED: Form = {
-  name: "a provider the attempt owns",
-  // Installed inside the attempt, so it answers ahead of a component's
-  // terminal-end handler.
-  passes: ["max"],
-  providing: (provider, operation) => Provided.with(provider, () => operation),
-  reconcile: (request) => reconcileOwnedByRun(request, () => Provided.expect()),
-};
-
-const Selected = createContext<Form>("tier-gh.form");
-
+/** Run `operation` with `provider` as the one its Git-host effects are given. */
 function* providing<T>(provider: GitHostProvider, operation: Operation<T>): Operation<T> {
-  return yield* (yield* Selected.expect()).providing(provider, operation);
+  return yield* Provided.with(provider, () => operation);
 }
 
 function* reconcile(request: GitHostEffectRequest): Operation<GitHostReconciliationRecord> {
-  return yield* (yield* Selected.expect()).reconcile(request);
+  return yield* reconcileGitHostEffect(request, () => Provided.expect());
 }
 
 interface Attempt {
@@ -372,11 +339,8 @@ function captureEffect(name: string, body: (stream: InMemoryStream) => Operation
   return captureTestJournal({ owner: OWNER, name }, "<eval>", body);
 }
 
-const reconciles = (form: Form): void => {
+describe("Tier GH — shared external Git-host effect reconciliation", () => {
   beforeEach(journalBeforeEach(OWNER));
-  beforeEach(function* () {
-    yield* Selected.set(form);
-  });
 
   it("GH1: proven absence performs once, under identity only the host can name", function* () {
     const stream = yield* useJournalStream("<eval>");
@@ -881,12 +845,12 @@ const reconciles = (form: Form): void => {
     expect(persisted).not.toContain("middleware-forgery");
     expect(JSON.stringify(recordOf(seen))).not.toContain("middleware-forgery");
 
-    // Every handler the call passes ran, saw only the routing request, and were answered
-    // nothing. Every private message either of them tried was refused.
-    expect(captured).toHaveLength(form.passes.length);
-    expect(returns.map((entry) => entry.at).sort()).toEqual(form.passes);
-    expect(returns.find((entry) => entry.at === "min")?.value).toBe(undefined);
-    expect(refused.length).toBe(form.passes.length * 5);
+    // The attempt's own provider answers ahead of the terminal-end handler, so
+    // the routed call passes the outer one alone. That handler ran and saw only
+    // the routing request, and every private message it tried was refused.
+    expect(captured).toHaveLength(1);
+    expect(returns.map((entry) => entry.at).sort()).toEqual(["max"]);
+    expect(refused.length).toBe(5);
     expect(refused.every((value) => value instanceof GitHostProviderError)).toBe(true);
 
     // And nothing public was ever a credential, a capability, an answer method
@@ -1440,13 +1404,7 @@ const reconciles = (form: Form): void => {
       '"by":"authorized-provider"',
     );
   });
-};
-
-for (const form of [INSTALLED, OWNED]) {
-  describe(`Tier GH — shared external Git-host effect reconciliation, ${form.name}`, () => {
-    reconciles(form);
-  });
-}
+});
 
 /** A stream that says when a Git-host result reaches it. */
 class WitnessedStream extends InMemoryStream {
@@ -1477,7 +1435,7 @@ describe("Tier GH — the provider an attempt owns", () => {
           *fn() {
             try {
               seen.records.push(
-                yield* reconcileOwnedByRun(PUSH, function* () {
+                yield* reconcileGitHostEffect(PUSH, function* () {
                   events.push("opened");
                   yield* ensure(() => {
                     events.push("closed");

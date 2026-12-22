@@ -12,7 +12,7 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { Ok, scoped, spawn, suspend, withResolvers } from "effection";
+import { ensure, Ok, scoped, spawn, suspend, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { GitOperationProtocolError } from "../../../../packages/git/src/composition/errors.ts";
 import { GitHost } from "@executablemd/git/api";
@@ -24,6 +24,7 @@ import type {
   GitHubAccess,
   GitHubHttpRequest,
   GitHubHttpResponse,
+  GitHubSource,
 } from "../../../../packages/git/src/deno/composition/github.ts";
 import { createRun, runPath, tamper, useStorageRoot, withStorage } from "../support/storage.ts";
 import { useBareRemote } from "../../../../packages/git/tests/support/git-remotes.ts";
@@ -37,7 +38,12 @@ import {
   raised,
   runWorkflowDocument,
 } from "./support/composition.ts";
-import { creations, mutations, respond } from "../../../../packages/git/tests/support/github.ts";
+import {
+  creations,
+  fakeGitHubAccess,
+  mutations,
+  respond,
+} from "../../../../packages/git/tests/support/github.ts";
 import { dropRootClose } from "./support/replay.ts";
 import { stored } from "../../../../packages/git/tests/support/github.ts";
 import {
@@ -82,6 +88,22 @@ function unreachable(): GitHubAccess {
       throw new Error("a replay reached the Git host");
     },
   };
+}
+
+/** How many Git-host results another connection can see this run's journal hold. */
+function committedGitHostEffects(path: string): number {
+  let count = 0;
+  tamper(path, (database) => {
+    for (const row of database.prepare("SELECT record FROM journal_events").all()) {
+      const description = Object(
+        Reflect.get(Object(JSON.parse(String(row["record"]))), "description"),
+      );
+      if (Reflect.get(description, "type") === GIT_HOST_EFFECT) {
+        count += 1;
+      }
+    }
+  });
+  return count;
 }
 
 /**
@@ -167,6 +189,47 @@ describe("workflow PullRequest durability", () => {
         inlinePosition(document, "<PullRequest "),
       ]);
       expect(creations(run.store)).toBe(1);
+    });
+  });
+
+  it("closes the access session before its result is published", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const path = runPath(root, RUN);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun({ runId: RUN });
+      const run = fixture(remote);
+      const sessions: { reads: number; published: number }[] = [];
+      const access = fakeGitHubAccess(run.store);
+      const source: GitHubSource = {
+        endpoint: access.endpoint,
+        *open(): Operation<GitHubAccess> {
+          let reads = 0;
+          yield* ensure(() => {
+            sessions.push({ reads, published: committedGitHostEffects(path) });
+          });
+          return {
+            ...access,
+            *token(): Operation<string | undefined> {
+              reads += 1;
+              return yield* access.token();
+            },
+          };
+        },
+      };
+      yield* runWorkflowDocument(database, published(...pullRequest()), {
+        composition: run.options.composition,
+        ...gitHub({ access: source }),
+      });
+
+      // One session settles where the API is and reads no credential. The other
+      // is the attempt's, and closes while the push is the only record held.
+      expect(sessions).toHaveLength(2);
+      expect(sessions[0]).toEqual({ reads: 0, published: 1 });
+      expect(sessions[1]?.reads).toBeGreaterThan(0);
+      expect(sessions[1]?.published).toBe(1);
+      expect(committedGitHostEffects(path)).toBe(2);
     });
   });
 

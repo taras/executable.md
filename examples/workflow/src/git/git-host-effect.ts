@@ -10,7 +10,6 @@
 import type { Operation } from "effection";
 import { getExpansion } from "@executablemd/core";
 import { getWorkflowRun } from "../run.ts";
-import { reconcileCompleteGitHostEffect } from "../../../../packages/git/src/git-host/effect.ts";
 import { GitHostProviderError, parseCompleteGitHostEffectRequest } from "@executablemd/git";
 import { reconcileOwnedGitHostEffect } from "@executablemd/git/api";
 import type { GitHostProvider } from "@executablemd/git/api";
@@ -49,7 +48,7 @@ function named(
  * `provider` is called once, by a live attempt, and what it opens is closed
  * before the result is published. A completed replay does not call it.
  */
-export function* reconcileOwnedByRun(
+export function* reconcileGitHostEffect(
   request: GitHostEffectRequest,
   provider: () => Operation<GitHostProvider>,
 ): Operation<GitHostReconciliationRecord> {
@@ -83,24 +82,4 @@ export function* reconcileOwnedByRun(
     exhaustRetainedGitHostIdentities(held);
     throw error;
   }
-}
-
-/**
- * Reconcile one external Git-host effect through the provider installed around
- * this call, and answer with what the run retains.
- */
-export function* reconcileGitHostEffect(
-  request: GitHostEffectRequest,
-): Operation<GitHostReconciliationRecord> {
-  const run = yield* getWorkflowRun();
-  const expansion = yield* getExpansion();
-  const live = named(run.runId, expansion.id, request);
-  const held = yield* retainedGitHostIdentitiesHere();
-  const retained = claimRetainedGitHostIdentity(held, live);
-  if (retained === undefined) {
-    return yield* reconcileCompleteGitHostEffect(live);
-  }
-  return yield* reconcileCompleteGitHostEffect(named(retained, expansion.id, request), {
-    exhaust: () => exhaustRetainedGitHostIdentities(held),
-  });
 }

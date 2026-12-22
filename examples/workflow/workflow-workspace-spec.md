@@ -2270,7 +2270,7 @@ the provider operation and commits one local result transaction.
 
 The two Git-host mutations — Push and pull-request upsert — share one
 reconciliation of that boundary, so a new Git-host effect kind supplies a
-request and a provider rather than a replay policy of its own. A Push closes
+request and a provider rather than a replay policy of its own. Each closes
 everything its attempt opened before its result is published. Prompt is not one of them: it
 derives identity the same way and commits its result the same way, but it
 reaches the Agent provider under §8's own contract and is unchanged by what

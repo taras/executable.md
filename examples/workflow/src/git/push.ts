@@ -65,7 +65,7 @@ import {
   type GitPushRequest,
 } from "@executablemd/git";
 import type { GitHostProvider } from "@executablemd/git/api";
-import { reconcileOwnedByRun } from "./git-host-effect.ts";
+import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import { GIT_HOST_EFFECT } from "@executablemd/git";
 import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
@@ -287,7 +287,7 @@ export function* createGitPush(
     // of a configuration file this run merely stores.
     const locator = selection.repository.locator;
     const administration = `${checkout.repositoryDirectory}/.git`;
-    const record = yield* reconcileOwnedByRun(
+    const record = yield* reconcileGitHostEffect(
       {
         kind: GIT_PUSH,
         inputs: gitPushInputsJson(inputs),
