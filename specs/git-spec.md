@@ -2106,6 +2106,37 @@ host.
 matter. Anything else answers `undefined`. A host compares its own list by `url`,
 so one grammar decides both the list and the read.
 
+`useRetainedGitHubReads(retained)` installs the pull-request reads of §4, the
+check logs of §4.5 and the search of §5.1 for the calling scope and everything
+below it, for a host that retains them under one run. The Git package keeps the
+policy: the `allowed` list and `endpoint` of `XMD_WORKFLOW_GITHUB_PULL_REQUESTS`,
+the credential, the requests, and the construction and validation of the
+`pull_request_read` and `github_search` records. A host cannot state any of
+these. What it does state is a `RetainedGitHubReads`:
+
+| Member | What the host answers |
+| --- | --- |
+| `owner()` | `{ runId }`, the run a read or search belongs to. It is asked once each is admitted. |
+| `repository(selection)` | The locator the host retains for a selection it recognizes, or `undefined` when there is none. Throwing refuses the search. |
+| `logs.project` | The root that a log's directory is relative to. It is part of each log effect's name, so a host keeps it the same for a run's whole life. |
+| `logs.retain` | A `CheckLogRetention`: the durable effect that commits a log's file and its receipt together |
+
+A read or search the list does not admit is refused before `owner()` is asked,
+so it leaves no record, reads no credential and sends nothing. A search asks
+`repository()` before it reads the list.
+
+`logs.retain(description, publish)` answers with the effect for one log. Inside
+it the host calls `publish(write)` with the write that belongs to the
+transaction it is about to commit, and retains the answer as the receipt. If
+that commit is refused, neither the file nor the receipt remains. The check for
+an admitted pull request, the download and its verification run inside
+`publish()`, so what they refuse is an error receipt.
+
+Each read, search and log opens its own session and reads its own credential.
+The configuration is read on first use and shared by all three. The host is
+handed no transport, session or credential. A REPL entry keeps its own
+installers (§§4.5 and 5.1).
+
 The repository and local Git seams have these identities and operation members:
 
 | API | Contextual identity | Operations |

@@ -26,10 +26,11 @@ import { useRunComposition } from "../../../../packages/git/src/deno/run-composi
 import { gitPlugin } from "../../../../packages/git/src/plugin.ts";
 import { collect, inlineSource } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
-import type { InMemoryStream } from "@executablemd/durable-streams";
+import type { DurableEvent, InMemoryStream, Yield } from "@executablemd/durable-streams";
 import { createHash } from "node:crypto";
 import { ensureDir, exists, readTextFile, writeTextFile } from "@effectionx/fs";
 import { join } from "node:path";
+import process from "node:process";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import {
@@ -80,6 +81,27 @@ function* refusing(): Operation<void> {
       },
     },
     { at: "min" },
+  );
+}
+
+/** What an operator configured for GitHub pull-request reads, and nothing else. */
+function configured(value: { allowed: string[]; endpoint: string }): Operation<void> {
+  return API.Env.around(
+    {
+      *env([name], next): Operation<string | undefined> {
+        return name === "XMD_WORKFLOW_GITHUB_PULL_REQUESTS"
+          ? JSON.stringify(value)
+          : yield* next(name);
+      },
+    },
+    { at: "min" },
+  );
+}
+
+/** Every retained effect of one type, in append order. */
+function retained(events: DurableEvent[], type: string): Yield[] {
+  return events.filter(
+    (event): event is Yield => event.type === "yield" && event.description.type === type,
   );
 }
 
@@ -468,10 +490,58 @@ describe("GitHub repository search", () => {
           }),
         );
         expect(String(workflow)).toContain("has not authorized search");
+        expect(retained(yield* database.journal.readAll(), "github_search")).toEqual([]);
       });
       expect(provider.credentials).toEqual([]);
       expect(provider.requests).toEqual([]);
     }
+  });
+
+  it("searches the endpoint an operator configured and retains the answer under the run", function* () {
+    const remote = yield* useBareRemote(REMOTE);
+    const endpoint = "https://github.example/api/v3";
+    const endpoints: (string | undefined)[] = [];
+    const requested: string[] = [];
+    const host = (stated?: string): GitHubSource => {
+      endpoints.push(stated);
+      return gitHubSource({
+        endpoint: stated ?? ENDPOINT,
+        // deno-lint-ignore require-yield
+        *token() {
+          return "private-test-token";
+        },
+        // deno-lint-ignore require-yield
+        *send({ url }) {
+          requested.push(url.slice(0, url.indexOf("?")));
+          return {
+            status: 200,
+            body: JSON.stringify({ total_count: 0, incomplete_results: false, items: [] }),
+          };
+        },
+      });
+    };
+    const source = `<Repository name="search" url="${REPOSITORY}">\n<GitHub.Search query="is:pr" as="page" />\n</Repository>`;
+    const root = yield* useStorageRoot();
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* scoped(function* () {
+        yield* configured({ allowed: [REPOSITORY], endpoint });
+        yield* runWorkflowDocument(database, source, {
+          composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
+          gitHubPullRequests: { host },
+        });
+      });
+      const [search, ...others] = retained(yield* database.journal.readAll(), "github_search");
+      expect(others).toEqual([]);
+      expect(search?.description["input"]).toEqual({
+        repository: REPOSITORY,
+        request: { kind: "pr", query: "is:pr", page: 1, perPage: 20 },
+        runId: database.record.runId,
+        expansionId: expect.any(String),
+      });
+    });
+    expect(endpoints).toEqual([endpoint]);
+    expect(requested).toEqual([`${endpoint}/search/issues`]);
   });
 
   it("forwards native Boolean operators on search terms", function* () {
@@ -1164,6 +1234,13 @@ describe("PullRequest.Checks logs", () => {
             snapshot.filesystem.readTextFile("/" + TARGET),
           );
           expect(file.ok && file.value).toBe(LARGE);
+          expect(yield* exists("/" + TARGET)).toBe(false);
+          expect(yield* exists(join(process.cwd(), TARGET))).toBe(false);
+          const [log] = retained(
+            yield* begun.database.journal.readAll(),
+            "github_failed_check_log",
+          );
+          expect(log?.description.name).toContain(':["/",');
           expect(double.requests).toHaveLength(9);
           dropRootClose(runPath(root, "job-log"));
           const offline = {
@@ -1177,5 +1254,49 @@ describe("PullRequest.Checks logs", () => {
         },
       );
     });
+  });
+
+  it("keeps neither the log nor its receipt when the Workspace refuses their commit", function* () {
+    const root = yield* useStorageRoot();
+    const double = transport("complete");
+    const endpoints: (string | undefined)[] = [];
+    const host = (endpoint?: string): GitHubSource => {
+      endpoints.push(endpoint);
+      return double.options.access;
+    };
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const path = runPath(root, "release-1.4");
+      // The file is already written when the receipt is appended, so this
+      // refusal can only be answered by undoing the write.
+      tamper(path, (sqlite) =>
+        sqlite.exec(`CREATE TRIGGER refuse_receipt BEFORE INSERT ON journal_events
+          WHEN json_extract(NEW.record, '$.description.type') = 'github_failed_check_log'
+          BEGIN SELECT RAISE(ABORT, 'the receipt was refused'); END`),
+      );
+      const failure = yield* raised(
+        scoped(function* () {
+          yield* configured({
+            allowed: [`https://github.com/${LOG_REPOSITORY}`],
+            endpoint: LOG_ENDPOINT,
+          });
+          return yield* runWorkflowDocument(database, DOWNLOAD, {
+            gitHubPullRequests: { host },
+          });
+        }),
+      );
+      expect(failure).toBeDefined();
+      expect(double.requests.at(-1)?.url).toBe(LOG_URL);
+
+      tamper(path, (sqlite) => sqlite.exec("DROP TRIGGER refuse_receipt"));
+      const events = yield* database.journal.readAll();
+      expect(retained(events, "pull_request_read")).toHaveLength(1);
+      expect(retained(events, "github_failed_check_log")).toEqual([]);
+      const listing = yield* readWorkflowWorkspace(database, {}, (snapshot) =>
+        snapshot.filesystem.readdir("/"),
+      );
+      expect(listing.ok && listing.value.map(({ name }) => name)).not.toContain("evidence");
+    });
+    expect(endpoints).toEqual([LOG_ENDPOINT]);
   });
 });

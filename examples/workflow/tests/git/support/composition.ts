@@ -34,6 +34,9 @@ import { gitWorkspaceAttachment } from "../../../src/git/attachment.ts";
 import { useCompositionComponents } from "../../../../../packages/git/src/composition/installation.ts";
 import { gitPlugin } from "../../../../../packages/git/src/plugin.ts";
 import type { GitWorkspaceOptions } from "../../../src/git/attachment.ts";
+import { denoGitHubSource } from "../../../../../packages/git/src/deno/composition/github-host.ts";
+import { installRetainedGitHubReads } from "../../../../../packages/git/src/deno/composition/retained-github-reads.ts";
+import type { GitHubPullRequestsOptions } from "@executablemd/git/deno";
 import {
   WORKSPACE_GIT_ADD,
   WORKSPACE_GIT_COMMIT,
@@ -154,11 +157,40 @@ export function countingOptions(counting: CountingHost): GitWorkspaceOptions {
   };
 }
 
+/** An attachment's options, with the GitHub its reads reach stated directly. */
+export interface SubstitutedOptions extends GitWorkspaceOptions {
+  readonly gitHubPullRequests?: GitHubPullRequestsOptions;
+}
+
+/**
+ * The attachment these options describe.
+ *
+ * Without a substituted GitHub it is the shipped one, over the Git package's
+ * published installer.
+ */
+export function substitutedAttachment({
+  gitHubPullRequests,
+  ...options
+}: SubstitutedOptions): ReturnType<typeof gitWorkspaceAttachment> {
+  return gitWorkspaceAttachment({
+    ...options,
+    ...(gitHubPullRequests === undefined
+      ? {}
+      : {
+          gitHubReads: (retained) =>
+            installRetainedGitHubReads(retained, {
+              host: denoGitHubSource,
+              ...gitHubPullRequests,
+            }),
+        }),
+  });
+}
+
 /** Execute `source` as this run's root document with the Workspace attached. */
 export function runDocument(
   database: WorkflowRunDatabase,
   source: string,
-  options: GitWorkspaceOptions = {},
+  options: SubstitutedOptions = {},
 ): Operation<Json> {
   return scoped(function* () {
     // Where a command installs them: outside the Workspace attachment, which
@@ -171,7 +203,7 @@ export function runDocument(
           yield* execute({ ...inlineSource(source), stream: database.journal }),
         );
       }),
-      { attachments: [gitWorkspaceAttachment(options)] },
+      { attachments: [substitutedAttachment(options)] },
     );
   });
 }
@@ -192,7 +224,7 @@ export function runDocument(
 export function runWorkflowDocument(
   database: WorkflowRunDatabase,
   source: string,
-  options: GitWorkspaceOptions = {},
+  options: SubstitutedOptions = {},
   around: (execute: () => Operation<Json>) => Operation<Json> = (execute) => execute(),
 ): Operation<Json> {
   return scoped(function* () {
@@ -213,7 +245,7 @@ export function runWorkflowDocument(
           );
         });
       }),
-      { attachments: [gitWorkspaceAttachment(options)] },
+      { attachments: [substitutedAttachment(options)] },
     );
   });
 }

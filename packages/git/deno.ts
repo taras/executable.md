@@ -121,3 +121,7 @@ export {
   useReplProjectItems,
 } from "./src/deno/composition/project-items.ts";
 export type { ProjectTarget, RetainedProjectReads } from "./src/deno/composition/project-items.ts";
+
+export { useRetainedGitHubReads } from "./src/deno/composition/retained-github-reads.ts";
+export type { RetainedGitHubReads } from "./src/deno/composition/retained-github-reads.ts";
+export type { CheckLogRetention } from "./src/deno/composition/github-check-log.ts";

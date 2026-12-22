@@ -161,6 +161,7 @@ const DENO_ADAPTER: readonly string[] = [
   "src/deno/composition/pull-request-read-retention.ts",
   "src/deno/composition/push.ts",
   "src/deno/composition/refusals.ts",
+  "src/deno/composition/retained-github-reads.ts",
   "src/deno/composition/subprocess.ts",
   "src/deno/composition/switch.ts",
   "src/deno/run-composition/advisory-lock.ts",
@@ -571,6 +572,7 @@ const WITHHELD: readonly string[] = [
   "gitHubPullRequestReadHandler",
   "gitHubPullRequestReadResolver",
   "gitSession",
+  "installRetainedGitHubReads",
   "liveAdd",
   "liveCheckout",
   "liveCommit",
@@ -593,6 +595,9 @@ const AMENDED_ROUTES: readonly { readonly name: string; readonly route: string }
   { name: "DenoPullRequestOperations", route: "deno.ts" },
   { name: "AdmittedReadExecution", route: "deno.ts" },
   { name: "useDenoGitHubIssues", route: "deno.ts" },
+  { name: "useRetainedGitHubReads", route: "deno.ts" },
+  { name: "RetainedGitHubReads", route: "deno.ts" },
+  { name: "CheckLogRetention", route: "deno.ts" },
   // The neutral locator grammar has one route, and it is the portable one: the
   // provider-neutral record codecs in the REPL command read it, and the Deno
   // entrypoint reaches native adapters.

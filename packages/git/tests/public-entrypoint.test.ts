@@ -79,6 +79,7 @@ const PUBLISHED: readonly string[] = [
   "useDenoRepositoryOperations",
   "projectTarget",
   "useProjectItems",
+  "useRetainedGitHubReads",
 ];
 
 /**

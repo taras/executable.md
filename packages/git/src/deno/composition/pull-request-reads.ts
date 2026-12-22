@@ -260,15 +260,16 @@ function resolver(
  *
  * Installing a second adapter beside it needs no coordination between them, and
  * installing none leaves `PullRequestAPI`'s own base error to report that
- * nothing handled the request.
+ * nothing handled the request. A host that also installs search or check logs
+ * passes the resolver they share.
  */
 export function* useGitHubPullRequestReads(
   options: GitHubPullRequestsOptions = {},
+  resolved: GitHubReadResolver = gitHubPullRequestReadResolver(options),
 ): Operation<void> {
   yield* PullRequestAPI.around({
-    read: gitHubPullRequestReadHandler(
-      gitHubPullRequestReadResolver(options),
-      (admitted, perform) => PullRequestReadExecution.operations.perform(admitted, perform),
+    read: gitHubPullRequestReadHandler(resolved, (admitted, perform) =>
+      PullRequestReadExecution.operations.perform(admitted, perform),
     ),
   });
 }

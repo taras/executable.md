@@ -29,6 +29,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Linked checkouts at a caller's own path | [DEC-028](#dec-028-a-retaining-host-can-create-a-linked-checkout-at-its-own-path); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Repository identity read from a checkout | [DEC-029](#dec-029-a-retaining-host-can-read-what-a-repository-says-it-is); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Project reads under a host's own policy | [DEC-030](#dec-030-a-retaining-host-can-install-project-reads-under-its-own-policy); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
+| Pull-request reads, search and check logs retained by a run | [DEC-031](#dec-031-one-installer-gives-a-retaining-host-its-github-reads); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 
 ---
 
@@ -1298,3 +1299,43 @@ whether `watch` may wait. The Product Owner approved exactly these four names.
 A host that passes a `baseUrl()` which never refuses reads any project its
 credential reaches. The pull-request, search and check-log installers keep their
 fixed policies.
+
+## DEC-031: One installer gives a retaining host its GitHub reads
+
+**Status:** Decided
+
+**Date:** 2026-12-22
+
+### Context
+
+A workflow run reads pull requests, searches a repository and saves check logs
+under one operator list and endpoint, and retains each one under the run. The
+workflow example assembled these from seven private parts of the Git package,
+two of which can open a GitHub session. The REPL's installers fix a different
+policy: they have no list, use the REPL's API base, retain under the entry and
+write logs to host files.
+
+### Decision
+
+`@executablemd/git/deno` exports the installer `useRetainedGitHubReads()` and the
+types `RetainedGitHubReads` and `CheckLogRetention`. The host states the run, the
+retained repository's locator, the log root and how a log commits with its
+receipt. The Git package owns everything else, including the list and endpoint.
+The Product Owner approved exactly these three names.
+
+### Alternatives
+
+- Three installers would each need the policy, or a public resolver that can open
+  a session.
+- Publishing the read execution API would hand any middleware the transport, so
+  it could answer or repeat an admitted read.
+- Giving the REPL's installers a policy argument would change their signatures
+  and still need a public policy type.
+- A plain write callback for logs could not commit the file and the receipt in
+  one transaction, because the host has to create the effect.
+
+### Consequences
+
+`owner()` names a run only. A host cannot state its own list, endpoint or
+transport, so a suite that substitutes GitHub does it through a private
+installer beside the public one. The REPL's installers do not change.

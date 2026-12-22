@@ -52,17 +52,15 @@ import { dropRootClose } from "./support/replay.ts";
 import { gitPluginAdmissions, raised, runWorkflowDocument } from "./support/composition.ts";
 import { gitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 import { useGitHubPullRequestReads } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
-import {
-  useRetainedPullRequestOperations,
-  useRetainedPullRequestReads,
-} from "../../src/git/pull-request-operations.ts";
+import { installRetainedGitHubReads } from "../../../../packages/git/src/deno/composition/retained-github-reads.ts";
+import { useRetainedPullRequestOperations } from "../../src/git/pull-request-operations.ts";
 import { PullRequestReadExecution } from "../../../../packages/git/src/composition/pull-request-read-execution.ts";
 import type { AdmittedPullRequestRead } from "../../../../packages/git/src/composition/pull-request-read-execution.ts";
 import { collect, execute, inlineSource, isJsonObject } from "@executablemd/core";
 import { executeInstalled } from "@executablemd/core/host";
 import { DurablePersistenceError, InMemoryStream } from "@executablemd/durable-streams";
 import type { DurableStream } from "@executablemd/durable-streams";
-import { retainedWorkflowInstallation } from "../../src/run.ts";
+import { getWorkflowRun, retainedWorkflowInstallation } from "../../src/run.ts";
 import { readPullRequestEvidence } from "../../../../packages/git/src/deno/composition/pull-request-evidence.ts";
 import type { EvidenceReading } from "../../../../packages/git/src/deno/composition/pull-request-evidence.ts";
 import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
@@ -271,6 +269,11 @@ function headOf(reading: EvidenceReading): string | undefined {
 /** The run the in-memory cases retain under. */
 const RUN = Object.freeze({ runId: "read-run", bundleHash: "e".repeat(64) });
 
+/** What a case that reads only pull requests must never reach. */
+function unasked(work: string): never {
+  throw new Error(`${work} was asked for`);
+}
+
 /**
  * One workflow-profile read over an in-memory journal.
  *
@@ -295,8 +298,16 @@ function retainedRead(
       yield* front();
     }
     yield* useRetainedPullRequestOperations();
-    yield* useRetainedPullRequestReads();
-    yield* useGitHubPullRequestReads({ access, configuration: { allowed: [SUBJECT_REPO] } });
+    yield* installRetainedGitHubReads(
+      {
+        *owner() {
+          return { runId: (yield* getWorkflowRun()).runId };
+        },
+        repository: () => unasked("repository search"),
+        logs: { project: "/", retain: () => unasked("check logs") },
+      },
+      { access, configuration: { allowed: [SUBJECT_REPO] } },
+    );
     return yield* collect(
       yield* executeInstalled({ ...inlineSource(source), stream }, [
         retainedWorkflowInstallation(RUN),

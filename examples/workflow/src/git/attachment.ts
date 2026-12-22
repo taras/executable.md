@@ -24,18 +24,16 @@ import { sameRepositoryRecord } from "@executablemd/git";
 import { SEARCH_ELEMENT } from "./values.ts";
 import { GitOperationAdmissionError } from "@executablemd/git";
 import { agreedStored } from "./identity.ts";
-import { useGitHubSearch } from "../../../../packages/git/src/deno/composition/github-search.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
+import { getWorkflowRun } from "../run.ts";
 import { useRetainedIssueOperations } from "./issue-effect.ts";
-import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import { useGitHubPullRequests, type PullRequestPublication } from "./pull-request.ts";
 import {
   denoPullRequestOperations,
-  type GitHubPullRequestsOptions,
+  type RetainedGitHubReads,
   useProjectItems,
+  useRetainedGitHubReads,
 } from "@executablemd/git/deno";
-import { gitHubPullRequestReadResolver } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
-import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/composition/github-check-log.ts";
 import { cwd } from "@executablemd/runtime";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import {
@@ -46,10 +44,7 @@ import {
   workflowSelections,
   type CompositionProviderOptions,
 } from "./provider.ts";
-import {
-  useRetainedPullRequestOperations,
-  useRetainedPullRequestReads,
-} from "./pull-request-operations.ts";
+import { useRetainedPullRequestOperations } from "./pull-request-operations.ts";
 import { useDenoGitHubIssues, type GitHubIssuesOptions } from "@executablemd/git/deno";
 
 import { retainedProjectReads } from "./project-items.ts";
@@ -75,19 +70,19 @@ export interface GitWorkspaceOptions {
    */
   readonly gitHubIssues?: GitHubIssuesOptions;
   /**
-   * The pull-request destinations this host allows a document to read.
+   * How pull-request reads, repository search and check logs are installed.
    *
-   * Absent authorizes no URL read, so a document naming one reaches
-   * `PullRequestAPI`'s own base error rather than a host that quietly read
-   * somewhere nobody allowed. It does not disable `<PullRequest>`, whose
-   * admission is this run's own Push evidence rather than a configured URL.
+   * A suite supplies one to read its own GitHub. Absent, the Git package's
+   * installer is used, under the list and endpoint the operator configured. It
+   * does not reach `<PullRequest>`, whose admission is this run's own Push
+   * evidence rather than a configured URL.
    */
-  readonly gitHubPullRequests?: GitHubPullRequestsOptions;
+  readonly gitHubReads?: (retained: RetainedGitHubReads) => Operation<void>;
   /**
    * How `<PullRequest>` publishes.
    *
-   * A suite supplies one to publish to its own GitHub. `gitHubPullRequests`
-   * does not reach it. Absent, the shipped publication is used, at the endpoint
+   * A suite supplies one to publish to its own GitHub. `gitHubReads` does not
+   * reach it. Absent, the shipped publication is used, at the endpoint
    * the operator configured.
    */
   readonly publication?: PullRequestPublication;
@@ -139,12 +134,14 @@ export function gitWorkspaceAttachment(
     // whichever transport middleware this host installed for them.
     yield* useRetainedIssueOperations();
     yield* useRetainedPullRequestOperations();
-    // Durability for an admitted read, installed beside the transport rather
-    // than above it: the adapter admits, this retains.
-    yield* useRetainedPullRequestReads();
-    yield* useGitHubSearch(
-      { host: denoGitHubSource, ...options.gitHubPullRequests },
-      function* (selection) {
+    // Installed on every live or partial attachment, configured or not: the
+    // configuration governs these reads, and `<PullRequest>` must keep working
+    // on a host that authorizes none.
+    yield* (options.gitHubReads ?? useRetainedGitHubReads)({
+      *owner() {
+        return { runId: (yield* getWorkflowRun()).runId };
+      },
+      *repository(selection) {
         const refuse = () =>
           new GitOperationAdmissionError(
             SEARCH_ELEMENT,
@@ -164,24 +161,20 @@ export function gitWorkspaceAttachment(
         }
         return result.value;
       },
-    );
-    // Ordinary middleware, installed the way the Issue adapter is: it owns
-    // the URLs it recognizes and delegates the rest.
-    // Installed on every live or partial attachment, configured or not: the
-    // configuration governs URL reads, and `<PullRequest>` must keep working
-    // on a host that authorizes none.
-    const gitHubReads = { host: denoGitHubSource, ...options.gitHubPullRequests };
-    yield* useGitHubCheckLogs(yield* cwd(), gitHubPullRequestReadResolver(gitHubReads), {
-      retain: (description, publish) =>
-        createWorkflowWorkspaceEffect(database, description, (transaction) =>
-          publish((input) => writeWorkspaceTextFile(transaction, input)),
-        ),
+      logs: {
+        project: yield* cwd(),
+        // One Workspace effect, so the file and its receipt commit or roll
+        // back together.
+        retain: (description, publish) =>
+          createWorkflowWorkspaceEffect(database, description, (transaction) =>
+            publish((input) => writeWorkspaceTextFile(transaction, input)),
+          ),
+      },
     });
     yield* useGitHubPullRequests(
       database,
       scratchOf(composition),
       operationsOf(composition),
-      gitHubReads,
       options.publication ?? denoPullRequestOperations(),
       selections,
     );

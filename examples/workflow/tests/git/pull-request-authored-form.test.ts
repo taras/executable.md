@@ -14,7 +14,6 @@ import { Component, getExpansion, hasContent, registerComponents } from "@execut
 import type { ComponentRegistration } from "@executablemd/core";
 import type { Json } from "@executablemd/durable-streams";
 import { PullRequestAPI } from "@executablemd/git/api";
-import type { GitWorkspaceOptions } from "../../src/git/attachment.ts";
 import {
   PullRequestContentError,
   PullRequestReadError,
@@ -23,7 +22,12 @@ import { gitHubSource } from "../../../../packages/git/src/deno/composition/gith
 import { createRun, useStorageRoot, withStorage } from "../support/storage.ts";
 import type { WorkflowRunDatabase } from "../../src/storage/api.ts";
 import { useBareRemote } from "../../../../packages/git/tests/support/git-remotes.ts";
-import { causedBy, raised, runWorkflowDocument } from "./support/composition.ts";
+import {
+  causedBy,
+  raised,
+  runWorkflowDocument,
+  type SubstitutedOptions,
+} from "./support/composition.ts";
 import {
   creations,
   fakeGitHubAccess,
@@ -56,7 +60,7 @@ interface Page {
 }
 
 /** The read options a deployment allows for this GitHub: the octo owner only. */
-function readOptions(store: GitHubStore): GitWorkspaceOptions {
+function readOptions(store: GitHubStore): SubstitutedOptions {
   return {
     gitHubPullRequests: {
       access: gitHubSource(fakeGitHubAccess(store)),

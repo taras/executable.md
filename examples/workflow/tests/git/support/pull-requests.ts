@@ -17,8 +17,7 @@ import type {
   RepositoryHost,
 } from "../../../../../packages/git/src/deno/composition/host.ts";
 import type { RepositoryRecord } from "../../../../../packages/git/src/composition/records.ts";
-import type { GitWorkspaceOptions } from "../../../src/git/attachment.ts";
-import { countingHost, hosted, type CountingHost } from "./composition.ts";
+import { countingHost, hosted, type CountingHost, type SubstitutedOptions } from "./composition.ts";
 import {
   remoteRefs,
   type BareRemote,
@@ -97,7 +96,7 @@ export function rewriting(
 /** One substituted GitHub, for a run's reads and for what it publishes. */
 export function gitHub(
   options: GitHubPullRequestsOptions,
-): Pick<GitWorkspaceOptions, "gitHubPullRequests" | "publication"> {
+): Pick<SubstitutedOptions, "gitHubPullRequests" | "publication"> {
   const access = gitHubPullRequestAccess(options);
   return {
     gitHubPullRequests: options,
@@ -112,7 +111,7 @@ export function gitHub(
 export interface Fixture {
   readonly counting: CountingHost;
   readonly store: GitHubStore;
-  readonly options: GitWorkspaceOptions;
+  readonly options: SubstitutedOptions;
 }
 
 /**

@@ -93,7 +93,9 @@ function useFixture<T>(source: string, body: (fixture: Fixture) => Operation<T>)
   });
 }
 
-function xmd(fixture: Fixture, server: PullRequestServer, args: string[]) {
+const LISTED = "https://github.com/octo/project";
+
+function xmd(fixture: Fixture, server: PullRequestServer, args: string[], allowed = LISTED) {
   return runHost(args, {
     cwd: fixture.repository,
     env: {
@@ -101,7 +103,7 @@ function xmd(fixture: Fixture, server: PullRequestServer, args: string[]) {
       XMD_WORKFLOW_RUNS: fixture.runs,
       GH_TOKEN: TOKEN,
       XMD_WORKFLOW_GITHUB_PULL_REQUESTS: JSON.stringify({
-        allowed: ["https://github.com/octo/project"],
+        allowed: [allowed],
         endpoint: server.url,
       }),
     },
@@ -112,7 +114,10 @@ interface HistoryRow {
   readonly eventId: string;
   readonly event: {
     readonly type: string;
-    readonly description?: { readonly type: string };
+    readonly description?: {
+      readonly type: string;
+      readonly input?: { readonly runId?: string };
+    };
   };
   readonly forkability: {
     readonly forkable: boolean;
@@ -231,4 +236,45 @@ describe("Tier PRR — forking a run that already read a pull request", () => {
       });
     });
   }
+});
+
+describe("Tier PRR — a run's reads under its operator's list", () => {
+  it("PRR40: an unlisted pull request is neither asked for nor recorded, and a listed one is recorded under its run", function* () {
+    const server = yield* usePullRequestServer({
+      pullRequests: [{ number: 7, headSha: "a".repeat(40), reviews: ["ship it"] }],
+    });
+    const source = sourceOf(
+      '<PullRequest.Reviews url={props.url} as="reviews" />',
+      "reviews: {reviews.length}",
+    );
+    yield* useFixture(source, function* (fixture) {
+      function* reads(runId: string) {
+        return (yield* history(fixture, server, runId)).flatMap(({ event }) =>
+          event.description?.type === "pull_request_read" ? [event.description.input?.runId] : [],
+        );
+      }
+      const refused = yield* xmd(
+        fixture,
+        server,
+        workflow("start", { id: "unlisted-1", definition: DEFINITION }),
+        "https://github.com/octo/other",
+      ).join();
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain("has not authorized");
+      expect(server.requests).toEqual([]);
+      expect(yield* reads("unlisted-1")).toEqual([]);
+
+      const listed = yield* xmd(
+        fixture,
+        server,
+        workflow("start", { id: "listed-1", definition: DEFINITION }),
+      ).join();
+      expect(listed.code).toBe(0);
+      expect(listed.stdout).toContain("reviews: 1");
+      expect(server.requests.map(({ path }) => path)).toEqual([
+        "/repos/octo/project/pulls/7/reviews",
+      ]);
+      expect(yield* reads("listed-1")).toEqual(["listed-1"]);
+    });
+  });
 });

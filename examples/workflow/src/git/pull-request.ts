@@ -68,8 +68,7 @@ import type { PullRequestResult } from "@executablemd/git";
 import type { DenoPullRequestOperations, SelectionRegistry } from "@executablemd/git/deno";
 import type { RepositoryRecord } from "@executablemd/git";
 import { GitOperationAdmissionError } from "@executablemd/git";
-import { GITHUB, type GitHubPullRequestsOptions } from "@executablemd/git/deno";
-import { useGitHubPullRequestReads } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
+import { GITHUB } from "@executablemd/git/deno";
 import { filteredRepositoryIdentity } from "@executablemd/git";
 import {
   exportCheckoutFamily,
@@ -229,7 +228,7 @@ export function* upsertPullRequest(
 }
 
 /**
- * Install the workflow host's reconciled pull-request upsert, and its reads.
+ * Install the workflow host's reconciled pull-request upsert.
  *
  * The upsert is unchanged in everything but where it is reached from: it still
  * proves this run published the branch, still reconciles through the Git-host
@@ -241,7 +240,6 @@ export function* useGitHubPullRequests(
   database: WorkflowRunDatabase,
   useDirectory: ScratchDirectory,
   useOperations: GitOperations,
-  reads: GitHubPullRequestsOptions,
   publication: PullRequestPublication,
   selections: SelectionRegistry<RepositoryRecord>,
 ): Operation<void> {
@@ -282,5 +280,4 @@ export function* useGitHubPullRequests(
       return outcome.result;
     },
   });
-  yield* useGitHubPullRequestReads(reads);
 }

@@ -1330,6 +1330,12 @@ The three reads are [Git §4.3](../../specs/git-spec.md#43-pull-request-evidence
 workflow Agent has no network, so an objection its prompt does not render is an
 objection its review never saw. The run's `allowed` list in
 `XMD_WORKFLOW_GITHUB_PULL_REQUESTS` is checked before a session is opened.
+The run's reads, check logs and repository search are installed through the Git
+package's `useRetainedGitHubReads()`
+([Git §10](../../specs/git-spec.md#10-package-boundaries)), which owns that list,
+the endpoint and the credential. The run supplies its own id, the locator of an
+authenticated retained Repository, the managed Workspace root for logs, and the
+transaction that commits each log.
 
 **An admitted read is acknowledged only after its own attempt has closed.** The
 read runs in a child attempt whose outcome is held across that attempt's
