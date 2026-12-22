@@ -4468,8 +4468,6 @@ describe("PV2: Transcript groups and logical reveal", () => {
     yield* send("ArrowLeft");
     expect(currentKey()).toBe("conversation:tab:sessions");
     yield* send("ArrowDown");
-    expect(currentKey()).toBe("transcript:usage");
-    yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
     const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
@@ -4494,6 +4492,10 @@ describe("PV2: Transcript groups and logical reveal", () => {
       expect(currentKey()).toBe(expected);
       expect(presenter.last()?.nodeOf(expected)).toBeDefined();
     }
+    yield* send("ArrowDown");
+    expect(currentKey()).toBe("transcript:usage");
+    yield* send("ArrowUp");
+    expect(currentKey()).toBe(turns.at(-1));
     expect(
       presenter.last()?.committed.admission.windows.get(SESSIONS_WINDOW)?.from,
     ).toBeGreaterThan(0);
@@ -4557,8 +4559,6 @@ describe("PV2: Transcript groups and logical reveal", () => {
       return yield* commit();
     }
     yield* commit();
-    yield* send("ArrowDown");
-    expect(currentKey()).toBe("transcript:usage");
     yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
@@ -4763,8 +4763,6 @@ describe("PV3: Clear lands where the unfiltered Transcript belongs on its first 
       const opened = transcriptWindow(yield* commit());
       expect(opened.from).toBe(latestOf(opened));
       expect(currentKey()).toBe("conversation:tab:transcript");
-      yield* send("ArrowDown");
-      expect(currentKey()).toBe("transcript:usage");
       const moved = transcriptWindow(yield* send("ArrowDown"));
       expect(currentKey()?.startsWith("sessions:turn:")).toBe(true);
       expect(state.conversationFocus?.transcript?.["*"]).toBe(currentKey());

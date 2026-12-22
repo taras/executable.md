@@ -97,8 +97,6 @@
 
         {/* Scenario: Filter the second duplicate by exact identity (south) with keyboard Enter */}
         <Terminal.Key key="ArrowDown" />
-        <Terminal.WaitForText text="Show token usage" focused={true} />
-        <Terminal.Key key="ArrowDown" />
         <Terminal.Key key="ArrowDown" />
         <Terminal.Key key="ArrowDown" />
         <Terminal.Key key="ArrowDown" />

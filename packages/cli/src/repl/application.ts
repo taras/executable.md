@@ -8339,6 +8339,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   if (workspace === undefined && !narrow) {
     items.push(toEntries);
   }
+  if (workspace !== undefined && showSessions) {
+    items.push(...usageFooter(view, context.widths && headerRoomOf("transcript", context.widths)));
+  }
   if (showEntry && workspace === undefined) {
     // One window over the whole catalog, for the same reason the Sessions
     // reading has one: a list that described every entry and every nested scope
@@ -9424,8 +9427,9 @@ function usageSessionRows(
       place(fact, " · ");
       continue;
     }
-    // A fact wider than the pane breaks between its words, so none is cut off.
-    for (const [index, word] of fact.split(" ").entries()) {
+    // A fact wider than the pane breaks between its words, so none is cut off,
+    // and never between an arrow and its count.
+    for (const [index, word] of fact.split(/ (?![\d?])/).entries()) {
       place(word, index === 0 ? " · " : " ");
     }
   }
@@ -11242,7 +11246,6 @@ function inspectionReading(
         selected === turn ? "this turn" : undefined,
         origin,
         turn.failed ? turn.state : undefined,
-        view.state.showUsage === true ? turn.usageLine : undefined,
       ]
         .filter((one) => one !== undefined)
         .join(" · ");
@@ -11250,6 +11253,9 @@ function inspectionReading(
         say(`turn:${turn.turn}`, label, styleOf("action", { selected: true }), true);
       } else {
         choose(`turn:${turn.turn}`, label, { select: "inspect-saved-turn", turn: turn.turn }, true);
+      }
+      if (view.state.showUsage === true && turn.usageLine !== undefined) {
+        say(`turn:${turn.turn}:usage`, turn.usageLine, styleOf("metadata"), true);
       }
     }
   }
@@ -13644,8 +13650,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "conversation:tab:transcript" ||
     key === "transcript:filter:label" ||
     key === "transcript:filter:clear" ||
-    key === "transcript:session" ||
-    key === "transcript:usage" ||
+    key === USAGE_CONTROL ||
     key.startsWith("transcript:usage-total:") ||
     key === "transcript:jump" ||
     key === "transcript:title" ||
@@ -14101,7 +14106,7 @@ export function presentationFor(
       }
       continue;
     }
-    if (!grouped.has(slotOf(item.key) ?? "")) {
+    if (item.key !== USAGE_CONTROL && !grouped.has(slotOf(item.key) ?? "")) {
       composed.push(editorDescription(item.description, context));
     }
   }
@@ -14120,6 +14125,11 @@ export function presentationFor(
       }),
     );
   }
+  // Lists mount after the fixed controls, and the arrows follow mounted order.
+  // The usage toggle is drawn under the Sessions list, so it mounts after it.
+  composed.push(
+    ...screen.items.filter((one) => one.key === USAGE_CONTROL).map((one) => one.description),
+  );
   // The Bindings window's owner takes the wheel and nothing else. Its rows stay
   // where the pane has always described them, at the top level, so a reader of
   // the description finds them where it always did; the layout places them in
@@ -16298,10 +16308,34 @@ function workspaceEntry(view: ReplView): ReplEntry | undefined {
 }
 
 const USAGE_TOGGLE = "Show token usage";
-/** The toggle's button: its marker cell, checkbox, name and the cell after it. */
-const USAGE_TOGGLE_CELLS = 1 + 2 + USAGE_TOGGLE.length + 1;
-/** The least a session label needs beside that button before each takes a row. */
-const SESSION_LABEL_CELLS = 14;
+const USAGE_CONTROL = "transcript:usage";
+
+/** What ends the Sessions and Transcript pane: the total, then the usage toggle. */
+function usageFooter(view: ReplView, width: number | undefined): readonly Described[] {
+  const shown = view.state.showUsage === true;
+  return [
+    ...(shown
+      ? usageSessionRows(
+          "transcript:usage-total",
+          usageSummary(
+            [
+              ...(view.live.sidekick?.turns ?? []).filter((turn) => !turn.running),
+              ...view.model.turns,
+            ],
+            "Total",
+          ),
+          width,
+        ).map((one) => line(one.key, one.label, one.style))
+      : []),
+    row(
+      USAGE_CONTROL,
+      `${shown ? "☑" : "☐"} ${USAGE_TOGGLE}`,
+      { select: "toggle-usage" },
+      styleOf("button-title", { selected: shown }),
+      { button: true, claim: focusClaim(view) },
+    ),
+  ];
+}
 
 /** Peer conversation tabs and breadcrumbs for the selected Round. */
 function workspaceHeadings(
@@ -16343,43 +16377,6 @@ function workspaceHeadings(
         { button: true, claim },
       ),
     );
-    const fits =
-      shown.transcriptWidth === undefined ||
-      shown.transcriptWidth >= SESSION_LABEL_CELLS + USAGE_TOGGLE_CELLS;
-    items.push(
-      line(
-        "transcript:session",
-        fitLine(
-          [{ text: `${CONTROL_ROOM}Session ` }, { text: view.state.route.execution, elide: true }],
-          shown.transcriptWidth === undefined
-            ? undefined
-            : shown.transcriptWidth - (fits ? USAGE_TOGGLE_CELLS : 0),
-        ),
-        styleOf("metadata"),
-      ),
-      row(
-        "transcript:usage",
-        `${view.state.showUsage === true ? "☑" : "☐"} ${USAGE_TOGGLE}`,
-        { select: "toggle-usage" },
-        styleOf("button-title", { selected: view.state.showUsage === true }),
-        { button: true, claim },
-      ),
-    );
-    if (view.state.showUsage === true) {
-      items.push(
-        ...usageSessionRows(
-          "transcript:usage-total",
-          usageSummary(
-            [
-              ...(view.live.sidekick?.turns ?? []).filter((turn) => !turn.running),
-              ...view.model.turns,
-            ],
-            "Session total",
-          ),
-          shown.transcriptWidth,
-        ).map((one) => line(one.key, one.label, one.style)),
-      );
-    }
     if (activeTab === "transcript" && view.state.route.session !== undefined) {
       const display = sessionDisplayForFilter(turns, view.state.route.session, true);
       const prefix = `${display.agent} · `;
@@ -18210,12 +18207,6 @@ const WORKSPACE_HEADERS: readonly {
     right: Object.freeze([]),
   }),
   Object.freeze({
-    id: "transcript-session",
-    gap: 0,
-    left: Object.freeze(["transcript:session"]),
-    right: Object.freeze(["transcript:usage"]),
-  }),
-  Object.freeze({
     id: "transcript-filter",
     gap: 1,
     left: Object.freeze(["transcript:filter:label"]),
@@ -18258,7 +18249,7 @@ const WORKSPACE_HEADERS: readonly {
 function statedButton(key: string, text: string): boolean {
   return (
     key === DETAILS_BUTTON ||
-    key === "transcript:usage" ||
+    key === USAGE_CONTROL ||
     key === "sessions:heading" ||
     key === "entries:heading" ||
     key === "surface:sidekick" ||
@@ -18574,7 +18565,6 @@ function workspacePresentation(input: {
             one.key === "transcript:transcript" ||
             one.key === "transcript:filter:clear" ||
             one.key === "transcript:jump" ||
-            one.key === "transcript:session" ||
             one.key === "work:back") &&
           typeof one.text === "string"
         ? one.text.length
@@ -18651,7 +18641,7 @@ function workspacePresentation(input: {
         ? TAB_ROW
         : id === "tray"
           ? "box:tray:controls"
-          : id === "transcript-filter" || id === "transcript-session"
+          : id === "transcript-filter"
             ? `box:${region}:${id}`
             : `box:${region}:header`;
     const trayRoom =
@@ -18755,14 +18745,8 @@ function workspacePresentation(input: {
       box({
         id: `${first}:second`,
         region,
-        props:
-          id === "transcript-session"
-            ? workspaceHeaderProps(surface, spec.gap, TAB_INSET)
-            : props(),
-        children:
-          id === "transcript-session"
-            ? [...right, spacer(`${first}:second:space`, region)]
-            : [spacer(`${first}:second:space`, region), ...right],
+        props: props(),
+        children: [spacer(`${first}:second:space`, region), ...right],
       }),
     ];
   };
@@ -18775,9 +18759,9 @@ function workspacePresentation(input: {
   ): readonly ReplBox[] => {
     contents.push({ region, id: body, kind: "body" });
     const jump = byKey("transcript:jump");
+    const totals = startingWith("transcript:usage-total:");
     return [
       ...headerRows("transcript", region, header),
-      ...headerRows("transcript-session", region, REPL_PALETTE.chromeSurface),
       ...headerRows("transcript-filter", region, REPL_PALETTE.chromeSurface),
       box({
         id: `${body}:gutter`,
@@ -18813,12 +18797,23 @@ function workspacePresentation(input: {
               ],
             }),
           ]),
-      ...startingWith("transcript:usage-total:").map((one) =>
+      ...(totals.length === 0
+        ? []
+        : [box({ id: `box:${region}:usage-gap`, region, props: partsRowProps(1, 0) })]),
+      ...totals.map((one) =>
         box({
           id: `box:${region}:${one.key}:row`,
           region,
           props: workspaceHeaderProps(REPL_PALETTE.chromeSurface, 0),
           children: [box({ ...part(one, region), props: statedPartProps(one.text.length) })],
+        }),
+      ),
+      ...byKey(USAGE_CONTROL).map((one) =>
+        box({
+          id: `box:${region}:${one.key}:row`,
+          region,
+          props: workspaceHeaderProps(REPL_PALETTE.chromeSurface, 0, TAB_INSET),
+          children: [part(one, region)],
         }),
       ),
     ];

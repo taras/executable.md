@@ -21,8 +21,6 @@
           <Terminal.Click at={sessions} />
           <Terminal.WaitForText text="Codex · route review" />
           <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="Show token usage" focused={true} />
-          <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="── Round 1" focused={true} />
           <Each in={rounds.slice(0,12)} let="number">
             <Terminal.Key key="ArrowDown" />
@@ -34,8 +32,6 @@
           <Terminal.WaitForText text="Transcript" row={1} as="transcript" />
           <Terminal.Click at={transcript} />
           <Terminal.WaitForText text="[A] North manifest" />
-          <Terminal.Key key="ArrowDown" />
-          <Terminal.WaitForText text="Show token usage" focused={true} />
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text="── Round 9" focused={true} />
           <Terminal.Key key="ArrowDown" />

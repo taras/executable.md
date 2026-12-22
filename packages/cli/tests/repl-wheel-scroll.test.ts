@@ -84,8 +84,6 @@ function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
     yield* wheel(page, "up", { row: 6, column: 4 });
   }
   yield* page.key("ArrowDown");
-  yield* page.until("usage control focused", (one) => one.focuses("☐ Show token usage"));
-  yield* page.key("ArrowDown");
   yield* page.until("Round 1 divider focused", (one) => one.focuses("── Round 1"));
   yield* page.key("ArrowDown");
   yield* page.until("first real turn focused", (one) => one.focuses(`[A] ${turnLabel(0)}`));

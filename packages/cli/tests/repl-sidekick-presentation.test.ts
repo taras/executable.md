@@ -4545,7 +4545,7 @@ describe("Retained Sidekick token usage", () => {
   const USAGE_OFF = "☐ Show token usage";
   const USAGE_ON = "☑ Show token usage";
 
-  it("toggles from the Transcript heading and preserves both draft and message", function* () {
+  it("toggles from the foot of the Transcript and preserves both draft and message", function* () {
     const page = yield* useReplPage();
     yield* admittedRound(page);
     yield* page.resize(NARROW);
@@ -4620,10 +4620,10 @@ describe("Retained Sidekick token usage", () => {
       },
     };
     const size = { columns: 160, rows: 50 };
-    const sessionTotal = "2,000 in subtotal · 296 out";
-    const turnUsage = "Usage · 600 in · 90 out";
+    const sessionTotal = "↓ 2,000+ ↑ 296+";
+    const turnUsage = "↓ 600+ ↑ 90+";
     const usageShown = (one: ScreenReading): boolean =>
-      one.shows("Session total") && one.shows(sessionTotal) && one.shows(turnUsage);
+      one.shows("Total ·") && one.shows(sessionTotal) && one.shows(turnUsage);
     /** The saved turns as one line, whatever width they were wrapped at. */
     const savedTurns = (one: ScreenReading): string => {
       const at = one.rows.findIndex((row) => row.includes("SAVED TURNS"));
@@ -4688,7 +4688,7 @@ describe("Retained Sidekick token usage", () => {
         "the failed feedback settling while usage stays hidden",
         (one) => one.shows("Controlled feedback failure") && sidekickIdle(one),
       );
-      for (const label of ["Usage unavailable", "Session total", "Entry agents ·", "1,200 in"]) {
+      for (const label of ["Usage unavailable", "Total ·", "Entry agents ·", "↓", "↑"]) {
         expect(hidden.shows(label)).toBe(false);
       }
       expect(hidden.shows(USAGE_OFF)).toBe(true);
@@ -4700,15 +4700,11 @@ describe("Retained Sidekick token usage", () => {
       );
       expect(settled.shows(USAGE_ON)).toBe(true);
       expect(settled.shows("1 turn unavailable")).toBe(true);
-      expect(settled.shows("1,200 in")).toBe(false);
+      expect(settled.shows("↓ 1,200")).toBe(false);
       yield* readSaved(page, "Missing report.", ["Usage unavailable"]);
-      yield* readSaved(page, "Reported zero.", ["0 in · 0 out"]);
-      yield* readSaved(page, "Missing input count.", ["in unknown · 6 out"]);
-      yield* readSaved(page, "Running the token example.", [
-        "1,200 in · 180 out",
-        "200 in · 20 out",
-        "last request",
-      ]);
+      yield* readSaved(page, "Reported zero.", ["↓ 0+ ↑ 0+"]);
+      yield* readSaved(page, "Missing input count.", ["↓ ? ↑ 6+"]);
+      yield* readSaved(page, "Running the token example.", ["↓ 1,200+ ↑ 180+", "↓ 200+ ↑ 20+"]);
       expect(host.fake.prompts).toHaveLength(6);
       expect((yield* settledReading(page.repl)).model.turns).toHaveLength(1);
       return yield* leaveLocation(page);
@@ -4716,7 +4712,7 @@ describe("Retained Sidekick token usage", () => {
     const cold = yield* useMountedHost(options);
     const page = yield* useReplPage({ host: cold, location, size });
     expect(page.screen().shows(USAGE_OFF)).toBe(true);
-    expect(page.screen().shows("Session total")).toBe(false);
+    expect(page.screen().shows("Total ·")).toBe(false);
     expect(page.screen().shows(turnUsage)).toBe(false);
     const read = yield* settledReading(page.repl);
     const before = yield* pairBytes(cold.root, read.execution);

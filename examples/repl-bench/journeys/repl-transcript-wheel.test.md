@@ -59,8 +59,6 @@
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Transcript" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="Show token usage" focused={true} />
-      <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="── Round 1" focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="[A] [north] turn-00" focused={true} />

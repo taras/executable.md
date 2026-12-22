@@ -235,8 +235,6 @@
             <Terminal.WaitForText text="[A] parcel-5" present={false} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="Show token usage" focused={true} />
-            <Terminal.Key key="ArrowDown" />
             <Terminal.WaitForText text="[A] parcel-6" focused={true} row={entry.row} />
             <Terminal.WaitForText text="[A] parcel-6" at={entry} />
             <Terminal.WaitForText text="── Round" present={false} />

@@ -73,29 +73,17 @@ const limitations: ReadonlyMap<string, string> = new Map([
   ["codex-reasoning-inclusion-unverified", "reasoning inclusion unverified"],
 ]);
 
-function counter(value: number | undefined, label: string, subtotal = false): string {
-  return value === undefined
-    ? `${label} unknown`
-    : `${number.format(value)} ${label}${subtotal ? " subtotal" : ""}`;
-}
+/** How sure one shown count is: exact, at least this many, or not known to cover the turn. */
+type Certainty = "" | "+" | "?";
 
-function counts(
-  tokens: Tokens,
-  inputSubtotal = false,
-  outputSubtotal = false,
-  totalSubtotal = false,
-) {
-  if (
-    tokens.inputTokens === undefined &&
-    tokens.outputTokens === undefined &&
-    tokens.totalTokens !== undefined
-  ) {
-    return [counter(tokens.totalTokens, "reported total", totalSubtotal)];
+function counts(tokens: Tokens, input: Certainty, output: Certainty, total: Certainty): string {
+  const { inputTokens, outputTokens, totalTokens } = tokens;
+  if (inputTokens === undefined && outputTokens === undefined && totalTokens !== undefined) {
+    return `${number.format(totalTokens)}${total} reported total`;
   }
-  return [
-    counter(tokens.inputTokens, "in", inputSubtotal),
-    counter(tokens.outputTokens, "out", outputSubtotal),
-  ];
+  const count = (value: number | undefined, certainty: Certainty): string =>
+    value === undefined ? "?" : `${number.format(value)}${certainty}`;
+  return `↓ ${count(inputTokens, input)} ↑ ${count(outputTokens, output)}`;
 }
 
 export function turnUsage(usage: ReplUsage | undefined): string {
@@ -115,19 +103,13 @@ export function turnUsage(usage: ReplUsage | undefined): string {
       ...(coverage.finalReport === "unavailable" ? ["final report unavailable"] : []),
     ].join(" · ");
   }
-  const scope = scopeLabels[shown.reading.scope];
-  const quality =
+  const certainty =
     counted === undefined || coverage.outerPrompt === "unknown"
-      ? `unknown coverage (${scope})`
-      : coverage.outerPrompt === "partial"
-        ? `partial (${scope})`
-        : scope;
-  return [
-    "Usage",
-    ...counts(shown.tokens),
-    quality,
-    ...(coverage.finalReport === "unavailable" ? ["final report unavailable"] : []),
-  ].join(" · ");
+      ? "?"
+      : coverage.outerPrompt === "partial" || coverage.finalReport === "unavailable"
+        ? "+"
+        : "";
+  return counts(shown.tokens, certainty, certainty, certainty);
 }
 
 export function usageDetails(usage: ReplUsage): readonly string[] {
@@ -152,11 +134,13 @@ export function usageDetails(usage: ReplUsage): readonly string[] {
 
 export function usageSummary(
   turns: readonly { readonly usage?: ReplUsage }[],
-  label: "Sidekick total" | "Session total" | "Entry agents",
+  label: "Sidekick total" | "Total" | "Entry agents",
 ): string {
   if (turns.length === 0) {
     return `${label} · ${label === "Entry agents" ? "No retained entry-agent turns" : "No retained turns"}`;
   }
+  // An entry's own summary says in words why its counts are incomplete.
+  const explained = label === "Entry agents";
   const input = { sum: 0, count: 0 };
   const output = { sum: 0, count: 0 };
   const total = { sum: 0, count: 0 };
@@ -165,6 +149,7 @@ export function usageSummary(
   let uncountable = 0;
   let partial = false;
   let unknown = false;
+  let uncertain = false;
   let finalUnavailable = false;
   const scopes = new Set<Reading["scope"]>();
   const entryLimitations = new Set<string>();
@@ -189,8 +174,9 @@ export function usageSummary(
       continue;
     }
     contributions++;
+    uncertain ||= usage.coverage.outerPrompt === "unknown";
     scopes.add(counted.reading.scope);
-    if (label === "Entry agents") {
+    if (explained) {
       for (const limitation of usage.coverage.limitations) {
         if (
           limitation === "claude-imputed-zero" ||
@@ -222,28 +208,26 @@ export function usageSummary(
     input.count === 0 && output.count === 0
       ? total.count < contributions
       : input.count < contributions || output.count < contributions;
+  const incomplete = partial || finalUnavailable || contributions < turns.length;
+  const certainty = (field: { readonly count: number }): Certainty =>
+    uncertain ? "?" : incomplete || field.count < contributions ? "+" : "";
   return [
     label,
     ...(hasCounts
-      ? counts(
-          tokens,
-          input.count < contributions,
-          output.count < contributions,
-          total.count < contributions,
-        )
+      ? [counts(tokens, certainty(input), certainty(output), certainty(total))]
       : unknown
         ? []
         : ["Usage unavailable"]),
-    ...(hasCounts && (partial || missing || finalUnavailable || contributions < turns.length)
+    ...(explained && hasCounts && (incomplete || missing)
       ? [
-          label === "Entry agents" && scopes.size === 1
+          scopes.size === 1
             ? `partial (${[...scopes].map((scope) => scopeLabels[scope]).join("")})`
             : "partial",
         ]
       : []),
-    ...(unknown ? ["unknown coverage"] : []),
+    ...(unknown && (explained || !hasCounts) ? ["unknown coverage"] : []),
     ...entryLimitations,
-    ...(finalUnavailable ? ["final report unavailable"] : []),
+    ...(explained && finalUnavailable ? ["final report unavailable"] : []),
     ...(unavailable === 0
       ? []
       : [`${unavailable} ${unavailable === 1 ? "turn" : "turns"} unavailable`]),
