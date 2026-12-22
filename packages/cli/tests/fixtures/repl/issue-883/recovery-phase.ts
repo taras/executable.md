@@ -1008,7 +1008,7 @@ function* phases(): Operation<unknown> {
             live: true,
             revisions: { draft: 0, message: 0 },
             takenOver: false,
-            draft: SOURCE,
+            draft: extra ?? SOURCE,
           }),
           held: slot,
           journal,

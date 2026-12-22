@@ -904,6 +904,35 @@
   </Each>
 </Test>
 
+<Test name="Reach Format and Undo format by keyboard at each size" timeout="90s">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <Each in={[[160,36],[120,30],[72,20]]} let="size">
+        <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.Type text={nested} />
+          <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
+          <Terminal.Key key="Tab" />
+          <Terminal.WaitForText text="> Discard" />
+          <Terminal.Key key="ArrowLeft" />
+          <Terminal.WaitForText text=">Format" bold={true} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text=">Undo format" bold={true} />
+          <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
+          <Terminal.Screenshot name={"format-by-keyboard-" + size[0]} />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text=">Format" bold={true} />
+          <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
+          <Terminal.Key key="Tab" />
+          <Terminal.WaitForText text=">Submit" bold={true} />
+        </XMD.Repl>
+      </Each>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
 <Test name="Undo manual formatting restores the caret and scroll position" timeout="90s">
   <Let as="long" value={"<Agent>\n" + Array.from({length:30}, (_, at) => "Line " + (at + 10) + " end.").join("\n") + "\n</Agent>"} />
   <TempDir>

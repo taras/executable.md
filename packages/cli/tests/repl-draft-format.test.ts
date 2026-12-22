@@ -212,22 +212,28 @@ describe("the mounted Round editor", () => {
     });
   }
 
-  it("reaches Format from Discard and undoes from the same control", function* () {
-    const page = yield* useReplPage({ size: WIDE });
-    yield* drafted(page, RAW, "</If>");
-    yield* page.key("Tab");
-    yield* page.until("Discard focused", (one) => one.shows("> Discard"));
-    yield* page.key("ArrowLeft");
-    yield* page.until("Format focused", (one) => one.shows(">Format"));
-    yield* page.key("Enter");
-    const formatted = yield* page.until("Undo focused", (one) => one.shows(">Undo format"));
-    expect(shownDraft(formatted)).toBe(FORMATTED);
-    yield* page.key("Enter");
-    const undone = yield* page.until("Format again", (one) => one.shows(">Format"));
-    expect(shownDraft(undone)).toBe(RAW);
-    yield* page.key("Tab");
-    yield* page.until("Submit after the pair", (one) => one.shows(">Submit"));
-  });
+  for (const size of [WIDE, MEDIUM, NARROW]) {
+    it(`reaches Format from Discard and undoes from the same control at ${size.columns}`, function* () {
+      const page = yield* useReplPage({ size });
+      yield* drafted(page, RAW, "</If>");
+      yield* page.key("Tab");
+      yield* page.until("Discard focused", (one) => one.shows("> Discard"));
+      yield* page.key("ArrowLeft");
+      yield* page.until("Format focused", (one) => one.shows(">Format"));
+      yield* page.key("Enter");
+      const formatted = yield* page.until("Undo focused", (one) => one.shows(">Undo format"));
+      expect(shownDraft(formatted)).toBe(FORMATTED);
+      yield* page.key("Enter");
+      const undone = yield* page.until("Format again", (one) => one.shows(">Format"));
+      expect(shownDraft(undone)).toBe(RAW);
+      yield* page.key("Tab");
+      yield* page.until("Submit after the pair", (one) => one.shows(">Submit"));
+      yield* page.key("Backtab");
+      yield* page.until("back to Discard", (one) => one.shows("> Discard"));
+      yield* page.key("Backtab");
+      yield* page.until("back to the editor", (one) => one.shows("> New round draft"));
+    });
+  }
 
   for (const undo of [false, true]) {
     it(`keeps a dragged selection through Format${undo ? " and its undo" : ""}`, function* () {

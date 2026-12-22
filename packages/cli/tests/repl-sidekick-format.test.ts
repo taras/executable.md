@@ -13,6 +13,7 @@ import {
   sidekickIdle,
   typed,
 } from "./support/screen-journeys.ts";
+import { createRepositoryRoot, runPhase } from "./fixtures/repl/issue-883/host.ts";
 import { useHarness } from "./fixtures/repl/issue-883/sidekick-harness.ts";
 import { admitting, submitForSidekick, take } from "../src/repl/sidekick/admission.ts";
 import type { AdmittingSession } from "../src/repl/sidekick/admission.ts";
@@ -224,6 +225,29 @@ describe("the reservation boundary", () => {
     expect([intents, asked]).toEqual([[FORMATTED], [FORMATTED]]);
     expect(current.draft).toBe(`${UNFORMATTED} human`);
     expect(outcomes.map((one) => one.ok)).toEqual([false]);
+  });
+
+  it("reopens a formatted reservation after the process that took it is gone", function* () {
+    for (const [stop, finding, admittedEntries, sources] of [
+      ["reserve", "absent", [], []],
+      ["admit", "admitted", ["entry-1"], [FORMATTED]],
+    ] satisfies ["reserve" | "admit", string, string[], string[]][]) {
+      const root = yield* createRepositoryRoot();
+      yield* runPhase("seed-chat", root, "chat");
+      const stopped = yield* runPhase(stop, root, "chat", UNFORMATTED);
+      expect(stopped.stopped).toBe(stop);
+      const reopened = yield* runPhase("reconcile", root, "chat");
+      expect(reopened).toMatchObject({
+        reconciled: true,
+        finding,
+        source: FORMATTED,
+        sources,
+        appendedByOpening: 0,
+        entriesAfter: admittedEntries,
+        again: "resolved",
+      });
+      yield* root.discard();
+    }
   });
 
   it("recovers a reservation by the bytes it holds, formatted or not", function* () {
