@@ -80,7 +80,7 @@
   </Then>
 </Scenario>
 
-<Scenario title="The draft actions form one right-aligned pair">
+<Scenario title="The draft actions form one right-aligned group">
   <Given description="A populated editor is visible at wide size.">
     <Let as="size" value={{columns:160,rows:36}} />
   </Given>
@@ -96,6 +96,7 @@
             <Terminal.WaitForText text="└─" row={33} as="edge" />
             <Terminal.WaitForText text="Discard" row={edge.row+1} as="discard" />
             <Terminal.WaitForText text="Submit" at={{row:discard.row,column:discard.column+9}} />
+            <Terminal.WaitForText text="Format" at={{row:discard.row,column:discard.column-10}} />
             <Terminal.Screenshot name="observed" />
           </XMD.Repl>
         </TempDir>
@@ -105,7 +106,7 @@
   <Then description="The right-aligned actions finish at the edge of the editor pane.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertEquals actual={screen.split("\n").some(row => /Discard  Submit │/.test(row))} expected={true} />
+    <AssertEquals actual={screen.split("\n").some(row => /Format    Discard  Submit │/.test(row))} expected={true} />
     <File path={directory + "/observed.svg"} as="styles" />
     <AssertMatch actual={styles} expected={/fill="#cfe0ea">  Discard<\/tspan>/} />
     <AssertMatch actual={styles} expected={/fill="#e6ecf0"> Submit<\/tspan>/} />
@@ -837,3 +838,129 @@
     <AssertStringIncludes actual={screen} expected="2 Live ✓" />
   </Then>
 </Scenario>
+
+## Format an open draft
+
+<Let as="nested" value={"<Agent>\n<Session>\n<Prompt>Review parcel A17.</Prompt>\n</Session>\n</Agent>"} />
+
+<Test name="Format a nested draft explicitly without admitting a Round" timeout="120s">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <Each in={[[160,36],[72,20]]} let="size">
+        <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.Type text={nested} />
+          <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
+          <Terminal.Screenshot name={"editable-nested-draft-" + size[0]} />
+          <Terminal.WaitForText text="Discard" as="discard" />
+          <Terminal.WaitForText text="Format" row={discard.row} as="format" />
+          <Terminal.Click at={format} />
+          <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
+          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="Undo format" row={discard.row} />
+          <Terminal.WaitForText text="Running" present={false} />
+          <Terminal.WaitForText text="Ready for Round 1" />
+          <Terminal.Screenshot name={"formatted-nested-draft-" + size[0]} />
+        </XMD.Repl>
+      </Each>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="Highlight an incomplete draft before formatting" timeout="90s">
+  <Each in={[[160,36],[72,20]]} let="size">
+    <Let as="captures">
+      <XMD.Build checkout={checkout}>
+        <TempDir>
+          <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
+            <Repl.Focus.Draft />
+            <Terminal.Key key="Enter" />
+            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="Discard" as="discard" />
+            <Terminal.WaitForText text="Format" row={discard.row} as="empty" />
+            <Terminal.Click at={empty} />
+            <Terminal.WaitForText text="Executable Markdown" />
+            <Terminal.Type text={"<Agent\nname=\"codex\""} />
+            <Terminal.WaitForText text={"│ name=\"codex\""} />
+            <Terminal.WaitForText text="│ <Agent" />
+            <Terminal.Screenshot name={"incomplete-draft-" + size[0]} />
+            <Terminal.WaitForText text="Format" row={discard.row} as="format" />
+            <Terminal.Click at={format} />
+            <Terminal.WaitForText text="Format: " />
+            <Terminal.WaitForText text="│ <Agent" />
+            <Terminal.WaitForText text={"│ name=\"codex\""} />
+            <Terminal.WaitForText text="Undo" present={false} />
+            <Terminal.Screenshot name={"format-refused-" + size[0]} />
+          </XMD.Repl>
+        </TempDir>
+      </XMD.Build>
+    </Let>
+    <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/incomplete-draft-/)[1]} />
+    <File path={directory + "/incomplete-draft-" + size[0] + ".svg"} as="styles" />
+    <AssertMatch actual={styles} expected={/fill="#7fd3e8">Agent</} />
+    <AssertMatch actual={styles} expected={/fill="(?!#e6ecf0)#[0-9a-f]{6}">name</} />
+  </Each>
+</Test>
+
+<Test name="Undo manual formatting restores the caret and scroll position" timeout="90s">
+  <Let as="long" value={"<Agent>\n" + Array.from({length:30}, (_, at) => "Line " + (at + 10) + " end.").join("\n") + "\n</Agent>"} />
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={72} rows={20} waitTimeout="15s">
+        <Repl.Focus.Draft />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="> New round draft" />
+        <Terminal.Type text={long} />
+        <Terminal.WaitForText text="│ </Agent>" />
+        <Each in={[1,2,3]} let="step"><Terminal.Key key="ArrowLeft" /></Each>
+        <Terminal.WaitForText text="│ </Agent>" as="last" />
+        <Terminal.Scroll at={{row:last.row,column:last.column+4}} delta={-1} />
+        <Terminal.WaitForText text="│ </Agent>" present={false} />
+        <Terminal.WaitForText text="│ Line 30 end." as="anchor" />
+        <Terminal.WaitForText text="Format" as="format" />
+        <Terminal.Click at={format} />
+        <Terminal.WaitForText text="│   Line 30 end." row={anchor.row} />
+        <Terminal.WaitForText text="Undo format" as="undo" />
+        <Terminal.Click at={undo} />
+        <Terminal.WaitForText text="│ Line 30 end." row={anchor.row} />
+        <Terminal.WaitForText text="Undo" present={false} />
+        <Terminal.Type text="!" />
+        <Terminal.WaitForText text="│ </Age!nt>" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Test name="Format stays reachable beside a running Round at 120×30 and 72×20" timeout="90s">
+  <TempDir>
+    <XMD.Build checkout={checkout}>
+      <Each in={[[120,30,"Undo"],[72,20,"Undo format"]]} let="size">
+        <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.Type text={"```sh exec\nsleep 60\n```"} />
+          <Terminal.WaitForText text="Submit" as="submit" />
+          <Terminal.Click at={submit} />
+          <Terminal.WaitForText text="● Running" />
+          <Repl.Focus.Draft />
+          <Terminal.Key key="Enter" />
+          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.Type text={nested} />
+          <Terminal.WaitForText text="│ </Agent>" />
+          <Terminal.WaitForText text="Discard" as="discard" />
+          <Terminal.WaitForText text="Format" row={discard.row} as="format" />
+          <Terminal.Click at={format} />
+          <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
+          <Terminal.WaitForText text={" " + size[2] + "  "} row={discard.row} />
+          <Terminal.WaitForText text="Stop" row={discard.row} />
+          <Terminal.WaitForText text="Submit" row={discard.row} />
+          <Terminal.WaitForText text="[pause]" />
+          <Terminal.Screenshot name={"format-beside-running-" + size[0]} />
+        </XMD.Repl>
+      </Each>
+    </XMD.Build>
+  </TempDir>
+</Test>

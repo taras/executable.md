@@ -257,7 +257,7 @@ import {
 import type { ReplEditor, ReplFittedLabel, ReplFitStore, ReplPlainFitStore } from "./fitting.ts";
 import { prepareRail } from "./history-rail.ts";
 import { inertCommandText } from "./command-output.ts";
-import { sourceRuns } from "./presentation-text.ts";
+import { sourceDocumentRuns, sourceRuns } from "./presentation-text.ts";
 import type { ReplBounds, ReplBox, ReplLayoutManifest, ReplRegion } from "./layout.ts";
 import { admitRows, capacityOf, NOTHING_ADMITTED } from "./layout-admission.ts";
 import type { ReplAdmission } from "./layout-admission.ts";
@@ -3095,6 +3095,9 @@ function* drive(
         yield* discardSavedMessage();
       }
       state = transition.state;
+      if (action?.kind === "format-draft" || action?.kind === "undo-format") {
+        state = reindentedWindow(before, state, draftWindow);
+      }
       if (before.permissionReturn === undefined && state.permissionReturn !== undefined) {
         // The interrupted modal's own control, so returning puts focus back
         // where the person was typing or choosing.
@@ -7538,6 +7541,9 @@ export function* prepareFrame(
     return rail;
   }
   const editorBounds = third.boundsOf(ROUND_EDITOR_BODY);
+  const highlighted = roundEditorVisible(view)
+    ? sourceDocumentRuns(view.state.draft.split("\n"))
+    : [];
   const editorWidth = Math.floor(editorBounds?.width ?? 0);
   const drafted =
     !roundEditorVisible(view) || editorWidth < 1
@@ -7549,7 +7555,7 @@ export function* prepareFrame(
           editorWidth,
           view.focused === "footer:input",
           draftStore,
-          sourceRuns,
+          (_text, line) => highlighted[line],
           "horizontal",
         );
   if (!drafted.ok) {
@@ -8006,6 +8012,36 @@ export function followDraftWindow(
   return held?.manual === true && held.draft === draft && held.caret === caret
     ? Math.max(0, Math.min(held.from ?? 0, Math.max(0, length - count)))
     : draftWindowFrom(count, length, active, held?.from);
+}
+
+/**
+ * Keep the draft's window through a Format, and put it back when one is undone.
+ *
+ * Formatting keeps every line on its row, so a wheeled window holds the same
+ * lines against the formatted text. The state that comes back remembers where
+ * the window stood before the Format.
+ */
+export function reindentedWindow(
+  before: ReplState,
+  after: ReplState,
+  window: ReplDraftWindow,
+): ReplState {
+  if (after.draft === before.draft) {
+    return after;
+  }
+  const caretOf = (state: ReplState): number => state.draftCaret?.offset ?? state.draft.length;
+  const held = {
+    from: window.from,
+    manual:
+      window.manual === true && window.draft === before.draft && window.caret === caretOf(before),
+  };
+  Object.assign(window, before.formatUndo?.window ?? held, {
+    draft: after.draft,
+    caret: caretOf(after),
+  });
+  return after.formatUndo === undefined
+    ? after
+    : Object.freeze({ ...after, formatUndo: { ...after.formatUndo, window: held } });
 }
 
 /**

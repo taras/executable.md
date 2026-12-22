@@ -1476,7 +1476,8 @@ One private grant ledger belongs to each inherited Prompt scope.
 
 ## Move between regions and edit within them
 
-From the Round editor, Tab focuses Discard, then Submit when enabled. Continue
+From the Round editor, Tab focuses Discard, then Submit when enabled. Left from
+Discard focuses Format when enabled. Continue
 with Tab to reach the tabs, right reading, Message, History, Transcript, Round reading
 and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
@@ -2139,9 +2140,31 @@ Markdown editor headed **New round draft**. Opening it focuses the field. At
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
 conversation and unsent Message remain available.
 
-Immediately below the editor, the secondary **Discard** and filled primary
-**Submit** actions align right with one cell between them. Empty Submit is
-disabled and skipped by Tab. Discarding an empty editor restores the prior
+The editor highlights Executable Markdown with the reading panes' colors,
+following a tag or fence from line to line and leaving unfinished source
+readable. Highlighting changes no text, caret, selection or scroll position.
+
+Immediately below the editor, the filled **Format**, the secondary **Discard**
+and the filled primary **Submit** actions align right with one cell between
+them. Empty Format and empty Submit are disabled and skipped by the keyboard.
+
+**Format** indents the whole draft as [`xmd fmt`](./formatter-spec.md) does.
+Nothing else formats it: typing, pasting, a Sidekick fill and a person's Submit
+all leave the text as it is. Format is an edit by the person. Each end of the
+selection keeps its place within its own line, and an editor scrolled by hand
+keeps the same line at its top. Format leaves focus where it was. Source the
+formatter cannot read stays exactly as written, and the refusal line names the
+problem and its position after `Format:`. Source that is already formatted
+stays as it is.
+
+After Format changes the draft, **Undo format** stands in its place. It
+restores the text, selection and scroll position from before, once. The next
+change to the draft, from typing, a Sidekick fill, Discard or admission, brings
+**Format** back. Where the action row cannot hold **Undo format** beside the
+session's controls it reads **Undo**, and a row with no room for that either
+offers neither.
+
+Discarding an empty editor restores the prior
 selection in the Round pane immediately. With any text, **Discard this draft?** opens with
 **Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
 immediately below the question. Keep editing or Escape restores editor focus, text

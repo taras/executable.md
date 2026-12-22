@@ -1799,7 +1799,10 @@ export function* fitEditor(
   room: number,
   focused: boolean,
   store?: ReplPlainFitStore,
-  classify: (text: string) => readonly ReplTokenRun[] = (text) => [{ text, token: "field-value" }],
+  /** The fitted row's index is its line in the value when rows are not wrapped. */
+  classify: (text: string, row: number) => readonly ReplTokenRun[] = (text) => [
+    { text, token: "field-value" },
+  ],
   mode?: "horizontal",
 ): Operation<Result<ReplEditor>> {
   const lines = caret.value.split("\n").map((text, at) => ({ key: `edit:${at}`, text }));
@@ -1820,7 +1823,7 @@ export function* fitEditor(
   const rows: ReplCaretRow[] = [];
   const retained: { text: string; indent: number; row: ReplCaretRow }[] = [];
   const display: { text: string; runs: readonly ReplTokenRun[] }[] = [];
-  for (const line of fitted.value) {
+  for (const [at, line] of fitted.value.entries()) {
     const from = offsets.get(line.line) ?? 0;
     let geometry = store?.heldCaret(line.text, line.indent, Math.max(1, room - 1), size);
     if (geometry === undefined) {
@@ -1854,7 +1857,7 @@ export function* fitEditor(
       stops: geometry.stops.map((stop) => ({ offset: from + stop.offset, column: stop.column })),
     });
     const own = `${" ".repeat(line.indent)}${line.text}`;
-    display.push({ text: own, runs: classify(own) });
+    display.push({ text: own, runs: classify(own, at) });
     offsets.set(line.line, from + line.text.length);
   }
   store?.keepCarets(retained, Math.max(1, room - 1), size);
@@ -1891,16 +1894,14 @@ export function* fitEditor(
     const before = `${" ".repeat(line.indent)}${line.text.slice(0, at)}`;
     const glyph = line.text.slice(at, end) || " ";
     const after = line.text.slice(end);
+    const { runs } = display[active];
+    const rest = before.length + glyph.length;
     display[active] = {
       text: before + glyph + after,
       runs: tokenRuns([
-        ...slicedRuns(classify(before + glyph + after), 0, before.length),
+        ...slicedRuns(runs, 0, before.length),
         { text: glyph, token: "caret" },
-        ...slicedRuns(
-          classify(before + glyph + after),
-          before.length + glyph.length,
-          before.length + glyph.length + after.length,
-        ),
+        ...slicedRuns(runs, rest, rest + after.length),
       ]),
     };
   }
