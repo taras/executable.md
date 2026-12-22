@@ -943,7 +943,10 @@
         <Terminal.WaitForText text="> New round draft" />
         <Terminal.Type text={long} />
         <Terminal.WaitForText text="│ </Agent>" />
-        <Each in={[1,2,3]} let="step"><Terminal.Key key="ArrowLeft" /></Each>
+        <Terminal.Key key="ArrowLeft" />
+        <Terminal.Type text="?" />
+        <Terminal.WaitForText text="│ </Agent?>" />
+        <Terminal.Key key="Backspace" />
         <Terminal.WaitForText text="│ </Agent>" as="last" />
         <Terminal.Scroll at={{row:last.row,column:last.column+4}} delta={-1} />
         <Terminal.WaitForText text="│ </Agent>" present={false} />
@@ -956,7 +959,7 @@
         <Terminal.WaitForText text="│ Line 30 end." row={anchor.row} />
         <Terminal.WaitForText text="Undo" present={false} />
         <Terminal.Type text="!" />
-        <Terminal.WaitForText text="│ </Age!nt>" />
+        <Terminal.WaitForText text="│ </Agent!>" />
       </XMD.Repl>
     </XMD.Build>
   </TempDir>
