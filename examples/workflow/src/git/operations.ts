@@ -89,9 +89,9 @@ import { attempted, type CompositionOutcome, type MutationContext } from "./effe
 import { repositoryDisagreement } from "./repository.ts";
 import { worktreeDisagreement } from "./worktree.ts";
 
-/** Acquires the Git package's local operations, for the scope that asks. */
-export type LocalGitOperations = () => Operation<
-  Pick<DenoRepositoryOperations, "switch" | "add" | "commit">
+/** Acquires the Git package's own operations, for the scope that asks. */
+export type GitOperations = () => Operation<
+  Pick<DenoRepositoryOperations, "selectRepository" | "switch" | "add" | "commit">
 >;
 
 /**

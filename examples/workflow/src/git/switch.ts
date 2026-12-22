@@ -14,7 +14,7 @@ import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { gitOperationFingerprint } from "@executablemd/git/deno";
-import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
+import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 
 /** The effect type one branch change is recorded under. */
@@ -69,7 +69,7 @@ function* describeSwitch(admitted: GitSwitchRequest): Operation<EffectDescriptio
 function performGitSwitch(
   context: MutationContext,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   admitted: GitSwitchRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
@@ -94,7 +94,7 @@ function performGitSwitch(
 export function* createGitSwitch(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   request: GitSwitchRequest,
 ): Operation<GitSwitchResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.

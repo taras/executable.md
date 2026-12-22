@@ -40,6 +40,7 @@ import {
   causedBy,
   countingHost,
   countingOptions,
+  hosted,
   raised,
   retainedRepositories,
   runDocument,
@@ -514,7 +515,7 @@ describe("workflow composition failure policy", () => {
             LATER,
             "</PrintErrors>",
           ].join("\n"),
-          { composition: { host: broken } },
+          { composition: hosted(broken) },
         ),
       );
 

@@ -19,7 +19,7 @@ import { admitCommitMessage, admitMessageSource, COMMIT } from "@executablemd/gi
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
-import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
+import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 
 /** The effect type one commit is recorded under. */
@@ -78,7 +78,7 @@ function* describeCommit(admitted: GitCommitRequest): Operation<EffectDescriptio
 function performGitCommit(
   context: MutationContext,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   admitted: GitCommitRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
@@ -104,7 +104,7 @@ function performGitCommit(
 export function* createGitCommit(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   request: GitCommitRequest,
 ): Operation<GitCommitResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.

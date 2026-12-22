@@ -44,6 +44,7 @@ import {
   compositionEvents,
   countingHost,
   countingOptions,
+  hosted,
   linkWorkspacePath,
   raised,
   removeWorkspacePath,
@@ -312,7 +313,7 @@ describe("workflow Repository effect transaction", () => {
           runDocument(
             database,
             `<Repository name="project" url="${remote.locator}" as="repository" />`,
-            { composition: { host } },
+            { composition: hosted(host) },
           ),
         );
         yield* blocked.operation;
@@ -908,9 +909,9 @@ describe("workflow Repository selector child teardown", () => {
       yield* scoped(function* () {
         const task = yield* spawn(() =>
           runDocument(database, `<Repository name="project" url="${locator}" as="repository" />`, {
-            composition: {
-              host: observingHost(watched, "clone", ["-c", `core.sshCommand=${transport}`], roots),
-            },
+            composition: hosted(
+              observingHost(watched, "clone", ["-c", `core.sshCommand=${transport}`], roots),
+            ),
           }),
         );
         yield* watched.spawned;
@@ -966,9 +967,9 @@ describe("workflow Repository selector child teardown", () => {
               "</Repository>",
             ].join("\n"),
             {
-              composition: {
-                host: observingHost(watched, "worktree", ["-c", `core.hooksPath=${hooks}`], roots),
-              },
+              composition: hosted(
+                observingHost(watched, "worktree", ["-c", `core.hooksPath=${hooks}`], roots),
+              ),
             },
           ),
         );

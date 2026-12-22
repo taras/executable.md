@@ -47,7 +47,7 @@ import {
 } from "../../../../packages/git/tests/support/run-composition.ts";
 import { useBareRemote } from "../../../../packages/git/tests/support/git-remotes.ts";
 import { dropRootClose, REMOTE } from "./support/replay.ts";
-import { runWorkflowDocument } from "./support/composition.ts";
+import { hosted, runWorkflowDocument } from "./support/composition.ts";
 import {
   BUNDLE_SOURCE,
   createRun,
@@ -463,7 +463,7 @@ describe("GitHub repository search", () => {
         const database = yield* createRun();
         const workflow = yield* raised(
           runWorkflowDocument(database, source, {
-            composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+            composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
             gitHubPullRequests: options,
           }),
         );
@@ -677,7 +677,7 @@ describe("GitHub repository search", () => {
     yield* withStorage(root, function* () {
       const database = yield* createRun();
       const options = {
-        composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
         gitHubPullRequests: provider.options,
       };
       const first = yield* runWorkflowDocument(database, source, options);
@@ -721,7 +721,7 @@ describe("GitHub repository search", () => {
     yield* withStorage(root, function* () {
       const database = yield* createRun();
       const options = {
-        composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
         gitHubPullRequests: provider.options,
       };
       const refused = yield* raised(runWorkflowDocument(database, source, options));
@@ -779,7 +779,7 @@ describe("GitHub repository search", () => {
       const database = yield* createRun();
       const task = yield* spawn(() =>
         runWorkflowDocument(database, source, {
-          composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+          composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
           gitHubPullRequests: { access, configuration: { allowed: [REPOSITORY] } },
         }),
       );
@@ -809,7 +809,7 @@ describe("GitHub repository search", () => {
     yield* withStorage(root, function* () {
       const database = yield* createRun();
       const options = {
-        composition: { host: rewritingHost(REPOSITORY, remote.locator) },
+        composition: hosted(rewritingHost(REPOSITORY, remote.locator)),
         gitHubPullRequests: provider.options,
       };
       const first = yield* runWorkflowDocument(database, source, options);

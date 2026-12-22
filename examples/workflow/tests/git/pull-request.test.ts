@@ -38,6 +38,7 @@ import {
   gitHostEvents,
   gitHostOutcomes,
   headCommit,
+  hosted,
   raised,
   retainedRepositories,
   runWorkflowDocument,
@@ -483,7 +484,7 @@ describe("workflow PullRequest admission", () => {
 
       const failure = yield* raised(
         runWorkflowDocument(database, source, {
-          composition: { host: counting.host },
+          composition: hosted(counting.host),
           gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
         }),
       );

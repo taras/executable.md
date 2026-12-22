@@ -31,7 +31,12 @@ import { parseGitHostReconciliationRecord } from "../../../../packages/git/src/g
 import { PULL_REQUEST } from "../../../../packages/git/src/composition/pull-request-records.ts";
 import { createRun, runPath, useStorageRoot, withStorage } from "../support/storage.ts";
 import { remoteRefs, useBareRemote } from "../../../../packages/git/tests/support/git-remotes.ts";
-import { gitHostEvents, gitHostOutcomes, runWorkflowDocument } from "./support/composition.ts";
+import {
+  gitHostEvents,
+  gitHostOutcomes,
+  hosted,
+  runWorkflowDocument,
+} from "./support/composition.ts";
 import {
   creations,
   gitHubStore,
@@ -163,7 +168,7 @@ describe("workflow PullRequest across a process boundary", () => {
       }
       const database = found.value;
       yield* runWorkflowDocument(database, published(...pullRequest()), {
-        composition: { host: rewriting(remote.locator) },
+        composition: hosted(rewriting(remote.locator)),
         gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
       });
 

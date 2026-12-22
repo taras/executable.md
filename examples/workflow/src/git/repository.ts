@@ -9,10 +9,11 @@
  * it. Neither half asks where HEAD is: a later Git effect moves that
  * transactionally, and creation identity does not move.
  */
-import { scoped, type Operation } from "effection";
+import { scoped, until, type Operation } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
 import type { EffectDescription, Json } from "@executablemd/durable-streams";
 import { ensureDir } from "@effectionx/fs";
+import { rename } from "node:fs/promises";
 import { RepositoryCompositionProtocolError } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import {
@@ -26,18 +27,12 @@ import {
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import {
-  checkoutPrimary,
   checkoutReadable,
-  clone,
   commitPresent,
-  gitSession,
-  objectFormat,
   originLocator,
   readObjectFormat,
-  resolveRepositoryStart,
   type GitSession,
 } from "../../../../packages/git/src/deno/composition/git.ts";
-import { useGitAuthentication } from "../../../../packages/git/src/deno/composition/host.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { admitLocator } from "@executablemd/git";
 import { locatorFingerprint } from "@executablemd/git/deno";
@@ -48,6 +43,7 @@ import {
   workspaceEntryPresent,
 } from "./materialize.ts";
 import { repositoryCheckoutPath } from "./checkout-paths.ts";
+import type { GitOperations } from "./operations.ts";
 import {
   attempted,
   created,
@@ -93,9 +89,18 @@ export function* describeRepository(
   };
 }
 
+/**
+ * The clone itself, which the Git package performs in a directory this effect
+ * owns.
+ *
+ * The slot is new and disposable, so nothing in it can be reused and no other
+ * execution can reach it: no lease is taken. Only the checkout moves to the
+ * path this run retains. What the slot says about it goes with the directory.
+ */
 function* retainRepository(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: RepositoryCreationRequest,
   locator: string,
   identity: string,
@@ -104,17 +109,16 @@ function* retainRepository(
 
   const record: RepositoryRecord = yield* scoped(function* () {
     const root = yield* host.useDirectory();
-    const git = gitSession(host, root);
+    const operations = yield* useOperations();
+    const made = yield* operations.selectRepository(`${root}/slot`, {
+      name: request.name,
+      locator,
+      base: request.base,
+    });
+
     const directory = `${root}${checkoutPath}`;
     yield* ensureDir(parentOf(directory));
-
-    // One session for this Repository creation, opened after the locator was
-    // admitted and released with the scope this clone runs in.
-    const session = yield* useGitAuthentication(host, locator);
-    yield* clone(git, locator, directory, root, session);
-    const start = yield* resolveRepositoryStart(git, directory, request.base);
-    yield* checkoutPrimary(git, directory, start);
-    const format = yield* objectFormat(git, directory);
+    yield* until(rename(made.checkout, directory));
 
     yield* importTree(context.filesystem, root, checkoutPath);
 
@@ -122,9 +126,9 @@ function* retainRepository(
       name: request.name,
       locatorFingerprint: identity,
       requestedBase: request.base ?? null,
-      creationCommit: start.commit,
-      primaryBranch: start.primaryBranch,
-      objectFormat: format,
+      creationCommit: made.creationCommit,
+      primaryBranch: made.metadata.primaryBranch,
+      objectFormat: made.objectFormat,
       checkoutPath,
     });
   });
@@ -136,6 +140,7 @@ function* retainRepository(
 export function* performRepository(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: RepositoryCreationRequest,
 ): Operation<CompositionOutcome> {
   const locator = admitLocator(request.locator);
@@ -163,7 +168,7 @@ export function* performRepository(
     "repository",
     request.name,
     repositorySubject(request.name),
-    retainRepository(context, host, request, locator, identity),
+    retainRepository(context, host, useOperations, request, locator, identity),
   );
 }
 
@@ -243,6 +248,7 @@ export function* repositoryDisagreement(
 export function* createRepository(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: RepositoryCreationRequest,
 ): Operation<RepositoryRecord> {
   const admitted = admitLocator(request.locator);
@@ -251,7 +257,7 @@ export function* createRepository(
     request.name,
     database,
     yield* describeRepository(request, admitted === undefined ? "" : locatorFingerprint(admitted)),
-    (context) => performRepository(context, host, request),
+    (context) => performRepository(context, host, useOperations, request),
   );
   const record = parseRepositoryRecord(outcome);
   if (record === undefined) {

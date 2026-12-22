@@ -51,7 +51,7 @@ import {
 } from "../../../src/git/provider.ts";
 import { useWorkspaceEffects } from "../../../src/deno/workspace/effect.ts";
 import { gitWorkspaceAttachment } from "../../../src/git/attachment.ts";
-import { gitPluginAdmissions } from "./composition.ts";
+import { gitPluginAdmissions, hosted } from "./composition.ts";
 import { withWorkflowWorkspace } from "../../../src/deno/workspace/host.ts";
 import { currentWorkspaceRoot } from "../../../src/deno/workspace/root.ts";
 import {
@@ -260,7 +260,7 @@ function* pushCrash(
         ),
       );
     }),
-    { attachments: [gitWorkspaceAttachment({ composition: { host } })] },
+    { attachments: [gitWorkspaceAttachment({ composition: hosted(host) })] },
   );
   report({ ready: false, reason: "the push published" });
 }

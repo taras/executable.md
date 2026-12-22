@@ -65,6 +65,7 @@ import {
   gitHostEvents,
   gitHostOutcomes,
   headCommit,
+  hosted,
   inlinePosition,
   physicalGitApiCopy,
   raised,
@@ -713,7 +714,7 @@ describe("workflow Git.Push durability", () => {
 
       yield* scoped(function* () {
         const task = yield* spawn(() =>
-          runWorkflowDocument(database, source(remote.locator), { composition: { host } }),
+          runWorkflowDocument(database, source(remote.locator), { composition: hosted(host) }),
         );
         yield* observing.operation;
         yield* task.halt();

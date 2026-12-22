@@ -32,6 +32,7 @@ import {
   causedBy,
   gitHostEvents,
   gitHostOutcomes,
+  hosted,
   inlinePosition,
   raised,
   runWorkflowDocument,
@@ -142,7 +143,7 @@ describe("workflow PullRequest durability", () => {
 
       const replayed = String(
         yield* runWorkflowDocument(database, published(...pullRequest()), {
-          composition: { host: run.counting.host },
+          composition: hosted(run.counting.host),
           gitHubPullRequests: { access: gitHubSource(unreachable()) },
         }),
       );
@@ -339,7 +340,7 @@ describe("workflow PullRequest durability", () => {
       yield* scoped(function* () {
         const task = yield* spawn(() =>
           runWorkflowDocument(database, published(...pullRequest()), {
-            composition: { host: run.counting.host },
+            composition: hosted(run.counting.host),
             gitHubPullRequests: { access: gitHubSource(blocking) },
           }),
         );
@@ -414,7 +415,7 @@ describe("workflow PullRequest durability", () => {
       yield* scoped(function* () {
         const task = yield* spawn(() =>
           runWorkflowDocument(database, published(...numbered(12)), {
-            composition: { host: run.counting.host },
+            composition: hosted(run.counting.host),
             gitHubPullRequests: { access: gitHubSource(interrupted) },
           }),
         );

@@ -22,7 +22,7 @@ import { WorkflowRunStorage } from "../../../mod.ts";
 import { useWorkflowRunStorage } from "../../../deno.ts";
 import { retainedWorkflowInstallation } from "../../../src/run.ts";
 import { gitWorkspaceAttachment } from "../../../src/git/attachment.ts";
-import { gitPluginAdmissions } from "./composition.ts";
+import { gitPluginAdmissions, hosted } from "./composition.ts";
 import { withWorkflowWorkspace } from "../../../src/deno/workspace/host.ts";
 import { denoGitHubAccess } from "../../../../../packages/git/src/deno/composition/github-host.ts";
 import type {
@@ -92,7 +92,7 @@ function* open(root: string, runId: string, locator: string, endpoint: string): 
     {
       attachments: [
         gitWorkspaceAttachment({
-          composition: { host: rewriting(locator) },
+          composition: hosted(rewriting(locator)),
           gitHubPullRequests: { access: gitHubSource(interrupted(endpoint)) },
         }),
       ],

@@ -18,7 +18,7 @@ import type {
 } from "../../../../../packages/git/src/deno/composition/host.ts";
 import type { RepositoryRecord } from "../../../../../packages/git/src/composition/records.ts";
 import type { GitWorkspaceOptions } from "../../../src/git/attachment.ts";
-import { countingHost, type CountingHost } from "./composition.ts";
+import { countingHost, hosted, type CountingHost } from "./composition.ts";
 import {
   remoteRefs,
   type BareRemote,
@@ -112,7 +112,7 @@ export function fixture(remote: BareRemote, pullRequests: StoredPullRequest[] = 
     options: {
       gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
       composition: {
-        host: counting.host,
+        ...hosted(counting.host),
         observe: {
           effect: (kind, name) => counting.counters.effects.push(`${kind}:${name}`),
           attachment: (kind, name) => counting.counters.attachments.push(`${kind}:${name}`),

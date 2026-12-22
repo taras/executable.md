@@ -28,7 +28,7 @@ import type { WorkflowRunDatabase } from "../../mod.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { settled, type CompositionOutcome, type MutationContext } from "./effects.ts";
 import { gitOperationFingerprint } from "@executablemd/git/deno";
-import { performInCheckout, registeredCheckout, type LocalGitOperations } from "./operations.ts";
+import { performInCheckout, registeredCheckout, type GitOperations } from "./operations.ts";
 import { checkoutPathAgrees } from "./identity.ts";
 
 /** The effect type one staging command is recorded under. */
@@ -75,7 +75,7 @@ function* describeAdd(admitted: GitAddRequest): Operation<EffectDescription> {
 function performGitAdd(
   context: MutationContext,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   admitted: GitAddRequest,
 ): Operation<CompositionOutcome> {
   return performInCheckout(
@@ -99,7 +99,7 @@ function performGitAdd(
 export function* createGitAdd(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
-  useOperations: LocalGitOperations,
+  useOperations: GitOperations,
   request: GitAddRequest,
 ): Operation<GitAddResult> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.

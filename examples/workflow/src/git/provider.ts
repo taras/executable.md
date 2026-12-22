@@ -65,7 +65,6 @@ import {
   denoRepositoryHost,
   type RepositoryHost,
 } from "../../../../packages/git/src/deno/composition/host.ts";
-import type { GitAuthentication } from "../../../../packages/git/src/deno/composition/authentication.ts";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import { WORKSPACE_REPOSITORY, WORKSPACE_WORKTREE } from "./effects.ts";
 import { stale, type Attached, type StaleReason } from "./identity.ts";
@@ -77,7 +76,7 @@ import {
 import { createWorktree, prepareWorktreeAttachment, worktreeDisagreement } from "./worktree.ts";
 
 import { createGitSwitch } from "./switch.ts";
-import type { LocalGitOperations } from "./operations.ts";
+import type { GitOperations } from "./operations.ts";
 import { createGitAdd } from "./add.ts";
 import { createGitCommit } from "./commit.ts";
 import { createGitPush } from "./push.ts";
@@ -102,22 +101,13 @@ export interface CompositionObserver {
 export interface CompositionProviderOptions {
   readonly host?: RepositoryHost;
   /**
-   * How the local Git elements acquire the Git package's own operations.
+   * How this run's elements acquire the Git package's own operations.
    *
    * `host` does not reach them. A suite that has to see or stop the native
    * command supplies both. Absent, the shipped operations are used.
    */
-  readonly operations?: LocalGitOperations;
+  readonly operations?: GitOperations;
   readonly observe?: CompositionObserver;
-  /**
-   * What the host lends a Git command that transports to a remote.
-   *
-   * Only reaches the default host: a suite that supplies its own `host` has
-   * already replaced the thing an attachment would be attached to. Absent, the
-   * default host uses the shipped ambient authentication, which is the invoking
-   * user's SSH agent and standard Git credential helpers.
-   */
-  readonly authentication?: GitAuthentication;
   /**
    * How this host writes and starts its own credential helper.
    *
@@ -139,6 +129,11 @@ export interface CompositionProviderOptions {
 /** The registry both installations share, when a caller supplied none. */
 export function workflowSelections(): SelectionRegistry<RepositoryRecord> {
   return selectionRegistry<RepositoryRecord>();
+}
+
+/** The Git package's operations, with this host's credential helper behind them. */
+function operationsOf(options: CompositionProviderOptions): GitOperations {
+  return options.operations ?? (() => useDenoRepositoryOperations(options.helper));
 }
 
 /**
@@ -174,10 +169,7 @@ function* attach(
 function hostOf(options: CompositionProviderOptions): RepositoryHost {
   return (
     options.host ??
-    denoRepositoryHost({
-      ...(options.authentication === undefined ? {} : { authentication: options.authentication }),
-      ...(options.helper === undefined ? {} : { helper: options.helper }),
-    })
+    denoRepositoryHost(options.helper === undefined ? {} : { helper: options.helper })
   );
 }
 
@@ -232,6 +224,7 @@ export function useRepositoryComposition(
   options: CompositionProviderOptions = {},
 ): Operation<void> {
   const host = hostOf(options);
+  const useOperations = operationsOf(options);
   const observe = options.observe ?? {};
   const selections = options.selections ?? workflowSelections();
 
@@ -239,7 +232,7 @@ export function useRepositoryComposition(
     {
       *select([request]: [RepositoryRequest]): Operation<RepositorySelection> {
         observe.effect?.("repository", request.name);
-        const record = yield* createRepository(database, host, {
+        const record = yield* createRepository(database, host, useOperations, {
           name: request.name,
           locator: request.locator,
           base: request.base,
@@ -339,7 +332,7 @@ export function useGitComposition(
   options: CompositionProviderOptions = {},
 ): Operation<void> {
   const host = hostOf(options);
-  const useOperations = options.operations ?? useDenoRepositoryOperations;
+  const useOperations = operationsOf(options);
   const observe = options.observe ?? {};
   const selections = options.selections ?? workflowSelections();
 
