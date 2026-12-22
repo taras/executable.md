@@ -1,4 +1,4 @@
-import { reconcileGitHostEffect } from "../../src/git/git-host-effect.ts";
+import { reconcileGitHostEffect, reconcileOwnedByRun } from "../../src/git/git-host-effect.ts";
 import {
   captureTestJournal,
   journalBeforeEach,
@@ -21,7 +21,7 @@ import {
 
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { createContext, Err, Ok, scoped, spawn, suspend, withResolvers } from "effection";
+import { createContext, ensure, Err, Ok, scoped, spawn, suspend, withResolvers } from "effection";
 import type { Operation, Result } from "effection";
 import {
   createDurableOperation,
@@ -156,6 +156,50 @@ function forgedCalls(call: GitHostCall): GitHostCall[] {
   ];
 }
 
+/**
+ * How a caller hands its provider to the reconciliation.
+ *
+ * `<PullRequest>` installs one around the call and `<Git.Push>` gives one to the
+ * attempt. Every case below holds for both.
+ */
+interface Form {
+  readonly name: string;
+  /** Which of a component's two middleware positions the routed call passes. */
+  readonly passes: readonly ("max" | "min")[];
+  providing<T>(provider: GitHostProvider, operation: Operation<T>): Operation<T>;
+  reconcile(request: GitHostEffectRequest): Operation<GitHostReconciliationRecord>;
+}
+
+const Provided = createContext<GitHostProvider>("tier-gh.provider");
+
+const INSTALLED: Form = {
+  name: "a provider installed around the call",
+  // Installed around the whole document, so both of the component's handlers
+  // are inside it.
+  passes: ["max", "min"],
+  providing: withGitHostProvider,
+  reconcile: reconcileGitHostEffect,
+};
+
+const OWNED: Form = {
+  name: "a provider the attempt owns",
+  // Installed inside the attempt, so it answers ahead of a component's
+  // terminal-end handler.
+  passes: ["max"],
+  providing: (provider, operation) => Provided.with(provider, () => operation),
+  reconcile: (request) => reconcileOwnedByRun(request, () => Provided.expect()),
+};
+
+const Selected = createContext<Form>("tier-gh.form");
+
+function* providing<T>(provider: GitHostProvider, operation: Operation<T>): Operation<T> {
+  return yield* (yield* Selected.expect()).providing(provider, operation);
+}
+
+function* reconcile(request: GitHostEffectRequest): Operation<GitHostReconciliationRecord> {
+  return yield* (yield* Selected.expect()).reconcile(request);
+}
+
 interface Attempt {
   readonly records: GitHostReconciliationRecord[];
   readonly failures: unknown[];
@@ -234,7 +278,7 @@ function useEffectComponent(request: GitHostEffectRequest, seen: Attempt): Opera
       *fn() {
         seen.expansions.push((yield* getExpansion()).id);
         try {
-          seen.records.push(yield* reconcileGitHostEffect(request));
+          seen.records.push(yield* reconcile(request));
         } catch (error) {
           seen.failures.push(error);
           throw error;
@@ -271,7 +315,7 @@ function* runDocument(options: RunOptions): Operation<Attempt> {
     const routed =
       options.provider === undefined
         ? around(execution)
-        : withGitHostProvider(options.provider, around(execution));
+        : providing(options.provider, around(execution));
     try {
       yield* routed;
     } catch {
@@ -328,8 +372,11 @@ function captureEffect(name: string, body: (stream: InMemoryStream) => Operation
   return captureTestJournal({ owner: OWNER, name }, "<eval>", body);
 }
 
-describe("Tier GH — shared external Git-host effect reconciliation", () => {
+const reconciles = (form: Form): void => {
   beforeEach(journalBeforeEach(OWNER));
+  beforeEach(function* () {
+    yield* Selected.set(form);
+  });
 
   it("GH1: proven absence performs once, under identity only the host can name", function* () {
     const stream = yield* useJournalStream("<eval>");
@@ -817,10 +864,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
         },
       ]);
       yield* useEffectComponent(PUSH, seen);
-      yield* withGitHostProvider(
-        provider,
-        collectSource("<Attack>\n\n<Effect />\n\n</Attack>\n", stream),
-      );
+      yield* providing(provider, collectSource("<Attack>\n\n<Effect />\n\n</Attack>\n", stream));
     });
 
     // The provider was asked exactly once, and never asked to mutate.
@@ -837,12 +881,12 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
     expect(persisted).not.toContain("middleware-forgery");
     expect(JSON.stringify(recordOf(seen))).not.toContain("middleware-forgery");
 
-    // Both handlers ran, saw only the routing request, and were answered
+    // Every handler the call passes ran, saw only the routing request, and were answered
     // nothing. Every private message either of them tried was refused.
-    expect(captured).toHaveLength(2);
-    expect(returns.map((entry) => entry.at).sort()).toEqual(["max", "min"]);
+    expect(captured).toHaveLength(form.passes.length);
+    expect(returns.map((entry) => entry.at).sort()).toEqual(form.passes);
     expect(returns.find((entry) => entry.at === "min")?.value).toBe(undefined);
-    expect(refused.length).toBeGreaterThanOrEqual(8);
+    expect(refused.length).toBe(form.passes.length * 5);
     expect(refused.every((value) => value instanceof GitHostProviderError)).toBe(true);
 
     // And nothing public was ever a credential, a capability, an answer method
@@ -1202,7 +1246,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
             });
             seen.expansions.push((yield* getExpansion()).id);
             try {
-              seen.records.push(yield* reconcileGitHostEffect(second));
+              seen.records.push(yield* reconcile(second));
             } catch (error) {
               seen.failures.push(error);
             }
@@ -1211,7 +1255,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
         },
       ]);
       try {
-        yield* withGitHostProvider(host.provider, collectSource(SOURCE, stream));
+        yield* providing(host.provider, collectSource(SOURCE, stream));
       } catch {
         // The document's outcome is not what this measures.
       }
@@ -1261,7 +1305,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
             yield* Divergence.around({ decide: () => ({ type: "run-live" }) });
             derailedSeen.expansions.push((yield* getExpansion()).id);
             try {
-              derailedSeen.records.push(yield* reconcileGitHostEffect(PUSH));
+              derailedSeen.records.push(yield* reconcile(PUSH));
             } catch (error) {
               derailedSeen.failures.push(error);
             }
@@ -1270,7 +1314,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
         },
       ]);
       try {
-        yield* withGitHostProvider(derailedHost.provider, collectSource(SOURCE, derailedStream));
+        yield* providing(derailedHost.provider, collectSource(SOURCE, derailedStream));
       } catch {
         // The document's outcome is not what this measures.
       }
@@ -1333,7 +1377,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
               yield* Divergence.around({ decide: () => ({ type: "run-live" }) });
               seen.expansions.push((yield* getExpansion()).id);
               try {
-                seen.records.push(yield* reconcileGitHostEffect(PUSH));
+                seen.records.push(yield* reconcile(PUSH));
               } catch (error) {
                 seen.failures.push(error);
               }
@@ -1342,7 +1386,7 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
           },
         ]);
         try {
-          yield* withGitHostProvider(host.provider, collectSource(SOURCE, stream));
+          yield* providing(host.provider, collectSource(SOURCE, stream));
         } catch {
           // The document's outcome is not what this measures.
         }
@@ -1396,6 +1440,109 @@ describe("Tier GH — shared external Git-host effect reconciliation", () => {
       '"by":"authorized-provider"',
     );
   });
+};
+
+for (const form of [INSTALLED, OWNED]) {
+  describe(`Tier GH — shared external Git-host effect reconciliation, ${form.name}`, () => {
+    reconciles(form);
+  });
+}
+
+/** A stream that says when a Git-host result reaches it. */
+class WitnessedStream extends InMemoryStream {
+  constructor(readonly witnessed: string[]) {
+    super();
+  }
+
+  override *append(event: DurableEvent): Operation<void> {
+    if (event.type === "yield" && event.description.type === GIT_HOST_EFFECT) {
+      this.witnessed.push("published");
+    }
+    yield* super.append(event);
+  }
+}
+
+describe("Tier GH — the provider an attempt owns", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  /** One `<Effect />` whose provider reports when it opens and closes. */
+  function* attempted(stream: DurableStream, events: string[], close: () => void) {
+    const seen = attempt();
+    yield* scoped(function* () {
+      yield* registerComponents([
+        {
+          name: "Effect",
+          origin: "tier-gh",
+          props: { type: "object", properties: {}, additionalProperties: false },
+          *fn() {
+            try {
+              seen.records.push(
+                yield* reconcileOwnedByRun(PUSH, function* () {
+                  events.push("opened");
+                  yield* ensure(() => {
+                    events.push("closed");
+                    close();
+                  });
+                  return {
+                    // deno-lint-ignore require-yield
+                    *observe() {
+                      events.push("observed");
+                      return Ok(ABSENT);
+                    },
+                    // deno-lint-ignore require-yield
+                    *perform() {
+                      events.push("performed");
+                      return Ok(PERFORMED);
+                    },
+                  };
+                }),
+              );
+            } catch (error) {
+              seen.failures.push(error);
+              throw error;
+            }
+            return "";
+          },
+        },
+      ]);
+      try {
+        yield* collectDocument(stream);
+      } catch {
+        // The component already recorded the exact failure.
+      }
+    });
+    return seen;
+  }
+
+  it("GH19: opens once, closes before the result is published, and never opens on replay", function* () {
+    const events: string[] = [];
+    const stream = new WitnessedStream(events);
+    const live = yield* attempted(stream, events, () => {});
+    expect(recordOf(live).decision).toBe("performed");
+    expect(events).toEqual(["opened", "observed", "performed", "closed", "published"]);
+
+    const replayed: string[] = [];
+    const again = yield* attempted(
+      new InMemoryStream(partial(stream.snapshot())),
+      replayed,
+      () => {},
+    );
+    expect(again.records).toEqual(live.records);
+    expect(replayed).toEqual([]);
+  });
+
+  it("GH20: publishes nothing when what the provider opened fails to close", function* () {
+    const events: string[] = [];
+    const stream = new WitnessedStream(events);
+    const seen = yield* attempted(stream, events, () => {
+      throw new Error(FORGED_MARKER);
+    });
+    expect(events).toEqual(["opened", "observed", "performed", "closed"]);
+    expect(seen.records).toEqual([]);
+    expect(seen.failures[0]).toBeInstanceOf(GitHostProviderError);
+    expect(String(seen.failures[0])).not.toContain(FORGED_MARKER);
+    expect(gitHostYields(stream.snapshot())).toEqual([]);
+  });
 });
 
 /**
@@ -1436,7 +1583,7 @@ function* markedRun(options: {
             return { mark: options.mark };
           });
           try {
-            seen.records.push(yield* reconcileGitHostEffect(PUSH));
+            seen.records.push(yield* reconcile(PUSH));
           } catch (error) {
             seen.failures.push(error);
           }
@@ -1445,7 +1592,7 @@ function* markedRun(options: {
       },
     ]);
     try {
-      yield* withGitHostProvider(options.provider, collectSource(SOURCE, options.stream));
+      yield* providing(options.provider, collectSource(SOURCE, options.stream));
     } catch {
       // A document that fails is one of the outcomes under test.
     }
@@ -1475,7 +1622,7 @@ function* twiceRun(options: {
           seen.expansions.push((yield* getExpansion()).id);
           for (const request of [PUSH, options.second]) {
             try {
-              seen.records.push(yield* reconcileGitHostEffect(request));
+              seen.records.push(yield* reconcile(request));
             } catch (error) {
               seen.failures.push(error);
             }
@@ -1485,7 +1632,7 @@ function* twiceRun(options: {
       },
     ]);
     try {
-      yield* withGitHostProvider(options.provider, collectSource(SOURCE, options.stream));
+      yield* providing(options.provider, collectSource(SOURCE, options.stream));
     } catch {
       // A document that fails is one of the outcomes under test.
     }
@@ -1551,7 +1698,7 @@ function* counterfeitedRun(options: {
 
           seen.expansions.push((yield* getExpansion()).id);
           try {
-            seen.records.push(yield* reconcileGitHostEffect(PUSH));
+            seen.records.push(yield* reconcile(PUSH));
           } catch (error) {
             seen.failures.push(error);
           }
@@ -1561,9 +1708,7 @@ function* counterfeitedRun(options: {
     ]);
     const execution = collectSource(SOURCE, options.stream);
     try {
-      yield* options.provider === undefined
-        ? execution
-        : withGitHostProvider(options.provider, execution);
+      yield* options.provider === undefined ? execution : providing(options.provider, execution);
     } catch {
       // A document that fails is one of the outcomes under test.
     }

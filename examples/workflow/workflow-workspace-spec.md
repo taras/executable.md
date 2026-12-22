@@ -2269,9 +2269,9 @@ derives one stable effect identity from run and expansion, performs or observes
 the provider operation and commits one local result transaction.
 
 The two Git-host mutations — Push and pull-request upsert — share one
-reconciliation of that boundary. `reconcileGitHostEffect(request)` is the state
-machine each runs through, so a new Git-host effect kind supplies a request and
-a provider rather than a replay policy of its own. Prompt is not one of them: it
+reconciliation of that boundary, so a new Git-host effect kind supplies a
+request and a provider rather than a replay policy of its own. A Push closes
+everything its attempt opened before its result is published. Prompt is not one of them: it
 derives identity the same way and commits its result the same way, but it
 reaches the Agent provider under §8's own contract and is unchanged by what
 follows. Issue creation is not one of them either: it reuses these mechanics

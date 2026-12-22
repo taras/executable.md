@@ -14,7 +14,7 @@ import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { spawnSync } from "node:child_process";
 import { open } from "node:fs/promises";
-import { scoped, spawn, suspend, until, withResolvers } from "effection";
+import { ensure, scoped, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { registerComponents, SOURCE_POSITION_FIELD } from "@executablemd/core";
 import type { ComponentRegistration } from "@executablemd/core";
@@ -165,6 +165,22 @@ function tableNames(path: string): string[] {
     }
   });
   return names;
+}
+
+/** How many Git-host results another connection can see this run's journal hold. */
+function committedGitHostEffects(path: string): number {
+  let count = 0;
+  tamper(path, (database) => {
+    for (const row of database.prepare("SELECT record FROM journal_events").all()) {
+      const description = Object(
+        Reflect.get(Object(JSON.parse(String(row["record"]))), "description"),
+      );
+      if (Reflect.get(description, "type") === GIT_HOST_EFFECT) {
+        count += 1;
+      }
+    }
+  });
+  return count;
 }
 
 function isProtocolFailure(value: unknown): value is GitOperationProtocolError {
@@ -684,6 +700,43 @@ describe("workflow Git.Push durability", () => {
 
       expect(causedBy(failure, isHostProtocolFailure)).toBeInstanceOf(GitHostProtocolError);
       expect(subcommands(counting.counters)).not.toContain("push");
+    });
+  });
+
+  it("closes what a live push opened before its result is published", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const path = runPath(root, "release-1.4");
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const inner = denoRepositoryHost();
+      const controls: string[] = [];
+      const closed: { directory: string; published: number }[] = [];
+      const host = {
+        *git(invocation: GitInvocation): Operation<GitOutcome> {
+          if (invocation.args.includes("init")) {
+            controls.push(invocation.home);
+          }
+          return yield* inner.git(invocation);
+        },
+        *useDirectory(): Operation<string> {
+          const directory = yield* inner.useDirectory();
+          yield* ensure(() => {
+            closed.push({ directory, published: committedGitHostEffects(path) });
+          });
+          return directory;
+        },
+      };
+
+      yield* runWorkflowDocument(database, source(remote.locator), { composition: hosted(host) });
+
+      // One control repository, and no record of the push while it was open.
+      expect(controls).toHaveLength(1);
+      expect(closed.filter((entry) => entry.directory === controls[0])).toEqual([
+        { directory: controls[0], published: 0 },
+      ]);
+      expect(committedGitHostEffects(path)).toBe(1);
     });
   });
 

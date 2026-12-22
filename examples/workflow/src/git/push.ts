@@ -64,9 +64,8 @@ import {
   type GitPushOutcome,
   type GitPushRequest,
 } from "@executablemd/git";
-import { withGitHostProvider } from "@executablemd/git/api";
 import type { GitHostProvider } from "@executablemd/git/api";
-import { reconcileGitHostEffect } from "./git-host-effect.ts";
+import { reconcileOwnedByRun } from "./git-host-effect.ts";
 import { GIT_HOST_EFFECT } from "@executablemd/git";
 import { parseGitHostReconciliationRecord } from "@executablemd/git";
 import type { WorkflowRunDatabase } from "../../mod.ts";
@@ -287,17 +286,9 @@ export function* createGitPush(
     // when the row was read, rather than `remote.origin.url` or a `pushurl` out
     // of a configuration file this run merely stores.
     const locator = selection.repository.locator;
-    // One session for this whole reconciliation, opened when a live provider
-    // first asks and shared by its observations and its mutation, so a push and
-    // the observation that decided it go out under one identity. It is released
-    // with this scope: a later attempt on an interrupted request opens its own,
-    // and a completed replay opens none.
     const administration = `${checkout.repositoryDirectory}/.git`;
-    const provider = yield* operations.pushProvider(administration, locator, inputs);
-
-    const record = yield* withGitHostProvider(
-      contained(provider, operations, checkout, administration),
-      reconcileGitHostEffect({
+    const record = yield* reconcileOwnedByRun(
+      {
         kind: GIT_PUSH,
         inputs: gitPushInputsJson(inputs),
         naturalKey: gitPushNaturalKeyJson({
@@ -305,7 +296,20 @@ export function* createGitPush(
           remote: inputs.remote,
           destinationRef: inputs.destinationRef,
         }),
-      }),
+      },
+      // One session for this whole reconciliation, opened when the provider
+      // first asks and shared by its observations and its mutation, so a push
+      // and the observation that decided it go out under one identity. It closes
+      // with the attempt: a later attempt on an interrupted request opens its
+      // own, and a completed replay opens none.
+      function* () {
+        return contained(
+          yield* operations.pushProvider(administration, locator, inputs),
+          operations,
+          checkout,
+          administration,
+        );
+      },
     );
 
     // Read for this invocation rather than merely read. The shared engine has
