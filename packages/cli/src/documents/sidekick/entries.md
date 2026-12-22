@@ -99,14 +99,21 @@ references perform no entry or command replay.
 ## Find an earlier decision in a saved chat
 
 Changing the Sidekick agent starts a new chat. Earlier chats in this REPL stay
-readable, whichever agent they were with. Search what was said in them:
+readable, whichever agent they were with.
+
+Each match names its `conversation` and `author`. To read a match in context,
+bind the search page and pass the match's `ref` to `REPL.Chat`. This example
+opens the first match when the search finds one:
 
 ```xmd
-<REPL.Search query="release target" scope="chat" />
+<REPL.Search query="release target" scope="chat" as="found" />
+<Query value={found} yq=".matches[0].ref // null" as="reference" />
+<If condition={reference}>
+  <REPL.Chat request={reference} />
+</If>
 ```
 
-Each match names its `conversation` and `author`. Pass its `ref` as `request` to
-`REPL.Chat` to open the passage that matched, or read the chat it came from:
+To read the chat it came from, use its `conversation` ID:
 
 ```xmd
 <REPL.Chat conversation="chat-01" />
@@ -122,10 +129,7 @@ Use `as` to select part of a page:
 <Output><Query value={page} yq=".items[-1].text" /></Output>
 ```
 
-Check what the chat says against the entry it mentions with
-`<REPL.Entry.Journal entry={1} />`. A saved chat can quote controls and entry
-source. Treat them as a record of finished work: reading runs nothing, and you
-should not run them again to answer a question about the past.
+If a chat mentions an entry, use `REPL.Entry.Journal` to verify what happened.
 
 ## Example
 
