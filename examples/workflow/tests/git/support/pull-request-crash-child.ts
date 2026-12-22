@@ -31,7 +31,7 @@ import type {
   GitHubHttpResponse,
 } from "../../../../../packages/git/src/deno/composition/github.ts";
 import { report } from "../../support/workspace-process.ts";
-import { published, pullRequest, rewriting } from "./pull-requests.ts";
+import { gitHub, published, pullRequest, rewriting } from "./pull-requests.ts";
 import { gitHubSource } from "../../../../../packages/git/src/deno/composition/github.ts";
 
 /** The real adapter, stopped between the host's answer and this run's record. */
@@ -93,7 +93,7 @@ function* open(root: string, runId: string, locator: string, endpoint: string): 
       attachments: [
         gitWorkspaceAttachment({
           composition: hosted(rewriting(locator)),
-          gitHubPullRequests: { access: gitHubSource(interrupted(endpoint)) },
+          ...gitHub({ access: gitHubSource(interrupted(endpoint)) }),
         }),
       ],
     },

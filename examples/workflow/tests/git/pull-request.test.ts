@@ -14,7 +14,9 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, type Operation } from "effection";
+import process from "node:process";
+import { ensure, scoped, type Operation } from "effection";
+import { API } from "@executablemd/runtime";
 import { collect, execute, inlineSource, registerComponents } from "@executablemd/core";
 import type { ComponentRegistration } from "@executablemd/core";
 import { RepositoryContext } from "@executablemd/git/api";
@@ -49,6 +51,7 @@ import {
   fakeGitHubAccess,
   gitHubStore,
   mutations,
+  useGitHubServer,
 } from "../../../../packages/git/tests/support/github.ts";
 import type { StoredPullRequest } from "../../../../packages/git/tests/support/github.ts";
 import { stored } from "../../../../packages/git/tests/support/github.ts";
@@ -64,10 +67,13 @@ import {
   published,
   pullRequest,
   REMOTE,
+  rewriting,
   TITLE,
   TOKEN,
+  gitHub,
 } from "./support/pull-requests.ts";
 import { gitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
+import type { GitHubAccess } from "../../../../packages/git/src/deno/composition/github.ts";
 
 function isAdmissionFailure(value: unknown): value is PullRequestAdmissionError {
   return value instanceof PullRequestAdmissionError;
@@ -485,13 +491,114 @@ describe("workflow PullRequest admission", () => {
       const failure = yield* raised(
         runWorkflowDocument(database, source, {
           composition: hosted(counting.host),
-          gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
+          ...gitHub({ access: gitHubSource(fakeGitHubAccess(store)) }),
         }),
       );
       expect(String(failure)).toContain("does not support this effect kind");
       expect(store.requests).toHaveLength(0);
       // The refusal is the boundary failing, so nothing is journaled for it.
       expect(yield* gitHostEvents(database)).toHaveLength(1);
+    });
+  });
+});
+
+describe("workflow PullRequest over the shipped publication", () => {
+  /** The operator's setting, and the one credential this process holds. */
+  function* configured(setting: string, repl?: string): Operation<void> {
+    const before = process.env["GH_TOKEN"];
+    yield* ensure(() => {
+      if (before === undefined) {
+        delete process.env["GH_TOKEN"];
+      } else {
+        process.env["GH_TOKEN"] = before;
+      }
+    });
+    process.env["GH_TOKEN"] = TOKEN;
+    yield* API.Env.around(
+      {
+        *env([name], next): Operation<string | undefined> {
+          if (name === "XMD_WORKFLOW_GITHUB_PULL_REQUESTS") {
+            return setting;
+          }
+          return name === "XMD_REPL_GITHUB_BASE_URL" ? repl : yield* next(name);
+        },
+      },
+      { at: "min" },
+    );
+  }
+
+  it("publishes to the configured endpoint, whatever the reads are allowed", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const { store } = fixture(remote);
+    const endpoint = yield* useGitHubServer(store);
+    const elsewhere = gitHubStore({ token: TOKEN });
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* configured(
+        JSON.stringify({ allowed: ["https://github.com/octo/other"], endpoint }),
+        yield* useGitHubServer(elsewhere),
+      );
+      yield* runWorkflowDocument(database, published(...pullRequest()), {
+        composition: hosted(rewriting(remote.locator)),
+      });
+      expect(creations(store)).toBe(1);
+      expect(store.pullRequests).toHaveLength(1);
+      expect(elsewhere.requests).toEqual([]);
+      expect(JSON.stringify(yield* database.journal.readAll())).not.toContain(TOKEN);
+    });
+  });
+
+  it("reports an unusable setting before an unpublished branch", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      yield* configured("{");
+      const failure = yield* raised(
+        runWorkflowDocument(
+          database,
+          document(`<Git.Switch branch="${BRANCH}" />`, ...pullRequest()),
+          { composition: hosted(rewriting(remote.locator)) },
+        ),
+      );
+      expect(String(failure)).toContain("XMD_WORKFLOW_GITHUB_PULL_REQUESTS is not usable");
+      expect(causedBy(failure, isAdmissionFailure)).toBe(undefined);
+      expect(yield* gitHostEvents(database)).toHaveLength(0);
+    });
+  });
+
+  it("reads no credential for a branch this run never published", function* () {
+    const root = yield* useStorageRoot();
+    const remote = yield* useBareRemote(REMOTE);
+    const { store } = fixture(remote);
+    let asked = 0;
+    const access: GitHubAccess = {
+      ...fakeGitHubAccess(store),
+      // deno-lint-ignore require-yield
+      *token(): Operation<string | undefined> {
+        asked += 1;
+        return TOKEN;
+      },
+    };
+
+    yield* withStorage(root, function* () {
+      const database = yield* createRun();
+      const refused = yield* raised(
+        runWorkflowDocument(
+          database,
+          document(`<Git.Switch branch="${BRANCH}" />`, ...pullRequest()),
+          {
+            composition: hosted(rewriting(remote.locator)),
+            ...gitHub({ access: gitHubSource(access) }),
+          },
+        ),
+      );
+      expect(causedBy(refused, isAdmissionFailure)?.reason).toBe("missing-push-evidence");
+      expect(asked).toBe(0);
+      expect(store.requests).toHaveLength(0);
     });
   });
 });

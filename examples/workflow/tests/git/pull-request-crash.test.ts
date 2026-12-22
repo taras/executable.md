@@ -50,6 +50,7 @@ import {
   REMOTE,
   rewriting,
   TOKEN,
+  gitHub,
 } from "./support/pull-requests.ts";
 import { gitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 
@@ -169,7 +170,7 @@ describe("workflow PullRequest across a process boundary", () => {
       const database = found.value;
       yield* runWorkflowDocument(database, published(...pullRequest()), {
         composition: hosted(rewriting(remote.locator)),
-        gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
+        ...gitHub({ access: gitHubSource(fakeGitHubAccess(store)) }),
       });
 
       // The continuation observed, recognized its own pull request and adopted

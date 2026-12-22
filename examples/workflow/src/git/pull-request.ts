@@ -17,9 +17,10 @@
  * 3. The transaction closes. Everything after it reads files.
  * 4. The exported checkout is prepared and authenticated, and its current
  *    branch and `HEAD` are read from it — never from a document.
- * 5. This run's own journal is read, and a compatible successful `<Git.Push>`
- *    result is proven, before an adapter is selected, a token is read or a
- *    single request is sent.
+ * 5. A provider is asked for, which reads where the host's operator said the
+ *    API lives. It reads no token and sends nothing until it is used.
+ * 6. This run's own journal is read, and a compatible successful `<Git.Push>`
+ *    result is proven, before a token is read or a single request is sent.
  *
  * The order is the design. A pull request is a public statement, and every
  * question that can be answered without making one is answered without making
@@ -62,20 +63,14 @@ import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
-import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import type { ScratchDirectory } from "./scratch.ts";
 import { PullRequestAPI } from "@executablemd/git/api";
 import type { PullRequestResult } from "@executablemd/git";
-import type { SelectionRegistry } from "@executablemd/git/deno";
+import type { DenoPullRequestOperations, SelectionRegistry } from "@executablemd/git/deno";
 import type { RepositoryRecord } from "@executablemd/git";
 import { GitOperationAdmissionError } from "@executablemd/git";
 import { GITHUB, type GitHubPullRequestsOptions } from "@executablemd/git/deno";
-import {
-  gitHubPullRequestAccess,
-  useGitHubPullRequestReads,
-} from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
-import { pullRequestProvider } from "../../../../packages/git/src/deno/composition/github-pull-request.ts";
+import { useGitHubPullRequestReads } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { filteredRepositoryIdentity } from "@executablemd/git";
 import {
   exportCheckoutFamily,
@@ -85,6 +80,9 @@ import {
   type GitOperations,
   type LocalGit,
 } from "./operations.ts";
+
+/** Answers with the provider one upsert attempt reconciles through. */
+export type PullRequestPublication = Pick<DenoPullRequestOperations, "provider">;
 
 /**
  * A refusal this orchestration makes, for something it could not establish.
@@ -141,7 +139,7 @@ export function* upsertPullRequest(
   useDirectory: ScratchDirectory,
   useOperations: GitOperations,
   request: PullRequestRequest,
-  source: GitHubSource = denoGitHubSource(),
+  publication: PullRequestPublication,
 ): Operation<PullRequestOutcome> {
   // Admission takes a snapshot, and the snapshot is what the operation runs on.
   // A caller's request and the record inside it are its own objects, and this
@@ -188,28 +186,28 @@ export function* upsertPullRequest(
     );
     const inputs = yield* admitInputs(operations, checkout, admitted);
 
-    // Before an adapter exists, before a token is read and before anything is
-    // sent. What admits a pull request is this run's own record of
-    // publishing the branch, so a refusal here happens with the Git host never
-    // having been asked anything.
-    const events = yield* database.journal.readAll();
-    admitPushEvidence(events, inputs);
-
     // The exact retained locator, authenticated against its own fingerprint
     // when the row was read, rather than a `remote.origin.url` out of a
     // configuration file this run merely stores. It stays in the provider's
     // closure and reaches no durable or public value.
     const locator = selection.repository.locator;
 
-    // One access session for this whole reconciliation, opened after the local
-    // admission check above and shared by its observations and its mutation, so
+    // Asked for before the evidence below, so an operator's unusable setting is
+    // reported ahead of a branch nobody published. One access session serves
+    // this whole reconciliation, shared by its observations and its mutation, so
     // a pull request is not created under one identity and observed under
-    // another. It is disposed with the scope below; a later attempt on an
-    // interrupted request opens its own.
-    const access = yield* source.open();
+    // another. It is disposed with this scope; a later attempt on an interrupted
+    // request opens its own.
+    const provider = yield* publication.provider(locator, inputs);
+
+    // Before a token is read and before anything is sent. What admits a pull request is this run's own record of
+    // publishing the branch, so a refusal here happens with the Git host never
+    // having been asked anything.
+    const events = yield* database.journal.readAll();
+    admitPushEvidence(events, inputs);
 
     const record = yield* withGitHostProvider(
-      pullRequestProvider(access, locator, inputs),
+      provider,
       reconcileGitHostEffect({
         kind: PULL_REQUEST,
         inputs: pullRequestInputsJson(inputs),
@@ -243,11 +241,10 @@ export function* useGitHubPullRequests(
   database: WorkflowRunDatabase,
   useDirectory: ScratchDirectory,
   useOperations: GitOperations,
-  options: GitHubPullRequestsOptions,
+  reads: GitHubPullRequestsOptions,
+  publication: PullRequestPublication,
   selections: SelectionRegistry<RepositoryRecord>,
 ): Operation<void> {
-  const access = gitHubPullRequestAccess(options);
-
   yield* PullRequestAPI.around({
     *upsert([pullRequest, upsert], next): Operation<PullRequestResult> {
       const mine = upsert.provider === undefined || upsert.provider === GITHUB;
@@ -278,15 +275,12 @@ export function* useGitHubPullRequests(
           draft: pullRequest.draft,
           base: pullRequest.base,
         },
-        // The session, asked of the adapter that owns it. An upsert names a
-        // branch this run published rather than a URL a document wrote, so
-        // what is *allowed* does not reach it — but where the API lives is
-        // still configuration, and the adapter reads that here rather than at
-        // installation.
-        yield* access(),
+        // An upsert names a branch this run published rather than a URL a
+        // document wrote, so what the reads are allowed does not reach it.
+        publication,
       );
       return outcome.result;
     },
   });
-  yield* useGitHubPullRequestReads(options);
+  yield* useGitHubPullRequestReads(reads);
 }

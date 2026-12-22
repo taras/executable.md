@@ -49,6 +49,7 @@ import {
   TITLE,
   REMOTE,
   TOKEN,
+  gitHub,
 } from "./support/pull-requests.ts";
 import { gitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 
@@ -144,7 +145,7 @@ describe("workflow PullRequest durability", () => {
       const replayed = String(
         yield* runWorkflowDocument(database, published(...pullRequest()), {
           composition: hosted(run.counting.host),
-          gitHubPullRequests: { access: gitHubSource(unreachable()) },
+          ...gitHub({ access: gitHubSource(unreachable()) }),
         }),
       );
 
@@ -341,7 +342,7 @@ describe("workflow PullRequest durability", () => {
         const task = yield* spawn(() =>
           runWorkflowDocument(database, published(...pullRequest()), {
             composition: hosted(run.counting.host),
-            gitHubPullRequests: { access: gitHubSource(blocking) },
+            ...gitHub({ access: gitHubSource(blocking) }),
           }),
         );
         yield* creating.operation;
@@ -416,7 +417,7 @@ describe("workflow PullRequest durability", () => {
         const task = yield* spawn(() =>
           runWorkflowDocument(database, published(...numbered(12)), {
             composition: hosted(run.counting.host),
-            gitHubPullRequests: { access: gitHubSource(interrupted) },
+            ...gitHub({ access: gitHubSource(interrupted) }),
           }),
         );
         yield* observing.operation;

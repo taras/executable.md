@@ -29,8 +29,8 @@ import { useGitHubSearch } from "../../../../packages/git/src/deno/composition/g
 import { readWorkspaceMetadata } from "./repositories.ts";
 import { useRetainedIssueOperations } from "./issue-effect.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
-import { useGitHubPullRequests } from "./pull-request.ts";
-import { type GitHubPullRequestsOptions } from "@executablemd/git/deno";
+import { useGitHubPullRequests, type PullRequestPublication } from "./pull-request.ts";
+import { denoPullRequestOperations, type GitHubPullRequestsOptions } from "@executablemd/git/deno";
 import { gitHubPullRequestReadResolver } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/composition/github-check-log.ts";
 import { cwd } from "@executablemd/runtime";
@@ -80,6 +80,14 @@ export interface GitWorkspaceOptions {
    * admission is this run's own Push evidence rather than a configured URL.
    */
   readonly gitHubPullRequests?: GitHubPullRequestsOptions;
+  /**
+   * How `<PullRequest>` publishes.
+   *
+   * A suite supplies one to publish to its own GitHub. `gitHubPullRequests`
+   * does not reach it. Absent, the shipped publication is used, at the endpoint
+   * the operator configured.
+   */
+  readonly publication?: PullRequestPublication;
   /**
    * How this host writes and starts its own credential helper.
    *
@@ -171,6 +179,7 @@ export function gitWorkspaceAttachment(
       scratchOf(composition),
       operationsOf(composition),
       gitHubReads,
+      options.publication ?? denoPullRequestOperations(),
       selections,
     );
   };

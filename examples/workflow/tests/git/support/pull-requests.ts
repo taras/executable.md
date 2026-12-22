@@ -33,6 +33,11 @@ import {
   type StoredPullRequest,
 } from "../../../../../packages/git/tests/support/github.ts";
 import { gitHubSource } from "../../../../../packages/git/src/deno/composition/github.ts";
+import { pullRequestProvider } from "../../../../../packages/git/src/deno/composition/github-pull-request.ts";
+import {
+  gitHubPullRequestAccess,
+  type GitHubPullRequestsOptions,
+} from "../../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 
 import type { RepositorySelection } from "../../../../../packages/git/src/composition/selection.ts";
 /** The repository the document names, and the one the fake GitHub holds. */
@@ -89,6 +94,21 @@ export function rewriting(
   };
 }
 
+/** One substituted GitHub, for a run's reads and for what it publishes. */
+export function gitHub(
+  options: GitHubPullRequestsOptions,
+): Pick<GitWorkspaceOptions, "gitHubPullRequests" | "publication"> {
+  const access = gitHubPullRequestAccess(options);
+  return {
+    gitHubPullRequests: options,
+    publication: {
+      *provider(origin, inputs) {
+        return pullRequestProvider(yield* (yield* access()).open(), origin, inputs);
+      },
+    },
+  };
+}
+
 export interface Fixture {
   readonly counting: CountingHost;
   readonly store: GitHubStore;
@@ -110,7 +130,7 @@ export function fixture(remote: BareRemote, pullRequests: StoredPullRequest[] = 
     counting,
     store,
     options: {
-      gitHubPullRequests: { access: gitHubSource(fakeGitHubAccess(store)) },
+      ...gitHub({ access: gitHubSource(fakeGitHubAccess(store)) }),
       composition: {
         ...hosted(counting.host),
         observe: {

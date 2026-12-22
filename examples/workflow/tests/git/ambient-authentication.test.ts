@@ -89,6 +89,7 @@ import {
   published as publishedPullRequest,
   pullRequest as onePullRequest,
   REMOTE as PULL_REQUEST_REMOTE,
+  gitHub,
 } from "./support/pull-requests.ts";
 import type { InvokingHome } from "../../../../packages/git/tests/support/credential-home.ts";
 import {
@@ -1342,7 +1343,7 @@ describe("workflow GitHub source sessions", () => {
       const replay = pullRequestFixture(remote);
       yield* runWorkflowDocument(database, source, {
         composition: replay.options.composition,
-        gitHubPullRequests: { access: refusing },
+        ...gitHub({ access: refusing }),
       });
 
       expect(opened).toEqual([]);
