@@ -223,7 +223,7 @@ import { HISTORY_ROWS } from "./history-rail.ts";
  * this column are rows of text that must be legible whole: the longest state a
  * turn carries is `completed, not recorded yet`, and `All conversations
  * (filtered)` is the widest control. Thirty-six leaves thirty-two inside the
- * body's gutter and thirty past the focus marker, which is exactly the room the
+ * body's gutter and thirty past a control's leading cells, which is exactly the room the
  * old full-width wide sidebar had — so a row that fitted before fits now, at the
  * medium profile too, where it did not.
  *
@@ -618,6 +618,13 @@ export function headerBandProps(rows: number, surface: number, topGap = 0): Repl
 /** How far apart the two tabs of the right pane's header sit. */
 export const TAB_GAP = 2;
 
+/**
+ * Where a row of tabs starts: its first tab's cell of fill, so that tab's label
+ * stands in the column every label under it does. The XMD REPL button above them
+ * starts there too.
+ */
+export const TAB_INSET = 2;
+
 /** How far apart the Sidekick tray's filled buttons sit. */
 export const BUTTON_GAP = 1;
 
@@ -973,6 +980,21 @@ export function sidekickNoticeProps(
       left: 1,
       right: 1,
     },
+  };
+}
+
+/**
+ * The details under the XMD REPL button: a bordered panel whose left edge is the
+ * button's, on the row beneath it, over whatever else is open.
+ */
+export function detailsProps(width: number, height: number): ReplBoxProps {
+  const layer = drawerLayerProps({ x: TAB_INSET, y: 1, width, height });
+  const edge = terminalColour(REPL_PALETTE.columnDivider);
+  return {
+    ...layer,
+    layout: { ...layer.layout, padding: { left: 0, right: 0 } },
+    border: { color: edge, top: 1, bottom: 1, left: 1, right: 1 },
+    ...(layer.floating === undefined ? {} : { floating: { ...layer.floating, zIndex: 13 } }),
   };
 }
 
@@ -1421,14 +1443,18 @@ export function workspaceColumnProps(
 }
 
 /** One header row of a staged column: parts left and right with room between. */
-export function workspaceHeaderProps(surface: number, gap = 2): ReplBoxProps {
+export function workspaceHeaderProps(
+  surface: number,
+  gap = 2,
+  left = WORKSPACE_LIST_GUTTER,
+): ReplBoxProps {
   return {
     layout: {
       width: grow(),
       height: fixed(1),
       direction: "ltr",
       gap,
-      padding: { left: WORKSPACE_LIST_GUTTER, right: WORKSPACE_LIST_GUTTER },
+      padding: { left, right: WORKSPACE_LIST_GUTTER },
     },
     bg: terminalColour(surface),
   };

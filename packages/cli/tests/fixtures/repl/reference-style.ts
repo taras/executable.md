@@ -148,8 +148,8 @@ export const RAIL = Object.freeze({
  * a regression asserting one is not reading it back off the product either.
  */
 export const RETAINED = Object.freeze({
-  /** Behind a selected row, for the whole width the frame measured it at. */
-  selectedSurface: 0x122026,
+  /** Behind a selected or focused row, for the whole width the frame measured it at. */
+  selectedSurface: 0x30505e,
 });
 
 /** Bold, as the installed engine reports an attribute parameter back. */

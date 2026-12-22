@@ -143,7 +143,7 @@ Opened Sidekick and typed `visual-bench-marker;` without submitting.
 | --- | --- |
 | ![Baseline focused composer](BASELINE_ATTACHMENT_URL) | ![Candidate focused composer](CANDIDATE_ATTACHMENT_URL) |
 
-The candidate shows a pink focus marker where the baseline shows cyan.
+The candidate shows pink focus where the baseline shows cyan.
 Both composers display the same unsent marker.
 ```
 

@@ -27,7 +27,7 @@
     <ReplBench.WaitForText text="printf 'hidden-%s" />
     <ReplBench.Key key="Tab" />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">Submit" />
+    <ReplBench.WaitForText text="Submit" focused={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="1 Live ✓" />
     <ReplBench.WaitForText text="completed" row={1} />

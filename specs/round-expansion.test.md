@@ -614,14 +614,13 @@ test releases its return.
           <Terminal.Key key="Enter" />
           <Repl.Panes.Round text="Invocation" as="timer" />
           <Terminal.Key key="ArrowRight" />
-          <Terminal.WaitForText text=">● running" />
+          <Terminal.WaitForText text="● running" focused={true} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="> › Sleep" />
+          <Terminal.WaitForText text="› Sleep" focused={true} />
           <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="resumedTimer" />
           <AssertEquals actual={resumedTimer.control} expected={undefined} />
           <Terminal.WaitForText text="› Sleep" as="leafCrumb" />
-          <AssertEquals actual={resumedTimer.focus.row} expected={leafCrumb.row} />
-          <AssertEquals actual={leafCrumb.column - resumedTimer.focus.column} expected={2} />
+          <AssertEquals actual={[resumedTimer.focus.row, resumedTimer.focus.column]} expected={[leafCrumb.row, leafCrumb.column]} />
           <Repl.Focus.SelectedWork />
           <Terminal.Resize columns={160} rows={36} />
           <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="wide" />
@@ -1276,7 +1275,9 @@ while [ ! -f release-parcel-run ]; do sleep 0.05; done
           <Repl.Panes.Round text="<Label />" as="settled" />
           <AssertEquals actual={settled.brackets.map(one => [one.line.slice(0, 6), one.foreground])} expected={[["<Parce", 0x5aa87c], ["<Fail ", 0xc2766e], ["<Label", 0x4e8b9c]]} />
           <Terminal.Screenshot name={"parcel-run-settled-source-" + size.join("x")} />
-          <Terminal.WaitForText text="[exit]" as="exit" />
+          <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
+          <Terminal.Click at={details} />
+          <Terminal.WaitForText text="Exit REPL" as="exit" />
           <Terminal.Click at={exit} />
         </XMD.Repl>
         <XMD.Repl resume={closed.resume} include={[parcels]}>

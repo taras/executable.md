@@ -26,22 +26,40 @@ import { TODO_WAKE } from "../src/repl/todo/wake.ts";
 
 const OWNER = "packages/cli/tests/repl-todo-journey.test.ts";
 
+/** The row of the task checkbox drawn with focus, or -1 while no task holds it. */
+function focusedTaskRow(one: ScreenReading, glyphs: readonly string[]): number {
+  const held = one.focused.find(({ text }) =>
+    glyphs.some((glyph) => text.trimStart().startsWith(glyph)),
+  );
+  return held?.row ?? -1;
+}
+
+/** The controls drawn with focus, for noticing that focus moved. */
+const focusOf = (one: ScreenReading): string => JSON.stringify(one.focused);
+
+/** Whether focus is on this control of the row holding this text. */
+function focusedOnRow(one: ScreenReading, row: string, control: string): boolean {
+  return one.focused.some(
+    (held) => one.rows[held.row].includes(row) && held.text.trim() === control,
+  );
+}
+
 /**
  * Whether the inert last task is the focused one, by its own row and rows.
  *
- * Scoped to that task rather than to any focus marker: the marker has to sit on
- * the row that begins this task, and the row carrying its text has to belong to
- * the same task. At a narrow width the label wraps, so the text arrives on a
- * continuation row — which is why the marker row and the text row may differ
- * while still being one task. No checkbox may appear between them, because a
- * checkbox is where the next task begins: another task's marker therefore
- * cannot stand in for this one.
+ * Scoped to that task rather than to any focused control: the focused label has
+ * to be the row that begins this task, and the row carrying its text has to
+ * belong to the same task. At a narrow width the label wraps, so the text
+ * arrives on a continuation row — which is why the focused row and the text row
+ * may differ while still being one task. No checkbox may appear between them,
+ * because a checkbox is where the next task begins: another task's focus
+ * therefore cannot stand in for this one.
  *
  * `glyph` is the checkbox this task is expected to be drawn with, because an
  * outside edit may complete it without changing which task it is.
  */
 function inertFocused(one: ScreenReading, glyph: "☐" | "☑" = "☐"): boolean {
-  const marker = one.rows.findIndex((row) => row.includes(`> ${glyph}`));
+  const marker = focusedTaskRow(one, [glyph]);
   const text = one.rows.findIndex((row) => row.includes("<Sidekick.Tod"));
   if (marker < 0 || text < marker) {
     return false;
@@ -51,7 +69,7 @@ function inertFocused(one: ScreenReading, glyph: "☐" | "☑" = "☐"): boolean
 
 /** Whether this task's own continuation rows still carry its escaped text. */
 function inertTextBelowFocus(one: ScreenReading): boolean {
-  const marker = one.rows.findIndex((row) => /> [☐☑]/.test(row));
+  const marker = focusedTaskRow(one, ["☐", "☑"]);
   if (marker < 0) {
     return false;
   }
@@ -64,11 +82,10 @@ function inertTextBelowFocus(one: ScreenReading): boolean {
 /**
  * The cell this task's own checkbox is drawn in, and the glyph it holds.
  *
- * Found from the row carrying this task's text rather than from the focus cue,
- * so it is the same answer whether this task holds focus or not: a task's own
- * row is the last one at or above its text that begins a task. Nothing but the
- * two-cell cue and spaces is drawn before the checkbox, so its offset in the
- * row is the column it was drawn in.
+ * Found from the row carrying this task's text rather than from focus, so it is
+ * the same answer whether this task holds focus or not: a task's own row is the
+ * last one at or above its text that begins a task. Nothing but spaces is drawn
+ * before the checkbox, so its offset in the row is the column it was drawn in.
  */
 function inertCheckbox(
   one: ScreenReading,
@@ -87,22 +104,16 @@ function inertCheckbox(
 }
 
 /**
- * What one reading says about this task's focus, from both sides of the commit.
+ * What one reading says about this task's focus.
  *
- * Two facts, and they come from opposite sides of one frame. The `> ` cue is
- * written from `view.focused`, which the frame was *built* from, so on its own
- * it is a frame behind — the loop presents, then reads the committed tree's
- * focus, and only then draws again if it has moved. The decoration is the
- * frame's own answer: `commitReplFrame` draws with `tree.focused()` after the
- * reconcile, so a row whose node holds focus has its runs drawn bold and one
- * that does not has a completed row drawn dim.
+ * Focus is drawn from the frame's own answer: `commitReplFrame` draws with
+ * `tree.focused()` after the reconcile, so a row whose node holds focus is drawn
+ * highlighted and bold, and a completed row that does not is drawn dim.
  *
- * `"settled"` is both agreeing on this task: the view the frame was built from
- * already named the control the committed tree holds focus on, so that pass had
- * nothing to correct and drew no second frame. `"moved"` is both agreeing the
- * other way — no cue on this task, and its row drawn as a row that does not
- * hold focus — which is an answer rather than an unfinished stage. Anything
- * else is a pass still in flight and is not accepted either way.
+ * `"settled"` is this task drawn with focus. `"moved"` is its completed row drawn
+ * as a row that does not hold focus — which is an answer rather than an
+ * unfinished stage. Anything else is a pass still in flight and is not accepted
+ * either way.
  *
  * The decoration is read from the emulator rather than from the reading, which
  * is sound because a page hands a predicate only its latest reading and the
@@ -122,14 +133,14 @@ function inertFocusAnswer(
     return "in-flight";
   }
   const attrs = screen.styleAt(checkbox.column, checkbox.row).attrs;
-  const cued = one.rows[checkbox.row].includes(`> ${glyph}`);
-  if (cued && attrs.includes(1)) {
+  const held = focusedTaskRow(one, [glyph]) === checkbox.row;
+  if (held && attrs.includes(1)) {
     return "settled";
   }
   // Dim is the decoration a completed row that does not hold focus is drawn
   // with, so this half is only an answer once the task is completed. Before
   // that, an unfocused row is drawn with nothing to tell it apart.
-  return !cued && glyph === "☑" && attrs.includes(2) ? "moved" : "in-flight";
+  return !held && glyph === "☑" && attrs.includes(2) ? "moved" : "in-flight";
 }
 
 /** Whether this task's own local controls are drawn on its row. */
@@ -278,36 +289,25 @@ for (const size of [
       capture(page, "collapsed-background-change");
       yield* page.press("TODO", { onRow: "SIDEKICK" });
       yield* page.until("expanded current tasks", (one) => one.shows("background-0"));
-      yield* page.until("expanded header owns focus", (one) => one.shows("> TODO"));
+      yield* page.until("expanded header owns focus", (one) => one.focuses("TODO"));
       const timings: number[] = [];
       let navigationInputs = 0;
       for (let taskIndex = 0; taskIndex < 13; taskIndex++) {
-        const expected =
-          taskIndex === 0
-            ? "> ☑"
-            : taskIndex === 12
-              ? "> ☐ <Sidekick.Todo>"
-              : `> ☐ task-${taskIndex}`;
+        const expected = taskIndex === 0 ? "☑" : `☐ task-${taskIndex}`;
         const matches =
-          taskIndex === 12 ? inertFocused : (one: ScreenReading) => one.shows(expected);
+          taskIndex === 12 ? inertFocused : (one: ScreenReading) => one.focuses(expected);
         for (
           let attempt = 0;
           attempt < (taskIndex === 0 ? 10 : 1) && !matches(page.screen());
           attempt++
         ) {
-          const previousFocus = page
-            .screen()
-            .rows.filter((row) => row.includes("> "))
-            .join("\n");
+          const previousFocus = focusOf(page.screen());
           const start = performance.now();
           navigationInputs++;
           yield* page.key("ArrowDown");
           yield* page.until(
             "keyboard focus write",
-            (one) =>
-              matches(one) ||
-              (taskIndex === 0 &&
-                one.rows.filter((row) => row.includes("> ")).join("\n") !== previousFocus),
+            (one) => matches(one) || (taskIndex === 0 && focusOf(one) !== previousFocus),
           );
           timings.push(performance.now() - start);
         }
@@ -442,13 +442,13 @@ for (const size of [
       yield* page.press("TODO", { onRow: "SIDEKICK" });
       yield* page.until(
         "checklist reading restored",
-        (one) => one.shows("<Sidekick.Tod") && one.shows("> TODO"),
+        (one) => one.shows("<Sidekick.Tod") && one.focuses("TODO"),
       );
       expect(visibleRows(page.screen())).toEqual(beforeSwitch);
       yield* page.key("Tab");
       yield* page.until("Message fixed entry", (one) => composerFocused(one));
       yield* page.key("Backtab");
-      yield* page.until("TODO reverse fixed entry", (one) => one.shows("> TODO"));
+      yield* page.until("TODO reverse fixed entry", (one) => one.focuses("TODO"));
       capture(page, "keyboard-navigation", timings);
       expect(yield* readTextFile(file)).toBe(changed);
       expect(page.repl.fake.prompts).toHaveLength(0);
@@ -533,8 +533,8 @@ describe("TODO human semantic actions", () => {
     yield* page.key("Ctrl+G");
     yield* page.until("TODO shortcut", (one) => one.shows("[7]"));
     yield* page.key("7");
-    yield* page.until("TODO after modal", (one) => one.shows("> TODO"));
-    for (let at = 0; at < 10 && !page.screen().shows("> Task:"); at++) {
+    yield* page.until("TODO after modal", (one) => one.focuses("TODO"));
+    for (let at = 0; at < 10 && !page.screen().focuses("Task:"); at++) {
       const before = page.screen().index;
       inputCount++;
       yield* page.key("ArrowDown");
@@ -542,7 +542,7 @@ describe("TODO human semantic actions", () => {
       yield* page.until("editor navigation write", (one) => one.index > before);
       yield* sleep(30);
     }
-    yield* page.until("task editor focus returns", (one) => one.shows("> Task:"));
+    yield* page.until("task editor focus returns", (one) => one.focuses("Task:"));
     inputCount++;
     yield* page.type("X");
     inputCount++;
@@ -564,7 +564,7 @@ describe("TODO human semantic actions", () => {
     yield* page.until("expanded for keyboard", (one) => one.shows("☐ renamed rich code label"));
     for (
       let attempt = 0;
-      attempt < 10 && !page.screen().shows("> ☐ renamed rich code label");
+      attempt < 10 && !page.screen().focuses("☐ renamed rich code label");
       attempt++
     ) {
       const before = page.screen().index;
@@ -573,23 +573,23 @@ describe("TODO human semantic actions", () => {
       yield* sleep(30);
       yield* page.until("task focus write", (one) => one.index > before);
     }
-    yield* page.until("task focused", (one) => one.shows("> ☐ renamed rich code label"));
+    yield* page.until("task focused", (one) => one.focuses("☐ renamed rich code label"));
     const extent = page.screen().locate("renamed rich code label");
     inputCount++;
     yield* page.type(" ");
-    yield* page.until("completed task", (one) => one.shows("> ☑ renamed rich code label"));
+    yield* page.until("completed task", (one) => one.focuses("☑ renamed rich code label"));
     expect(page.screen().locate("renamed rich code label")).toEqual(extent);
     inputCount++;
     yield* page.type(" ");
-    yield* page.until("reopened task", (one) => one.shows("> ☐ renamed rich code label"));
+    yield* page.until("reopened task", (one) => one.focuses("☐ renamed rich code label"));
     inputCount++;
     yield* page.press("↓", { onRow: "renamed rich code label" });
     yield* page.until(
       "move committed",
       (one) =>
-        one.shows("> ☐ renamed rich code label") &&
+        one.focuses("☐ renamed rich code label") &&
         one.rows.findIndex((row) => row.includes("☐ duplicate")) <
-          one.rows.findIndex((row) => row.includes("> ☐ renamed rich code label")),
+          one.rows.findIndex((row) => row.includes("☐ renamed rich code label")),
     );
     yield* awaitedFact("physical move", function* () {
       return (yield* readTextFile(file)).startsWith("- [ ] duplicate\n");
@@ -657,31 +657,23 @@ describe("TODO background task focus", () => {
     const source = "- [ ] first\n- [ ] target\n- [ ] last\n";
     yield* replaceOutside(file, source);
     yield* page.until("initial tasks", (one) => one.shows("☐ target"));
-    yield* page.until("TODO header focus", (one) => one.shows("> TODO"));
-    for (let attempt = 0; attempt < 10 && !page.screen().shows("> ☐ target"); attempt++) {
-      const before = page
-        .screen()
-        .rows.filter((row) => row.includes("> "))
-        .join("\n");
+    yield* page.until("TODO header focus", (one) => one.focuses("TODO"));
+    for (let attempt = 0; attempt < 10 && !page.screen().focuses("☐ target"); attempt++) {
+      const before = focusOf(page.screen());
       yield* page.key("ArrowDown");
-      yield* page.until(
-        "task focus advances",
-        (one) => one.rows.filter((row) => row.includes("> ")).join("\n") !== before,
-      );
+      yield* page.until("task focus advances", (one) => focusOf(one) !== before);
     }
-    yield* page.until("target focused", (one) => one.shows("> ☐ target"));
+    yield* page.until("target focused", (one) => one.focuses("☐ target"));
     for (const icon of ["↑", "↓", "x"]) {
       yield* page.key("ArrowRight");
       yield* page.until("target local action focused", (one) =>
-        one.rows.some((row) => row.includes("☐ target") && row.includes(`> ${icon}`)),
+        focusedOnRow(one, "☐ target", icon),
       );
     }
     console.log(JSON.stringify({ correctionCapture: "before-prepend", rows: page.screen().rows }));
     yield* replaceOutside(file, "- [ ] inserted-before\n" + source);
     yield* page.until("real outside refresh", (one) => one.shows("☐ inserted-before"));
-    expect(page.screen().rows.some((row) => row.includes("☐ target") && row.includes("> x"))).toBe(
-      true,
-    );
+    expect(focusedOnRow(page.screen(), "☐ target", "x")).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
     console.log(JSON.stringify({ correctionCapture: "after-prepend", rows: page.screen().rows }));
     for (const size of [
@@ -690,9 +682,7 @@ describe("TODO background task focus", () => {
       { columns: 160, rows: 36 },
     ]) {
       yield* page.resize(size);
-      yield* page.until("task action survives resize", (one) =>
-        one.rows.some((row) => row.includes("☐ target") && row.includes("> x")),
-      );
+      yield* page.until("task action survives resize", (one) => focusedOnRow(one, "☐ target", "x"));
     }
     page.repl.fake.script({ reply: "<Output>reviewed removal</Output>" });
     yield* page.key("Enter");
@@ -814,12 +804,12 @@ describe("TODO default launch refresh", () => {
       ).toEqual([]);
 
       page.repl.fake.script({ reply: "<Output>Human edit acknowledged.</Output>" });
-      for (let at = 0; at < 4 && !page.screen().shows("> ☐ externally refreshed"); at++) {
+      for (let at = 0; at < 4 && !page.screen().focuses("☐ externally refreshed"); at++) {
         const before = page.screen().index;
         yield* page.key("ArrowDown");
         yield* page.until("task navigation", (one) => one.index > before);
       }
-      yield* page.until("task focused", (one) => one.shows("> ☐ externally refreshed"));
+      yield* page.until("task focused", (one) => one.focuses("☐ externally refreshed"));
       yield* page.type(" ");
       yield* page.until("task checked", (one) => one.shows("☑ externally refreshed"));
       yield* page.press("SIDEKICK");

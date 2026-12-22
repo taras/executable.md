@@ -27,7 +27,7 @@ import { appendCheckedRecord } from "../src/repl/record-file.ts";
 import { pairedReplRepository } from "../src/repl/sidekick/repository.ts";
 import { pairedLocation } from "../src/repl/sidekick/history.ts";
 import { awaited, useMountedHost } from "./support/mounted-repl.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import { pasteDraft, SIDEKICK_PANE } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-paged-history.test.ts";
@@ -286,14 +286,14 @@ describe("Paged REPL history", () => {
     );
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* waiting.operation;
     yield* page.until(
       "the running third entry with its submitted Draft cleared",
       (screen) => screen.shows("Round 3 running") && !screen.shows("New round draft"),
     );
-    yield* page.press("1 ✓", { onRow: "[exit]" });
+    yield* page.press("1 ✓", HISTORY_ROW);
     yield* page.until("the first entry selected", (screen) =>
       screen.shows("Round 1 · ✓ completed"),
     );
@@ -312,7 +312,7 @@ describe("Paged REPL history", () => {
     terminal.holdPresent?.release();
     yield* page.until(
       "the third entry settled with the first entry Output still shown",
-      (screen) => screen.shows("Ready for Round 4") && screen.shows("older value"),
+      (screen) => screen.readyFor(4) && screen.shows("older value"),
     );
     expect(page.repl.outcome()).toBe(undefined);
   });

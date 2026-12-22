@@ -1,10 +1,4 @@
-import {
-  ensureDir,
-  exists,
-  readdir,
-  readTextFile,
-  writeTextFile,
-} from "@effectionx/fs";
+import { ensureDir, exists, readdir, readTextFile, writeTextFile } from "@effectionx/fs";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { all, ensure, run, scoped, until } from "effection";
 import type { Operation } from "effection";
@@ -15,16 +9,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { root } from "../lib/run.ts";
-import {
-  channelBytes,
-  ChildRecord,
-  Double,
-  omittedReason,
-} from "./fixtures/teardown-child.ts";
+import { channelBytes, ChildRecord, Double, omittedReason } from "./fixtures/teardown-child.ts";
 
-const fixture = fileURLToPath(
-  new URL("./fixtures/teardown-child.ts", import.meta.url),
-);
+const fixture = fileURLToPath(new URL("./fixtures/teardown-child.ts", import.meta.url));
 const outerTest = "examples/repl-bench/tests/teardown.test.ts";
 const journey = "examples/repl-bench/journeys/timeout-controls.md";
 const cached = ["--cached-only", "--frozen", "--node-modules-dir=none"];
@@ -78,21 +65,12 @@ function outer(
     yield* ensureDir(bin);
     yield* ensureDir(join(directory, "gate"));
     const config = join(root, "deno.json");
-    const launch = [
-      "run",
-      "--allow-all",
-      ...cached,
-      "--config",
-      config,
-      fixture,
-    ];
+    const launch = ["run", "--allow-all", ...cached, "--config", config, fixture];
     // The nested `deno test` arguments would read as misplaced permission flags.
-    for (
-      const [name, role] of [
-        ["deno", "child"],
-        ["ps", 'ps "$@"'],
-      ]
-    ) {
+    for (const [name, role] of [
+      ["deno", "child"],
+      ["ps", 'ps "$@"'],
+    ]) {
       const shim = join(bin, name);
       const command = [Deno.execPath(), ...launch].map(quote).join(" ");
       yield* writeTextFile(shim, `#!/bin/sh\nexec ${command} ${role}\n`);
@@ -122,9 +100,7 @@ function outer(
         "--allow-all",
         ...cached,
         "--no-check",
-        ...(mode === "output-rejection" || mode === "held-sample"
-          ? ["--preload", fixture]
-          : []),
+        ...(mode === "output-rejection" || mode === "held-sample" ? ["--preload", fixture] : []),
         outerTest,
       ],
       cwd: root,
@@ -132,16 +108,14 @@ function outer(
         PATH: `${bin}:${path}`,
         XMD_TEST_ARTIFACTS: artifacts,
         TEARDOWN_DOUBLE: JSON.stringify(double),
-        TEARDOWN_COLLECTION_GATE:
-          mode === "output-rejection" || mode === "held-sample" ? "1" : "0",
+        TEARDOWN_COLLECTION_GATE: mode === "output-rejection" || mode === "held-sample" ? "1" : "0",
       },
       stdout: "piped",
       stderr: "piped",
     }).spawn();
     const output = yield* until(process.output());
     exited = true;
-    const report = decoder.decode(output.stdout) +
-      decoder.decode(output.stderr);
+    const report = decoder.decode(output.stdout) + decoder.decode(output.stderr);
     assert.ok(yield* exists(join(directory, "record.json")), report);
     const record = ChildRecord.parse(
       JSON.parse(yield* readTextFile(join(directory, "record.json"))),
@@ -163,9 +137,7 @@ function* bundles(artifacts: string) {
     return [];
   }
   const names = yield* readdir(artifacts);
-  return names.filter((name) => name.startsWith("teardown-")).map((name) =>
-    join(artifacts, name)
-  );
+  return names.filter((name) => name.startsWith("teardown-")).map((name) => join(artifacts, name));
 }
 
 function* sha256(path: string) {
@@ -176,9 +148,7 @@ function* sha256(path: string) {
 
 /** Checks one bundle against what its own child double wrote and which worker pairs it ran. */
 function* inspect(bundle: string, run: OuterRun) {
-  const manifest = Manifest.parse(
-    JSON.parse(yield* readTextFile(join(bundle, "manifest.json"))),
-  );
+  const manifest = Manifest.parse(JSON.parse(yield* readTextFile(join(bundle, "manifest.json"))));
   assert.equal(manifest.childPid, run.record.childPid);
   assert.equal(
     manifest.test.name,
@@ -195,26 +165,16 @@ function* inspect(bundle: string, run: OuterRun) {
   assert.ok(manifest.command.includes(journey));
   for (const channel of ["stdout", "stderr"]) {
     const saved = yield* until(readFile(join(bundle, `${channel}.bin`)));
-    const emitted = yield* until(
-      readFile(join(run.directory, `emitted-${channel}.bin`)),
-    );
+    const emitted = yield* until(readFile(join(run.directory, `emitted-${channel}.bin`)));
     assert.deepEqual(new Uint8Array(saved), new Uint8Array(emitted));
-    assert.ok(
-      saved.includes(0xff),
-      `${channel} must keep its invalid UTF-8 bytes`,
-    );
+    assert.ok(saved.includes(0xff), `${channel} must keep its invalid UTF-8 bytes`);
   }
   const observations = Observations.parse(
     JSON.parse(yield* readTextFile(join(bundle, "observations.json"))),
   );
   for (const { ppid, pid } of run.record.pairs) {
-    const sighting = observations.sightings.find((seen) =>
-      seen.ppid === ppid && seen.pid === pid
-    );
-    assert.ok(
-      sighting,
-      `No sighting of worker ${pid} under ${ppid} in ${bundle}`,
-    );
+    const sighting = observations.sightings.find((seen) => seen.ppid === ppid && seen.pid === pid);
+    assert.ok(sighting, `No sighting of worker ${pid} under ${ppid} in ${bundle}`);
     assert.ok(sighting.firstSeen.sample <= sighting.lastSeen.sample);
     assert.ok(sighting.firstSeen.startedMs <= sighting.lastSeen.endedMs);
   }
@@ -224,28 +184,18 @@ function* inspect(bundle: string, run: OuterRun) {
 
 function* assertMissingReason(run: OuterRun, bundle: string) {
   assert.notEqual(run.code, 0);
-  assert.ok(
-    run.report.includes(
-      `AssertionError: Missing test failure: ${omittedReason}`,
-    ),
-  );
+  assert.ok(run.report.includes(`AssertionError: Missing test failure: ${omittedReason}`));
   assert.ok(run.record.pairs.length > 0);
   const { manifest } = yield* inspect(bundle, run);
   assert.equal(manifest.outcome, "failed");
-  assert.equal(
-    manifest.error.message,
-    `Missing test failure: ${omittedReason}`,
-  );
+  assert.equal(manifest.error.message, `Missing test failure: ${omittedReason}`);
 }
 
 function* assertPassed(run: OuterRun) {
   assert.equal(run.code, 0, run.report);
   assert.equal(run.record.evidence.length, 4);
   for (const evidence of run.record.evidence) {
-    assert.ok(
-      yield* exists(join(evidence, "closed.json")),
-      `${evidence} must remain`,
-    );
+    assert.ok(yield* exists(join(evidence, "closed.json")), `${evidence} must remain`);
   }
 }
 
@@ -303,24 +253,16 @@ Deno.test("a failed ps sample and an unwritable artifact root keep the original 
     const artifacts = join(scratch, "artifacts");
     const refused = yield* outer(scratch, artifacts, "ps-failure");
     assert.notEqual(refused.code, 0);
-    assert.ok(
-      refused.report.includes(`ps double refused ${refused.token}`),
-      refused.report,
-    );
+    assert.ok(refused.report.includes(`ps double refused ${refused.token}`), refused.report);
     const saved = yield* bundles(artifacts);
     assert.equal(saved.length, 1, refused.report);
     const { manifest, observations } = yield* inspect(saved[0] ?? "", refused);
-    assert.ok(
-      manifest.error.message.includes(`ps double refused ${refused.token}`),
-    );
+    assert.ok(manifest.error.message.includes(`ps double refused ${refused.token}`));
     assert.ok(observations.samples.some((sample) => sample.code === 0));
     assert.notEqual(observations.samples.at(-1)?.code, 0);
     const stdout = yield* until(readFile(join(saved[0] ?? "", "stdout.bin")));
     const tail = channelBytes(refused.token, "stdout", "tail");
-    assert.deepEqual(
-      new Uint8Array(stdout.subarray(stdout.length - tail.length)),
-      tail,
-    );
+    assert.deepEqual(new Uint8Array(stdout.subarray(stdout.length - tail.length)), tail);
     const runs = yield* readdir(join(refused.directory, "ps"));
     for (const started of runs.filter((name) => name.endsWith(".started"))) {
       assert.ok(
@@ -333,11 +275,7 @@ Deno.test("a failed ps sample and an unwritable artifact root keep the original 
     yield* writeTextFile(occupied, "");
     const unsaved = yield* outer(scratch, occupied, "missing-reason");
     assert.notEqual(unsaved.code, 0);
-    assert.ok(
-      unsaved.report.includes(
-        `AssertionError: Missing test failure: ${omittedReason}`,
-      ),
-    );
+    assert.ok(unsaved.report.includes(`AssertionError: Missing test failure: ${omittedReason}`));
     assert.ok(
       unsaved.report.includes(
         `Teardown failure diagnostics were not saved to ${occupied}/teardown-`,
@@ -356,34 +294,25 @@ for (const name of ["output-rejection", "held-sample"]) {
       assert.notEqual(failed.code, 0, failed.report);
       const saved = yield* bundles(artifacts);
       assert.equal(saved.length, 1, failed.report);
-      const manifest = JSON.parse(
-        yield* readTextFile(join(saved[0] ?? "", "manifest.json")),
-      );
-      assert.equal(
-        manifest.error.message,
-        `controlled output rejection ${failed.token}`,
-      );
-      const status = JSON.parse(
-        yield* readTextFile(join(failed.directory, "status-joined")),
-      );
+      const manifest = JSON.parse(yield* readTextFile(join(saved[0] ?? "", "manifest.json")));
+      assert.equal(manifest.error.message, `controlled output rejection ${failed.token}`);
+      const status = JSON.parse(yield* readTextFile(join(failed.directory, "status-joined")));
       assert.deepEqual(manifest.exit, status);
       assert.equal(typeof manifest.exitObservedMs, "number");
-      assert.ok(manifest.cleanupErrors.some((error: { message: string }) =>
-        error.message === manifest.error.message
-      ));
-      const pair = JSON.parse(
-        yield* readTextFile(join(failed.directory, "held-pair.json")),
+      assert.ok(
+        manifest.cleanupErrors.some(
+          (error: { message: string }) => error.message === manifest.error.message,
+        ),
       );
+      const pair = JSON.parse(yield* readTextFile(join(failed.directory, "held-pair.json")));
       const observations = JSON.parse(
         yield* readTextFile(join(saved[0] ?? "", "observations.json")),
       );
-      const matching = observations.samples.flatMap((
-        sample: { rows: { pid: number; ppid: number }[] },
-      ) =>
-        sample.rows
-      ).filter((row: { pid: number; ppid: number }) =>
-        row.pid === pair.pid && row.ppid === pair.ppid
-      );
+      const matching = observations.samples
+        .flatMap((sample: { rows: { pid: number; ppid: number }[] }) => sample.rows)
+        .filter(
+          (row: { pid: number; ppid: number }) => row.pid === pair.pid && row.ppid === pair.ppid,
+        );
       assert.equal(matching.length, 1);
     }));
 }

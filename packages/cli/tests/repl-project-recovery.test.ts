@@ -35,6 +35,8 @@ import {
   useMountedHost,
 } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import { focusedOn } from "./support/focused-control.ts";
+import { readyForRound } from "./support/repl-frame.ts";
 import { pasteDraft, sendMessage } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-project-recovery.test.ts";
@@ -92,7 +94,7 @@ function* saved(sidekick = false) {
       yield* pasteDraft(page, source);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
     }
     yield* waiting.operation;
@@ -428,15 +430,19 @@ describe("1113: project placement before live recovery", () => {
       expect(mountSources).toEqual([join(held.project, "mapped")]);
       const shows = (text: string) =>
         screen.terminal.screen?.rows().some((row) => row.includes(text)) === true;
-      yield* awaited("the next entry becoming ready", () => shows("Ready for Round 2"));
+      yield* awaited("the next entry becoming ready", () =>
+        readyForRound(screen.terminal.screen?.rows() ?? [], 2),
+      );
       screen.terminal.feed("\x074");
-      yield* awaited("New Round focused", () => shows("> + New Round"));
+      yield* awaited("New Round focused", () => focusedOn(screen.terminal.screen, "+ New Round"));
       screen.terminal.feed("\r");
-      yield* awaited("Round editor focused", () => shows("> New round draft"));
+      yield* awaited("Round editor focused", () =>
+        focusedOn(screen.terminal.screen, "New round draft"),
+      );
       screen.terminal.feed('<Where /><File path="new-work">denied</File>');
       yield* awaited("the successor source in the editor", () => shows("denied</File>"));
       screen.terminal.feed("\t\t");
-      yield* awaited("Round Submit focused", () => shows(">Submit"));
+      yield* awaited("Round Submit focused", () => focusedOn(screen.terminal.screen, "Submit"));
       screen.terminal.feed("\r");
       yield* awaitedFact("new entry in A", function* () {
         const reopened = yield* held.host.repository.open(held.id);

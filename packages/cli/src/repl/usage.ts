@@ -152,10 +152,10 @@ export function usageDetails(usage: ReplUsage): readonly string[] {
 
 export function usageSummary(
   turns: readonly { readonly usage?: ReplUsage }[],
-  label: "Sidekick total" | "Entry agents",
+  label: "Sidekick total" | "Session total" | "Entry agents",
 ): string {
   if (turns.length === 0) {
-    return `${label} · ${label === "Sidekick total" ? "No retained turns" : "No retained entry-agent turns"}`;
+    return `${label} · ${label === "Entry agents" ? "No retained entry-agent turns" : "No retained turns"}`;
   }
   const input = { sum: 0, count: 0 };
   const output = { sum: 0, count: 0 };

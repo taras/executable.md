@@ -230,7 +230,7 @@ describe("Public Sidekick tabs", () => {
     yield* page.key("7");
     yield* page.until(
       "Alpha header focused in Sidekick",
-      (screen) => screen.shows("> ALPHA") && screen.shows("alpha status ready"),
+      (screen) => screen.focuses("ALPHA") && screen.shows("alpha status ready"),
     );
     expect(beta.counts.view).toBe(0);
   });
@@ -258,7 +258,7 @@ describe("Public Sidekick tabs", () => {
       yield* focusShortcut(page, "7", "ALPHA");
       yield* page.until(
         "the first eligible tab",
-        (screen) => screen.shows("> ALPHA") && screen.shows("alpha-00"),
+        (screen) => screen.focuses("ALPHA") && screen.shows("alpha-00"),
       );
       expect(page.screen().shows("end-0")).toBe(true);
       expect(alpha.counts.view).toBe(1);
@@ -314,7 +314,7 @@ describe("Public Sidekick tabs", () => {
       yield* page.press("BETA");
       yield* page.until(
         "second body",
-        (screen) => screen.shows("> BETA") && screen.shows("beta-00"),
+        (screen) => screen.focuses("BETA") && screen.shows("beta-00"),
       );
       expect(page.screen().shows("alpha status")).toBe(false);
       expect(beta.counts.itemRuns).toBe(24);
@@ -331,7 +331,7 @@ describe("Public Sidekick tabs", () => {
       yield* focusShortcut(page, "7", "BETA");
       yield* page.until(
         "Beta is the remembered destination",
-        (screen) => screen.shows("> BETA") && screen.shows("beta-00"),
+        (screen) => screen.focuses("BETA") && screen.shows("beta-00"),
       );
       expect(beta.counts.view).toBe(1);
       yield* page.press("ALPHA NEW");
@@ -350,7 +350,7 @@ describe("Public Sidekick tabs", () => {
       expect(alpha.counts.itemRuns - beforeResize.itemRuns).toBe(42);
 
       yield* page.press("alpha edit:");
-      yield* page.until("field focused", (screen) => screen.shows(">alpha edit:"));
+      yield* page.until("field focused", (screen) => screen.focuses("alpha edit:"));
       yield* page.type("succes界");
       yield* page.until("field consumes text", (screen) => screen.shows("succes界"));
       yield* page.key("Backspace");
@@ -366,7 +366,7 @@ describe("Public Sidekick tabs", () => {
       expect(alpha.counts.perform).toBe(2);
       expect(page.screen().shows("ALPHA NEW saved success")).toBe(true);
       yield* page.press("alpha edit:");
-      yield* page.until("field focused after refusal", (screen) => screen.shows(">alpha edit:"));
+      yield* page.until("field focused after refusal", (screen) => screen.focuses("alpha edit:"));
       yield* page.key("Enter");
       yield* page.until(
         "successful completion clears the refusal",
@@ -406,19 +406,19 @@ describe("Public Sidekick tabs", () => {
     const page = yield* useReplPage({ plugins: [extra.plugin], size: { columns: 112, rows: 20 } });
     yield* page.until("the narrow surface bar", (screen) => screen.shows("Sidekick"));
     yield* focusShortcut(page, "7", "TODO");
-    yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.shows("> TODO"));
+    yield* page.until("Todo fallback opens the narrow outlet", (screen) => screen.focuses("TODO"));
     expect(extra.counts.view).toBe(0);
     yield* page.press("EXTRA", { onRow: "SIDEKICK" });
     yield* page.until(
       "extra uses that outlet",
-      (screen) => screen.shows("> EXTRA") && screen.shows("extra-00"),
+      (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),
     );
     yield* page.type("\x076");
     yield* page.until("right reading masks the plugin body", (screen) => !screen.shows("extra-00"));
     yield* focusShortcut(page, "7", "EXTRA");
     yield* page.until(
       "returns to explicitly picked tab",
-      (screen) => screen.shows("> EXTRA") && screen.shows("extra-00"),
+      (screen) => screen.focuses("EXTRA") && screen.shows("extra-00"),
     );
     expect(extra.counts.view).toBe(1);
     expect(extra.counts.itemRuns).toBe(5);

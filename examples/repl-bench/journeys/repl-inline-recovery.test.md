@@ -13,11 +13,11 @@
     <ReplBench.WaitForText text="Automatic feedback · generating" />
     <ReplBench.Focus target="sidekick-composer" />
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text=">Enqueue" bold={true} />
+    <ReplBench.WaitForText text="Enqueue" focused={true} bold={true} />
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text=">∞" bold={true} />
+    <ReplBench.WaitForText text="∞" focused={true} bold={true} />
     <ReplBench.Key key="Alt+ArrowUp" />
-    <ReplBench.WaitForText text=">Stop" bold={true} />
+    <ReplBench.WaitForText text="Stop" focused={true} bold={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text=" Stop " present={false} />
     <ReplBench.WaitForText text="Feedback receipt unknown." timeout="10s" />

@@ -31,7 +31,7 @@ import { scanInput } from "../src/repl/input.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
 import { MOUNTED_DEADLINE_MS } from "./support/mounted-repl.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./support/repl-page.ts";
 import {
   BINDINGS,
@@ -235,7 +235,7 @@ function* openRoundSourceTab(page: ReplPage): Operation<ScreenReading> {
   }
   return yield* page.until(
     "Round Source visible",
-    (one) => one.found("> Source", roundPaneScope(one)) === 1,
+    (one) => one.focuses("Source") && one.found("Source", roundPaneScope(one)) === 1,
   );
 }
 
@@ -761,9 +761,9 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.until("New Round draft closed", (one) => !one.shows("New round draft"));
 
     // 3) History: the only Round is the newest, so its control is 1 Live
-    yield* page.press("1 Live", { onRow: "[exit]" });
+    yield* page.press("1 Live", HISTORY_ROW);
     yield* page.until("History Live activated", (one) =>
-      /^\s*>?\s*Round 1\b/.test(one.rows.at(-1) ?? ""),
+      /^\s*Round 1\b/.test(one.rows.at(-1) ?? ""),
     );
 
     expect(clipboard.writes).toHaveLength(0);
@@ -1036,7 +1036,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
 
 /** Whether the chosen Round's steps line is drawn above the History row. */
 function stepsShown(reading: ScreenReading): boolean {
-  return /(?:^|\s)>?(?:source|No recorded steps)\b/.test(reading.rows.at(-2) ?? "");
+  return /(?:^|\s)(?:source|No recorded steps)\b/.test(reading.rows.at(-2) ?? "");
 }
 
 describe("REPL pointer repeats on a History number", () => {
@@ -1050,7 +1050,7 @@ describe("REPL pointer repeats on a History number", () => {
     const page = yield* useReplPage({ size: WIDE });
     yield* submitRoundSource(page, "round one body\n", 1);
     yield* submitRoundSource(page, "round two body\n", 2);
-    const footer: ScreenScope = { onRow: "[exit]" };
+    const footer: ScreenScope = HISTORY_ROW;
     const chosen = (what: string) =>
       page.until(what, (one) => headingFocused(one) && footerHeading(one) === "Round 1");
     const away = (what: string) => page.until(what, (one) => !headingFocused(one));

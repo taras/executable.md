@@ -198,7 +198,7 @@ describe("REPL.Test accepted journeys", () => {
     yield* draftText(page, "<Greeting />");
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* entrySettles(page, 5, "ok");
     const read = yield* settledReading(repl);

@@ -199,7 +199,9 @@ export default Plugin({
                   yield* channel.send({
                     type: "terminal",
                     status: scripted.status,
-                    ...(scripted.stopReason === undefined ? {} : { stopReason: scripted.stopReason }),
+                    ...(scripted.stopReason === undefined
+                      ? {}
+                      : { stopReason: scripted.stopReason }),
                     ...(scripted.error === undefined ? {} : { error: new Error(scripted.error) }),
                   });
                   yield* channel.close(scripted.text);

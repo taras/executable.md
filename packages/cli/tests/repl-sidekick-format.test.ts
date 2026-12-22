@@ -115,7 +115,7 @@ describe("Sidekick Submit formats the source it reserves", () => {
     yield* fake.holdingTurns(1);
     yield* page.key("Ctrl+G");
     yield* page.key("4");
-    yield* page.until("the editor", (one) => one.shows("> New round draft"));
+    yield* page.until("the editor", (one) => one.focuses("New round draft"));
     yield* typed(page, " human");
     fake.releaseTurn();
     const shown = yield* page.until(

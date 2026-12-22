@@ -6,7 +6,7 @@ import { scoped, sleep, until } from "effection";
 import type { Operation } from "effection";
 import { join, parse, relative, sep } from "node:path";
 import { realpath } from "node:fs/promises";
-import { allocate, focusPtyDraft, showing } from "./pty.ts";
+import { allocate, focusPtyDraft, showing, leaveRepl, readyFor } from "./pty.ts";
 import { click, holding, ended, printedLocation } from "./repl-files-journey.ts";
 import type { ReplCommand } from "./repl-files-journey.ts";
 
@@ -39,7 +39,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       const line = (flags: readonly string[]) =>
         `cd ${shellQuote(project)} && ${repl(["repl", ...flags, "--deny-all"])}`;
       const first = yield* allocate(line(["--allow-absolute", ...args(old)]), home);
-      yield* showing(first, "Ready for Round 1", 180_000);
+      yield* readyFor(first, 1, 180_000);
       const source = [
         `<Dir path=${JSON.stringify(target)}>`,
         '<File path="read.md" as="saved" />',
@@ -57,7 +57,7 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       yield* first.type("\t\t\r");
       yield* showing(first, "waiting for an answer", 30_000);
       expect(yield* readTextFile(join(old, "process-cwd.txt"))).toBe(old);
-      yield* click(first, "[exit]");
+      yield* leaveRepl(first);
       expect(yield* ended(first)).toBe(0);
       const location = printedLocation(yield* first.finalOutput());
       yield* writeTextFile(join(old, "read.md"), "changed");
@@ -73,23 +73,23 @@ export function replMountsJourney(repl: ReplCommand): Operation<void> {
       if (selected !== old) {
         expect(yield* exists(join(selected, "process-cwd.txt"))).toBe(false);
       }
-      yield* showing(second, "Ready for Round 2", 30_000);
-      yield* click(second, "[exit]");
+      yield* readyFor(second, 2, 30_000);
+      yield* leaveRepl(second);
       expect(yield* ended(second)).toBe(0);
       const nextLocation = printedLocation(yield* second.finalOutput());
       const third = yield* allocate(line([nextLocation, "--allow-absolute", ...flags]), home);
-      yield* showing(third, "Ready for Round 2", 180_000);
+      yield* readyFor(third, 2, 180_000);
       yield* focusPtyDraft(third, 30_000);
       yield* third.type(
         `<Dir path=${JSON.stringify(target)}><File path="read.md" as="fresh" /><File path="fresh.md">{fresh}</File>fresh is {fresh}</Dir>`,
       );
       yield* sleep(500);
       yield* third.type("\t\t\r");
-      yield* showing(third, "Ready for Round 3", 30_000);
+      yield* readyFor(third, 3, 30_000);
       yield* holding(join(selected, "fresh.md"), selected === old ? "changed" : "current");
       yield* showing(third, "› Round 2", 30_000);
       yield* showing(third, selected === old ? "fresh is changed" : "fresh is current", 30_000);
-      yield* click(third, "[exit]");
+      yield* leaveRepl(third);
       expect(yield* ended(third)).toBe(0);
     }
   });

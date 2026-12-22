@@ -37,52 +37,33 @@ export function textOf(input: ReplViewData, name: string): string {
   return value;
 }
 
-/**
- * Whether this control holds focus, as the view said when it was built.
- *
- * Marked so a person can see which control their next keystroke reaches. It is
- * one frame behind the tree's own answer, because focus is derived from the tree
- * and a description is written before the commit that settles it — which is
- * exactly why the marker is redrawn after every commit rather than remembered.
- */
-function marked(input: ReplViewData, label: string): string {
+/** A control's label behind the cells its kind of row keeps in front of it. */
+function indented(input: ReplViewData, label: string): string {
   const named = fields(input);
-  return focusPrefixed(
-    label,
-    named?.["focused"] === true,
-    named?.["button"] === true,
-    named?.["personRule"] === true,
-  );
+  return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
 }
 
 /**
- * One selectable row's text, focus marker included.
+ * One selectable row's text, with the cells in front of its label.
  *
  * Pure, and exported, because the pass that measures a region has to ask how
- * wide this row is before any node renders it. A measurement taken without the
- * marker is two columns narrower than the row drawn in its place, which is how a
+ * wide this row is before any node renders it. A measurement taken without
+ * these cells is narrower than the row drawn in its place, which is how a
  * control comes to be admitted to a row that cannot hold it.
  *
- * A filled button keeps one cell of its fill in front of its title for the
- * marker instead of two, so the title sits one cell inside the fill and does
- * not move when focus arrives.
+ * They align every label in a column, and they are the same whether or not the
+ * control holds focus: focus is drawn as a surface and as the label's weight and
+ * underline, so nothing moves when it arrives. A filled button keeps one cell of
+ * its fill instead of two.
  */
-export function focusPrefixed(
-  label: string,
-  focused: boolean,
-  button = false,
-  personRule = false,
-): string {
-  if (button) {
-    return `${focused ? ">" : " "}${label}`;
-  }
-  return `${focused ? ">" : " "}${personRule ? "│" : " "}${label}`;
+export function controlText(label: string, button = false, personRule = false): string {
+  return `${button ? " " : personRule ? " │" : "  "}${label}`;
 }
 
 /**
  * One editable line, as the four stretches it is drawn in.
  *
- * Separate because they are four different things — where the keystroke goes,
+ * Separate because they are four different things — the cell in front of it,
  * what the line is called, how much of the value is not on this row, and the
  * value itself — and the screen colours them separately. `fieldText` is their
  * concatenation, so there is one answer to what the row says and the parts
@@ -95,9 +76,8 @@ export function focusPrefixed(
 export function fieldParts(
   prompt: string,
   text: string,
-  focused: boolean,
 ): {
-  readonly marker: string;
+  readonly room: string;
   readonly prompt: string;
   readonly earlier: string;
   readonly value: string;
@@ -105,7 +85,7 @@ export function fieldParts(
   const lines = text.split("\n");
   const earlier = lines.length - 1;
   return Object.freeze({
-    marker: focused ? ">" : " ",
+    room: " ",
     prompt,
     earlier: earlier === 0 ? "" : `[${earlier} line${earlier === 1 ? "" : "s"}] `,
     value: lines[lines.length - 1],
@@ -118,13 +98,13 @@ export function fieldParts(
  * Pure, and exported, because the pass that measures a region has to ask how
  * wide this row is before any node renders it.
  */
-export function fieldText(prompt: string, text: string, focused: boolean): string {
-  const parts = fieldParts(prompt, text, focused);
-  return `${parts.marker}${parts.prompt}${parts.earlier}${parts.value}`;
+export function fieldText(prompt: string, text: string): string {
+  const parts = fieldParts(prompt, text);
+  return `${parts.room}${parts.prompt}${parts.earlier}${parts.value}`;
 }
 
 /**
- * A field drawn as a block: its marker and its name, with no value on the row.
+ * A field drawn as a block: its name, with no value on the row.
  *
  * For the one field whose value is fitted into rows of its own beneath it. The
  * value is deliberately absent here rather than shortened: it is drawn in full
@@ -132,9 +112,9 @@ export function fieldText(prompt: string, text: string, focused: boolean): strin
  * text twice, and the count of earlier lines would stand in for rows that are
  * really there.
  */
-export function fieldLabel(prompt: string, focused: boolean): string {
-  const parts = fieldParts(prompt, "", focused);
-  return `${parts.marker}${parts.prompt}`;
+export function fieldLabel(prompt: string): string {
+  const parts = fieldParts(prompt, "");
+  return `${parts.room}${parts.prompt}`;
 }
 
 /** The keys a field keeps for its caret, so they never become navigation. */
@@ -176,8 +156,8 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
     if (fields(node.input)?.["pointerOnly"] !== true) {
       node.focusable();
     }
-    node.render(marked(node.input, textOf(node.input, "label")));
-    node.onInput((input: ReplViewData) => node.render(marked(input, textOf(input, "label"))));
+    node.render(indented(node.input, textOf(node.input, "label")));
+    node.onInput((input: ReplViewData) => node.render(indented(input, textOf(input, "label"))));
     node.claim((event: ReplInputEvent): ReplAction | undefined => {
       if (fields(node.input)?.["select"] === "sidekick-tab") {
         if (event.kind === "text" && event.text === " ") {
@@ -383,6 +363,9 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (select === "exit") {
     return { kind: "exit" };
+  }
+  if (select === "open-details") {
+    return { kind: "open-details" };
   }
   if (select === "sidekick-tab-header" && typeof named["tab"] === "string") {
     return { kind: "select-sidekick-tab", tab: named["tab"] };
@@ -840,8 +823,8 @@ function submission(input: ReplViewData): ReplAction | undefined {
  * row tall — what the whole draft is remains exactly readable in the canonical
  * location, which is where a caller reopens it from.
  *
- * A **block** field is the exception, and it is one field still: its name and
- * focus marker are this row, and its value is fitted into rows of its own
+ * A **block** field is the exception, and it is one field still: its name is
+ * this row, and its value is fitted into rows of its own
  * beneath it. The node here is the same node — one focus owner, one editing
  * value, one hold on the keyboard — so the rows below add no Tab stop and
  * nothing else can answer for them.
@@ -851,12 +834,11 @@ function rendered(input: ReplViewData): string {
   if (shown !== undefined) {
     return shown;
   }
-  const focused = fields(input)?.["focused"] === true;
   const prompt = textOf(input, "prompt");
   if (fields(input)?.["block"] === true) {
-    return prompt === "" ? "" : fieldLabel(prompt, focused);
+    return prompt === "" ? "" : fieldLabel(prompt);
   }
-  return fieldText(prompt, textOf(input, "text"), focused);
+  return fieldText(prompt, textOf(input, "text"));
 }
 
 /**
@@ -873,6 +855,16 @@ export const DRAWER: ReplComponent<ReplAction> = component<ReplAction>({
     node.onInput((input: ReplViewData) => node.render(textOf(input, "label")));
     node.claim((event: ReplInputEvent): ReplAction | undefined =>
       event.kind === "key" && event.key === "Escape" ? { kind: "close-drawer" } : undefined,
+    );
+  },
+});
+
+/** The details under the XMD REPL button: a modal branch, closed by Escape. */
+export const DETAILS: ReplComponent<ReplAction> = component<ReplAction>({
+  name: "details",
+  attach(node: ReplNode<ReplAction>): void {
+    node.claim((event: ReplInputEvent): ReplAction | undefined =>
+      event.kind === "key" && event.key === "Escape" ? { kind: "close-details" } : undefined,
     );
   },
 });

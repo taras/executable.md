@@ -68,7 +68,7 @@ import {
   focusSettled,
   initialState,
   NO_AGENT,
-  FOCUS_MARKER,
+  LABEL_ROOM,
   presentationFor,
   READING_WINDOW,
   reduceRepl,
@@ -84,16 +84,17 @@ import { journalModel, projected } from "./fixtures/repl/journals.ts";
 import { referenceEvents, agentReferenceEvents } from "./fixtures/repl/reference.ts";
 import { awaited, mountedReading } from "./support/mounted-repl.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import { readyForRound } from "./support/repl-frame.ts";
 import type { ReplPage } from "./support/repl-page.ts";
 import { entrySettles, intoDraft, pasteDraft } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-layout-admission.test.ts";
 
 /**
- * The two cells in front of a control's label that its focus marker draws in.
+ * The two blank cells in front of a control's label.
  *
- * Every control is measured with them, because a control measured without its
- * marker comes out two columns narrower than the one drawn in its place.
+ * Every control is measured with them, because a control measured without them
+ * comes out two columns narrower than the one drawn in its place.
  */
 const CONTROL_ROOM = "  ";
 
@@ -198,7 +199,7 @@ function* submit(page: ReplPage, order: number, source: string): Operation<void>
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, order, "ok");
 }
@@ -275,7 +276,7 @@ describe("REPL layout: what an empty measurement describes", () => {
     expect(many.count).toBeLessThanOrEqual(many.capacity);
   });
 
-  it("TL2: an action label is measured with the focus marker it draws with", function* () {
+  it("TL2: an action label is measured with the leading cells it draws with", function* () {
     const model = yield* referenceModel();
     // Each control is as wide as its own label and the room its marker draws
     // in, so a pointer aimed at one reaches it and not its neighbour.
@@ -284,7 +285,7 @@ describe("REPL layout: what an empty measurement describes", () => {
       const observed = yield* presenter.commit(viewOf(model, size));
       for (const [key, label] of [
         ["footer:history", "History"],
-        ["footer:exit", "[exit]"],
+        ["identity:repl", "XMD REPL"],
         ["draft:new", "+ New Round"],
       ]) {
         expect(observed.cells.get(key)?.trim()).toBe(label);
@@ -364,7 +365,7 @@ describe("REPL layout: what an action row admits", () => {
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(viewOf(model, size));
       const actions = observed.regionOf("box:history");
-      for (const key of ["footer:history", "footer:exit"]) {
+      for (const key of ["footer:history", "footer:live"]) {
         expect({ where, key, inside: within(actions, observed.boundsOf(key)) }).toEqual({
           where,
           key,
@@ -666,7 +667,6 @@ describe("REPL layout: what the application admits at each size", () => {
           // drawn whole, inside the row, with its own complete label.
           const labels: Readonly<Record<string, string>> = {
             "footer:history": "History",
-            "footer:exit": "[exit]",
             "footer:pause": "[pause]",
             "footer:continue": "[continue]",
           };
@@ -693,7 +693,7 @@ describe("REPL layout: what the application admits at each size", () => {
             // The whole label, inside the target that owns it: a control shown
             // short is a control a reader cannot read, and a label wider than its
             // own box is one drawn over its neighbour. Every control is measured
-            // with the two cells its focus marker draws in, which is why its box
+            // with the two blank cells in front of it, which is why its box
             // is its label and that room — a control measured without it comes
             // out two columns narrower than the one drawn in its place.
             expect([where, key, bounds.width]).toEqual([
@@ -747,7 +747,7 @@ describe("REPL layout: what the application admits at each size", () => {
     }
   });
 
-  it("History allocates all overflow cells once and keeps wide Exit at the edge", function* () {
+  it("History allocates all overflow cells once and leaves no Exit on the row", function* () {
     for (const count of [1, 40]) {
       const model = yield* entriesModel(count);
       for (const size of [NARROW, MEDIUM, WIDE]) {
@@ -758,8 +758,7 @@ describe("REPL layout: what the application admits at each size", () => {
           const map = shown.regionOf("box:history:map");
           const actions = shown.regionOf(ACTION_ROW);
           const launcher = shown.boundsOf("footer:history");
-          const exit = shown.boundsOf("footer:exit");
-          if (!row || !map || !actions || !launcher || !exit) {
+          if (!row || !map || !actions || !launcher) {
             throw new Error("History row missing");
           }
           if (count === 40) {
@@ -776,7 +775,8 @@ describe("REPL layout: what the application admits at each size", () => {
             const opener = shown.boundsOf("draft:new")!;
             expect(opener.y + opener.height).toBeLessThanOrEqual(row.y);
           }
-          expect(shown.cells.get("footer:exit")).toContain("[exit]");
+          expect(shown.cells.get("identity:repl")).toContain("XMD REPL");
+          expect(shown.keys).not.toContain("footer:exit");
         });
       }
     }
@@ -825,7 +825,7 @@ describe("REPL layout: what the application admits at each size", () => {
     // Committing is the assertion the renderer makes: it refuses a control on
     // half a cell rather than rounding it, so a frame that drew at all drew on
     // whole cells. Said again here over every published rectangle.
-    for (const key of ["footer:history", "footer:exit"]) {
+    for (const key of ["footer:history", "footer:live"]) {
       const bounds = committed.boundsOf(key);
       if (bounds === undefined) {
         throw new Error(`${key} was not drawn on the ordinary root's own screen`);
@@ -941,7 +941,7 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
     expect(after.committed.rendered.map.at(close.x, close.y)).toBe(after.nodeOf("drawer:close"));
     const owned = (keys: readonly string[]) =>
       keys.filter(
-        (key) => key.startsWith("drawer:") || key === "viewport:drawer" || key === "footer:exit",
+        (key) => key.startsWith("drawer:") || key === "viewport:drawer" || key === "identity:repl",
       );
     expect(owned(after.keys)).toEqual(owned(before.keys));
   });
@@ -1072,14 +1072,14 @@ describe("Owned renderer claims moved out of mounted journeys", () => {
           const pane = observed.regionOf(
             size.columns === NARROW.columns ? "box:content" : "box:inspection",
           );
-          const exit = observed.boundsOf("footer:exit");
-          if (layer === undefined || pane === undefined || exit === undefined) {
+          const history = observed.regionOf("box:history");
+          if (layer === undefined || pane === undefined || history === undefined) {
             throw new Error(`${kind} at ${size.columns}x${size.rows} has no layer, pane or footer`);
           }
           const envelope = size.columns >= 160 ? 90 : size.columns >= 120 ? 64 : 0;
           expect([kind, size.columns, layer.x >= envelope]).toEqual([kind, size.columns, true]);
           expect(layer.x + layer.width).toBeLessThanOrEqual(size.columns);
-          expect(layer.y + layer.height).toBeLessThanOrEqual(exit.y);
+          expect(layer.y + layer.height).toBeLessThanOrEqual(history.y);
           const keys =
             kind === "question"
               ? ["drawer:close", "drawer:value:one"]
@@ -1149,9 +1149,9 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
       expect(state.refusal).toBeUndefined();
       const open = yield* presenter.commit(viewOf(model, size, { state }));
       const layer = open.regionOf("box:drawer:layer");
-      const exit = open.boundsOf("footer:exit");
+      const history = open.regionOf("box:history");
       const identity = open.regionOf("box:identity");
-      if (layer === undefined || exit === undefined || identity === undefined) {
+      if (layer === undefined || history === undefined || identity === undefined) {
         throw new Error("the drawer lost its layer or footer");
       }
       const covered = before
@@ -1172,7 +1172,7 @@ describe("Owned renderer outcomes retained from the original journeys", () => {
           ]).toEqual([size.columns, row, false]);
         }
       }
-      expect(exit.y).toBeGreaterThanOrEqual(layer.y + layer.height);
+      expect(history.y).toBeGreaterThanOrEqual(layer.y + layer.height);
       expect(layer.y).toBeGreaterThanOrEqual(identity.y + identity.height);
     }
   });
@@ -1233,7 +1233,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
     const model = yield* entriesModel(1);
     const presenter = yield* usePresenter(NARROW);
     const state = initialState("owned");
-    for (const key of ["draft:new", "sessions:heading", "footer:exit", "footer:history"]) {
+    for (const key of ["draft:new", "sessions:heading", "identity:repl", "footer:history"]) {
       yield* presenter.commit(
         viewOf(model, NARROW, {
           state: { ...state, restore: { kind: "reveal", key } },
@@ -1243,7 +1243,7 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       yield* presenter.commit(viewOf(model, NARROW, { state, focused: focusedKey(presenter) }));
       expect(focusedKey(presenter)).toBe(key);
       const rows = presenter.grid.rows();
-      expect(rows[0]).toContain("Ready for Round 2");
+      expect(readyForRound(rows, 2)).toBe(true);
       expect(rows.at(-1)).toContain("History");
     }
   });
@@ -1300,8 +1300,8 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       const forward = yield* ring(presenter, "Tab");
       const backward = yield* ring(presenter, "Backtab");
       const anchor = end ? "drawer:value:decision" : "drawer:reading:anchor";
-      expect(forward).toEqual([anchor, "drawer:form:submit", "footer:exit"]);
-      expect(backward).toEqual([anchor, "footer:exit", "drawer:form:submit"]);
+      expect(forward).toEqual([anchor, "drawer:form:submit", "identity:repl"]);
+      expect(backward).toEqual([anchor, "identity:repl", "drawer:form:submit"]);
       expect(frame.cells.has("drawer:value:decision")).toBe(end);
       const drawn = targetKeys(presenter, frame);
       expect(drawn.includes("drawer:value:decision")).toBe(end);
@@ -1428,23 +1428,22 @@ describe("Owned footer, History and single-field inventory", () => {
     yield* pasteDraft(page, source);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Send focused", (one) => one.shows(">Submit"));
+    yield* page.until("Send focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
     );
-    expect(refusal.rows[0]).toContain("Ready for Round 1");
-    expect(refusal.rows[0]).toContain("[ ] Show token usage");
+    expect(refusal.rows[0].trim()).toBe("XMD REPL");
     expect(refusal.shows(recovery)).toBe(false);
     expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
-    expect(refusal.rows.at(-1)).toContain(">Submit");
+    expect(refusal.focusedAt(-1)).toBe("Submit");
     expect(refusal.shows("History")).toBe(false);
 
     yield* page.wheel("down", refusal.locate("Cannot resolve component:"));
     const tail = yield* page.until("the tail of the diagnostic", (one) => one.shows(recovery));
     const from = Number(/· (\d+)–/.exec(tail.rows[5])?.[1]);
     expect(tail.rows[6 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
-    expect(tail.rows.at(-1)).toContain(">Submit");
+    expect(tail.focusedAt(-1)).toBe("Submit");
     expect(tail.shows("History")).toBe(false);
     yield* page.wheel("up", tail.locate(scroll));
     yield* page.until("the start of the refusal again", (one) =>
@@ -1453,10 +1452,10 @@ describe("Owned footer, History and single-field inventory", () => {
 
     const resized = yield* page.resize(MEDIUM);
     expect(resized.shows(recovery)).toBe(true);
-    expect(resized.rows.at(-1)).toContain(">Submit");
+    expect(resized.focusedAt(-1)).toBe("Submit");
     expect(resized.shows("History")).toBe(false);
     yield* page.press("Show token usage");
-    yield* page.until("the usage toggle responding", (one) => one.shows("[x] Show token usage"));
+    yield* page.until("the usage toggle responding", (one) => one.shows("☑ Show token usage"));
 
     expect((yield* mountedReading(page.repl)).model.entries).toEqual([]);
     page.repl.terminal.end();
@@ -1476,29 +1475,30 @@ describe("Owned footer, History and single-field inventory", () => {
     const model = yield* entriesModel(1);
     const presenter = yield* usePresenter(NARROW);
     const observed = yield* presenter.commit(viewOf(model, NARROW));
-    const exit = observed.boundsOf("footer:exit");
+    const repl = observed.boundsOf("identity:repl");
     const input = observed.regionOf("box:round-bar");
     const history = observed.boundsOf("footer:history");
     const guidance = observed.regionOf("box:identity");
     if (
-      exit === undefined ||
+      repl === undefined ||
       input === undefined ||
       history === undefined ||
       guidance === undefined
     ) {
       throw new Error("the footer lost one of its surfaces");
     }
-    expect(input.y + input.height).toBe(exit.y);
-    expect(history.y).toBe(exit.y);
-    expect(guidance.y).toBeLessThan(exit.y);
-    expect(exit.y).toBe(NARROW.rows - 1);
+    expect(input.y + input.height).toBe(history.y);
+    expect(guidance.y).toBeLessThan(history.y);
+    expect(repl.y).toBe(guidance.y);
+    expect(history.y).toBe(NARROW.rows - 1);
     const rows = presenter.grid.rows();
     // Nothing is selected yet, so the heading says History, and the newest
-    // Round is its numbered Live beside Exit.
-    for (const word of ["History", "1 Live", "[exit]"]) {
-      expect(rows[exit.y]).toContain(word);
+    // Round is its numbered Live.
+    for (const word of ["History", "1 Live"]) {
+      expect(rows[history.y]).toContain(word);
     }
-    expect(rows[guidance.y]).toContain("Ready for Round 2");
+    expect(rows.join("\n")).not.toContain("[exit]");
+    expect(readyForRound(rows, 2)).toBe(true);
     expect(rows.join(" ")).not.toContain("Tab regions");
     for (const checkpoint of model.checkpoints) {
       expect(rows[0]).not.toContain(checkpoint.label);
@@ -1646,7 +1646,7 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.until("source", (one) => one.shows("</Elicit>"));
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
       yield* page.until("question waiting", (one) => one.shows("[answer]"));
       yield* page.press("[answer]");
@@ -1715,10 +1715,10 @@ describe("the entry question keeps its keys without a help block", () => {
       yield* page.press("scribe");
       yield* page.until("Configure controls", (one) => one.shows("Agent  scribe"));
       yield* sleep(30);
-      for (const label of ["[refresh]", "Close", "[exit]"]) {
+      for (const label of ["[refresh]", "Close", "XMD REPL"]) {
         expect(page.screen().shows(label)).toBe(true);
       }
-      // Configure is a modal: Exit stays reachable and History offers no launcher.
+      // Configure is a modal: the XMD REPL button stays reachable and History offers no launcher.
       expect(page.screen().shows("History")).toBe(false);
       yield* page.key("ArrowLeft");
       yield* page.type("X");
@@ -1840,7 +1840,7 @@ describe("shared TODO measured content", () => {
         presenter.renderer,
         size,
         checklistLines(focused),
-        text.width - FOCUS_MARKER,
+        text.width - LABEL_ROOM,
       );
       if (!expected.ok) {
         throw expected.error;

@@ -72,15 +72,16 @@
   <ReplBench columns={160} rows={36} expectExit={true} as="closed">
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="> New round draft" />
+    <ReplBench.WaitForText text="New round draft" focused={true} />
     <ReplBench.WaitForText text="HEAD · EMPTY" />
     <ReplBench.Type text={'```js eval\nconst count = 6 * 7;\n```\n\nDraft result {count}'} />
     <ReplBench.WaitForText text="Draft result {count}" />
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
-    <ReplBench.WaitForText text="Ready for Round 2" />
+    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Round 1" row={35} />
-    <ReplBench.WaitForText text="1 Live ✓   [exit]" row={35} />
+    <ReplBench.WaitForText text="1 Live ✓" row={35} endOfLine={true} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="Draft result 42" />
     <ReplBench.Key key="Ctrl+C" />
@@ -93,17 +94,17 @@
   <ReplBench columns={160} rows={36} expectExit={true} as="closed">
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="> New round draft" />
+    <ReplBench.WaitForText text="New round draft" focused={true} />
     <ReplBench.Type text="draft survives" />
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Key key="Home" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text=">History" />
+    <ReplBench.WaitForText text="History" focused={true} />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text=">History" />
+    <ReplBench.WaitForText text="History" focused={true} />
     <ReplBench.WaitForText text="[close]" present={false} />
     <Repl.Focus.SelectedWork />
-    <ReplBench.WaitForText text="> › No Round yet" />
+    <ReplBench.WaitForText text="› No Round yet" focused={true} />
     <ReplBench.WaitForText text="codex" as="configure" />
     <ReplBench.Click at={configure} />
     <ReplBench.WaitForText text="[refresh]" />
@@ -111,9 +112,9 @@
     <ReplBench.Key key="Escape" />
     <ReplBench.WaitForText text="[refresh]" present={false} />
     <Repl.Focus.Draft />
-    <ReplBench.WaitForText text="> + New Round" />
+    <ReplBench.WaitForText text="+ New Round" focused={true} />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="> New round draft" />
+    <ReplBench.WaitForText text="New round draft" focused={true} />
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Rounds" row={1} />
@@ -123,7 +124,6 @@
     <AssertEquals actual={Math.sign(narrowValue.row - narrowDraft.row)} expected={1} />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="Transcript" row={1} />
-    <ReplBench.WaitForText text="[exit]" row={35} />
     <ReplBench.WaitForText text="New round draft" as="wideDraft" />
     <ReplBench.WaitForText text="│ draft survives" as="wideValue" />
     <AssertEquals actual={Math.sign(wideValue.row - wideDraft.row)} expected={1} />
@@ -140,7 +140,7 @@
   <AssertStringIncludes actual={closed.location} expected="/entries?draft=caret%20draft%20survives" />
 </Test>
 
-<Test name="Enter on the focused exit allows the settled entry to reopen">
+<Test name="Enter on the focused Exit REPL allows the settled entry to reopen">
   <ReplBench columns={160} rows={36} expectExit={true} as="closed">
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
@@ -150,11 +150,13 @@
     <ReplBench.Click at={submit} />
     <ReplBench.WaitForText text="1 Live ✓" />
     <Repl.Focus.History />
-    <ReplBench.WaitForText text=">Round 1" />
+    <ReplBench.WaitForText text="Round 1" focused={true} />
     <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text="> 1 Live ✓" row={35} />
-    <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text="> [exit]" row={35} />
+    <ReplBench.WaitForText text="1 Live ✓" focused={true} row={35} />
+    <ReplBench.Key key="Tab" />
+    <ReplBench.WaitForText text="XMD REPL" focused={true} row={0} />
+    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="Exit REPL" focused={true} />
     <ReplBench.Key key="Enter" />
   </ReplBench>
   <AssertEquals actual={closed.exitCode} expected={0} />
@@ -171,7 +173,7 @@
   <ReplBench columns={160} rows={36}>
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="> New round draft" as="draft" />
+    <ReplBench.WaitForText text="New round draft" focused={true} as="draft" />
     <ReplBench.Region name="sidekick-composer" focused={false}>
       <ReplBench.WaitForText text="Send sidekick a message" as="composer" />
     </ReplBench.Region>
@@ -204,20 +206,20 @@
   <ReplBench columns={160} rows={36}>
     <Repl.Focus.Draft />
     <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="> New round draft" as="beforeResize" />
+    <ReplBench.WaitForText text="New round draft" focused={true} as="beforeResize" />
     <ReplBench.Type text="Draft kept through resize" />
     <ReplBench.WaitForText text="│ Draft kept through resize" />
     <ReplBench.Key key="Home" />
 
     <ReplBench.Resize columns={120} rows={30} />
     <ReplBench.WaitForText text="Discard" row={29} />
-    <ReplBench.WaitForText text="> New round draft" as="medium" />
+    <ReplBench.WaitForText text="New round draft" focused={true} as="medium" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="mediumValue" />
     <AssertEquals actual={Math.sign(mediumValue.row - medium.row)} expected={1} />
 
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="* Rounds" />
-    <ReplBench.WaitForText text="> New round draft" as="narrow" />
+    <ReplBench.WaitForText text="New round draft" focused={true} as="narrow" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="narrowValue" />
     <AssertEquals actual={Math.sign(narrowValue.row - narrow.row)} expected={1} />
     <ReplBench.WaitForText text="Discard" as="narrowBar" />
@@ -232,17 +234,18 @@
     <ReplBench.WaitForText text="Send" present={false} />
 
     <ReplBench.Resize columns={160} rows={36} />
-    <ReplBench.WaitForText text="> Sessions" />
+    <ReplBench.WaitForText text="Sessions" focused={true} />
     <ReplBench.WaitForText text="New round draft" as="wide" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="wideValue" />
     <AssertEquals actual={Math.sign(wideValue.row - wide.row)} expected={1} />
     <Repl.Focus.Draft />
-    <ReplBench.WaitForText text="> New round draft" />
+    <ReplBench.WaitForText text="New round draft" focused={true} />
     <ReplBench.Type text="Caret: " />
     <ReplBench.WaitForText text="│ Caret: Draft kept through resize" />
     <ReplBench.WaitForText text="Submit" as="submit" />
     <ReplBench.Click at={submit} />
-    <ReplBench.WaitForText text="Ready for Round 2" />
+    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="completed" row={1} />
     <ReplBench.WaitForText text="New round draft" present={false} />
     <ReplBench.WaitForText text="Output" row={2} as="sentOutput" />

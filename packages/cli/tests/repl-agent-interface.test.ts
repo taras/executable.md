@@ -2228,7 +2228,7 @@ describe("U4 — the loop wakes for Agent work", () => {
       yield* pasteDraft(page, THREE_SPAWNS);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
 
       // A stable screen: all three observed, none of them started.
@@ -3960,7 +3960,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
       yield* pasteDraft(page, TIMED_REVIEW);
       yield* page.key("Tab");
       yield* page.key("Tab");
-      yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+      yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
       yield* page.key("Enter");
 
       const open = yield* page.until("the permission drawer", (one) => drawerOpen(one));
@@ -4219,7 +4219,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         yield* pasteDraft(page, THREE_SPAWNS);
         yield* page.key("Tab");
         yield* page.key("Tab");
-        yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+        yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
         yield* page.key("Enter");
 
         // 1. The next entry, typed while the asking turn is still queued. Focus
@@ -4274,9 +4274,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         // task that wrote it is still coming down, and a submission taken in that
         // window has nowhere to go. The row that says the next entry may start is
         // the one that means the teardown finished too (#870 UI11).
-        yield* page.until("the next entry becoming startable", (one) =>
-          one.shows("Ready for Round 2"),
-        );
+        yield* page.until("the next entry becoming startable", (one) => one.admitting);
         // And what the first entry came to, read where this screen states it.
         if (size.columns === NARROW.columns) {
           yield* page.press("Sessions", TABS);
@@ -4285,7 +4283,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
         expect(railMark(page.screen(), 1)).toBe(RAIL.ok);
         if (size.columns === NARROW.columns) {
           yield* page.type("\x074");
-          yield* page.until("the preserved editor", (one) => one.shows("> New round draft"));
+          yield* page.until("the preserved editor", (one) => one.focuses("New round draft"));
         }
         yield* page.press("Submit", { onRow: "Discard" });
         // The History rail's own mark for the second entry, which every size draws.
@@ -4322,7 +4320,7 @@ describe("U2 — a draft outlives a permission and is still editable", () => {
  * hard cut which the inset reached — at the medium profile it was already being
  * reached before any inset. The answer was width, not shorter words: the sidebar
  * is 36 columns at both profiles, which leaves 32 inside the gutter and 30 past
- * the focus marker, exactly the room the old full-width wide sidebar had.
+ * a control's leading cells, exactly the room the old full-width wide sidebar had.
  *
  * Both profiles, because wide-only evidence is what let the medium case through.
  */
@@ -4470,6 +4468,8 @@ describe("PV2: Transcript groups and logical reveal", () => {
     yield* send("ArrowLeft");
     expect(currentKey()).toBe("conversation:tab:sessions");
     yield* send("ArrowDown");
+    expect(currentKey()).toBe("transcript:usage");
+    yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
     const turns = session.agent.slots.map((one) => `sessions:turn:${one.key}`);
@@ -4557,6 +4557,8 @@ describe("PV2: Transcript groups and logical reveal", () => {
       return yield* commit();
     }
     yield* commit();
+    yield* send("ArrowDown");
+    expect(currentKey()).toBe("transcript:usage");
     yield* send("ArrowDown");
     expect(currentKey()).toBe("sessions:round:entry-1");
     yield* send("ArrowDown");
@@ -4761,6 +4763,8 @@ describe("PV3: Clear lands where the unfiltered Transcript belongs on its first 
       const opened = transcriptWindow(yield* commit());
       expect(opened.from).toBe(latestOf(opened));
       expect(currentKey()).toBe("conversation:tab:transcript");
+      yield* send("ArrowDown");
+      expect(currentKey()).toBe("transcript:usage");
       const moved = transcriptWindow(yield* send("ArrowDown"));
       expect(currentKey()?.startsWith("sessions:turn:")).toBe(true);
       expect(state.conversationFocus?.transcript?.["*"]).toBe(currentKey());

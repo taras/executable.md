@@ -78,6 +78,15 @@ const HISTORY_REGION: ReplFocusRegion = Object.freeze({
   rank: 7,
   axis: "horizontal",
 });
+/**
+ * The XMD REPL button. Last in the cycle, so Tab reaches it after History and
+ * before the Transcript, and focus never starts or recovers there.
+ */
+const IDENTITY_REGION: ReplFocusRegion = Object.freeze({
+  key: "identity",
+  rank: 8,
+  axis: "horizontal",
+});
 /** Narrow's way between outlets, ahead of the outlet it routes. */
 /** The selected Round's steps, on their own line just above History. */
 const HISTORY_STEPS_REGION: ReplFocusRegion = Object.freeze({
@@ -155,6 +164,11 @@ const CONFIGURE_CLOSE_REGION: ReplFocusRegion = Object.freeze({
   rank: 2.5,
   axis: "horizontal",
 });
+const DETAILS_REGION: ReplFocusRegion = Object.freeze({
+  key: "details",
+  rank: 0,
+  axis: "vertical",
+});
 const DRAWER_EXIT_REGION: ReplFocusRegion = Object.freeze({
   key: "drawer-exit",
   rank: 3,
@@ -212,7 +226,10 @@ function drawerPlacement(key: string, input: ReplViewData): ReplPlacement {
       ...(key.startsWith("drawer:field:") ? { anchor: true } : {}),
     };
   }
-  if (key === "footer:exit") {
+  if (key === "details:exit") {
+    return { region: DETAILS_REGION, entry: 0 };
+  }
+  if (key === "footer:exit" || key === "identity:repl") {
     return { region: DRAWER_EXIT_REGION };
   }
   if (key === "drawer:configure:close") {
@@ -275,6 +292,9 @@ function screenPlacement(
       groups: [horizontal("conversation-tabs")],
       ...(key === "transcript:sessions" || key === "conversation:tab:sessions" ? { entry: 0 } : {}),
     };
+  }
+  if (key === "transcript:usage") {
+    return { region: transcript };
   }
   if (key === "transcript:filter:clear") {
     return { region: transcript, groups: [CHOICES], anchor: true };
@@ -400,10 +420,13 @@ function screenPlacement(
   if (key === "footer:history") {
     return { region: HISTORY_REGION, entry: 0 };
   }
-  if (!facts.history && (key === "identity:usage" || key.startsWith("footer:"))) {
-    return { region: { key: "usage", rank: HISTORY_REGION.rank, axis: "horizontal" } };
+  if (key === "identity:repl") {
+    return { region: IDENTITY_REGION, entry: 0 };
   }
-  if (key === "identity:usage" || key.startsWith("footer:")) {
+  if (!facts.history && key.startsWith("footer:")) {
+    return { region: { key: "footer", rank: HISTORY_REGION.rank, axis: "horizontal" } };
+  }
+  if (key.startsWith("footer:")) {
     return { region: HISTORY_REGION, entry: 1 };
   }
   return undefined;

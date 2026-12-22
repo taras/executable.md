@@ -238,7 +238,7 @@ function* submit(page: ReplPage, order: number, source: string): Operation<void>
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, order, "ok");
 }
@@ -373,7 +373,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       expect([key, within(bounds("box:inspection"), frame.boundsOf(key))]).toEqual([key, true]);
     }
     expect(frame.keys).toContain("sidekick:absent");
-    expect(within(bounds("box:history"), frame.boundsOf("footer:exit"))).toBe(true);
+    expect(within(bounds("box:identity"), frame.boundsOf("identity:repl"))).toBe(true);
+    expect(frame.keys).not.toContain("footer:exit");
     // An empty History still offers its launcher in the band, with no map.
     expect(within(bounds("box:history"), frame.boundsOf("footer:history"))).toBe(true);
     expect(frame.keys.filter((key) => key.startsWith("rail:"))).toEqual([]);
@@ -458,7 +459,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(history).toEqual({ x: 0, y: NARROW.rows - 1, width: 72, height: 1 });
     expect(layer.y + layer.height).toBeLessThanOrEqual(history.y);
     expect(app.presenter.grid.textIn(layer).join("\n")).toContain("Esc");
-    expect(opened.keys).toContain("footer:exit");
+    expect(opened.keys).toContain("identity:repl");
     expect(opened.keys).not.toContain("footer:history");
   });
 
@@ -581,7 +582,7 @@ describe("REPL terminal: responsive semantic frames", () => {
       const frame = yield* app.commit({ size });
       profiles.push(frame.committed.manifest.profile);
       const shared = frame.keys.filter((key) => keys.includes(key));
-      expect(shared).toEqual(expect.arrayContaining(["draft:new", "footer:exit"]));
+      expect(shared).toEqual(expect.arrayContaining(["draft:new", "identity:repl"]));
       expect(frame.keys).toContain(focusedKey(app.presenter));
     }
 
@@ -624,9 +625,8 @@ describe("REPL terminal: responsive semantic frames", () => {
       const rows = app.presenter.grid.rows();
       expect(rows[history.y]).toContain("History");
       expect(rows[0]).not.toContain("History");
-      for (const key of ["footer:history", "footer:exit"]) {
-        expect([key, within(history, frame.boundsOf(key))]).toEqual([key, true]);
-      }
+      expect(within(history, frame.boundsOf("footer:history"))).toBe(true);
+      expect(within(frame.regionOf("box:identity"), frame.boundsOf("identity:repl"))).toBe(true);
     }
   });
 
@@ -2355,24 +2355,25 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     yield* intoDraft(page);
 
     yield* page.key("Tab");
-    yield* page.until("focus moving forward", (one) => !one.shows("> New round draft"));
+    yield* page.until("focus moving forward", (one) => !one.focuses("New round draft"));
     yield* page.key("Backtab");
-    yield* page.until("focus coming back", (one) => one.shows("> New round draft"));
+    yield* page.until("focus coming back", (one) => one.focuses("New round draft"));
   });
 
   it("I1: going back inside a drawer stays inside it", function* () {
     // Containment is the drawer's, not this key's. Backtab must traverse the
     // chain the drawer owns rather than escape to the reading behind it. The
-    // footer's way out belongs to that chain: it stays reachable from inside
-    // an open drawer, where it belongs to that drawer. A drawer offers no
+    // XMD REPL button belongs to that chain: the way out it holds stays
+    // reachable from inside an open drawer. A drawer offers no
     // History launcher.
     const app = yield* useApplication(yield* referenceModel(), WIDE);
     const opened = yield* app.commit({ state: app.opened });
     const owned = new Set([
       ...keysInside(app.presenter, opened, opened.regionOf(LAYER)),
       ...keysInside(app.presenter, opened, opened.regionOf("box:history")),
+      ...keysInside(app.presenter, opened, opened.regionOf("box:identity")),
     ]);
-    expect([...owned].sort()).toEqual(["drawer:close", "footer:exit", "footer:live"]);
+    expect([...owned].sort()).toEqual(["drawer:close", "footer:live", "identity:repl"]);
     // The binding drawer owns its reading anchor too.
     owned.add("drawer:reading:anchor");
     expect(owned.has(focusedKey(app.presenter) ?? "")).toBe(true);
@@ -2427,7 +2428,7 @@ describe("REPL terminal: what the host normalizes, and what it refuses to guess"
     const settled = yield* page.until("the draft being spent", (one) => !draftOpen(one));
     expect(settled.shows("éx")).toBe(true);
     yield* page.key("Tab");
-    yield* page.until("focus moving off the draft", (one) => !one.shows("> New round draft"));
+    yield* page.until("focus moving off the draft", (one) => !one.focuses("New round draft"));
   });
 
   it("I1: text a row does not claim passes it on the way up", function* () {
@@ -2691,7 +2692,7 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
     yield* openBindingDrawer(page);
     const opened = page.screen();
     expect(opened.shows(`"${KEPT_READING}"`)).toBe(true);
-    expect(opened.rows.at(-1)).toContain("[exit]");
+    expect(opened.shows("XMD REPL")).toBe(true);
   });
 
   it("TL6: the drawer survives a narrow resize and returns to the wide screen", function* () {
@@ -2701,12 +2702,12 @@ describe("REPL terminal: what a drawer covers, and what it cannot reach", () => 
 
     const narrow = yield* page.resize(NARROW);
     expect(narrow.shows("[close]")).toBe(true);
-    expect(narrow.rows.at(-1)).toContain("[exit]");
+    expect(narrow.shows("XMD REPL")).toBe(true);
 
     const wide = yield* page.resize(WIDE);
     expect(wide.shows("[close]")).toBe(true);
     expect(wide.shows(`"${KEPT_READING}"`)).toBe(true);
-    expect(wide.rows.at(-1)).toContain("[exit]");
+    expect(wide.shows("XMD REPL")).toBe(true);
   });
 
   it("TL7: a press behind the modal is dropped by the reconciler, not by the engine's hit test", function* () {
@@ -3254,11 +3255,9 @@ function* submitPast(page: ReplPage, order: number): Operation<void> {
   yield* pasteDraft(page, `Entry ${order} text.`);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
-  yield* page.until(`ready for entry ${order + 1}`, (one) =>
-    one.shows(`Ready for Round ${order + 1}`),
-  );
+  yield* page.until(`ready for entry ${order + 1}`, (one) => one.readyFor(order + 1));
 }
 
 describe("REPL terminal: History past the row-full point (#1017)", () => {
@@ -3279,8 +3278,8 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
         order,
         row.includes(`Round ${order}`),
         liveLabel(page.screen()),
-        row.includes("[exit]"),
-      ]).toEqual([order, true, `${order} Live`, true]);
+        page.screen().rows[0]?.trim(),
+      ]).toEqual([order, true, `${order} Live`, "XMD REPL"]);
     }
     // The draft survives every entry submitted before it.
     yield* draftText(page, "kept past the row-full point");
@@ -3315,7 +3314,7 @@ describe("REPL terminal: History past the row-full point (#1017)", () => {
     const row = page.screen().rows.at(-1) ?? "";
     expect(row.includes("Round 30")).toBe(true);
     expect(liveLabel(page.screen())).toBe("30 Live");
-    expect(row.includes("[exit]")).toBe(true);
+    expect(page.screen().rows[0]?.trim()).toBe("XMD REPL");
   });
 });
 

@@ -1,6 +1,7 @@
 import type { TerminalBackend } from "@termless/core";
 import { REPL_PALETTE } from "../../../packages/cli/src/repl/presentation-style.ts";
 import { composerInput } from "../../../packages/cli/tests/support/composer-input.ts";
+import { focusedLabels } from "../../../packages/cli/tests/support/focused-control.ts";
 import type { Point, Region, Size } from "./protocol.ts";
 
 type Box = { left: number; right: number; top: number; bottom: number };
@@ -20,6 +21,13 @@ export function viewport(backend: TerminalBackend, size: Size) {
     const colour = styled[row]?.[column]?.fg;
     return colour == null ? undefined : (colour.r << 16) | (colour.g << 8) | colour.b;
   }
+  const focused = focusedLabels(cells, (row, column) => {
+    const underline = styled[row]?.[column]?.underline;
+    return {
+      surface: background(row, column),
+      underlined: underline !== undefined && underline !== false && underline !== "none",
+    };
+  });
   const full: Box = { left: 0, right: size.columns, top: 0, bottom: size.rows };
   const rows = cells.map((row) => row.join(""));
 
@@ -39,6 +47,12 @@ export function viewport(backend: TerminalBackend, size: Size) {
     return undefined;
   }
 
+  function detailsButton(): boolean {
+    const at = matches("XMD REPL", { ...full, bottom: 1 }).next().value;
+    const surface = at === undefined ? undefined : background(at.row, at.column);
+    return surface === REPL_PALETTE.buttonSurface || surface === REPL_PALETTE.highlightSurface;
+  }
+
   const history = rows.findIndex((row) => /^ HISTORY\s/.test(row));
   const bodyBottom = history < 0 ? size.rows : history;
   // The bordered input, found from its edge rather than from what it holds.
@@ -47,8 +61,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
   const transcriptTitle = sidebar.findIndex(
     (heading, index) =>
       /^TRANSCRIPT\b/.test(heading) ||
-      /^(?:> )?Sessions\s+(?:> )?Transcript$/.test(heading) ||
-      (/^(?:> )?Sessions$/.test(heading) && /^(?:> )?Transcript$/.test(sidebar[index + 1] ?? "")),
+      /^Sessions\s+Transcript$/.test(heading) ||
+      (/^Sessions$/.test(heading) && /^Transcript$/.test(sidebar[index + 1] ?? "")),
   );
   const tabsBottom =
     transcriptTitle +
@@ -94,14 +108,28 @@ export function viewport(backend: TerminalBackend, size: Size) {
     text: rows.map((row) => row.trimEnd()).join("\n"),
     matches,
     textAfter: ({ row, column }: Point) => cells[row]?.slice(column).join("").trimEnd(),
+    /** Whether the whole screen is drawn, by the control its identity row starts with. */
+    get ready(): boolean {
+      return (
+        detailsButton() ||
+        // A build from before the button, under comparison with this one.
+        (matches("XMD REPL").next().value !== undefined &&
+          matches("[exit]").next().value !== undefined)
+      );
+    },
+    /** Whether this cell is inside the label of the control holding focus. */
+    holdsFocus: ({ row, column }: Point) =>
+      focused.some(
+        (label) =>
+          label.row === row && column >= label.column && column < label.column + label.text.length,
+      ),
     bold: ({ row, column }: Point) => styled[row]?.[column]?.bold === true,
     /** A cell inside the composer's input, for a pointer that wants to reach it. */
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
     readRoundPane() {
       const surfaces = rows.findIndex(
-        (line, index) =>
-          index < 4 && /Sessions\s+(?:>\s*)?\* Rounds\s+(?:>\s*)?Sidekick/.test(line),
+        (line, index) => index < 4 && /Sessions\s+\* Rounds\s+Sidekick/.test(line),
       );
       const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 1) : transcriptTitle;
       const right =
@@ -116,9 +144,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
           .trimEnd(),
       );
       // A running Round's activity row, then its actions row.
-      const actions = lines.findLastIndex((line) =>
-        /^\s*(?:>\s*)?\+ New Round(?:\s+(?:>\s*)?Stop)?\s*$/.test(line),
-      );
+      const actions = lines.findLastIndex((line) => /^\s*\+ New Round(?:\s+Stop)?\s*$/.test(line));
       const bar = lines.findLastIndex(
         (line, index) => /● Running\s*$/.test(line) && (actions < 0 || index < actions),
       );
@@ -132,9 +158,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
       const bodyEnd =
         channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
       let headingHeight = 1;
-      while (
-        /^\s*(?:>\s*)?(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")
-      ) {
+      while (/^\s*(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")) {
         headingHeight++;
       }
       const headerBox = {
@@ -143,8 +167,12 @@ export function viewport(backend: TerminalBackend, size: Size) {
         top: title,
         bottom: title + headingHeight,
       };
-      const focus = [...matches("> ", headerBox)].find(
-        (point) => foreground(point) === REPL_PALETTE.focus,
+      const focus = focused.find(
+        ({ row, column }) =>
+          row >= headerBox.top &&
+          row < headerBox.bottom &&
+          column >= headerBox.left &&
+          column < headerBox.right,
       );
       const control =
         matches("● running", headerBox).next().value ??
@@ -153,8 +181,6 @@ export function viewport(backend: TerminalBackend, size: Size) {
         heading: lines
           .slice(0, headingHeight)
           .join(" ")
-          .trim()
-          .replace(/(?:^|\s)>\s*(?=›)/, " ")
           .trim()
           .replace(/\s+›\s+/g, " › "),
         body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
@@ -184,7 +210,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
                 },
               ];
         }),
-        ...(focus && { focus }),
+        ...(focus && { focus: { row: focus.row, column: focus.column } }),
         ...(control && { control, controlForeground: foreground(control) }),
       };
     },
@@ -228,7 +254,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     get sidekickAnswerFocused(): boolean {
       return (
-        [...matches(">  = ")].some((point) => foreground(point) === REPL_PALETTE.focus) &&
+        focused.some((label) => /^\s*=/.test(label.text)) &&
         matches("[submit]").next().value !== undefined
       );
     },
@@ -268,12 +294,7 @@ export function readyTimeoutMessage(
       ? "Timed out waiting for the REPL screen: PTY output received (alternate screen active), current screen is blank"
       : "Timed out waiting for the REPL screen: PTY output received, current screen is blank";
   }
-  const missingMarkers = [
-    ...(frame.matches("XMD REPL").next().value === undefined ? ['"XMD REPL"'] : []),
-    ...(frame.matches("[exit]").next().value === undefined ? ['"[exit]"'] : []),
-  ];
-  if (missingMarkers.length > 0) {
-    return `Timed out waiting for the REPL screen: visible screen missing ${missingMarkers.join(" and ")}`;
-  }
-  return undefined;
+  return frame.ready
+    ? undefined
+    : 'Timed out waiting for the REPL screen: visible screen missing the "XMD REPL" button';
 }

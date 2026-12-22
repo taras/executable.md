@@ -25,6 +25,7 @@ import { withResolvers } from "effection";
 import { XmdResponse } from "@executablemd/acp";
 import { childAddressPath } from "../src/headless/host.ts";
 import { pairedLocation, readSidekickRecords } from "../src/repl/sidekick/history.ts";
+import { focusedOn } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-attach.test.ts";
 
@@ -345,6 +346,11 @@ const COMPOSER: Shown = {
   on: (terminal) => composerOnScreen(terminal.screen) !== undefined,
 };
 
+/** Focus on a control whose label starts with this text. */
+function focusOn(label: string): Shown {
+  return { name: `focus on ${label}`, on: (terminal) => focusedOn(terminal.screen, label) };
+}
+
 const FOCUSED_COMPOSER: Shown = {
   name: "the focused Sidekick composer",
   on: (terminal) => composerOnScreen(terminal.screen)?.focused === true,
@@ -475,7 +481,7 @@ describe("headless renderer lifetime", () => {
         yield* terminal.install();
         yield* attachChildUi(held.reference.sessionId);
       });
-      yield* visible(terminal.terminal, "[detach]");
+      yield* visible(terminal.terminal, "XMD REPL");
       if (cycle > 0) {
         const first = yield* scoped(function* () {
           const screen = yield* useTerminalScreen(terminal.terminal.size);
@@ -582,7 +588,7 @@ describe("headless live UI", () => {
             true,
         });
         yield* held.input.input(terminal, "7");
-        yield* visible(terminal, "> PROBE");
+        yield* visible(terminal, focusOn("PROBE"));
       }
       yield* visible(terminal, "tab on child");
       expect(opened).toHaveLength(2);
@@ -608,7 +614,7 @@ describe("headless live UI", () => {
     yield* held.input.input(terminal, "\x07");
     yield* visible(terminal, "move focus");
     yield* held.input.input(terminal, "7");
-    yield* visible(terminal, "> TODO");
+    yield* visible(terminal, focusOn("TODO"));
     yield* held.input.input(terminal, "\x1b[B");
     yield* held.input.input(terminal, "\r");
     yield* visible(terminal, "Task:");
@@ -690,7 +696,7 @@ describe("headless live UI", () => {
       yield* second.install();
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(second.terminal, "[detach]");
+    yield* visible(second.terminal, "XMD REPL");
     yield* held.input.ready(second.terminal);
     yield* held.input.input(
       second.terminal,
@@ -720,7 +726,7 @@ describe("headless live UI", () => {
       yield* observeAppliedFrames(terminal, frames);
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(terminal, "[detach]", frames);
+    yield* visible(terminal, "XMD REPL", frames);
     yield* click("BINDINGS");
     yield* gone(terminal, COMPOSER);
     yield* click("SIDEKICK");
@@ -746,7 +752,7 @@ describe("headless live UI", () => {
       yield* second.install();
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(second.terminal, "[detach]");
+    yield* visible(second.terminal, "XMD REPL");
     second.terminal.end();
     yield* reattached;
     yield* held.task.halt();
@@ -944,7 +950,7 @@ describe("headless live UI", () => {
     yield* click("1 Live");
     yield* visible(terminal.terminal, {
       name: "the History button relabelled Round 1",
-      on: (shown) => /^\s*>?\s*Round 1\s/.test(shown.screen?.rows().at(-1) ?? ""),
+      on: (shown) => /^\s*Round 1\s/.test(shown.screen?.rows().at(-1) ?? ""),
     });
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
@@ -1106,7 +1112,7 @@ describe("headless live UI", () => {
       yield* parent.install();
       yield* held.view.connect(yield* useReplScreen());
     });
-    yield* visible(parent.terminal, "[detach]");
+    yield* visible(parent.terminal, "XMD REPL");
     parent.terminal.feed("\x074\r");
     yield* visible(parent.terminal, "New round draft");
     parent.terminal.feed("parent draft remains");
@@ -1161,7 +1167,7 @@ describe("headless live UI", () => {
       observed.feed(bytes);
       if (index >= baseline) {
         expect(observed.rows().join("\n")).toContain("parent draft remains");
-        expect(observed.rows().join("\n")).toContain("> New round draft");
+        expect(focusedOn(observed, "New round draft")).toBe(true);
       }
     }
     parent.terminal.feed(" editable");
@@ -1190,7 +1196,7 @@ describe("headless live UI", () => {
       yield* first.install();
       yield* attachChildUi(held.reference.sessionId);
     });
-    yield* visible(first.terminal, "[detach]");
+    yield* visible(first.terminal, "XMD REPL");
     yield* held.input.ready(first.terminal);
     yield* held.input.input(
       first.terminal,
@@ -1240,11 +1246,14 @@ describe("headless live UI", () => {
     yield* third.terminal.after(beforeWheel);
     yield* visible(third.terminal, "draft retained");
     const rows = third.terminal.screen?.rows() ?? [];
-    const row = rows.findIndex((one) => one.includes("[detach]"));
-    const column = rows[row]?.indexOf("[detach]") ?? -1;
+    const row = rows.findIndex((one) => one.includes("XMD REPL"));
+    const column = rows[row]?.indexOf("XMD REPL") ?? -1;
     expect(row).toBeGreaterThanOrEqual(0);
     expect(column).toBeGreaterThanOrEqual(0);
     third.terminal.feed(`\x1b[<0;${column + 2};${row + 1}M`);
+    yield* visible(third.terminal, "Detach REPL");
+    yield* held.input.ready(third.terminal);
+    third.terminal.feed(pointerPress(yield* locate(third.terminal, "Detach REPL")));
     yield* reattached;
     expect(third.terminal.readers).toBe(0);
     expect(third.terminal.listeners).toBe(0);
@@ -1262,13 +1271,13 @@ describe("numbered attached frames", () => {
         yield* terminal.install();
         yield* attachChildUi(held.reference.sessionId);
       });
-      yield* visible(terminal.terminal, "[detach]");
+      yield* visible(terminal.terminal, "XMD REPL");
       yield* held.input.ready(terminal.terminal);
       yield* held.input.input(
         terminal.terminal,
         pointerPress(yield* locate(terminal.terminal, "+ New Round")),
       );
-      yield* visible(terminal.terminal, "> New round draft");
+      yield* visible(terminal.terminal, focusOn("New round draft"));
       terminal.terminal.end();
       yield* ui;
     });
@@ -1281,8 +1290,8 @@ describe("numbered attached frames", () => {
       let frame = presentation.parse(yield* wire.receive());
       const projected = yield* useTerminalScreen(frame.size);
       projected.feed(Uint8Array.from(frame.bytes));
-      const row = projected.rows().findIndex((one) => one.includes("[detach]"));
-      const column = projected.rows()[row]?.indexOf("[detach]") ?? -1;
+      const row = projected.rows().findIndex((one) => one.includes("XMD REPL"));
+      const column = projected.rows()[row]?.indexOf("XMD REPL") ?? -1;
       expect(row).toBeGreaterThanOrEqual(0);
       expect(column).toBeGreaterThanOrEqual(0);
       yield* wire.send({ kind: "pointer", at: { column, row } });
@@ -1307,7 +1316,8 @@ describe("numbered attached frames", () => {
           applied: true,
         });
       } while (!projected.rows().join("\n").includes("same-size input survived"));
-      expect(projected.rows().join("\n")).toContain("[detach]");
+      expect(projected.rows().join("\n")).toContain("XMD REPL");
+      expect(projected.rows().join("\n")).not.toContain("Detach REPL");
       expect((yield* attachmentDescriptor(held.path)).execution).toBe(held.descriptor.execution);
       yield* wire.send({ kind: "eof" });
       let end = Reply.safeParse(yield* wire.receive());
@@ -1326,8 +1336,8 @@ describe("numbered attached frames", () => {
       expect(old.sequence).toBe(1);
       const unapplied = yield* useTerminalScreen(old.size);
       unapplied.feed(Uint8Array.from(old.bytes));
-      const row = unapplied.rows().findIndex((one) => one.includes("[detach]"));
-      const column = unapplied.rows()[row]?.indexOf("[detach]") ?? -1;
+      const row = unapplied.rows().findIndex((one) => one.includes("XMD REPL"));
+      const column = unapplied.rows()[row]?.indexOf("XMD REPL") ?? -1;
       expect(row).toBeGreaterThanOrEqual(0);
       expect(column).toBeGreaterThanOrEqual(0);
       yield* wire.send({ kind: "pointer", at: { column, row } });
@@ -1342,6 +1352,10 @@ describe("numbered attached frames", () => {
       const resized = presentation.parse(yield* wire.receive());
       expect(resized.sequence).toBe(2);
       expect(resized.size).toEqual({ columns: 100, rows: 26 });
+      const second = yield* useTerminalScreen(resized.size);
+      second.feed(Uint8Array.from(resized.bytes));
+      expect(second.rows().join("\n")).toContain("XMD REPL");
+      expect(second.rows().join("\n")).not.toContain("Detach REPL");
       const released = Reply.parse(yield* wire.receive());
       expect(released).toMatchObject({ kind: "value", value: { detached: true } });
       expect((yield* attachmentDescriptor(held.path)).execution).toBe(held.descriptor.execution);
@@ -1408,7 +1422,7 @@ describe("numbered attached frames", () => {
       size: { columns: 100, rows: 26 },
       applied: true,
     });
-    yield* visible(recovered.terminal, "[detach]");
+    yield* visible(recovered.terminal, "XMD REPL");
     recovered.terminal.end();
     yield* next;
     yield* held.task.halt();

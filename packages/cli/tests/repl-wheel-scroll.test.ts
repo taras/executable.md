@@ -60,16 +60,15 @@ function* eighteenTurns(page: ReplPage): Operation<void> {
 // A later write can be a frame prepared before the key, so only the row the key
 // focuses acknowledges it.
 function* nextTurn(page: ReplPage, turn: number): Operation<void> {
-  const target = `> [A] ${turnLabel(turn)}`;
-  const reply = new RegExp(`>\\s+Reply witness ${turn - 1}\\b`);
+  const target = `[A] ${turnLabel(turn)}`;
   yield* page.key("ArrowDown");
   const moved = yield* page.until(
     "next prompt or preceding reply",
-    (one) => one.shows(target) || one.rows.some((row) => reply.test(row)),
+    (one) => one.focuses(target) || one.focuses(`Reply witness ${turn - 1}`),
   );
-  if (!moved.shows(target)) {
+  if (!moved.focuses(target)) {
     yield* page.key("ArrowDown");
-    yield* page.until(`${turnLabel(turn)} focused`, (one) => one.shows(target));
+    yield* page.until(`${turnLabel(turn)} focused`, (one) => one.focuses(target));
   }
 }
 
@@ -78,14 +77,18 @@ function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.key("Tab");
   yield* page.until("History focused", headingFocused);
   yield* page.key("Tab");
-  yield* page.until("Sessions tab focused", (one) => one.shows("> Sessions"));
+  yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
+  yield* page.key("Tab");
+  yield* page.until("Sessions tab focused", (one) => one.focuses("Sessions"));
   for (let tick = 0; tick < 30 && !page.screen().shows("── Round 1"); tick += 1) {
     yield* wheel(page, "up", { row: 6, column: 4 });
   }
   yield* page.key("ArrowDown");
-  yield* page.until("Round 1 divider focused", (one) => one.shows("> ── Round 1"));
+  yield* page.until("usage control focused", (one) => one.focuses("☐ Show token usage"));
   yield* page.key("ArrowDown");
-  yield* page.until("first real turn focused", (one) => one.shows(`> [A] ${turnLabel(0)}`));
+  yield* page.until("Round 1 divider focused", (one) => one.focuses("── Round 1"));
+  yield* page.key("ArrowDown");
+  yield* page.until("first real turn focused", (one) => one.focuses(`[A] ${turnLabel(0)}`));
   for (let turn = 1; turn <= last; turn += 1) {
     yield* nextTurn(page, turn);
   }
@@ -99,7 +102,7 @@ describe("wheel real consumers", () => {
     yield* page.type(Array.from({ length: 70 }, (_, at) => `Work row ${at}`).join("\n"));
     yield* page.until("source ready", (one) => one.shows("Work row 69"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("work settled", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("work settled", (one) => one.readyFor(2));
     yield* intoDraft(page);
     yield* typed(page, "draft-kept");
     yield* page.key("Ctrl+G");
@@ -114,10 +117,10 @@ describe("wheel real consumers", () => {
     expect(page.screen().shows("Work row 3")).toBe(true);
     yield* wheel(page, "up", at);
     expect(page.screen().shows("Work row 0")).toBe(true);
-    expect(page.screen().shows("> › Round 1")).toBe(true);
+    expect(page.screen().focuses("› Round 1")).toBe(true);
     for (const label of ["Source", "Output"]) {
       yield* key(page, "Alt+ArrowDown");
-      yield* page.until("Round pane control " + label, (one) => one.shows("> " + label));
+      yield* page.until("Round pane control " + label, (one) => one.focuses(label));
     }
     yield* key(page, "Alt+ArrowDown");
     yield* key(page, "Alt+ArrowDown");
@@ -219,7 +222,7 @@ describe("wheel real consumers", () => {
     yield* page.key("Escape");
     yield* page.until(
       "closed held question",
-      (one) => one.shows("> [answer sidekick]") && !one.shows("[submit]"),
+      (one) => one.focuses("[answer sidekick]") && !one.shows("[submit]"),
     );
     yield* page.press("[answer sidekick]");
     yield* page.until("reopened held value", (one) => one.shows("held-value"));
@@ -267,11 +270,11 @@ describe("wheel real consumers", () => {
     yield* page.until("a write after the last ArrowDown", (one) => one.index > before);
     yield* sleep(30);
     expect(acknowledged).toBe(false);
-    expect(page.screen().shows("> [A] turn-16")).toBe(true);
+    expect(page.screen().focuses("[A] turn-16")).toBe(true);
     releaseNewer.resolve();
     yield* last;
     expect(acknowledged).toBe(true);
-    expect(page.screen().shows("> [A] turn-17")).toBe(true);
+    expect(page.screen().focuses("[A] turn-17")).toBe(true);
     expect(page.screen().shows("message-kept")).toBe(true);
     expect(page.screen().shows("[Back to current chat]")).toBe(false);
     expect(page.repl.fake.prompts).toHaveLength(18);
@@ -284,7 +287,7 @@ describe("wheel real consumers", () => {
     yield* page.type(`<Let as="retained" value={${JSON.stringify(value)}} />`);
     yield* page.until("binding source ready", (one) => one.shows('row 59"]}'));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("binding retained", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("binding retained", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
@@ -327,7 +330,7 @@ describe("wheel real consumers", () => {
     yield* page.type(`<Let as="retained" value={${JSON.stringify(value)}} />`);
     yield* page.until("string source ready", (one) => one.shows("VALUE-END"));
     yield* page.press("Submit", { onRow: "Discard" });
-    yield* page.until("string retained", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("string retained", (one) => one.readyFor(2));
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
@@ -418,7 +421,7 @@ describe("wheel real consumers", () => {
       expect(page.screen().found("[↑ earlier]", SIDEKICK_PANE) > 0).toBe(false);
       expect(page.screen().found("[↓ later]", SIDEKICK_PANE) > 0).toBe(false);
       expect(page.repl.fake.prompts).toHaveLength(1);
-      expect(page.screen().rows[0]).toContain("Ready for Round 1");
+      expect(page.screen().admitting).toBe(true);
       yield* intoDraft(page);
       yield* key(page, "ArrowLeft");
       const tail = page.screen().locate("Chat row 79");

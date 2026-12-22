@@ -964,7 +964,7 @@ describe("987 — original child input ownership", () => {
       });
       yield* race([
         (function* () {
-          while (!terminal.terminal.screen?.rows().some((one) => one.includes("[detach]"))) {
+          while (!terminal.terminal.screen?.rows().some((one) => one.includes("XMD REPL"))) {
             yield* terminal.terminal.after(terminal.terminal.drawn);
           }
         })(),
@@ -1059,7 +1059,7 @@ describe("REPL Plugin session ownership", () => {
       });
       yield* race([
         (function* () {
-          while (!terminal.terminal.screen?.rows().some((one) => one.includes("[detach]"))) {
+          while (!terminal.terminal.screen?.rows().some((one) => one.includes("XMD REPL"))) {
             yield* terminal.terminal.after(terminal.terminal.drawn);
           }
         })(),

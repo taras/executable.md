@@ -71,7 +71,11 @@ Deno.test("driver reports the final CLI hint and ignores the cold restore comman
             text: "Saved round 2 witness.",
             timeout: restoreTimeout,
           });
-          const exit = point.parse(yield* dispatch({ action: "wait", text: "[exit]" }));
+          const details = point.parse(
+            yield* dispatch({ action: "wait", text: "XMD REPL", row: 0 }),
+          );
+          yield* dispatch({ action: "click", at: details });
+          const exit = point.parse(yield* dispatch({ action: "wait", text: "Exit REPL" }));
           yield* dispatch({ action: "click", at: exit });
         }
         const result = exitResult.parse(yield* dispatch({ action: "exit" }));

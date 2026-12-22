@@ -26,14 +26,15 @@
       <ReplBench.WaitForText text="<ExternalOnly />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="Ready for Round 2" />
+      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
       <ReplBench.WaitForText text="Second greeting rendered." present={false} />
 
       <Repl.Focus.Draft />
       <ReplBench.Key key="Enter" />
-      <ReplBench.WaitForText text="> New round draft" />
+      <ReplBench.WaitForText text="New round draft" focused={true} />
       <ReplBench.Type text="<WorkspaceOnly />" />
       <ReplBench.WaitForText text="<WorkspaceOnly />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
@@ -53,7 +54,8 @@
       <Repl.Focus.Draft />
       <Each in={"<RootOnly />".split("")} let="character"><ReplBench.Key key="Backspace" /></Each>
       <ReplBench.WaitForText text="<RootOnly />" present={false} />
-      <ReplBench.WaitForText text="Ready for Round 2" />
+      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.Key key="Ctrl+C" />
     </ReplBench>
     <AssertEquals actual={closed.exitCode} expected={0} />
@@ -67,7 +69,8 @@
     <Dir path="second"><File.Delete path="Greeting.md" /></Dir>
 
     <ReplBench resume={closed.resume} include={includes} expectExit={true} as="reopened">
-      <ReplBench.WaitForText text="Ready for Round 2" />
+      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="First greeting rendered." />
       <ReplBench.WaitForText text="External-only rendered." />
       <ReplBench.WaitForText text="Source" row={2} as="source" />
@@ -89,7 +92,8 @@
       <ReplBench.WaitForText text="<Greeting />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="Ready for Round 2" />
+      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="Second greeting rendered." />
       <ReplBench.WaitForText text="First greeting rendered." present={false} />
     </ReplBench>
@@ -101,7 +105,8 @@
       <ReplBench.WaitForText text="<RootOnly />" />
       <ReplBench.WaitForText text="Submit" as="submit" />
       <ReplBench.Click at={submit} />
-      <ReplBench.WaitForText text="Ready for Round 2" />
+      <ReplBench.WaitForText text="1 Live ✓" />
+      <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <ReplBench.WaitForText text="Local default rendered." />
       <ReplBench.WaitForText text="Root default rendered." />
     </ReplBench>
@@ -160,7 +165,9 @@
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="waiting for an answer" />
-        <ReplBench.WaitForText text="[exit]" as="exit" />
+        <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
+        <ReplBench.Click at={details} />
+        <ReplBench.WaitForText text="Exit REPL" as="exit" />
         <ReplBench.Click at={exit} />
       </ReplBench>
       <AssertEquals actual={held.exitCode} expected={0} />
@@ -182,8 +189,11 @@
         <ReplBench.WaitForText text="Saved historical." />
         <ReplBench.WaitForText text="( ) continue" as="continueChoice" />
         <ReplBench.Click at={continueChoice} />
-        <ReplBench.WaitForText text="Ready for Round 2" />
-        <ReplBench.WaitForText text="[exit]" as="exit" />
+        <ReplBench.WaitForText text="1 Live ✓" />
+        <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+        <ReplBench.WaitForText text="XMD REPL" row={0} as="details" />
+        <ReplBench.Click at={details} />
+        <ReplBench.WaitForText text="Exit REPL" as="exit" />
         <ReplBench.Click at={exit} />
       </ReplBench>
       <AssertEquals actual={finished.exitCode} expected={0} />
@@ -201,7 +211,8 @@
       </Dir>
 
       <ReplBench resume={finished.resume} mount={currentMounts} allowAbsolute={true}>
-        <ReplBench.WaitForText text="Ready for Round 2" />
+        <ReplBench.WaitForText text="1 Live ✓" />
+        <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <Let as="freshBody" select="code">
           ```xmd
           <File path="read.md" as="fresh" />
@@ -216,7 +227,8 @@
         <ReplBench.WaitForText text="</Dir>" />
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
-        <ReplBench.WaitForText text="Ready for Round 3" />
+        <ReplBench.WaitForText text="2 Live ✓" />
+        <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
         <ReplBench.WaitForText text="› Round 2" row={1} />
         <ReplBench.WaitForText text={selected==="old"?"fresh is changed":"fresh is current"} />
       </ReplBench>

@@ -1,7 +1,7 @@
 import { tabHeader } from "../src/repl/tabs.ts";
 import { presentationFor } from "../src/repl/application.ts";
 import type { ReplBox } from "../src/repl/layout.ts";
-import { createChatPreparationStore, FOCUS_MARKER } from "../src/repl/application.ts";
+import { createChatPreparationStore, LABEL_ROOM } from "../src/repl/application.ts";
 /**
  * Semantic presentation, in the cells a frame actually wrote.
  *
@@ -122,7 +122,7 @@ import { readDescription } from "../src/repl/description.ts";
 import type { ReplDescription } from "../src/repl/description.ts";
 import { measuringContext, useCountingRenderer } from "./fixtures/repl/presentation.ts";
 import { useReplRenderer } from "../src/repl/renderer.ts";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import {
@@ -576,7 +576,10 @@ function metadataKey(observed: Observed): string {
   return key;
 }
 
-/** Every mounted row whose cells carry the focus foreground. */
+/** The parameter a terminal is sent for underline, as the screen reports it. */
+const UNDERLINE = 4;
+
+/** Every mounted row drawn as the control holding focus. */
 function focusedRows(observed: Observed, grid: TerminalGrid): string[] {
   const found: string[] = [];
   for (const key of observed.keys) {
@@ -588,7 +591,8 @@ function focusedRows(observed: Observed, grid: TerminalGrid): string[] {
       if (grid.at(x, bounds.y) === " ") {
         continue;
       }
-      if (grid.styleAt(x, bounds.y).foreground === REPL_PALETTE.focus) {
+      const cell = grid.styleAt(x, bounds.y);
+      if (cell.background === REPL_PALETTE.highlightSurface && cell.attrs.includes(UNDERLINE)) {
         found.push(key);
       }
       break;
@@ -784,7 +788,7 @@ function* reachOutcomes(size: ReplTerminalSize): Operation<ReplPage> {
   yield* pasteDraft(page, `${RUNNING_SOURCE}\n${AGENT_TAIL}`);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
   yield* page.until("Round 4 running", (reading) => reading.found("Stop", ROUND_RUNNING) === 1);
   yield* page.repl.fake.holdingTurns(1);
@@ -922,7 +926,7 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
     status: /Round \d+ running/.test(shown("box:identity")),
     controls: [
       within(placed(observed, "footer:history"), regionOf(observed, "box:history")),
-      within(placed(observed, "footer:exit"), regionOf(observed, "box:history")),
+      within(placed(observed, "identity:repl"), regionOf(observed, "box:identity")),
     ],
   }).toEqual({ where, identity: true, history: true, status: true, controls: [true, true] });
 }
@@ -1370,7 +1374,7 @@ describe("REPL presentation: what one row's cells say it is", () => {
     const draft = placed(observed, "footer:input");
     expect(draft.width).toBe(WIDE.columns);
     for (let x = draft.x; x < draft.x + draft.width; x += 1) {
-      expect(grid.styleAt(x, draft.y).background).toBe(REPL_PALETTE.focusSurface);
+      expect(grid.styleAt(x, draft.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
     // The guidance above it is prose rather than metadata, and reads as prose.
     expect(inkOf(grid, placed(observed, "guidance")).foreground).toBe(REPL_PALETTE.source);
@@ -1445,25 +1449,24 @@ describe("REPL presentation: selection and focus are two different facts", () =>
     // Across the whole row the frame measured, blanks included: a selection
     // that stopped where the label stopped would be half a selection.
     for (let x = selected.x; x < selected.x + selected.width; x += 1) {
-      expect(grid.styleAt(x, selected.y).background).toBe(REPL_PALETTE.selectedSurface);
+      expect(grid.styleAt(x, selected.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
     expect(grid.styleAt(unselected.x, unselected.y).background).not.toBe(
-      REPL_PALETTE.selectedSurface,
+      REPL_PALETTE.highlightSurface,
     );
 
     // Focus is elsewhere, so the selected row keeps its own outcome colour and
-    // exactly one mounted row carries the focus foreground.
+    // exactly one mounted row is drawn as focused.
     expect(inkOf(grid, selected).foreground).toBe(REPL_PALETTE.success);
     expect(focusedRows(observed, grid)).toEqual(["sessions:heading"]);
     const heading = placed(observed, "sessions:heading");
-    expect(inkOf(grid, heading).foreground).toBe(REPL_PALETTE.focus);
     expect(inkOf(grid, heading).attrs).toContain(BOLD);
+    expect(inkOf(grid, selected).attrs).not.toContain(UNDERLINE);
 
     // And the whole reading survives with the colour thrown away.
     expect(textOf(grid, selected)).toContain("*");
     expect(textOf(grid, selected)).toContain("[ok]");
     expect(textOf(grid, unselected)).not.toContain("*");
-    expect(textOf(grid, heading).trimStart().startsWith(">")).toBe(true);
   });
 
   it("G2: focus moving onto the selected row leaves its selection alone", function* () {
@@ -1487,11 +1490,12 @@ describe("REPL presentation: selection and focus are two different facts", () =>
     const { grid } = presenter;
 
     const selected = placed(observed, "entry:entry-1");
-    // The selected row keeps its marker and gains a distinct focus surface.
-    expect(inkOf(grid, selected).foreground).toBe(REPL_PALETTE.focus);
-    expect(inkOf(grid, selected).attrs).toContain(BOLD);
+    // The selected row keeps its marker, its outcome colour and its surface, and
+    // gains the weight and underline of focus.
+    expect(inkOf(grid, selected).foreground).toBe(REPL_PALETTE.success);
+    expect(inkOf(grid, selected).attrs).toEqual(expect.arrayContaining([BOLD, UNDERLINE]));
     for (let x = selected.x; x < selected.x + selected.width; x += 1) {
-      expect(grid.styleAt(x, selected.y).background).toBe(REPL_PALETTE.selectedFocusSurface);
+      expect(grid.styleAt(x, selected.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
     expect(focusedRows(observed, grid)).toEqual(["entry:entry-1"]);
     expect(textOf(grid, selected)).toContain("*");
@@ -1622,9 +1626,7 @@ describe("REPL presentation: what an updated frame leaves behind", () => {
         // what the rectangle must not show is whatever is behind it.
         const surfaces: readonly number[] = [
           REPL_PALETTE.drawerSurface,
-          REPL_PALETTE.selectedSurface,
-          REPL_PALETTE.focusSurface,
-          REPL_PALETTE.selectedFocusSurface,
+          REPL_PALETTE.highlightSurface,
           REPL_PALETTE.historySurface,
           REPL_PALETTE.fieldSurface,
           REPL_PALETTE.draftSurface,
@@ -1656,24 +1658,24 @@ describe("REPL presentation: what an updated frame leaves behind", () => {
     const grid = yield* useGrid({ columns: 160, rows: 36 });
     const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
     grid.apply(
-      encode("\u001B[0m\u001B[1m\u001B[38;2;127;211;232m\u001B[48;2;18;32;38m\u001B[1;1Hab"),
+      encode("\u001B[0m\u001B[1m\u001B[38;2;127;211;232m\u001B[48;2;48;80;94m\u001B[1;1Hab"),
     );
     expect(grid.styleAt(0, 0)).toEqual({
       foreground: REPL_PALETTE.focus,
-      background: REPL_PALETTE.selectedSurface,
+      background: REPL_PALETTE.highlightSurface,
       attrs: [BOLD],
     });
     // A reset drops the foreground and the weight and leaves the background the
     // sequence after it restates, which is exactly how a padded row arrives.
-    grid.apply(encode("\u001B[0m\u001B[48;2;18;32;38m\u001B[1;3H c"));
+    grid.apply(encode("\u001B[0m\u001B[48;2;48;80;94m\u001B[1;3H c"));
     expect(grid.styleAt(2, 0)).toEqual({
       foreground: undefined,
-      background: REPL_PALETTE.selectedSurface,
+      background: REPL_PALETTE.highlightSurface,
       attrs: [],
     });
     expect(grid.at(3, 0)).toBe("c");
     expect(grid.styledIn({ x: 0, y: 0, width: 2, height: 1 })).toEqual([
-      "a|7fd3e8|122026|1 b|7fd3e8|122026|1",
+      "a|7fd3e8|30505e|1 b|7fd3e8|30505e|1",
     ]);
   });
 });
@@ -1829,7 +1831,8 @@ describe("REPL presentation: the panes a reading is laid out in", () => {
       expect(draft.height).toBe(1);
       expect(draft.width).toBe(size.columns);
       const text = textOf(grid, draft);
-      expect(text.startsWith(">> Draft: ")).toBe(true);
+      expect(text.startsWith(" > Draft: ")).toBe(true);
+      expect(focusedRows(observed, grid)).toEqual(["footer:input"]);
       expect(text).toContain("third line");
 
       // The band keeps its own five rows and now says which band it is.
@@ -1975,7 +1978,7 @@ describe("REPL presentation: what a drawer says it is showing", () => {
     expect(inkOf(grid, value).foreground).toBe(REPL_PALETTE.string);
     expect(inkOf(grid, value).foreground).not.toBe(REPL_PALETTE.heading);
     for (let x = value.x; x < value.x + value.width; x += 1) {
-      expect(grid.styleAt(x, value.y).background).toBe(REPL_PALETTE.focusSurface);
+      expect(grid.styleAt(x, value.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
   });
 
@@ -2060,7 +2063,7 @@ describe("REPL presentation: what a drawer says it is showing", () => {
     // reader can tell what acts from what explains before reading either.
     for (const key of ["drawer:close"]) {
       const bounds = placed(observed, key);
-      expect(grid.styleAt(bounds.x, bounds.y).background).toBe(REPL_PALETTE.focusSurface);
+      expect(grid.styleAt(bounds.x, bounds.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
     // And exactly one of them is the one a keystroke reaches.
     expect(focusedRows(observed, grid)).toEqual(["drawer:close"]);
@@ -2519,10 +2522,10 @@ describe("REPL presentation: what the characters of a reading are", () => {
   });
 });
 
-describe("REPL presentation: focus marks the row without repainting it", () => {
+describe("REPL presentation: focus weights the row without repainting it", () => {
   beforeAll(() => useTempFileCompiler());
 
-  it("P1-T2: a focused draft keeps its token colours while the marker is the cyan", function* () {
+  it("P1-T2: a focused draft keeps its token colours", function* () {
     const model = yield* settledAndFailed();
     const presenter = yield* usePresenter(WIDE);
     const typed = '<Plan as="draft">{answers}</Plan>';
@@ -2536,12 +2539,10 @@ describe("REPL presentation: focus marks the row without repainting it", () => {
     const { grid } = presenter;
 
     const draft = placed(observed, "footer:input");
-    // The marker is the one cyan thing on the row, and it is a column wide.
-    expect(textOf(grid, draft).trimEnd()).toBe(`>> Draft: ${typed}`);
-    expect(grid.styleAt(draft.x, draft.y).foreground).toBe(SEMANTIC.active);
-    expect(grid.styleAt(draft.x, draft.y).attrs).toContain(REFERENCE_BOLD);
-    // Everything after it keeps the colour it had, and gains the weight focus
-    // adds: a focus that repainted the row would make all of these cyan.
+    // Nothing is written in front of the row to say it is focused.
+    expect(textOf(grid, draft).trimEnd()).toBe(` > Draft: ${typed}`);
+    // Everything keeps the colour it had, and gains the weight focus adds: a
+    // focus that repainted the row would make all of these one colour.
     expect(grid.styleAt(draft.x + 1, draft.y).foreground).toBe(SEMANTIC.src);
     expect(inkOfSpan(grid, draft, "Plan").foreground).toBe(SEMANTIC.active);
     expect(inkOfSpan(grid, draft, '"draft"').foreground).toBe(SYNTAX.str);
@@ -2932,7 +2933,7 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     expect(inkOfSpan(grid, edited, "Northstar").foreground).toBe(SEMANTIC.out);
     // The row text goes into sits on the surface that says so, whole width.
     for (let x = edited.x; x < edited.x + edited.width; x += 1) {
-      expect(grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.focusSurface);
+      expect(grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.highlightSurface);
     }
     // The second field's group reads the same way, with its own words.
     const second = placed(observed, "drawer:field:description");
@@ -2958,7 +2959,6 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     const own: readonly number[] = [
       SURFACE.drawer,
       RETAINED.selectedSurface,
-      REPL_PALETTE.focusSurface,
       SURFACE.field,
       SURFACE.input,
     ];
@@ -3181,7 +3181,7 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     expect(inks.size).toBeGreaterThan(3);
   });
 
-  it("P1-T2: an overflowing focused row keeps its cue and its roles", function* () {
+  it("P1-T2: an overflowing focused row keeps its focus and its roles", function* () {
     const model = yield* settledAndFailed();
     const presenter = yield* usePresenter(NARROW);
     // A draft wider than the narrowest supported frame, with focus on it.
@@ -3196,10 +3196,8 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const { grid } = presenter;
 
     const draft = placed(observed, "footer:input");
-    expect(textOf(grid, draft).startsWith(">> Draft: <Plan")).toBe(true);
-    // The cue is still the one cyan thing, and the row is still read.
-    expect(grid.styleAt(draft.x, draft.y).foreground).toBe(SEMANTIC.active);
-    expect(grid.styleAt(draft.x, draft.y).attrs).toContain(REFERENCE_BOLD);
+    expect(textOf(grid, draft).startsWith(" > Draft: <Plan")).toBe(true);
+    expect(focusedRows(observed, grid)).toEqual(["footer:input"]);
     expect(inkOfSpan(grid, draft, "Plan").foreground).toBe(SYNTAX.tag);
     expect(inkOfSpan(grid, draft, '"draft"').foreground).toBe(SYNTAX.str);
     expect(inkOfSpan(grid, draft, "answers").foreground).toBe(SYNTAX.ref);
@@ -3431,7 +3429,7 @@ describe("Tier TE kernel — pane roles, edges and routed outlets", () => {
             expect([where, key, grid.styleAt(placed(observed, key).x, band.y).background]).toEqual([
               where,
               key,
-              ACCEPTED_SURFACE.rightHeader,
+              key === tab.row ? REPL_PALETTE.highlightSurface : ACCEPTED_SURFACE.rightHeader,
             ]);
           }
 
@@ -4617,14 +4615,13 @@ describe("Tier UH — horizontal pane tabs and the gap above each column heading
         const presenter = yield* usePresenter(size);
         // Focus put on the tab that is *not* selected, which is the one frame
         // where a label-shaped indicator and a focus mark cannot be confused.
+        const idle = active === "tab:sidekick" ? "tab:bindings" : "tab:sidekick";
+        const state = select(stateWith({}));
+        yield* presenter.commit(
+          reading({ ...state, restore: { kind: "reveal", key: idle } }, model, NOTHING_LIVE, size),
+        );
         const observed = yield* presenter.commit(
-          reading(
-            select(stateWith({})),
-            model,
-            NOTHING_LIVE,
-            size,
-            active === "tab:sidekick" ? "tab:bindings" : "tab:sidekick",
-          ),
+          reading(state, model, NOTHING_LIVE, size, focusKeyOf(presenter)),
         );
         const { grid } = presenter;
 
@@ -4674,17 +4671,20 @@ describe("Tier UH — horizontal pane tabs and the gap above each column heading
         expect([where, header.includes("[selected]")]).toEqual([where, false]);
         expect([where, observed.keys.includes("inspection:heading")]).toEqual([where, false]);
 
-        // Which one is selected, and separately where the next keystroke lands.
-        // Two marks, on two different tabs, so neither stands in for the other.
-        const idle = active === "tab:sidekick" ? "tab:bindings" : "tab:sidekick";
+        // Which one is selected, and separately where the next keystroke lands:
+        // one surface under both, and only the focused one underlined.
         expect([where, inkOf(grid, placed(observed, active)).foreground]).toEqual([
           where,
           SEMANTIC.intro,
         ]);
-        expect([where, inkOf(grid, placed(observed, idle)).foreground]).toEqual([
-          where,
-          REPL_PALETTE.focus,
-        ]);
+        expect([where, focusedRows(observed, grid)]).toEqual([where, [idle]]);
+        for (const key of [active, idle]) {
+          expect([where, key, grid.styleAt(placed(observed, key).x, band.y).background]).toEqual([
+            where,
+            key,
+            REPL_PALETTE.highlightSurface,
+          ]);
+        }
 
         // Both are still real controls, each with a target of its own.
         for (const key of ["tab:bindings", "tab:sidekick"]) {
@@ -5289,7 +5289,7 @@ function wrappedRows(rows: readonly string[], start: string): string[] {
 
 /** The trail the Round pane is read through, wherever this size draws it. */
 function trailOf(reading: ScreenReading): string {
-  return reading.rows.filter((row) => row.includes("›")).join(" ");
+  return reading.rows.filter((row) => /› (?:Entry|Round) \d/.test(row)).join(" ");
 }
 
 /** The lines the checkpoint Draft holds, each of which the field draws as its own row. */
@@ -5614,10 +5614,10 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(focusKeyOf(presenter)).toBe("footer:input");
     expect(input).toEqual(draftBox);
     const draftHeading = regionOf(editing, "box:round-editor:heading");
-    expect(textOf(grid, draftHeading)).toContain("> New round draft");
+    expect(textOf(grid, draftHeading)).toContain("New round draft");
     expect(inkOfSpan(grid, draftHeading, "round").attrs).toContain(BOLD);
     expect(grid.styleAt(draftHeading.x + draftHeading.width - 1, draftHeading.y).background).toBe(
-      REPL_PALETTE.focusSurface,
+      REPL_PALETTE.highlightSurface,
     );
     const submit = placed(editing, "draft:send");
     const discard = placed(editing, "draft:close");
@@ -5684,7 +5684,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         // The steps are a reading somebody opened, not a property of the frame
         // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
-        expect([where, /^\s*>?\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
+        expect([where, /^\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
         yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
       }
@@ -5714,7 +5714,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // selection with room for the numbered Live.
       const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
       expect(liveLabel(withFooter)).toBeDefined();
-      expect([where, /^\s*>?\s*Round 2\s/.test(band(withFooter))]).toEqual([where, true]);
+      expect([where, /^\s*Round 2\s/.test(band(withFooter))]).toEqual([where, true]);
       expect(withFooter.shows("reading earlier")).toBe(false);
       if (size !== WIDE) {
         yield* page.resize(size);
@@ -5961,8 +5961,8 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       const key = "sessions:turn:turn:architect:1";
       const label = observed.cells.get(key) ?? "";
       const said = `${where}: ${JSON.stringify(label)}`;
-      // The cell begins in the focus marker's room, which is not the label's.
-      const drawn = label.slice(FOCUS_MARKER);
+      // The cell begins in the control's leading cells, which is not the label's.
+      const drawn = label.slice(LABEL_ROOM);
       const column = observed.regionOf("box:sidebar");
       if (observed.boundsOf(key) === undefined || column === undefined) {
         throw new Error(`${where}: this frame drew no prompt row in a Transcript column`);
@@ -6044,7 +6044,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         workspaceOf(model),
       ),
     );
-    const drawn = (key: string): string => (observed.cells.get(key) ?? "").slice(FOCUS_MARKER);
+    const drawn = (key: string): string => (observed.cells.get(key) ?? "").slice(LABEL_ROOM);
     expect([
       drawn("sessions:turn:turn:architect:1"),
       drawn("sessions:turn:turn:architect:1:text"),
@@ -6572,15 +6572,15 @@ describe("REPL presentation: the screen says what is placed", () => {
     expect(wide.shows(BINDINGS)).toBe(true);
     expect(wide.shows(SIDEKICK)).toBe(true);
     // The History map, empty: its head and the launcher, with nothing to open.
-    expect(wide.found("── HEAD", { onRow: "[exit]" })).toBe(1);
-    expect(wide.found("History", { onRow: "[exit]" })).toBe(1);
+    expect(wide.found("── HEAD", HISTORY_ROW)).toBe(1);
+    expect(wide.found("History", HISTORY_ROW)).toBe(1);
     expect(trayFound(wide, SEND)).toBe(1);
     expect(wide.found("Submit", { onRow: "Discard" })).toBe(1);
 
     const medium = yield* page.resize(MEDIUM);
     expect(medium.shows("XMD REPL")).toBe(true);
     expect(medium.shows("History")).toBe(false);
-    expect(medium.shows("> New round draft")).toBe(true);
+    expect(medium.focuses("New round draft")).toBe(true);
 
     const narrow = yield* page.resize(SMALL);
     expect(narrow.shows("XMD REPL")).toBe(true);

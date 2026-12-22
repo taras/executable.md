@@ -339,7 +339,7 @@ describe("how a REPL entry gets its repository behavior", () => {
       );
       yield* waitForQuestion(session);
       // Left at the question: this scope's teardown halts the entry, which is
-      // what leaving through `[exit]` does.
+      // what leaving through Exit REPL does.
       return yield* run.stream.readAll();
     });
 

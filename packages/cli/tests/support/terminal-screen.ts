@@ -20,6 +20,8 @@ import type { Cell, TerminalBackend } from "@termless/core";
 import { createXtermBackend } from "@termless/xtermjs";
 
 import type { ReplTerminalSize } from "../../src/repl/terminal.ts";
+import { focusedLabels } from "./focused-control.ts";
+import type { FocusedLabel } from "./focused-control.ts";
 
 /**
  * What one cell was drawn with.
@@ -62,6 +64,8 @@ export interface TerminalScreen {
   /** Every visible cell, row by row, each read as {@link at} reads it. */
   cells(): string[][];
   styleAt(column: number, row: number): CellStyle;
+  /** Every label drawn as the control holding focus. */
+  focused(): readonly FocusedLabel[];
   close(): void;
 }
 
@@ -167,6 +171,18 @@ function openScreen(initial: ReplTerminalSize): TerminalScreen {
         background: packed(cell.bg),
         attrs: ATTRIBUTES.filter(([, on]) => on(cell)).map(([code]) => code),
       };
+    },
+    focused() {
+      const from = top();
+      const screen = open();
+      const lines = Array.from({ length: size.rows }, (_, row) => screen.getRow(from + row));
+      return focusedLabels(this.cells(), (row, column) => {
+        const cell = lines[row]?.[column];
+        return {
+          surface: cell === undefined ? undefined : packed(cell.bg),
+          underlined: cell !== undefined && cell.underline !== "none" && cell.underline !== false,
+        };
+      });
     },
     close() {
       if (!closed) {

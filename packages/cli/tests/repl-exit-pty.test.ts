@@ -10,7 +10,7 @@
  * reader blocked on a real descriptor, can show that it no longer does.
  *
  * So this launches the production entrypoint for the host runtime on a pty,
- * activates `[exit]` with literal terminal bytes, and then **sends nothing more**
+ * activates `Exit REPL` with literal terminal bytes, and then **sends nothing more**
  * while leaving the pty's input open. A run that needs one more byte fails here
  * by running out of time, which is exactly what a person pressing the control and
  * watching their shell not come back experiences.
@@ -36,8 +36,12 @@ import {
 } from "@executablemd/test-support/launch";
 import { ensureDir, writeTextFile } from "@effectionx/fs";
 import { realpath } from "node:fs/promises";
-import { allocate as allocateFullPty, showing as showingFullPty } from "./support/pty.ts";
-import { click, ended as terminalExit } from "./support/repl-files-journey.ts";
+import {
+  allocate as allocateFullPty,
+  leaveRepl,
+  showing as showingFullPty,
+} from "./support/pty.ts";
+import { ended as terminalExit } from "./support/repl-files-journey.ts";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { execFile, spawn as spawnChild } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -436,9 +440,8 @@ function* scriptPty(inside: string): Operation<Pty> {
  * What the terminal shows, by replaying what was written to it.
  *
  * A buffer rather than the bytes with escapes stripped, because this renderer
- * writes *diffs*: it moves the cursor to what changed and writes only that. A
- * focus marker arrives as "go to row 30, column 13, write `>`", so the text a
- * person reads as `> [exit]` is never a run of bytes anybody sent.
+ * writes *diffs*: it moves the cursor to what changed and writes only that, so
+ * a label a person reads whole need not be a run of bytes anybody sent.
  */
 function replayed(written: string): string[] {
   const rows: string[][] = [];
@@ -650,7 +653,7 @@ describe("REPL exit: the pty child this row owns", () => {
 });
 
 describe("REPL exit: a real terminal, and nothing further typed", () => {
-  it("UI2: [exit] finishes the command with no further byte and no closed input", function* () {
+  it("UI2: Exit REPL finishes the command with no further byte and no closed input", function* () {
     const line = cliShellCommand(["repl", "--deny-all"]);
 
     yield* scoped(function* (): Operation<void> {
@@ -663,22 +666,23 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
 
       // The screen, drawn on a real terminal by the production entrypoint for
       // whichever runtime this suite is running under.
-      yield* showing(pty, "[exit]", REACH_MS);
+      yield* showing(pty, "XMD REPL", REACH_MS);
 
       // A burst first, through this runtime's own reader. One chunk of input
       // becomes many decoded keystrokes, so a reader that handed its buffer over
       // without yielding would lose the tail of it — and losing the tail of what
       // somebody typed is the kind of defect a single keypress never shows.
       yield* pty.type("\x074\r");
-      yield* showing(pty, "> New round draft", LEAVE_MS);
+      yield* showing(pty, "New round draft", LEAVE_MS);
       yield* pty.type(BURST);
       yield* showing(pty, BURST, LEAVE_MS);
 
-      // History, then Exit locally.
-      for (const bytes of ["\x078", "\x1b[C"]) {
+      // History, then the XMD REPL button after it, whose details hold the exit.
+      for (const bytes of ["\x078", "\t", "\r"]) {
         yield* pty.type(bytes);
         yield* sleep(100);
       }
+      yield* showing(pty, "Exit REPL", LEAVE_MS);
 
       // Activated. And then nothing: no byte follows, and the pty's input stays
       // open, so the only thing that can end this command is the command.
@@ -693,7 +697,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
         }
         if (Date.now() > deadline) {
           throw new Error(
-            `under ${cliRuntime()} the command never finished within ${LEAVE_MS}ms of [exit] ` +
+            `under ${cliRuntime()} the command never finished within ${LEAVE_MS}ms of Exit REPL ` +
               "being activated, with no further byte sent. That is the defect this row exists " +
               "for: teardown waited for a read nobody was going to satisfy. screen=" +
               JSON.stringify((yield* pty.shows()).map((one) => one.trimEnd())),
@@ -711,7 +715,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       // that leaves the alternate buffer, so its frame — and the location drawn
       // in that frame — would still be on the screen, which is why this is
       // asserted before the location is counted rather than instead of it.
-      expect(after).not.toContain("[exit]");
+      expect(after).not.toContain("XMD REPL");
       expect(after).not.toContain("History");
 
       // And exactly one location, which is the one the command printed for a
@@ -742,7 +746,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       const home = yield* useTempDirectory("xmd-repl-pty-");
       const pty = yield* allocate(line, home);
 
-      yield* showing(pty, "[exit]", REACH_MS);
+      yield* showing(pty, "XMD REPL", REACH_MS);
 
       // The interrupt, from wherever focus happens to be: no Tab walk and no
       // control activated, because the point of this key is that it does not
@@ -772,7 +776,7 @@ describe("REPL exit: a real terminal, and nothing further typed", () => {
       expect(status).toBe(0);
 
       const after = (yield* pty.shows()).join("\n");
-      expect(after).not.toContain("[exit]");
+      expect(after).not.toContain("XMD REPL");
       expect(after).not.toContain("History");
 
       const printed = after.match(/xmd:\/\/repl\//g) ?? [];
@@ -841,8 +845,8 @@ if (cliRuntime() !== "deno") {
             `cd ${shellQuote(project)} && ${inherited}${line}`,
             home,
           );
-          yield* showingFullPty(pty, "[exit]", 60_000);
-          yield* click(pty, "[exit]");
+          yield* showingFullPty(pty, "XMD REPL", 60_000);
+          yield* leaveRepl(pty);
           expect(yield* terminalExit(pty)).toBe(0);
           const launch = /^  (.+) repl 'xmd:\/\/repl\/[^']+'\r?$/m.exec(
             yield* pty.finalOutput(),

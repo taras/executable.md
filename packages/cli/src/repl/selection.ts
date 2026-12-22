@@ -18,7 +18,7 @@ import {
   READING_WINDOW,
   SESSIONS_WINDOW,
   SIDEKICK_WINDOW,
-  modalOpen,
+  inputHeld,
   stagedWorkspace,
   type ReplPresentationContext,
   type ReplView,
@@ -158,7 +158,7 @@ export function editorCellAt(
 
 /** Check whether a pointer press lands inside Draft or Sidekick Message. */
 export function hitEditor(frame: ReplCommittedFrame, at: ReplPointerAt): ReplEditorHit | undefined {
-  if (modalOpen(frame.view)) {
+  if (inputHeld(frame.view)) {
     return undefined;
   }
   const drawerLayer = frame.rendered.map.regionOf("box:drawer:layer");
@@ -502,7 +502,7 @@ function paneContaining(frame: ReplCommittedFrame, at: ReplPointerAt): ReadableP
       return "inspection";
     }
   }
-  if (modalOpen(frame.view)) {
+  if (inputHeld(frame.view)) {
     return undefined;
   }
   const drawerLayer = frame.rendered.map.regionOf("box:drawer:layer");

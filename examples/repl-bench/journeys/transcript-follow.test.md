@@ -15,7 +15,8 @@
               <Terminal.Type text={source} />
               <Terminal.WaitForText text="Submit" as="submit" />
               <Terminal.Click at={submit} />
-              <Terminal.WaitForText text="Ready for Round 2" />
+              <Terminal.WaitForText text="1 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.Region name="transcript">
                 <Terminal.Scroll at={{column:8,row:8}} delta={-60} />
                 <Terminal.WaitForText text="[A] event-00" as="top" />
@@ -28,7 +29,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-12\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit12" />
               <Terminal.Click at={submit12} />
-              <Terminal.WaitForText text="Ready for Round 3" />
+              <Terminal.WaitForText text="2 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Repl.Focus.Draft />
@@ -36,7 +38,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-13\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit13" />
               <Terminal.Click at={submit13} />
-              <Terminal.WaitForText text="Ready for Round 4" />
+              <Terminal.WaitForText text="3 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Terminal.Screenshot name="arrival" />
@@ -72,7 +75,8 @@
               <Terminal.Type text={source} />
               <Terminal.WaitForText text="Submit" as="submit" />
               <Terminal.Click at={submit} />
-              <Terminal.WaitForText text="Ready for Round 2" />
+              <Terminal.WaitForText text="1 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.Region name="transcript">
                 <Terminal.Scroll at={{column:8,row:8}} delta={-60} />
                 <Terminal.WaitForText text="[A] event-00" as="top" />
@@ -85,7 +89,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-12\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit12" />
               <Terminal.Click at={submit12} />
-              <Terminal.WaitForText text="Ready for Round 3" />
+              <Terminal.WaitForText text="2 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Repl.Focus.Draft />
@@ -93,7 +98,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-13\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit13" />
               <Terminal.Click at={submit13} />
-              <Terminal.WaitForText text="Ready for Round 4" />
+              <Terminal.WaitForText text="3 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Terminal.WaitForText text="jump to latest" as="jump" />
@@ -133,7 +139,8 @@
               <Terminal.Type text={source} />
               <Terminal.WaitForText text="Submit" as="submit" />
               <Terminal.Click at={submit} />
-              <Terminal.WaitForText text="Ready for Round 2" />
+              <Terminal.WaitForText text="1 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.Region name="transcript">
                 <Terminal.Scroll at={{column:8,row:8}} delta={-60} />
                 <Terminal.WaitForText text="[A] event-00" as="top" />
@@ -146,7 +153,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-12\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit12" />
               <Terminal.Click at={submit12} />
-              <Terminal.WaitForText text="Ready for Round 3" />
+              <Terminal.WaitForText text="2 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Repl.Focus.Draft />
@@ -154,7 +162,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-13\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit13" />
               <Terminal.Click at={submit13} />
-              <Terminal.WaitForText text="Ready for Round 4" />
+              <Terminal.WaitForText text="3 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.WaitForText text="[A] event-02" at={older} />
               <Terminal.WaitForText text="jump to latest" count={1} />
               <Terminal.WaitForText text="jump to latest" as="jump" />
@@ -166,7 +175,8 @@
               <Terminal.Type text={"<AgentProvider name=\"log\" defaultAgent=\"Codex\"><Session name=\"log\"><Prompt text=\"event-14\" /></Session></AgentProvider>"} />
               <Terminal.WaitForText text="Submit" as="submit14" />
               <Terminal.Click at={submit14} />
-              <Terminal.WaitForText text="Ready for Round 5" />
+              <Terminal.WaitForText text="4 Live ✓" />
+              <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
               <Terminal.Region name="transcript"><Terminal.WaitForText text="[A] event-14" /></Terminal.Region>
               <Terminal.WaitForText text="jump to latest" present={false} />
               <Terminal.Screenshot name="arrival" />
@@ -197,7 +207,8 @@
           <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="Ready for Round 2" />
+          <Terminal.WaitForText text="1 Live ✓" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Region name="transcript"><Terminal.WaitForText text="[A] parcel-first" /></Terminal.Region>
 
           <Let as="batch" value={Array.from({length:14},(_,n)=>String(n))} />
@@ -206,7 +217,8 @@
           <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="Ready for Round 3" />
+          <Terminal.WaitForText text="2 Live ✓" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Terminal.Region name="transcript">
             <Terminal.WaitForText text="[A] parcel-13" />
             <Terminal.WaitForText text="jump to latest" present={false} />
@@ -216,19 +228,21 @@
           <Terminal.WaitForText text="Codex · log" />
           <Terminal.WaitForText text="Transcript" as="tab" />
           <Terminal.Click at={tab} />
-          <Terminal.WaitForText text="> Transcript" />
-          {/* The followed bottom is admitted: parcel-5 is its first focusable row, and no Round divider is mounted */}
+          <Terminal.WaitForText text="Transcript" focused={true} />
+          {/* The followed bottom is admitted: parcel-6 is its first focusable row, and no Round divider is mounted */}
           <Terminal.Region name="transcript">
-            <Terminal.WaitForText text="[A] parcel-5" as="entry" />
-            <Terminal.WaitForText text="[A] parcel-4" present={false} />
+            <Terminal.WaitForText text="[A] parcel-6" as="entry" />
+            <Terminal.WaitForText text="[A] parcel-5" present={false} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="> [A] parcel-5" row={entry.row} />
-            <Terminal.WaitForText text="[A] parcel-5" at={entry} />
+            <Terminal.WaitForText text="Show token usage" focused={true} />
+            <Terminal.Key key="ArrowDown" />
+            <Terminal.WaitForText text="[A] parcel-6" focused={true} row={entry.row} />
+            <Terminal.WaitForText text="[A] parcel-6" at={entry} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="> [A] parcel-4" />
-            <Terminal.WaitForText text="[A] parcel-4" as="pin" />
+            <Terminal.WaitForText text="[A] parcel-5" focused={true} />
+            <Terminal.WaitForText text="[A] parcel-5" as="pin" />
           </Terminal.Region>
 
           <Let as="batch" value={["arrived"]} />
@@ -237,8 +251,9 @@
           <Terminal.Type text={'<AgentProvider name="log" defaultAgent="Codex"><Session name="log">' + batch.map(n => '<Prompt text="parcel-'+n+'" />').join("") + "</Session></AgentProvider>"} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
-          <Terminal.WaitForText text="Ready for Round 4" />
-          <Terminal.WaitForText text="[A] parcel-4" at={pin} />
+          <Terminal.WaitForText text="3 Live ✓" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="[A] parcel-5" at={pin} />
           <Terminal.WaitForText text="jump to latest" count={1} />
         </XMD.Repl>
       </Terminal>

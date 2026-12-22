@@ -1,7 +1,8 @@
 <Test name="Todo refresh configuration validates before reserving the terminal" timeout="120s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl mounted={true} todoRefresh="startup-only">
-      <Terminal.WaitForText text="Ready for Round 1" />
+      <Terminal.WaitForText text="HEAD · EMPTY" />
+      <Terminal.WaitForText text="Show token usage" />
       <Try>
         <XMD.Repl todoRefresh="startup-only"><Fail message="started a PTY" /></XMD.Repl>
         <Catch as="error"><AssertStringIncludes actual={error.message} expected="only on mounted" /></Catch>
@@ -14,10 +15,12 @@
         <XMD.Repl mounted={true} todoRefresh="startup-only" expectExit={true}><Fail message="started with PTY options" /></XMD.Repl>
         <Catch as="error"><AssertStringIncludes actual={error.message} expected="runs the current build" /></Catch>
       </Try>
-      <Terminal.WaitForText text="Ready for Round 1" />
+      <Terminal.WaitForText text="HEAD · EMPTY" />
+      <Terminal.WaitForText text="Show token usage" />
     </XMD.Repl>
     <XMD.Repl mounted={true}>
-      <Terminal.WaitForText text="Ready for Round 1" />
+      <Terminal.WaitForText text="HEAD · EMPTY" />
+      <Terminal.WaitForText text="Show token usage" />
     </XMD.Repl>
   </Terminal>
 </Test>

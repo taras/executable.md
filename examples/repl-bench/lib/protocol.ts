@@ -29,6 +29,8 @@ export const waitOptions = z.object({
   unique: z.boolean().optional(),
   bold: z.boolean().optional(),
   endOfLine: z.boolean().optional(),
+  /** Whether the text must be, or must not be, in the control drawn as holding focus. */
+  holdsFocus: z.boolean().optional(),
   /** Whether the sidekick-composer region must show keyboard focus on its edge. */
   focused: z.boolean().optional(),
 });

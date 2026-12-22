@@ -154,7 +154,7 @@ function* exchange(page: ReplPage, word: string): Operation<void> {
 
 /** Leave the command and wait for it to return. */
 function* exit(page: ReplPage): Operation<void> {
-  yield* page.press("[exit]");
+  yield* page.leave();
   yield* awaited("Exit joined", () => page.repl.outcome() !== undefined);
   expect(page.repl.outcome()?.ok).toBe(true);
 }

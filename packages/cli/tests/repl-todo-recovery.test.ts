@@ -147,7 +147,7 @@ describe("TODO logical runtime recovery", () => {
     yield* pasteDraft(page, "<Output>entry finished</Output>");
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* cleaning.operation;
     yield* intoComposer(page);
@@ -163,7 +163,7 @@ describe("TODO logical runtime recovery", () => {
     );
     expect(page.repl.fake.prompts).toEqual([]);
     release.resolve();
-    yield* page.until("entry cleanup joined", (one) => one.shows("Ready for Round 2"));
+    yield* page.until("entry cleanup joined", (one) => one.readyFor(2));
     expect(page.repl.fake.prompts).toEqual([]);
     page.repl.fake.script({ reply: "<Output>independently requested</Output>" });
     yield* intoComposer(page);

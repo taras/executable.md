@@ -141,6 +141,8 @@ import {
   queueStatusLinesOf,
   stagedWorkspace,
   workspaceHeaderLines,
+  DETAILS_BUTTON,
+  inputHeld,
   modalOpen,
   inlineInspectionOpen,
   visibleSidekickNotice,
@@ -155,7 +157,7 @@ import {
   withView,
   withWorkspace,
   workspaceOf,
-  FOCUS_MARKER,
+  LABEL_ROOM,
   selectorName,
   selectorRoomOf,
   withoutAbsentEntry,
@@ -2754,7 +2756,7 @@ function* drive(
       } else if (region === SIDEKICK_TAB_REGION.key) {
         const destination =
           route === from.route ? view : yield* inputView({ ...from, route }, view.size);
-        if (destination.refusal !== undefined || modalOpen(destination)) {
+        if (destination.refusal !== undefined || inputHeld(destination)) {
           return undefined;
         }
         const eligible = destination.sidekickTabs;
@@ -2795,7 +2797,7 @@ function* drive(
         return undefined;
       }
       const showing = yield* inputView(state, at, false);
-      if (modalOpen(showing)) {
+      if (inputHeld(showing)) {
         return undefined;
       }
       if (region === undefined) {
@@ -2814,7 +2816,7 @@ function* drive(
         rendered.size.rows !== at.rows
       ) {
         const view = yield* inputView(candidate, at, true);
-        if (view.refusal !== undefined || modalOpen(view)) {
+        if (view.refusal !== undefined || inputHeld(view)) {
           return false;
         }
         const ready = yield* prepareInput(view, yield* rendering());
@@ -2878,7 +2880,7 @@ function* drive(
         if (descriptions === undefined) {
           const destinationView = yield* inputView(candidate, view.size);
           descriptions = [];
-          if (destinationView.refusal === undefined && !modalOpen(destinationView)) {
+          if (destinationView.refusal === undefined && !inputHeld(destinationView)) {
             const frame = yield* prepareInput(destinationView, yield* rendering());
             if (!frame.ok) {
               throw frame.error;
@@ -2929,9 +2931,21 @@ function* drive(
       | undefined;
 
     function* act(event: ReplInputEvent): Operation<boolean> {
+      // The button stays where it was while its details are open in front of it,
+      // and pressing it again puts them away.
+      if (
+        event.kind === "pointer" &&
+        state.details === true &&
+        event.target === committedFrame?.nodeByKey.get(DETAILS_BUTTON)
+      ) {
+        state = { ...state, details: undefined };
+        yield* remount();
+        return false;
+      }
       if (
         event.kind === "key" &&
         event.key === "Escape" &&
+        state.details !== true &&
         state.sidekickNotice !== undefined &&
         state.sidekickNotice.decision === undefined
       ) {
@@ -2949,6 +2963,7 @@ function* drive(
       if (
         event.kind === "key" &&
         event.key === "Escape" &&
+        state.details !== true &&
         state.inspection !== undefined &&
         state.conversationReturn === undefined &&
         inlineInspectionOpen(yield* inputView(state, yield* screen.size()))
@@ -3034,7 +3049,7 @@ function* drive(
       }
       if (action?.kind === "select-sidekick-tab") {
         const showing = yield* inputView(state, yield* screen.size(), false);
-        if (!sidekickTabsEligible(showing) || !tabsById.has(action.tab) || modalOpen(showing)) {
+        if (!sidekickTabsEligible(showing) || !tabsById.has(action.tab) || inputHeld(showing)) {
           return false;
         }
       }
@@ -3748,14 +3763,27 @@ function* drive(
           presenting?.kind === "configure")
           ? shortcutRoute(state.route, MESSAGE_REGION.key, true)
           : state.route;
-      const candidate = route === state.route ? state : { ...state, route };
+      // Another drawer size can place the same option on a different row. Read
+      // from the frame on screen, because the terminal may change size before
+      // its resize event is taken and a frame drawn between the two must not
+      // drop the option holding focus.
+      const holding = keyOfFocus(tree);
+      const restore =
+        state.restore === undefined &&
+        rendered !== undefined &&
+        (rendered.size.columns !== at.columns || rendered.size.rows !== at.rows) &&
+        holding?.startsWith("drawer:permission:") === true
+          ? Object.freeze({ kind: "reveal" as const, key: holding })
+          : state.restore;
+      const candidate =
+        route === state.route && restore === state.restore ? state : { ...state, route, restore };
       const rawView =
         broken === undefined
           ? build(candidate, reading, at, sidekickReading(state))
           : refusedView(state, broken, at, focused);
       const view = tabs.length === 0 ? rawView : withTabs(rawView, true);
       const canShowHints =
-        view.refusal === undefined && profileFor(at) !== "too-small" && !modalOpen(view);
+        view.refusal === undefined && profileFor(at) !== "too-small" && !inputHeld(view);
       const focusHints = focusPrefix && canShowHints ? yield* offeredShortcuts(view) : undefined;
       return withView(view, {
         // The inherited renderer has already drawn startup. The live tree still
@@ -4033,10 +4061,6 @@ function* drive(
           activeDrag = undefined;
           renderer?.resize(wake.event.size);
           renderer?.invalidate();
-          // The new drawer width can place the same option on a different row.
-          if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
-            state = { ...state, restore: { kind: "reveal", key: focused } };
-          }
         } else if (wake.event.kind === "wheel") {
           skipFrame = false;
           activeDrag = undefined;
@@ -4217,7 +4241,7 @@ function* drive(
           }
           if (prefixed && delivered.kind === "key" && delivered.key === "Escape") {
             const size = yield* screen.size();
-            if (profileFor(size) !== "too-small" && !modalOpen(yield* inputView(state, size))) {
+            if (profileFor(size) !== "too-small" && !inputHeld(yield* inputView(state, size))) {
               continue;
             }
           }
@@ -5113,6 +5137,7 @@ function savedTurnRows(
           : Object.freeze(controls.get(`${turn.conversation}:${own}`) ?? []),
       title: titleOf(turn.asked, turn.title),
       state: savedState(turn),
+      usage: turn.usage,
       usageLine: turnUsage(turn.usage),
       running: false,
       failed,
@@ -6603,7 +6628,7 @@ export function* commitReplFrame(
   const hover = overlay?.followHover;
   if (
     follow &&
-    !modalOpen(view) &&
+    !inputHeld(view) &&
     view.model.entries.at(-1)?.terminal === undefined &&
     nodeByKey.has("work:follow") &&
     (keyOfFocus(tree) === "work:follow" ||
@@ -6963,7 +6988,7 @@ export function* prepareFrame(
     tabTextWidth = available;
     for (const control of list.controls ?? []) {
       const width = widthOf(first.value, tabControlProbe(control.name));
-      if (width < 1 || tabTextWidth - width - 1 <= FOCUS_MARKER) {
+      if (width < 1 || tabTextWidth - width - 1 <= LABEL_ROOM) {
         break;
       }
       tabControls.set(control.name, width);
@@ -6975,7 +7000,7 @@ export function* prepareFrame(
     const fitted = yield* view.fitTabList(
       plugin.id,
       list,
-      Math.max(0, tabTextWidth - FOCUS_MARKER),
+      Math.max(0, tabTextWidth - LABEL_ROOM),
       view.size,
       renderer,
     );
@@ -7753,7 +7778,7 @@ export function* prepareFrame(
     const prefix = yield* fitCells(
       renderer,
       view.size,
-      fieldLabel(prompt, focused),
+      fieldLabel(prompt),
       "",
       Number.POSITIVE_INFINITY,
     );

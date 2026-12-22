@@ -544,7 +544,7 @@ describe("mounted asset import", () => {
       if (origin === "Stop") {
         yield* stopSidekick(page);
       } else {
-        yield* page.press("[exit]");
+        yield* page.leave();
       }
       yield* joining.operation;
       expect(repl.outcome()).toBeUndefined();
@@ -783,7 +783,7 @@ describe("asset import acknowledgement and independent owners", () => {
     );
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("entry question", (one) => one.shows("[answer]"));
     page.repl.fake.script({ reply: invocation(source, "assets/never.bin") });

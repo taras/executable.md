@@ -1478,9 +1478,9 @@ describe("Tier CFG — Configure in the Sidekick's pane", () => {
     // Reached by real traversal from wherever that scrolling left focus.
     const closing = function* (): Operation<void> {
       yield* page.key("Tab");
-      yield* page.until("Apply focused", (one) => one.shows(">Apply"));
+      yield* page.until("Apply focused", (one) => one.focuses("Apply"));
       yield* page.key("Tab");
-      yield* page.until("Close focused", (one) => one.shows(">Close"));
+      yield* page.until("Close focused", (one) => one.focuses("Close"));
       yield* page.key("Enter");
       yield* drawerGone(page);
     };
@@ -1844,7 +1844,7 @@ describe("Tier CFG — replacing the Sidekick's agent", () => {
       if (active === undefined) {
         throw new Error("expected an active Sidekick conversation to pin");
       }
-      yield* first.press("[exit]");
+      yield* first.leave();
       yield* awaited("the first command returning", () => first.repl.outcome() !== undefined);
       return `xmd://repl/${execution}/entries?sidekick=${encodeURIComponent(active)}`;
     });
@@ -2317,7 +2317,7 @@ describe("Tier TE — the two configured agents each do their own work", () => {
     yield* pasteDraft(page, ASKING);
     yield* page.key("Tab");
     yield* page.key("Tab");
-    yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+    yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
     yield* page.key("Enter");
     yield* page.until("the entry's own Agent answering", (one) => one.shows(ANSWERED));
 

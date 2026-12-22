@@ -25,8 +25,9 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
-      <Terminal.WaitForText text="No Round yet" as="round" />
-      <AssertEquals actual={round.row > composer.row} expected={true} />
+      <Terminal.WaitForText text="HEAD · EMPTY" row={19} as="history" />
+      <AssertEquals actual={history.row > composer.row} expected={true} />
+      <Terminal.WaitForText text="No Round yet" present={false} />
       <Terminal.WaitForText text="Transcript" row={1} present={false} />
       <Terminal.WaitForText text="History" row={19} />
       <Terminal.Screenshot name="layout-narrow" />
@@ -50,9 +51,9 @@
       <Terminal.WaitForText text="☐ Reproduce checkout" />
       <Terminal.Screenshot name="todo-four-open" />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> +" />
+      <Terminal.WaitForText text="+" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="> ☐ Reproduce checkout" />
+      <Terminal.WaitForText text="☐ Reproduce checkout" focused={true} />
       <Terminal.Type text=" " />
       <Terminal.WaitForText text="☑ Reproduce checkout" />
       <Terminal.WaitForText text="TODO 3" />
@@ -133,7 +134,7 @@
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
         <Terminal.Key key="Alt+ArrowUp" />
-        <Terminal.WaitForText text="> X" row={last.row} />
+        <Terminal.WaitForText text="X" focused={true} row={last.row} />
         <Terminal.Screenshot name="keyboard-queue-removal" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Compare the parcel image." present={false} />

@@ -9,7 +9,7 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { scoped, sleep } from "effection";
 import type { Operation } from "effection";
-import { useReplPage } from "./support/repl-page.ts";
+import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
 import type { ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
 import {
   draftHolds,
@@ -87,7 +87,7 @@ function transcriptCell(page: ReplPage): ScreenCell {
   throw new Error(`no Transcript turn row: ${page.describe()}`);
 }
 
-// The footer row inline History draws on, beside [exit].
+// The footer row inline History draws on.
 function band(reading: ScreenReading): string {
   return reading.rows.at(-1) ?? "";
 }
@@ -107,23 +107,23 @@ describe("wheel bursts in one input chunk", () => {
     const page = yield* useReplPage({ size: SIZE });
     yield* generateTypingHistory(page, 120, 1);
     const numbers = (one: ScreenReading) =>
-      [...band(one).matchAll(/(?:^|\s|>)(\d+) \S(?=\s|$)/g)].map((found) => Number(found[1]));
+      [...band(one).matchAll(/(?:^|\s)(\d+) \S(?=\s|$)/g)].map((found) => Number(found[1]));
     for (const size of [SIZE, { columns: 120, rows: 30 }, { columns: 72, rows: 20 }]) {
       if (size !== SIZE) {
         yield* page.resize(size);
       }
       expect(footerHeading(page.screen())).toBe("History");
       expect(liveLabel(page.screen())).toBe("120 Live");
-      expect(page.screen().shows("[exit]")).toBe(true);
+      expect(page.screen().shows("XMD REPL")).toBe(true);
       // The pointer on the heading focuses a number and reads nothing.
-      yield* page.press("History", { onRow: "[exit]" });
-      yield* page.until("a Round number focused", (one) => />\s*\d+ \S/.test(band(one)));
+      yield* page.press("History", HISTORY_ROW);
+      yield* page.until("a Round number focused", (one) => /^\d+ \S/.test(one.focusedAt(-1) ?? ""));
       // The newest Round is Live alone, so the numbers stop before it; the older
       // page control shows the page before this one.
       const shown = numbers(page.screen());
       expect(shown.length).toBeGreaterThan(0);
       expect(shown.includes(120)).toBe(false);
-      yield* page.press("‹", { onRow: "[exit]" });
+      yield* page.press("‹", HISTORY_ROW);
       yield* page.until("the older page", (one) => Math.max(...numbers(one)) < Math.min(...shown));
       // The keyboard reaches the same heading, which focuses a number again.
       for (let stop = 0; stop < 30 && !headingFocused(page.screen()); stop++) {
@@ -132,7 +132,9 @@ describe("wheel bursts in one input chunk", () => {
       }
       expect(headingFocused(page.screen())).toBe(true);
       yield* page.key("Enter");
-      yield* page.until("keyboard reaches a number", (one) => />\s*\d+ \S/.test(band(one)));
+      yield* page.until("keyboard reaches a number", (one) =>
+        /^\d+ \S/.test(one.focusedAt(-1) ?? ""),
+      );
     }
   });
 
@@ -248,7 +250,9 @@ describe("wheel bursts in one input chunk", () => {
     yield* page.key("Tab");
     yield* page.until("History focused", headingFocused);
     yield* page.key("Tab");
-    yield* page.until("Sessions tab focused", (one) => one.shows("> Sessions"));
+    yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
+    yield* page.key("Tab");
+    yield* page.until("Sessions tab focused", (one) => one.focuses("Sessions"));
     yield* sleep(60);
     const cell = transcriptCell(page);
     const chat = paneLines(page.screen());
@@ -269,6 +273,6 @@ describe("wheel bursts in one input chunk", () => {
     yield* burst(page, "down", cell, 20);
     expect(page.screen().rows).toEqual(bottom);
     expect(paneLines(page.screen())).toEqual(chat);
-    expect(page.screen().shows("> Sessions")).toBe(true);
+    expect(page.screen().focuses("Sessions")).toBe(true);
   });
 });

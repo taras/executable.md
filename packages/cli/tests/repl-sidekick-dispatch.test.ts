@@ -23,6 +23,7 @@ import { awaited, awaitedFact } from "./support/mounted-repl.ts";
 import { settledReading } from "./support/mounted-history.ts";
 import { useReplDecoder } from "../src/repl/input.ts";
 import { useReplPage } from "./support/repl-page.ts";
+import type { ScreenReading } from "./support/repl-page.ts";
 import {
   asked,
   sendMessage,
@@ -450,37 +451,28 @@ describe("shared Sidekick dispatch", () => {
       (one) => !one.shows("waiting-00") && one.shows("waiting-01"),
     );
     yield* queueComposer(page);
-    for (
-      let step = 0;
-      step < 8 &&
-      !page.screen().rows.some((row) => row.includes("waiting-") && row.includes("> X"));
-      step += 1
-    ) {
+    // Which queued message's withdrawal holds focus, by the message drawn beside it.
+    const withdrawing = (one: ScreenReading): number | undefined => {
+      const at = one.focused.find((label) => label.text.trim() === "X");
+      const beside = at === undefined ? undefined : /waiting-(\d+)/.exec(one.rows[at.row]);
+      return beside === null || beside === undefined ? undefined : Number(beside[1]);
+    };
+    for (let step = 0; step < 8 && withdrawing(page.screen()) === undefined; step += 1) {
       const before = page.screen().index;
       yield* page.key("Alt+ArrowUp");
       yield* page.until("local focus step", (one) => one.index > before);
     }
-    yield* page.until("queue focus", (one) =>
-      one.rows.some((row) => row.includes("waiting-") && row.includes("> X")),
+    const queued = withdrawing(
+      yield* page.until("queue focus", (one) => withdrawing(one) !== undefined),
     );
-    const focusedRow = page
-      .screen()
-      .rows.find((row) => row.includes("waiting-") && row.includes("> X"));
-    const match = /waiting-(\d+)/.exec(focusedRow ?? "");
-    if (match === null) {
+    if (queued === undefined) {
       throw new Error("focused queue control missing");
     }
-    for (let at = Number(match[1]) + 1; at < 16; at += 1) {
+    for (let at = queued + 1; at < 16; at += 1) {
       yield* page.key("Alt+ArrowDown");
-      yield* page.until("next logical queue control", (one) =>
-        one.rows.some(
-          (row) => row.includes(`waiting-${String(at).padStart(2, "0")}`) && row.includes("> X"),
-        ),
-      );
+      yield* page.until("next logical queue control", (one) => withdrawing(one) === at);
     }
-    yield* page.until("last pending control revealed", (one) =>
-      one.rows.some((row) => row.includes("waiting-15") && row.includes("> X")),
-    );
+    yield* page.until("last pending control revealed", (one) => withdrawing(one) === 15);
     const focused = page.screen().locate("waiting-15");
     yield* page.wheel("up", focused);
     const before = page.screen().index;
@@ -507,7 +499,7 @@ describe("shared Sidekick dispatch", () => {
       page.screen().rows.flatMap((row) => row.match(/waiting-\d+/)?.[0] ?? []);
     const beforeSwitch = visibleWaiting();
     yield* page.press("TODO");
-    yield* page.until("TODO opens without moving the queue", (one) => one.shows("> TODO"));
+    yield* page.until("TODO opens without moving the queue", (one) => one.focuses("TODO"));
     expect(visibleWaiting()).toEqual(beforeSwitch);
     yield* page.press("SIDEKICK", { onRow: "TODO" });
     yield* page.until("Message returns with the same queue", (one) => composerFocused(one));

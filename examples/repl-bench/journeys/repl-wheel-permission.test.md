@@ -6,33 +6,33 @@
     <ReplBench.WaitForText text="</AgentProvider>" />
     <ReplBench.Key key="Tab" />
     <ReplBench.Key key="Tab" />
-    <ReplBench.WaitForText text=">Submit" />
+    <ReplBench.WaitForText text="Submit" focused={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Choice 00" />
-    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.WaitForText text="Choice" focused={true} present={false} />
     <ReplBench.Key key="ArrowDown" />
-    <ReplBench.WaitForText text=">Choice 00" as="first" />
+    <ReplBench.WaitForText text="Choice 00" focused={true} as="first" />
     <ReplBench.WaitForText text="Permission prose 00" present={false} />
     <ReplBench.Scroll delta={8} at={first} />
-    <ReplBench.WaitForText text=">Choice 00" at={first} />
+    <ReplBench.WaitForText text="Choice 00" focused={true} at={first} />
     <Each in={Array.from({length:99},(_,step)=>step+1)} let="choice">
       <ReplBench.Key key="ArrowDown" />
-      <ReplBench.WaitForText text={">Choice "+String(choice).padStart(2,"0")} />
+      <ReplBench.WaitForText text={"Choice "+String(choice).padStart(2,"0")} focused={true} />
     </Each>
     <ReplBench.Resize columns={160} rows={30} />
     <ReplBench.Key key="ArrowLeft" />
-    <ReplBench.WaitForText text=">Choice 98" />
+    <ReplBench.WaitForText text="Choice 98" focused={true} />
     <ReplBench.Resize columns={124} rows={30} />
     <ReplBench.Key key="ArrowRight" />
-    <ReplBench.WaitForText text=">Choice 99" />
+    <ReplBench.WaitForText text="Choice 99" focused={true} />
     <Each in={Array.from({length:99},(_,step)=>98-step)} let="choice">
       <ReplBench.Key key="ArrowUp" />
-      <ReplBench.WaitForText text={">Choice "+String(choice).padStart(2,"0")} />
+      <ReplBench.WaitForText text={"Choice "+String(choice).padStart(2,"0")} focused={true} />
     </Each>
     <Each in={[1,2,3,4,5,6,7,8]} let="page">
       <ReplBench.Key key="PageUp" />
     </Each>
-    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.WaitForText text="Choice" focused={true} present={false} />
     <ReplBench.WaitForText text="Tab regions" present={false} />
     <ReplBench.WaitForText text="Permission prose 01" as="prose" />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
@@ -46,7 +46,7 @@
     <ReplBench.Scroll delta={-1} at={prose} />
     <ReplBench.WaitForText text="Permission prose 01" at={prose} />
     <ReplBench.WaitForText text="Permission prose 00" at={{row:prose.row-1,column:prose.column}} />
-    <ReplBench.WaitForText text=">Choice" present={false} />
+    <ReplBench.WaitForText text="Choice" focused={true} present={false} />
     <ReplBench.WaitForText text="Enter decides" present={false} />
     <ReplBench.Scroll delta={80} at={prose} />
     <ReplBench.WaitForText text="Choice 99" />
@@ -75,7 +75,8 @@
     </Each>
     <ReplBench.WaitForText text="Choice 99" at={last} />
     <ReplBench.Click at={last} />
-    <ReplBench.WaitForText text="Ready for Round 2" />
+    <ReplBench.WaitForText text="1 Live ✓" />
+    <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
     <ReplBench.WaitForText text="Source" as="output" />
     <ReplBench.WaitForText text="Permission prompt completed." row={output.row+2} />
     <ReplBench.WaitForText text="completed" row={1} />

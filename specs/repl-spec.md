@@ -563,10 +563,12 @@ were — so a question is reachable from either surface without the screen movin
 on its own first. A location naming that drawer beside Sessions, beside an earlier
 history position, or beside an entry that has already settled is refused.
 
-Press Enter on `[exit]` to leave. It is on the screen in every state — while an
-entry runs, while a question or a request waits, and while an earlier position is
-being read — and while a drawer is open it belongs to that drawer, so it is
-reachable without reaching past the modal. Leaving is lifecycle and nothing else:
+Open **XMD REPL**, at the upper left, and press Enter on **Exit REPL** to leave.
+The button is on the screen in every state — while an entry runs, while a
+question or a request waits, and while an earlier position is being read — and
+while a drawer is open it belongs to that drawer, so it is reachable without
+reaching past the modal. See [the frame's upper-left corner](#the-upper-left-corner).
+Leaving is lifecycle and nothing else:
 it answers no question, decides no permission request, and appends no close, no
 cancellation and no audit. An entry whose root never closed stays unfinished,
 because that is what it is. The command cancels and joins everything it owns,
@@ -1204,14 +1206,21 @@ record rather than a second row beside it. Entry rows and Sidekick rows are
 never merged, whatever they have in common: they have different owners, so an
 equal provider conversation or an equal turn number leaves two rows.
 
-Show token usage starts unchecked in the identity row. Click it or focus it
-from the History controls and press Space or Enter. The setting follows the
+The Sessions and Transcript pane names the active session under its tabs, with
+**Show token usage** beside it, or on the row below where both do not fit. The
+control keeps its place whether usage is shown or not, and while a Sessions
+filter is active. At narrow sizes it is part of the Sessions outlet, reached by
+the surface bar or the Sessions and Transcript shortcuts.
+
+Show token usage starts unchecked. Click it, or focus it with Down from either
+tab, and press Space or Enter. The setting follows the
 current REPL through navigation and resizing. Every new invocation starts
 unchecked, including when it opens a saved location. The checkbox changes the
 presentation without starting provider work or writing history.
 
-When checked, saved Sidekick turns show reported token usage beside their
-recording and outcome in the Sidekick conversation and its saved turn readings. A failed or cancelled Prompt, a
+When checked, each saved turn in the Transcript shows its reported token usage
+beneath it, and saved Sidekick turns show it beside their recording and outcome
+in the saved turn readings. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token
@@ -1226,11 +1235,11 @@ other reported views with unknown coverage. Missing counters stay unknown.
 Cached and reasoning counters stay in the source detail. A reported total is
 shown in place of the input and output breakdown when both are missing.
 
-The Sidekick total uses every saved Sidekick turn in the retained owner history,
-once per conversation and turn, across all selections. In the chat pane it
-appears above the composer controls, which keep their own rows. It sums each counter
-independently, identifies partial and unknown coverage and counts unavailable
-and uncountable turns separately. The associated entry outcome shows an Entry
+The Session total sits at the foot of the same pane. It uses every saved
+Sidekick turn in the retained owner history and every retained entry Prompt in
+the selected prefix, once each, whichever conversation is selected. It sums each
+counter independently, identifies partial and unknown coverage and counts
+unavailable and uncountable turns separately. The associated entry outcome shows an Entry
 agents summary of that entry's retained Prompts when its terminal is present in
 the selected prefix. The same counter rules apply to that summary. Reopening,
 replay and presentation read retained facts without starting provider work or
@@ -1648,7 +1657,7 @@ modal it interrupted; entry
 question close discards its values, Sidekick question close keeps them, and
 Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late
-restoration. The rows below the body stay where they are — `[exit]` stays
+restoration. The rows around the body stay where they are — **XMD REPL** stays
 reachable from inside an open drawer, where it belongs to that drawer. History
 offers no launcher while a modal is open.
 
@@ -1688,8 +1697,9 @@ following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
 
-Outside drawers, the identity header explains readiness and the next available
-action. The Round editor heading reads **New round draft**. Other focus destinations remain available
+Outside drawers, the identity header explains whatever keeps the next Round from
+starting and the action available, and says nothing once the next Round may
+start. The Round editor heading reads **New round draft**. Other focus destinations remain available
 through the existing Tab traversal and Ctrl+G hints.
 
 The Round editor holds this execution's next document. Its Submit runs that
@@ -1728,13 +1738,14 @@ readings are rows of text that have to be legible whole: `completed, not
 recorded yet` is the longest state a turn carries and `All conversations
 (filtered)` the widest control, and a row that cut a turn's state in half would
 say something untrue. Thirty-six leaves thirty-two inside the body's gutter and
-thirty past the focus marker, which is the room the column had before it was
+thirty past the control's leading cell, which is the room the column had before it was
 inset — so the same rows fit, at the medium profile as well as the wide one.
 
 The reading has no window buttons or extra Tab stops. Wheel input and the
 reading's keyboard navigation move its content. Meaningful navigation controls
 keep their pane's surface, while Send, Stop, Apply, footer actions and drawer
-choices keep the draft's action surface. Focus remains the marker and foreground.
+choices keep the draft's action surface. Focus is the
+[highlight surface with a bold, underlined label](#what-the-emphasis-says).
 
 Every shared column's body sits two cells in from its pane on each side: the
 Sidekick's chat viewport, composer and announcements; the
@@ -1762,16 +1773,16 @@ and **Send**. While Sidekick is working, the order is **Stop**, `∞`,
 **Enqueue**. The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
 is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
-where it has focus. It takes three cells — its marker cell, the glyph and one
+where it has focus. It takes three cells — a blank cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from each button.
 Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
 on either side of the full title. The composer action ends the row when
 `jump to latest` is absent. Stop's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
-when the composer is empty. Focus puts the marker in a control's first cell
-and the focus surface over its cells, so nothing moves.
+when the composer is empty. Focus puts the highlight surface under a control's
+cells and changes none of its text, so nothing moves.
 The box is a thin edge around the message, with no heading,
-label or focus marker of its own: the edge is the focus mark, cyan while Message
+label or focus styling of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
 edge at the box's measured inner width. For editable-cell pointer focus, see
 [pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick)
@@ -1921,7 +1932,7 @@ appended: the history file is byte-identical before and after a cold run.
 
 ## How this command ends
 
-A connected child UI ends with `[detach]`, terminal EOF or connection loss.
+A connected child UI ends with **Detach REPL**, terminal EOF or connection loss.
 Each joins its UI readers, terminal modes, rendering, frame demand and exclusive
 lease. The parent-owned root and independently admitted work continue; reattachment
 shows current state without replaying acknowledged effects. In the owning parent,
@@ -1934,7 +1945,7 @@ Parent registration waits until the child's root, exact selected Sidekick
 conversation and private endpoint are ready. Before that transfer, creator
 cancellation joins startup rather than leaving an unregistered child alive.
 
-Activating `[exit]`, pressing Control-C, Escape on the too-small refusal, EOF, a
+Activating **Exit REPL**, pressing Control-C, Escape on the too-small refusal, EOF, a
 renderer that cannot present, a terminal that fails mid-read and a cancelled
 command scope all end the same way: the owner cancels and joins every Prompt, provider task, pending
 permission operation, observer and frame subscription it started, appends nothing
@@ -1953,7 +1964,7 @@ text, where it clears the message and the command goes on. Everywhere else no
 mounted control handles the key, and the command answers it as leaving: ending is
 a lifecycle outcome its owner decides. That includes a Message holding text behind
 a drawer or on a reading that is not shown, because it does not have the focus, and
-an attached child UI, where leaving detaches it as `[detach]` does. A burst that
+an attached child UI, where leaving detaches it as **Detach REPL** does. A burst that
 clears and then leaves acts on nothing after the leaving keystroke.
 
 Control-C therefore leaves both screens a running command can be sitting on, and
@@ -1976,9 +1987,11 @@ reopen command. Leaving during restoration joins the active attempt and
 prevents a live frame from that attempt. The history refusal remains whole,
 including when part of the journal projected before the failure.
 
-`[exit]` stays on the action row regardless, because leaving has to be a control a
-person can see rather than a key they have to know — and because a pointer reaches
-a control and reaches no keystroke.
+**Exit REPL** stays one visible control away regardless, because leaving has to
+be something a person can find rather than a key they have to know — and because a
+pointer reaches a control and reaches no keystroke. A screen shown before the
+workspace, such as a refused location, a restoration in progress or a project
+review, has no **XMD REPL** button and keeps its own `[exit]`.
 
 Leaving takes no further keystroke. The terminal's bytes arrive on a stream the
 command owns, and releasing it cancels the read it was holding rather than asking
@@ -2031,13 +2044,31 @@ show no success receipt. Receipt expiry removes only the overlay and leaves
 content bounds, scroll position, focus, unsent drafts and footer controls
 unchanged.
 
+## The upper-left corner
+
+**XMD REPL** is the first text on the screen. It, the **Sessions** tab and the
+active session below them start in one column. It is a control: click it, or reach
+it with Tab after History, and press Enter or Space.
+
+It opens the session's details directly below itself, aligned to its left edge.
+The details hold the whole session ID and **Exit REPL**, which an attached child
+UI shows as **Detach REPL**. Focus goes to **Exit REPL**. Escape or a second click
+on **XMD REPL** closes the details and returns focus to where it was. Opening and
+closing them moves nothing else, changes no location, and leaves the work, the
+draft and any open drawer as they were. A permission request that arrives while
+they are open waits until they close.
+
+The details open the same way over a running Round, a drawer, a question and a
+permission request, and leaving from there is the same leaving: an unanswered
+question stays unanswered and an unfinished entry stays unfinished.
+
 ## What the screen does at each size
 
 | terminal | what it shows |
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by compact History on the last row, with a chosen Round's steps line directly above it while it is open |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar and Sidekick's compact selected-entry row, when present, are directly above History, with a chosen Round's steps line between them and History while it is open. The identity header shows execution status across all three outlets. |
+| `72x20` and larger | One full-width routed surface below Sessions, Entries and Sidekick. History is the final row when visible. The Entries round bar, when present, is directly above History, with a chosen Round's steps line between it and History while it is open. History names the selected Round and its outcome in every outlet, and nothing repeats them above it. The identity header shows execution status across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2173,12 +2204,12 @@ reading. The next draft opens empty. See the [Round editor acceptance scenarios]
 
 At 160×36, while the editor is open, History marks the open draft with a
 pencil and places the single **+ New Round** at its far right. History also
-holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden footer and its steps line contribute no focus targets, and Live is a header control only while an older Round is read. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
+holds it while an inspection covers the Round pane. At 120×30 and 72×20 the editor gains the row otherwise reserved for History. The hidden History row and its steps line contribute no focus targets, and Live is a header control only while an older Round is read. Use the Round focus shortcut to leave the editor with the draft intact, then focus History. Reopening the draft restores its text and caret. Resizing
 preserves text, focus and caret.
 
 Idle Submit admits the document once, closes the editor, and shows the
 admitted work with the heading **Round n · running** before its first Output.
-The compact editor keeps Exit (or Detach) and the current session actions
+The compact editor keeps **XMD REPL** and the current session actions
 reachable, including Pause during preparation, Continue while paused, and
 Answer for a waiting question. At 120×30 these controls sit in the identity
 header. At 72×20 they sit to the left of the draft actions while editing.
@@ -2360,8 +2391,7 @@ opens steps from the heading or innermost breadcrumb. The numbers then offer
 every earlier Round admitted by the prefix, including those without session
 activity. Choosing one or a step keeps the checkpoint and starts no work. A screen with a
 modal open offers no heading. Where no heading is offered, the History shortcut
-is unavailable; it never focuses `[exit]` or token usage in the heading's
-place. No trailing
+is unavailable; it never focuses another control in the heading's place. No trailing
 History link is shown.
 
 When History is visible, its contextual controls sit at the right of the row, side by side, each
@@ -2397,11 +2427,11 @@ its existing map, head or frozen-position label, and admitted actions.
 
 ## What the screen says the execution is doing
 
-The identity header shows execution readiness and any action needed to proceed,
-using compact wording at 72×20. Reserve space for the meaningful state and next
-action before fitting the session identifier. Keep the usage control reachable.
-A visible execution action refusal appears within the header, wrapping at the
-measured width as needed. Keep readiness visible during a refusal. The refusal
+The identity header shows what the execution is doing and any action needed to
+proceed, using compact wording at 72×20. Once the next Round may start there is
+nothing to act on, so the header holds **XMD REPL** alone. A visible execution
+action refusal appears within the header, wrapping at the
+measured width as needed. Keep the execution's state visible during a refusal. The refusal
 gives the reason and any available recovery. When the refusal exceeds the
 header's available rows, the header shows which rows are visible and wheel
 scrolling over the refusal reveals the remaining rows without moving focus.
@@ -2412,7 +2442,8 @@ settles, while the task that produced it is still coming down, and a submission
 taken in that window has nowhere to go. So there is a state between "settled" and
 "ready" — the close is retained, the entry's task has not been joined, and no
 successor may start yet. It resolves without anybody typing: when the teardown
-finishes, the header says the next entry may start.
+finishes, the header goes quiet and the newest Round carries its outcome in
+History.
 
 The states a person can tell apart: no entry yet; an entry running; an entry
 waiting for an answer; an entry waiting for a permission; an entry whose close is
@@ -2481,20 +2512,22 @@ than as the first line of it. The rule between two columns and the rule that
 closes a header or opens the footer are different readings and are drawn
 differently. A header's own edge is a row of the screen, taken out of the band
 the title sits in and measured there, so a column with a title holds one row
-fewer of its reading than a column without one — and the footer keeps readiness and compact History
-at every supported size, because that edge is the header's and not the footer's. None of this is needed to operate the screen. Where
-focus is, what the execution is doing and which of the two inputs you are typing
-into are each said in text as well, so a terminal that ignores colour loses
-nothing you need. The two pane tabs are the one exception: which of them is
+fewer of its reading than a column without one — and compact History keeps its row
+at every supported size, because that edge is the header's and not History's. None of this is needed to operate the screen. Where
+focus is stays legible as a bold, underlined label, and what the execution is
+doing and which of the two inputs you are typing into are said in text as well,
+so a terminal that ignores colour loses nothing you need. The two pane tabs are the one exception: which of them is
 selected is their styling, because the heading of the reading you are looking at
 should not also spell out that you are looking at it. Which reading is showing is
 legible without colour from the pane itself — the Sidekick's body is the box its
 messages are typed into, and Bindings has none.
 
-The focused control has a distinct background across its measured width and a
-bold, underlined label. A focused selected row has its own background and keeps
-its selection marker. As focus moves, a selected row returns to its selected
-background. The focus cue is the same after Tab, Shift+Tab and a direct shortcut.
+Active tabs, selected links and focused controls share one blue highlight. The
+focused control has it across its measured width under a bold, underlined label,
+and nothing is written in front of that label. A selected control has the
+highlight without the underline, so focus on it is still visible, and it returns
+to that appearance as focus moves. The focus cue is the same after Tab, Shift+Tab
+and a direct shortcut.
 
 Source and JSON are read character by character. In a draft, in a read-only
 source row and in the source a question shows you, a heading, the characters that
@@ -2510,7 +2543,7 @@ one, not because some text happens to begin with a brace.
 
 A reading of this screen with the colour thrown away loses nothing it needs. An
 outcome is spelled `[ok]` or `[err]`, a selected row keeps its `*`, a focused
-control keeps its `>`, the round bar says `draft` while the editor is open, and every state the emphasis
+control keeps its bold and underline, the round bar says `draft` while the editor is open, and every state the emphasis
 distinguishes is also said in words. The emphasis is how the screen is read
 quickly; the text is how it is read at all.
 
@@ -3696,8 +3729,8 @@ Seven states and no eighth, in one precedence, each a fact about retained
 records and about work this process actually owns. The inert History map ends
 with this reading at a frozen position, and before any Round is admitted. A live
 reading with Rounds says it in the identity header instead — `Round n settling`
-until the newest Round's work has come down, then `Ready for Round n+1` — and
-marks the newest Round's outcome on Live:
+until the newest Round's work has come down, then nothing — and marks the newest
+Round's outcome on Live:
 
 | | Reading | When |
 | --- | --- | --- |
@@ -3924,7 +3957,7 @@ marks the actual saved message; completing-RPC metadata separately names the
 joined exchange. Neither resolves uncertain underlying-provider feedback or
 supplies a product verdict.
 
-Removing a waiting attached prompt or ending the REPL with `[exit]` or
+Removing a waiting attached prompt or ending the REPL with **Exit REPL** or
 Control-C settles that exact `session/prompt` with `stopReason: "cancelled"`
 on its originating connection.
 The prompt has no saved message or provider turn. Exit closes queue admission
