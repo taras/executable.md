@@ -601,7 +601,7 @@ export function resolveLocation(
       round === undefined ||
       route.tab !== undefined ||
       route.scopes.length !== 1 ||
-      !roundSteps(round).some((step) => step.marker === route.step)
+      !roundSteps(round).some((step) => step.scopes === undefined && step.marker === route.step)
     ) {
       return Err(new ReplRouteError("This Round has no recorded step at that location."));
     }

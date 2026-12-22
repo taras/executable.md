@@ -133,7 +133,9 @@ import {
   composerShown,
   DRAFT,
   DRAFT_VALUE,
+  chooseInlineRound,
   draftHolds,
+  draftOpen,
   draftText,
   drawerLines,
   drawerOpen,
@@ -141,9 +143,13 @@ import {
   intoComposer,
   intoDraft,
   liveLabel,
-  openEntryCatalog,
-  pasteDraft,
   ROUND_RUNNING,
+  openBindingDrawer,
+  openRoundSteps,
+  pressLive,
+  retainBinding,
+  pasteDraft,
+  selectPane,
   saidBySidekick,
   SEND,
   sendMessage,
@@ -793,32 +799,6 @@ function* typedInto(page: ReplPage): Operation<void> {
   yield* intoComposer(page);
   yield* typed(page, CHECKPOINT_MESSAGE);
   yield* pasteDraft(page, CHECKPOINT_DRAFT);
-}
-
-/** Open the Entries catalog from the current breadcrumb. */
-function* openCatalog(page: ReplPage): Operation<void> {
-  yield* page.key("Ctrl+G");
-  yield* page.type("3");
-  yield* page.until("the current breadcrumb focused", (one) => one.shows("> ›"));
-  yield* page.key("Enter");
-  const opened = yield* page.until(
-    "the selected source or Entries catalog",
-    (one) => drawerOpen(one) || one.shows("Markdown definition") || one.shows("Invocation"),
-  );
-  if (!drawerOpen(opened)) {
-    yield* page.key("Enter");
-  }
-  yield* page.until("the catalog opening", drawerOpen);
-}
-
-/** Choose the nested Checklist in the Entries catalog, which closes behind the choice. */
-function* selectChecklist(page: ReplPage): Operation<void> {
-  yield* openCatalog(page);
-  yield* page.until("the catalog offering its scope", (reading) =>
-    drawerLines(reading).some((row) => row.includes("Checklist")),
-  );
-  yield* page.press("component Checklist");
-  yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
 }
 
 /** One region of a committed frame, or a failure naming the frame that did not place it. */
@@ -5662,18 +5642,16 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
   });
 
   /**
-   * #971 B1: the Entries catalog, opened over the reading it navigates.
+   * #1781: the Round heading opens the selected Round's recorded steps.
    *
-   * The staged screen keeps no permanent catalog column — its three columns are
-   * the Transcript, the Round pane and Bindings/Sidekick — so Entries opens
-   * the catalog as a drawer over the body, the way every other whole-execution
-   * reading is opened. What this holds it to is that the overlay is a
-   * *presentation*: it selects nothing by existing, it changes nothing by
-   * closing, and the rows in it are the entries and scopes the history holds.
+   * The staged screen has no Entries catalog. The steps are a *presentation*
+   * on the History row: opening them selects nothing, putting them away
+   * changes nothing, and only activating a step moves the reading.
    */
-  it("A6: Entries opens a catalog over the reading, and only a row in it navigates", function* () {
+  it("A6: the Round heading opens recorded steps on History, and only a step navigates", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* typedInto(page);
+    const band = (reading: ScreenReading) => reading.rows.at(-1) ?? "";
     const holding = function* (): Operation<Record<string, unknown>> {
       yield* intoDraft(page);
       const reading = page.screen();
@@ -5687,6 +5665,10 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
         resume: reading.rows.some((row) => /(?:^|\s)\d+ Live\b/.test(row)),
       };
     };
+    const leaveEditor = function* (): Operation<void> {
+      yield* page.type("\x073");
+      yield* page.until("the editor put away", (one) => !draftOpen(one));
+    };
     const standing = function* () {
       const read = yield* settledReading(page.repl);
       return {
@@ -5699,46 +5681,29 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     for (const size of [WIDE, MEDIUM, SMALL]) {
       const where = `${size.columns}x${size.rows}`;
       if (size !== WIDE) {
-        // The catalog is a reading somebody opened, not a property of the frame
-        // that drew it: it is still open when the window changes size.
+        // The steps are a reading somebody opened, not a property of the frame
+        // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
-        expect([where, drawerOpen(resized)]).toEqual([where, true]);
-        yield* closeDrawer(page);
+        expect([where, /^\s*>?\s*Round 2\s/.test(band(resized))]).toEqual([where, true]);
+        yield* pressLive(page);
+        yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
       }
       const kept = yield* holding();
 
-      // Closed, there is no catalog on the screen.
+      // There is no catalog on the screen, before or after opening the steps.
       expect([where, drawerOpen(page.screen())]).toEqual([where, false]);
       expect([where, page.screen().shows("entry-1")]).toEqual([where, false]);
 
-      // The control a person presses asks for the catalog.
-      yield* openCatalog(page);
+      // The control a person presses asks for the Round's steps, on History.
+      yield* openRoundSteps(page);
+      const opened = page.screen();
+      expect([where, opened.rows.at(-2)?.includes("Checklist")]).toEqual([where, true]);
+      expect([where, drawerOpen(opened), opened.shows("entry-1")]).toEqual([where, false, false]);
 
-      // Every entry this history holds, in admission order, with its own nested
-      // scope, and each of them drawn in the catalog's own rows rather than
-      // somewhere nothing drew them.
-      const rows = drawerLines(page.screen());
-      const ordered = rows.join("\n");
-      expect([where, ordered.indexOf("entry-1") < ordered.indexOf("entry-2")]).toEqual([
-        where,
-        true,
-      ]);
-      for (const row of ["entry-1", "entry-2", "Checklist"]) {
-        expect([where, row, rows.some((one) => one.includes(row))]).toEqual([where, row, true]);
-      }
-      // Its own window controls and its way out, in the drawer with them.
-      for (const control of ["[close]"]) {
-        expect([where, control, rows.some((one) => one.includes(control))]).toEqual([
-          where,
-          control,
-          true,
-        ]);
-      }
-
-      // A nested scope, by its exact name. The reading moves to that exact entry
-      // and child, and the catalog closes behind the choice it was opened to make.
-      yield* page.press("component Checklist");
-      yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
+      // A nested occurrence, by its own step. The reading moves to that exact
+      // entry and child, and the steps stay on the History row.
+      yield* page.press("Checklist", { onRow: opened.rows.at(-2) ?? "" });
+      yield* page.until("the nested reading", (one) => trailOf(one).includes("Checklist"));
       expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
       // The reading is inside the newest Round. Live stands beside History on
@@ -5746,18 +5711,18 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // as a way back, and there is none to take from inside the newest Round.
       expect([where, yield* holding()]).toEqual([where, { ...kept, resume: size === WIDE }]);
       // The editor hides the History footer at smaller sizes. Read the same
-      // catalog selection with room for the numbered Live.
+      // selection with room for the numbered Live.
       const withFooter = size === WIDE ? page.screen() : yield* page.resize(WIDE);
       expect(liveLabel(withFooter)).toBeDefined();
+      expect([where, /^\s*>?\s*Round 2\s/.test(band(withFooter))]).toEqual([where, true]);
       expect(withFooter.shows("reading earlier")).toBe(false);
       if (size !== WIDE) {
         yield* page.resize(size);
       }
 
-      // An older entry, by its own name, from the same open catalog.
-      yield* openCatalog(page);
-      yield* page.press("entry-1");
-      yield* page.until("the catalog closing", (reading) => !drawerOpen(reading));
+      // An older Round, from inline History.
+      yield* leaveEditor();
+      yield* chooseInlineRound(page, 1);
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
       // Nothing a person was holding moved, by either route: both texts, the
@@ -5765,15 +5730,23 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       // than the head's newest Round, and the numbered Live goes back to it.
       expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
-      // And closing chooses nothing. The scope being read is the one that was
-      // being read before the catalog opened.
-      yield* openCatalog(page);
-      yield* closeDrawer(page);
+      // And putting the steps away chooses nothing. The Round being read is the
+      // one that was being read before they opened.
+      yield* openRoundSteps(page);
+      yield* page.press("Round 1", { onRow: band(page.screen()) });
+      yield* page.until(
+        "the steps hidden",
+        (one) =>
+          !one.rows.at(-2)?.includes("No recorded steps") && !one.rows.at(-2)?.includes("source"),
+      );
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
       expect([where, yield* holding()]).toEqual([where, { ...kept, resume: true }]);
 
       if (size !== SMALL) {
-        yield* openCatalog(page);
+        yield* leaveEditor();
+        yield* pressLive(page);
+        yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
+        yield* openRoundSteps(page);
       }
     }
     // Opening is navigation and nothing else: no provider work, no append, no
@@ -6633,13 +6606,15 @@ describe("REPL presentation: the screen says what is placed", () => {
 
   it("keeps a modal readable and leaves the Draft unchanged behind it", function* () {
     const page = yield* useReplPage({ size: WIDE });
+    yield* retainBinding(page);
     yield* intoDraft(page);
     yield* draftText(page, "keep this draft");
-    yield* openEntryCatalog(page);
+    yield* openBindingDrawer(page);
     expect(drawerOpen(page.screen())).toBe(true);
     yield* page.type("ignored by the drawer");
     yield* closeDrawer(page);
-    // The catalog was reached from the Round pane, so the Draft is reopened to read it.
+    // The Draft is reopened to read it, beside the Sidekick composer.
+    yield* selectPane(page, "sidekick");
     yield* intoDraft(page);
     const closed = page.screen();
     expect(draftHolds(closed, "keep this draft")).toBe(true);

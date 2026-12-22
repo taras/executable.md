@@ -136,7 +136,6 @@ describe("owned field destination after question withdrawal", () => {
         for (const [current, latest] of [
           [state, withdrawn],
           [state, replaced],
-          [{ ...state, catalog: true }, live],
         ] satisfies readonly (readonly [ReplState, ReplLive])[]) {
           const result = reduceRepl(
             current,

@@ -426,32 +426,72 @@ export function drawerOpen(reading: ScreenReading): boolean {
   return reading.shows("[close]");
 }
 
-export function* openEntryCatalog(page: ReplPage): Operation<void> {
-  const breadcrumb = (one: ScreenReading) =>
-    one.rows.find((line) => /› (Round \d+|No Round yet)/.test(line));
+/** The value the Round {@link retainBinding} submits keeps under `kept`. */
+export const KEPT_READING = "retained reading";
+
+/** Submit one Round that retains `kept`, and wait for it to settle. */
+export function* retainBinding(page: ReplPage, order = 1): Operation<void> {
+  yield* pasteDraft(page, `<Let as="kept" value="${KEPT_READING}" />`);
+  yield* page.press("Submit", { onRow: "Discard" });
+  yield* entrySettles(page, order, "ok");
+}
+
+/**
+ * Open the retained `kept` binding's drawer from Bindings' Output reading.
+ *
+ * A route drawer with its own Close, over a Round {@link retainBinding}
+ * submitted. Bindings is in the inspection column, so this opens at a width
+ * that draws it.
+ */
+export function* openBindingDrawer(page: ReplPage): Operation<void> {
+  yield* selectPane(page, "bindings");
+  const column = (one: ScreenReading) => {
+    const heading = one.rows.findIndex((line) => line.includes(SIDEKICK));
+    const left = one.rows[heading]?.lastIndexOf("│", one.rows[heading].indexOf(SIDEKICK)) ?? -1;
+    if (left < 0) {
+      throw new Error(`this screen draws no inspection column: ${JSON.stringify(one.rows)}`);
+    }
+    return { left: left + 1, right: one.size.columns, top: heading + 1, bottom: one.size.rows };
+  };
+  yield* page.press("Output", { within: column(page.screen()) });
+  yield* page.until("the Output bindings", (one) => one.shows("kept ="));
+  yield* page.press("kept =", { within: column(page.screen()) });
+  yield* page.until(
+    "the binding drawer",
+    (one) => drawerOpen(one) && one.shows("Binding · kept") && one.shows(`"${KEPT_READING}"`),
+  );
+}
+
+/**
+ * Open the selected Round's recorded steps from its innermost breadcrumb.
+ *
+ * A live pinned trail opens the current definition first; activating the
+ * breadcrumb again opens the steps. Ends with the History row relabelled with
+ * the Round.
+ */
+export function* openRoundSteps(page: ReplPage): Operation<void> {
+  const breadcrumb = (one: ScreenReading) => one.rows.find((line) => /› Round \d+/.test(line));
   if (!breadcrumb(page.screen())) {
     yield* page.type("\x073");
     yield* page.until("the selected work breadcrumb", (one) => breadcrumb(one) !== undefined);
   }
-  const heading = breadcrumb(page.screen())!;
-  const offset = heading.lastIndexOf("›");
-  yield* page.press("›", {
-    onRow: heading,
-    within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
-  });
-  const opened = yield* page.until(
-    "the selected source or Entries catalog",
-    (one) => one.shows("[close]") || one.shows("Markdown definition") || one.shows("Invocation"),
-  );
-  if (!opened.shows("[close]")) {
-    yield* page.key("Enter");
+  const band = (one: ScreenReading) => one.rows.at(-1) ?? "";
+  const opened = (one: ScreenReading) =>
+    /^\s*>?\s*Round \d+\s/.test(band(one)) &&
+    /source|No recorded steps|‹/.test(one.rows.at(-2) ?? "");
+  for (let press = 0; press < 2 && !opened(page.screen()); press += 1) {
+    const heading = breadcrumb(page.screen())!;
+    const offset = heading.lastIndexOf("›");
+    yield* page.press("›", {
+      onRow: heading,
+      within: { left: offset, right: offset + 1, top: 0, bottom: page.screen().size.rows },
+    });
+    yield* page.until(
+      "the selected Round's steps or definition",
+      (one) => opened(one) || one.shows("Markdown definition") || one.shows("Invocation"),
+    );
   }
-  yield* page.until(
-    "the Entries catalog owning its controls",
-    (one) =>
-      one.shows("[close]") &&
-      one.shows(one.size.columns <= 72 ? "Enter activates" : "Enter or click activates"),
-  );
+  yield* page.until("the selected Round's recorded steps", opened);
 }
 
 /**

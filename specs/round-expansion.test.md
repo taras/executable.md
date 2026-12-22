@@ -219,9 +219,9 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
   </TempDir>
 </Test>
 
-## Choose the order root in the Entries catalog
+## Choose the order root from the Round heading
 
-<Test name="The catalog root stays pinned until live following resumes" timeout="60s">
+<Test name="The heading's root stays pinned until live following resumes" timeout="60s">
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={240} rows={64} include={[checkout + "/" + directory]}>
@@ -241,11 +241,8 @@ Each journey clicks Submit only after the draft shows the last line it typed. An
         <Terminal.WaitForText text="› Totals" as="entries" />
         <Terminal.Click at={entries} />
         <Repl.Panes.Round text="Markdown definition" as="totalsSource" />
-        <Terminal.WaitForText text="› Totals" as="selectedTotals" />
-        <Terminal.Click at={selectedTotals} />
-        <Terminal.WaitForText text="entry-1" as="root" />
+        <Terminal.WaitForText text="› Round 1" as="root" />
         <Terminal.Click at={root} />
-        <Terminal.WaitForText text="1. [unfinished] entry-1" present={false} />
         <Repl.Panes.Round text="Saturday market order" as="selected" />
         <AssertEquals actual={documentTitles.filter(title => selected.body.includes(title))} expected={["Saturday market order"]} />
         <AssertMatch actual={selected.heading} expected={/Round 1(?: · running)?\s+.*● running/} />

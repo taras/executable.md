@@ -672,11 +672,13 @@ heading reaches the number being read when it is on the shown page, otherwise
 the nearest edge, and Live when the row holds no number. Two primary clicks on
 the same number within half a second read it on the first and open its steps on
 the second. Enter on a number always reads its Source and nothing more.
+The steps line lists nested component occurrences in depth-first call order. Repeated
 
-The steps line holds the chosen Round's recorded steps. A recorded File read
-shows its path and line count between the source and return steps. Activating a
-step opens its own reading at the Round address with the occurrence marker in
-`step`, and Down from the line returns to the heading. A Round without steps
+calls are numbered in that order, as in `OwnerLeaf #1` and `OwnerLeaf #2`.
+Activating one opens its saved scope address and keeps focus on that step.
+File reads follow all nested occurrences and show their paths and line counts. Source, File and return steps use
+the Round address with the occurrence marker in `step`. Down from the line
+returns to the heading. A Round without steps
 shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
 and `›`. Choosing another Round, Live, opening the draft or submitting a Round hides
 the line. Reopening a
@@ -714,15 +716,13 @@ in later frames. One that leaves it at its newest rows follows them again.
 
 Inline History is the Round chooser. On compact screens, Rounds in the view switcher returns to the Round pane.
 
-## Entries: a catalog you come back to
+## Entries: Rounds in admission order
 
-The Entries surface lists every entry this execution has admitted, numbered in
-the order they were submitted. That order is what it is: an entry's place comes
-from when it was admitted, so one that finished first, published first or failed
-cannot move ahead of one submitted before it. Each row carries its outcome
-before its name — `[unfinished]` while it is running or if it was interrupted
-before closing, and then `[ok]`, `[err]` or `[cancelled]` — because a root name
-is as long as its author made it and the sidebar is not.
+Every entry this execution has admitted is a Round, numbered in the order it was
+submitted. That order is what it is: an entry's place comes from when it was
+admitted, so one that finished first, published first or failed cannot move
+ahead of one submitted before it. History shows each Round's outcome on its
+chip, and the selected Round's heading names it.
 
 Each entry has a stable key from that same order — `entry-1`, `entry-2`, and so
 on — and it is the key a location names, so a link to what you are reading keeps
@@ -730,19 +730,14 @@ meaning it. The first entry's key and every marker spelling it ever had are
 unchanged, so a location written before an execution could hold more than one
 entry still opens on exactly what it always did.
 
-Selecting a row changes what you are reading and nothing else. The transcript
-becomes that entry's own, its scopes and published values become the ones to
-inspect, and the entry you selected is part of the location. Live execution, the
-draft, the history position, the Sessions chronology, the Sessions filter and
-focus outside the list all stay where they were — and output from the entry
-that is still running appears under that entry, never under the settled one you
-are reading.
-
-The list is windowed rather than clipped. Wheel input moves its measured
-viewport without selecting an entry. Up/Down reaches the next logical list
-row, revealing it before focus moves; Right enters nested scopes and Left
-returns to their parent. Enter selects the focused row. No horizontal scrolling
-exists. Rows outside the window are not drawn, focusable or pointer targets.
+A Round is selected from History or by a location that names it, and its nested
+components from its recorded steps. Selecting one changes what you are reading
+and nothing else. The transcript becomes that entry's own, its scopes and
+published values become the ones to inspect, and the entry you selected is part
+of the location. Live execution, the draft, the history position, the Sessions
+chronology, the Sessions filter and focus outside History all stay where they
+were — and output from the entry that is still running appears under that entry,
+never under the settled one you are reading.
 
 Entries run one at a time. There is no queue: a submission while one is running,
 while one has settled but its work is still coming down, or while you are
@@ -1006,7 +1001,7 @@ is written.
 
 The command prints what reopens where it ended: a line saying so, and under it
 the whole shell command with the retained location. Run that — on this machine, in a new process,
-with nothing carried over — and the same view comes back: the same catalog of entries in the same order with the
+with nothing carried over — and the same view comes back: the same Rounds in the same order with the
 same outcomes, the same selected entry and scope, the same binding values, the
 same transcript, the same generated source, the same recorded question and
 answer, the same History positions and the same terminal output.
@@ -1404,7 +1399,7 @@ buttons and footer action remain available after typing ends. The drawer
 opens when the person asks to answer. A request without delegation can open
 automatically once the screen is free. Activating the action opens the live request without answering it;
 settling or withdrawing that request returns to the interrupted modal — a route
-drawer, Configure, the Sidekick's question, the catalog or an inspection — with
+drawer, Configure, the Sidekick's question or an inspection — with
 its input and the control that held focus. A request that arrived under a modal opens by itself once the
 screen is free again. A frozen position presents no live request.
 
@@ -1607,7 +1602,7 @@ than a particular row.
 A drawer shows as much content as its measured window holds. Wheel input over
 the window and its keyboard reading or paging keys reach the rest. Questions,
 permission requests, History positions, retained binding values, recorded
-answers, the Entries catalog and Configure use this same bounded reading
+answers and Configure use this same bounded reading
 behavior. Only the rows admitted to the window appear, receive focus or become
 control targets.
 
@@ -1641,11 +1636,11 @@ A question's `[submit]` is fixed beside Close and any available Sidekick Stop,
 even when its fields are below the content window. Tab cycles Content -> Actions
 -> History/Exit; Shift+Tab reverses it. Content enters the first admitted editable
 value for a question, Agent for Configure, the first admitted list row for
-History/catalog, the first offered permission option, or a reading anchor.
+History, the first offered permission option, or a reading anchor.
 Actions enters Submit for a question, Apply for Configure, and Close
 otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
-editable value. Escape closes the top drawer, including the catalog.
+editable value. Escape closes the top drawer.
 
 Permission close settles its denial before restoring its waiting turn, or the
 modal it interrupted; entry
@@ -2125,8 +2120,13 @@ projected reading to follow. Hovering over the button or focusing it with the ke
 and resumes automatic following. The button then leaves, and keyboard focus
 moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
-final Output. The selected innermost breadcrumb opens the Entries catalog and
-regains focus after a selection. **+ New Round** replaces that reading with an inset, outlined Executable
+final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
+itself is read, and the innermost breadcrumb of a nested reading open that
+Round's recorded steps above the History row, with focus on its first step. The
+reading, location and drafts stay as they are. At a frozen position
+the steps are those of the frozen prefix: only the occurrences it admitted,
+numbered by it alone, and choosing one keeps the position and its inspection. There is no
+full-screen Entries catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Entries view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
@@ -2253,7 +2253,7 @@ questions are not on it in any sense — not drawn, not something a pointer can
 reach, and not a stop Tab or Shift+Tab visits. What a wider window shows there,
 the narrow one does not pretend to offer. Answering a question at that size
 therefore leaves you on the entry the answer belongs to, which is a control you
-can see, and the catalog moves as far as it has to for that entry to be showing.
+can see, and the Entries list moves as far as it has to for that entry to be showing.
 Which entry and which scope you had selected does not change, and a wider window
 shows the record itself again.
 
@@ -2325,7 +2325,10 @@ and the numbers yield room before it does. It is where the History region
 begins: the History shortcut and Tab reach it, and Left and Right move along
 the row from there. Before any Round is admitted, the heading is a focus target
 only: activating it opens nothing and changes neither the route nor the
-reading. A frozen position keeps the map inert beside Live, and a screen with a
+reading. A frozen position keeps the map inert beside Live until the reader
+opens steps from the heading or innermost breadcrumb. The numbers then offer
+every earlier Round admitted by the prefix, including those without session
+activity. Choosing one or a step keeps the checkpoint and starts no work. A screen with a
 modal open offers no heading. Where no heading is offered, the History shortcut
 is unavailable; it never focuses `[exit]` or token usage in the heading's
 place. No trailing
@@ -3658,7 +3661,7 @@ reached by then. It fills nothing from the live head: no live output, no waiting
 question, no pause capability, and it cannot open the question this process is
 asking. What it does not freeze is the draft, which is the next entry's and
 belongs to no position — it stays editable beneath the selected Round, and
-Live brings it back to the head with the current catalog. Choosing a position from before the selected
+Live brings it back to the head with the current Rounds. Choosing a position from before the selected
 entry was admitted clears that entry and the scopes beneath it rather than
 guessing another, and keeps the draft, the surface, the conversation filter and
 the position itself. Switching a Round between Source and Output, choosing a
