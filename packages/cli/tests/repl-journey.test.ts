@@ -1844,24 +1844,13 @@ describe("REPL original first-use paths and question ownership", () => {
 describe("REPL original completed-screen lifecycle", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("reads typing, diffs and every profile off completed presentations", function* () {
-    yield* ReplHost.around(
-      {
-        *identify(_args, next) {
-          return `abc${yield* next()}`;
-        },
-      },
-      { at: "max" },
-    );
     const page = yield* referencePage();
     yield* intoDraft(page);
     const terminal = page.repl.terminal;
     const top = page.screen().rows[0];
-    // The pane names the session, shortened to its width.
-    const sessionOf = (one: ScreenReading): string | undefined =>
-      /\bSession (abc\S*)/.exec(one.rows.join("\n"))?.[1];
-    const session = sessionOf(page.screen()) ?? "";
-    expect(session.length).toBeGreaterThan(0);
-    expect(page.screen().shows("abc")).toBe(true);
+    // Chrome this typing leaves alone, so a diff never writes it again.
+    const unchanged = "Show token usage";
+    expect(page.screen().shows(unchanged)).toBe(true);
     expect(page.screen().found("abc", DRAFT_VALUE)).toBe(0);
     const before = terminal.drawn;
     terminal.holdNextPresent();
@@ -1883,13 +1872,12 @@ describe("REPL original completed-screen lifecycle", () => {
     expect(page.screen().found("abc", DRAFT_VALUE)).toBe(1);
     expect(terminal.drawn).toBeGreaterThan(before);
     expect(
-      terminal.presented.some((bytes) => new TextDecoder().decode(bytes).includes(session)),
+      terminal.presented.some((bytes) => new TextDecoder().decode(bytes).includes(unchanged)),
     ).toBe(true);
     expect(new TextDecoder().decode(terminal.presented.at(-1) ?? new Uint8Array())).not.toContain(
-      session,
+      unchanged,
     );
     expect(page.screen().rows[0]).toBe(top);
-    expect(sessionOf(page.screen())).toBe(session);
     for (const size of [{ columns: 120, rows: 30 }, NARROW, WIDE]) {
       const one = yield* page.resize(size);
       expect(one.rows).toHaveLength(size.rows);

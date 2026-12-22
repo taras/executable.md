@@ -8,21 +8,21 @@
         {/* One left column, and History on the last row */}
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} as="button" />
-        <Terminal.WaitForText text="Session " as="session" />
-        <Terminal.WaitForText text="Sessions" row={session.row - 1} as="tab" />
-        <AssertEquals actual={[tab.column, session.column]} expected={[button.column, button.column]} />
+        <Terminal.WaitForText text="Sessions" row={size[0] === 72 ? 2 : 1} as="tab" />
+        <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 2} as="usage" />
+        <AssertEquals actual={[tab.column, usage.column]} expected={[button.column, button.column]} />
+        <Terminal.WaitForText text="Session " present={false} />
         <Terminal.WaitForText text="HEAD · EMPTY" row={size[1] - 1} />
         <Terminal.WaitForText text="Ready for" present={false} />
         <Terminal.WaitForText text="exit" present={false} />
 
         {/* The usage control keeps its place */}
-        <Terminal.WaitForText text="☐ Show token usage" as="usage" />
         <Terminal.Click at={usage} />
         <Terminal.WaitForText text="☑ Show token usage" at={usage} />
-        <Terminal.WaitForText text="Session total" />
+        <Terminal.WaitForText text="No retained turns" />
         <Terminal.Click at={usage} />
         <Terminal.WaitForText text="☐ Show token usage" at={usage} />
-        <Terminal.WaitForText text="Session total" present={false} />
+        <Terminal.WaitForText text="No retained turns" present={false} />
 
         {/* By pointer, over a Message being typed */}
         <Repl.Focus.Message />

@@ -83,8 +83,6 @@
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="Round 475" as="group" />
               <Terminal.Key key="ArrowDown" />
-              <Terminal.WaitForText text="Show token usage" focused={true} />
-              <Terminal.Key key="ArrowDown" />
               <Terminal.WaitForText text="── Round 473" focused={true} />
               <Each in={["Codex · route review","Claude · label proof","── Round 474","Codex · route review","Claude · copy edit","── Round 475","Codex · route review","Codex · route review"]} let="label">
                 <Terminal.Key key="ArrowDown" />

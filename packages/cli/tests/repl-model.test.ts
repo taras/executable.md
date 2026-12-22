@@ -559,14 +559,49 @@ describe("REPL model: the Agent conversations it projects", () => {
     }));
     const model = projected(failed);
     const [first, , , last] = model.turns;
-    expect(turnUsage(first.usage)).toBe("Usage · 0 in · out unknown · partial (last request)");
+    expect(turnUsage(first.usage)).toBe("↓ 0+ ↑ ?");
     expect(Object.isFrozen(first.usage?.readings)).toBe(true);
     const reading = first.usage?.readings[3];
     expect(reading?.kind === "tokens" && Object.isFrozen(reading.tokens)).toBe(true);
     expect(last.status).toBe("failed");
     expect(usageSummary(model.turns, "Entry agents")).toBe(
-      "Entry agents · 12 in · 3 out subtotal · partial (last request) · 2 turns unavailable",
+      "Entry agents · ↓ 12+ ↑ 3+ · partial (last request) · 2 turns unavailable",
     );
+  });
+
+  it("marks which counts are exact, incomplete and unknown", function* () {
+    const reports = (
+      outerPrompt: "verified" | "partial" | "unknown",
+      tokens: { inputTokens?: number; outputTokens?: number; totalTokens?: number },
+    ) => ({
+      usage: {
+        readings: [
+          { source: "response", scope: "main-loop", kind: "tokens", counter: "turn-total", tokens },
+        ],
+        coverage: { finalReport: "received", outerPrompt, limitations: [] },
+      } as const,
+    });
+    const exact = reports("verified", { inputTokens: 123, outputTokens: 245 });
+    const zero = reports("verified", { inputTokens: 0, outputTokens: 0 });
+    const partial = reports("partial", { inputTokens: 819, outputTokens: 415 });
+    const unsure = reports("unknown", { inputTokens: 1200, outputTokens: 180 });
+    const outputOnly = reports("verified", { outputTokens: 6 });
+    expect([exact, zero, partial, unsure, outputOnly].map((one) => turnUsage(one.usage))).toEqual([
+      "↓ 123 ↑ 245",
+      "↓ 0 ↑ 0",
+      "↓ 819+ ↑ 415+",
+      "↓ 1,200? ↑ 180?",
+      "↓ ? ↑ 6",
+    ]);
+    expect(turnUsage(reports("partial", { totalTokens: 900 }).usage)).toBe("900+ reported total");
+    expect(turnUsage(undefined)).toBe("Usage unavailable");
+
+    expect(usageSummary([exact, zero], "Total")).toBe("Total · ↓ 123 ↑ 245");
+    expect(usageSummary([exact, partial], "Total")).toBe("Total · ↓ 942+ ↑ 660+");
+    expect(usageSummary([exact, outputOnly], "Total")).toBe("Total · ↓ 123+ ↑ 251");
+    expect(usageSummary([exact, {}], "Total")).toBe("Total · ↓ 123+ ↑ 245+ · 1 turn unavailable");
+    expect(usageSummary([exact, unsure], "Total")).toBe("Total · ↓ 1,323? ↑ 425?");
+    expect(usageSummary([{}], "Total")).toBe("Total · Usage unavailable · 1 turn unavailable");
   });
 
   it("M1: projects each retained Prompt as one turn owned by its exact scope", function* () {

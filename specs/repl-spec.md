@@ -1206,25 +1206,39 @@ record rather than a second row beside it. Entry rows and Sidekick rows are
 never merged, whatever they have in common: they have different owners, so an
 equal provider conversation or an equal turn number leaves two rows.
 
-The Sessions and Transcript pane names the active session under its tabs, with
-**Show token usage** beside it, or on the row below where both do not fit. The
-control keeps its place whether usage is shown or not, and while a Sessions
+**Show token usage** is the bottom row of the Sessions and Transcript pane. The
+control keeps that row whether usage is shown or not, and while a Sessions
 filter is active. At narrow sizes it is part of the Sessions outlet, reached by
-the surface bar or the Sessions and Transcript shortcuts.
+the surface bar or the Sessions and Transcript shortcuts. The pane does not name
+the active session; [the XMD REPL details](#the-upper-left-corner) hold its ID.
 
-Show token usage starts unchecked. Click it, or focus it with Down from either
-tab, and press Space or Enter. The setting follows the
-current REPL through navigation and resizing. Every new invocation starts
-unchecked, including when it opens a saved location. The checkbox changes the
-presentation without starting provider work or writing history.
+Show token usage starts unchecked. Click it, or focus it with Down from the last
+row of the list above it, and press Space or Enter. Up returns to that row. The
+setting follows the current REPL through navigation and resizing. Every new
+invocation starts unchecked, including when it opens a saved location. The
+checkbox changes the presentation without starting provider work or writing
+history.
 
 When checked, each saved turn in the Transcript shows its reported token usage
-beneath it, and saved Sidekick turns show it beside their recording and outcome
+beneath it, and saved Sidekick turns show it beneath their recording and outcome
 in the saved turn readings. A failed or cancelled Prompt, a
 failed evaluated reply and a saved Prompt without an evaluated reply each
 retain their own usage. An unavailable report, an unrecorded turn and a
 reported zero remain distinguishable. Reading a saved chat exposes its token
 sources, counters, scopes and retained limitations as text.
+
+Reported input and output read `↓ 123 ↑ 245`: down is input and up is output. The
+two share one line where the pane has room for them. A narrower pane breaks
+between them, never between an arrow and its count. A mark says how sure each
+count is:
+
+| Shown | Meaning |
+| --- | --- |
+| `↓ 123` | the exact count; `↓ 0` is a reported zero |
+| `↓ 123+` | at least this many: the report covers part of the turn, or a turn in the total is missing it |
+| `↓ 123?` | reported, and how much of the turn it covers is unknown |
+| `↓ ?` | this counter was not reported |
+| `Usage unavailable` | the turn has no reported counts |
 
 The [ACP Prompt usage contract](acp-client-spec.md#prompt-usage) defines the
 source views and counter meanings. For each saved Prompt, the display takes
@@ -1235,13 +1249,15 @@ other reported views with unknown coverage. Missing counters stay unknown.
 Cached and reasoning counters stay in the source detail. A reported total is
 shown in place of the input and output breakdown when both are missing.
 
-The Session total sits at the foot of the same pane. It uses every saved
+The session total, `Total · ↓ 942 ↑ 660`, sits immediately above Show token usage
+in both tabs while usage is shown, with a blank row above it. It uses every saved
 Sidekick turn in the retained owner history and every retained entry Prompt in
 the selected prefix, once each, whichever conversation is selected. It sums each
-counter independently, identifies partial and unknown coverage and counts
+counter independently, marks incomplete and unknown sums as above and counts
 unavailable and uncountable turns separately. The associated entry outcome shows an Entry
 agents summary of that entry's retained Prompts when its terminal is present in
-the selected prefix. The same counter rules apply to that summary. Reopening,
+the selected prefix. The same counter rules apply to that summary, which also
+says in words what its counts cover and what limits them. Reopening,
 replay and presentation read retained facts without starting provider work or
 writing usage.
 
@@ -2046,9 +2062,9 @@ unchanged.
 
 ## The upper-left corner
 
-**XMD REPL** is the first text on the screen. It, the **Sessions** tab and the
-active session below them start in one column. It is a control: click it, or reach
-it with Tab after History, and press Enter or Space.
+**XMD REPL** is the first text on the screen. It and the **Sessions** tab start in
+one column. It is a control: click it, or reach it with Tab after History, and
+press Enter or Space.
 
 It opens the session's details directly below itself, aligned to its left edge.
 The details hold the whole session ID and **Exit REPL**, which an attached child
@@ -2103,8 +2119,8 @@ receipt** restores the receipt tab, scroll position and link focus.
 An addressed reply shows the
 exchange's linked entries and Output above **Saved turns**. A selected turn
 shows the entry it admitted, its own Output, and its retained origin. Its row
-is marked **this turn**. Turn labels wrap at narrower widths and include
-their usage when enabled. Escape and the close control dismiss inspection. The Round and Draft focus shortcuts close a centre
+is marked **this turn**. Turn labels wrap at narrower widths, with their usage
+on its own line beneath them when enabled. Escape and the close control dismiss inspection. The Round and Draft focus shortcuts close a centre
 inspection and reveal their requested controls. These readings can be opened
 again after reopening the execution.
 

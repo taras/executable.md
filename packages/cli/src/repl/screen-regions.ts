@@ -294,7 +294,7 @@ function screenPlacement(
     };
   }
   if (key === "transcript:usage") {
-    return { region: transcript };
+    return { region: transcript, groups: [TURNS] };
   }
   if (key === "transcript:filter:clear") {
     return { region: transcript, groups: [CHOICES], anchor: true };
