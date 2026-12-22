@@ -44,7 +44,8 @@ import type {
   ReplView,
 } from "../src/repl/application.ts";
 import { NARROW } from "../src/repl/layout.ts";
-import { flatten } from "../src/repl/layout.ts";
+import type { ReplBounds } from "../src/repl/layout.ts";
+import { flatten, skeletonOps } from "../src/repl/layout.ts";
 import { fields, readDescription } from "../src/repl/description.ts";
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import type { ReplDescription, ReplKey } from "../src/repl/description.ts";
@@ -54,12 +55,12 @@ import { useReplTree } from "../src/repl/reconcile.ts";
 import { navigationOf } from "../src/repl/navigation.ts";
 import { presentationFor } from "../src/repl/application.ts";
 import type { ReplPresentationContext } from "../src/repl/application.ts";
-import { commitReplFrame, isStaleFrame } from "../src/repl/program.ts";
+import { commitReplFrame, isStaleFrame, prepareFrame } from "../src/repl/program.ts";
 import { DRAWER_WINDOW, readingKeyOf } from "../src/repl/application.ts";
 import { ReplRenderError, useReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplMeasured, ReplRenderer } from "../src/repl/renderer.ts";
 import type { ReplAdmission } from "../src/repl/layout-admission.ts";
-import { committedContext } from "./fixtures/repl/presentation.ts";
+import { committedContext, usePresenter } from "./fixtures/repl/presentation.ts";
 import type { ReplTree } from "../src/repl/reconcile.ts";
 import { submitReplEntry } from "../src/repl/session.ts";
 import type { ReplSession } from "../src/repl/session.ts";
@@ -2005,6 +2006,112 @@ describe("F3 — the drawers that show a retained reading (#875 R1)", () => {
     expect(window.more).toBe(false);
     const rows = yield* drawerRows(far, model, NARROW, engine);
     expect(rows).toContain(`drawer:value:${LONG_VALUE.length - 1}`);
+  });
+
+  it("TL3: the first scroll after a resize moves from the clamp that is drawn", function* () {
+    const model = twoScopes();
+    const key = readingKeyOf(openBinding("entry-1", "plan"), { kind: "binding", name: "plan" });
+    // Scrolled past the end, so what any frame draws is its clamp.
+    const far = openBinding("entry-1", "plan", { [key ?? ""]: 10_000 });
+    const presenter = yield* usePresenter(NARROW);
+    const live = asking(undefined);
+    const first = yield* presenter.commit(reading(far, live, model, NARROW));
+    const before = first.committed.admission.windows.get(DRAWER_WINDOW);
+    // The terminal grows: a taller drawer holds more rows, so its last window
+    // starts further back than the one drawn before.
+    const taller = { columns: NARROW.columns, rows: NARROW.rows + 2 };
+    presenter.resize(taller);
+    const resized = yield* presenter.commit(reading(far, live, model, taller));
+    const grown = resized.committed.admission;
+    const viewport = resized.regionOf("box:drawer:viewport");
+    if (!viewport) {
+      throw new Error("missing resized viewport");
+    }
+    const drawn = presenter.grid.textIn(viewport);
+    const clamped = grown.windows.get(DRAWER_WINDOW);
+    if (before === undefined || clamped === undefined) {
+      throw new Error("the binding drawer was admitted no window");
+    }
+    expect(clamped.from).toBeLessThan(before.from);
+    expect(clamped.capacity).toBeGreaterThan(before.capacity);
+    expect(clamped.from).toBe(clamped.total - clamped.capacity);
+    expect(clamped.more).toBe(false);
+
+    // One row earlier than the drawn clamp, not than the stored offset.
+    const moved = reduceRepl(far, { kind: "scroll", delta: -1 }, model, live, grown).state;
+    expect(moved.viewports.readings[key ?? ""]).toBe(clamped.from - 1);
+    const after = yield* presenter.commit(reading(moved, live, model, taller));
+    expect(after.committed.admission.windows.get(DRAWER_WINDOW)).toMatchObject({
+      from: clamped.from - 1,
+      more: true,
+    });
+    const scrolled = presenter.grid.textIn(viewport);
+    expect(scrolled[0]).not.toBe(drawn[0]);
+    expect(scrolled.slice(1)).toEqual(drawn.slice(0, -1));
+  });
+
+  it("TL3: an overflowing drawer is admitted from its last empty coherent measurement", function* () {
+    const model = twoScopes();
+    const view = reading(openBinding("entry-1", "plan"), asking(undefined), model, NARROW);
+    const viewport = `box:${DRAWER_WINDOW}:viewport`;
+    const seen: { bounds: ReplBounds | undefined; drawer: string[] }[] = [];
+    const delegate = yield* useReplRenderer(NARROW);
+    const watching: ReplRenderer = {
+      *measure(ops, measured) {
+        const result = yield* delegate.measure(ops, measured);
+        const ids = ops.flatMap((op) => ("id" in op && typeof op.id === "string" ? [op.id] : []));
+        if (result.ok && ids.includes(viewport)) {
+          seen.push({
+            bounds: result.value.boundsOf(viewport),
+            drawer: ids.filter((id) => id.startsWith("box:drawer:")).sort(),
+          });
+        }
+        return result;
+      },
+      draw: (input) => delegate.draw(input),
+      resize: (next) => delegate.resize(next),
+      last: () => delegate.last(),
+      engines: () => delegate.engines(),
+      invalidate: () => delegate.invalidate(),
+    };
+    const prepared = yield* prepareFrame(watching, view);
+    if (!prepared.ok) {
+      throw prepared.error;
+    }
+    const window = prepared.value.admission.windows.get(DRAWER_WINDOW);
+    expect(window !== undefined && window.total > window.capacity).toBe(true);
+
+    // The last measurement that held the viewport is the one admission came
+    // from: the drawer's fixed chrome and nothing else, so no row inside the
+    // viewport and neither control that moves its window.
+    const last = seen.at(-1);
+    if (last === undefined || last.bounds === undefined) {
+      throw new Error("this preparation measured no drawer viewport");
+    }
+    expect(last.drawer).toEqual(
+      [
+        "box:drawer:actions",
+        "box:drawer:drawer:close",
+        "box:drawer:drawer:open",
+        "box:drawer:layer",
+        viewport,
+      ].sort(),
+    );
+    expect({
+      width: last.bounds.width > 0,
+      height: last.bounds.height > 0,
+      whole: Number.isInteger(last.bounds.width) && Number.isInteger(last.bounds.height),
+    }).toEqual({ width: true, height: true, whole: true });
+
+    // The same rectangle the finished frame places that viewport at.
+    const final = yield* delegate.measure(
+      skeletonOps(prepared.value.presentation.manifest.root),
+      NARROW,
+    );
+    if (!final.ok) {
+      throw final.error;
+    }
+    expect(last.bounds).toEqual(final.value.boundsOf(viewport));
   });
 
   it("TL3: scrolling a retained reading changes that offset and nothing else", function* () {

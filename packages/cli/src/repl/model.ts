@@ -1424,7 +1424,20 @@ function fileReadOf(event: Yield): Pick<ReplRecord, "fileRead"> {
     : {};
 }
 
-export function roundSteps(entry: ReplEntry) {
+/**
+ * One recorded step of a Round.
+ *
+ * A nested occurrence carries the scope path that addresses its saved reading;
+ * every other step is addressed by its marker.
+ */
+export interface ReplRoundStep {
+  readonly marker: string;
+  readonly label: string;
+  readonly text: string;
+  readonly scopes?: readonly string[];
+}
+
+export function roundSteps(entry: ReplEntry): readonly ReplRoundStep[] {
   const reads = entry.records.flatMap((record) =>
     record.fileRead
       ? [
@@ -1436,11 +1449,28 @@ export function roundSteps(entry: ReplEntry) {
         ]
       : [],
   );
-  if (reads.length === 0) {
+  const occurrences = nestedOccurrences(entry.scope, [entry.key]);
+  if (reads.length === 0 && occurrences.length === 0) {
     return [];
   }
+  const repeated = new Map<string, number>();
+  for (const one of occurrences) {
+    repeated.set(one.scope.name, (repeated.get(one.scope.name) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  const components = occurrences.map(({ scope, scopes }) => {
+    const call = (seen.get(scope.name) ?? 0) + 1;
+    seen.set(scope.name, call);
+    return {
+      marker: scope.marker,
+      label: (repeated.get(scope.name) ?? 0) > 1 ? `${scope.name} #${call}` : scope.name,
+      text: scope.source,
+      scopes,
+    };
+  });
   return [
     { marker: entry.scope.marker, label: "source", text: entry.source },
+    ...components,
     ...reads,
     ...(entry.terminal
       ? [
@@ -1454,6 +1484,17 @@ export function roundSteps(entry: ReplEntry) {
         ]
       : []),
   ];
+}
+
+/** Every scope nested under one, depth first in call order, with its scope path. */
+function nestedOccurrences(
+  scope: ReplScope,
+  path: readonly string[],
+): readonly { readonly scope: ReplScope; readonly scopes: readonly string[] }[] {
+  return scope.scopes.flatMap((child) => {
+    const scopes = Object.freeze([...path, child.key]);
+    return [{ scope: child, scopes }, ...nestedOccurrences(child, scopes)];
+  });
 }
 
 function readExec(event: Yield): Result<ReplRecord["exec"]> {

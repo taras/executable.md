@@ -419,8 +419,6 @@ export function replPullRequestJourney(repl: ReplCommand): Operation<void> {
     // opened.md and evidence.md, written from the same bindings.
     yield* showingAcross(second, ASKED, ACT_MS);
     yield* click(second, "( ) continue");
-    // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
-    // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix executed for the first time on the answer: the write landed,

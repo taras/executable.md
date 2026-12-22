@@ -101,6 +101,14 @@ export interface ReplPreparedRow {
   readonly width: number;
 }
 
+/**
+ * The columns a reading keeps beside its text.
+ *
+ * `status` keeps the rail and a column for the widest badge, `rail` keeps the
+ * rail alone, and `none` gives the text the entire measured body.
+ */
+export type ReplReadingColumns = "status" | "rail" | "none";
+
 /** What a prepared reading reserved before any of its text was fitted. */
 export interface ReplFitReservation {
   /** The rail column, measured rather than counted. */
@@ -146,8 +154,8 @@ export interface ReplRowCut {
  *
  * The reservation and one cut list per logical line, in order. It is a
  * function of the lines' text, depth and table metadata, the room they were
- * fitted to, the terminal size, and whether the status column is reserved —
- * and of nothing else. A badge arriving, a phase settling, a selection moving
+ * fitted to, the terminal size, and the columns kept beside them — and of
+ * nothing else. A badge arriving, a phase settling, a selection moving
  * and a position being inspected all leave it exactly as it was, which is why
  * it can be kept and reused.
  */
@@ -191,7 +199,7 @@ export interface ReplFitStore {
     lines: readonly ReplReadingLine[],
     room: number,
     size: ReplTerminalSize,
-    reserveStatus?: boolean,
+    columns?: ReplReadingColumns,
   ): ReplFitGeometry | undefined;
   /** Retain this geometry as the answer for these inputs. */
   keep(
@@ -199,7 +207,7 @@ export interface ReplFitStore {
     room: number,
     size: ReplTerminalSize,
     geometry: ReplFitGeometry,
-    reserveStatus?: boolean,
+    columns?: ReplReadingColumns,
   ): void;
 }
 
@@ -306,7 +314,7 @@ export function createFitStore(): ReplFitStore {
         readonly room: number;
         readonly columns: number;
         readonly rows: number;
-        readonly reserveStatus: boolean;
+        readonly kept: ReplReadingColumns;
         readonly geometry: ReplFitGeometry;
       }
     | undefined;
@@ -314,13 +322,13 @@ export function createFitStore(): ReplFitStore {
     lines: readonly ReplReadingLine[],
     room: number,
     size: ReplTerminalSize,
-    reserveStatus: boolean,
+    columns: ReplReadingColumns,
   ) =>
     held !== undefined &&
     held.room === room &&
     held.columns === size.columns &&
     held.rows === size.rows &&
-    held.reserveStatus === reserveStatus &&
+    held.kept === columns &&
     held.shape.length === lines.length &&
     held.shape.every(
       (one, at) =>
@@ -332,10 +340,10 @@ export function createFitStore(): ReplFitStore {
   return {
     formatted: createMarkdownStore(),
     sourceInspections: createSourceInspectionStore(),
-    held(lines, room, size, reserveStatus = true) {
-      return same(lines, room, size, reserveStatus) ? held?.geometry : undefined;
+    held(lines, room, size, columns = "status") {
+      return same(lines, room, size, columns) ? held?.geometry : undefined;
     },
-    keep(lines, room, size, geometry, reserveStatus = true) {
+    keep(lines, room, size, geometry, columns = "status") {
       held = {
         shape: lines.map(({ text, depth, table, flowWords }) => ({
           text,
@@ -346,7 +354,7 @@ export function createFitStore(): ReplFitStore {
         room,
         columns: size.columns,
         rows: size.rows,
-        reserveStatus,
+        kept: columns,
         geometry,
       };
     },
@@ -721,24 +729,24 @@ export function* fitCellsTogether(
 /**
  * What a reading reserves before any of its text is fitted.
  *
- * The rail, the gap after it and, when reserved, the status column, every one
- * of them an engine answer rather than a character count — `◀ EXIT · ● WAITING`
- * is nineteen code units and nineteen cells only by coincidence, and the glyphs
- * in it are exactly the characters a count gets wrong.
+ * The rail, the gap after it and the status column, where the reading keeps
+ * them, every one of them an engine answer rather than a character count —
+ * `◀ EXIT · ● WAITING` is nineteen code units and nineteen cells only by
+ * coincidence, and the glyphs in it are exactly the characters a count gets
+ * wrong.
  *
- * When `reserveStatus` is true, the status column is the widest reading a badge
- * can hold, including the cleanup wait that says two things at once. Reserving
- * per row instead would make every phase change re-cut the source beside it, so
- * a reader watching an element settle would see their own document reflow.
- * Both settled document tabs use the entire measured body.
+ * The status column is the widest reading a badge can hold, including the
+ * cleanup wait that says two things at once. Reserving per row instead would
+ * make every phase change re-cut the source beside it, so a reader watching an
+ * element settle would see their own document reflow.
  */
 export function* reserveFor(
   renderer: ReplRenderer,
   size: ReplTerminalSize,
   room: number,
-  reserveStatus = true,
+  columns: ReplReadingColumns = "status",
 ): Operation<Result<ReplFitReservation>> {
-  if (!reserveStatus) {
+  if (columns === "none") {
     return room > 0
       ? Ok({ rail: 0, separator: 0, status: 0, content: room, statusWidths: new Map() })
       : Err(new ReplFitRefusal("the document needs one cell"));
@@ -748,8 +756,8 @@ export function* reserveFor(
     return measured;
   }
   const [rail, separator, ...statuses] = measured.value;
-  const status = Math.max(...statuses);
-  const reserved = rail + separator + separator + status;
+  const status = columns === "status" ? Math.max(...statuses) : 0;
+  const reserved = rail + separator + (status > 0 ? separator + status : 0);
   const content = room - reserved;
   if (content < 1) {
     return Err(new ReplFitRefusal(`a reading needs ${reserved + 1} columns and has ${room}`));
@@ -773,17 +781,17 @@ export function* prepareReading(
   lines: readonly ReplReadingLine[],
   room: number,
   store?: ReplFitStore,
-  reserveStatus = true,
+  columns: ReplReadingColumns = "status",
 ): Operation<Result<ReplPreparedReading>> {
-  const retained = store?.held(lines, room, size, reserveStatus);
+  const retained = store?.held(lines, room, size, columns);
   if (retained !== undefined) {
     return Ok(decorate(lines, retained));
   }
-  const measured = yield* fitGeometry(renderer, size, lines, room, reserveStatus);
+  const measured = yield* fitGeometry(renderer, size, lines, room, columns);
   if (!measured.ok) {
     return measured;
   }
-  store?.keep(lines, room, size, measured.value, reserveStatus);
+  store?.keep(lines, room, size, measured.value, columns);
   return Ok(decorate(lines, measured.value));
 }
 
@@ -800,9 +808,9 @@ function* fitGeometry(
   size: ReplTerminalSize,
   lines: readonly ReplReadingLine[],
   room: number,
-  reserveStatus = true,
+  columns: ReplReadingColumns = "status",
 ): Operation<Result<ReplFitGeometry>> {
-  const reserved = yield* reserveFor(renderer, size, room, reserveStatus);
+  const reserved = yield* reserveFor(renderer, size, room, columns);
   if (!reserved.ok) {
     return reserved;
   }
@@ -1481,14 +1489,18 @@ export function readingRuns(
   for (const run of one.runs) {
     parts.push({ text: run.text, token: run.token });
   }
-  const badge = reservation.status > 0 ? one.badge : undefined;
-  const shown = badge === undefined ? "" : runText(badge);
-  const width = badge === undefined ? 0 : (reservation.statusWidths.get(shown) ?? shown.length);
-  const statusRoom =
-    reservation.status > 0 ? reservation.separator + (reservation.status - width) : 0;
   // Everything between the end of the text and the right inner edge of the
   // reading, including the status gap and column when reserved.
-  const gap = reservation.content - indent - one.width + statusRoom;
+  const spare =
+    reservation.content -
+    indent -
+    one.width +
+    (reservation.status > 0 ? reservation.separator + reservation.status : 0);
+  const shown = one.badge === undefined ? "" : runText(one.badge);
+  const width = reservation.statusWidths.get(shown) ?? shown.length;
+  // Without a column of its own, a badge takes only cells its row left empty.
+  const badge = reservation.separator + width <= spare ? one.badge : undefined;
+  const gap = spare - (badge === undefined ? 0 : width);
   if (gap > 0) {
     parts.push({ text: " ".repeat(gap), token: "punctuation" });
   }

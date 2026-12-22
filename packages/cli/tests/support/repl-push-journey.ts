@@ -176,8 +176,6 @@ export function replPushJourney(repl: ReplCommand): Operation<void> {
     // the branch is now.
     yield* showing(second, `Published commit: ${published}`, ACT_MS);
     yield* click(second, "( ) continue");
-    // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
-    // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
 
     // The suffix write executed, for the first time, on the answer — and

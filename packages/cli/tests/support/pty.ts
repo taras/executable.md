@@ -515,11 +515,7 @@ const RAIL_MARKS: Readonly<Record<string, string>> = Object.freeze({
 /**
  * Wait until the History rail says this entry reached this outcome.
  *
- * The rail rather than the Entries catalog. `N. [ok] entry-N` is a row of that
- * catalog, and the catalog is a drawer on this screen — so a journey waiting
- * for one of its rows is waiting for a drawer nobody opened. What every frame
- * draws instead is the compact History band, which carries one mark per entry
- * — the newest as `N Live` and its mark.
+ * The compact History band marks the newest entry as N Live.
  *
  * Read after the heading, which is `History` or the chosen `Round N`, so the
  * heading's own number is not taken for an entry; and up to the rule, which is

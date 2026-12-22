@@ -50,15 +50,13 @@ import type { MountedHost, Terminal } from "./support/mounted-repl.ts";
 import { readsHistoryPosition, useReplPage } from "./support/repl-page.ts";
 import type { ScreenReading, ReplPage } from "./support/repl-page.ts";
 import {
-  closeDrawer,
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
+  closeDrawer,
   draftText,
-  drawerLines,
-  drawerOpen,
   entrySettles,
-  openEntryCatalog,
+  openRoundSteps,
   pasteDraft,
   pressLive,
   railMark,
@@ -273,12 +271,10 @@ describe("J1 — the Story, from one entry to one README", () => {
         "agent_prompt",
       ]);
       yield* readPlanTurns(page);
-      yield* openCatalog(page);
-      expect(page.screen().shows("component Plan")).toBe(true);
-      expect(page.screen().shows("generated generated")).toBe(true);
-      expect(yield* answeredUnder(page, "component Plan", "answered @executablemd/cli/Plan")).toBe(
-        2,
-      );
+      yield* openRoundSteps(page);
+      expect(stepsShown(page.screen())).toContain("Plan");
+      expect(stepsShown(page.screen())).toContain("generated");
+      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
 
       expect(fake.prompts).toHaveLength(2);
       yield* leave(page);
@@ -783,15 +779,14 @@ describe("J3 — durable truth, and a cold process over it", () => {
         yield* page.until(`${line} shown`, (frame) => frame.shows(line));
       }
       yield* readPlanTurns(page);
-      yield* openCatalog(page);
-      for (const line of ["component Plan", "generated generated"]) {
-        yield* page.until(`${line} listed`, (frame) => frame.shows(line));
+      yield* openRoundSteps(page);
+      for (const step of ["Plan", "generated"]) {
+        yield* page.until(`${step} among the recorded steps`, (frame) =>
+          stepsShown(frame).includes(step),
+        );
       }
-      expect(yield* answeredUnder(page, "component Plan", "answered @executablemd/cli/Plan")).toBe(
-        2,
-      );
-      yield* openCatalog(page);
-      yield* chooseCatalogRow(page, "generated generated");
+      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
+      yield* chooseStep(page, "generated");
       const fragment = yield* page.until(
         "the fragment's retained questions",
         (frame) => frame.occurrences("answered 3:1") > 0 && frame.occurrences("answered 11:1") > 0,
@@ -882,9 +877,8 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
-      yield* openCatalog(page);
-      expect(entryMarked(page.screen(), selected.key)).toBe(true);
-      yield* closeCatalog(page);
+      yield* openRoundSteps(page);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 2\s/);
 
       yield* page.until(
         "both replies",
@@ -927,6 +921,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         yield* submitted(page, ASKING, 1);
         yield* page.until(`${PARTIAL} shown`, (frame) => frame.shows(PARTIAL));
         yield* page.until(`the turn ${what}`, (frame) => frame.shows(marker));
+        yield* entrySettles(page, 1, "ok");
         location = yield* leave(page);
       });
 
@@ -1232,9 +1227,9 @@ describe("J2 — three conversations at once, through the terminal", () => {
       expect(conversationFilter(page.screen())).toBeDefined();
       const standing = conversationFilter(page.screen());
 
-      yield* openCatalog(page);
-      expect(page.screen().shows("] entry-1")).toBe(true);
-      yield* closeCatalog(page);
+      yield* openRoundSteps(page);
+      expect(page.screen().rows.at(-1)).toMatch(/^\s*>?\s*Round 1\s/);
+      expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);
       held.deltas(PLAN_IT);
@@ -1560,8 +1555,7 @@ function* takeTheJourney(
 }
 
 function* answeredUnder(page: ReplPage, scope: string, text: string): Operation<number> {
-  yield* openCatalog(page);
-  yield* chooseCatalogRow(page, scope);
+  yield* chooseStep(page, scope);
   if (composerShown(page.screen())) {
     yield* selectPane(page, "bindings");
   }
@@ -1985,21 +1979,20 @@ function chooseOption(page: ReplPage, _field: string, option: string): Operation
   return page.press("( ) " + option);
 }
 
-function* openCatalog(page: ReplPage): Operation<void> {
+/** The separate line above History. */
+function stepsShown(one: ScreenReading): string {
+  return one.rows.at(-2) ?? "";
+}
+
+/** Read one nested component of the selected Round through its recorded step. */
+function* chooseStep(page: ReplPage, name: string): Operation<void> {
   if (page.screen().shows("[close]")) {
     yield* closeDrawer(page);
   }
-  yield* openEntryCatalog(page);
-  yield* page.until("the Entries catalog", drawerOpen);
-}
-
-function closeCatalog(page: ReplPage): Operation<void> {
-  return closeDrawer(page);
-}
-
-function* chooseCatalogRow(page: ReplPage, name: string): Operation<void> {
-  yield* page.press(name, { rightOf: "[close]" });
-  yield* page.until("the catalog closing", (one) => !drawerOpen(one));
+  yield* openRoundSteps(page);
+  yield* page.until(`${name} among the recorded steps`, (one) => stepsShown(one).includes(name));
+  yield* page.press(name, { onRow: stepsShown(page.screen()) });
+  yield* page.until(`${name} read`, (one) => one.shows(`› ${name}`));
 }
 
 /** Every retained position this command's Journal holds, by kind and marker. */
@@ -2010,10 +2003,6 @@ function* retainedPositions(page: ReplPage): Operation<string[]> {
 
 function readingRetained(one: ScreenReading): boolean {
   return readsHistoryPosition(one);
-}
-
-function entryMarked(one: ScreenReading, entry: string): boolean {
-  return drawerLines(one).some((row) => row.includes("* ") && row.includes(entry));
 }
 
 function sessionTurns(one: ScreenReading): string[] {

@@ -3352,8 +3352,6 @@ describe("975 — placement survives cold Submit reconciliation", () => {
         const repl = page.repl;
         yield* awaited("the second cold continuation", () => observed.length === 3);
         // The reserved entry ran and settled here, read from the History rail.
-        // `1. [ok] entry-1` is a catalog row, and the catalog is a drawer
-        // nobody opened in this reading.
         yield* entrySettles(page, 1, "ok");
         expect(observed.at(-1)).toBe(where);
         expect(yield* until(readFile(join(where, "components/fixtures/suffix.md"), "utf8"))).toBe(
