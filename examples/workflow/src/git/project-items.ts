@@ -4,8 +4,8 @@ import type { Operation } from "effection";
 import { env } from "@executablemd/runtime";
 import { getWorkflowRun } from "../run.ts";
 import { member, readJson } from "./values.ts";
-import { projectTarget } from "../../../../packages/git/src/deno/composition/project-items.ts";
-import type { RetainedProjectReads } from "../../../../packages/git/src/deno/composition/project-items.ts";
+import { projectTarget } from "@executablemd/git/deno";
+import type { RetainedProjectReads } from "@executablemd/git/deno";
 
 const WORKFLOW_PROJECTS = "XMD_WORKFLOW_GITHUB_PROJECTS";
 

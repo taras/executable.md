@@ -28,6 +28,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | Stable Git names | [DEC-027](#dec-027-git-names-that-operators-and-records-hold-do-not-change) lists the names and who holds them. |
 | Linked checkouts at a caller's own path | [DEC-028](#dec-028-a-retaining-host-can-create-a-linked-checkout-at-its-own-path); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 | Repository identity read from a checkout | [DEC-029](#dec-029-a-retaining-host-can-read-what-a-repository-says-it-is); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
+| Project reads under a host's own policy | [DEC-030](#dec-030-a-retaining-host-can-install-project-reads-under-its-own-policy); [the Git specification](git-spec.md#10-package-boundaries) owns the contract. |
 
 ---
 
@@ -1260,3 +1261,40 @@ the answer with its record, and decides what to refuse and in which order.
 The handle has fourteen methods. The origin is read whenever a repository is
 found, so a caller that needs only `commonDirectory` pays for one more local Git
 command.
+
+## DEC-030: A retaining host can install project reads under its own policy
+
+**Status:** Decided
+
+**Date:** 2026-12-22
+
+### Context
+
+A workflow run reads only the projects its operator listed, at the endpoint that
+configuration names, and retains each read under the run.
+`useReplProjectItems()` fixes the REPL's policy instead: it has no list, uses the
+REPL's API base, retains under the entry and allows `watch`. The example could
+not add its list around that installer, because the operations it would wrap are
+private.
+
+### Decision
+
+`@executablemd/git/deno` exports the existing installer `useProjectItems()`, the
+parser `projectTarget()`, and the types `RetainedProjectReads` and
+`ProjectTarget`. The host states the owner, the API base for each project and
+whether `watch` may wait. The Product Owner approved exactly these four names.
+
+### Alternatives
+
+- A second fixed installer for workflow runs would put one example's environment
+  variable and policy in the Git package.
+- Publishing the project operations as contextual APIs would let any middleware
+  answer a read.
+- Parsing project URLs in the example would leave two grammars deciding one
+  access list.
+
+### Consequences
+
+A host that passes a `baseUrl()` which never refuses reads any project its
+credential reaches. The pull-request, search and check-log installers keep their
+fixed policies.

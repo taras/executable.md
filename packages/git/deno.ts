@@ -114,4 +114,10 @@ export type { RegisteredCheckout } from "./src/deno/run-composition/operations.t
 export { selectionRegistry } from "./src/deno/selections.ts";
 export type { SelectionRegistry } from "./src/deno/selections.ts";
 
-export { ProjectGitHubSource, useReplProjectItems } from "./src/deno/composition/project-items.ts";
+export {
+  ProjectGitHubSource,
+  projectTarget,
+  useProjectItems,
+  useReplProjectItems,
+} from "./src/deno/composition/project-items.ts";
+export type { ProjectTarget, RetainedProjectReads } from "./src/deno/composition/project-items.ts";

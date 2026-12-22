@@ -2083,6 +2083,29 @@ when there is no repository. It contacts no remote, and it decides nothing: the
 caller compares and refuses. It does not check HEAD or that any commit is
 present; `resolveCommit()` and `commitPresent()` answer those.
 
+`useProjectItems(retained?)` installs the reads of §§5.2 and 5.3 for the calling
+scope and everything below it. Without an argument they are an ordinary run's:
+performed afresh, with no project list, at `https://api.github.com`. A host that
+retains them passes a `RetainedProjectReads`:
+
+| Member | What the host answers |
+| --- | --- |
+| `owner()` | `{ runId }` or `{ entryOwner }`, whichever history the read belongs to. It names the retained effect. |
+| `baseUrl(target, element)` | The API base for this project, or `undefined` for the default. Throwing refuses the project. |
+| `watch` | Whether `<Project.Items watch>` may wait here |
+
+`baseUrl()` is asked on every read and on every replay. Its refusal comes before
+the retained record is restored and before a credential is read or a request is
+sent. An answer that is not a usable API base refuses at the same point. The host
+decides which projects are allowed and where the API is. The Git package keeps
+the transport, the credential and its session, and hands none of them to the
+host.
+
+`projectTarget(value)` parses a project URL into a `ProjectTarget`: its canonical
+`url`, and the API `path` it is read at. Case and one trailing slash do not
+matter. Anything else answers `undefined`. A host compares its own list by `url`,
+so one grammar decides both the list and the read.
+
 The repository and local Git seams have these identities and operation members:
 
 | API | Contextual identity | Operations |

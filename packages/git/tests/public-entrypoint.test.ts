@@ -77,6 +77,8 @@ const PUBLISHED: readonly string[] = [
   "denoPullRequestOperations",
   "useDenoGitHubIssues",
   "useDenoRepositoryOperations",
+  "projectTarget",
+  "useProjectItems",
 ];
 
 /**

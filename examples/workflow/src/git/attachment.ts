@@ -24,13 +24,16 @@ import { sameRepositoryRecord } from "@executablemd/git";
 import { SEARCH_ELEMENT } from "./values.ts";
 import { GitOperationAdmissionError } from "@executablemd/git";
 import { agreedStored } from "./identity.ts";
-import { useProjectItems } from "../../../../packages/git/src/deno/composition/project-items.ts";
 import { useGitHubSearch } from "../../../../packages/git/src/deno/composition/github-search.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import { useRetainedIssueOperations } from "./issue-effect.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import { useGitHubPullRequests, type PullRequestPublication } from "./pull-request.ts";
-import { denoPullRequestOperations, type GitHubPullRequestsOptions } from "@executablemd/git/deno";
+import {
+  denoPullRequestOperations,
+  type GitHubPullRequestsOptions,
+  useProjectItems,
+} from "@executablemd/git/deno";
 import { gitHubPullRequestReadResolver } from "../../../../packages/git/src/deno/composition/pull-request-reads.ts";
 import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/composition/github-check-log.ts";
 import { cwd } from "@executablemd/runtime";

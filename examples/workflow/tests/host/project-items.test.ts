@@ -8,6 +8,7 @@
 
 import { mkdtemp } from "node:fs/promises";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "@effectionx/process";
@@ -17,6 +18,7 @@ import type { Operation } from "effection";
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { launchEnvironment } from "@executablemd/test-support/launch";
+import { workflowRunPath } from "../../deno.ts";
 import { hostCommand, workflow } from "../support/command.ts";
 
 const ORG = "https://github.com/orgs/github/projects/4247";
@@ -51,6 +53,26 @@ function useGitHub(): Operation<GitHub> {
   });
 }
 
+/** What this run's journal says each project read asked, and for whom. */
+function projectReads(path: string): unknown[] {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return database
+      .prepare("SELECT record FROM journal_events ORDER BY sequence")
+      .all()
+      .map((row) => JSON.parse(String(row["record"])))
+      .filter((event) => String(event.description?.type).startsWith("github_project_"))
+      .map(({ description: { type, input } }) => ({
+        type,
+        runId: input.runId,
+        entryOwner: input.entryOwner,
+        url: input.url,
+      }));
+  } finally {
+    database.close();
+  }
+}
+
 describe("GitHub project reads in a workflow run", () => {
   it("reads a listed project, refuses an unlisted one and refuses watch", function* () {
     const root = yield* until(mkdtemp(join(tmpdir(), "xmd-workflow-projects-")));
@@ -70,15 +92,18 @@ describe("GitHub project reads in a workflow run", () => {
       `<Project.Items url="${ORG}" watch as="items" />\n`,
     );
 
-    const start = (definition: string, configuration?: string) => {
-      const { command, arguments: args } = hostCommand(workflow("start", { definition }));
+    const runs = join(root, "runs");
+    const start = (definition: string, configuration?: string, id?: string) => {
+      const { command, arguments: args } = hostCommand(
+        workflow("start", { definition, ...(id === undefined ? {} : { id }) }),
+      );
       return exec(command, {
         arguments: args,
         cwd: root,
         env: launchEnvironment({
           HOME: root,
           GH_TOKEN: "projects-read-test-token",
-          XMD_WORKFLOW_RUNS: join(root, "runs"),
+          XMD_WORKFLOW_RUNS: runs,
           ...(configuration === undefined ? {} : { XMD_WORKFLOW_GITHUB_PROJECTS: configuration }),
         }),
       });
@@ -99,12 +124,26 @@ describe("GitHub project reads in a workflow run", () => {
     expect(requests).toEqual([]);
 
     const allowed = JSON.stringify({ allowed: [ORG], endpoint });
-    expect(JSON.parse((yield* start("fields.md", allowed).expect()).stdout)).toEqual([FIELD]);
-    expect(JSON.parse((yield* start("items.md", allowed).expect()).stdout)).toEqual([ITEM]);
+    expect(JSON.parse((yield* start("fields.md", allowed, "fields-run").expect()).stdout)).toEqual([
+      FIELD,
+    ]);
+    expect(JSON.parse((yield* start("items.md", allowed, "items-run").expect()).stdout)).toEqual([
+      ITEM,
+    ]);
     expect(requests.map((request) => request.split("?")[0])).toEqual([
       "GET /orgs/github/projectsV2/4247/fields",
       "GET /orgs/github/projectsV2/4247/items",
     ]);
+
+    // Each read belongs to the run that made it.
+    for (const [id, type] of [
+      ["fields-run", "github_project_fields"],
+      ["items-run", "github_project_items"],
+    ] as const) {
+      expect(projectReads(workflowRunPath(runs, id))).toEqual([
+        { type, runId: id, entryOwner: undefined, url: ORG },
+      ]);
+    }
 
     const watched = yield* start("watch.md", allowed).join();
     expect(watched.code).toBe(1);
