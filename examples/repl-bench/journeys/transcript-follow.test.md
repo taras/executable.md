@@ -229,18 +229,20 @@
           <Terminal.WaitForText text="Transcript" as="tab" />
           <Terminal.Click at={tab} />
           <Terminal.WaitForText text="Transcript" focused={true} />
-          {/* The followed bottom is admitted: parcel-5 is its first focusable row, and no Round divider is mounted */}
+          {/* The followed bottom is admitted: parcel-6 is its first focusable row, and no Round divider is mounted */}
           <Terminal.Region name="transcript">
-            <Terminal.WaitForText text="[A] parcel-5" as="entry" />
-            <Terminal.WaitForText text="[A] parcel-4" present={false} />
+            <Terminal.WaitForText text="[A] parcel-6" as="entry" />
+            <Terminal.WaitForText text="[A] parcel-5" present={false} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowDown" />
-            <Terminal.WaitForText text="[A] parcel-5" focused={true} row={entry.row} />
-            <Terminal.WaitForText text="[A] parcel-5" at={entry} />
+            <Terminal.WaitForText text="Show token usage" focused={true} />
+            <Terminal.Key key="ArrowDown" />
+            <Terminal.WaitForText text="[A] parcel-6" focused={true} row={entry.row} />
+            <Terminal.WaitForText text="[A] parcel-6" at={entry} />
             <Terminal.WaitForText text="── Round" present={false} />
             <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="[A] parcel-4" focused={true} />
-            <Terminal.WaitForText text="[A] parcel-4" as="pin" />
+            <Terminal.WaitForText text="[A] parcel-5" focused={true} />
+            <Terminal.WaitForText text="[A] parcel-5" as="pin" />
           </Terminal.Region>
 
           <Let as="batch" value={["arrived"]} />
@@ -251,7 +253,7 @@
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="3 Live ✓" />
           <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-          <Terminal.WaitForText text="[A] parcel-4" at={pin} />
+          <Terminal.WaitForText text="[A] parcel-5" at={pin} />
           <Terminal.WaitForText text="jump to latest" count={1} />
         </XMD.Repl>
       </Terminal>

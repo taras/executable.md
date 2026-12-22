@@ -48,7 +48,7 @@
     <XMD.Repl columns={72} rows={20} resume={closed.resume} waitTimeout="8s">
       <Each in={[[72,20],[160,36],[120,30]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
-        <Terminal.WaitForText text="Round 1" row={size[1] - 1} />
+        <Terminal.WaitForText text="1 Live ✓" row={size[1] - 1} />
         <Repl.Focus.Message />
         <Terminal.WaitForText text="Clean ownership" />
         <Terminal.WaitForText text="[Start new chat]" />

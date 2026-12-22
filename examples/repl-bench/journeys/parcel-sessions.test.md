@@ -49,7 +49,7 @@
           <Terminal.Type text={"<AgentProvider name=\"north\" defaultAgent=\"Codex\"><Session name=\"route review\"><Prompt text=\"north Verify the damaged barcode. Use the dispatch copy.\" /></Session></AgentProvider>\n<AgentProvider name=\"proof\" defaultAgent=\"Claude\"><Session name=\"label proof\"><Prompt text=\"proof Verify the damaged barcode. Use the depot copy.\" /></Session></AgentProvider>\n<Output>\n# Barcode check\n\nBarcode reader unavailable.\n</Output>\n<Fail message=\"Barcode reader unavailable.\" />"} />
           <Terminal.WaitForText text="Submit" as="submit5" />
           <Terminal.Click at={submit5} />
-          <Terminal.WaitForText text="477 Live ✓" />
+          <Terminal.WaitForText text="477 Live ×" />
           <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />

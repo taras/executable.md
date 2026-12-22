@@ -109,8 +109,8 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertEquals actual={screen.split("\n").some(row => /Format    Discard  Submit │/.test(row))} expected={true} />
     <File path={directory + "/observed.svg"} as="styles" />
-    <AssertMatch actual={styles} expected={/fill="#cfe0ea">  Discard<\/tspan>/} />
-    <AssertMatch actual={styles} expected={/fill="#e6ecf0"> Submit<\/tspan>/} />
+    <AssertMatch actual={styles} expected={/fill="#cfe0ea">Discard<\/tspan>/} />
+    <AssertMatch actual={styles} expected={/fill="#e6ecf0">Submit<\/tspan>/} />
   </Then>
 </Scenario>
 
@@ -140,7 +140,9 @@
   <Then description="Submit has visible focus after Discard.">
     <Let as="directory" value={captures.match(/(\.bench\/[^/\s]+)\/observed\.svg/)[1]} />
     <File path={directory + "/screen.txt"} as="screen" />
-    <AssertStringIncludes actual={screen} expected="Discard >Submit" />
+    <AssertStringIncludes actual={screen} expected="Discard  Submit" />
+    <File path={directory + "/observed.svg"} as="styles" />
+    <AssertMatch actual={styles} expected={/font-weight="bold" text-decoration="underline">Submit<\/tspan>/} />
   </Then>
 </Scenario>
 

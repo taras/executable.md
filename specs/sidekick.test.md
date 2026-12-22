@@ -164,8 +164,10 @@
         <Repl.Focus.RightReading />
         <Terminal.WaitForText text="* Sidekick" row={1} />
         <Terminal.Key key="Alt+ArrowDown" />
-        <Terminal.Screenshot name="round-reading-focus" />
+        <Terminal.WaitForText text="│[U] Review checkout." focused={true} />
+        <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.WaitForText text="[R] Round 1 · ● running" focused={true} />
+        <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Rounds" row={1} />
         <Terminal.WaitForText text="› Round 1" row={2} />
@@ -2706,7 +2708,8 @@ waiting in Submit.
       <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
       <ReplBench.Resize columns={72} rows={20} />
       <ReplBench.WaitForText text="* Sessions" />
-      <ReplBench.WaitForText text=" Allow once   Deny once  >Let Sidekick decide " />
+      <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
+      <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Sidekick is deciding" />
       <ReplBench.Resize columns={120} rows={30} />

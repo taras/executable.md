@@ -21,9 +21,11 @@
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      {/* Keyboard-only entry into Transcript: Tab -> Round 1 heading -> Tab -> Sessions -> ArrowRight -> Transcript */}
+      {/* Keyboard-only entry into Transcript: Tab -> Round 1 heading -> Tab -> XMD REPL -> Tab -> Sessions -> ArrowRight -> Transcript */}
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Round 1" focused={true} />
+      <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="XMD REPL" focused={true} />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Sessions" focused={true} />
       <Terminal.Key key="ArrowRight" />
@@ -36,8 +38,8 @@
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="Show token usage" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="[A] [north] turn-04" focused={true} />
-      <Each in={["03", "02", "01", "00"]} let="turn">
+      <Terminal.WaitForText text="[A] [north] turn-05" focused={true} />
+      <Each in={["04", "03", "02", "01", "00"]} let="turn">
         <Terminal.Key key="ArrowUp" />
         <Terminal.WaitForText text={"[A] [north] turn-" + turn} focused={true} />
       </Each>

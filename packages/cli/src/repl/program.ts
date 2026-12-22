@@ -3763,7 +3763,20 @@ function* drive(
           presenting?.kind === "configure")
           ? shortcutRoute(state.route, MESSAGE_REGION.key, true)
           : state.route;
-      const candidate = route === state.route ? state : { ...state, route };
+      // Another drawer size can place the same option on a different row. Read
+      // from the frame on screen, because the terminal may change size before
+      // its resize event is taken and a frame drawn between the two must not
+      // drop the option holding focus.
+      const holding = keyOfFocus(tree);
+      const restore =
+        state.restore === undefined &&
+        rendered !== undefined &&
+        (rendered.size.columns !== at.columns || rendered.size.rows !== at.rows) &&
+        holding?.startsWith("drawer:permission:") === true
+          ? Object.freeze({ kind: "reveal" as const, key: holding })
+          : state.restore;
+      const candidate =
+        route === state.route && restore === state.restore ? state : { ...state, route, restore };
       const rawView =
         broken === undefined
           ? build(candidate, reading, at, sidekickReading(state))
@@ -4048,10 +4061,6 @@ function* drive(
           activeDrag = undefined;
           renderer?.resize(wake.event.size);
           renderer?.invalidate();
-          // The new drawer width can place the same option on a different row.
-          if (state.restore === undefined && focused?.startsWith("drawer:permission:")) {
-            state = { ...state, restore: { kind: "reveal", key: focused } };
-          }
         } else if (wake.event.kind === "wheel") {
           skipFrame = false;
           activeDrag = undefined;

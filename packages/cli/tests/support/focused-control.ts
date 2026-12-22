@@ -15,7 +15,8 @@ export interface FocusedLabel {
  * Read from the drawn cells, the way a person reads it: the highlight surface
  * under a label that is bold and underlined. A selected label shares the surface
  * without the underline, and a written link shares the underline without the
- * surface, so neither is mistaken for focus.
+ * surface, so neither is mistaken for focus. An author marker keeps its own
+ * surface inside a focused row, so the label runs through it.
  */
 export function focusedLabels(
   cells: readonly (readonly string[])[],
@@ -26,9 +27,9 @@ export function focusedLabels(
 ): readonly FocusedLabel[] {
   const found: FocusedLabel[] = [];
   for (const [row, line] of cells.entries()) {
-    let label: { column: number; text: string } | undefined;
+    let label: { column: number; text: string; highlighted: boolean } | undefined;
     const close = (): void => {
-      if (label !== undefined && label.text.trim() !== "") {
+      if (label?.highlighted === true && label.text.trim() !== "") {
         found.push({ row, column: label.column, text: label.text.trimEnd() });
       }
       label = undefined;
@@ -39,13 +40,13 @@ export function focusedLabels(
         continue;
       }
       const { surface, underlined } = drawn(row, column);
-      if (!underlined || surface !== REPL_PALETTE.highlightSurface) {
+      if (!underlined) {
         close();
-      } else if (label === undefined) {
-        label = { column, text: cell };
-      } else {
-        label.text += cell;
+        continue;
       }
+      label ??= { column, text: "", highlighted: false };
+      label.text += cell;
+      label.highlighted ||= surface === REPL_PALETTE.highlightSurface;
     }
     close();
   }

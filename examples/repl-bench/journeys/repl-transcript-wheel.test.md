@@ -48,14 +48,18 @@
         <Terminal.WaitForText text="[A] [north] turn-00" at={first} />
       </Terminal.Region>
 
-      {/* End-of-journey keyboard handoff from composer -> Round 1 heading -> Transcript */}
+      {/* End-of-journey keyboard handoff from composer -> Round 1 heading -> XMD REPL -> Transcript */}
       <Repl.Focus.Message />
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Round 1" focused={true} />
       <Terminal.Key key="Tab" />
+      <Terminal.WaitForText text="XMD REPL" focused={true} />
+      <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Sessions" focused={true} />
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Transcript" focused={true} />
+      <Terminal.Key key="ArrowDown" />
+      <Terminal.WaitForText text="Show token usage" focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="── Round 1" focused={true} />
       <Terminal.Key key="ArrowDown" />

@@ -25,8 +25,9 @@
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
-      <Terminal.WaitForText text="No Round yet" as="round" />
-      <AssertEquals actual={round.row > composer.row} expected={true} />
+      <Terminal.WaitForText text="HEAD · EMPTY" row={19} as="history" />
+      <AssertEquals actual={history.row > composer.row} expected={true} />
+      <Terminal.WaitForText text="No Round yet" present={false} />
       <Terminal.WaitForText text="Transcript" row={1} present={false} />
       <Terminal.WaitForText text="History" row={19} />
       <Terminal.Screenshot name="layout-narrow" />

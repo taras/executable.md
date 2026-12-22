@@ -254,7 +254,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     get sidekickAnswerFocused(): boolean {
       return (
-        focused.some((label) => label.text.startsWith(" = ") || label.text === " =") &&
+        focused.some((label) => /^\s*=/.test(label.text)) &&
         matches("[submit]").next().value !== undefined
       );
     },

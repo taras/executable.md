@@ -23,6 +23,7 @@
         <Terminal.WaitForText text="jump to latest" present={false} />
         <Terminal.WaitForText text="[S] Parcel lines recorded." as="newest" />
         <Terminal.Scroll at={newest} delta={-1} />
+        <Terminal.WaitForText text="jump to latest" />
       </If>
       <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
@@ -38,7 +39,7 @@
         </Else>
       </If>
       <If condition={size[0] === 72}>
-        <Terminal.WaitForText text="Round 7 · ✓ completed" row={18} />
+        <Terminal.WaitForText text="7 Live ✓" row={19} />
       </If>
       <Terminal.Screenshot name={"wrapped-receipt-"+size[0]} as="capture" />
       <File path={capture.slice(checkout.length+1)} as="svg" />
