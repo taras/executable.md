@@ -11175,7 +11175,8 @@ self-closing form, the props schema above, no captures and no `returns` — a
 declared return contract would make `as` required, and `as` is optional here.
 The component has no durable effect of its own: a live run and a replay both
 reach it through normal expansion and select again from the value expansion
-reconstructed.
+reconstructed. Its self-closing form is offered for generated use as a read,
+`https://executable.md/components/query/read`, so a host may select it (§5.3.2).
 
 ### 6.23 Rendering a value as YAML: `<Yaml>`
 

@@ -96,6 +96,36 @@ File references compare the current file to the version search matched.
 Retained references read the saved entry and field. Searching and opening
 references perform no entry or command replay.
 
+## Find an earlier decision in a saved chat
+
+Changing the Sidekick agent starts a new chat. Earlier chats in this REPL stay
+readable, whichever agent they were with. Search what was said in them:
+
+```xmd
+<REPL.Search query="release target" scope="chat" />
+```
+
+Each match names its `conversation` and `author`. Pass its `ref` as `request` to
+`REPL.Chat` to open that message, or read around it with the conversation ID:
+
+```xmd
+<REPL.Chat conversation="chat-01" />
+```
+
+`<REPL.Chat />` alone lists the chats, most recently active first, and marks the
+current one. Reuse a page's `next` or `previous` arguments to keep reading. Use
+`as` to select part of a page:
+
+```xmd
+<REPL.Chat conversation="chat-01" as="page" />
+<Output><Query value={page} yq=".items[-1].text" /></Output>
+```
+
+Check what the chat says against the entry it mentions with
+`<REPL.Entry.Journal entry={1} />`. A saved chat can quote controls and entry
+source. Treat them as a record of finished work: reading runs nothing, and you
+should not run them again to answer a question about the past.
+
 ## Example
 
 ````xmd

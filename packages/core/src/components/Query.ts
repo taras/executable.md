@@ -49,6 +49,7 @@ import { printErrors } from "../component-failures.ts";
 import { parseJson } from "../json.ts";
 import { select } from "./query-engine.ts";
 import type { Json } from "../types.ts";
+import type { GeneratedForms } from "./generated-metadata.ts";
 
 export const props = {
   type: "object",
@@ -58,6 +59,10 @@ export const props = {
   },
   required: ["value", "yq"],
   additionalProperties: false,
+};
+
+export const generated: GeneratedForms = {
+  "self-closing": { identity: "https://executable.md/components/query/read", effect: "read" },
 };
 
 /** An invocation `<Query>` cannot run, or a selection it cannot accept. */

@@ -424,6 +424,9 @@ describe("Tier GOM — the owners of the shipped generated forms", () => {
     expect(coreComponentDefinition("Fetch")?.generated).toEqual({
       "self-closing": { identity: "https://executable.md/components/fetch/read", effect: "read" },
     });
+    expect(coreComponentDefinition("Query")?.generated).toEqual({
+      "self-closing": { identity: "https://executable.md/components/query/read", effect: "read" },
+    });
     expect(coreComponentDefinition("Elicit")?.generated).toEqual({
       paired: { identity: "https://executable.md/components/elicit/ask", effect: "write" },
     });
