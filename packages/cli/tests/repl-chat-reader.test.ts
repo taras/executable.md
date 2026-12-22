@@ -766,7 +766,10 @@ describe("REPL.Chat — an earlier Sidekick chat of this REPL", () => {
     const before = process.cwd();
     // Default component lookup is relative to the process, not to a provider.
     process.chdir(project);
-    yield* ensure(() => process.chdir(before));
+    // Bun's `chdir` returns the directory, and `ensure` runs a returned string as an operation.
+    yield* ensure(() => {
+      process.chdir(before);
+    });
     const answer = answered(
       yield* replyThrough(
         '<REPL.Chat as="page" />\n<Output><Query value={page} yq=".length" /></Output>\n',
