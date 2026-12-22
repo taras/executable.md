@@ -57,6 +57,7 @@ import type { ReplTesting, ReplTestReport } from "./testing.ts";
 
 import { ensure, Err, Ok } from "effection";
 import type { Operation, Result } from "effection";
+import { formatSource } from "@executablemd/core";
 import type { SourcePosition } from "@executablemd/core";
 import type { Json } from "@executablemd/durable-streams";
 
@@ -116,6 +117,11 @@ export function admitting(): Admitting {
  * Nothing between the decision and the reservation suspends. That is the whole
  * guarantee: a second submitter arriving in the same turn finds the slot held
  * rather than taking it alongside, whichever of the two asked first.
+ *
+ * A Sidekick reserves its draft formatted, after every other check has allowed
+ * it, so a refusal here never judges a draft a person has taken over. The draft
+ * itself keeps its text and its revision, which is what the start check
+ * compares. A person's draft is reserved exactly as they left it.
  */
 export function take(
   by: Submitter,
@@ -130,7 +136,15 @@ export function take(
   if (!taken.ok) {
     return taken;
   }
-  const reservation = reserve(by, facts, slot);
+  let candidate = facts;
+  if (by === "sidekick") {
+    const formatted = formatSource(facts.draft);
+    if (!formatted.ok) {
+      return formatted;
+    }
+    candidate = { ...facts, draft: formatted.value };
+  }
+  const reservation = reserve(by, candidate, slot);
   held.held = reservation;
   return Ok(reservation);
 }

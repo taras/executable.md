@@ -48,6 +48,11 @@ export const DRAFT_REGION: ReplFocusRegion = Object.freeze({
   rank: 3,
   axis: "horizontal",
 });
+const DRAFT_DISCARD_REGION: ReplFocusRegion = Object.freeze({
+  key: "draft-discard",
+  rank: 3.25,
+  axis: "horizontal",
+});
 const ROUND_ACTIONS_REGION: ReplFocusRegion = Object.freeze({
   key: "round-actions",
   rank: 3.5,
@@ -322,8 +327,8 @@ function screenPlacement(
   if (key === "draft:new") {
     return { region: outlet(DRAFT_REGION, facts), entry: 1 };
   }
-  if (key === "draft:close") {
-    return { region: { key: "draft-discard", rank: 3.25, axis: "horizontal" }, entry: 0 };
+  if (key === "draft:format" || key === "draft:close") {
+    return { region: DRAFT_DISCARD_REGION, ...(key === "draft:close" ? { entry: 0 } : {}) };
   }
   if (key === "draft:send" || key === "draft:stop") {
     return { region: ROUND_ACTIONS_REGION, ...(key === "draft:send" ? { entry: 0 } : {}) };

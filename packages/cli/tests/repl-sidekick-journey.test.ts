@@ -60,6 +60,7 @@ import {
   Execution,
   INLINE_SOURCE_PATH,
   env,
+  formatSource,
   useNormalizedOutput,
 } from "@executablemd/core";
 import { openReplSession } from "../src/repl/session.ts";
@@ -2635,7 +2636,8 @@ describe("Tier TE — a published binding becomes real greetings, and then a rea
 
     // The table is a second real entry in the same conversation, and every name
     // is a row of it.
-    expect(ran.table.source).toBe(TABLE);
+    expect(formatSource(TABLE)).toEqual(Ok(ran.table.source));
+    expect(ran.table.source).not.toBe(TABLE);
     for (const name of FIRST) {
       expect(ran.table.output).toContain(`| ${name} |`);
     }

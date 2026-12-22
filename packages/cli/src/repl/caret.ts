@@ -74,6 +74,39 @@ export function caretFor(value: string, held: ReplCaret | undefined): ReplCaret 
     : { ...rest, offset };
 }
 
+/** A physical line starts after LF, CRLF or a lone CR, as the formatter reads them. */
+const LINE_START = /(?<=\n|\r(?!\n))/u;
+
+/**
+ * The caret on the same characters after formatting changed line indentation.
+ *
+ * `value` holds the same lines with spaces added or removed at their starts, so
+ * each end of a selection moves by its own line's difference. An end inside
+ * removed indentation stops at the start of its line.
+ */
+export function reindentedCaret(caret: ReplCaret, value: string): ReplCaret {
+  const before = caret.value.split(LINE_START);
+  const after = value.split(LINE_START);
+  function moved(offset: number): number {
+    let from = 0;
+    let to = 0;
+    for (const [at, line] of before.entries()) {
+      if (offset < from + line.length || at === before.length - 1) {
+        return to + Math.max(0, offset - from + after[at].length - line.length);
+      }
+      from += line.length;
+      to += after[at].length;
+    }
+    return to;
+  }
+  return {
+    value,
+    offset: moved(caret.offset),
+    ...(caret.anchor === undefined ? {} : { anchor: moved(caret.anchor) }),
+    ...(caret.backward ? { backward: true } : {}),
+  };
+}
+
 export function insertAt(caret: ReplCaret, text: string): ReplCaret {
   const range = selectionRange(caret);
   const start = range?.from ?? caret.offset;

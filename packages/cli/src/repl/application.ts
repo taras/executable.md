@@ -33,13 +33,14 @@ import { FOLLOW_RUNNING_COMPONENT, type ReplFocusHint } from "./focus-hints.ts";
 
 import { VIEWPORT } from "./components/viewport.ts";
 
-import { boundaries, caretFor, eraseAt, insertAt, selectedText } from "./caret.ts";
+import { boundaries, caretFor, eraseAt, insertAt, reindentedCaret, selectedText } from "./caret.ts";
 import type { ReplCaret } from "./caret.ts";
 
 import type { SidekickQueueSnapshot } from "./sidekick/dispatch.ts";
 import { messageOrigin } from "./sidekick/origin.ts";
 import { delegationPrompt } from "./sidekick/permission-delegation.ts";
 import type { MessageOrigin } from "./sidekick/history.ts";
+import { formatSource } from "@executablemd/core";
 import { Ok, type Result } from "effection";
 import type { Json } from "@executablemd/durable-streams";
 import type { AgentOption, AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
@@ -1409,6 +1410,17 @@ export interface ReplState {
   readonly roundReveal?: { readonly entry: string } | { readonly latest: true };
   readonly draftCaret?: ReplCaret;
   readonly draftOpen?: boolean;
+  /**
+   * What the last Format replaced, while the draft is still what it produced.
+   *
+   * Every other change to the draft drops it. The window belongs to the
+   * program's frame memory, which records where it stood when Format ran.
+   */
+  readonly formatUndo?: {
+    readonly draft: string;
+    readonly caret: ReplCaret | undefined;
+    readonly window?: { readonly from: number | undefined; readonly manual: boolean };
+  };
   readonly confirmingDiscard?: boolean;
   readonly humanRound?: string;
   readonly pinnedDocument?: NonNullable<ReturnType<typeof roundDocument>>;
@@ -2110,6 +2122,7 @@ export function admitted(state: ReplState, held?: Reservation): ReplState {
     ...state,
     draft,
     draftOpen: draft.length === 0 ? false : state.draftOpen,
+    formatUndo: draft.length === 0 ? undefined : state.formatUndo,
     confirmingDiscard: draft.length > 0 && state.confirmingDiscard,
     route: Object.freeze({ ...state.route, draft: draft.length === 0 ? undefined : draft }),
     refusal: undefined,
@@ -2911,6 +2924,15 @@ export function reduceRepl(
         }),
       };
     }
+    case "format-draft":
+      return formatDraft(state);
+    case "undo-format":
+      return state.formatUndo === undefined
+        ? settled(state)
+        : settled({
+            ...drafting(state, state.formatUndo.draft).state,
+            draftCaret: state.formatUndo.caret,
+          });
     case "close-round-draft":
       if (state.draft.length > 0) {
         return settled({
@@ -5304,6 +5326,22 @@ function refuse(state: ReplState, reason: string): ReplTransition {
   return settled({ ...state, refusal: reason, refusalPosition: undefined });
 }
 
+function formatDraft(state: ReplState): ReplTransition {
+  const formatted = formatSource(state.draft);
+  if (!formatted.ok) {
+    return refuse(state, `Format: ${formatted.error.message}`);
+  }
+  // Already formatted is not an edit: it takes nothing over and moves nothing.
+  if (formatted.value === state.draft) {
+    return settled(state);
+  }
+  return settled({
+    ...drafting(state, formatted.value).state,
+    draftCaret: reindentedCaret(caretFor(state.draft, state.draftCaret), formatted.value),
+    formatUndo: { draft: state.draft, caret: state.draftCaret },
+  });
+}
+
 function discardRoundDraft(state: ReplState): ReplTransition {
   return settled({
     ...drafting(state, "").state,
@@ -5330,6 +5368,7 @@ function drafting(state: ReplState, draft: string, by: Submitter = "person"): Re
     // The draft is route state, so the location always says what would be
     // submitted. It is the one thing in the URL that is not yet durable.
     route: Object.freeze({ ...state.route, draft: draft.length === 0 ? undefined : draft }),
+    formatUndo: undefined,
     refusal: undefined,
     revisions: edited(state.revisions, "draft"),
     takenOver: by === "person" ? true : state.takenOver,
@@ -8842,7 +8881,14 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
       );
     }
     if (showEntry) {
-      items.push(...workspaceDraft(view, context));
+      const footerless = profileFor(view.size) === "narrow" && !historyFooterVisible(view);
+      items.push(
+        ...workspaceDraft(
+          view,
+          context,
+          footerless ? items.filter(({ key }) => key.startsWith("footer:")) : [],
+        ),
+      );
     }
   } else {
     items.push(
@@ -17120,7 +17166,56 @@ function workspaceControls(
 /** What an empty Sidekick composer shows. Presentation only: never part of the message. */
 const MESSAGE_PLACEHOLDER = "Send sidekick a message";
 
-function workspaceDraft(view: ReplView, context: ReplPresentationContext): readonly Described[] {
+/** What an action-row control draws: its marker and label, and a button's last cell of fill. */
+function actionCells(one: Described): number {
+  const input = fields(readDescription(one.description).input);
+  // A line whose characters all mean one thing carries no runs, only its label.
+  const drawn = one.runs === undefined ? input?.["label"] : runText(one.runs);
+  return (typeof drawn === "string" ? drawn.length : 0) + (input?.["button"] === true ? 1 : 0);
+}
+
+/**
+ * Format, or the undo standing in its place, in the cells its row leaves it.
+ *
+ * It yields to every other control: the undo shortens to **Undo** first, and a
+ * row with no room for either label describes neither.
+ */
+function formatControl(
+  view: ReplView,
+  room: number | undefined,
+  beside: readonly Described[],
+): readonly Described[] {
+  const { draft, formatUndo } = view.state;
+  // One gap for each control beside this one, and one for the spacer.
+  const taken = beside.reduce(
+    (cells, one) => cells + actionCells(one) + WORKSPACE_DRAFT_GAP,
+    WORKSPACE_DRAFT_GAP,
+  );
+  const button = 2;
+  const label = (formatUndo === undefined ? ["Format"] : ["Undo format", "Undo"]).find(
+    (one) => room !== undefined && taken + one.length + button <= room,
+  );
+  if (label === undefined) {
+    return [];
+  }
+  if (draft.length === 0) {
+    return [line("draft:format", ` ${label} `, styleOf("metadata"))];
+  }
+  const select = formatUndo === undefined ? "format-draft" : "undo-format";
+  return [
+    row("draft:format", label, { select }, styleOf("button-title"), {
+      here: view.focused,
+      button: true,
+    }),
+  ];
+}
+
+function workspaceDraft(
+  view: ReplView,
+  context: ReplPresentationContext,
+  /** The footer controls sharing the editor's action row, where they do. */
+  sharing: readonly Described[],
+): readonly Described[] {
   const open = view.model.entries.at(-1);
   const running = view.live.running && view.state.route.at === undefined && open !== undefined;
   const items: Described[] = [];
@@ -17167,12 +17262,7 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
   }
   if (view.state.draftOpen) {
     const focused = (focusClaim(view) ?? view.focused) === "footer:input";
-    items.push(
-      field("footer:input", "", view.state.draft, "draft", styleOf("waiting"), {
-        caret: view.state.draftCaret,
-        here: view.focused,
-        block: true,
-      }),
+    const actions = [
       row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action"), {
         here: view.focused,
       }),
@@ -17182,6 +17272,20 @@ function workspaceDraft(view: ReplView, context: ReplPresentationContext): reado
             here: view.focused,
             button: true,
           }),
+    ];
+    const format = formatControl(view, context.widths?.surfaceBody, [
+      ...sharing,
+      ...items,
+      ...actions,
+    ]);
+    items.push(
+      field("footer:input", "", view.state.draft, "draft", styleOf("waiting"), {
+        caret: view.state.draftCaret,
+        here: view.focused,
+        block: true,
+      }),
+      ...format,
+      ...actions,
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
@@ -18796,6 +18900,7 @@ function workspacePresentation(input: {
               ),
               ...parts(["draft:stop"], region),
               spacer("box:round-bar:space", region),
+              ...byKey("draft:format").map((one) => part(one, region)),
               ...parts(["draft:close"], region),
               ...byKey("draft:send").map((one) => part(one, region)),
             ]

@@ -3258,3 +3258,217 @@ waiting in Submit.
     </TempDir>
   </Test>
 </Each>
+
+## Submit formats the reserved draft
+
+<Let as="formatPeer" select="code">
+~~~~~~~xmd
+<WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+<Let as="ready" select="code">
+```xmd
+<Output>Format fixture ready.</Output>
+```
+</Let>
+{ready}
+
+<WhenPrompt template={"{?context}The person says:\n\nDraft it in two passes, then run it."} />
+<Let as="incomplete" select="code">
+``````xmd
+<Let as="first" select="code">
+`````xmd
+<Agent>
+<Session>
+First pass.
+`````
+</Let>
+<REPL.EntryInput>{first}</REPL.EntryInput>
+<Let as="second" select="code">
+`````xmd
+<Agent>
+<Session>
+Second pass.
+`````
+</Let>
+<REPL.EntryInput>{second}</REPL.EntryInput>
+<REPL.Submit />
+``````
+</Let>
+{incomplete}
+
+<WhenPrompt template="{?text}" as="refusal" />
+<If condition={!refusal.text.includes("## REPL.Submit") || !refusal.text.includes("Incomplete XMD element <Session> at 2:1")}>
+  <Fail message={"Unexpected refusal: " + refusal.text} />
+</If>
+<Let as="read" select="code">
+```xmd
+<Output>Submit refused by the formatter.</Output>
+```
+</Let>
+{read}
+
+<WhenPrompt template={"{?context}The person says:\n\nCorrect it and run it."} />
+<Let as="corrected" select="code">
+``````xmd
+<Let as="entry" select="code">
+`````xmd
+<If condition={true}>
+<Output>
+Corrected pass.
+</Output>
+</If>
+`````
+</Let>
+<REPL.EntryInput>{entry}</REPL.EntryInput>
+<REPL.Submit />
+``````
+</Let>
+{corrected}
+
+<WhenPrompt template="{?text}" as="result" />
+<If condition={!result.text.includes("Entry entry-1 completed.")}>
+  <Fail message={"Unexpected result: " + result.text} />
+</If>
+<Let as="done" select="code">
+```xmd
+<Output>Correction completed.</Output>
+```
+</Let>
+{done}
+~~~~~~~
+</Let>
+
+<Test name="Sidekick Submit refuses an incomplete draft and admits its correction formatted" timeout="120s">
+  <TempDir>
+    <Cwd as="scratch" />
+    <File path="format-peer.md">{formatPeer}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="15s" sidekick-agent={scratch + "/format-peer.md"} expectExit={true} as="closed">
+        <Terminal.Type text="Draft it in two passes, then run it." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Submit refused by the formatter." />
+        <Terminal.WaitForText text="│ Second pass." />
+        <Terminal.WaitForText text="│ <Session>" />
+        <Terminal.WaitForText text="First pass." present={false} />
+        <Terminal.WaitForText text="New round draft" />
+        <Terminal.WaitForText text="Ready for Round 1" />
+        <Terminal.Screenshot name="format-refused-submit" />
+        <Repl.Focus.Message />
+        <Terminal.Type text="Correct it and run it." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Correction completed." />
+        <Terminal.WaitForText text="New round draft" present={false} />
+        <XMD.Repl.Entry entry={1} status="completed" />
+        <Terminal.WaitForText text="Source" as="source" />
+        <Terminal.Click at={source} />
+        <Terminal.WaitForText text="  <Output>" />
+        <Terminal.WaitForText text="    Corrected pass." />
+        <Terminal.Screenshot name="format-admitted-source" />
+        <Terminal.Key key="Ctrl+C" />
+      </XMD.Repl>
+      <XMD.Repl resume={closed.resume} columns={160} rows={36} waitTimeout="15s">
+        <Terminal.WaitForText text="Source" as="source" />
+        <Terminal.Click at={source} />
+        <Terminal.WaitForText text="  <Output>" />
+        <Terminal.WaitForText text="    Corrected pass." />
+        <Terminal.WaitForText text="Ready for Round 2" />
+        <Terminal.Screenshot name="format-reopened-source" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>
+
+<Let as="takeoverPeer" select="code">
+~~~~~~~xmd
+<WhenPrompt template="{?context}Initialize this Sidekick for an ACP attachment.{?rest}" />
+<Let as="ready" select="code">
+```xmd
+<Output>Takeover fixture ready.</Output>
+```
+</Let>
+{ready}
+
+<WhenPrompt template={"{?context}The person says:\n\nDraft it."} />
+<Let as="fill" select="code">
+``````xmd
+<Let as="entry" select="code">
+`````xmd
+<If condition={true}>
+<Output>
+Generated pass.
+</Output>
+</If>
+`````
+</Let>
+<REPL.EntryInput>{entry}</REPL.EntryInput>
+``````
+</Let>
+{fill}
+<WhenPrompt template="{?text}" />
+<Let as="filled" select="code">
+```xmd
+<Output>Draft filled.</Output>
+```
+</Let>
+{filled}
+
+<WhenPrompt template={"{?context}The person says:\n\nRun it."} />
+<Loop max={60}>
+  <Try>
+    <File path="draft-edited" as="edited" />
+    <If condition={edited.trim() === "edited"}><Break /></If>
+    <Catch>
+      ```js eval
+      yield* sleep(1000);
+      return "";
+      ```
+    </Catch>
+  </Try>
+</Loop>
+<Let as="submit" select="code">
+```xmd
+<REPL.Submit />
+```
+</Let>
+{submit}
+<WhenPrompt template="{?text}" as="refusal" />
+<If condition={!refusal.text.includes("edited by hand")}>
+  <Fail message={"Unexpected refusal: " + refusal.text} />
+</If>
+<Let as="refused" select="code">
+```xmd
+<Output>Your draft stays yours.</Output>
+```
+</Let>
+{refused}
+~~~~~~~
+</Let>
+
+<Test name="Sidekick Submit leaves a draft a person took over unformatted" timeout="90s">
+  <TempDir>
+    <Cwd as="scratch" />
+    <File path="takeover-peer.md">{takeoverPeer}</File>
+    <XMD.Build checkout={checkout}>
+      <XMD.Repl columns={160} rows={36} waitTimeout="15s" sidekick-agent={scratch + "/takeover-peer.md"}>
+        <Terminal.Type text="Draft it." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="Draft filled." />
+        <Terminal.WaitForText text="│ Generated pass." />
+        <Terminal.Screenshot name="format-sidekick-fill" />
+        <Repl.Focus.Message />
+        <Terminal.Type text="Run it." />
+        <Terminal.Key key="Enter" />
+        <Terminal.WaitForText text="[S] working" />
+        <Repl.Focus.Draft />
+        <Terminal.Type text=" by hand" />
+        <Terminal.WaitForText text="│ </If> by hand" />
+        <File path="draft-edited">edited</File>
+        <Terminal.WaitForText text="Your draft stays yours." />
+        <Terminal.WaitForText text="│ <Output>" />
+        <Terminal.WaitForText text="│ Generated pass." />
+        <Terminal.WaitForText text="│ </If> by hand" />
+        <Terminal.WaitForText text="Ready for Round 1" />
+        <Terminal.Screenshot name="format-taken-over" />
+      </XMD.Repl>
+    </XMD.Build>
+  </TempDir>
+</Test>

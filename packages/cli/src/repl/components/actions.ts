@@ -46,6 +46,10 @@ export type ReplAction =
     }
   | { readonly kind: "noop" }
   | { readonly kind: "open-round-draft" }
+  /** Indent the open draft, changing nothing when it is unfinished or already indented. */
+  | { readonly kind: "format-draft" }
+  /** Put back the draft, caret and window the last Format replaced. */
+  | { readonly kind: "undo-format" }
   | { readonly kind: "close-round-draft" }
   | { readonly kind: "confirm-discard" }
   | { readonly kind: "retry-restore" }

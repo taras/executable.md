@@ -573,6 +573,8 @@ function activation(input: ReplViewData): ReplAction | undefined {
   }
   if (
     select === "open-round-draft" ||
+    select === "format-draft" ||
+    select === "undo-format" ||
     select === "close-round-draft" ||
     select === "confirm-discard"
   ) {

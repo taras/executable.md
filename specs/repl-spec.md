@@ -1476,7 +1476,8 @@ One private grant ledger belongs to each inherited Prompt scope.
 
 ## Move between regions and edit within them
 
-From the Round editor, Tab focuses Discard, then Submit when enabled. Continue
+From the Round editor, Tab focuses Discard, then Submit when enabled. Left from
+Discard focuses Format when enabled. Continue
 with Tab to reach the tabs, right reading, Message, History, Transcript, Round reading
 and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
@@ -2139,9 +2140,31 @@ Markdown editor headed **New round draft**. Opening it focuses the field. At
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
 conversation and unsent Message remain available.
 
-Immediately below the editor, the secondary **Discard** and filled primary
-**Submit** actions align right with one cell between them. Empty Submit is
-disabled and skipped by Tab. Discarding an empty editor restores the prior
+The editor highlights Executable Markdown with the reading panes' colors,
+following a tag or fence from line to line and leaving unfinished source
+readable. Highlighting changes no text, caret, selection or scroll position.
+
+Immediately below the editor, the filled **Format**, the secondary **Discard**
+and the filled primary **Submit** actions align right with one cell between
+them. Empty Format and empty Submit are disabled and skipped by the keyboard.
+
+**Format** indents the whole draft as [`xmd fmt`](./formatter-spec.md) does.
+Nothing else formats it: typing, pasting, a Sidekick fill and a person's Submit
+all leave the text as it is. Format is an edit by the person. Each end of the
+selection keeps its place within its own line, and an editor scrolled by hand
+keeps the same line at its top. Format leaves focus where it was. Source the
+formatter cannot read stays exactly as written, and the refusal line names the
+problem and its position after `Format:`. Source that is already formatted
+stays as it is.
+
+After Format changes the draft, **Undo format** stands in its place. It
+restores the text, selection and scroll position from before, once. The next
+change to the draft, from typing, a Sidekick fill, Discard or admission, brings
+**Format** back. Where the action row cannot hold **Undo format** beside the
+session's controls it reads **Undo**, and a row with no room for that either
+offers neither.
+
+Discarding an empty editor restores the prior
 selection in the Round pane immediately. With any text, **Discard this draft?** opens with
 **Keep editing** focused. **Keep editing** and **Discard** occupy the two rows
 immediately below the question. Keep editing or Escape restores editor focus, text
@@ -4264,6 +4287,18 @@ withdrew the request has changed what they are asking for, and the submission is
 refused at the start rather than admitted on the strength of the earlier answer.
 A refusal there admits nothing, appends nothing and leaves the draft where it is.
 
+A person's Submit reserves the draft exactly as written. A reply's Submit
+formats the draft with the shared [formatter](formatter-spec.md) after every
+other check has allowed it and immediately before it reserves, with nothing
+suspending between the two. The reserved source, Submit intent, admitted entry
+and recorded source are the same formatted bytes. The editable draft keeps its
+text and revision, so the check at the entry's start still compares the draft
+the reply submitted. Source the formatter refuses reserves nothing, writes no
+intent and admits no Round: the reply receives the formatter's diagnostic as
+that Submit's refusal, and the draft stays editable for a replacement. A draft
+a person has taken over is refused before it is read by the formatter. Reopening
+compares recorded bytes and formats nothing.
+
 A reply's submission is written down before the slot it took is acted on; a
 person's Run is not. The difference is who is waiting: a person pressing Run can
 see what happened if the process dies, and a reply asked for an entry inside a
@@ -5484,7 +5519,9 @@ submission.
 
 Filling the shared draft starts nothing, and submitting is a separate request. A
 fill is applied by the loop that owns the draft and the request waits for it, so
-a submission after one reserves the text the fill put there. A nonempty
+a submission after one reserves the text the fill put there, formatted. A fill
+is never formatted, so a reply may write an unfinished document in successive
+fills. A nonempty
 Sidekick fill opens the Round editor without taking keyboard focus or changing
 the unsent Message. An empty fill does not open a closed editor. While a person
 has taken the draft over, a fill refuses and stays refused until they ask the

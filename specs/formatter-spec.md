@@ -2,7 +2,8 @@
 
 `xmd fmt` normalizes structural indentation in UTF-8 XMD source.
 Formatting reads source without evaluating expressions, resolving components,
-loading plugins, or executing XMD.
+loading plugins, or executing XMD. The REPL applies the same formatter to a
+[Round draft](repl-spec.md) on **Format** and when Sidekick submits.
 
 ## Command forms
 
