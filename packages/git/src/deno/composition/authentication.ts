@@ -1,7 +1,7 @@
 /**
  * The authentication one live provider invocation borrows from its host.
  *
- * A workflow's retained state says which repository an effect belongs to. It
+ * Retained state says which repository an effect belongs to. It
  * does not, and must not, say who this run is: an identity is a live property of
  * the machine the run is standing on, and a run resumed a week later on another
  * machine authenticates as whoever is there then. So nothing here is durable. A
@@ -21,7 +21,7 @@
  *
  * Acquisition asks the invoking user's ordinary helper chain once, about one
  * exact repository. That is where a platform keychain, a cached token or a
- * credential manager lives, and asking it is the whole point: a workflow reaches
+ * credential manager lives, and asking it is the whole point: a document reaches
  * a private clone wherever the equivalent local Git command reaches one.
  *
  * ## Two failures that must not be confused
@@ -36,7 +36,7 @@
  *
  * ## Why the host decides, and the checkout cannot
  *
- * `host.ts` builds Git's environment from nothing precisely so a workflow's
+ * `host.ts` builds Git's environment from nothing precisely so a document's
  * behavior does not depend on whose machine created it. Configuration is still
  * built from nothing, and the transport's arguments reset ambient credential
  * helpers and install only the provider-owned one — no ambient `credential.*`

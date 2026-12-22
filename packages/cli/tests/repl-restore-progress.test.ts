@@ -13,7 +13,6 @@ import { ReplClock } from "../src/repl/frame.ts";
 import { PagedHistory } from "../src/repl/paged-history.ts";
 import type { EntryRestoreProgress } from "../src/repl/paged-history.ts";
 import { ReplTerminal } from "../src/repl/terminal.ts";
-import { unsupportedWorkflowHost } from "../src/workflow.ts";
 import { focusedOn } from "./support/focused-control.ts";
 import { awaited, recordingTerminal, useMountedHost } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
@@ -144,7 +143,6 @@ function* openCold(location: string, size = WIDE, holds: ReadonlyMap<number, Gat
         function* () {
           throw new Error("Unexpected Plugin load.");
         },
-        unsupportedWorkflowHost,
         undefined,
         {
           install: recording.install,

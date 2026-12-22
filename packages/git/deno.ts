@@ -20,14 +20,7 @@ export {
   pullRequestAllowed,
   recognizesGitHubPullRequestUrl,
 } from "./src/deno/composition/pull-request-reads.ts";
-export { useGitHubPullRequests } from "./src/deno/composition/pull-request.ts";
 export type { GitHubPullRequestsOptions } from "./src/deno/composition/pull-request-reads.ts";
-export {
-  WORKSPACE_GIT_ADD,
-  WORKSPACE_GIT_SWITCH,
-  WORKSPACE_REPOSITORY,
-  WORKSPACE_WORKTREE,
-} from "./src/deno/composition/provider.ts";
 export {
   GITHUB,
   gitHubIssueTracker,
@@ -45,8 +38,6 @@ export type { GitHubIssuesOptions } from "./src/deno/issue/github.ts";
  * a package that could reach one of those could authorize a publication this
  * execution never made.
  */
-export { gitWorkspaceAttachment } from "./src/deno/attachment.ts";
-export type { GitWorkspaceOptions } from "./src/deno/attachment.ts";
 export { useRunComposition } from "./src/deno/run-composition/provider.ts";
 export type { RunCompositionOptions } from "./src/deno/run-composition/provider.ts";
 
@@ -114,6 +105,7 @@ export type {
   CommitVerifier,
 } from "./src/deno/run-composition/verification.ts";
 export { lazily } from "./src/deno/run-composition/lazy.ts";
+export { useAdvisoryLock } from "./src/deno/run-composition/advisory-lock.ts";
 export { useLeases } from "./src/deno/run-composition/leases.ts";
 export type { Leases, SlotKind } from "./src/deno/run-composition/leases.ts";
 export { selectCheckout } from "./src/deno/run-composition/operations.ts";

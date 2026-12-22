@@ -1458,25 +1458,19 @@ describe("child configuration declarations", () => {
     });
   }
 
-  it('refuses a declaration on host="workflow"', function* () {
+  it("refuses a host profile other than run", function* () {
     const run = yield* runDeclaring({
       "README.md": doc(
-        '<Test name="workflow">',
-        "<WorkflowRun>",
-        '<Execution host="workflow" action="start" target="flow.md" as="child">',
-        "<TestAgent>",
-        '<TestAgent.Scenario src="review.md" />',
-        "</TestAgent>",
-        "",
+        '<Test name="host">',
+        '<Execution host="elsewhere" target="flow.md" as="child">',
         '<AssertEquals actual={child.kind} expected="settled" />',
         "</Execution>",
-        "</WorkflowRun>",
         "</Test>",
       ),
       "flow.md": doc("flow"),
     });
     expect(single(run).status).toBe("fail");
-    expect(single(run).error?.message).toContain('this execution is host="workflow"');
+    expect(single(run).error?.message).toContain('requires host="run"');
     expect(run.log.requests.length).toBe(0);
   });
 

@@ -26,7 +26,6 @@
     "@executablemd/test-agent": "workspace:*",
     "@executablemd/testing": "workspace:*",
     "@executablemd/web": "workspace:*",
-    "@executablemd/workflow": "workspace:*",
     "@lezer/markdown": "1.8.1",
     "@standard-schema/spec": "^1.0.0",
     "chokidar": "4.0.3",

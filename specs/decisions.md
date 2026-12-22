@@ -23,6 +23,7 @@ conformance belong to [the language specification](executable-mdx-spec.md).
 | GitHub repository search in the REPL | [DEC-021](#dec-021-use-the-repl-github-read-policy-for-repository-search) records the change to REPL search admission. |
 | Ambient Git repository in the REPL | [DEC-023](#dec-023-a-repl-git-element-acts-on-the-checkout-its-directory-is-in); [the REPL specification](repl-spec.md#the-repository-a-directory-is-in) owns current behavior. |
 | Transcript Round dividers and where Clear lands | [DEC-024](#dec-024-transcript-clear-lands-at-the-saved-unfiltered-position-from-its-first-frame); [the REPL specification](repl-spec.md#sessions-two-owners-and-which-conversation-you-are-reading) owns current behavior. |
+| Workflow runs as an example Plugin | [DEC-026](#dec-026-workflow-runs-ship-as-an-example-plugin-not-in-xmd); [the example](../examples/workflow/README.md) owns current behavior. |
 | Settled instruction outcome colours | [DEC-025](#dec-025-a-settled-entrys-instruction-outcomes-travel-in-its-root-document-result); [the REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions) owns current behavior. |
 
 ---
@@ -806,7 +807,7 @@ basis is what fixes it. No durable-stream protocol, journal or record schema
 changes, and no child durable coroutine exists: replay evidence is GX18a–d and
 GX22/GX22b–d in `packages/core/tests/generated-xmd.test.ts` and WGAC16's
 journal- and root-publication-stability snapshots in
-`packages/cli/tests/workflow-suspension.test.ts`, where an `API.Files` call
+`examples/workflow/tests/host/workflow-suspension.test.ts`, where an `API.Files` call
 count is explicitly not once-only evidence — document re-expansion legitimately
 enters that boundary before the durable effect underneath restores.
 
@@ -990,7 +991,7 @@ supplies `timeoutSeconds`. Expiry returns `incomplete` with the latest accepted
 collection. Omitting `watch` keeps the snapshot array
 contract. Post-merge verification of a specific workflow attempt stays with
 `gh`. The contract is
-[workflow-workspace-spec.md §7.7.1](workflow-workspace-spec.md#771-watching-checks).
+[git-spec.md §4.4](git-spec.md#44-watching-checks).
 
 ### Consequences
 
@@ -1025,8 +1026,8 @@ already read the PR. [Issue #1682](https://github.com/taras/executable.md/issues
 supersedes that REPL admission decision. Search now shares the
 [REPL GitHub read policy](repl-spec.md#the-issue-an-entry-filed-and-the-one-it-read).
 The authenticated Repository selection still determines where to search.
-The [search specification](workflow-workspace-spec.md#github-repository-search)
-owns that boundary and the existing workflow and ordinary-run allowlist policy.
+The [search specification](git-spec.md#51-github-repository-search)
+owns that boundary and the existing ordinary-run allowlist policy.
 
 ## DEC-022: Recover a lost provisional owner once, from the provider
 
@@ -1132,3 +1133,42 @@ before the Close therefore keep source colours instead of guessing. A record
 that cannot be read takes the existing unreadable-history refusal.
 [The REPL specification](repl-spec.md#what-a-settled-entry-recorded-about-its-instructions)
 owns current behavior.
+
+## DEC-026: Workflow runs ship as an example Plugin, not in XMD
+
+**Status:** Decided
+
+**Date:** 2026-12-21
+
+### Context
+
+`xmd workflow` was an experimental command enabled by
+`XMD_EXPERIMENTAL_WORKFLOW`. Its run store, embedded filesystem and lifecycle
+shipped in every binary and in `@executablemd/git`'s dependencies, although
+`xmd run` and `xmd repl` use none of them.
+
+### Decision
+
+Workflow runs move to `examples/workflow`, selected with
+`xmd --plugin=./examples/workflow`. The Plugin contract every other Plugin uses
+installs them. `--plugin` accepts a directory for this: a local directory resolves
+to the entry module its `package.json` names. Files and bare packages resolve as
+before.
+
+XMD ships no workflow command, help, environment switch, bundle or package. Runs
+and artifacts the command wrote carry no compatibility promise. The retained half
+of Git composition moves with the example. `@executablemd/git` keeps what ordinary
+runs and REPL entries use, and [the Git specification](git-spec.md) owns it.
+
+Names that other records or hosts already hold stay as they were: the component
+origin `@executablemd/workflow/composition`, the
+`executablemd.workflow.composition.*` Api names, and the `XMD_WORKFLOW_GITHUB_*`
+variables an ordinary run reads. Renaming them would change retained journals,
+cross-copy composition or operator configuration for no change in behavior.
+
+### Consequences
+
+A document reaches runs through `<Workflow.*>` components instead of a command
+line. A suspended run is a result the document reads, so the command exits 0. A
+failed run fails the document. Core's component bundle remains a host contract and
+loses the workflow name.

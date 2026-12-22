@@ -41,8 +41,7 @@
  * than a second home.
  *
  * What is *not* here: the Plugin value and its profile predicate, the
- * component registrations and definitions, the workflow installation, the
- * durable effect identifiers, the error classes and the record parsers. Those
+ * component registrations and definitions, the durable effect identifiers, the error classes and the record parsers. Those
  * describe what was said, not who answers. The runtime providers that
  * implement these seams are not here either — they live behind
  * `@executablemd/git/deno`, because which host can answer is a different
@@ -197,7 +196,7 @@ export type {
   GitHostProvider,
   GitHostRoutingRequest,
 } from "./src/git-host/api.ts";
-export { reconcileGitHostEffect, withGitHostProvider } from "./src/git-host/effect.ts";
+export { withGitHostProvider } from "./src/git-host/effect.ts";
 export type {
   CompleteGitHostEffectRequest,
   GitHostCompletion,

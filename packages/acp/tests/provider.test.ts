@@ -1563,17 +1563,17 @@ describe("Tier PT — partitioned provider installation", () => {
 });
 
 /**
- * Tier WAP — the strict workflow Agent profile
- * (specs/acp-client-spec.md §Workflow Agent profile).
+ * Tier WAP — the strict Agent profile
+ * (specs/acp-client-spec.md §The strict Agent profile).
  *
  * The profile is the provider's own dependencies, so these drive it exactly as
- * the Deno workflow host composes it: a host-decided working directory, no MCP
+ * a retaining Deno host composes it: a host-decided working directory, no MCP
  * servers, an empty requested tool set, and a permission path the public Agent
  * chain does not reach. The contextual cwd is a Workspace root throughout,
  * because "the Agent never sees it" is the property under test.
  */
 
-/** The logical Workspace root a workflow document's contextual cwd answers with. */
+/** The logical Workspace root a document's contextual cwd answers with. */
 const WORKSPACE = "/workspace";
 
 /** The runtime's own directory: provider-owned, and not a checkout. */
@@ -1698,7 +1698,7 @@ function toolRequest(sessionId: string, marker: string): AcpPermissionRequest {
   };
 }
 
-describe("Tier WAP — strict workflow Agent profile", () => {
+describe("Tier WAP — strict Agent profile", () => {
   it("WAP1: the runtime and every session are created with the host's own empty directory, no MCP and no tools", function* () {
     const harness = createFakeRuntime();
     yield* scoped(function* () {

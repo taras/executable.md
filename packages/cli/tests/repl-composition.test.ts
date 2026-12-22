@@ -1673,7 +1673,6 @@ import type { DurableEvent } from "@executablemd/durable-streams";
 import { projectRepl } from "../src/repl/model.ts";
 import { refusedStandardInput } from "./support/standard-input.ts";
 import { refusedPluginModules } from "./support/plugin-modules.ts";
-import { unsupportedWorkflowHost } from "../src/workflow.ts";
 import { focusedOn } from "./support/focused-control.ts";
 
 describe("1075 invocation to REPL entry", () => {
@@ -1720,7 +1719,6 @@ describe("1075 invocation to REPL entry", () => {
             },
             refusedStandardInput,
             refusedPluginModules,
-            unsupportedWorkflowHost,
             undefined,
             {
               *install() {

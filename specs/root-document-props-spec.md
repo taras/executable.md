@@ -241,8 +241,7 @@ ordering.
 ## Validation and Execution
 
 After resolving the command grammar and the options declared by the document,
-`xmd run` and the workflow commands that accept document properties reject
-unconsumed arguments before executing the document. Supplying a valid
+`xmd run` rejects unconsumed arguments before executing the document. Supplying a valid
 `--props-*` option does not make an unrelated option valid.
 
 Normal execution resolves all sources, then validates the complete props object

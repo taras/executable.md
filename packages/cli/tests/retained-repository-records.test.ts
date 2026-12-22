@@ -729,8 +729,8 @@ const GIT_PLACE = {
 /**
  * The checkout a native result names: an absolute host path.
  *
- * Which is the whole difference from the Workflow parsers beside these. A
- * Workspace-relative path is what a workflow run retains, and an ordinary
+ * Which is the whole difference from the Workspace parsers in the Git package. A
+ * Workspace-relative path is what a run with a Workspace retains, and an ordinary
  * checkout is a directory on somebody's own filesystem.
  */
 const GIT_CHECKOUT = Object.freeze({
@@ -1107,7 +1107,7 @@ describe("what one entry's local Git records say", () => {
     const carried =
       record?.outcome.ok === false ? replGitRefusalOf(record.outcome.error) : undefined;
     // The route stays the route it was. An ignored path native Git reported is
-    // not the Workflow formatter's condition, which claims the staging was
+    // not the Workspace formatter's condition, which claims the staging was
     // discarded.
     expect(carried).toEqual({ vocabulary: "native-git", reason: "ignored-pathspec" });
 

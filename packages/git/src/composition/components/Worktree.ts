@@ -1,6 +1,6 @@
 /**
  * `<Worktree>` — a named linked checkout of the Repository in scope
- * (specs/workflow-workspace-spec.md §6.2).
+ * (specs/git-spec.md §2.2).
  *
  * The Repository is the enclosing lexical `<Repository>`, or — under a host
  * that has one — the ambient Repository the invocation started in. Either way it
@@ -16,7 +16,7 @@
  * <Worktree name="issue-643" branch="issue-643">…</Worktree>
  * ```
  *
- * A workflow run has no ambient Repository, so the same element written outside
+ * A retained run has no ambient Repository, so the same element written outside
  * a `<Repository>` there is invalid.
  *
  * Its two forms match Repository's. The self-closing form is the one the

@@ -24,7 +24,6 @@ const COMMANDS: ReadonlySet<string> = new Set([
   "test",
   "syntax",
   "upgrade",
-  "workflow",
   // `repl` runs a document, so a Plugin has to be told it is the command that
   // did. Left out, a REPL invocation normalizes to `run` and its own name
   // arrives as a positional — which tells every Plugin that something it was
@@ -80,7 +79,7 @@ function optionShapedValue(value: string): string {
 /**
  * The command this argv names, normalized.
  *
- * The first token, exactly as `workflow` and `plan` are recognized. A first
+ * The first token, exactly as `plan` is recognized. A first
  * token naming no command is a document reference to the default `run`
  * command, which is what makes the shorthand form report `run`.
  */

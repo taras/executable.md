@@ -106,7 +106,7 @@ import {
   TerminalDivergenceError,
 } from "@executablemd/durable-streams";
 import type { DurableEvent } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import type { ReplEntryInstallation } from "../repl-entry-installation.ts";
 
 import { useReplAgent } from "./agent.ts";

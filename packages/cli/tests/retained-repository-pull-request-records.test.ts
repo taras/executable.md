@@ -1006,7 +1006,7 @@ describe("the question a retained read states", () => {
 
       // The configuration is the operation, the URL, the discriminator or its
       // absence, and the collection. The owner and the site are outside it,
-      // which is what keeps a Workflow fork's inherited read the same effect —
+      // which is what keeps a forked run's inherited read the same effect —
       // and the name is what makes it this occurrence's.
       const configuration = gitOperationFingerprint(["read", READ_URL, null, kind]);
       const elsewhere = readRequest(READ_URL, kind, undefined, '["another",1,"x","y"]', OTHER_SITE);

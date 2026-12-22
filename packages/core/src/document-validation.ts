@@ -899,11 +899,11 @@ class ValidationState {
       return;
     }
 
-    if (selected.kind === "workflow") {
+    if (selected.kind === "bundle") {
       // A component bundle is canonical resolution one document execution runs under.
       // Validation installs none, so this tier answers for no validation.
       throw new Error(
-        `Component ${segment.name} resolved through a workflow component bundle, which ` +
+        `Component ${segment.name} resolved through a component bundle, which ` +
           "describes a document execution rather than a document.",
       );
     }

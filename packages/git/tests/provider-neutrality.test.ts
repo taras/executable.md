@@ -2,7 +2,7 @@
  * The half of this package that names no provider.
  *
  * Repository/Worktree composition and the shared Git-host boundary were
- * provider-neutral while they lived in `@executablemd/workflow`, and the move
+ * provider-neutral while they lived in another package, and the move
  * changed their addresses rather than that property. The components a document
  * writes name no subprocess, no host filesystem and no runtime; the
  * external-effect boundary names no Git host, because it exists so that an
@@ -86,7 +86,6 @@ describe("the Git package's provider-neutral surface", () => {
       expect.arrayContaining([
         "packages/git/mod.ts",
         "packages/git/src/plugin.ts",
-        "packages/git/src/identities.ts",
         "packages/git/src/composition/api.ts",
         "packages/git/src/composition/components/Repository.ts",
         "packages/git/src/composition/components/Worktree.ts",

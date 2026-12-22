@@ -1,5 +1,5 @@
 /**
- * Stage exactly the authored Git pathspecs (specs/workflow-workspace-spec.md §7.2).
+ * Stage exactly the authored Git pathspecs (specs/git-spec.md §3.2).
  *
  * `<Git.Add paths={["packages/core", "deno.lock"]} />` stages one array in one
  * command and effect, preserving order, repetitions, spelling and pathspec magic.

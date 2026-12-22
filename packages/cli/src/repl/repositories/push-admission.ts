@@ -43,7 +43,7 @@
 import { StaleInputError } from "@executablemd/durable-streams";
 import type { DurableEvent, Json, Result, Yield } from "@executablemd/durable-streams";
 import type { Operation } from "effection";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import {
   GIT_PUSH,
   gitPushInputsJson,

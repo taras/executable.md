@@ -1,7 +1,7 @@
 /**
  * The immutable creation identity every Repository and Worktree carries.
  *
- * These records are what the workflow database retains and what the journal
+ * These records are what a retaining host's database keeps and what the journal
  * holds. They are written once on creation and never rewritten: mutable HEAD,
  * refs, index, checkout and linked-worktree state live inside the selected
  * Workspace root instead, so a later history fork keeps one authoritative

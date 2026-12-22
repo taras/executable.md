@@ -6,9 +6,6 @@
  * asked for a diagnostic trace, and keep none otherwise. The record is what
  * these assert: displayed output is identical whichever way this is decided,
  * which is exactly how it would go wrong unnoticed.
- *
- * The workflow path, which owns a journal without naming one, is
- * `workflow-retention.test.ts`.
  */
 
 import { describe, it } from "@executablemd/test-support/bdd";

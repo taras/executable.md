@@ -34,8 +34,7 @@
       "@executablemd/test-support/launch": ["./packages/test-support/launch.ts"],
       "@executablemd/test-support/temp": ["./packages/test-support/temp.ts"],
       "@executablemd/testing": ["./packages/testing/mod.ts"],
-      "@executablemd/web": ["./packages/web/mod.ts"],
-      "@executablemd/workflow": ["./packages/workflow/mod.ts"]
+      "@executablemd/web": ["./packages/web/mod.ts"]
     }
   },
   "include": [
@@ -50,7 +49,7 @@
     "packages/test-support/**/*.ts",
     "packages/testing/**/*.ts",
     "packages/web/**/*.ts",
-    "packages/workflow/**/*.ts",
+    "examples/workflow/**/*.ts",
     "scripts/runtime-tests.ts",
     "scripts/runtime-test-exclusions.ts",
     "scripts/tests/claude-snapshot-module.test.ts",
@@ -81,7 +80,7 @@
     // This proof creates and imports a physical package copy through Deno's
     // temporary-directory and module-loader APIs; the runtime exclusions keep
     // the same file out of the Node and Bun execution suites.
-    "packages/workflow/tests/workspace-effect-loaded-copy.test.ts",
+    "examples/workflow/tests/workspace-effect-loaded-copy.test.ts",
     "packages/web/client/main.tsx",
     "packages/web/client/request.ts",
     // The Deno agent-session coordinator's proof and the child it spawns reach

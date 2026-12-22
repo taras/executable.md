@@ -381,16 +381,16 @@ export type ComponentOrigin =
    */
   | { kind: "protected"; origin: string }
   /**
-   * A component a workflow definition is closed over, at the canonical
-   * repository-relative path the blob holds inside the pinned commit.
+   * A component the execution is closed over, at the canonical path the host
+   * retained it under.
    *
    * Distinct from `repository` because the two answer differently to the only
    * question a reader has about them: a repository candidate is whatever that
-   * path holds now, and a bundle member is the exact blob `sourceHash` names,
-   * fixed when the run was defined. Reporting a bundled component as a
+   * path holds now, and a bundle member is the exact source `sourceHash` names,
+   * fixed before the execution began. Reporting a bundled component as a
    * repository one said a mutable path decided it.
    */
-  | { kind: "workflow"; path: string; sourceHash: string }
+  | { kind: "bundle"; path: string; sourceHash: string }
   /**
    * Exact Markdown a trusted host declared to this environment. It names the
    * first-party asset the bytes came from, never a path a repository could
@@ -432,10 +432,10 @@ export type ComponentSelection =
   | { kind: "registered"; definition: FunctionComponentDefinition; origin: ComponentOrigin }
   | { kind: "repository"; path: string }
   /**
-   * A component the workflow definition is closed over, with the exact source
-   * the pinned tree holds. Nothing was read from the filesystem to answer this.
+   * A component the execution is closed over, with the exact source the host
+   * supplied. Nothing was read from the filesystem to answer this.
    */
-  | { kind: "workflow"; path: string; sourceHash: string; content: string }
+  | { kind: "bundle"; path: string; sourceHash: string; content: string }
   /**
    * Exact Markdown this environment declares, already parsed. Nothing was read
    * from the filesystem to answer this: the bytes were admitted before the root

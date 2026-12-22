@@ -13,7 +13,7 @@
  * every run — so a replay restores this response without a second request.
  *
  * Whether any of it is persisted belongs to the host: an ordinary run holds an
- * in-memory stream, a diagnostic run a file, and a workflow its run store. This
+ * in-memory stream, a diagnostic run a file, and a host its own store. This
  * module writes one event either way and chooses nothing.
  */
 

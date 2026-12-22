@@ -10,7 +10,7 @@
  * relative `path` resolved against `Env.cwd`, one semantic `API.Files` call, and
  * no filesystem access of its own. What "resolved" means belongs to the
  * installed provider — a path in the caller's filesystem under `xmd run`, an
- * entry in a run-owned logical filesystem under a workflow run — and this
+ * entry in a logical filesystem under a host that keeps one — and this
  * component names neither.
  *
  * ## Why it renders nothing, and returns nothing

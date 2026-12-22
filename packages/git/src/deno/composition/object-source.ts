@@ -408,7 +408,7 @@ function* containedAlternates(
 /**
  * The Git administration directory an exported checkout family shares.
  *
- * The Workflow proof, kept with the caller that needs it: a workflow run
+ * The proof for an exported checkout, kept with the caller that needs it: a retained run
  * materializes a checkout under the repository directory it exported, so the
  * directory Git reports as common has to be that export's own. A linked
  * worktree shares it, which is why one proof covers both kinds of checkout.
@@ -435,7 +435,7 @@ function* exportedFamily(checkout: GitCheckout, operation: string): Operation<st
  * entry beneath it, and every object directory the alternates chain names — has
  * to resolve inside it.
  *
- * Which administration directory that is belongs to the caller. A workflow run
+ * Which administration directory that is belongs to the caller. A retained run
  * proves its exported family above; a REPL entry hands over the canonical
  * common directory its own private placement already authenticated, which is
  * the same answer for a primary checkout, a linked worktree and a repository

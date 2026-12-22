@@ -51,9 +51,7 @@ export function renderCommandHelp(routes: readonly AnyRoute[], name?: string): s
         ? syntax.label.replace(/ <VALUE>$/, ` ${argument.toUpperCase()}`)
         : syntax.label.split(", --no-")[0];
       const aliases =
-        param.name === "verbose" && ["run", "test", "workflow"].includes(command.name)
-          ? `-V, ${label}`
-          : label;
+        param.name === "verbose" && ["run", "test"].includes(command.name) ? `-V, ${label}` : label;
       opts.push([aliases, text]);
     }
   }

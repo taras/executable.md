@@ -306,7 +306,7 @@ describe("Tier RM — README dogfood", () => {
       "run",
       "README.md#Bootstrap",
       "--props-package",
-      "packages/workflow",
+      "packages/git",
       "--raw",
     ]);
 

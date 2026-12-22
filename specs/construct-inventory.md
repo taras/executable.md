@@ -101,12 +101,11 @@ A non-normative table of the selected public vocabulary. In props, `?` marks an 
 | <code>CollectJournal</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
 | <code>CollectOutput</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
 | <code>DiagnosticJournal</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
-| <code>Execution</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>host: string; target?: string; source?: string; action?: string; props?: object</code> | <code>text: string</code> |
+| <code>Execution</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>host: string; target?: string; source?: string; props?: object</code> | <code>text: string</code> |
 | <code>Given</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 | <code>Testing</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>no individual props declared</code> | <code>text: string</code> |
 | <code>Then</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
 | <code>When</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>description: string</code> | <code>text: string</code> |
-| <code>WorkflowRun</code> | <code>default component</code> | <code>@executablemd/testing</code> | <code>id?: string</code> | <code>text: string</code> |
 
 ### @executablemd/web
 

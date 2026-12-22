@@ -74,7 +74,6 @@ const PUBLISHED: readonly string[] = [
   "recognizesGitHubPullRequestUrl",
   "recognizesGitHubUrl",
   "useGitHubIssues",
-  "useGitHubPullRequests",
   "denoPullRequestOperations",
   "useDenoGitHubIssues",
   "useDenoRepositoryOperations",

@@ -103,7 +103,6 @@ export type {
   HostProfileName,
   HostProfileRequest,
   JournalPolicy,
-  WorkflowRunScope,
 } from "./src/execution-host.ts";
 export type { Testing } from "./src/use-testing.ts";
 // A harness keeps an execution's journal in memory and saves it through its

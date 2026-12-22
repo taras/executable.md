@@ -167,8 +167,8 @@ function sameNames(one: ReadonlySet<string>, other: ReadonlySet<string>): boolea
  * of components it accounts for. Every completely identical contribution folds
  * to one, because a repetition says exactly what the first said and there is no
  * winner to pick; that is what lets one package's declarative vocabulary be
- * entered at more than one layer, as an ordinary run's bootstrap and a workflow
- * attachment both do, without losing either layer's registrations.
+ * entered at more than one layer, as an ordinary run's bootstrap and a host's
+ * attachment may both do, without losing either layer's registrations.
  *
  * What is left after folding are contributions that *disagree*: they overlap on
  * one owning package and one component name while differing in asset, text or

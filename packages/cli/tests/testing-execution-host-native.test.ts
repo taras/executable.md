@@ -125,7 +125,6 @@ describe("C1 — the native host a run child initializes", () => {
         collectJournal: false,
         configuration: [],
       },
-      run: undefined,
       cwd: workspace,
       *chunk(text: string): Operation<void> {
         rendered += text;

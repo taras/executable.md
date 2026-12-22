@@ -11,7 +11,7 @@
  * ```
  *
  * A component that elicits internally asks whoever the host's provider reaches.
- * Sometimes the surrounding document already knows the answer — a workflow
+ * Sometimes the surrounding document already knows the answer — one
  * exercising somebody else's component non-interactively, a demo, a region of a
  * run that should not stop for a person. This is how a document says so without
  * writing TypeScript.

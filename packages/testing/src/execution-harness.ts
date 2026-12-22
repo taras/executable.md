@@ -1,12 +1,11 @@
 /**
- * `<Execution>`, `<WorkflowRun>` and the declarations that configure them
+ * `<Execution>` and the declarations that configure it
  * (specs/testing-spec.md).
  *
  * A Markdown test can already assert about components, commands, output and
  * failures — everything *inside* one document execution. What it could not do
- * is run another document as a root: an entrypoint's own props, its own return,
- * its own journal policy, and the workflow lifecycle are all decisions made at
- * the boundary a document never crosses from the inside. The fallback was a
+ * is run another document as a root: an entrypoint's own props, its own return
+ * and its own journal policy are all decisions made at the boundary a document never crosses from the inside. The fallback was a
  * TypeScript test, which makes the lower-level mechanism easier to reach than
  * the authored one.
  *
@@ -25,7 +24,7 @@
  * It is not `<Call>`. `<Call>` composes structure inside the current execution
  * and deliberately reuses its journal, Workspace and error handling. This
  * creates a real child: its own root import, its own journal, its own scope and
- * teardown, and — under the workflow profile — its own durable run.
+ * teardown.
  *
  * ## Two phases, one body
  *
@@ -52,9 +51,8 @@
  *
  * The definitions that can run a child are the ones canonical `<Test>` handed a
  * harness to: `testHarnessInstallation()` is called from inside the invocation
- * with that invocation's harness, and registers `<Execution>` and
- * `<WorkflowRun>` with the harness in their closure, shadowing the refusing
- * defaults for exactly that test's body. Nothing asks for the capability and
+ * with that invocation's harness, and registers `<Execution>` with the harness
+ * in its closure, shadowing the refusing default for exactly that test's body. Nothing asks for the capability and
  * nothing can — it is never written to a context, a prop, an Api argument or
  * this package's module state. Every invocation spends a single-use
  * authorization and runs its child through a terminal it created for itself;
@@ -106,7 +104,6 @@ import type {
   ExecutionHostProvider,
   HostProfileRequest,
   JournalPolicy,
-  WorkflowRunScope,
 } from "./execution-host.ts";
 
 /**
@@ -186,17 +183,6 @@ const Declarations: Context<HarnessState | undefined> = createContext<HarnessSta
   undefined,
 );
 
-/** One `<WorkflowRun>` scope, shared by the attempts written inside it. */
-interface WorkflowRunState {
-  readonly scope: WorkflowRunScope;
-  /** A run exists only once a start has been accepted, as in production. */
-  started: boolean;
-}
-
-const CurrentWorkflowRun: Context<WorkflowRunState | undefined> = createContext<
-  WorkflowRunState | undefined
->("testing.execution.workflow-run", undefined);
-
 const EMPTY_PROPS: PropsSchema = {
   type: "object",
   properties: {},
@@ -209,16 +195,9 @@ export const EXECUTION_PROPS: PropsSchema = {
     host: { type: "string" },
     target: { type: "string" },
     source: { type: "string" },
-    action: { type: "string" },
     props: { type: "object" },
   },
   required: ["host"],
-  additionalProperties: false,
-};
-
-export const WORKFLOW_RUN_PROPS: PropsSchema = {
-  type: "object",
-  properties: { id: { type: "string" } },
   additionalProperties: false,
 };
 
@@ -398,156 +377,39 @@ const ANY_PROPS: PropsSchema = { type: "object", additionalProperties: true };
 function readProfile(
   props: Record<string, Json>,
   configuration: DeclaredConfiguration,
-  run: WorkflowRunState | undefined,
 ): Result<HostProfileRequest> {
   const host = props.host;
-  if (host !== "run" && host !== "workflow") {
-    return Err(new Error('requires host="run" or host="workflow".'));
+  if (host !== "run") {
+    return Err(new Error('requires host="run".'));
   }
   const target = typeof props.target === "string" ? props.target : undefined;
   const source = typeof props.source === "string" ? props.source : undefined;
-  const action = typeof props.action === "string" ? props.action : undefined;
   const childProps =
     props.props !== undefined && typeof props.props === "object" && !Array.isArray(props.props)
       ? (props.props as Record<string, Json>)
       : {};
 
-  if (host === "run") {
-    if (action !== undefined) {
-      return Err(new Error('`action` belongs to host="workflow".'));
-    }
-    if ((target === undefined) === (source === undefined)) {
-      return Err(new Error('host="run" takes exactly one of `target` or `source`.'));
-    }
-    if (configuration.collectJournal && !configuration.diagnostic) {
-      return Err(
-        new Error(
-          "<CollectJournal> observes a journal the host selected; a transient run has none. " +
-            "Declare <DiagnosticJournal /> to select one.",
-        ),
-      );
-    }
-    const journal: JournalPolicy = configuration.diagnostic ? "diagnostic" : "transient";
-    return Ok({
-      host,
-      ...(target === undefined ? {} : { target }),
-      ...(source === undefined ? {} : { source }),
-      props: childProps,
-      journal,
-      collectJournal: configuration.collectJournal,
-      ...(configuration.child.length === 0 ? {} : { configuration: configuration.child }),
-    });
+  if ((target === undefined) === (source === undefined)) {
+    return Err(new Error('host="run" takes exactly one of `target` or `source`.'));
   }
-
-  // Deterministic providers are the run profile's. A workflow attempt reaches
-  // its Agent and its elicitations through the run it belongs to, so a
-  // declaration here would configure something this profile does not assemble.
-  if (configuration.child.length > 0) {
+  if (configuration.collectJournal && !configuration.diagnostic) {
     return Err(
       new Error(
-        `<${writtenAs(configuration.child[0]!.kind)}> configures a host="run" child, and this ` +
-          'execution is host="workflow".',
+        "<CollectJournal> observes a journal the host selected; a transient run has none. " +
+          "Declare <DiagnosticJournal /> to select one.",
       ),
     );
   }
-  if (run === undefined) {
-    return Err(new Error('host="workflow" is valid only inside <WorkflowRun>.'));
-  }
-  if (configuration.diagnostic) {
-    return Err(
-      new Error(
-        "<DiagnosticJournal> selects diagnostic run retention; a workflow always uses its own " +
-          "durable journal.",
-      ),
-    );
-  }
-  if (action !== "start" && action !== "resume") {
-    return Err(new Error('host="workflow" requires action="start" or action="resume".'));
-  }
-  if (action === "start") {
-    if (target === undefined) {
-      return Err(new Error('action="start" requires `target`.'));
-    }
-    if (source !== undefined) {
-      return Err(new Error('action="start" runs a stored definition and rejects `source`.'));
-    }
-    if (run.started) {
-      return Err(
-        new Error('one <WorkflowRun> accepts one start; later attempts use action="resume".'),
-      );
-    }
-  } else {
-    if (target !== undefined || source !== undefined) {
-      return Err(new Error('action="resume" continues the run <WorkflowRun> already names.'));
-    }
-    if (!run.started) {
-      return Err(new Error('action="resume" needs a start in this <WorkflowRun> first.'));
-    }
-  }
+  const journal: JournalPolicy = configuration.diagnostic ? "diagnostic" : "transient";
   return Ok({
     host,
-    action,
     ...(target === undefined ? {} : { target }),
+    ...(source === undefined ? {} : { source }),
     props: childProps,
-    journal: "workflow",
+    journal,
     collectJournal: configuration.collectJournal,
+    ...(configuration.child.length === 0 ? {} : { configuration: configuration.child }),
   });
-}
-
-/**
- * `<WorkflowRun>` — one real workflow run, in storage the test owns.
- *
- * The isolation is temporary ownership rather than simulated durability: the
- * start, the journal, the suspension, the retained result and the resume are
- * the production ones, kept somewhere that belongs to this scope and is removed
- * with it. Two scopes declaring the same public id are still two runs, because
- * the storage is per-scope and the id is only what the run calls itself.
- */
-function authorizedWorkflowRun(harness: TestHarness, provider: ExecutionHostProvider | undefined) {
-  return harness.component(function* WorkflowRun(
-    props: Record<string, Json>,
-    _binding: TestHarnessBinding,
-  ): Operation<unknown> {
-    return yield* runWorkflowScope(props, harness, provider);
-  });
-}
-
-function* runWorkflowScope(
-  props: Record<string, Json>,
-  harness: TestHarness,
-  provider: ExecutionHostProvider | undefined,
-): Operation<unknown> {
-  if (provider === undefined) {
-    return yield* refuse(
-      "WorkflowRun",
-      "needs a trusted host profile, and this execution has none installed.",
-    );
-  }
-  const openRun = provider.useWorkflowRun;
-  if (openRun === undefined) {
-    return yield* refuse(
-      "WorkflowRun",
-      "needs a host that can execute workflow runs, and this one has no workflow profile.",
-    );
-  }
-  try {
-    harness.authorize().spend();
-  } catch (error) {
-    return yield* refuse("WorkflowRun", message(error));
-  }
-  const id = typeof props.id === "string" ? props.id : undefined;
-  // Acquired in this frame, so the private root is removed when the invocation
-  // is dismantled — before the test that owns it reports anything.
-  const scope = yield* openRun.call(provider, id === undefined ? {} : { id });
-  yield* CurrentWorkflowRun.set({ scope, started: false });
-  if (!(yield* hasContent())) {
-    return "";
-  }
-  const body = yield* tryContent();
-  if (body.failure !== undefined) {
-    throw body.failure;
-  }
-  return body.text;
 }
 
 /**
@@ -701,8 +563,7 @@ function* runNestedExecution(
   }
   state.phase = "assert";
 
-  const run = yield* CurrentWorkflowRun.get();
-  const profile = readProfile(props, state.configuration, run);
+  const profile = readProfile(props, state.configuration);
   // A declaration problem is reported ahead of a prop problem: the declarations
   // are what the author wrote first, and one of them being wrong is why the
   // profile could not be read.
@@ -710,14 +571,14 @@ function* runNestedExecution(
     state.configuration.problems[0] ?? (profile.ok ? undefined : profile.error.message);
   if (problem !== undefined || !profile.ok) {
     // Before the child's root is imported, so a malformed harness leaves no
-    // execution, no journal entry and no workflow run behind.
+    // execution and no journal entry behind.
     return yield* refuse("Execution", problem ?? "is malformed.");
   }
 
   const collected: string[] = [];
   const wanted = state.configuration.collectOutput;
   const host = yield* hostScope();
-  const settlement = yield* runChild(provider, profile.value, run, grant, {
+  const settlement = yield* runChild(provider, profile.value, grant, {
     *chunk(text: string): Operation<void> {
       // Both, always, in one place: display is what the harness does with child
       // output and collection is what it keeps, so neither can change the other.
@@ -730,9 +591,6 @@ function* runNestedExecution(
     },
   });
   state.settlement = { ...settlement, output: wanted ? collected.join("") : settlement.output };
-  if (run !== undefined && profile.value.action === "start") {
-    run.started = true;
-  }
 
   const bound = binding.has();
   if (bound) {
@@ -740,7 +598,7 @@ function* runNestedExecution(
     // this outcome. What the invocation returns is the same value, so the
     // binding the engine finally makes is the one already read here.
     yield* binding.publish(settlement.outcome);
-  } else if (settlement.outcome.kind === "settled" && !settlement.outcome.result.ok) {
+  } else if (!settlement.outcome.result.ok) {
     // No binding means nothing can assert about the failure, and a test that
     // ran a failing document and said nothing passed vacuously.
     yield* refuse(
@@ -926,7 +784,6 @@ function carriesScanBoundary(error: unknown, seen = new Set<unknown>()): boolean
 function* runChild(
   provider: ExecutionHostProvider,
   profile: HostProfileRequest,
-  run: WorkflowRunState | undefined,
   grant: { spend(): void },
   channel: { chunk(text: string): Operation<void> },
 ): Operation<ChildSettlement> {
@@ -952,7 +809,6 @@ function* runChild(
     return yield* childScope.run(() =>
       provider.runChild({
         request: settled,
-        run: run?.scope,
         chunk: channel.chunk,
         cwd: directory,
       }),
@@ -1013,10 +869,6 @@ function* Execution(): Operation<Json> {
   return yield* refuse("Execution", "is valid only inside a canonical <Test>.");
 }
 
-function* WorkflowRun(): Operation<Json> {
-  return yield* refuse("WorkflowRun", "is valid only inside a canonical <Test>.");
-}
-
 /** The registrations `installTestingComponents` adds for the harness. */
 /** The origin every component this package registers reports to inspection. */
 export const TESTING_ORIGIN = "@executablemd/testing";
@@ -1034,23 +886,9 @@ export const HARNESS_REGISTRATIONS = [
         "real, with its own journal and output. Pass `source` instead of `target` to " +
         "supply the markdown directly, and `props` for the document's properties.",
       as:
-        "Optional. The child's outcome: a settled result, or a suspension. Without it a " +
-        "settled failure fails the owning test rather than passing vacuously.",
+        "Optional. The child's outcome, holding its settled result. Without it a " +
+        "failure fails the owning test rather than passing vacuously.",
       context: "The declarations for the child, then the assertions about it.",
-    }),
-  },
-  {
-    name: "WorkflowRun",
-    origin: TESTING_ORIGIN,
-    fn: WorkflowRun,
-    props: WORKFLOW_RUN_PROPS,
-    ...documented({
-      description:
-        "Scope a workflow-hosted execution. `<WorkflowRun>…</WorkflowRun>` holds " +
-        '`<Execution host="workflow">` children, and refuses unless the host supplies a ' +
-        "workflow profile.",
-      as: null,
-      context: "The workflow-hosted executions this scope owns.",
     }),
   },
   {
@@ -1136,12 +974,6 @@ export function testHarnessInstallation(
           origin: "@executablemd/testing",
           fn: authorizedExecution(harness, provider, declarations),
           props: EXECUTION_PROPS,
-        },
-        {
-          name: "WorkflowRun",
-          origin: "@executablemd/testing",
-          fn: authorizedWorkflowRun(harness, provider),
-          props: WORKFLOW_RUN_PROPS,
         },
       ]);
     },

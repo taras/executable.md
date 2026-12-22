@@ -12,13 +12,13 @@
  *    and structural syntax this environment declares. Two reservations of one name
  *    are refused where they are installed, so this tier never has to choose
  *    between them;
- * 4. the workflow component bundle this execution is closed over;
+ * 4. the component bundle this execution is closed over;
  * 5. a repository-local file;
  * 6. a registered default, including core's own components;
  * 7. nothing, which is the unresolved printed error.
  *
- * The bundle tier exists only while a trusted host installed one, and a
- * workflow execution searches no repository directories at all — so what a
+ * The bundle tier exists only while a trusted host installed one, and an
+ * execution closed over one searches no repository directories at all — so what a
  * bundled name resolves to is the pinned source and never a file beside it.
  *
  * A repository file therefore overrides any ordinary package default, core's
@@ -30,7 +30,7 @@
 
 import { stat } from "@executablemd/runtime";
 import type { Operation } from "effection";
-import type { WorkflowComponentCatalog } from "./bundle.ts";
+import type { ComponentBundleCatalog } from "./bundle.ts";
 import type { ExecutionDeclarationCatalog } from "../execution-declarations.ts";
 import { mergeRegistry } from "./registration.ts";
 import { protectedComponent, protectedOrigin } from "./protected.ts";
@@ -50,10 +50,10 @@ export interface SelectOptions {
    * installed one.
    *
    * Execution-owned: ordinary `execute()`, `xmd run`, and every inspection
-   * resolve without it, so nothing outside a workflow run learns that a bundle
+   * resolve without it, so nothing outside such a host learns that a bundle
    * exists or can ask to resolve through one.
    */
-  workflow?: WorkflowComponentCatalog;
+  bundle?: ComponentBundleCatalog;
   /**
    * The exact Markdown this environment declares, when a trusted host declared
    * any.
@@ -180,10 +180,10 @@ export function* selectComponent(
     return { kind: "unresolved", searched: [...includes], registered: [] };
   }
 
-  const bundled = options.workflow?.component(name);
+  const bundled = options.bundle?.component(name);
   if (bundled !== undefined) {
     return {
-      kind: "workflow",
+      kind: "bundle",
       path: bundled.path,
       sourceHash: bundled.sourceHash,
       content: bundled.content,

@@ -91,7 +91,7 @@ import {
 import type { ReplPushRequestRecord } from "../src/repl/repositories/push-records.ts";
 import { PULL_REQUEST_READ } from "@executablemd/git/deno";
 import { gitHubStore, mutations, respond } from "../../git/tests/support/github.ts";
-import { stored } from "../../git/tests/support/pull-requests.ts";
+import { stored } from "../../git/tests/support/github.ts";
 import type { GitHubStore } from "../../git/tests/support/github.ts";
 
 /**
@@ -786,9 +786,9 @@ interface RunOptions {
   readonly owner?: string;
   /** The answer a question in this entry receives, when a row supplies one. */
   readonly answer?: Json;
-  /** The repository list in the workflow configuration. */
+  /** The repository list in the ordinary-run configuration. */
   readonly allowed?: readonly string[];
-  /** Whether this deployment supplies workflow and publication configuration. */
+  /** Whether this deployment supplies ordinary-run and publication configuration. */
   readonly configured?: boolean;
 }
 
@@ -1379,7 +1379,7 @@ describe("one entry's pull request", () => {
     expect(fixture.store.requests.length).toBe(sent);
   });
 
-  it("A7: reads details without a checkout or workflow configuration", function* () {
+  it("A7: reads details without a checkout or ordinary-run configuration", function* () {
     const fixture = yield* useFixture();
     fixture.store.pullRequests.push(
       stored({ number: 1, title: TITLE, body: BODY, headRef: BRANCH }),
@@ -2222,7 +2222,7 @@ describe("evidence reads inside one entry", () => {
     expect(counted.env).toEqual([]);
   });
 
-  it("Q16: a restrictive workflow allowlist leaves the REPL read and replay available", function* () {
+  it("Q16: a restrictive ordinary-run allowlist leaves the REPL read and replay available", function* () {
     const fixture = yield* useFixture();
     fixture.evidence.reviews = [review(11, "APPROVED", "ship it")];
     const counted = counters();

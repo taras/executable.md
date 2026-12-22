@@ -33,7 +33,7 @@
  * The record above is the whole of what a journal holds about a prompt, on
  * every host. What differs is where the event is appended from. An ordinary run
  * appends it through the durable machinery's own path. A host that retains
- * something beside it — a workflow run keeping which provider turn this was —
+ * something beside it — a retaining host keeping which provider turn this was —
  * installs a publisher, and the append happens inside the transaction that
  * publisher opened, so the event and the association commit together or not at
  * all.

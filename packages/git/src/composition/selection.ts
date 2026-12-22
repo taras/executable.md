@@ -4,8 +4,8 @@
  * A `<Git.Commit>` has to know *something* about the checkout it commits in —
  * which repository it belongs to, which directory holds it, what its initial
  * branch was called. It must not know how that checkout came to exist. A
- * workflow run's checkout is a row in a database, restored from a retained
- * Workspace under a WorkflowRun the document must never be able to name; an
+ * retained run's checkout is a row in a database, restored from a retained
+ * Workspace under a retained run the document must never be able to name; an
  * ordinary run's checkout is a directory on the caller's own filesystem, held
  * open by an advisory lock the provider owns. The components are the same
  * components either way, so what they observe is this: plain structural data,

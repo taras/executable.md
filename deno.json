@@ -1,11 +1,11 @@
 {
-  "workspace": ["packages/*", "site"],
+  "workspace": ["packages/*", "examples/workflow", "site"],
   "exclude": [
     "scripts/tests/fixtures",
     ".xmd-eval",
     "**/npm",
-    "packages/workflow/vendor/cloudflare-computer-dofs/upstream",
-    "packages/workflow/vendor/cloudflare-computer-dofs/generated/**/*.d.ts",
+    "examples/workflow/vendor/cloudflare-computer-dofs/upstream",
+    "examples/workflow/vendor/cloudflare-computer-dofs/generated/**/*.d.ts",
     "packages/acp/vendor/acpx/upstream",
     "packages/acp/vendor/acpx/generated/**/*.d.ts"
   ],

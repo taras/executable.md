@@ -10,8 +10,8 @@
  * That is the right boundary for what this file's tests are about — the harness
  * itself: which root a target names, what an inline source reports, when the
  * declarations are installed, what is displayed and what is collected, and who
- * may run a child at all. Whether the child sees production's components,
- * providers and workflow storage is the CLI's contract, and
+ * may run a child at all. Whether the child sees production's components
+ * and providers is the CLI's contract, and
  * `packages/cli/tests/testing-execution-host.test.ts` is where it is held.
  */
 
@@ -27,7 +27,6 @@ import type {
   ChildSettlement,
   ExecutionHostProvider,
   HostProfileRequest,
-  WorkflowRunScope,
 } from "../src/execution-host.ts";
 
 import { withFailureJournal } from "../src/failure-journal.ts";
@@ -37,8 +36,6 @@ import type { FailureJournalHost } from "../src/failure-journal.ts";
 export interface StubHostLog {
   /** Every profile the terminal settled on, in the order children were run. */
   readonly requests: HostProfileRequest[];
-  /** Every `<WorkflowRun>` scope opened, in declaration order. */
-  readonly runs: WorkflowRunScope[];
   /** The identity each child root reports — a path, or `<eval>` for inline text. */
   readonly roots: string[];
 }
@@ -70,8 +67,7 @@ export interface StubHostOptions {
 }
 
 export function stubExecutionHost(options: StubHostOptions): StubExecutionHost {
-  const log: StubHostLog = { requests: [], runs: [], roots: [] };
-  let generated = 0;
+  const log: StubHostLog = { requests: [], roots: [] };
   const provider: ExecutionHostProvider = {
     *runChild(invocation: ChildInvocation): Operation<ChildSettlement> {
       const request = invocation.request;
@@ -123,13 +119,6 @@ export function stubExecutionHost(options: StubHostOptions): StubExecutionHost {
       return yield* options.childJournal === undefined
         ? run(new InMemoryStream())
         : withFailureJournal(options.childJournal(source), run);
-    },
-    // deno-lint-ignore require-yield
-    *useWorkflowRun({ id }: { readonly id?: string }): Operation<WorkflowRunScope> {
-      generated += 1;
-      const scope = { id: id ?? `generated-${generated}` };
-      log.runs.push(scope);
-      return scope;
     },
   };
   return { log, provider };

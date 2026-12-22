@@ -17,7 +17,6 @@ import {
   type RepositoryFailureReason,
   type WorktreeFailureReason,
 } from "../../composition/errors.ts";
-import { JournaledEffectFailure } from "@executablemd/workflow/deno";
 
 const REPOSITORY_REASONS: ReadonlyMap<string, RepositoryFailureReason> = new Map([
   ["invalid-locator", "invalid-locator"],
@@ -196,7 +195,7 @@ export function worktreeRefusal(name: string, reason: string): WorktreeCompositi
  * serialized and deserialized on its way out of the effect exactly as a restored
  * one is, so both arrive as a plain `Error` carrying this name.
  */
-export class CompositionRefusal extends JournaledEffectFailure {
+export class CompositionRefusal extends Error {
   override name: string;
 
   constructor(kind: RefusalKind, reason: string, sentence: string) {

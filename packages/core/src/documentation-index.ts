@@ -64,7 +64,7 @@ export interface DocumentationSource {
    * `Elicit` and `File` beside it, and all three are documented in one file.
    *
    * What this deliberately cannot match is an origin that names no package: a
-   * repository path, a workflow blob, a host's declared Markdown. A repository
+   * repository path, a bundled component, a host's declared Markdown. A repository
    * `Elicit.md` is a different component that happens to share a name, and
    * handing it the built-in's prose would describe behaviour the author's own
    * file does not have.

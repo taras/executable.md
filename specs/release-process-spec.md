@@ -54,8 +54,8 @@ and both manifests are present.** That is the whole definition, and everything
 that selects release members uses it: the publish-workflow generator, the npm
 builder, `deno task bump`, both tag-time gates and the pull-request check.
 Membership is therefore the workspace and not a list — a new package joins by
-existing. `packages/test-support` is the one private member, and it stays at
-`0.0.0`.
+existing. `packages/test-support` and `examples/workflow` are the private
+members, and they stay at `0.0.0`.
 
 Identity comes from `deno.json` because that is the name the packages actually
 publish under. Nothing requires the two manifests to agree about it, so a
@@ -153,7 +153,7 @@ The bump touches nothing else.
   (leaves run in parallel), plus one `jsr` job for the whole workspace.
 
   `@executablemd/agent` publishes after `core`, `durable-streams` and
-  `runtime`, which it depends on, and before `acp`, `workflow`, `test-agent`
+  `runtime`, which it depends on, and before `acp`, `test-agent`
   and `cli`, which declare it. Those edges come from the manifests like every
   other, so a package that starts importing Agent gains its edge at the next
   regeneration.
@@ -385,8 +385,8 @@ reason discarded.
 No read decides whether to publish. A read is a claim about a moment that has
 passed, and npm accepts a write before its package reads report it — so a
 reservation a read finds missing may have been made since, and one it makes may
-not be visible yet. Both failure modes were observed bootstrapping
-`@executablemd/workflow`: a completed run reported as failed because the read
+not be visible yet. Both failure modes were observed bootstrapping a
+package: a completed run reported as failed because the read
 back still answered 404, and the re-run that followed planning a publish for a
 version that already existed. The placeholder is therefore always offered, and
 npm's answer settles it. npm 11.17 asks the registry for the package's versions

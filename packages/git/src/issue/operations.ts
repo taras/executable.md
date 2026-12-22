@@ -8,9 +8,9 @@
  * question is asked once and retained, or asked once per run.
  *
  * The two profiles answer that differently, which is why the seam exists. A
- * workflow run wraps each operation in a durable effect keyed by its WorkflowRun
+ * retained run wraps each operation in a durable effect keyed by its run
  * and expansion, so a replayed read hands back the snapshot it saw and a
- * replayed upsert reaches no service. An ordinary `xmd run` has no WorkflowRun
+ * replayed upsert reaches no service. An ordinary `xmd run` has no retained run
  * to key anything by and retains nothing: each execution derives a fresh opaque
  * invocation identity, presents it as the upsert's idempotency key, and asks the
  * same configured transport a new question. A second run is a second question,
@@ -52,7 +52,7 @@ export class IssueOperationsProviderError extends Error {
   constructor(operation: string) {
     super(
       `no Issue provider is installed, so ${operation} cannot answer. The Deno and compiled ` +
-        "`xmd run` entrypoints install the ordinary one; a workflow host installs the retained " +
+        "`xmd run` entrypoints install the ordinary one; a host that retains runs installs the retained " +
         "one for a live or partial execution.",
     );
   }

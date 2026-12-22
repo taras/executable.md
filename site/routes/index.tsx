@@ -690,17 +690,22 @@ export default define.page(function Home({ url }) {
                 <p style={P_MEASURED}>
                   <Term>--journal</Term>{" "}
                   writes a JSONL trace of what ran and where it stopped. It is
-                  for this run, not retained workflow history.
+                  for this run, not history a later run can resume.
                 </p>
               </Step>
 
               <Descent />
 
-              <Step n="02" title="Workflows keep their history." experimental>
-                <Terminal lines={[[" xmd workflow start review.md"]]} />
+              <Step n="02" title="Keep a run's history." experimental>
+                <Terminal
+                  lines={[[
+                    " xmd --plugin=./examples/workflow examples/workflow/start.md",
+                  ]]}
+                />
                 <p style={P_MEASURED}>
-                  Workflow mode is experimental. It keeps its own journal and
-                  effect records, separate from <Term>--journal</Term>.
+                  The workflow example in the repository is a Plugin. It keeps
+                  its own journal and effect records, separate from{" "}
+                  <Term>--journal</Term>.
                 </p>
               </Step>
 
@@ -717,9 +722,6 @@ export default define.page(function Home({ url }) {
                       "recover",
                       "repair",
                     ]}
-                  />
-                  <Terminal
-                    lines={[[" xmd workflow resume <run-id>"]]}
                   />
                 </div>
                 <p style={P_MEASURED}>

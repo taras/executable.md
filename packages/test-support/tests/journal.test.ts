@@ -268,7 +268,7 @@ describe("test-support journal reader", () => {
   });
 
   /** JR7 */
-  it("declares the durable-stream dependency this subpath reads, and no workflow", function* () {
+  it("declares the durable-stream dependency this subpath reads", function* () {
     const manifest: unknown = JSON.parse(
       yield* readTextFile(new URL("../package.json", import.meta.url)),
     );
@@ -277,7 +277,6 @@ describe("test-support journal reader", () => {
 
     expect(Reflect.get(exports, "./journal")).toBe("./journal.ts");
     expect(Reflect.get(dependencies, "@executablemd/durable-streams")).toBe("workspace:*");
-    expect(Object.keys(dependencies)).not.toContain("@executablemd/workflow");
   });
 });
 

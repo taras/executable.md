@@ -1,6 +1,6 @@
 /**
  * Tier GX — evaluating XMD an Agent generated
- * (specs/workflow-workspace-spec.md §8.4).
+ * (specs/executable-mdx-spec.md §5.3.2).
  *
  * A trusted host hands the evaluator candidate source and the ceilings it may
  * run under. Everything here is about one of three guarantees.
@@ -301,7 +301,7 @@ interface Attempt {
  * Drive the evaluator from a `DurablePreparation`.
  *
  * The preparation is a harness choice, not the production path: production
- * reaches the evaluator through the workflow host's declared `<Evaluate>`
+ * reaches the evaluator through a host's declared `<Evaluate>`
  * component inside the owning document expansion. The evaluator is an
  * `Operation` whose durable effects identify themselves against the durable
  * root they run in, so a preparation drives it unchanged — the `Workflow`
@@ -1018,7 +1018,7 @@ describe("Tier GX — what the run keeps", () => {
 
 /**
  * Tier GX — nested generated effects belong to the owning expansion
- * (specs/workflow-workspace-spec.md §8.4).
+ * (specs/executable-mdx-spec.md §5.3.2).
  *
  * The admission, every durable effect the admitted fragment performs, and any
  * later durable effect of the owning operation are one offered sequence, in
@@ -2050,7 +2050,7 @@ describe("Tier GX — the secret gate covers what is retained", () => {
 
 /**
  * Tier WGAC — the pinned read-only `<File>` identity
- * (specs/workflow-workspace-spec.md §8.4).
+ * (specs/executable-mdx-spec.md §5.3.2).
  *
  * `<File>` reads when it has no content and writes when it has some —
  * `hasContent()` is exactly `!selfClosing`. So the two forms are two identities,
@@ -2251,7 +2251,7 @@ describe("Tier WGAC — the pinned read-only File", () => {
 
 /**
  * Tier GXC — the effect classes a fragment draws on
- * (specs/workflow-workspace-spec.md §8.4).
+ * (specs/executable-mdx-spec.md §5.3.2).
  *
  * The host states two tables and the caller selects between them. Three
  * guarantees follow from that, and everything here is one of them.

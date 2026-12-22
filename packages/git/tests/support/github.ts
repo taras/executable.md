@@ -52,6 +52,31 @@ export interface StoredPullRequest {
   payload?: Record<string, unknown>;
 }
 
+export const BRANCH = "publish/1.4";
+
+export const TITLE = "Prepare 1.4";
+
+export const BODY = "Release notes for 1.4.";
+
+/** One pull request this GitHub already holds, as the fixture stores it. */
+export function stored(overrides: Partial<StoredPullRequest> = {}): StoredPullRequest {
+  return {
+    nodeId: "PR_node_1",
+    number: 1,
+    state: "open",
+    title: TITLE,
+    body: `${BODY}\n`,
+    draft: false,
+    headRef: BRANCH,
+    // Empty: the fixture reads the branch when the payload is built, because a
+    // pull request seeded before the run cannot name a commit it has not made.
+    headSha: "",
+    baseRef: "main",
+    baseSha: "",
+    ...overrides,
+  };
+}
+
 /** One issue this GitHub holds. */
 export interface StoredIssue {
   nodeId: string;

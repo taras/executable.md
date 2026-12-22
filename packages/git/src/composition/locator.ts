@@ -95,7 +95,7 @@ export function admitLocator(locator: string): string | undefined {
   }
   // A local path. Absolute only: a relative one would name a different
   // repository depending on which directory the host happened to run in, and a
-  // workflow's retained identity must not depend on that.
+  // retained identity must not depend on that.
   if (locator.startsWith("/")) {
     return locator;
   }

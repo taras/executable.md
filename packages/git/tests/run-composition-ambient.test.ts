@@ -400,7 +400,7 @@ describe("ORC13 — live local Git", () => {
     expect(checkout.run("log", "-1", "--pretty=%s")).not.toBe("never reached");
   });
 
-  it("commits as the invoking user, not as the workflow identity", function* () {
+  it("commits as the invoking user, not as the fixed identity", function* () {
     const runFresh = yield* useOrdinaryDocumentRunner();
     const remote = yield* useBareRemote(REMOTE);
     const root = yield* useManagedRoot();

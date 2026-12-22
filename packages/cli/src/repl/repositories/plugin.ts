@@ -1,7 +1,7 @@
 /**
  * The bundled Git Plugin, with this command's own entry-history admission.
  *
- * Git contributes the vocabulary and its two domain admissions. What an entry
+ * Git contributes the vocabulary. What an entry
  * retained about the checkout it was standing in is this command's record, so
  * the admission that reads it back belongs here — and it has to be *inside* the
  * contribution, because canonical core applies an admission within each

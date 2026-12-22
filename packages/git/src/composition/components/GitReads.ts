@@ -1,6 +1,6 @@
 /**
  * Read the selected repository: its tracked files, what changed, the patch, and
- * one file as a commit holds it (specs/workflow-workspace-spec.md §7.8).
+ * one file as a commit holds it (specs/git-spec.md §6).
  *
  * ```mdx
  * <Git.Files prefix="packages/core/" limit={100} as="files" />

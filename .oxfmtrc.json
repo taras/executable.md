@@ -16,7 +16,7 @@
     "scripts/tests/fixtures/**",
     "packages/cli/tests/fixtures/retained-repository-history/**",
     "**/npm/**",
-    "packages/workflow/vendor/cloudflare-computer-dofs/**",
+    "examples/workflow/vendor/cloudflare-computer-dofs/**",
     "packages/acp/vendor/acpx/**",
     "packages/acp/vendor/adapters/claude/sdk-transform.mjs",
     "packages/cli/src/repl/vendor/freedom/**",

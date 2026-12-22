@@ -9,7 +9,7 @@ import { secretInputFields } from "./secrets/input-schema.ts";
  *
  * The request is the whole contract between the two sides. A provider receives
  * the rendered message and the compiled schema and nothing else: no `as`, no
- * workflow run id, no journal handle, no component execution identity. What it
+ * run id, no journal handle, no component execution identity. What it
  * returns is `unknown`, because a provider produces a value core has not yet
  * judged — core validates it against the same schema before anything binds.
  *

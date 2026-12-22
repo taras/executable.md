@@ -67,7 +67,7 @@ interface Adapter {
  * Materialize one embedded adapter and speak ACP to it.
  *
  * The command comes from the materializer, so what is spawned is exactly what a
- * workflow run spawns — not a path this test assembled.
+ * command spawns — not a path this test assembled.
  */
 function useAdapter(
   provider: string,

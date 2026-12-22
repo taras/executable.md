@@ -1,5 +1,5 @@
 /**
- * Reconcile external Git-host mutations through {@link reconcileGitHostEffect}.
+ * Reconcile external Git-host mutations: observe, then adopt, perform once, or refuse.
  * Push and pull-request upsert share this boundary; Issue has its own ordinary
  * middleware and durable envelope, and Prompt keeps its Agent/session contract.
  *
@@ -9,16 +9,13 @@
  * remote mutation and local publication, the same external identity lets observation
  * adopt completion without repeating it.
  *
- * Two entrypoints reach that machinery, and they differ only in where the
- * identity comes from and what a live attempt is.
- * {@link reconcileGitHostEffect} derives it from the workflow run and the
- * engine's expansion, and borrows a retained identity where this run already
- * holds a record. {@link reconcileOwnedGitHostEffect} uses exactly the owner
- * and site its caller states, borrows nothing, and runs that caller's provider
- * and validation inside one scope joined before publication. Both share the
- * complete-request parse, the attempt, the decision, the coordinator and the
- * readback; abandoned-history enforcement is checked on either live path before
- * provider work.
+ * Two entrypoints reach that machinery, and they differ in what a live attempt
+ * is. {@link reconcileCompleteGitHostEffect} uses the provider installed around
+ * it, and refuses live work for a request named by a borrowed identity.
+ * {@link reconcileOwnedGitHostEffect} runs its caller's provider and validation
+ * inside one scope joined before publication. Both share the attempt, the
+ * decision, the coordinator and the readback, and both refuse a live attempt
+ * that stepped over retained history.
  *
  * The complete detached request's digest names the durable operation, so changed
  * inputs cannot consume an earlier answer.
@@ -52,15 +49,7 @@ import type {
 import { Err, ensure, Ok, scoped } from "effection";
 import type { Operation, Result } from "effection";
 import { getExpansion, sourceDescription } from "@executablemd/core";
-import { getWorkflowRun } from "@executablemd/workflow";
-import { retainedGitHostIdentitiesHere } from "../identities.ts";
 import { GIT_HOST_EFFECT } from "./effect-type.ts";
-import { claimRetainedGitHostIdentity, exhaustRetainedGitHostIdentities } from "./identities.ts";
-
-/** A request named by a retained record, and how to retire the rest of them. */
-interface BorrowedIdentity {
-  exhaust(): void;
-}
 import { GIT_HOST_API, GitHost } from "./api.ts";
 import type {
   GitHostApi,
@@ -86,7 +75,6 @@ import {
   type GitHostEffectRequest,
   gitHostReconciliationRecordJson,
   gitHostRequestFingerprint,
-  type GitHostObservation,
   type GitHostReconciliationRecord,
   parseCompleteGitHostEffectRequest,
   parseGitHostCompletion,
@@ -96,6 +84,11 @@ import {
 } from "./records.ts";
 
 export { GIT_HOST_EFFECT } from "./effect-type.ts";
+
+/** A request named by a retained record, and how to retire the rest of them. */
+export interface BorrowedIdentity {
+  exhaust(): void;
+}
 
 /**
  * What one attempt itself decided, kept where no replaceable code can reach it.
@@ -592,7 +585,7 @@ function readback(
  * effect-specific ones are the caller's and are read exactly once, through the
  * same total parse a journal value gets.
  */
-function completeRequest(
+export function completeGitHostEffectRequest(
   runId: string,
   expansionId: string,
   request: unknown,
@@ -621,28 +614,11 @@ function completeRequest(
  * Git host, or appending anything — and parses that record, and holds it to the
  * request being made now, before it does.
  */
-export function* reconcileGitHostEffect(
-  request: GitHostEffectRequest,
+export function* reconcileCompleteGitHostEffect(
+  complete: CompleteGitHostEffectRequest,
+  borrowed?: BorrowedIdentity,
 ): Operation<GitHostReconciliationRecord> {
-  const run = yield* getWorkflowRun();
   const expansion = yield* getExpansion();
-  // A position this run already retains a record at is named by the identity
-  // that record holds; everywhere else by this run's own.
-  // The live form first, because what a retained record has to match is the
-  // request being made — and the run id is the one member being decided.
-  const live = completeRequest(run.runId, expansion.id, request);
-  const held = yield* retainedGitHostIdentitiesHere();
-  const retainedIdentity = claimRetainedGitHostIdentity(held, live);
-  const complete =
-    retainedIdentity === undefined
-      ? live
-      : completeRequest(retainedIdentity, expansion.id, request);
-  // Carried into the live path so a name that came from a retained record
-  // cannot be the one a live attempt performs under.
-  const borrowed: BorrowedIdentity | undefined =
-    retainedIdentity === undefined
-      ? undefined
-      : { exhaust: () => exhaustRetainedGitHostIdentities(held) };
   const description: EffectDescription = {
     type: GIT_HOST_EFFECT,
     name: yield* gitHostRequestFingerprint(complete),
@@ -668,11 +644,9 @@ export function* reconcileGitHostEffect(
  * Whose retained history one external effect belongs to, and which invocation
  * inside it this is.
  *
- * Named for what the two members are rather than for the profile that first
- * supplied them, exactly as the Issue envelope beside this names them. A
- * workflow run supplies its run id and the engine's expansion; a REPL entry
- * supplies the owner its host derived and the invocation identity canonical
- * core minted. The `runId`/`expansionId` field spellings in the record and the
+ * Named for what the two members are, exactly as the Issue envelope beside this
+ * names them. A REPL entry supplies the owner its host derived and the
+ * invocation identity canonical core minted. The `runId`/`expansionId` field spellings in the record and the
  * fingerprint are an encoding of exactly those two, so one reader reads a
  * history written under either profile.
  *
@@ -709,10 +683,9 @@ export interface OwnedGitHostLive {
  * Reconcile one external effect under the identity its owner states.
  *
  * The same complete-request, attempt, decision and readback machinery
- * {@link reconcileGitHostEffect} uses, with two differences and no others. The
- * identity is exactly the supplied owner and site — nothing is derived from a
- * workflow run and no retained identity is borrowed — and the live attempt
- * installs the caller's provider and runs the caller's validation inside one
+ * {@link reconcileCompleteGitHostEffect} uses, with two differences and no
+ * others. The identity is exactly the supplied owner and site — no retained
+ * identity is borrowed — and the live attempt installs the caller's provider and runs the caller's validation inside one
  * scope that is torn down and joined before publication can acknowledge
  * anything.
  *
@@ -732,7 +705,7 @@ export function* reconcileOwnedGitHostEffect(
   // whoever handed it over could still change what it says.
   const owner = ownedMember(input, "owner");
   const site = ownedMember(input, "site");
-  const complete = completeRequest(owner, site, readMember(input, "request"));
+  const complete = completeGitHostEffectRequest(owner, site, readMember(input, "request"));
 
   const expansion = yield* getExpansion();
   const description: EffectDescription = {

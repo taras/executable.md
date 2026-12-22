@@ -53,15 +53,12 @@ did something else:
 for the reason every non-`run` command refuses them.
 
 Nothing else is offered. This command executes no caller's document, so an
-include path, raw output, an agent, a permission mode, a workflow, a
+include path, raw output, an agent, a permission mode, a
 timeout or a secret-detection switch would each describe work that does not
 happen. `xmd upgrade --help` states the default, both consent options, the
 entrypoint matrix, what verification does, and what the package-managed
 alternatives are — and performs no release lookup, no lock, no file access, no
 component execution and no host assembly work.
-
-`--status` and `xmd workflow list --status=<state>` are two commands' options of
-one name and different shapes. Each parses under its own command.
 
 `--journal <path>` (`-j`) carries the same contract as `xmd run --journal`: the
 path must not exist, the CLI creates it exclusively, and it holds one
@@ -131,7 +128,7 @@ and permission failures that never reached verification.
 
 It runs with an empty component search path, the fixed props below, canonical
 core constructs, and the four host-declared phases below — and no general Files,
-Process, Service, command, Fetch, Agent, Elicitation, workflow or repository
+Process, Service, command, Fetch, Agent, Elicitation or repository
 capability. Its durable stream is one invocation-local `InMemoryStream`, or the
 exclusively created trace when `--journal` names one.
 
@@ -554,7 +551,7 @@ real Deno child.
 | # | Test | Verify |
 |---|------|--------|
 | UC1–UC3 | Grammar and inert help | The command row carries its settled description; command help states the default, both consent options, the matrix in named platforms, and what verification does, while performing none of it; nothing a run configures is offered |
-| UC4–UC8 | Command line before policy | An undefined option, a value on a switch, a second positional, `--eval` and `--props-*` are each refused with the CLI's own message and no policy answer; each entrypoint states its own remedy; `xmd workflow` keeps its own `--status` |
+| UC4–UC8 | Command line before policy | An undefined option, a value on a switch, a second positional, `--eval` and `--props-*` are each refused with the CLI's own message and no policy answer; each entrypoint states its own remedy |
 | UG1–UG11 | Selection, consent and the three endings | The latest published stable is selected over a draft and a prerelease and installed; `--status` reports the ordering and installs nothing; an already-current selection downloads nothing; older and prerelease selections each require their consent and install with it, an older prerelease requires both; consent that describes nothing is refused, irrelevant prerelease consent before any read and irrelevant downgrade consent after the comparison; `--status` refuses either consent option and accepts any published exact tag; a draft, a missing tag and a listing with no stable release are each refused by name |
 | UG12–UG15 | Admission and answers | Each unsupported provenance and an untargeted compiled binary refuse with no release read and no install; every release-read and installation failure code reaches its own actionable message, and an unknown code reaches the fallback |
 | UG16–UG20 | Comparison and shape | Stable and prerelease precedence, numeric against non-numeric identifiers, different-length sequences, identifiers past the safe-integer range and the package's own boundary there; leading zeros, a missing `v`, build metadata, whitespace and malformed separators refused before any read; a release whose own tag is malformed is never selected; the approved headings in the approved order |

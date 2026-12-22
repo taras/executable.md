@@ -41,7 +41,6 @@
         "@executablemd/test-agent": "workspace:*",
         "@executablemd/test-support": "workspace:*",
         "@executablemd/testing": "workspace:*",
-        "@executablemd/workflow": "workspace:*",
         "@types/node": "^22.0.0",
         "expect": "^30.0.0",
         "oxfmt": "^0.41.0",
@@ -92,7 +91,6 @@
         "@executablemd/test-agent": "workspace:*",
         "@executablemd/testing": "workspace:*",
         "@executablemd/web": "workspace:*",
-        "@executablemd/workflow": "workspace:*",
         "@standard-schema/spec": "^1.0.0",
         "chokidar": "4.0.3",
         "effection": "4.1.0",
@@ -148,7 +146,6 @@
         "@executablemd/core": "workspace:*",
         "@executablemd/durable-streams": "workspace:*",
         "@executablemd/runtime": "workspace:*",
-        "@executablemd/workflow": "workspace:*",
         "effection": "4.1.0",
       },
     },
@@ -234,19 +231,6 @@
         "react-dom": "19.2.0",
       },
     },
-    "packages/workflow": {
-      "name": "@executablemd/workflow",
-      "version": "0.15.0",
-      "dependencies": {
-        "@effectionx/context-api": "0.6.0",
-        "@effectionx/fs": "0.3.0",
-        "@effectionx/process": "0.8.1",
-        "@executablemd/agent": "workspace:*",
-        "@executablemd/core": "workspace:*",
-        "@executablemd/durable-streams": "workspace:*",
-        "@executablemd/runtime": "workspace:*",
-        "effection": "4.1.0",
-      },
     },
   },
   "packages": {
@@ -367,8 +351,6 @@
     "@executablemd/testing": ["@executablemd/testing@workspace:packages/testing"],
 
     "@executablemd/web": ["@executablemd/web@workspace:packages/web"],
-
-    "@executablemd/workflow": ["@executablemd/workflow@workspace:packages/workflow"],
 
     "@floating-ui/core": ["@floating-ui/core@1.8.0", "", { "dependencies": { "@floating-ui/utils": "^0.2.12" } }, "sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ=="],
 

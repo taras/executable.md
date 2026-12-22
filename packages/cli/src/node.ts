@@ -25,7 +25,6 @@ import { readInputStream } from "./standard-input.ts";
 import { importPluginModule } from "./host-plugin-modules.ts";
 import type { UpgradeAssembly } from "./upgrade.ts";
 import { unassembledMachineSessions } from "./session-coordinator.ts";
-import { unsupportedWorkflowHost } from "./workflow.ts";
 import { useNodeService } from "./node-service.ts";
 
 const ENTRYPOINT = fileURLToPath(import.meta.url);
@@ -132,7 +131,6 @@ if (isReplSubmit(process.argv.slice(2))) {
       UPGRADE,
       (options) => readInputStream(process.stdin, options),
       importPluginModule,
-      unsupportedWorkflowHost,
       unassembledMachineSessions(),
       // A terminal and a history, and no entry capability: this runtime names
       // no native adapter, so `<Issue>` in an entry reaches its ordinary

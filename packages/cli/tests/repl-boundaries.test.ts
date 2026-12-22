@@ -22,7 +22,6 @@ import { createContext, ensure, Err, type Operation, scoped, suspend, until } fr
 
 import { useHostFiles } from "@executablemd/runtime";
 import { runXmd } from "../src/cli.ts";
-import { unsupportedWorkflowHost } from "../src/workflow.ts";
 import type { UpgradeAssembly } from "../src/upgrade.ts";
 import { refusedStandardInput } from "./support/standard-input.ts";
 import { refusedPluginModules } from "./support/plugin-modules.ts";
@@ -823,7 +822,6 @@ function* invoke(
         UPGRADE,
         refusedStandardInput,
         loadPlugin,
-        unsupportedWorkflowHost,
         undefined,
         {
           select: function* (): Operation<void> {

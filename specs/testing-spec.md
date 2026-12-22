@@ -444,10 +444,6 @@ invocation that named no `--plugin` therefore receives Git's thirteen names and
 nothing else, and one that selected a Plugin also receives whatever that Plugin
 contributes for command `run`.
 
-`host="workflow"`, and the `<WorkflowRun>` scope it requires, are specified in
-issue #454 and are not built: a host that provides no workflow profile refuses
-them, naming that.
-
 ### Outcome and failure
 
 With `as`, the binding receives one outcome, and it is readable from the
@@ -632,7 +628,7 @@ installer to the execution, canonical `<Test>` calls it inside the invocation
 with that invocation's harness, and the installer registers the definitions that
 can run a child with the harness in their closure — shadowing a refusing default
 for exactly that test's body. There is nothing to read, so a repository component
-named `Test`, `Execution` or `WorkflowRun`, a package registering those names,
+named `Test` or `Execution`, a package registering those names,
 `printErrors(fn)`, public middleware on any surface including the `<Test>`
 behavior hook, a separately loaded package copy, and replaceable context all
 acquire none of it. A document whose host attached no installer recognizes

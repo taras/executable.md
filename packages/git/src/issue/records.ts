@@ -39,7 +39,7 @@
 
 import { until, type Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import type { IssueDetails, IssueInput, IssueOperation, IssueReference } from "./api.ts";
 
 /** Where one Issue effect sits: the run it belongs to, and its expansion. */

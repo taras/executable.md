@@ -36,15 +36,14 @@
  * once the entry ends; everything else is either a secret, a snapshot this
  * feature does not take, or an assertion this record is not entitled to make.
  *
- * Host paths are kept as the bytes they arrived as. The Workflow codecs
- * normalize a logical Workspace path because a Workspace owns its own layout;
- * an entry's paths are places on somebody's disk, and rewriting one would make
+ * Host paths are kept as the bytes they arrived as. An entry's paths are places
+ * on somebody's disk, and rewriting one would make
  * a saved request name a different directory than the one that was asked for.
  */
 
 import type { Operation } from "effection";
 import type { Json } from "@executablemd/durable-streams";
-import { canonicalJson } from "@executablemd/workflow";
+import { canonicalJson } from "@executablemd/core";
 import { members, text } from "@executablemd/git";
 import { admitLocator } from "@executablemd/git";
 import { gitPushInputsJson, parseGitPushInputs, type GitPushInputs } from "@executablemd/git";

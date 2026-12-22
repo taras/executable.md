@@ -15,13 +15,13 @@
  *
  * The base performs it afresh, which is both the ordinary profile's behaviour
  * and the honest default: a host that installed no lifecycle policy still reads
- * the collection, it simply keeps nothing. A workflow run composes middleware
+ * the collection, it simply keeps nothing. A retained run composes middleware
  * here that wraps the same operation in one durable effect, so a completed one
  * replays without a session and a failure after admission is retained as this
  * read's own.
  *
  * The admitted read carries only what identifies the question — no run, no
- * expansion, no database. Those are the workflow profile's to add, from context
+ * expansion, no database. Those are the retaining host's to add, from context
  * it has and the adapter does not, which is what lets one adapter serve both
  * profiles without importing either one's permissions.
  */

@@ -67,7 +67,6 @@ function invoke(args: string[], administration?: AgentSessionOwnershipAdministra
       SOURCE_UPGRADE,
       forbidden,
       forbidden,
-      forbidden,
       {
         ownershipAdministration: administration,
         advertiseNativeLaunch: [],
@@ -84,7 +83,7 @@ function invoke(args: string[], administration?: AgentSessionOwnershipAdministra
 }
 
 describe("Session ownership command", () => {
-  it("SO1: runXmd routes exact capabilities before stdin, document/plugin, service, workflow, REPL or provider selection", function* () {
+  it("SO1: runXmd routes exact capabilities before stdin, document/plugin, service, REPL or provider selection", function* () {
     const calls: unknown[] = [];
     const admin: AgentSessionOwnershipAdministration = {
       *inspectOwnership(keyDigest) {

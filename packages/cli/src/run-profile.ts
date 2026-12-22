@@ -81,12 +81,10 @@ export const BundledRunPlugin: Context<Plugin> = createContext<Plugin>(
  * Whether this command line runs with the bundled profile.
  *
  * Asked of the Plugin rather than listed here, because the answer is the
- * Plugin's: `run`, `plan` and `syntax` execute or describe a document outright,
- * and `workflow` reaches one only through `start`, `resume` or `fork`. A
- * management action reads or lists runs and executes nothing, so the value does
- * not belong in its profile at all — carrying it where it declares nothing
- * would still put it in `ActivePlugins`, and being in that list is what having
- * the default prefix means.
+ * Plugin's: `run`, `plan` and `syntax` execute or describe a document. A command
+ * outside its profile does not carry the value at all — carrying it where it
+ * declares nothing would still put it in `ActivePlugins`, and being in that list
+ * is what having the default prefix means.
  *
  * `xmd test` answers false for the same reason: the test root is a different
  * profile, and a nested `<Execution host="run">` child assembles this one for

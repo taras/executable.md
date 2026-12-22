@@ -538,8 +538,8 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
  * What a managed selection does on a runtime that assembles no native setup.
  *
  * Node and Bun start a REPL and do ordinary file and directory work; neither
- * installs a Repository provider, because the Deno adapter's module graph
- * reaches `node:sqlite` and Bun has not got one. So a `<Repository>` there says
+ * installs a Repository provider, because the Deno adapter's checkout
+ * locks need the `Deno` global. So a `<Repository>` there says
  * no provider is installed rather than reaching a clone — and says it before
  * anything local or remote is touched.
  */
@@ -937,8 +937,8 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
  * What the three local Git operations do on a runtime with no native setup.
  *
  * Node and Bun start a REPL and do ordinary file and directory work; neither
- * installs a Git provider, because the Deno adapter's module graph reaches
- * `node:sqlite` and Bun has not got one. So `<Git.Add>`, `<Git.Switch>` and
+ * installs a Git provider, because the Deno adapter's checkout locks need
+ * the `Deno` global. So `<Git.Add>`, `<Git.Switch>` and
  * `<Git.Commit>` there say no provider is installed rather than reaching a
  * native operation — and say it before anything is staged, switched or
  * committed.

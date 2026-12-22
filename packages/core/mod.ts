@@ -102,7 +102,7 @@ export {
 } from "./src/elicit.ts";
 export type { PreparedElicitation } from "./src/elicit.ts";
 
-export { canonicalize, canonicalFingerprint } from "./src/canonical.ts";
+export { canonicalize, canonicalFingerprint, canonicalJson } from "./src/canonical.ts";
 // What "JSON" means here, for a host that has to hand Core a value Core will
 // hold: an installed provider declaring its own validated configuration parses
 // it through the same reader Core would, rather than guessing which values
@@ -198,8 +198,8 @@ export {
   DocumentTargetError,
   isDocumentTargetError,
   // The one decision on what an exact target looks like. Exported under the
-  // fuller name because a consumer outside this package — a stored workflow
-  // definition validating the target it retained — reads it beside its own
+  // fuller name because a consumer outside this package — a host
+  // validating a target it retained — reads it beside its own
   // vocabulary, where "target" alone would not say target of what.
   isCanonicalTarget as isCanonicalDocumentTarget,
   parseDocumentTargetFailure,

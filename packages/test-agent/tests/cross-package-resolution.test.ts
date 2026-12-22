@@ -69,12 +69,11 @@ const AGENT = [
 const TESTING = [
   "Testing",
   "AssertThrows",
-  // The nested-execution harness. `<Execution>` and `<WorkflowRun>` are
-  // registered here as the definitions that refuse: the ones that can run a
-  // child are registered inside a canonical `<Test>` invocation by the
-  // installer its host attached, and shadow these for that test's body alone.
+  // The nested-execution harness. `<Execution>` is registered here as
+  // the definition that refuses: the one that can run a child is registered
+  // inside a canonical `<Test>` invocation by the installer its host attached,
+  // and shadows this for that test's body alone.
   "Execution",
-  "WorkflowRun",
   "DiagnosticJournal",
   "CollectOutput",
   "CollectJournal",
@@ -219,8 +218,8 @@ function describeOrigin(info: ComponentInfo): string {
       return `protected:${info.origin.origin}`;
     case "repository":
       return `repository:${info.origin.path}`;
-    case "workflow":
-      return `workflow:${info.origin.path}@${info.origin.sourceHash}`;
+    case "bundle":
+      return `bundle:${info.origin.path}@${info.origin.sourceHash}`;
     case "declared-markdown":
       return `declared-markdown:${info.origin.origin}`;
   }

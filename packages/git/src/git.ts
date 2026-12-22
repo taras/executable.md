@@ -1,15 +1,14 @@
 /**
  * The read-only Git query capability.
  *
- * Workflow infrastructure asks a small, fixed set of questions of the
- * repository, and asks them through a contextual Api, so a host or a test
+ * A host asks a small, fixed set of questions of the repository, and asks them through a contextual Api, so a host or a test
  * replaces the answers lexically rather than by arranging a repository on disk.
  * Core never reaches Git at all: ordinary `execute()` and `xmd run` stay
  * Git-independent.
  *
  * The four legacy questions are about *one* repository — the one containing the
  * contextual working directory — and none of them mutates it. Together they are
- * what an immutable workflow definition is made of: which repository, which
+ * what an immutable document definition is made of: which repository, which
  * commit, in which object format, and what the root document held in it.
  *
  * The five selected-checkout reads beside them answer the same kind of
@@ -191,7 +190,7 @@ export const GitQuery: Api<GitQueryApi> = createApi<GitQueryApi>("executablemd.g
     const objectId = result.stdout.trim();
     if (objectId === "") {
       // A clean exit that names nothing is not a commit, and trusting it would
-      // pin a workflow run to no repository state at all.
+      // pin a retained run to no repository state at all.
       throw new GitRevisionError(revision, result);
     }
     return objectId;

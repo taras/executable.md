@@ -125,7 +125,7 @@ export function documentationIndexFor(
    *
    * Collected through the `Documentation` Api at the trusted boundary, before
    * any document code exists — core is the terminal, and the Agent, CLI,
-   * testing, web and workflow bootstraps each append their own file and the set
+   * testing and web bootstraps each append their own file and the set
    * of components it must cover. Nothing is added here: a second core entry
    * appended by this function would be a source no bootstrap accounted for, and
    * the collector's duplicate refusal would never see it.

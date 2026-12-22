@@ -1,5 +1,5 @@
-import { readRangeSync } from "../../../packages/workflow/vendor/cloudflare-computer-dofs/generated/fs/readFile.js";
-import { writeFileSync } from "../../../packages/workflow/vendor/cloudflare-computer-dofs/generated/fs/writeFile.js";
+import { readRangeSync } from "../../../examples/workflow/vendor/cloudflare-computer-dofs/generated/fs/readFile.js";
+import { writeFileSync } from "../../../examples/workflow/vendor/cloudflare-computer-dofs/generated/fs/writeFile.js";
 import { readFileSync } from "./example-sync.ts";
 
 /** The repository's own synchronous filesystem, recognized by module and export. */

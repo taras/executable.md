@@ -54,9 +54,7 @@ import { GitObservationError, GitOperationInfrastructureError } from "../../comp
 import type { GitObjectFormat } from "../../composition/records.ts";
 import type { RepositoryIdentity } from "../../composition/selection.ts";
 import {
-  DEFAULT_RECORD_LIMIT,
   selectedChange,
-  selectedByFilters,
   sortedChanges,
   type GitChange,
   type GitChangeStatus,
@@ -89,7 +87,6 @@ import {
   type GitObservationCursor,
   type GitPagedKind,
 } from "../../composition/observation-records.ts";
-import { gitSession } from "./git.ts";
 import { objectSourceAt } from "./object-source.ts";
 import type { RepositoryHost } from "./host.ts";
 import { observeCommit } from "./commit-read.ts";

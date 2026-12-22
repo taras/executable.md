@@ -37,8 +37,7 @@ export function sessionCoordinatorRoot(): string {
  * choices — handing a session to a native UI and later joining that same
  * conversation through ACP prove different things — and a profile whose session
  * capabilities differ from ordinary `xmd run` must not acquire either by
- * omission. The workflow Agent profile is exactly such a profile: its sessions
- * belong to a run, not to this machine.
+ * omission.
  */
 export interface MachineSessionAssembly {
   coordinator?: AgentSessionCoordinator;

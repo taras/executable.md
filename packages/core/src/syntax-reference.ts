@@ -40,7 +40,7 @@ import { documentationIndexFor } from "./component-documentation.ts";
 import type { DocumentationContribution } from "./component-documentation.ts";
 import type { DocumentationIndex } from "./documentation-index.ts";
 import { UnknownComponentError } from "./documentation-index.ts";
-import type { WorkflowComponentCatalog } from "./components/bundle.ts";
+import type { ComponentBundleCatalog } from "./components/bundle.ts";
 import type { ExecutionDeclaration } from "./execution-declarations.ts";
 import type { IdentityComponent } from "./invocation-identity.ts";
 import { SyntaxSelectionRefusal } from "./syntax-refusal.ts";
@@ -113,7 +113,7 @@ export interface CapturedSymbolInputs {
   readonly components: readonly IdentityComponent[];
   readonly declarations: readonly ExecutionDeclaration[];
   /** The bundle this execution is closed over, when a trusted host installed one. */
-  readonly workflow?: WorkflowComponentCatalog;
+  readonly bundle?: ComponentBundleCatalog;
 }
 
 /**
@@ -244,7 +244,7 @@ function referencing(
 /**
  * One symbol entry's identity: its name and its complete origin.
  *
- * Every member of the origin participates, not just its kind — a workflow blob
+ * Every member of the origin participates, not just its kind — a bundled component
  * differs from another by `sourceHash`, a declared component by `digest`, two
  * registrations by their package and whether either is reserved. Comparing any
  * less would let a component that merely resembles the admitted one report
@@ -266,7 +266,7 @@ function identityOf(entry: { name: string; origin: ComponentOrigin }): string {
           ? [origin.origin, String(origin.reserved)]
           : origin.kind === "protected"
             ? [origin.origin]
-            : origin.kind === "workflow"
+            : origin.kind === "bundle"
               ? [origin.path, origin.sourceHash]
               : [origin.origin, origin.digest];
   // Length-prefixed, so no member's content can spell a separator and make two
@@ -340,7 +340,7 @@ function* derived(inputs: CapturedSymbolInputs): Operation<SyntaxSymbols> {
     registry: inputs.registry,
     components: inputs.components,
     declarations: inputs.declarations,
-    ...(inputs.workflow === undefined ? {} : { workflow: inputs.workflow }),
+    ...(inputs.bundle === undefined ? {} : { bundle: inputs.bundle }),
   });
 }
 

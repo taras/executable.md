@@ -16,7 +16,7 @@
  * ambient one. An ordinary `xmd run` from a Git checkout has one — the
  * repository the invocation started in — which is what lets a document write a
  * root-level `<Worktree>` or `<Git.Commit>` and mean the checkout the person
- * running it is standing in. A workflow run has none, because a workflow names
+ * running it is standing in. A retained run has none, because it names
  * every repository it touches.
  */
 

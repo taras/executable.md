@@ -319,11 +319,11 @@ function describeOrigin(origin: ComponentOrigin): string {
     // this name themselves gets the opposite answer from the two phrases.
     return `${code(origin.origin)} (protected component)`;
   }
-  if (origin.kind === "workflow") {
+  if (origin.kind === "bundle") {
     // The object id as well as the path, so this cannot be read as a file the
     // reader could edit. Abbreviated the way a commit is: enough to compare,
     // short enough to sit in a table cell.
-    return `${code(origin.path)} (workflow bundle, ${code(abbreviate(origin.sourceHash))})`;
+    return `${code(origin.path)} (component bundle, ${code(abbreviate(origin.sourceHash))})`;
   }
   if (origin.kind === "declared-markdown") {
     return `${code(origin.origin)} (declared Markdown)`;

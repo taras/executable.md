@@ -1,6 +1,6 @@
 /**
  * Read an issue by URL or upsert one in a tracker
- * (specs/workflow-workspace-spec.md §10.3).
+ * (specs/git-spec.md §8).
  *
  * `<Issue url={finding.issueUrl} as="found" />` reads without consulting tracker
  * context and binds URL, title, description, tags and assignee. Optional `provider`

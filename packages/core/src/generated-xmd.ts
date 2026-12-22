@@ -1,7 +1,7 @@
 import type { FilesystemExpansion } from "./filesystem-placement.ts";
 /**
  * Evaluating XMD an Agent generated, under a constrained allowlist
- * (specs/workflow-workspace-spec.md §8.4).
+ * (specs/executable-mdx-spec.md §5.3.2).
  *
  * An Agent proposes work by returning a fragment of Executable Markdown. That
  * fragment is untrusted input: it carries data, never authorization. So a
@@ -34,7 +34,7 @@ import type { FilesystemExpansion } from "./filesystem-placement.ts";
  *
  * The host admits pinned identities: the exact definition each admitted name
  * runs. Resolution never consults `includes`, a registration, or the
- * workflow component bundle, so a repository `Fetch.md` — or any same-name file
+ * component bundle, so a repository `Fetch.md` — or any same-name file
  * beside the checkout — answers nothing here. `Component.importComponent`
  * middleware still composes around every import and may observe or refuse one;
  * it cannot answer one, because canonical core issues a witness for the answer
@@ -456,8 +456,8 @@ export function pinnedFetch(): GeneratedObservation {
  * a different policy and a retained admission would refuse it.
  *
  * An admitted read invokes the ordinary `<File>` component and therefore the
- * installed Files provider, which under a workflow run is the transaction-bound
- * one. There is no second filesystem path here.
+ * installed Files provider, whichever one this execution
+ * runs under. There is no second filesystem path here.
  */
 export function pinnedFileRead(): GeneratedObservation {
   const definition = fixedFilesystemDefinition("File");
@@ -561,9 +561,9 @@ export interface GeneratedMutation {
  *
  * Core's own fixed definition again, and only its paired spelling — including
  * the empty paired one, which truncates. An admitted write invokes the ordinary
- * `<File>` component and therefore the installed Files provider, which under a
- * workflow run is the transaction-bound one, so the mutation crosses the run's
- * ordinary effect transaction rather than a path of the evaluator's own.
+ * `<File>` component and therefore the installed Files provider, so the
+ * mutation is that provider's ordinary effect rather than a path of the
+ * evaluator's own.
  */
 export function pinnedFileWrite(): GeneratedMutation {
   const definition = fixedFilesystemDefinition("File");
@@ -585,9 +585,8 @@ export function pinnedFileWrite(): GeneratedMutation {
  * element nothing.
  *
  * An admitted deletion invokes the ordinary `<File.Delete>` component and
- * therefore the installed Files provider, which under a workflow run is the
- * transaction-bound one, so the removal crosses the run's ordinary effect
- * transaction rather than a path of the evaluator's own. What it did is
+ * therefore the installed Files provider, so the removal is that
+ * provider's ordinary effect rather than a path of the evaluator's own. What it did is
  * retained by the `workspace_file` effect it publishes there, and the evaluator
  * invents no receipt beside it: a deletion renders nothing unless the fragment
  * authors output around it.
@@ -2524,7 +2523,7 @@ function expand(
  * Admit one generated fragment and perform what it asks for.
  *
  * An `Operation`, so its durable records belong to the caller's own durable
- * sequence: the production workflow reaches it through the host-declared
+ * sequence: a document reaches it through the host-declared
  * `<Evaluate>` component inside the owning document expansion, and the
  * admission together with every durable effect the admitted fragment performs
  * is offered inline there, in authored order. A partial continuation offers

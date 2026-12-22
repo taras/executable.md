@@ -1,7 +1,7 @@
 /**
  * `<PullRequest>` under an ordinary run: the same reconciliation, no history.
  *
- * A workflow run reconciles a pull request through the shared Git-host state
+ * A retained run reconciles a pull request through the shared Git-host state
  * machine, which exists so that an interrupted attempt is adopted on the next
  * *execution of the same run*. An ordinary run has no next execution: a second
  * `xmd run` is a second question, not a resumption. So the state machine's
@@ -10,7 +10,7 @@
  * or update once, and decide by one exact observation afterwards.
  *
  * That part is not reimplemented here. `gitHubPullRequests()` is the same
- * adapter the workflow provider drives, with the same filtered listing, the same
+ * adapter the retaining provider drives, with the same filtered listing, the same
  * refusal of an unreadable candidate, and the same normalization; what this
  * module owns is the ordering above it.
  *

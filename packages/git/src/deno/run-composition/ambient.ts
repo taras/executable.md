@@ -1,8 +1,8 @@
 /**
  * The repository the person running the document is standing in.
  *
- * A workflow document names every repository it touches, because a workflow is
- * a program that runs somewhere else. An ordinary `xmd run` is a command
+ * A document in a retained run names every repository it touches, because that
+ * run may continue on another machine. An ordinary `xmd run` is a command
  * somebody typed in a checkout, so the checkout is the obvious subject — and
  * making it the default is what lets a document say
  *

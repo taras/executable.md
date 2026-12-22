@@ -1,6 +1,6 @@
 /**
  * Select the issue destination for a lexical subtree
- * (specs/workflow-workspace-spec.md §10.3).
+ * (specs/git-spec.md §8).
  *
  * `<IssueTracker url={props.tracker}>
  *   <Issue title="Retry" as="issue">{finding.evidence}</Issue>

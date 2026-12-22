@@ -3648,7 +3648,7 @@ function* expandComponent(
     let authorizedCanonically = false;
     try {
       // The public chain answers, and canonical execution decides whether the
-      // answer is one it produced. In a closed execution — a workflow holding a
+      // answer is one it produced. In a closed execution — one holding a
       // component bundle, a generated fragment holding an allowlist — a handler
       // may observe this import, delegate it, and refuse it by throwing; nothing
       // it returns is invoked. Without an environment the answer is whatever the

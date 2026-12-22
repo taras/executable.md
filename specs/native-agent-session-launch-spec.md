@@ -3,7 +3,6 @@
 **Status:** Built
 **Related:** [Executable.md ACP Client](./acp-client-spec.md),
 [Markdown Agents Vision](./markdown-agents-vision.md),
-[Workflow Workspace](./workflow-workspace-spec.md),
 [native session launch story](https://github.com/taras/executable.md/issues/517),
 [future bootstrap prompts](https://github.com/taras/executable.md/issues/514)
 
@@ -1278,9 +1277,7 @@ Those are operation/runtime replay semantics: they define how an execution
 behaves when an embedder, a test, or a future retained execution host supplies
 the launch's durable history again. They do not create a public continuation
 command. Diagnostic persistence remains `xmd run --journal`, and the ordinary
-run command exposes no resume UX; only `xmd workflow resume` is a current public
-CLI continuation mechanism, under the separate constrained workflow profile
-that does not provide native launch.
+run command exposes no resume UX.
 
 XMD does not journal turns performed inside the native UI. The provider-native
 session is authoritative for those turns, tool state, summaries, and transcript
@@ -1375,9 +1372,9 @@ Ordinary `xmd run` receives the provider view of that assembly. The `session`
 command receives only its separate ownership-administration view. Other commands
 receive none, and a host profile whose session capabilities differ from ordinary `xmd run`
 states its capability sets explicitly rather than inheriting the provider
-package's. The workflow Agent profile selects both sets empty and installs no
+package's. The [strict Agent profile](./acp-client-spec.md#the-strict-agent-profile) selects both sets empty and installs no
 native foreground launcher, so `Session.Launch` is unsupported there without
-weakening the workflow sandbox.
+weakening that profile.
 
 Provider and agent remain runtime bindings. The target and logical session name
 remain role and continuity identities. A `<Session>` may specify exact provider

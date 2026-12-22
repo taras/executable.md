@@ -11,7 +11,7 @@ import { until } from "effection";
 import type { Operation } from "effection";
 
 const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
-const SNAPSHOT = join(REPOSITORY, "packages/workflow/vendor/cloudflare-computer-dofs");
+const SNAPSHOT = join(REPOSITORY, "examples/workflow/vendor/cloudflare-computer-dofs");
 const VERIFY = join(REPOSITORY, "scripts/verify-cloudflare-dofs.ts");
 const COMMIT = "63d363632e558f7e077794988d36ed75017c2a62";
 const COMPILER = "5.9.3";

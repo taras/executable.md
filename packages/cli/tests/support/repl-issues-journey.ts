@@ -328,8 +328,8 @@ export function replIssuesAdoptionJourney(repl: ReplCommand): Operation<void> {
 /**
  * What a runtime with no entry issue host does instead.
  *
- * Node and Bun assemble none — the Deno adapter's module graph reaches
- * `node:sqlite`, which Bun has not — so their branch runs the behavior that
+ * Node and Bun assemble none — only the Deno entrypoints configure the
+ * adapter — so their branch runs the behavior that
  * matters there: `<Issue>` is still a name the REPL resolves, and reaching it
  * says there is no provider rather than reaching a transport nobody configured.
  * Neither branch silently skips its own behavior.

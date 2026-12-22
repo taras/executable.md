@@ -24,7 +24,7 @@
  *
  * What is deliberately not here: the three components' own surfaces — forms,
  * printed errors, containment, replay — belong to Tiers FL, FD and HF, and the
- * repository and workflow integrations belong to the Git and Workflow suites.
+ * repository integrations belong to the Git suite.
  * This file runs under every supported runtime, so the second-copy question is
  * asked with a separately constructed dispatcher rather than an actual bundled
  * copy of core, which is Deno-only and lives in `syntax-loaded-copy.test.ts`.

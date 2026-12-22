@@ -1,6 +1,6 @@
 /**
  * `<Repository>` — select a managed Git repository by name and url
- * (specs/workflow-workspace-spec.md §6.1).
+ * (specs/git-spec.md §2.1).
  *
  * Two forms, one meaning. Lexical
  * `<Repository name=".." url={..}>…</Repository>` creates or reuses the named
@@ -15,7 +15,7 @@
  * which is what keeps `as` one rule rather than a Repository-shaped exception to
  * one.
  *
- * Where that checkout lives is the installed provider's. A workflow run holds it
+ * Where that checkout lives is the installed provider's. A retained run holds it
  * inside the run's own retained Workspace; an ordinary `xmd run` holds it under
  * the managed root on the caller's filesystem, protected for the execution by an
  * advisory lock.

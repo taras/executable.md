@@ -39,7 +39,7 @@ import type { MachineSessionAssembly } from "./session-coordinator.ts";
 import { diagnosticAgent } from "./diagnostic-agent.ts";
 
 /**
- * Where a command that is not a workflow run materializes its adapters.
+ * Where a command materializes its adapters.
  *
  * One root for this machine, content-addressed beneath it: two invocations
  * asking for the same adapter name the same directory, so the second one runs

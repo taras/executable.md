@@ -478,20 +478,6 @@ describe("nested execution under the production run host", () => {
     const result = yield* runCli(["run", "README.md", "--raw"], { cwd: project }).join();
     expect(result.stdout + result.stderr).toContain("canonical <Test>");
   });
-
-  it("refuses <WorkflowRun> on a host with no workflow profile", function* () {
-    const project = yield* useProject({
-      "README.md": doc(
-        '<Test name="workflow">',
-        '<WorkflowRun id="demo">',
-        "</WorkflowRun>",
-        "</Test>",
-      ),
-    });
-    const result = yield* runCli(["test", "README.md"], { cwd: project }).join();
-    expect(result.stdout + result.stderr).toContain("no workflow profile");
-    expect(result.code).not.toBe(0);
-  });
 });
 
 /**
@@ -1065,7 +1051,6 @@ describe("deterministic dependencies declared for a nested run", () => {
             },
           ],
         },
-        run: undefined,
         cwd: tmpdir(),
         // deno-lint-ignore require-yield
         *chunk(): Operation<void> {},
@@ -1265,7 +1250,6 @@ describe("deterministic dependencies declared for a nested run", () => {
             collectJournal: false,
             configuration: [{ kind: "test-agent", defaultAgent: "test", scenarios: [] }],
           },
-          run: undefined,
           // Unobservable here: the refusal is reached before the child stands
           // anywhere, and `tmpdir()` is a directory this assertion cannot
           // depend on having any particular contents.
@@ -1453,7 +1437,6 @@ describe("1113: clean run child filesystem roots", () => {
         configuration: [],
       },
       cwd: session,
-      run: undefined,
       *chunk() {},
     });
     expect(child.outcome).toMatchObject({ kind: "settled", result: { ok: false } });

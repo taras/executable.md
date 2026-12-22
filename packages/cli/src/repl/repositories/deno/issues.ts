@@ -132,8 +132,8 @@ export function useEntryIssueTransport(options: GitHubIssuesOptions): Operation<
  * a middleware answer or a registry: a party that could name either could file an
  * issue under somebody else's entry, or read back the result of one.
  *
- * This is a policy rather than `IssueOperations` middleware — which is where the
- * workflow profile installs the same envelope — because an entry's envelope has
+ * This is a policy rather than `IssueOperations` middleware because an entry's
+ * envelope has
  * to enclose the public chain rather than sit beneath it. A handler that answers
  * a read itself is retained as this entry's answer, and a completed replay
  * invokes no handler at all.

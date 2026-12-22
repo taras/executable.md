@@ -444,8 +444,8 @@ export function* haltAtGate(source: string, options: RunOptions): Operation<void
  * The ambient checkout records a `github.com` origin, because that is what the
  * pull-request adapter parses a repository out of; native Git is handed the
  * local bare repository instead, and what it prints is translated back. Exactly
- * one string moves in each direction — the same substitution the workflow
- * pull-request suites already run on.
+ * one string moves in each direction — the same substitution the other
+ * pull-request suites run on.
  */
 export function rewritingHost(
   named: string,
