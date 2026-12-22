@@ -9398,15 +9398,26 @@ function usageSessionRows(
   width: number | undefined,
   room = CONTROL_ROOM,
 ): readonly ReplSessionRow[] {
+  const cells = width === undefined ? Number.POSITIVE_INFINITY : width - room.length;
   const lines: string[] = [];
   let current = "";
-  for (const fact of text.split(" · ")) {
-    const next = current === "" ? fact : `${current} · ${fact}`;
-    if (current !== "" && width !== undefined && next.length + room.length > width) {
+  const place = (part: string, separator: string): void => {
+    const next = current === "" ? part : `${current}${separator}${part}`;
+    if (current !== "" && next.length > cells) {
       lines.push(current);
-      current = fact;
+      current = part;
     } else {
       current = next;
+    }
+  };
+  for (const fact of text.split(" · ")) {
+    if (fact.length <= cells) {
+      place(fact, " · ");
+      continue;
+    }
+    // A fact wider than the pane breaks between its words, so none is cut off.
+    for (const [index, word] of fact.split(" ").entries()) {
+      place(word, index === 0 ? " · " : " ");
     }
   }
   lines.push(current);

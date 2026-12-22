@@ -113,6 +113,7 @@ const OWNER = "packages/cli/tests/repl-sidekick-presentation.test.ts";
 
 const WIDE = { columns: 160, rows: 36 };
 const NARROW = { columns: 72, rows: 20 };
+const MEDIUM = { columns: 120, rows: 30 };
 
 function* completedKey(page: ReplPage, key: Parameters<ReplPage["key"]>[0]): Operation<void> {
   const before = page.screen().index;
@@ -4575,6 +4576,25 @@ describe("Retained Sidekick token usage", () => {
     );
     expect(composerHolds(checked, "unsent Message")).toBe(true);
     expect(page.repl.fake.prompts).toEqual([]);
+  });
+
+  it("shows a turn's whole usage in the narrowest Transcript pane", function* () {
+    const page = yield* useReplPage({ size: WIDE });
+    page.repl.fake.script({ reply: "Entry output." });
+    yield* entryRun(page, '<Session name="r"><Prompt text="count" /></Session>', 1);
+    yield* page.until("the turn in the Transcript", (one) => one.shows("[A] count"));
+    yield* page.press(USAGE_OFF);
+    yield* page.until("usage shown", (one) => one.shows(USAGE_ON));
+    yield* page.resize(MEDIUM);
+    const shown = yield* page.until("the usage beneath the turn", (one) =>
+      one.rows.some((row) => row.startsWith("       Usage")),
+    );
+    const turn = shown.rows.findIndex((row) => row.startsWith("   [A] count"));
+    const pane = shown.rows.slice(turn).map((row) => (row.split("│")[0] ?? "").trimEnd());
+    const usage = pane.slice(pane.findIndex((row) => row.startsWith("       Usage")));
+    const lines = usage.slice(0, usage.indexOf(""));
+    expect(lines.map((row) => row.trim()).join(" ")).toBe("Usage unavailable");
+    expect(lines.every((row) => /^ {7}\S/.test(row))).toBe(true);
   });
 
   it("keeps retained turn, round and Sidekick usage separate across toggle and reopen", function* () {
