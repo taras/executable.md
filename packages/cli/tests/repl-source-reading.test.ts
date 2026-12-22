@@ -78,7 +78,7 @@ import {
   presentationFor,
   READING_WINDOW,
   reduceRepl,
-  readingReservesStatus,
+  readingColumns,
   TRANSCRIPT_BODY,
   viewFor,
   withWorkspace,
@@ -2930,8 +2930,8 @@ describe("Settled Round documents fill the padded body", () => {
         output: COMPLETED_OUTPUT,
         tab: "output",
       });
-      expect(readingReservesStatus(defaultView)).toBe(false);
-      expect(readingReservesStatus(outputView)).toBe(false);
+      expect(readingColumns(defaultView)).toBe("none");
+      expect(readingColumns(outputView)).toBe("none");
 
       const presenter = yield* usePresenter(COMPLETED_OUTPUT_SIZE);
       const prepared = yield* prepareFrame(presenter.renderer, outputView);
@@ -3020,7 +3020,7 @@ describe("Settled Round documents fill the padded body", () => {
         output: COMPLETED_OUTPUT,
         tab: "source",
       });
-      expect(readingReservesStatus(sourceView)).toBe(false);
+      expect(readingColumns(sourceView)).toBe("none");
       const sourceFrame = yield* prepareFrame(renderer, sourceView);
       expect(sourceFrame.ok).toBe(true);
       if (!sourceFrame.ok) {
@@ -3043,7 +3043,7 @@ describe("Settled Round documents fill the padded body", () => {
         source: COMPLETED_OUTPUT,
         liveOutput: COMPLETED_OUTPUT,
       });
-      expect(readingReservesStatus(liveView)).toBe(true);
+      expect(readingColumns(liveView)).toBe("status");
       const liveFrame = yield* prepareFrame(renderer, liveView);
       expect(liveFrame.ok).toBe(true);
       if (!liveFrame.ok) {
@@ -3061,7 +3061,105 @@ describe("Settled Round documents fill the padded body", () => {
       ).toEqual(["The parcel arrived at the north depot before the ", "evening shift began."]);
     }));
 
-  it("re-measures when only status reservation changes in a shared fit store", () =>
+  it("keeps only the rail beside a running Round's document and the status column beside an inspected call", () =>
+    scoped(function* () {
+      const text = `<Outer>\n  ${COMPLETED_OUTPUT_LINE}\n</Outer>`;
+      const round = stagedRoundView({ source: text });
+      const lifecycle = observing([{ name: "Outer", position: at(0) }]);
+      const entry = round.model.entries[0];
+      const pinnedDocument = roundDocument(
+        entry,
+        lifecycle,
+        "entry-1#1",
+        undefined,
+        roundSources(),
+      );
+      expect(pinnedDocument?.inspection).toBe("Invocation");
+      const renderer = yield* useReplRenderer(COMPLETED_OUTPUT_SIZE);
+      const read = function* (state: typeof round.state) {
+        const built = viewFor(
+          state,
+          round.model,
+          { ...round.live, lifecycle },
+          COMPLETED_OUTPUT_SIZE,
+        );
+        if (!built.ok) {
+          throw built.error;
+        }
+        const view = withWorkspace(built.value, workspaceOf(round.model));
+        const frame = yield* prepareFrame(renderer, view);
+        if (!frame.ok) {
+          throw frame.error;
+        }
+        const { reading } = frame.value.context;
+        if (reading === undefined) {
+          throw new Error("Expected a prepared reading");
+        }
+        return { columns: readingColumns(view), reading };
+      };
+
+      const running = yield* read(round.state);
+      expect(running.columns).toBe("rail");
+      expect(running.reading.reservation).toMatchObject({
+        rail: 1,
+        separator: 2,
+        status: 0,
+        content: 69,
+      });
+      expect(running.reading.rows.map((one) => one.text)).toEqual([
+        "<Outer>",
+        "  The parcel arrived at the north depot before the evening shift ",
+        "began.",
+        "</Outer>",
+      ]);
+
+      const inspected = yield* read({ ...round.state, pinnedDocument });
+      expect(inspected.columns).toBe("status");
+      expect(inspected.reading.reservation.content).toBe(49);
+    }));
+
+  it("cuts a running Round's rows the same whether or not its call waits", () =>
+    withRenderer(function* (renderer) {
+      const width = 40;
+      const short = "<Outer>";
+      const filled = `<Outer${' a="1"'.repeat(10)} />`;
+      for (const [text, shown] of [
+        [short + "\n</Outer>", true],
+        [filled, false],
+      ] as const) {
+        const read = function* (waiting: ReplOccurrence["waiting"]) {
+          const document = roundDocument(
+            entryOf(text),
+            observing([{ name: "Outer", position: at(0), waiting }]),
+            undefined,
+            undefined,
+            roundSources(),
+          );
+          const prepared = yield* prepareReading(
+            renderer,
+            WIDE,
+            documentLines(document?.passages ?? []),
+            width,
+            undefined,
+            "rail",
+          );
+          if (!prepared.ok) {
+            throw prepared.error;
+          }
+          return {
+            texts: prepared.value.rows.map((one) => one.text),
+            drawn: prepared.value.rows.map((one) => runText(readingRuns(prepared.value, one))),
+          };
+        };
+        const active = yield* read([]);
+        const waiting = yield* read(["question"]);
+        expect(waiting.texts).toEqual(active.texts);
+        expect(waiting.drawn.map((row) => row.length)).toEqual(active.drawn.map(() => width));
+        expect(waiting.drawn.some((row) => row.endsWith("  ● WAITING"))).toBe(shown);
+      }
+    }));
+
+  it("re-measures when only the kept columns change in a shared fit store", () =>
     scoped(function* () {
       const renderer = yield* useCountingRenderer(COMPLETED_OUTPUT_SIZE);
       const store = createFitStore();
@@ -3083,7 +3181,7 @@ describe("Settled Round documents fill the padded body", () => {
         lines,
         72,
         store,
-        false,
+        "none",
       );
       expect(completed.ok).toBe(true);
       if (!completed.ok) {
@@ -3104,7 +3202,7 @@ describe("Settled Round documents fill the padded body", () => {
         lines,
         72,
         store,
-        true,
+        "status",
       );
       expect(renderer.measures()).toBeGreaterThan(0);
       expect(reserved.ok).toBe(true);

@@ -667,10 +667,10 @@ describe("REPL documentation: what it says is what the code does", () => {
       }
     }
 
-    // And the four outcomes the catalog promises are the four words it writes.
-    for (const outcome of ["[unfinished]", "[ok]", "[err]", "[cancelled]"]) {
-      expect([outcome, spec.includes(outcome)]).toEqual([outcome, true]);
-    }
+    const prose = spec.replace(/\s+/g, " ");
+    expect(prose).toContain("History shows each Round's outcome on its chip");
+    expect(prose).toContain("the selected Round's heading names it");
+    expect(prose).toContain("An entry is completed, failed, cancelled, running or unfinished");
   });
 
   it("D1: a drifted example is caught", function* () {

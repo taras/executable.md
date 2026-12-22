@@ -217,10 +217,7 @@
         <ReplBench.WaitForText text="Submit" as="submit" />
         <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="Ready for Round 3" />
-        <ReplBench.WaitForText text="› Round 2" row={1} as="catalog" />
-        <ReplBench.Click at={catalog} />
-        <ReplBench.WaitForText text="2. [ok]" as="entry" />
-        <ReplBench.Click at={entry} />
+        <ReplBench.WaitForText text="› Round 2" row={1} />
         <ReplBench.WaitForText text={selected==="old"?"fresh is changed":"fresh is current"} />
       </ReplBench>
       <Dir path={selected}>
