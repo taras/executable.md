@@ -28,7 +28,6 @@ import { useProjectItems } from "../../../../packages/git/src/deno/composition/p
 import { useGitHubSearch } from "../../../../packages/git/src/deno/composition/github-search.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import { useRetainedIssueOperations } from "./issue-effect.ts";
-import { denoRepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import { useGitHubPullRequests } from "./pull-request.ts";
 import { type GitHubPullRequestsOptions } from "@executablemd/git/deno";
@@ -37,6 +36,8 @@ import { useGitHubCheckLogs } from "../../../../packages/git/src/deno/compositio
 import { cwd } from "@executablemd/runtime";
 import type { HelperAssembly } from "@executablemd/git/credential-helper";
 import {
+  hostOf,
+  operationsOf,
   useGitComposition,
   useRepositoryComposition,
   workflowSelections,
@@ -167,7 +168,8 @@ export function gitWorkspaceAttachment(
     });
     yield* useGitHubPullRequests(
       database,
-      composition.host ?? denoRepositoryHost(),
+      hostOf(composition),
+      operationsOf(composition),
       gitHubReads,
       selections,
     );

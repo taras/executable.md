@@ -83,8 +83,9 @@ import {
   type GitCheckoutSelection,
   type GitOperations,
   type GitOperationRequest,
+  type LocalGit,
 } from "./operations.ts";
-import { gitRefusal, type DenoRepositoryOperations } from "@executablemd/git/deno";
+import { gitRefusal } from "@executablemd/git/deno";
 
 import { filteredRepositoryIdentity, sameRepositoryIdentity } from "@executablemd/git";
 import type { RepositoryIdentity } from "@executablemd/git";
@@ -210,7 +211,7 @@ function contained(
 
 /** What this invocation publishes: the branch the checkout is on, at its commit. */
 function* admitInputs(
-  operations: Pick<DenoRepositoryOperations, "currentBranch" | "resolveCommit">,
+  operations: LocalGit,
   checkout: GitCheckout,
   admitted: GitPushRequest,
 ): Operation<GitPushInputs> {
@@ -279,7 +280,7 @@ export function* createGitPush(
     }
     const { selection, exported } = prepared.value;
 
-    const checkout = yield* prepareCheckout(root, git, selection, exported, PUSH);
+    const checkout = yield* prepareCheckout(root, operations, git, selection, exported, PUSH);
     const inputs = yield* admitInputs(operations, checkout, admitted);
 
     // The exact retained locator, authenticated against its own fingerprint

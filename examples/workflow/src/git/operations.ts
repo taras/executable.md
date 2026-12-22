@@ -90,18 +90,20 @@ import { repositoryDisagreement } from "./repository.ts";
 import { worktreeDisagreement } from "./worktree.ts";
 
 /** Acquires the Git package's own operations, for the scope that asks. */
-export type GitOperations = () => Operation<
-  Pick<
-    DenoRepositoryOperations,
-    | "selectRepository"
-    | "createWorktree"
-    | "switch"
-    | "add"
-    | "commit"
-    | "currentBranch"
-    | "resolveCommit"
-    | "pushProvider"
-  >
+export type GitOperations = () => Operation<LocalGit>;
+
+/** The part of the Git package's handle this run uses. */
+export type LocalGit = Pick<
+  DenoRepositoryOperations,
+  | "selectRepository"
+  | "createWorktree"
+  | "switch"
+  | "add"
+  | "commit"
+  | "currentBranch"
+  | "resolveCommit"
+  | "commitPresent"
+  | "pushProvider"
 >;
 
 /**
@@ -292,6 +294,7 @@ function* entry(path: string): Operation<Stats | undefined> {
  * retained state, which is fatal: nothing published, nothing repaired.
  */
 function* disagreement(
+  operations: LocalGit,
   git: GitSession,
   attached: Attached,
   record: RepositoryRecord,
@@ -299,8 +302,14 @@ function* disagreement(
 ): Operation<void> {
   const found =
     worktree === undefined
-      ? yield* repositoryDisagreement(git, attached, record.objectFormat, record.creationCommit)
-      : yield* worktreeDisagreement(git, attached, worktree);
+      ? yield* repositoryDisagreement(
+          operations,
+          git,
+          attached,
+          record.objectFormat,
+          record.creationCommit,
+        )
+      : yield* worktreeDisagreement(operations, git, attached, worktree);
   if (found !== undefined) {
     const subject =
       worktree === undefined ? repositorySubject(record.name) : worktreeSubject(worktree.name);
@@ -383,6 +392,7 @@ export function* exportCheckoutFamily(
  */
 export function* prepareCheckout(
   root: string,
+  operations: LocalGit,
   git: GitSession,
   selection: GitCheckoutSelection,
   exported: ExportedCheckouts,
@@ -402,6 +412,7 @@ export function* prepareCheckout(
   };
 
   yield* disagreement(
+    operations,
     git,
     { directory, repositoryDirectory, repository: record },
     record,
@@ -413,20 +424,22 @@ export function* prepareCheckout(
 function runInCheckout(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   operation: string,
   selection: GitCheckoutSelection,
-  perform: (checkout: GitCheckout) => Operation<Json>,
+  perform: (checkout: GitCheckout, operations: LocalGit) => Operation<Json>,
 ): Operation<Json> {
   const record = selection.repository.record;
   return scoped(function* () {
     const root = yield* host.useDirectory();
     const git = gitSession(host, root);
+    const operations = yield* useOperations();
 
     const exported = yield* exportCheckoutFamily(context.filesystem, root, selection);
     const { repositoryDirectory, directory, worktreeDirectories } = exported;
-    const checkout = yield* prepareCheckout(root, git, selection, exported, operation);
+    const checkout = yield* prepareCheckout(root, operations, git, selection, exported, operation);
 
-    const result = yield* perform(checkout);
+    const result = yield* perform(checkout, operations);
 
     yield* canonicalizeAdministration(
       root,
@@ -454,9 +467,10 @@ function runInCheckout(
 export function* performInCheckout(
   context: MutationContext,
   host: RepositoryHost,
+  useOperations: GitOperations,
   operation: string,
   request: GitOperationRequest,
-  perform: (checkout: GitCheckout) => Operation<Json>,
+  perform: (checkout: GitCheckout, operations: LocalGit) => Operation<Json>,
 ): Operation<CompositionOutcome> {
   const selection = selectGitCheckout(context.metadata, operation, request);
   return yield* attempted(
@@ -464,6 +478,6 @@ export function* performInCheckout(
     "git",
     operation,
     selection.subject,
-    runInCheckout(context, host, operation, selection, perform),
+    runInCheckout(context, host, useOperations, operation, selection, perform),
   );
 }

@@ -44,19 +44,37 @@
 
 import { retainGitHubSearch } from "../../../../packages/git/src/deno/composition/pull-request-operations.ts";
 import { getExpansion } from "@executablemd/core";
+import { createApi } from "@effectionx/context-api";
 import type { Operation } from "effection";
-import { PullRequestAPI } from "@executablemd/git/api";
+import { PULL_REQUEST_OPERATIONS, PullRequestAPI } from "@executablemd/git/api";
 import { PullRequestReadExecution } from "../../../../packages/git/src/composition/pull-request-read-execution.ts";
-import {
-  type PullRequestReadInvocation,
-  type PullRequestUpsertInvocation,
+import type {
+  PullRequestOperationsApi,
+  PullRequestReadInvocation,
+  PullRequestUpsertInvocation,
 } from "@executablemd/git/api";
-import { PullRequestOperations } from "../../../../packages/git/src/composition/pull-request-operations.ts";
 import { readRequest } from "@executablemd/git";
 import type { PullRequestReadResult } from "@executablemd/git/api";
 import type { PullRequestResult } from "@executablemd/git";
 import { getWorkflowRun } from "../../mod.ts";
 import { retainPullRequestRead } from "@executablemd/git/deno";
+
+/**
+ * The Git package's own Api, reached by the name it publishes.
+ *
+ * Only middleware is installed through it. The components ask the package's
+ * copy, whose refusal is the one a document sees, so these are never reached.
+ */
+const PullRequestOperations = createApi<PullRequestOperationsApi>(PULL_REQUEST_OPERATIONS, {
+  // deno-lint-ignore require-yield
+  *read(): Operation<PullRequestReadResult> {
+    throw new Error("this run's pull-request reads are asked through the Git package");
+  },
+  // deno-lint-ignore require-yield
+  *upsert(): Operation<PullRequestResult> {
+    throw new Error("this run's pull requests are asked for through the Git package");
+  },
+});
 
 /**
  * Make an admitted read durable, for this scope and below.

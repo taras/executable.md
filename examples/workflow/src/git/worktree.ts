@@ -25,7 +25,6 @@ import {
 import { readWorkspaceMetadata, type StoredRepository } from "./repositories.ts";
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import {
-  checkoutReadable,
   commonDirectory,
   type GitSession,
 } from "../../../../packages/git/src/deno/composition/git.ts";
@@ -60,7 +59,7 @@ import {
   type StaleReason,
 } from "./identity.ts";
 import { repositoryDisagreement } from "./repository.ts";
-import type { GitOperations } from "./operations.ts";
+import type { GitOperations, LocalGit } from "./operations.ts";
 
 export function* describeWorktree(request: WorktreeCreationRequest): Operation<EffectDescription> {
   const expansion = yield* getExpansion();
@@ -240,11 +239,12 @@ export function* prepareWorktreeAttachment(
  * at the retained path, answers with a different directory.
  */
 export function* worktreeDisagreement(
+  operations: LocalGit,
   git: GitSession,
   attached: Attached,
   record: WorktreeRecord,
 ): Operation<StaleReason | undefined> {
-  if ((yield* checkoutReadable(git, attached.directory)) === undefined) {
+  if ((yield* operations.resolveCommit(attached.directory, "HEAD")) === undefined) {
     return "administration";
   }
   if (
@@ -253,6 +253,7 @@ export function* worktreeDisagreement(
     return "linkage";
   }
   return yield* repositoryDisagreement(
+    operations,
     git,
     attached,
     attached.repository.objectFormat,

@@ -84,10 +84,10 @@ function performGitCommit(
   return performInCheckout(
     context,
     host,
+    useOperations,
     COMMIT,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    function* (checkout) {
-      const operations = yield* useOperations();
+    function* (checkout, operations) {
       const committed = yield* operations.commit(
         registeredCheckout(checkout, admitted.repository),
         checkout.workingDirectory,

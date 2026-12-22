@@ -75,10 +75,10 @@ function performGitSwitch(
   return performInCheckout(
     context,
     host,
+    useOperations,
     SWITCH,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    function* (checkout) {
-      const operations = yield* useOperations();
+    function* (checkout, operations) {
       const switched = yield* operations.switch(
         registeredCheckout(checkout, admitted.repository),
         checkout.workingDirectory,

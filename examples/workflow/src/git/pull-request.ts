@@ -62,11 +62,7 @@ import { reconcileGitHostEffect } from "./git-host-effect.ts";
 import type { WorkflowRunDatabase } from "../../mod.ts";
 import { readWorkflowWorkspace } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
-import {
-  currentBranch,
-  gitSession,
-  resolveCommit,
-} from "../../../../packages/git/src/deno/composition/git.ts";
+import { gitSession } from "../../../../packages/git/src/deno/composition/git.ts";
 import type { GitHubSource } from "../../../../packages/git/src/deno/composition/github.ts";
 import { denoGitHubSource } from "../../../../packages/git/src/deno/composition/github-host.ts";
 import type { RepositoryHost } from "../../../../packages/git/src/deno/composition/host.ts";
@@ -83,7 +79,13 @@ import {
 import { pullRequestProvider } from "../../../../packages/git/src/deno/composition/github-pull-request.ts";
 import { filteredRepositoryIdentity } from "@executablemd/git";
 import { type GitCheckout } from "../../../../packages/git/src/deno/composition/operations.ts";
-import { exportCheckoutFamily, prepareCheckout, selectGitCheckout } from "./operations.ts";
+import {
+  exportCheckoutFamily,
+  prepareCheckout,
+  selectGitCheckout,
+  type GitOperations,
+  type LocalGit,
+} from "./operations.ts";
 
 /**
  * A refusal this orchestration makes, for something it could not establish.
@@ -97,10 +99,11 @@ function unusable(reason: string): never {
 
 /** What this invocation asks for: the branch the checkout is on, at its commit. */
 function* admitInputs(
+  operations: LocalGit,
   checkout: GitCheckout,
   admitted: PullRequestRequest,
 ): Operation<PullRequestInputs> {
-  const headBranch = yield* currentBranch(checkout.git, checkout.directory);
+  const headBranch = yield* operations.currentBranch(checkout.directory);
   if (headBranch === undefined) {
     throw new PullRequestAdmissionError(
       "unnamed-branch",
@@ -108,7 +111,7 @@ function* admitInputs(
         "pull request from — and a detached HEAD is not something this run could have published.",
     );
   }
-  const headSha = yield* resolveCommit(checkout.git, checkout.directory, "HEAD");
+  const headSha = yield* operations.resolveCommit(checkout.directory, "HEAD");
   if (headSha === undefined) {
     unusable("the checkout it ran in did not report the commit its branch holds");
   }
@@ -137,6 +140,7 @@ function* admitInputs(
 export function* upsertPullRequest(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   request: PullRequestRequest,
   source: GitHubSource = denoGitHubSource(),
 ): Operation<PullRequestOutcome> {
@@ -157,6 +161,7 @@ export function* upsertPullRequest(
   return yield* scoped(function* () {
     const root = yield* host.useDirectory();
     const git = gitSession(host, root);
+    const operations = yield* useOperations();
 
     // Held open for the export alone. Everything after this reads files, and a
     // network round trip must never keep the run's database locked.
@@ -176,8 +181,15 @@ export function* upsertPullRequest(
     }
     const { selection, exported } = prepared.value;
 
-    const checkout = yield* prepareCheckout(root, git, selection, exported, PULL_REQUEST_ELEMENT);
-    const inputs = yield* admitInputs(checkout, admitted);
+    const checkout = yield* prepareCheckout(
+      root,
+      operations,
+      git,
+      selection,
+      exported,
+      PULL_REQUEST_ELEMENT,
+    );
+    const inputs = yield* admitInputs(operations, checkout, admitted);
 
     // Before an adapter exists, before a token is read and before anything is
     // sent. What admits a pull request is this run's own record of
@@ -233,6 +245,7 @@ export function* upsertPullRequest(
 export function* useGitHubPullRequests(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   options: GitHubPullRequestsOptions,
   selections: SelectionRegistry<RepositoryRecord>,
 ): Operation<void> {
@@ -247,6 +260,7 @@ export function* useGitHubPullRequests(
       const outcome = yield* upsertPullRequest(
         database,
         host,
+        useOperations,
         {
           // The record this provider itself holds for the selection, never the
           // selection's own words: a Repository nobody selected is exactly what

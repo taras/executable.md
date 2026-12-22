@@ -27,8 +27,6 @@ import {
 import type { WorkflowWorkspaceSnapshot } from "../../deno.ts";
 import { readWorkspaceMetadata } from "./repositories.ts";
 import {
-  checkoutReadable,
-  commitPresent,
   originLocator,
   readObjectFormat,
   type GitSession,
@@ -43,7 +41,7 @@ import {
   workspaceEntryPresent,
 } from "./materialize.ts";
 import { repositoryCheckoutPath } from "./checkout-paths.ts";
-import type { GitOperations } from "./operations.ts";
+import type { GitOperations, LocalGit } from "./operations.ts";
 import {
   attempted,
   created,
@@ -216,12 +214,13 @@ export function* prepareRepositoryAttachment(
  * the locator that is safe to hold beside a diagnostic.
  */
 export function* repositoryDisagreement(
+  operations: LocalGit,
   git: GitSession,
   attached: Attached,
   objectFormat: GitObjectFormat,
   creationCommit: string,
 ): Operation<StaleReason | undefined> {
-  if ((yield* checkoutReadable(git, attached.directory)) === undefined) {
+  if ((yield* operations.resolveCommit(attached.directory, "HEAD")) === undefined) {
     return "administration";
   }
 
@@ -235,7 +234,7 @@ export function* repositoryDisagreement(
   if ((yield* readObjectFormat(git, attached.repositoryDirectory)) !== objectFormat) {
     return "object-format";
   }
-  if (!(yield* commitPresent(git, attached.directory, creationCommit))) {
+  if (!(yield* operations.commitPresent(attached.directory, creationCommit))) {
     return "creation-commit";
   }
   return undefined;

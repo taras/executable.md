@@ -76,7 +76,7 @@ import {
 import { createWorktree, prepareWorktreeAttachment, worktreeDisagreement } from "./worktree.ts";
 
 import { createGitSwitch } from "./switch.ts";
-import type { GitOperations } from "./operations.ts";
+import type { GitOperations, LocalGit } from "./operations.ts";
 import { createGitAdd } from "./add.ts";
 import { createGitCommit } from "./commit.ts";
 import { createGitPush } from "./push.ts";
@@ -132,7 +132,7 @@ export function workflowSelections(): SelectionRegistry<RepositoryRecord> {
 }
 
 /** The Git package's operations, with this host's credential helper behind them. */
-function operationsOf(options: CompositionProviderOptions): GitOperations {
+export function operationsOf(options: CompositionProviderOptions): GitOperations {
   return options.operations ?? (() => useDenoRepositoryOperations(options.helper));
 }
 
@@ -147,9 +147,14 @@ function operationsOf(options: CompositionProviderOptions): GitOperations {
 function* attach(
   database: WorkflowRunDatabase,
   host: RepositoryHost,
+  useOperations: GitOperations,
   subject: string,
   prepare: (workspace: WorkflowWorkspaceSnapshot, root: string) => Operation<Attached>,
-  disagreement: (git: GitSession, attached: Attached) => Operation<StaleReason | undefined>,
+  disagreement: (
+    operations: LocalGit,
+    git: GitSession,
+    attached: Attached,
+  ) => Operation<StaleReason | undefined>,
 ): Operation<void> {
   const root = yield* host.useDirectory();
   const prepared = yield* readWorkflowWorkspace(database, {}, (workspace) =>
@@ -160,14 +165,14 @@ function* attach(
   }
 
   const git: GitSession = gitSession(host, root);
-  const found = yield* disagreement(git, prepared.value);
+  const found = yield* disagreement(yield* useOperations(), git, prepared.value);
   if (found !== undefined) {
     throw stale(subject, found);
   }
 }
 
 /** The host the local reads and directories use. It reaches no remote, so it needs no helper. */
-function hostOf(options: CompositionProviderOptions): RepositoryHost {
+export function hostOf(options: CompositionProviderOptions): RepositoryHost {
   return options.host ?? denoRepositoryHost();
 }
 
@@ -239,6 +244,7 @@ export function useRepositoryComposition(
         yield* attach(
           database,
           host,
+          useOperations,
           `repository ${JSON.stringify(record.name)}`,
           (workspace, root) =>
             prepareRepositoryAttachment(
@@ -247,8 +253,14 @@ export function useRepositoryComposition(
               record,
               `repository ${JSON.stringify(record.name)}`,
             ),
-          (git, attached) =>
-            repositoryDisagreement(git, attached, record.objectFormat, record.creationCommit),
+          (operations, git, attached) =>
+            repositoryDisagreement(
+              operations,
+              git,
+              attached,
+              record.objectFormat,
+              record.creationCommit,
+            ),
         );
         return selections.mint(
           repositoryKey(record),
@@ -281,6 +293,7 @@ export function useRepositoryComposition(
         yield* attach(
           database,
           host,
+          useOperations,
           `worktree ${JSON.stringify(record.name)}`,
           (workspace, root) =>
             prepareWorktreeAttachment(
@@ -289,7 +302,7 @@ export function useRepositoryComposition(
               record,
               `worktree ${JSON.stringify(record.name)}`,
             ),
-          (git, attached) => worktreeDisagreement(git, attached, record),
+          (operations, git, attached) => worktreeDisagreement(operations, git, attached, record),
         );
         // The owner's identity, because that is the repository this checkout
         // belongs to, and the worktree's own name and path, because that is

@@ -576,22 +576,6 @@ function switchFailure(outcome: GitOutcome): GitFailureReason | undefined {
 }
 
 /**
- * Whether a materialized checkout is one Git can still read.
- *
- * Necessary and nowhere near sufficient. It says the administration describes a
- * repository; it says nothing about *which* repository, which is why the checks
- * below exist beside it. Deliberately not a question about where HEAD is: a
- * later Git effect may have moved it transactionally, and creation identity is
- * not a shadow of the current branch.
- */
-export function* checkoutReadable(
-  git: GitSession,
-  directory: string,
-): Operation<string | undefined> {
-  return yield* resolveCommit(git, directory, "HEAD");
-}
-
-/**
  * The locator a checkout says it came from.
  *
  * `remote.origin.url` is what a clone writes and what this provider's clone

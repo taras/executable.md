@@ -81,10 +81,10 @@ function performGitAdd(
   return performInCheckout(
     context,
     host,
+    useOperations,
     ADD,
     { repository: admitted.repository, workingDirectory: admitted.workingDirectory },
-    function* (checkout) {
-      const operations = yield* useOperations();
+    function* (checkout, operations) {
       const added = yield* operations.add(
         registeredCheckout(checkout, admitted.repository),
         checkout.workingDirectory,
