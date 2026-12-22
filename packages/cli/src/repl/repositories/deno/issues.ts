@@ -3,10 +3,15 @@
  *
  * `provider.ts` beside this answers the same question for files and managed
  * checkouts. This one differs in what it reaches: an issue lives at a service
- * rather than in a checkout, so there is no discovery, no lease and no managed
- * root here at all — just the GitHub adapter this platform can talk to, and the
- * shared durable envelope in `issue/owned.ts` that makes one entry's issue work
- * answerable again after the person walks away from it.
+ * rather than in a checkout, so there is no lease and no managed root here —
+ * just the GitHub adapter this platform can talk to, and the shared durable
+ * envelope in `issue/owned.ts` that makes one entry's issue work answerable
+ * again after the person walks away from it.
+ *
+ * One question does concern a checkout: where a filing outside any
+ * `<IssueTracker>` goes. Its answer is written down before the filing is asked
+ * for, because the filing's key names its target. An interrupted filing that
+ * looked again could find another origin and file a second issue there.
  *
  * Installing it reaches nothing: no configuration, no token, no network, no Git
  * session, no ambient discovery, no checkout lease and no managed root. The
@@ -19,10 +24,10 @@ import { scoped } from "effection";
 import type { Operation } from "effection";
 import type { ExecutionInstallation, JournalAdmission } from "@executablemd/core/host";
 import type { DurableEvent } from "@executablemd/durable-streams";
-import { StaleInputError } from "@executablemd/durable-streams";
+import { createDurableOperation, StaleInputError } from "@executablemd/durable-streams";
 import type { Json } from "@executablemd/durable-streams";
 import { issueDeclaration } from "@executablemd/git";
-import type { BindOperations } from "@executablemd/git";
+import type { BindOperations, IssueInvocationOperations } from "@executablemd/git";
 import { IssueOperations } from "@executablemd/git/api";
 import type {
   IssueOperationsApi,
@@ -47,6 +52,12 @@ import {
 import { useDenoGitHubIssues } from "@executablemd/git/deno";
 import type { GitHubIssuesOptions } from "@executablemd/git/deno";
 import type { Around } from "@effectionx/context-api";
+import {
+  parseReplIssueTrackerRecord,
+  replIssueTrackerJson,
+  replIssueTrackerName,
+  REPL_REPOSITORY_ISSUE_TRACKER,
+} from "../issue-tracker-records.ts";
 
 /** Why one entry's retained issue history cannot be continued. */
 export type ReplIssueRefusal =
@@ -57,7 +68,9 @@ export type ReplIssueRefusal =
   /** A record naming a history that is not this entry's. */
   | "foreign-owner"
   /** A settled record whose retained value is not the result its operation returns. */
-  | "malformed-result";
+  | "malformed-result"
+  /** A saved filing destination this host cannot read, or not under its own name. */
+  | "malformed-tracker";
 
 /**
  * A retained issue history this entry cannot continue from.
@@ -124,9 +137,19 @@ export function useEntryIssueTransport(options: GitHubIssuesOptions): Operation<
  * to enclose the public chain rather than sit beneath it. A handler that answers
  * a read itself is retained as this entry's answer, and a completed replay
  * invokes no handler at all.
+ *
+ * `tracker` finds the tracker of the repository a filing's place in the document
+ * selects. An entry whose host gave it no repositories states none, and its
+ * filings need their own `<IssueTracker>`.
  */
-export function replIssuePolicy(owner: string): BindOperations<IssueOperationsApi> {
+export function replIssuePolicy(
+  owner: string,
+  tracker?: () => Operation<string | undefined>,
+): BindOperations<IssueInvocationOperations> {
   return (site: string) => ({
+    ...(tracker === undefined
+      ? {}
+      : { defaultTracker: () => chosenTracker({ owner, site }, tracker) }),
     read: (invocation: IssueReadInvocation) =>
       readOwnedIssue({ owner, site, request: invocation }, () =>
         attempted({ read: ([request]) => liveIssueRead(request) }, () =>
@@ -142,6 +165,29 @@ export function replIssuePolicy(owner: string): BindOperations<IssueOperationsAp
       );
     },
   });
+}
+
+/**
+ * The tracker this filing was given, found once and answered from its record.
+ *
+ * Finding none is an answer too. A continuation that looked again after somebody
+ * added an origin would file an issue the entry has already been refused.
+ */
+function* chosenTracker(
+  filing: { readonly owner: string; readonly site: string },
+  find: () => Operation<string | undefined>,
+): Operation<{ readonly url: string } | undefined> {
+  const stored: unknown = yield createDurableOperation<Json>(
+    { type: REPL_REPOSITORY_ISSUE_TRACKER, name: yield* replIssueTrackerName(filing) },
+    function* () {
+      return replIssueTrackerJson({ ...filing, tracker: (yield* find()) ?? null });
+    },
+  );
+  const record = parseReplIssueTrackerRecord(stored);
+  if (record === undefined || record.owner !== filing.owner || record.site !== filing.site) {
+    throw unreadableTracker();
+  }
+  return record.tracker === null ? undefined : { url: record.tracker };
 }
 
 /**
@@ -167,7 +213,8 @@ function attempted(
 /**
  * What this entry requires of the issue records its history holds.
  *
- * Three questions, and only three. **Integrity**: every settled Issue record
+ * A saved filing destination and a settled Issue record are held to the same
+ * three questions, and only three. **Integrity**: every settled Issue record
  * parses, is named by the request it carries, and holds a value that is the
  * result its own operation returns. **Ownership**: every one of them names this
  * entry's owner. **Nothing else**: no service is reached, no issue is read and
@@ -183,7 +230,16 @@ function attempted(
 export function replIssueAdmission(owner: string): JournalAdmission {
   return function* (retained: readonly DurableEvent[]): Operation<void> {
     for (const event of retained) {
-      if (event.type !== "yield" || event.description.type !== ISSUE_EFFECT) {
+      if (event.type !== "yield") {
+        continue;
+      }
+      if (event.description.type === REPL_REPOSITORY_ISSUE_TRACKER) {
+        if (event.result.status === "ok") {
+          yield* admitTracker(owner, event.result.value, event.description.name);
+        }
+        continue;
+      }
+      if (event.description.type !== ISSUE_EFFECT) {
         continue;
       }
       if (event.result.status !== "ok") {
@@ -224,6 +280,29 @@ export function replIssueAdmission(owner: string): JournalAdmission {
       }
     }
   };
+}
+
+/** Hold one saved filing destination to this entry and to its own name. */
+function* admitTracker(owner: string, value: unknown, name: string): Operation<void> {
+  const record = parseReplIssueTrackerRecord(value);
+  if (record === undefined || name !== (yield* replIssueTrackerName(record))) {
+    throw unreadableTracker();
+  }
+  if (record.owner !== owner) {
+    throw refusal(
+      "foreign-owner",
+      "a saved issue destination in this entry's history was written under another owner, so " +
+        "it does not say where this entry was filing.",
+    );
+  }
+}
+
+function unreadableTracker(): ReplIssueHistoryError {
+  return refusal(
+    "malformed-tracker",
+    "the saved destination of an issue this entry was filing is not one this host can read, so " +
+      "where the issue was going is unknown and nothing was filed.",
+  );
 }
 
 /** Whether this retained value is the result this request's operation returns. */

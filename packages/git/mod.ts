@@ -329,6 +329,7 @@ export {
 } from "./src/composition/components/GitReads.ts";
 export { SWITCH } from "./src/composition/components/GitSwitch.ts";
 export { issueDeclaration } from "./src/composition/components/Issue.ts";
+export type { IssueInvocationOperations } from "./src/composition/components/Issue.ts";
 export {
   PULL_REQUEST_ELEMENT,
   pullRequestDeclaration,

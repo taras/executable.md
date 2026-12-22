@@ -3834,7 +3834,10 @@ publishes an approval suspension.
 **The context, and which form needs it.** An upsert requires one nearest lexical
 Issue context, because filing an issue needs a container to file it in. A read
 does not: the URL it was given is the identity, and a tracker written around a
-read has nothing to add to it.
+read has nothing to add to it. Under `xmd run` and in a workflow, an upsert
+outside any context refuses before a provider is asked, whatever repository is
+selected. A REPL entry supplies a default there, on the terms of
+[the REPL specification](repl-spec.md#the-issue-an-entry-filed-and-the-one-it-read).
 
 ```ts
 interface IssueTracker {

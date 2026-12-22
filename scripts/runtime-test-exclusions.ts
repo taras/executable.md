@@ -838,6 +838,18 @@ const DENO_ONLY_REPOSITORY_PROVIDER: RuntimeExclusion[] = [
       "drives the production per-entry capability, which only Deno and the compiled binary select, to show which checkout a REPL Git element's directory selects: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load, and its managed Repository and Worktree rows hold slots under a kernel-released exclusive advisory lock taken through the Deno runtime, which Node refuses. That a runtime selecting no entry capability reports no Git provider is proven by packages/cli/tests/repl-push-pty.test.ts, which runs everywhere",
     issue: "https://github.com/taras/executable.md/issues/1720",
   },
+  {
+    path: "packages/cli/tests/repl-default-issue-tracker.test.ts",
+    reason:
+      "drives the production per-entry capability, which only Deno and the compiled binary select, to show which tracker a REPL entry's bare <Issue> is filed in: its module graph reaches @executablemd/git/deno and so Workflow's storage adapter and node:sqlite, which Bun cannot load. That a runtime selecting no entry capability reports no Issue provider is proven by packages/cli/tests/repl-issues-pty.test.ts, which runs everywhere",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
+  {
+    path: "packages/cli/tests/explicit-issue-tracker-cli.test.ts",
+    reason:
+      "runs `xmd run` and `xmd workflow start` against a loopback GitHub tracker to show a bare <Issue> needs its <IssueTracker>: the GitHub issue provider and the workflow run store exist only on the Deno entrypoints. That the shared <Issue> registration consults no default is provider-neutral and lives in packages/git/tests/composition-component-binding.test.ts, which runs everywhere",
+    issue: "https://github.com/taras/executable.md/issues/1815",
+  },
 ];
 
 const BUN_MISSING_NODE_SQLITE: RuntimeExclusion[] = [

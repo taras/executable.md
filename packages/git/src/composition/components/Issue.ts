@@ -1,5 +1,5 @@
 /**
- * Read an issue by URL or upsert one in a lexical tracker
+ * Read an issue by URL or upsert one in a tracker
  * (specs/workflow-workspace-spec.md §10.3).
  *
  * `<Issue url={finding.issueUrl} as="found" />` reads without consulting tracker
@@ -19,7 +19,9 @@
  * the provider's own vocabulary.
  *
  * The host beneath this component decides how the operation it asks for is
- * performed, retained and replayed.
+ * performed, retained and replayed. An execution that declares this component
+ * may also say where an upsert outside any IssueTracker goes; the registered
+ * default never does, so under every other host that upsert needs its tracker.
  */
 
 import { content, documented, formDispatcher } from "@executablemd/core";
@@ -47,6 +49,7 @@ import type {
   IssueReadInvocation,
   IssueUpsertInvocation,
 } from "../../issue/operations.ts";
+import type { IssueTracker } from "../../issue/tracker.ts";
 import type { IssueDetails, IssueInput } from "../../issue/api.ts";
 import { normalizedTags } from "../../issue/records.ts";
 import { IssueContentError, IssueProtocolError, IssueTrackerError } from "../../issue/errors.ts";
@@ -174,6 +177,17 @@ function issueMode(props: Record<string, Json>, paired: boolean): IssueMode {
   );
 }
 
+/** What an execution that declares `<Issue>` answers one invocation with. */
+export interface IssueInvocationOperations extends IssueOperationsApi {
+  /**
+   * The tracker an upsert outside any `<IssueTracker>` is filed in.
+   *
+   * Asked after the description rendered and only when no tracker encloses the
+   * element. `undefined` leaves the element the refusal it has without one.
+   */
+  defaultTracker?(): Operation<IssueTracker | undefined>;
+}
+
 /** No tracker is consulted: the URL is the identity, and one written around a
  * read has nothing to add to it. */
 function issueReadRequest(props: Record<string, Json>): IssueReadInvocation {
@@ -192,7 +206,10 @@ function issueReadRequest(props: Record<string, Json>): IssueReadInvocation {
  * The description renders before the destination is read, so a body that failed
  * to render stops this element before a tracker is reached.
  */
-function* issueUpsertRequest(props: Record<string, Json>): Operation<IssueUpsertInvocation> {
+function* issueUpsertRequest(
+  props: Record<string, Json>,
+  operations: IssueInvocationOperations,
+): Operation<IssueUpsertInvocation> {
   const description = yield* content();
   if (description === "") {
     throw new IssueContentError(
@@ -201,7 +218,9 @@ function* issueUpsertRequest(props: Record<string, Json>): Operation<IssueUpsert
     );
   }
 
-  const destination = resolveIssueDestination(yield* currentIssueTracker());
+  const destination = resolveIssueDestination(
+    (yield* currentIssueTracker()) ?? (yield* defaultTracker(operations)),
+  );
   const tags = normalizedTags(props.tags);
   if (tags === undefined) {
     throw new IssueProtocolError(
@@ -217,6 +236,12 @@ function* issueUpsertRequest(props: Record<string, Json>): Operation<IssueUpsert
   });
 
   return { target: destination.target, provider: destination.provider, issue };
+}
+
+function* defaultTracker(
+  operations: IssueInvocationOperations,
+): Operation<IssueTracker | undefined> {
+  return operations.defaultTracker === undefined ? undefined : yield* operations.defaultTracker();
 }
 
 export const documentation: FirstPartyDocumentation = {
@@ -247,14 +272,14 @@ const readBody: ComponentBody<IssueOperationsApi> = function* Issue(
   return issueReadBinding(details);
 };
 
-const upsertBody: ComponentBody<IssueOperationsApi> = function* Issue(
+const upsertBody: ComponentBody<IssueInvocationOperations> = function* Issue(
   props: Record<string, Json>,
-  operations: IssueOperationsApi,
+  operations: IssueInvocationOperations,
 ): Operation<Json> {
   issueMode(props, true);
   // Rendered here, so a child that retains work of its own finishes at its own
   // journal position before this upsert is offered to the host beneath.
-  const request = yield* issueUpsertRequest(props);
+  const request = yield* issueUpsertRequest(props, operations);
   const reference = yield* operations.upsert(request);
   return { url: reference.url };
 };
@@ -289,7 +314,9 @@ export function issueRegistration(operations: IssueOperationsApi): ComponentRegi
 }
 
 /** A declaration, for an execution that owns this operation's policy. */
-export function issueDeclaration(bind: BindOperations<IssueOperationsApi>): IdentityComponent {
+export function issueDeclaration(
+  bind: BindOperations<IssueInvocationOperations>,
+): IdentityComponent {
   return {
     ...METADATA,
     factory: (claim: IdentityClaimant) =>

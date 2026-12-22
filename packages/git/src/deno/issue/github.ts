@@ -56,6 +56,7 @@ import {
   member,
   nextPage,
   nonEmpty,
+  parseGitHubRepository,
   readJson,
   PAGE_LIMIT,
   PAGE_SIZE,
@@ -128,6 +129,18 @@ export function parseGitHubIssueTarget(target: string): GitHubIssueRepository | 
     return undefined;
   }
   return Object.freeze({ owner, repository });
+}
+
+/**
+ * The tracker of the repository this Git locator names, or `undefined`.
+ *
+ * Only `github.com`, in the spellings a clone records. A repository on another
+ * host has the same path shape and a tracker this adapter cannot identify from
+ * a locator, so naming that one stays the document's.
+ */
+export function gitHubIssueTracker(locator: string): string | undefined {
+  const named = parseGitHubRepository(locator);
+  return named === undefined ? undefined : `https://github.com/${named.owner}/${named.repository}`;
 }
 
 /**
