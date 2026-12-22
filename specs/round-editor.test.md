@@ -853,7 +853,7 @@
         <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.Type text={nested} />
           <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
           <Terminal.Screenshot name={"editable-nested-draft-" + size[0]} />
@@ -861,10 +861,11 @@
           <Terminal.WaitForText text="Format" row={discard.row} as="format" />
           <Terminal.Click at={format} />
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
-          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.WaitForText text="Undo format" row={discard.row} />
           <Terminal.WaitForText text="Running" present={false} />
-          <Terminal.WaitForText text="Ready for Round 1" />
+          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+          <If condition={size[0] === 160}><Terminal.WaitForText text="HEAD · EMPTY" row={35} /></If>
           <Terminal.Screenshot name={"formatted-nested-draft-" + size[0]} />
         </XMD.Repl>
       </Each>
@@ -880,7 +881,7 @@
           <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="> New round draft" />
+            <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.WaitForText text="Discard" as="discard" />
             <Terminal.WaitForText text="Format" row={discard.row} as="empty" />
             <Terminal.Click at={empty} />
@@ -914,22 +915,22 @@
         <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.Type text={nested} />
           <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
           <Terminal.Key key="Tab" />
-          <Terminal.WaitForText text="> Discard" />
+          <Terminal.WaitForText text="Discard" focused={true} />
           <Terminal.Key key="ArrowLeft" />
-          <Terminal.WaitForText text=">Format" bold={true} />
+          <Terminal.WaitForText text="Format" focused={true} bold={true} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text=">Undo format" bold={true} />
+          <Terminal.WaitForText text="Undo format" focused={true} bold={true} />
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
           <Terminal.Screenshot name={"format-by-keyboard-" + size[0]} />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text=">Format" bold={true} />
+          <Terminal.WaitForText text="Format" focused={true} bold={true} />
           <Terminal.WaitForText text="│ <Prompt>Review parcel A17." />
           <Terminal.Key key="Tab" />
-          <Terminal.WaitForText text=">Submit" bold={true} />
+          <Terminal.WaitForText text="Submit" focused={true} bold={true} />
         </XMD.Repl>
       </Each>
     </XMD.Build>
@@ -943,7 +944,7 @@
       <XMD.Repl columns={72} rows={20} waitTimeout="15s">
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="> New round draft" />
+        <Terminal.WaitForText text="New round draft" focused={true} />
         <Terminal.Type text={long} />
         <Terminal.WaitForText text="│ </Agent>" />
         <Terminal.Key key="ArrowLeft" />
@@ -975,14 +976,14 @@
         <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.Type text={"```sh exec\nsleep 60\n```"} />
           <Terminal.WaitForText text="Submit" as="submit" />
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="● Running" />
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
-          <Terminal.WaitForText text="> New round draft" />
+          <Terminal.WaitForText text="New round draft" focused={true} />
           <Terminal.Type text={nested} />
           <Terminal.WaitForText text="│ </Agent>" />
           <Terminal.WaitForText text="Discard" as="discard" />

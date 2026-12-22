@@ -3383,7 +3383,8 @@ Corrected pass.
         <Terminal.WaitForText text="│ <Session>" />
         <Terminal.WaitForText text="First pass." present={false} />
         <Terminal.WaitForText text="New round draft" />
-        <Terminal.WaitForText text="Ready for Round 1" />
+        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="HEAD · EMPTY" row={35} />
         <Terminal.Screenshot name="format-refused-submit" />
         <Repl.Focus.Message />
         <Terminal.Type text="Correct it and run it." />
@@ -3403,7 +3404,8 @@ Corrected pass.
         <Terminal.Click at={source} />
         <Terminal.WaitForText text="  <Output>" />
         <Terminal.WaitForText text="    Corrected pass." />
-        <Terminal.WaitForText text="Ready for Round 2" />
+        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="1 Live ✓" row={35} />
         <Terminal.Screenshot name="format-reopened-source" />
       </XMD.Repl>
     </XMD.Build>
@@ -3499,7 +3501,8 @@ Generated pass.
         <Terminal.WaitForText text="│ <Output>" />
         <Terminal.WaitForText text="│ Generated pass." />
         <Terminal.WaitForText text="│ </If> by hand" />
-        <Terminal.WaitForText text="Ready for Round 1" />
+        <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+        <Terminal.WaitForText text="HEAD · EMPTY" row={35} />
         <Terminal.Screenshot name="format-taken-over" />
       </XMD.Repl>
     </XMD.Build>

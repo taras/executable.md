@@ -359,7 +359,7 @@ function* submitByHand(page: ReplPage, source: string, status: "ok" | "err"): Op
   yield* pasteDraft(page, source);
   yield* page.key("Tab");
   yield* page.key("Tab");
-  yield* page.until("Round Submit focused", (one) => one.shows(">Submit"));
+  yield* page.until("Round Submit focused", (one) => one.focuses("Submit"));
   yield* page.key("Enter");
   yield* entrySettles(page, 1, status);
 }

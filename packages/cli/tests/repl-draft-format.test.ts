@@ -12,6 +12,7 @@ import type { ReplDraftWindow } from "../src/repl/program.ts";
 import { REPL_PALETTE } from "../src/repl/presentation-style.ts";
 import { journalModel } from "./fixtures/repl/journals.ts";
 import { mountedReading } from "./support/mounted-repl.ts";
+import { DETAILS_BUTTON } from "./support/repl-frame.ts";
 import { useReplPage } from "./support/repl-page.ts";
 import type { ReplPage, ScreenReading } from "./support/repl-page.ts";
 import { intoComposer, intoDraft, sidekickIdle, typed } from "./support/screen-journeys.ts";
@@ -202,7 +203,7 @@ describe("the mounted Round editor", () => {
       yield* page.press("Format", { onRow: "Discard" });
       const formatted = yield* page.until("the formatted draft", (one) => one.shows("Undo format"));
       expect(shownDraft(formatted)).toBe(FORMATTED);
-      expect(formatted.shows("> New round draft")).toBe(true);
+      expect(formatted.focuses("New round draft")).toBe(true);
       expect(formatted.rows.some((row) => /Undo format +Discard +Submit/.test(row))).toBe(true);
       yield* page.press("Undo format");
       const undone = yield* page.until("the original draft", (one) => !one.shows("Undo format"));
@@ -217,21 +218,21 @@ describe("the mounted Round editor", () => {
       const page = yield* useReplPage({ size });
       yield* drafted(page, RAW, "</If>");
       yield* page.key("Tab");
-      yield* page.until("Discard focused", (one) => one.shows("> Discard"));
+      yield* page.until("Discard focused", (one) => one.focuses("Discard"));
       yield* page.key("ArrowLeft");
-      yield* page.until("Format focused", (one) => one.shows(">Format"));
+      yield* page.until("Format focused", (one) => one.focuses("Format"));
       yield* page.key("Enter");
-      const formatted = yield* page.until("Undo focused", (one) => one.shows(">Undo format"));
+      const formatted = yield* page.until("Undo focused", (one) => one.focuses("Undo format"));
       expect(shownDraft(formatted)).toBe(FORMATTED);
       yield* page.key("Enter");
-      const undone = yield* page.until("Format again", (one) => one.shows(">Format"));
+      const undone = yield* page.until("Format again", (one) => one.focuses("Format"));
       expect(shownDraft(undone)).toBe(RAW);
       yield* page.key("Tab");
-      yield* page.until("Submit after the pair", (one) => one.shows(">Submit"));
+      yield* page.until("Submit after the pair", (one) => one.focuses("Submit"));
       yield* page.key("Backtab");
-      yield* page.until("back to Discard", (one) => one.shows("> Discard"));
+      yield* page.until("back to Discard", (one) => one.focuses("Discard"));
       yield* page.key("Backtab");
-      yield* page.until("back to the editor", (one) => one.shows("> New round draft"));
+      yield* page.until("back to the editor", (one) => one.focuses("New round draft"));
     });
   }
 
@@ -361,7 +362,7 @@ describe("the mounted Round editor", () => {
       const shown = yield* page.until("the formatted draft", (one) => one.shows(` ${undo} `));
       const row = shown.rows.find((one) => one.includes(` ${undo} `)) ?? "";
       expect(row).toMatch(new RegExp(`Stop .*${undo} +Discard +Submit`));
-      expect(shown.shows("[exit]")).toBe(true);
+      expect(shown.shows(DETAILS_BUTTON)).toBe(true);
       expect(shown.shows("[pause]")).toBe(true);
       yield* page.press("Stop", { onRow: "Discard" });
       yield* page.until("the Round stopped", (one) => !/Stop .*Discard/.test(one.rows.join("\n")));
