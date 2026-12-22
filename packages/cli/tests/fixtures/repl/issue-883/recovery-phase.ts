@@ -859,9 +859,6 @@ function* phases(): Operation<unknown> {
         records: yield* until(readFile(location.entries, "utf8")),
       };
     }
-    // The History rail's own mark for the first entry. `1. [ok] entry-1` is a
-    // row of the Entries catalog, which this screen keeps in a drawer — so the
-    // settled state is read where the screen states it.
     yield* journeys.entrySettles(page, 1, "ok");
     const read = yield* settledReading(repl);
     return {

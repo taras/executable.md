@@ -251,8 +251,6 @@ export function replFilesJourney(repl: ReplCommand): Operation<void> {
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
     yield* click(second, "( ) continue");
-    // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
-    // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -498,8 +496,6 @@ export function replRepositoryJourney(repl: ReplCommand, through: ManagedJourney
     yield* showing(second, "Recorded value: first", ACT_MS);
     yield* showing(second, "Continue this experiment?", ACT_MS);
     yield* click(second, "( ) continue");
-    // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
-    // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 
@@ -893,8 +889,6 @@ export function replGitJourney(repl: ReplCommand, through: GitJourney): Operatio
     // today's HEAD.
     yield* showing(second, `Recorded commit: ${recorded}`, ACT_MS);
     yield* click(second, "( ) continue");
-    // The rail's own mark for the first entry. `[ok] entry-1` is a row of the
-    // Entries catalog, which this screen keeps in a drawer.
     yield* settledEntry(second, 1, "ok", ACT_MS);
     yield* headSettled(second, 1, ACT_MS);
 

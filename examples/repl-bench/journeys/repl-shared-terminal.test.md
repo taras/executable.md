@@ -45,10 +45,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="Rounds" row={1} as="roundsTab" />
       <Terminal.Click at={roundsTab} />
-      <Terminal.WaitForText text="› Round 1" row={2} as="catalog" />
-      <Terminal.Click at={catalog} />
-      <Terminal.WaitForText text="1. [ok]" as="retainedEntry" />
-      <Terminal.Click at={retainedEntry} />
+      <Terminal.WaitForText text="› Round 1" row={2} />
       <Terminal.WaitForText text="retained-marker-1272" />
       <Terminal.WaitForText text="Ready for Round 2" />
       <Terminal.Focus target="sidekick-composer" />

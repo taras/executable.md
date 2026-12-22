@@ -923,10 +923,12 @@ describe("headless live UI", () => {
       entry: 1,
       status: "completed",
     });
-    yield* click("› Round 1");
-    yield* visible(terminal.terminal, ">   1. [ok]");
-    yield* click("1. [ok]");
-    yield* visible(terminal.terminal, "Round 1");
+    // Live is the only selector for the newest Round.
+    yield* click("1 Live");
+    yield* visible(terminal.terminal, {
+      name: "the History button relabelled Round 1",
+      on: (shown) => /^\s*>?\s*Round 1\s/.test(shown.screen?.rows().at(-1) ?? ""),
+    });
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
     yield* visible(terminal.terminal, "entry-1 Input");

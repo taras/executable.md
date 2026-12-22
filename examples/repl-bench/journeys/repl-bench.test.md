@@ -104,11 +104,12 @@
     <ReplBench.WaitForText text="[close]" present={false} />
     <Repl.Focus.SelectedWork />
     <ReplBench.WaitForText text="> › No Round yet" />
-    <ReplBench.Key key="Enter" />
-    <ReplBench.WaitForText text="[close]" />
+    <ReplBench.WaitForText text="codex" as="configure" />
+    <ReplBench.Click at={configure} />
+    <ReplBench.WaitForText text="[refresh]" />
     <ReplBench.Type text="stray input" />
     <ReplBench.Key key="Escape" />
-    <ReplBench.WaitForText text="[close]" present={false} />
+    <ReplBench.WaitForText text="[refresh]" present={false} />
     <Repl.Focus.Draft />
     <ReplBench.WaitForText text="> + New Round" />
     <ReplBench.Key key="Enter" />
