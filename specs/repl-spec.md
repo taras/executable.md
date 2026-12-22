@@ -4227,6 +4227,18 @@ withdrew the request has changed what they are asking for, and the submission is
 refused at the start rather than admitted on the strength of the earlier answer.
 A refusal there admits nothing, appends nothing and leaves the draft where it is.
 
+A person's Submit reserves the draft exactly as written. A reply's Submit
+formats the draft with the shared [formatter](formatter-spec.md) after every
+other check has allowed it and immediately before it reserves, with nothing
+suspending between the two. The reserved source, Submit intent, admitted entry
+and recorded source are the same formatted bytes. The editable draft keeps its
+text and revision, so the check at the entry's start still compares the draft
+the reply submitted. Source the formatter refuses reserves nothing, writes no
+intent and admits no Round: the reply receives the formatter's diagnostic as
+that Submit's refusal, and the draft stays editable for a replacement. A draft
+a person has taken over is refused before it is read by the formatter. Reopening
+compares recorded bytes and formats nothing.
+
 A reply's submission is written down before the slot it took is acted on; a
 person's Run is not. The difference is who is waiting: a person pressing Run can
 see what happened if the process dies, and a reply asked for an entry inside a
@@ -5355,7 +5367,9 @@ submission.
 
 Filling the shared draft starts nothing, and submitting is a separate request. A
 fill is applied by the loop that owns the draft and the request waits for it, so
-a submission after one reserves the text the fill put there. A nonempty
+a submission after one reserves the text the fill put there, formatted. A fill
+is never formatted, so a reply may write an unfinished document in successive
+fills. A nonempty
 Sidekick fill opens the Round editor without taking keyboard focus or changing
 the unsent Message. An empty fill does not open a closed editor. While a person
 has taken the draft over, a fill refuses and stays refused until they ask the

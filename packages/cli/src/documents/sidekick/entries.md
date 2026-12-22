@@ -41,6 +41,9 @@ Sidekick responses that write an entry, and the REPL entry program they write.
   fence, and leave `exec` and `eval` off the enclosing fence.
 - Add `<REPL.Submit />` after `<REPL.EntryInput>` only when the request calls
   for execution.
+- Submit formats the draft's indentation before the entry starts. If the draft
+  is incomplete, nothing runs. Correct it with another `<REPL.EntryInput>` and
+  submit again.
 - Capture the `REPL.Submit` receipt to see whether the round succeeded, how long it took, and how many characters it printed.
 
   ```xmd
