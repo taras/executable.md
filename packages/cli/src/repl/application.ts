@@ -17970,13 +17970,13 @@ function formatControl(view: ReplView): Described {
   const undoing = view.state.formatUndo !== undefined;
   const label = undoing ? "Undo format" : "Format";
   return view.state.draft.length === 0
-    ? line("draft:format", ` ${label} `, styleOf("metadata"))
+    ? line("draft:format", ` ${label} `, styleOf("inactive"))
     : row(
         "draft:format",
         label,
         { select: undoing ? "undo-format" : "format-draft" },
         styleOf("button-title"),
-        { button: true },
+        { inline: true },
       );
 }
 
@@ -18001,20 +18001,16 @@ function roundControls(view: ReplView): readonly Described[] {
         "draft:pause",
         paused ? "Resume" : "Pause",
         { select: paused ? "continue" : "pause" },
-        styleOf(stopping ? "metadata" : "action"),
+        styleOf(stopping ? "inactive" : "button-title"),
         { inline: true },
       ),
     );
   }
   if (live.running && view.state.route.at === undefined && open !== undefined) {
     controls.push(
-      row(
-        "draft:stop",
-        "Stop",
-        { select: "stop-entry", entry: open.key },
-        styleOf("failed-outcome"),
-        { inline: true },
-      ),
+      row("draft:stop", "Stop", { select: "stop-entry", entry: open.key }, styleOf("stop-title"), {
+        inline: true,
+      }),
     );
   }
   return controls;
@@ -18022,13 +18018,13 @@ function roundControls(view: ReplView): readonly Described[] {
 
 function draftActions(view: ReplView): readonly Described[] {
   return [
-    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action"), {
+    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("button-title"), {
       inline: true,
     }),
     view.state.draft.length === 0
-      ? line("draft:send", " Submit ", styleOf("metadata"))
-      : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
-          button: true,
+      ? line("draft:send", " Submit ", styleOf("inactive"))
+      : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("submit-title"), {
+          inline: true,
         }),
   ];
 }
@@ -18616,8 +18612,15 @@ function singleCells(text: string): boolean {
   return /^[ -~]*$/.test(text);
 }
 
-/** The keys of the Round pane's own buttons, below its reading. */
-const ROUND_BUTTONS: ReadonlySet<string> = new Set(["draft:new", "draft:pause", "draft:stop"]);
+/** The keys of the Round pane's own buttons, below its reading or its editor. */
+const ROUND_BUTTONS: ReadonlySet<string> = new Set([
+  "draft:new",
+  "draft:format",
+  "draft:close",
+  "draft:send",
+  "draft:pause",
+  "draft:stop",
+]);
 
 /**
  * The divider under a row of tabs or a pane's title, `width` cells across.
@@ -19367,9 +19370,7 @@ function workspacePresentation(input: {
               props: partsRowProps(1, 1, footer),
               children: [
                 spacer("box:round-editor:actions:space", region),
-                ...["draft:format", "draft:close", "draft:send"].flatMap((key) =>
-                  byKey(key).map((one) => part(one, region)),
-                ),
+                ...parts(["draft:format", "draft:close", "draft:send"], region),
               ],
             }),
           ]

@@ -1855,8 +1855,8 @@ inset — so the same rows fit, at the medium profile as well as the wide one.
 
 The reading has no window buttons or extra Tab stops. Wheel input and the
 reading's keyboard navigation move its content. Meaningful navigation controls
-keep their pane's surface, while Send, Stop, Apply, footer actions and drawer
-choices keep the draft's action surface.
+keep their pane's surface. The Round's and Sidekick's buttons have a fill of their
+own, and Apply, footer actions and drawer choices keep the draft's action surface.
 [What the emphasis says](#what-the-emphasis-says) defines how each of them shows
 focus.
 
@@ -2368,9 +2368,16 @@ The editor highlights Executable Markdown with the reading panes' colors,
 following a tag or fence from line to line and leaving unfinished source
 readable. Highlighting changes no text, caret, selection or scroll position.
 
-Immediately below the editor, the filled **Format**, the secondary **Discard**
-and the filled primary **Submit** actions align right with one cell between
-them. Empty Format and empty Submit are disabled and skipped by the keyboard.
+Immediately below the editor, the **Format**, **Discard** and **Submit** buttons
+align right with one cell between them. Empty Format and empty Submit are disabled
+and skipped by the keyboard.
+
+These buttons, and the **Pause** and **Stop** of a Round at work, share one fill
+(`#151d21`), which covers one cell on each side of the label. Without focus, Submit
+is cyan (`#7fd3e8`), Stop is coral (`#c3756e`) and the others are light
+(`#e6ecf0`), **Undo format** and **Resume** included. A disabled button keeps the
+fill and its label is muted (`#495259`). [Focus](#what-the-emphasis-says) replaces
+the fill and the label's colour, so no button changes its size or place.
 
 **Format** indents the whole draft as [`xmd fmt`](./formatter-spec.md) does.
 Nothing else formats it: typing, pasting, a Sidekick fill and a person's Submit

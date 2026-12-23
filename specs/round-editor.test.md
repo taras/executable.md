@@ -108,8 +108,8 @@
     <File path={directory + "/screen.txt"} as="screen" />
     <AssertEquals actual={screen.split("\n").some(row => /Format   Discard   Submit  │/.test(row))} expected={true} />
     <File path={directory + "/observed.svg"} as="styles" />
-    <AssertMatch actual={styles} expected={/fill="#cfe0ea">Discard<\/tspan>/} />
-    <AssertMatch actual={styles} expected={/fill="#e6ecf0">Submit<\/tspan>/} />
+    <AssertMatch actual={styles} expected={/fill="#e6ecf0">Discard<\/tspan>/} />
+    <AssertMatch actual={styles} expected={/fill="#7fd3e8">Submit<\/tspan>/} />
   </Then>
 </Scenario>
 

@@ -96,15 +96,15 @@ export type ReplPresentationRole =
   | "loop-on"
   /** The Sidekick's loop toggle while it is off, which focus does not brighten. */
   | "loop-off"
-  /** A tray button's title while it has something to act on. */
+  /** A filled button's title while it has something to act on. */
   | "button-title"
-  /** The tray's Stop button title. */
+  /** The title of a button that stops the Round or Sidekick. */
   | "stop-title"
   /** A control that has nothing to act on yet. */
   | "inactive"
   /** The mark before the option a choice field holds. */
   | "option-chosen"
-  /** The button that sends an answer form. */
+  /** The button that submits an answer form or the Round draft. */
   | "submit-title"
   /** What a field of an answer form is called. */
   | "form-label"
@@ -389,13 +389,13 @@ export const REPL_PALETTE = Object.freeze({
   paneHeaderSurface: 0x0e1215,
   /** The tray and the Sidekick's composer. */
   composerSurface: 0x0d1215,
-  /** The fill of the Sidekick's Stop and Send buttons. */
+  /** The fill of a button that does not hold focus. */
   buttonSurface: 0x151d21,
-  /** A tray button's title while it has something to act on. */
+  /** A button's title while it has something to act on. */
   buttonTitle: 0xe6ecf0,
   /** A button's title while it has nothing to act on. */
   inactiveAction: 0x495259,
-  /** The tray's Stop title. */
+  /** The title of a button that stops the Round or Sidekick. */
   stopTitle: 0xc3756e,
   /** The Sidekick's loop toggle while it is on; off is muted. */
   loopOn: 0x7ed3e8,

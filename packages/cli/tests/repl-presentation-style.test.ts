@@ -5663,7 +5663,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     const submit = placed(editing, "draft:send");
     const discard = placed(editing, "draft:close");
     expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
-    expect(grid.styleAt(discard.x, discard.y).background).not.toBe(REPL_PALETTE.buttonSurface);
+    expect(grid.styleAt(discard.x, discard.y).background).toBe(REPL_PALETTE.buttonSurface);
     expect(submit.x - (discard.x + discard.width)).toBe(1);
     const message = placed(editing, "sidekick:message");
     expect(grid.styleAt(message.x, message.y).attrs.includes(BOLD)).toBe(false);
@@ -6453,6 +6453,120 @@ describe("Checkpoint #971 R2 — current chat windows and outcomes", () => {
     expect(composerShown(page.screen())).toBe(true);
     expect(page.screen().rows.map((row) => row.slice(0, sourceColumn))).toEqual(sourceBefore);
   });
+});
+
+describe("REPL presentation: the Round draft's and the running Round's buttons", () => {
+  beforeEach(journalBeforeEach(OWNER));
+
+  /** Every button on the draft's row and the running Round's, by its label. */
+  function buttonsOf(page: ReplPage, labels: readonly string[]) {
+    const screen = page.screen();
+    return labels.map((label) => {
+      const at = screen.locate(label, {
+        onRow: ["Pause", "Resume", "Stop"].includes(label) ? "   Stop" : "Discard",
+      });
+      const cells = Array.from({ length: label.length + 2 }, (_, index) =>
+        inkAt(page, { row: at.row, column: at.column - 1 + index }),
+      );
+      const beside = [-2, label.length + 1].map(
+        (offset) => inkAt(page, { row: at.row, column: at.column + offset }).background,
+      );
+      return {
+        label,
+        at: [at.row, at.column],
+        fills: [...new Set(cells.map((one) => one.background))],
+        inks: [...new Set(cells.slice(1, -1).map((one) => one.foreground))],
+        bold: cells.slice(1, -1).every((one) => one.attrs.includes(BOLD)),
+        apart: beside.every((one) => one !== cells[0]?.background),
+      };
+    });
+  }
+
+  const drawnAs = (label: string, fill: number, ink: number, bold = false) => ({
+    label,
+    fills: [fill],
+    inks: [ink],
+    bold,
+    apart: true,
+  });
+  const { buttonSurface, buttonTitle, focus, filledInk, inactiveAction, stopTitle } = REPL_PALETTE;
+  const resting = (label: string) =>
+    drawnAs(
+      label,
+      buttonSurface,
+      label === "Submit" ? focus : label === "Stop" ? stopTitle : buttonTitle,
+    );
+  const disabled = (label: string) => drawnAs(label, buttonSurface, inactiveAction);
+  const focused = (label: string) => drawnAs(label, focus, filledInk, true);
+
+  for (const size of [WIDE, MEDIUM, SMALL]) {
+    it(`share one fill and keep their cells at ${size.columns}x${size.rows}`, function* () {
+      const page = yield* useReplPage({ size });
+      const places = new Map<string, unknown>();
+      /** What the buttons look like now, after checking that none of them moved. */
+      const look = (labels: readonly string[]) =>
+        buttonsOf(page, labels).map(({ at, ...drawn }) => {
+          expect([drawn.label, at]).toEqual([drawn.label, places.get(drawn.label) ?? at]);
+          places.set(drawn.label, at);
+          return drawn;
+        });
+
+      page.repl.fake.script({ held: true, reply: "Checked." });
+      yield* pasteDraft(page, `${AGENT_TAIL}\nThe total is checked.`);
+      yield* page.press("Submit");
+      yield* page.until("Round 1 running", (one) => one.found("Stop", ROUND_RUNNING) === 1);
+      yield* page.repl.fake.holdingTurns(1);
+
+      // An empty draft has nothing to format or submit.
+      yield* intoDraft(page);
+      const all = ["Format", "Discard", "Submit", "Pause", "Stop"];
+      expect(look(all)).toEqual([
+        disabled("Format"),
+        resting("Discard"),
+        disabled("Submit"),
+        resting("Pause"),
+        resting("Stop"),
+      ]);
+
+      yield* pasteDraft(page, "<Total>\nChecked\n</Total>");
+      expect(look(all)).toEqual(all.map(resting));
+
+      // The arrows walk a group of buttons, and Tab goes on to the next group.
+      yield* page.press("Format");
+      yield* page.until("Undo format", (one) => one.shows("Undo format"));
+      yield* page.key("Tab");
+      yield* page.until("Discard focused", (one) => one.focuses("Discard"));
+      yield* page.key("ArrowLeft");
+      const undoing = ["Undo format", "Discard", "Submit", "Pause", "Stop"];
+      for (const [label, next] of [
+        ["Undo format", "ArrowRight"],
+        ["Discard", "Tab"],
+        ["Submit", "ArrowRight"],
+        ["Pause", "ArrowRight"],
+        ["Stop", undefined],
+      ] as const) {
+        yield* page.until(`${label} focused`, (one) => one.focuses(label));
+        expect(look(undoing)).toEqual(
+          undoing.map((one) => (one === label ? focused(one) : resting(one))),
+        );
+        if (next !== undefined) {
+          yield* page.key(next);
+        }
+      }
+
+      // Asked to pause, the button says so until there is something to resume.
+      yield* page.press("Pause");
+      yield* page.until("Pausing", (one) => one.shows("Pausing…"));
+      yield* intoDraft(page);
+      yield* page.until("the draft focused", (one) => one.focuses("New round draft"));
+      expect(look(["Pause", "Stop"])).toEqual([disabled("Pause"), resting("Stop")]);
+      page.repl.fake.releaseTurn();
+      yield* page.until("Paused", (one) => one.shows("Resume"));
+      expect(look(["Resume", "Stop"])).toEqual([resting("Resume"), resting("Stop")]);
+      yield* page.press("Resume");
+      yield* page.until("Round 1 settled", (one) => !one.shows("Resume") && !one.shows("Pause"));
+    });
+  }
 });
 
 describe("REPL presentation: the screen says what is placed", () => {
