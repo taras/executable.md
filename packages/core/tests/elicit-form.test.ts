@@ -23,6 +23,7 @@ import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
 import type { Json } from "../src/types.ts";
 
 const PASSWORD = "correct-horse-battery";
+const LINE_BREAKS = ["\n", "\r", "\r\n"];
 
 const FIELDS: readonly FormField[] = [
   { kind: "text", name: "title", label: "Title", help: "Shown in the list.", required: true },
@@ -131,6 +132,16 @@ describe("form drafts", () => {
     }
   });
 
+  it("refuses a line break in a password without repeating what was entered", function* () {
+    const form = yield* prepareForm(FIELDS);
+    for (const lineBreak of LINE_BREAKS) {
+      const error = refused(form, { ...DRAFT, token: `${PASSWORD}${lineBreak}${PASSWORD}` });
+
+      expect(error.fields).toEqual([{ name: "token", message: "Must be a single line." }]);
+      expect(error.message + JSON.stringify(error)).not.toContain(PASSWORD);
+    }
+  });
+
   it("keeps an entered password out of the errors its form reports", function* () {
     const form = yield* prepareForm(FIELDS);
     const error = refused(form, { ...DRAFT, count: "many", extra: "x" });
@@ -226,25 +237,31 @@ describe("typed form answers", () => {
 
   it("takes a typed value from <Answers> and refuses an untyped one", function* () {
     const form = yield* prepareForm(FIELDS);
-    const answered = (answer: Json) =>
-      [
-        `<Answers><Answer value={${JSON.stringify(answer)}} />`,
-        "",
-        elicitElement,
-        "",
-        "</Answers>",
-      ].join("\n");
-
     expect((yield* runDocument(form, answered(ANSWER))).output).toContain("42 false high");
 
-    let failure = "";
-    try {
-      yield* runDocument(form, answered({ ...ANSWER, count: "42" }));
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
-    }
+    const { failure } = yield* runDocument(form, answered({ ...ANSWER, count: "42" }));
     expect(failure).toContain('"/count" must be number');
     expect(failure).not.toContain(PASSWORD);
+  });
+
+  it("refuses a password with a line break, withholding it from the failure and the journal", function* () {
+    const form = yield* prepareForm(FIELDS);
+    for (const lineBreak of LINE_BREAKS) {
+      const answer = { ...ANSWER, token: `${PASSWORD}${lineBreak}${PASSWORD}` };
+
+      const answers = yield* runDocument(form, answered(answer));
+      expect(answers.failure).toContain('"/token" must match pattern');
+      expect(answers.output + answers.failure).not.toContain(PASSWORD);
+
+      // The matcher above is authored source, which the journal retains, so what
+      // a refusal records is read from a run whose source holds no password.
+      const supplied = yield* scoped(function* () {
+        yield* answering(answer);
+        return yield* runDocument(form, elicitElement);
+      });
+      expect(supplied.failure).toContain('"/token" must match pattern');
+      expect(supplied.output + supplied.failure + supplied.journal).not.toContain(PASSWORD);
+    }
   });
 });
 
@@ -256,10 +273,20 @@ const elicitElement = [
   "<Json value={answer} />",
 ].join("\n");
 
+function answered(answer: Json): string {
+  return [
+    `<Answers><Answer value={${JSON.stringify(answer)}} />`,
+    "",
+    elicitElement,
+    "",
+    "</Answers>",
+  ].join("\n");
+}
+
 function runDocument(
   form: PreparedForm,
   body: string,
-): Operation<{ output: string; journal: string }> {
+): Operation<{ output: string; failure: string; journal: string }> {
   return scoped(function* () {
     yield* useStubFs({
       "doc.md": [
@@ -272,7 +299,13 @@ function runDocument(
       ].join("\n"),
     });
     const stream = new InMemoryStream();
-    const output = yield* collect(yield* execute({ path: "doc.md", stream }));
-    return { output: String(output), journal: JSON.stringify(stream.snapshot()) };
+    let output = "";
+    let failure = "";
+    try {
+      output = String(yield* collect(yield* execute({ path: "doc.md", stream })));
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+    return { output, failure, journal: JSON.stringify(stream.snapshot()) };
   });
 }

@@ -181,7 +181,8 @@ function fieldSchema(field: FormField): JsonObject {
       return {
         type: "string",
         ...text,
-        ...(field.kind === "password" ? { writeOnly: true } : { pattern: SINGLE_LINE }),
+        pattern: SINGLE_LINE,
+        ...(field.kind === "password" ? { writeOnly: true } : {}),
         ...(field.required === true ? { minLength: 1 } : {}),
       };
   }
