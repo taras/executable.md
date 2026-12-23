@@ -269,13 +269,31 @@ function* owned(machine: Machine, state: string): Operation<Record<string, unkno
   }
 }
 
-/** Wait until the chat shows this many replies, the retained ones included. */
+/** The tray of a Sidekick at rest: a working one offers Enqueue where Send was. */
+const AT_REST = new RegExp(`∞\\s+${SEND}\\b`);
+
+/**
+ * Wait until the chat shows this many replies, the retained ones included, and
+ * the Sidekick is at rest.
+ *
+ * The text alone may be the live preview of a reply still being evaluated.
+ * Leaving then records no reply, and a reopened chat has none to show. The
+ * provider's turn has settled by that point, so its ownership says nothing about
+ * this either.
+ */
 function* answered(pty: Pty, replies: number): Operation<void> {
   const deadline = Date.now() + ACT_MS;
-  while ((yield* pty.shows()).filter((line) => line.includes(REPLY)).length < replies) {
+  while (true) {
+    const screen = yield* pty.shows();
+    if (
+      screen.filter((line) => line.includes(REPLY)).length >= replies &&
+      screen.some((line) => AT_REST.test(line))
+    ) {
+      return;
+    }
     if (Date.now() > deadline) {
       throw new Error(
-        `the chat never showed ${replies} replies. screen=\n${(yield* pty.shows()).join("\n")}`,
+        `the chat never came to rest showing ${replies} replies. screen=\n${screen.join("\n")}`,
       );
     }
     yield* sleep(150);
