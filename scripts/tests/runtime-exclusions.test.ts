@@ -94,6 +94,7 @@ describe("runtime exclusions", () => {
       "scripts/tests/repl-repositories-compiled.test.ts",
       "scripts/tests/test-diagnostics-compiled.test.ts",
       "scripts/tests/bun-standalone.test.ts",
+      "scripts/tests/bun-sidekick-sessions.test.ts",
     ]);
   });
 

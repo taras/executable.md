@@ -828,7 +828,7 @@ owner died mid-turn from one it left cleanly — so the next owner receives
 time, an empty transcript, or the lock being free. Explicit operator recovery
 accepts this uncertainty without representing it as quiescence.
 
-The Deno and compiled hosts combine three things a single one of which would not
+The Deno, compiled and Bun hosts combine three things a single one of which would not
 be enough: a process-local occupancy table, one non-blocking advisory lock, and
 an ownership record atomically replaced and durably flushed — active before any
 provider work, idle only after `quiesced()` and before unlock. They live in a
@@ -848,8 +848,19 @@ refuse rather than read partially; ownership has no format discriminator.
 It holds no instructions, credential, cwd, executable path, argv, environment,
 transcript, or temporary path — the digest is the only name in the namespace.
 
-Node and Bun build no coordinator. Neither runtime exposes a cross-process
-advisory lock, and neither emulates one: a pid, heartbeat, or stale-file timeout
+They share that namespace, not only its layout. Bun 1.5 and later on macOS and
+glibc Linux take the same `flock` on the same lease that Deno does and write the
+same records and routes, so a session one runtime owns is busy to the other, a
+session one abandoned needs the same explicit recovery from the other, and a
+conversation one constructed continues under the other on its original route.
+On macOS a flush is `F_FULLFSYNC`, which also empties the drive's cache; it is
+what Deno's file synchronization is and Bun's is not, so the Bun host makes that
+call itself. A filesystem that cannot perform it fails the publication on every
+host, and none settles for a weaker flush.
+
+Node builds no coordinator, and neither does an earlier Bun, Bun on Windows, or
+Bun on a Linux with another C library. Such a host has no cross-process advisory
+lock to take, and none is emulated: a pid, heartbeat, or stale-file timeout
 calls a paused process dead and admits two owners. So every advertised
 session, prompt, launch and incomplete replay refuses there with
 `unsupported-capability`, before contacting an agent, while read-only resolution
@@ -904,7 +915,8 @@ extras and values on `--force` or `--json` refuse. Inspection accepts no force o
 expectation; recovery accepts no triple. There is no configurable root, path,
 listing, history, provider selection or plugin option. `session --help`,
 `session ownership --help` and `session recover --help` exit0 without capability
-access. Node and Bun refuse inspection and recovery as unsupported.
+access. A host that builds no coordinator refuses inspection and recovery as
+unsupported.
 
 Success exits0. Refusal, grammar and persistence failures exit1 with safe stderr.
 JSON mode emits one closed object and newline: inspection uses
@@ -1362,9 +1374,9 @@ belongs to whoever is running the tests. That is what lets an authored
 `<Session.Launch>` run under `xmd test`, where the host installs none, and it
 means a launch under `<TestAgent>` never reaches the host's launcher.
 
-Only the Deno and compiled hosts assemble machine-wide agent sessions: a session
-coordinator and a construction-route store, rooted together, plus the two advertised capability sets this host has proven. Node and
-Bun keep the same advertised names and assemble none of the answers, so every
+The Deno, compiled and Bun hosts assemble machine-wide agent sessions: a session
+coordinator and a construction-route store, rooted together, plus the two advertised capability sets this host has proven. Node, and
+a Bun that builds no coordinator, keep the same advertised names and assemble none of the answers, so every
 advertised operation refuses before provider work rather than acting while a
 native UI may be in the conversation — as *Ownership and concurrency* describes.
 

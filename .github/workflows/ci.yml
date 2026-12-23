@@ -734,9 +734,9 @@ jobs:
   # each macOS and Linux release target runs on. Building for a target proves
   # nothing about running there, so every row builds and runs natively.
   #
-  # The two suites run here and in no `test-bun` shard. The second one's subject
-  # is a lock probe: no `xmd` entrypoint selects the Bun lock, so a green row
-  # does not say that the standalone `xmd` locks anything.
+  # The three suites run here and in no `test-bun` shard. The second one's subject
+  # is a lock probe; the third drives the standalone `xmd` itself, which takes
+  # that lock for agent sessions and for nothing else.
   #
   # `x86_64-pc-windows-msvc` has no row: the Bun lock has no Windows form.
   standalone-bun:
@@ -761,7 +761,7 @@ jobs:
         with:
           bun-version: 1.5.0
 
-      # The peer the lock suite races Bun against, and nothing else.
+      # The peer the lock and session suites race Bun against, and nothing else.
       - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
         with:
           deno-version: v2.9.5
@@ -786,6 +786,10 @@ jobs:
       - name: Advisory locks between processes, and a standalone lock probe
         if: ${{ !cancelled() && steps.host.outcome == 'success' }}
         run: bun test --timeout=300000 ./scripts/tests/advisory-lock.test.ts
+
+      - name: One retained Sidekick chat between Deno and the standalone xmd
+        if: ${{ !cancelled() && steps.host.outcome == 'success' }}
+        run: bun test --timeout=300000 ./scripts/tests/bun-sidekick-sessions.test.ts
 
   # The same chain `deno task verify:clean` runs locally. It is the regression
   # for #279's ownership claim: a build that installs anything moves the

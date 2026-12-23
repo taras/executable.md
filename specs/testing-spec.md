@@ -1088,10 +1088,10 @@ because it runs the same corpus.
 
 The required `standalone-bun` job is a `fail-fast: false` matrix of the macOS and
 Linux release targets, each on its own native runner. It alone runs
-`scripts/tests/bun-standalone.test.ts` and `scripts/tests/advisory-lock.test.ts`
-under Bun, so both are excluded from the Bun shards; the Deno shards keep the
-second. The lock suite runs even when the standalone suite fails, so each row
-reports both. It needs the required `standalone-bun-inputs` job, which prepares
+`scripts/tests/bun-standalone.test.ts`, `scripts/tests/advisory-lock.test.ts` and
+`scripts/tests/bun-sidekick-sessions.test.ts` under Bun, so all three are
+excluded from the Bun shards; the Deno shards keep the second. Each suite runs
+even when an earlier one fails, so each row reports all three. It needs the required `standalone-bun-inputs` job, which prepares
 the generated modules every row embeds. The [release process
 spec](release-process-spec.md#the-standalone-bun-build) states what a row proves.
 

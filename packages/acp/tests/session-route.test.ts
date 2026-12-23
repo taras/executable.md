@@ -15,7 +15,7 @@
  */
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { all, ensure, scoped, until } from "effection";
+import { all, ensure, scoped, sleep, spawn, until, useScope, withResolvers } from "effection";
 import type { Operation } from "effection";
 import { ensureDir, readTextFile, rm, writeTextFile } from "@effectionx/fs";
 import { randomUUID } from "node:crypto";
@@ -28,6 +28,7 @@ import {
   AgentSessionRouteError,
   createDenoSessionRouteStore,
   createMemorySessionRouteStore,
+  createSessionRouteStoreFromIO,
   hasDenoSessionRouteStore,
   parseAgentSessionRoute,
   serializeAgentSessionRoute,
@@ -367,6 +368,87 @@ describe("Tier SR — the construction route", () => {
     const winner = yield* store.publish(clientNative());
     expect(yield* store.read(KEY)).toEqual(winner);
     expect(yield* until(readdir(directory))).toEqual([`${agentSessionKeyDigest(KEY)}.json`]);
+  });
+
+  it("SR14: a flush that failed closes the file it opened", function* () {
+    const root = yield* workspace();
+    const original = Deno.open.bind(Deno);
+    let opened = 0;
+    let closed = 0;
+    try {
+      Object.defineProperty(Deno, "open", {
+        configurable: true,
+        value: (target: string, options?: Deno.OpenOptions) =>
+          original(target, options).then((file) => {
+            opened += 1;
+            return {
+              sync: () => Promise.reject(new Error("the record could not be flushed")),
+              close() {
+                closed += 1;
+                file.close();
+              },
+            };
+          }),
+      });
+      const store = createDenoSessionRouteStore(root)!;
+      let raised = "";
+      try {
+        yield* store.publish(clientNative());
+      } catch (error) {
+        raised = String(error);
+      }
+      expect(raised).toContain("could not be flushed");
+    } finally {
+      Object.defineProperty(Deno, "open", { configurable: true, value: original });
+    }
+    expect([opened, closed]).toEqual([1, 1]);
+    expect(yield* until(readdir(path.join(root, "routes")))).toEqual([]);
+  });
+
+  it("SR15: a cancelled publication ends after the host work it started, and starts no more", function* () {
+    // The caller releases the session's ownership once this has ended.
+    for (const held of ["write", "flush", "link"]) {
+      const order: string[] = [];
+      const reached = withResolvers<void>();
+      const released = withResolvers<void>();
+      const scope = yield* useScope();
+      const step = (name: string) => () => {
+        order.push(`${name} started`);
+        if (name !== held) {
+          return Promise.resolve();
+        }
+        reached.resolve();
+        return scope
+          .run(() => released.operation)
+          .then(() => {
+            order.push(`${name} settled`);
+          });
+      };
+      const store = createSessionRouteStoreFromIO("/unused", {
+        mkdir: () => Promise.resolve(),
+        writeTextFile: step("write"),
+        readTextFile: () => Promise.reject(new Error("nothing is read")),
+        flush: step("flush"),
+        link: step("link"),
+        remove: step("remove"),
+      });
+      const publication = yield* spawn(() => store.publish(acpFirst()));
+      yield* reached.operation;
+      const halting = yield* spawn(function* () {
+        yield* publication.halt();
+        order.push("ended");
+      });
+      yield* sleep(20);
+      expect([held, order.includes("ended")]).toEqual([held, false]);
+      released.resolve();
+      yield* halting;
+      expect(order.slice(-4)).toEqual([
+        `${held} started`,
+        `${held} settled`,
+        "remove started",
+        "ended",
+      ]);
+    }
   });
 
   it("SR10: two real processes racing one route adopt one winner", function* () {

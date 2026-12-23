@@ -39,6 +39,8 @@ const SESSION =
 /** What a test expects back, built from that session and nothing else. */
 const UUID = `uuid:${SESSION}`;
 
+const REPLY = process.env.FAKE_CLAUDE_REPLY ?? "answered";
+
 const RESUMED = process.argv.some((argument) => argument.startsWith("--resume="));
 
 /** The picker a stateful case offers: aliases resolve, exact ids name themselves. */
@@ -374,6 +376,11 @@ process.stdin.on("data", (chunk) => {
       log({ event: "prompt", session: SESSION, model: running(), effort: state.effort ?? null });
     }
 
+    // A turn that stays unanswered for as long as the case keeps this file.
+    if (process.env.FAKE_CLAUDE_HOLD && fs.existsSync(process.env.FAKE_CLAUDE_HOLD)) {
+      continue;
+    }
+
     // Echo the user message back, the way the CLI replays a queued turn.
     emit({ ...message, session_id: SESSION, isReplay: true, parent_tool_use_id: null });
 
@@ -389,7 +396,7 @@ process.stdin.on("data", (chunk) => {
         type: "message",
         role: "assistant",
         model: running(),
-        content: [{ type: "text", text: "answered", citations: null }],
+        content: [{ type: "text", text: REPLY, citations: null }],
         stop_reason: "end_turn",
         stop_sequence: null,
         container: null,
@@ -402,7 +409,7 @@ process.stdin.on("data", (chunk) => {
       subtype: "success",
       stop_reason: null,
       is_error: false,
-      result: "answered",
+      result: REPLY,
       errors: [],
       duration_ms: 1,
       duration_api_ms: 1,

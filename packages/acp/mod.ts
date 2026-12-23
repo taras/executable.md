@@ -109,6 +109,7 @@ export {
   routeNamesKey,
   serializeAgentSessionRoute,
 } from "./src/session-route.ts";
+export { createBunSessionRouteStore } from "./src/bun-session-route.ts";
 export type {
   AgentSessionRoute,
   AgentSessionRouteStore,

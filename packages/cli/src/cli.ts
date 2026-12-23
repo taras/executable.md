@@ -3550,9 +3550,9 @@ export function* runXmd(
   // it and calls it; it reaches no loader of its own, and nothing a document
   // can write reaches this.
   loadPluginModule: PluginModuleLoader,
-  // What this host states about machine-wide agent sessions. Node and Bun
-  // advertise the same agents and assemble none of the answers, so every
-  // advertised operation refuses there rather than acting without knowing who
+  // What this host states about machine-wide agent sessions. A host with no
+  // kernel lock advertises the same agents and assembles none of the answers,
+  // so every advertised operation refuses there rather than acting without knowing who
   // owns the session or which build it belongs to. A caller that names none
   // gets no machine sessions at all, which is the ordinary ACP behaviour.
   sessions?: MachineSessionAssembly,

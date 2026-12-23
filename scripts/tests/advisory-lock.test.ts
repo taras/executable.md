@@ -11,7 +11,8 @@
  *
  * A Bun host also compiles the peer, because an executable that carries Bun
  * reaches `bun:ffi` through what it embeds. That executable is a probe of the
- * lock and not `xmd`, whose entrypoints select no Bun lock.
+ * lock and not `xmd`, which takes it for agent sessions alone;
+ * `bun-sidekick-sessions.test.ts` drives that one.
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
@@ -20,8 +21,9 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exec } from "@effectionx/process";
 import type { Process } from "@effectionx/process";
 import { ensureDir, readTextFile } from "@effectionx/fs";
-import { ensure, resource, scoped, sleep, spawn, suspend, withResolvers } from "effection";
+import { ensure, resource, scoped, sleep, spawn, suspend, until, withResolvers } from "effection";
 import type { Operation } from "effection";
+import { open } from "node:fs/promises";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -29,6 +31,11 @@ import { fileURLToPath } from "node:url";
 import { agentSessionKeyDigest } from "@executablemd/runtime";
 import { compiledUpgradeComponents } from "../../packages/cli/src/compiled-upgrade.ts";
 import { RELEASE_TARGETS } from "../../packages/cli/src/release-targets.ts";
+import {
+  createBunAgentSessionHost,
+  createBunAgentSessionHostIO,
+} from "../../packages/runtime/bun-agent-session-io.ts";
+import { createAgentSessionHostFromIO } from "../../packages/runtime/deno-agent-session-coordinator.ts";
 import { createBunDescriptorLock } from "../../packages/runtime/bun-descriptor-lock.ts";
 import {
   locking,
@@ -40,7 +47,12 @@ import {
   useAdvisoryLock as useWorkflowLock,
   useWaitingAdvisoryLock,
 } from "../../packages/workflow/src/deno/advisory-lock.ts";
-import { advisorySessionHost, SESSION, useLockFiles } from "./advisory-lock-hosts.ts";
+import {
+  advisorySessionHost,
+  advisorySessionIO,
+  SESSION,
+  useLockFiles,
+} from "./advisory-lock-hosts.ts";
 
 type Answer = "held" | "refused";
 type Runtime = "deno" | "bun";
@@ -369,6 +381,56 @@ describe("advisory locks between processes of this runtime", () => {
     expect(yield* scoped(() => claimSession(root))).toBe("held");
   });
 
+  it("an owner whose unlock failed has given up the lock by the time it says so", function* () {
+    const root = yield* useTempDirectory("xmd-lock-");
+    const io = advisorySessionIO();
+    const { coordinator } = createAgentSessionHostFromIO(root, {
+      ...io,
+      open: (path, options) =>
+        io.open(path, options).then((file) => ({
+          ...file,
+          unlock: () => Promise.reject(new Error("the unlock failed")),
+        })),
+    });
+    let raised = "";
+    let free = false;
+    try {
+      yield* coordinator.coordinate(
+        SESSION,
+        { kind: "prompt", operationId: "unlock-fails" },
+        function* (ownership) {
+          ownership.quiesced();
+        },
+      );
+    } catch (error) {
+      raised = String(error);
+      // Nothing may run between the owner settling and the next one asking.
+      const next = locking().openSync(OWNERS[3]!.lockFile(root), {
+        read: true,
+        write: true,
+        create: true,
+      });
+      free = next.tryLockSync(true);
+      next.close();
+    }
+    expect(raised).toContain("the unlock failed");
+    expect(free).toBe(true);
+  });
+
+  it("a flush the filesystem cannot perform raises instead of settling for less", function* () {
+    // A device has nothing to flush. Deno's own sync refuses it, on macOS where
+    // a plain `fsync` would have answered that it worked.
+    const file = yield* until(advisorySessionIO().open("/dev/null", { read: true }));
+    const outcome = yield* until(
+      file.sync().then(
+        () => "flushed",
+        () => "raised",
+      ),
+    );
+    file.close();
+    expect(outcome).toBe("raised");
+  });
+
   it("a lock the operating system cannot take raises instead of reading as contention", function* () {
     const path = join(yield* useTempDirectory("xmd-lock-"), "checkout.lock");
     const file = locking().openSync(path, { read: true, write: true, create: true });
@@ -387,7 +449,11 @@ const { EBADF, EINTR, EWOULDBLOCK } = constants.errno;
  *
  * The failures these rows need are ones the kernel gives no way to ask for.
  */
-function useScriptedFlock(answers: NativeAnswer[], stale = 0): Operation<void> {
+function useScriptedFlock(
+  answers: NativeAnswer[],
+  stale = 0,
+  fcntl: (descriptor: number, command: number) => number = () => 0,
+): Operation<void> {
   return resource<void>(function* (provide) {
     const original = process.getBuiltinModule;
     yield* ensure(() => {
@@ -396,6 +462,7 @@ function useScriptedFlock(answers: NativeAnswer[], stale = 0): Operation<void> {
     const errno = new Int32Array([stale]);
     const symbols = {
       ioctl: () => 0,
+      fcntl,
       flock() {
         const [result, reported] = answers.shift() ?? ["no answer was scripted"];
         if (reported !== undefined) {
@@ -459,6 +526,55 @@ if (HOST === "bun") {
       expect(lock.tryLock(3, true)).toBe(true);
       expect(lock.tryLock(3, true)).toBe(false);
       lock.unlock(3);
+    });
+
+    it("a flush that failed leaves no descriptor open", function* () {
+      const host = createBunAgentSessionHost(yield* useTempDirectory("xmd-lock-"))!;
+      // The system hands out the lowest free number, so a leak moves it.
+      function* lowest(): Operation<number> {
+        const handle = yield* until(open("/dev/null"));
+        const { fd } = handle;
+        yield* until(handle.close());
+        return fd;
+      }
+      const before = yield* lowest();
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const failed = yield* until(
+          host.flush("/dev/null").then(
+            () => false,
+            () => true,
+          ),
+        );
+        expect(failed).toBe(true);
+      }
+      expect(yield* lowest()).toBe(before);
+    });
+
+    it("a session record is flushed once, out of a macOS drive's own cache", function* () {
+      const flushed: number[] = [];
+      yield* useScriptedFlock([], 0, (_descriptor, command) => {
+        flushed.push(command);
+        return 0;
+      });
+      const io = createBunAgentSessionHostIO();
+      const path = join(yield* useTempDirectory("xmd-lock-"), "record.json");
+      const file = yield* until(io!.open(path, { write: true, createNew: true, mode: 0o600 }));
+      yield* until(file.sync());
+      file.close();
+      const F_FULLFSYNC = 51;
+      expect(flushed).toEqual(process.platform === "darwin" ? [F_FULLFSYNC] : []);
+    });
+
+    it("a system whose C library is another one has no lock rather than a failure", function* () {
+      const original = process.getBuiltinModule;
+      yield* ensure(() => {
+        process.getBuiltinModule = original;
+      });
+      const dlopen = () => {
+        throw new Error("libc.so.6: cannot open shared object file");
+      };
+      Reflect.set(process, "getBuiltinModule", () => ({ dlopen }));
+      expect(createBunDescriptorLock()).toBe(undefined);
     });
 
     const unexplained: [string, NativeAnswer, number][] = [

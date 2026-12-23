@@ -13,9 +13,9 @@
  * package cache of its own and a registry nothing listens on.
  *
  * `xmd` reads every document through its WebAssembly boundary module and draws
- * the REPL through its WebAssembly terminal engine; neither has a fallback. It
- * takes no advisory lock, so the executable's own locking is proven by the probe
- * in `advisory-lock.test.ts` instead.
+ * the REPL through its WebAssembly terminal engine; neither has a fallback. The
+ * agent sessions it owns through the kernel's lock have a suite of their own,
+ * `bun-sidekick-sessions.test.ts`.
  *
  * The suite builds one executable and every row but the incomplete build's runs
  * it. The file is only read; what a row writes lands in its own directory.
