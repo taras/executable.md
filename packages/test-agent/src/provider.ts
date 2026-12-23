@@ -148,17 +148,14 @@ export const TEST_AGENT_CLIENT_NATIVE_ADAPTER: NativeAdapter = {
 };
 
 /**
- * The agent command a partition's registry answers with while `route` is
- * pinned, which is also the agent a construction route made under it names.
+ * The agent command a partition's registry answers with while `route` is pinned.
+ *
+ * An argument array, because ACPX refuses a command string on Windows and
+ * launches an array's members as they are. A construction route made under it
+ * names it by `agentCommandIdentity()`.
  */
-export function workerAgentCommand(workerCommand: readonly string[], route: string): string {
-  return [...workerCommand.map(quoteSegment), "--connect", route].join(" ");
-}
-
-// ACPX splits the command as a POSIX shell would, so a segment with a space is
-// quoted, and a Windows path's separators are escaped rather than read as escapes.
-function quoteSegment(segment: string): string {
-  return /[\s\\"']/.test(segment) ? `"${segment.replace(/[\\"]/g, "\\$&")}"` : segment;
+export function workerAgentCommand(workerCommand: readonly string[], route: string): string[] {
+  return [...workerCommand, "--connect", route];
 }
 
 function wrapInspectionRelease(
