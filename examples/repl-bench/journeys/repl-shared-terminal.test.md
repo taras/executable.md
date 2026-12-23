@@ -15,7 +15,7 @@
       <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
       <Terminal.Focus target="sidekick-composer" />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="Rounds    * Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Try>
         <XMD.Repl><Terminal.WaitForText text="XMD REPL" /><Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} /></XMD.Repl>
         <Fail message="The overlapping bench started" />
@@ -31,24 +31,24 @@
         </XMD.Repl>
       </Terminal>
 
-      <Terminal.WaitForText text="Rounds    * Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Key key="Ctrl+C" />
     </XMD.Repl>
     <AssertEquals actual={closed.exitCode} expected={0} />
     <Try>
-      <Terminal.WaitForText text="Rounds    * Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Fail message="The exited bench answered a screen wait" />
       <Catch as="idle"><AssertStringIncludes actual={idle.message} expected="needs an active" /></Catch>
     </Try>
 
     <XMD.Repl resume={closed.resume} expectExit={true} as="reopened">
-      <Terminal.WaitForText text="Rounds    * Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.WaitForText text="Rounds" row={0} as="roundsTab" />
       <Terminal.Click at={roundsTab} />
-      <Terminal.WaitForText text="› Round 1" row={1} />
+      <Terminal.WaitForText text="› Round 1" row={2} />
       <Terminal.WaitForText text="retained-marker-1272" />
       <Terminal.WaitForText text="1 ✓" />
       <Terminal.WaitForText text="XMD REPL" row={0} />

@@ -180,6 +180,7 @@ function openScreen(initial: ReplTerminalSize): TerminalScreen {
         const cell = lines[row]?.[column];
         return {
           surface: cell === undefined ? undefined : packed(cell.bg),
+          ink: cell === undefined ? undefined : packed(cell.fg),
           underlined: cell !== undefined && cell.underline !== "none" && cell.underline !== false,
         };
       });

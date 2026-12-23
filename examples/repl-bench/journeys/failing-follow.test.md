@@ -9,7 +9,7 @@
       <Terminal.WaitForText text="[R] Round 1 · ● running" />
       <Terminal.WaitForText text="Rounds" row={0} as="tab" />
       <Terminal.Click at={tab} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Terminal.WaitForText text="Parcel gate held" />
       <File path="release-parcel">release</File>
       <Terminal.WaitForText text="1 ✓" />
@@ -17,11 +17,11 @@
       <Terminal.Resize columns={74} rows={20} />
       <Terminal.WaitForText text="× Sidekick reply failed" count={1} />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Terminal.Screenshot name="hidden-follow-failure" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Click X or press Esc" present={false} />
-      <Terminal.WaitForText text="* Rounds" />
+      <Terminal.WaitForText text="Rounds" bold={true} />
       <Repl.Focus.Message />
       <Terminal.Resize columns={160} rows={36} />
       <Terminal.WaitForText text="Transcript" row={1} />

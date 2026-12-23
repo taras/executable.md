@@ -336,6 +336,7 @@ export function* useCountingRenderer(size: ReplTerminalSize): Operation<ReplCoun
   let texts = 0;
   let draws = 0;
   return {
+    colour: renderer.colour,
     *measure(ops, measured) {
       measures += 1;
       // Each `text` op is one string the engine has to lay out. It is the unit

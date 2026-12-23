@@ -1,4 +1,5 @@
 import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
+import { ROUND_EDITOR } from "./focused-control.ts";
 
 /**
  * The inside of the Sidekick composer's box, and how its edge is drawn.
@@ -20,8 +21,9 @@ export interface ComposerInput {
  *
  * Layout evidence rather than any text inside the box, so an empty draft, its
  * placeholder and a typed draft are found the same way: a closed box whose
- * whole edge is drawn in the focus colour or the muted one. The Round editor's
- * outline and a drawer's frame use neither. The lowest such box ending above
+ * whole edge is drawn in the focus colour or the muted one. A drawer's frame uses
+ * neither, and the Round editor's box, in the focus colour while it is typed in,
+ * has its name on the row above. The lowest such box ending above
  * `bottom` is the composer, which the layout keeps above the footer.
  */
 export function composerInput(
@@ -70,6 +72,9 @@ function closedBox(
     right += 1;
   }
   if (right === left + 1 || !drawn(first, right, "┐")) {
+    return undefined;
+  }
+  if ((cells[first - 1] ?? []).slice(left, right).join("").includes(ROUND_EDITOR)) {
     return undefined;
   }
   for (let row = first + 1; row < last; row += 1) {
@@ -159,9 +164,10 @@ export function loopState(
     return undefined;
   }
   const ink = edge(row, column);
-  return ink === REPL_PALETTE.loopOn
+  // Focus fills the toggle, and its ink on that fill still tells the two apart.
+  return ink === REPL_PALETTE.loopOn || ink === REPL_PALETTE.filledInk
     ? "pressed"
-    : ink === REPL_PALETTE.muted
+    : ink === REPL_PALETTE.muted || ink === REPL_PALETTE.inactiveAction
       ? "released"
       : undefined;
 }

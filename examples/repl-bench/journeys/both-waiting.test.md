@@ -292,10 +292,10 @@
   <XMD.Repl columns={72} rows={20} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
     <Let as="answer" value={{row:19,column:64}} />
     <Let as="sidekick" value={{row:12,column:2}} />
-    <Terminal.WaitForText text="Sessions" at={{row:0,column:34}} />
-    <Terminal.WaitForText text="Rounds" at={{row:0,column:48}} />
-    <Terminal.WaitForText text="* Sidekick" at={{row:0,column:58}} endOfLine={true} />
-    <Terminal.WaitForText text="TODO" at={{row:1,column:15}} />
+    <Terminal.WaitForText text="Sessions" at={{row:0,column:38}} />
+    <Terminal.WaitForText text="Rounds" at={{row:0,column:50}} />
+    <Terminal.WaitForText text="Sidekick" bold={true} at={{row:0,column:60}} endOfLine={true} />
+    <Terminal.WaitForText text="TODO" at={{row:2,column:15}} />
     <Terminal.Screenshot name="mark-none-72x20" />
     <Repl.Focus.Draft />
     <Terminal.Key key="Enter" />
@@ -309,14 +309,14 @@
     <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
     <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
     <Terminal.WaitForText text="Submit to " present={false} />
-    <Terminal.WaitForText text="* Sidekick" at={{row:0,column:58}} endOfLine={true} />
+    <Terminal.WaitForText text="Sidekick" bold={true} at={{row:0,column:60}} endOfLine={true} />
     <Terminal.WaitForText text="?" row={0} present={false} />
     <Terminal.Screenshot name="both-waiting-72x20" />
 
     {/* From Rounds, by pointer on the mark itself */}
-    <Terminal.Click at={{row:0,column:48}} />
-    <Terminal.WaitForText text="Sessions" at={{row:0,column:34}} />
-    <Terminal.WaitForText text="* Rounds" at={{row:0,column:46}} />
+    <Terminal.Click at={{row:0,column:50}} />
+    <Terminal.WaitForText text="Sessions" at={{row:0,column:38}} />
+    <Terminal.WaitForText text="Rounds" bold={true} at={{row:0,column:50}} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} endOfLine={true} />
     <Terminal.WaitForText text="Answer Sidekick" present={false} />
     <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
@@ -328,9 +328,9 @@
     <Terminal.WaitForText text="Submit to " present={false} />
 
     {/* From Sessions, by keyboard */}
-    <Terminal.Click at={{row:0,column:34}} />
-    <Terminal.WaitForText text="* Sessions" at={{row:0,column:32}} />
-    <Terminal.WaitForText text="Rounds" at={{row:0,column:48}} />
+    <Terminal.Click at={{row:0,column:38}} />
+    <Terminal.WaitForText text="Sessions" bold={true} at={{row:0,column:38}} />
+    <Terminal.WaitForText text="Rounds" at={{row:0,column:50}} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} endOfLine={true} />
     <Terminal.Screenshot name="mark-sessions-72x20" />
     <Repl.Focus.SurfaceBar />
@@ -347,17 +347,17 @@
     <Each in={[[72,20,2,12],[120,30,67,21],[160,36,93,28]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="Answer Sidekick" at={{row:size[3],column:size[2]}} />
-      <Terminal.WaitForText text="TODO" row={1} as="todo" />
+      <Terminal.WaitForText text="TODO" row={size[0] === 72 ? 2 : 1} as="todo" />
       <Terminal.Click at={todo} />
-      <Terminal.WaitForText text="SIDEKICK ?" row={1} />
+      <Terminal.WaitForText text="SIDEKICK ?" row={size[0] === 72 ? 2 : 1} />
       <Terminal.WaitForText text="TODO" at={todo} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"mark-todo-" + size.slice(0,2).join("x")} />
-      <Terminal.WaitForText text="?" row={1} as="mark" />
+      <Terminal.WaitForText text="?" row={size[0] === 72 ? 2 : 1} as="mark" />
       <Terminal.Click at={mark} />
       <Terminal.WaitForText text="Answer Sidekick" at={{row:size[3],column:size[2]}} />
-      <Terminal.WaitForText text="?" row={1} present={false} />
+      <Terminal.WaitForText text="?" row={size[0] === 72 ? 2 : 1} present={false} />
       <Terminal.WaitForText text="Submit to " present={false} />
     </Each>
     <Terminal.WaitForText text="BINDINGS" row={1} as="bindings" />
@@ -372,7 +372,7 @@
     <Terminal.Click at={mark} />
     <Terminal.WaitForText text="Answer Sidekick" at={{row:28,column:93}} />
     <Terminal.Resize columns={72} rows={20} />
-    <Terminal.WaitForText text="Rounds" at={{row:0,column:48}} as="rounds" />
+    <Terminal.WaitForText text="Rounds" at={{row:0,column:50}} as="rounds" />
     <Terminal.Click at={rounds} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} />
     <Terminal.Resize columns={160} rows={36} />

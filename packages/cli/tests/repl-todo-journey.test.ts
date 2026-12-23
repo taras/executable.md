@@ -441,7 +441,7 @@ for (const size of [
           )
           .map((row) =>
             row
-              .replace(/> (?=[☐☑])/, "  ")
+              .replace(/▎ (?=[☐☑])/, "  ")
               .replace(/ {2,}[↑↓x >]+(?=\s*$)/, "")
               .trimEnd(),
           );

@@ -564,9 +564,9 @@ visible.
 A field that offers values is answered only by choosing one of them. Each value
 has its own row, `◉` before the chosen one and `○` before the others, and there
 is no line to type a value into. Enter or a click on a value chooses it and sends
-nothing. The highlight marks the focused row and the filled circle marks the
-choice, on one row or on two. A value without focus has the drawer's own
-surface. Choosing the chosen value again lets an optional
+nothing. [Focus](#what-the-emphasis-says) marks a row with the blue fill and a
+cyan edge, and the filled circle, in cyan, marks the choice, on one row or on
+two. A value without focus has the drawer's own surface. Choosing the chosen value again lets an optional
 field go, which leaves it unanswered; a field that is required, always or by what
 another field now holds, keeps its choice. A protected field that offers values
 shows `********` after its name once it has one, and marks none of them. Any other
@@ -596,8 +596,8 @@ are to fix, as in `× 2 to fix`, because the fields scroll and that row does not
 An arrow that moves to a line or a value brings the error right under it into view
 as well.
 
-The button that submits is filled, names who asks, **Submit to Round 12**, and is
-cyan at the end of the drawer's last row, with a blank row above that one.
+The button that submits is filled, names who asks, **Submit to Round 12**, in cyan
+until it has focus, and is at the end of the drawer's last row, with a blank row above that one.
 
 The answer is recorded, and what the document renders after it changes because
 of the recorded answer rather than because of anything this process remembered.
@@ -1776,9 +1776,9 @@ window, and the fixed controls stay reachable. The [draft discard confirmation](
 
 The right pane's two tabs are its heading: `Bindings` and `Sidekick` side by
 side on one row, in that order, each name said once and neither repeated by a
-title of the column's own. Which one is showing is its active styling, and
-keyboard focus is the separate mark it has always been — focus on a tab does not
-select it until it is activated. Each tab is as wide as its own name, so a
+title of the column's own. Which one is showing is its bright name and the
+[line under it](#what-the-emphasis-says), and keyboard focus is a separate
+mark — focus on a tab does not select it until it is activated. Each tab is as wide as its own name, so a
 pointer aimed at a name reaches the tab bearing it. When the Sidekick is the one
 showing, the pane holds its acknowledged chat, the one box its messages are typed
 into, and the [composer controls](#message-and-the-sidekick-tray).
@@ -1852,8 +1852,9 @@ inset — so the same rows fit, at the medium profile as well as the wide one.
 The reading has no window buttons or extra Tab stops. Wheel input and the
 reading's keyboard navigation move its content. Meaningful navigation controls
 keep their pane's surface, while Send, Stop, Apply, footer actions and drawer
-choices keep the draft's action surface. Focus is the
-[highlight surface with a bold, underlined label](#what-the-emphasis-says).
+choices keep the draft's action surface.
+[What the emphasis says](#what-the-emphasis-says) defines how each of them shows
+focus.
 
 Every shared column's body sits two cells in from its pane on each side: the
 Sidekick's chat viewport, composer and announcements; the
@@ -1900,15 +1901,15 @@ the controls from right to left, then `jump to latest`, **Answer Sidekick** and
 the waiting messages. Alt+Down walks back to Message.
 The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
-is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
+is grey (`#7b858d`) when released. On the fill focus puts behind it, it is dark
+and bold when pressed and grey (`#495259`) when released. Enter or Space toggles it
 where it has focus. It takes three cells — a blank cell, the glyph and one
 more — with no fill, so one blank cell separates the glyph from each button.
 Stop, Send and Enqueue are filled rectangles (`#151d21`) with one cell of fill
 on either side of the full title. The composer action ends the row. Stop
 Sidekick's title is coral (`#c3756e`). Send and Enqueue are light
 (`#e6ecf0`) with a message and remain visible, muted (`#495259`) and disabled
-when the composer is empty. Focus puts the highlight surface under a control's
-cells and changes none of its text, so nothing moves.
+when the composer is empty. Focus fills a control's own cells, so nothing moves.
 The box is a thin edge around the message, with no heading,
 label or focus styling of its own: the edge is the focus mark, cyan while Message
 holds focus and neutral grey when it does not. The message is drawn inside the
@@ -1916,7 +1917,8 @@ edge at the box's measured inner width. For editable-cell pointer focus, see
 [pointer focus on Sidekick](./sidekick.test.md#pointer-focus-on-sidekick)
 and [pointer focus on TODO](./sidekick.test.md#pointer-focus-on-todo).
 An empty message shows the muted placeholder `Send sidekick a message` in the
-first row. The placeholder never enters the message value. The first character typed replaces
+first row, behind the cell the caret takes, so it stays in place when focus
+arrives. The placeholder never enters the message value. The first character typed replaces
 the placeholder, and clearing the message brings it back without sending
 anything.
 
@@ -2199,7 +2201,7 @@ question stays unanswered and an unfinished entry stays unfinished.
 | --- | --- |
 | `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by the timeline on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
+| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher and, on its second row, the line under the open view. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2588,8 +2590,8 @@ row and follows the round bar directly whenever the bar is visible.
 
 At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
 state. At the narrow size it also holds the view switcher at its right end:
-Sessions, Rounds and Sidekick, in that order, with `*` before the view on the
-screen. The two cells after Sidekick stay free for the mark a waiting question puts
+Sessions, Rounds and Sidekick, in that order, with a line under the view on the
+screen, on a second row that belongs to the bar. The two cells after Sidekick stay free for the mark a waiting question puts
 there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
 is showing and whatever is waiting. It is reached first by Tab and by digit 9,
 while **XMD REPL** stays last in the cycle. The top bar says nothing about a
@@ -2717,23 +2719,44 @@ closes a header or opens the footer are different readings and are drawn
 differently. A header's own edge is a row of the screen, taken out of the band
 the title sits in and measured there, so a column with a title holds one row
 fewer of its reading than a column without one — and the timeline keeps its row
-at every supported size, because that edge is the header's and not the timeline's. None of this is needed to operate the screen. Where
-focus is stays legible as a bold, underlined label, and what the execution is
-doing and which of the two inputs you are typing into are said in text as well,
-so a terminal that ignores colour loses nothing you need. A text line of an answer
-form says it has focus with its edge and its caret, as the message box does with
-its border. The two pane tabs are the one exception: which of them is
-selected is their styling, because the heading of the reading you are looking at
-should not also spell out that you are looking at it. Which reading is showing is
-legible without colour from the pane itself — the Sidekick's body is the box its
-messages are typed into, and Bindings has none.
+at every supported size, because that edge is the header's and not the timeline's.
 
-Active tabs, selected links and focused controls share one blue highlight. The
-focused control has it across its measured width under a bold, underlined label —
-a text line of an answer form keeps its own fill instead — and nothing is written in front of that label. A selected control has the
-highlight without the underline, so focus on it is still visible, and it returns
-to that appearance as focus moves. The focus cue is the same after Tab, Shift+Tab
+A fill in the focus colour, cyan (`#7ed3e8`), means that a control has focus, and
+nothing else has that fill. What is open, chosen or current looks different:
+
+| Control | With focus | Current, without focus |
+| --- | --- | --- |
+| Tab, the narrow view switcher included | Cyan fill, dark bold name | Bright bold name, no fill, and a cyan line on the row below it |
+| Button or link, **Answer**, **Stop** and **Submit** included | Cyan fill, dark bold label | |
+| Round number | Cyan fill, dark bold number | Blue fill, bold number |
+| Row, such as a binding, a todo or a checkbox | Blue fill, bold text, a cyan edge in its first cell | Blue fill |
+| Value in an answer form | Blue fill, bold text, a cyan edge in its first cell | `◉` in cyan, no fill |
+| Text field in a form | A cyan edge, or a red one once its answer was refused, and the caret | |
+| Message box and Round editor | A cyan outline and the caret | |
+
+An open tab keeps its line while it has focus. A number that is both current and
+focused looks like any other focused number, and the Round pane's title says which
+Round is open. **Answer** and **Answer Sidekick** are amber (`#d3a347`) with dark
+bold text until they have focus. The cue is the same after Tab, Shift+Tab, a click
 and a direct shortcut.
+
+A fill covers one cell on each side of the label, and an edge takes the first cell
+of its row. A control keeps those cells free whether or not it has focus, so
+nothing moves when focus arrives or leaves. In colour, no label is underlined to
+show focus.
+
+`NO_COLOR` turns colour off. The screen writes no colour at all when the REPL
+starts with that variable set to anything but an empty value, and ordinary colour
+when it is unset or empty. It is read once, for the whole session, and it changes
+only this screen: not the text a command prints before or after it, and not the
+environment a document's commands get. A label with focus is then bold and
+underlined, on the label itself, while an open tab keeps its bold name and the
+line on the row below it. A focused row keeps the edge, a chosen value keeps its
+`◉`, and a caret or a selection swaps the terminal's own two colours, which is how
+a text field, the message box and the Round editor show focus. No size, row or
+column differs from the screen in colour. The REPL asks the terminal nothing
+about colour: one that ignores colour while `NO_COLOR` is unset gets the ordinary
+screen, where only bold text and the edge of a row are left to show focus.
 
 Source and JSON are read character by character. In a draft, in a read-only
 source row and in the source a question shows you, a heading, the characters that
@@ -2748,8 +2771,9 @@ is anything guessed at: a value is read as JSON because this product serialized
 one, not because some text happens to begin with a brace.
 
 A reading of this screen with the colour thrown away loses nothing it needs. An
-outcome is spelled `[ok]` or `[err]`, a selected row keeps its `*`, a focused
-control keeps its bold and underline, the round bar says `draft` while the editor is open, and every state the emphasis
+outcome is spelled `[ok]` or `[err]`, a selected row keeps its `*`, an open tab
+keeps the line under it, a focused control is bold and, with `NO_COLOR`,
+underlined, the round bar says `draft` while the editor is open, and every state the emphasis
 distinguishes is also said in words. The emphasis is how the screen is read
 quickly; the text is how it is read at all.
 
@@ -3102,8 +3126,8 @@ enough for every reading a badge can hold — including a cleanup wait, which sa
 two things at once — so an element settling cannot reflow the document beside
 it.
 
-In a completed Round or a recorded Sidekick receipt, Source and Output leave one blank row below their
-equal-width tabs and two cells of padding on each side. The first document row
+In a completed Round or a recorded Sidekick receipt, Source and Output leave one row below their
+equal-width tabs, which holds the line under the open one, and two cells of padding on each side. The first document row
 is two rows below the tabs. Text wraps across the pane interior minus four
 cells. The pane boundaries enclose the document and the tab labels identify it.
 

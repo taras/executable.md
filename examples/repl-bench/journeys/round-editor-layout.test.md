@@ -47,15 +47,15 @@
         <Terminal.WaitForText text="Pause" at={pause} />
         <Terminal.WaitForText text="Stop" at={stop} />
         <Terminal.WaitForText text="2 ⠋" at={number} />
-        {/* Submit's button has one cell of fill after its text, and Stop has none */}
-        <AssertEquals actual={send.column + "Submit".length + 1} expected={stop.column + "Stop".length} msg="Submit and Stop end together" />
+        {/* Each button has one cell of fill after its text */}
+        <AssertEquals actual={send.column + "Submit".length + 1} expected={stop.column + "Stop".length + 1} msg="Submit and Stop end together" />
         <Terminal.Screenshot name={"editing-running-" + size.join("x")} />
 
         {/* An earlier Round, and back to the same draft and caret */}
         <Terminal.Key key="ArrowLeft" />
         <Terminal.Click at={earlier} />
         <Terminal.WaitForText text="New round draft" present={false} />
-        <Terminal.WaitForText text="› Round 1" row={1} />
+        <Terminal.WaitForText text="› Round 1" row={size[0] === 72 ? 2 : 1} />
         <Terminal.WaitForText text="● Round 2" at={title} />
         <Terminal.WaitForText text="+ New Round" at={open} />
         <Terminal.WaitForText text="2 ⠋" at={number} />
@@ -144,12 +144,12 @@
     <XMD.Repl columns={160} rows={36} resume={seed.resume} waitTimeout="20s">
       <Each in={[[160,36],[120,30],[72,20]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
-        <Terminal.WaitForText text="479 ✓" at={{row:size[1]-1,column:size[0]-5}} />
+        <Terminal.WaitForText text="479 ✓" at={{row:size[1]-1,column:size[0]-6}} />
         <Terminal.Screenshot name={"timeline-idle-" + size.join("x")} />
       </Each>
       <Repl.Focus.Draft />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="479 ✓" at={{row:19,column:67}} />
+      <Terminal.WaitForText text="479 ✓" at={{row:19,column:66}} />
       <Terminal.Type text={"\x60\x60\x60sh exec\nwhile [ ! -f loaded ]; do sleep 0.05; done\n\x60\x60\x60"} />
       <Terminal.WaitForText text="Submit" as="submit" />
       <Terminal.Click at={submit} />
@@ -160,12 +160,12 @@
       <Each in={[[72,20],[120,30],[160,36]]} let="size">
         <Terminal.Resize columns={size[0]} rows={size[1]} />
         <Terminal.WaitForText text="│ Next van" />
-        <Terminal.WaitForText text="480 ⠋" at={{row:size[1]-1,column:size[0]-14}} endOfLine={true} />
+        <Terminal.WaitForText text="480 ⠋" at={{row:size[1]-1,column:size[0]-15}} endOfLine={true} />
         <Terminal.WaitForText text="Stop" row={size[1] - 2} />
         <Terminal.Screenshot name={"timeline-running-" + size.join("x")} />
       </Each>
       <File path="loaded">yes</File>
-      <Terminal.WaitForText text="480 ✓" at={{row:35,column:155}} />
+      <Terminal.WaitForText text="480 ✓" at={{row:35,column:154}} />
       <Terminal.WaitForText text="│ Next van" />
     </XMD.Repl>
   </TempDir>

@@ -124,6 +124,9 @@ import {
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
   workspaceBodyRows,
+  workspaceTopRows,
+  DRAWER_INSET,
+  formRowProps,
   TAB_GAP,
   TAB_INSET,
   BUTTON_GAP,
@@ -156,10 +159,16 @@ import {
   scrolled,
 } from "./layout-admission.ts";
 import type { ReplAdmission, ReplWindow } from "./layout-admission.ts";
-import { ORDINARY, REPL_PALETTE, styleOf, terminalColour } from "./presentation-style.ts";
+import {
+  controlStyle,
+  ORDINARY,
+  REPL_PALETTE,
+  styleOf,
+  terminalColour,
+} from "./presentation-style.ts";
 import type { EntryRestoreProgress } from "./paged-history.ts";
 import { placeScreen } from "./screen-regions.ts";
-import type { ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
+import type { ReplControlKind, ReplPresentationRole, ReplRowStyle } from "./presentation-style.ts";
 import { firstTextLine, jsonRuns, sourceRuns, trimLeadingBlankLines } from "./presentation-text.ts";
 import { HEAD_LABELS, NO_NAVIGATION, numbered } from "./navigation.ts";
 import { entryKey } from "./entries.ts";
@@ -266,6 +275,7 @@ import {
   fieldLabel,
   FIELD_EDGE,
   fieldText,
+  controlRoomOf,
   controlText,
   LINE,
   REFUSAL,
@@ -6954,26 +6964,37 @@ function row(
     readonly claim?: string | undefined;
     /** What this row's label is made of, where it is made of more than one thing. */
     readonly runs?: readonly ReplTokenRun[];
-    /** Whether this control is drawn as a filled button, with a one-cell marker. */
+    /** Whether this control is drawn as a filled button, with one cell in front of its label. */
     readonly button?: true;
+    /** Whether this control is as wide as its label and the cell on each side of it. */
+    readonly inline?: true;
+    /** What kind of control this is, where being a button or a row does not say. */
+    readonly kind?: ReplControlKind;
+    /** Whether its label starts one cell in, on a row as wide as its pane. */
+    readonly near?: true;
     readonly personRule?: boolean;
-    /** Whether its label starts at the row's own first cell. */
-    readonly flush?: true;
   } = {},
 ): Described {
   const claims = options.focus === true || options.claim === key;
-  // The cells in front of the label are their own stretch, so focus underlines
-  // the label alone.
+  // The cells around the label are their own stretches, so focus emphasizes the
+  // label alone.
+  const inline = options.inline === true;
   const prefix =
-    options.flush === true ? "" : controlText("", options.button === true, options.personRule);
+    inline || options.button === true || options.near === true || options.personRule === true
+      ? " "
+      : "  ";
   const runs = tokenRuns([
-    { text: options.personRule === true ? prefix[0]! : prefix, token: "control-room" },
+    { text: prefix, token: "control-room" },
     ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
     ...(options.runs ?? [{ text: label, token: style.role }]),
+    ...(inline ? [{ text: " ", token: "control-room" as const }] : []),
   ]);
   return {
     key,
-    style,
+    style: controlStyle(
+      style,
+      options.kind ?? (inline || options.button === true ? "button" : "row"),
+    ),
     runs,
     description: describeNode<ReplAction>({
       key,
@@ -6982,8 +7003,9 @@ function row(
         label,
         ...select,
         ...(options.button === true ? { button: true } : {}),
+        ...(inline ? { inline: true } : {}),
+        ...(options.near === true ? { near: true } : {}),
         ...(options.personRule === true ? { personRule: true } : {}),
-        ...(options.flush === true ? { flush: true } : {}),
       },
       ...(claims ? { focus: true } : {}),
     }),
@@ -7422,6 +7444,9 @@ function sameJson(left: Json, right: Json): boolean {
 function selected(on: boolean): string {
   return on ? "* " : "  ";
 }
+
+/** How a tab is described: as wide as its name, with a line under the open one. */
+const VIEW_TAB = Object.freeze({ inline: true, kind: "tab" } as const);
 
 /** What follows a tab's label while the Sidekick asks something behind it. */
 const QUESTION_MARK = " ?";
@@ -7951,7 +7976,7 @@ function field(
   ]);
   return {
     key,
-    style,
+    style: controlStyle(style, "row"),
     runs,
     description: describeNode<ReplAction>({
       key,
@@ -8137,14 +8162,19 @@ function restoreRows(view: ReplView, restore: ReplRestoreView): readonly Describ
       write(`failure:diagnostic:${index}`, text, "source");
     }
     items.push(
-      row("refusal:failure:retry", "[Retry]", { select: "retry-restore" }, styleOf("action")),
+      row("refusal:failure:retry", "[Retry]", { select: "retry-restore" }, styleOf("action"), {
+        inline: true,
+      }),
       row(
         "refusal:failure:show-error",
         "[Show error details]",
         { select: "show-restore-error" },
         styleOf("action"),
+        { inline: true },
       ),
-      row("refusal:failure:quit", "[Quit]", { select: "exit" }, styleOf("action")),
+      row("refusal:failure:quit", "[Quit]", { select: "exit" }, styleOf("action"), {
+        inline: true,
+      }),
     );
   }
   return items;
@@ -8180,6 +8210,7 @@ function sidekickNoticeRows(view: ReplView, reason: readonly string[] = []): rea
         turn: notice.turn,
       },
       styleOf("action"),
+      { inline: true },
     ),
     ...reason.map((text, index) => line(`notice:reason:${index}`, text, styleOf("output"))),
     line("notice:help", "Click X or press Esc", styleOf("metadata")),
@@ -8258,13 +8289,10 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // sentence instead, which is the one thing it can offer.
     if (profileFor(view.size) !== "too-small") {
       items.push(
-        row(
-          "footer:exit",
-          "[exit]",
-          { select: "exit" },
-          styleOf("action"),
-          view.state.route.at === undefined ? { focus: true } : {},
-        ),
+        row("footer:exit", "[exit]", { select: "exit" }, styleOf("action"), {
+          inline: true,
+          ...(view.state.route.at === undefined ? { focus: true } : {}),
+        }),
       );
     }
     return { items, rows: items };
@@ -8316,19 +8344,25 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // they cannot reach. Both controls are described at every size; the route
   // decides which outlet's rows follow them, never whether they exist.
   const inspected = state.route.at !== undefined;
+  // The staged narrow frame draws these as the tabs of its top bar.
+  const switching = narrow && workspace !== undefined;
+  const sessionsOpen = routed === "sessions" && !(narrow && showSidekick);
+  const roundsOpen = routed === "entries" && !(narrow && showSidekick);
+  const viewStyle = (open: boolean): ReplRowStyle =>
+    styleOf(switching && !open ? "metadata" : "pane-heading", { selected: open });
   const toSessions = row(
     "sessions:heading",
-    `${selected(routed === "sessions" && !(narrow && showSidekick))}Sessions`,
+    switching ? "Sessions" : `${selected(sessionsOpen)}Sessions`,
     { select: "surface", surface: "sessions" },
-    styleOf("pane-heading", { selected: routed === "sessions" && !(narrow && showSidekick) }),
-    narrow && workspace !== undefined ? { button: true } : {},
+    viewStyle(sessionsOpen),
+    switching ? VIEW_TAB : {},
   );
   const toEntries = row(
     "entries:heading",
-    `${selected(routed === "entries" && !(narrow && showSidekick))}Rounds`,
+    switching ? "Rounds" : `${selected(roundsOpen)}Rounds`,
     { select: "surface", surface: "entries" },
-    styleOf("pane-heading", { selected: routed === "entries" && !(narrow && showSidekick) }),
-    narrow && workspace !== undefined ? { button: true } : {},
+    viewStyle(roundsOpen),
+    switching ? VIEW_TAB : {},
   );
   // The way between surfaces belongs to neither of them. A narrow frame mounts
   // one outlet, so both controls are described there whichever composition is
@@ -8339,7 +8373,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // In a narrow frame the two share the top bar with Sidekick. In a sidebar each
   // heading stays with the list it names, which is where a reader looks for it.
   if (narrow) {
-    const label = `${selected(showSidekick)}Sidekick`;
+    const label = switching ? "Sidekick" : `${selected(showSidekick)}Sidekick`;
     const asks = workspace !== undefined && !showSidekick && askingOutOfSight(view);
     items.push(toEntries);
     items.push(
@@ -8347,10 +8381,10 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         "surface:sidekick",
         asks ? label + QUESTION_MARK : label,
         { select: "pane", pane: "sidekick" },
-        styleOf("pane-heading", { selected: showSidekick }),
+        viewStyle(showSidekick),
         {
-          ...(workspace === undefined ? {} : { button: true }),
-          ...(asks ? { runs: askingRuns(label, "pane-heading") } : {}),
+          ...(switching ? VIEW_TAB : {}),
+          ...(asks ? { runs: askingRuns(label, "metadata") } : {}),
         },
       ),
     );
@@ -8473,7 +8507,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
               entry: entry === tab,
             },
             styleOf(active ? "pane-heading" : "metadata", { selected: active }),
-            { claim, button: true },
+            { claim, ...VIEW_TAB },
           ),
         );
       }
@@ -8493,7 +8527,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           { select: "pane", pane: tab.pane },
           styleOf(role, { selected: tab.active }),
           {
-            ...(workspace === undefined ? {} : { button: true }),
+            ...VIEW_TAB,
             ...(waiting && workspace !== undefined ? { runs: askingRuns(tab.label, role) } : {}),
           },
         ),
@@ -8569,6 +8603,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
               ? { select: "read-receipt", tab }
               : { select: "read-round", entry: entry!.key, tab },
             styleOf(active ? "pane-heading" : "metadata", { selected: active }),
+            VIEW_TAB,
           ),
         );
       }
@@ -8632,6 +8667,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
           view.detachable === true ? "[detach]" : "[exit]",
           { select: "exit" },
           styleOf("action"),
+          { inline: true },
         )
       : row(
           DETAILS_BUTTON,
@@ -8670,7 +8706,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const pausing = live.pausable ? expansionState(live.expansion) : preparingState(live.preparing);
   if (workspace === undefined && pausing !== undefined) {
     if (offering("footer:pause")) {
-      items.push(row("footer:pause", "[pause]", { select: "pause" }, styleOf("action")));
+      items.push(
+        row("footer:pause", "[pause]", { select: "pause" }, styleOf("action"), { inline: true }),
+      );
     }
     // The state is what expansion is doing, and it is plain text: not part of
     // the button's label, which would rename a control out from under whoever
@@ -8686,7 +8724,11 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     // preparation holds nothing either: there is no entry yet, so there is no
     // continuation for Continue to release.
     if (live.pausable && live.expansion === "paused" && offering("footer:continue")) {
-      items.push(row("footer:continue", "[continue]", { select: "continue" }, styleOf("action")));
+      items.push(
+        row("footer:continue", "[continue]", { select: "continue" }, styleOf("action"), {
+          inline: true,
+        }),
+      );
     }
   }
   // A live request held back because a person is in the middle of typing is
@@ -8699,6 +8741,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         PERMISSION_CONTROL,
         { select: "permission", request: requested.key },
         styleOf("waiting"),
+        { inline: true },
       ),
     );
   }
@@ -8721,7 +8764,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
         { select: "live-elicit" },
         // What it announces is a question nobody has answered yet, which is why
         // it reads as waiting rather than as one more way out of the screen.
-        styleOf("waiting"),
+        styleOf(workspace === undefined ? "waiting" : "answer-title"),
         { claim, ...(workspace === undefined ? {} : { button: true }) },
       ),
     );
@@ -8791,7 +8834,9 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     const editing = roundEditorVisible(view) && !workCovered;
     if (roundPane && !editing) {
       items.push(
-        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action")),
+        row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action"), {
+          inline: true,
+        }),
       );
     }
     if (showEntry || workCovered) {
@@ -10649,7 +10694,7 @@ export function answerSidekickRow(view: ReplView): boolean {
 function questionRect(view: ReplView): ReplBounds {
   const { size } = view;
   return profileFor(size) === "narrow"
-    ? { x: 0, y: 1, width: size.columns, height: size.rows - 2 }
+    ? { x: 0, y: workspaceTopRows(size), width: size.columns, height: workspaceBodyRows(size) }
     : inspectionRect(view);
 }
 
@@ -10671,7 +10716,12 @@ function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBoun
     return { x, y: 1, width, height: size.rows - 2 - below };
   }
   if (kind === "event") {
-    return { x: 0, y: 2, width: size.columns, height: Math.max(4, size.rows - 3 - below) };
+    return {
+      x: 0,
+      y: workspaceTopRows(size) + 1,
+      width: size.columns,
+      height: Math.max(4, workspaceBodyRows(size) - 1 - below),
+    };
   }
   const height = Math.floor(size.rows * 0.6);
   return { x: 0, y: size.rows - height - 1, width: size.columns, height };
@@ -10774,7 +10824,7 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   if (rect === undefined || !workspace) {
     return rect;
   }
-  const top = Math.max(rect.y, 1 + (context.headerRefusal?.length ?? 0));
+  const top = Math.max(rect.y, workspaceTopRows(view.size) + (context.headerRefusal?.length ?? 0));
   return { ...rect, y: top, height: Math.max(0, rect.y + rect.height - top) };
 }
 
@@ -10870,6 +10920,7 @@ function drawerFor(
         "[refresh]",
         { select: "configure-refresh" },
         styleOf("action"),
+        { inline: true },
       ),
     );
   }
@@ -10890,7 +10941,9 @@ function drawerFor(
             { button: true },
           )
         : configuring
-          ? row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action"))
+          ? row("drawer:sidekick:stop", "[stop]", { select: "stop-sidekick" }, styleOf("action"), {
+              inline: true,
+            })
           : undefined;
   if (stop !== undefined && configuring) {
     rows.push(stop);
@@ -10905,6 +10958,7 @@ function drawerFor(
         "[Permission requested]",
         { select: "permission", request: requested.key },
         styleOf("waiting"),
+        { inline: true },
       ),
     );
   }
@@ -10945,7 +10999,7 @@ function drawerFor(
             ? { select: "close" }
             : { select: "sidekick-question-close" },
         styleOf(answering ? "button-title" : "action"),
-        answering ? { button: true } : {},
+        answering ? { button: true } : { inline: true },
       ),
     );
   }
@@ -11579,7 +11633,7 @@ function formContent(
                 ? { select: "form-field", field: one.name }
                 : { select: "sidekick-form-field", field: one.name, question: asking },
               styleOf("form-label"),
-              { runs: named, flush: true },
+              { runs: named, near: true },
             )
           : line(naming, runText(named), styleOf("form-label"), named),
     });
@@ -11752,7 +11806,7 @@ function choiceRows(
           ...(option === enters ? { enters: true } : {}),
         },
         styleOf("form-option"),
-        { runs, flush: true },
+        { runs, near: true },
       ),
       ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
     };
@@ -12030,7 +12084,9 @@ function configureContent(
             first,
             { select: "configure-model", model: choice.id },
             styleOf("configure-model", { selected: held.model === choice.id }),
-            { button: true },
+            // An option rather than a button, so focus leaves the chosen one's
+            // own look in place.
+            { button: true, kind: "row" },
           ),
         ],
         modelWidth,
@@ -12096,7 +12152,7 @@ function configureContent(
             label,
             { select: "configure-effort", effort: level.id },
             styleOf(held.effort === level.id ? "configure-effort-active" : "action-label"),
-            { button: true },
+            { button: true, kind: "row" },
           ),
         );
         used += cells;
@@ -13882,11 +13938,8 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
     return fieldText(prompt, text);
   }
   const label = typeof named?.["label"] === "string" ? named["label"] : "";
-  if (component === SELECT_ROW && named?.["flush"] === true) {
-    return label;
-  }
   if (component === SELECT_ROW) {
-    return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
+    return controlText(label, controlRoomOf(named));
   }
   return label;
 }
@@ -13963,7 +14016,14 @@ function drawerFrame(
         ...(spaced ? [gap("above")] : []),
         ...body,
         gap("below"),
-        ...drawerActions(actions.filter((one) => one.key !== "drawer:close")),
+        ...drawerActions(actions.filter((one) => one.key !== "drawer:close")).map((one) =>
+          box({
+            id: `${one.id}:row`,
+            region: "drawer",
+            props: formRowProps(undefined),
+            children: [one],
+          }),
+        ),
       ],
     }),
   ];
@@ -14075,6 +14135,8 @@ function drawerBoxes(
   candidates: readonly ReplCandidate[],
   width: number | undefined,
   editors: ReplPresentationContext["editors"],
+  /** Whether these are the rows of an answer form, which keep a cell in front of them. */
+  form: boolean,
 ): ReplBox[] {
   const boxes: ReplBox[] = [];
   const drawerGroups = new Map<string, ReplCandidate[]>();
@@ -14095,13 +14157,29 @@ function drawerBoxes(
         group.push(candidate);
       }
     } else {
-      boxes.push(
-        rowBox(
-          candidate,
-          "drawer",
-          candidate.style.role === "form-value" ? fieldWidth(candidate.key, width, editors) : width,
-        ),
+      const filled = candidate.style.role === "form-value";
+      const one = rowBox(
+        candidate,
+        "drawer",
+        filled ? fieldWidth(candidate.key, width, editors) : width,
       );
+      if (!form) {
+        boxes.push(one);
+      } else if (filled) {
+        // Its fill starts at the field's own edge, not in the cell before it.
+        boxes.push(
+          box({
+            id: `${one.id}:row`,
+            region: "drawer",
+            props: formRowProps(width),
+            children: [one],
+          }),
+        );
+      } else if (candidate.style.control === "row") {
+        boxes.push(box({ ...one, props: rowProps(width && width + DRAWER_INSET) }));
+      } else {
+        boxes.push(box({ ...one, props: formRowProps(width) }));
+      }
     }
   }
   return boxes.map((one) => {
@@ -15093,15 +15171,23 @@ export function presentationFor(
   const [title] = of("drawer-title");
   if (rect !== undefined && title !== undefined) {
     const id = `box:${DRAWER_WINDOW}:viewport`;
+    const kind = drawerKind(of("drawer-actions"));
+    const form = kind === "form";
     viewports.push(
-      Object.freeze({ id, region: "drawer", window: DRAWER_WINDOW, owner: "viewport:drawer" }),
+      Object.freeze({
+        id,
+        region: "drawer",
+        window: DRAWER_WINDOW,
+        owner: "viewport:drawer",
+        ...(form ? { gutter: DRAWER_INSET } : {}),
+      }),
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
     columns.push(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture, drawerKind(of("drawer-actions"))),
+        props: drawerLayerProps(rect, context.capture, kind),
         children: drawerFrame(
           title,
           of("drawer-actions"),
@@ -15110,7 +15196,7 @@ export function presentationFor(
               id,
               region: "drawer",
               props: viewportProps(),
-              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors, form),
             }),
           ],
           context.widths?.drawer,
@@ -16700,7 +16786,7 @@ function workspaceHeadings(
         styleOf(activeTab === "sessions" ? "pane-heading" : "metadata", {
           selected: activeTab === "sessions",
         }),
-        { button: true, claim },
+        { ...VIEW_TAB, claim },
       ),
     );
     items.push(
@@ -16711,7 +16797,7 @@ function workspaceHeadings(
         styleOf(activeTab === "transcript" ? "pane-heading" : "metadata", {
           selected: activeTab === "transcript",
         }),
-        { button: true, claim },
+        { ...VIEW_TAB, claim },
       ),
     );
     if (activeTab === "transcript" && view.state.route.session !== undefined) {
@@ -16733,6 +16819,7 @@ function workspaceHeadings(
       items.push(line("transcript:filter:label", fitted, styleOf("output"), runs));
       items.push(
         row("transcript:filter:clear", "Clear", { select: "all-sessions" }, styleOf("action"), {
+          inline: true,
           claim,
         }),
       );
@@ -16744,7 +16831,7 @@ function workspaceHeadings(
           "jump to latest",
           { select: "jump-transcript-latest" },
           styleOf("pane-heading", { selected: true }),
-          { claim },
+          { inline: true, claim },
         ),
       );
     }
@@ -16762,6 +16849,7 @@ function workspaceHeadings(
           view.state.packetOpen === receipt.key ? "File result" : "Recorded packet",
           { select: "receipt-packet" },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
@@ -16777,6 +16865,7 @@ function workspaceHeadings(
           `Round ${linked.round} ›`,
           { select: "scope", scopes: [linked.key], fromReceipt: true },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
@@ -16788,6 +16877,7 @@ function workspaceHeadings(
           `Next link (${index + 1}/${receipt.entries.length})`,
           { select: "next-receipt-link", entry: next.key },
           styleOf("action"),
+          { inline: true },
         ),
       );
     }
@@ -16798,12 +16888,15 @@ function workspaceHeadings(
     view.state.receiptReturn.entry === view.state.route.scopes[0]
   ) {
     items.push(
-      row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action")),
+      row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action"), {
+        inline: true,
+      }),
     );
   }
   if (view.state.conversationReturn !== undefined && view.state.inspection?.kind !== "event") {
     items.push(
       row("work:back", "‹ Back", { select: "return-from-conversation" }, styleOf("action"), {
+        inline: true,
         claim: focusClaim(view),
       }),
     );
@@ -16816,6 +16909,7 @@ function workspaceHeadings(
         "› No Round yet",
         { select: "reveal", key: "work:crumbs" },
         styleOf("metadata"),
+        { inline: true },
       ),
     );
     return items;
@@ -16876,7 +16970,7 @@ function workspaceHeadings(
           ...(trail ? { occurrence: trail[at].key } : {}),
         },
         styleOf("metadata"),
-        { runs: part.runs },
+        { inline: true, runs: part.runs },
       ),
     );
   }
@@ -16890,7 +16984,7 @@ function workspaceHeadings(
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
         : { select: "reveal", key: "work:crumbs" },
       styleOf("metadata"),
-      { claim: focusClaim(view), runs: innermost.runs },
+      { inline: true, claim: focusClaim(view), runs: innermost.runs },
     ),
   );
   const position = readingRound
@@ -17526,7 +17620,7 @@ function sidekickTabDescriptions(
                   tabText(control.label),
                   { ...selection, activate: item.trailing?.[control.name] },
                   styleOf("navigate"),
-                  options,
+                  { ...options, inline: true },
                 ),
               );
             }
@@ -17687,6 +17781,7 @@ function workspaceControls(
                 name: "Remove message",
               },
               styleOf("metadata"),
+              { inline: true },
             ),
             reveal,
           ),
@@ -17700,7 +17795,7 @@ function workspaceControls(
         "sidekick:answer",
         "Answer Sidekick",
         { select: "sidekick-question", question: reading.question.key },
-        styleOf("waiting"),
+        styleOf("answer-title"),
         { button: true, ...(claim === "sidekick:answer" ? { focus: true } : {}) },
       ),
     );
@@ -17710,7 +17805,9 @@ function workspaceControls(
     context.admission.windows.get(SIDEKICK_WINDOW)?.more === true
   ) {
     items.push(
-      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate")),
+      row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate"), {
+        inline: true,
+      }),
     );
   }
   // Described in the order drawn, which is the order the keyboard walks: the
@@ -17766,6 +17863,7 @@ function workspaceControls(
         "[Resume queue]",
         { select: "resume-sidekick-queue" },
         styleOf("navigate"),
+        { inline: true },
       ),
     );
   }
@@ -17792,10 +17890,7 @@ function workspaceControls(
     }
     if (at === 0 && state.message.length === 0) {
       const focused = (claim ?? view.focused) === "sidekick:message";
-      const runs = tokenRuns([
-        ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-        { text: MESSAGE_PLACEHOLDER, token: "metadata" },
-      ]);
+      const runs = placeholderRuns(MESSAGE_PLACEHOLDER, focused);
       items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
     } else {
       items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
@@ -17806,6 +17901,14 @@ function workspaceControls(
 
 /** What an empty Sidekick composer shows. Presentation only: never part of the message. */
 const MESSAGE_PLACEHOLDER = "Send sidekick a message";
+
+/** An empty box's hint, behind the cell its caret takes, so focus does not move the hint. */
+function placeholderRuns(hint: string, focused: boolean): readonly ReplTokenRun[] {
+  return tokenRuns([
+    { text: " ", token: focused ? "caret" : "metadata" },
+    { text: hint, token: "metadata" },
+  ]);
+}
 
 /** Format, or the undo standing in its place until the draft next changes. */
 function formatControl(view: ReplView): Described {
@@ -17844,6 +17947,7 @@ function roundControls(view: ReplView): readonly Described[] {
         paused ? "Resume" : "Pause",
         { select: paused ? "continue" : "pause" },
         styleOf(stopping ? "metadata" : "action"),
+        { inline: true },
       ),
     );
   }
@@ -17854,6 +17958,7 @@ function roundControls(view: ReplView): readonly Described[] {
         "Stop",
         { select: "stop-entry", entry: open.key },
         styleOf("failed-outcome"),
+        { inline: true },
       ),
     );
   }
@@ -17862,7 +17967,9 @@ function roundControls(view: ReplView): readonly Described[] {
 
 function draftActions(view: ReplView): readonly Described[] {
   return [
-    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action")),
+    row("draft:close", "Discard", { select: "close-round-draft" }, styleOf("action"), {
+      inline: true,
+    }),
     view.state.draft.length === 0
       ? line("draft:send", " Submit ", styleOf("metadata"))
       : row("draft:send", "Submit", { select: "submit-draft" }, styleOf("button-title"), {
@@ -17884,7 +17991,7 @@ function workspaceDraft(
     const beside =
       permissionRequested(view) === undefined || modalOpen(view)
         ? 0
-        : controlText(PERMISSION_CONTROL).length + WORKSPACE_DRAFT_GAP;
+        : controlText(PERMISSION_CONTROL, "both").length + WORKSPACE_DRAFT_GAP;
     const room = roundFooterWidth(context.widths?.surface);
     const runs =
       status === undefined
@@ -17911,10 +18018,7 @@ function workspaceDraft(
     );
     for (const [at, own] of (context.draft ?? [""]).entries()) {
       if (at === 0 && view.state.draft.length === 0) {
-        const runs = tokenRuns([
-          ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-          { text: "Executable Markdown", token: "metadata" },
-        ]);
+        const runs = placeholderRuns("Executable Markdown", focused);
         items.push(line("draft:placeholder", runText(runs), styleOf("draft"), runs));
       } else {
         items.push(line(`draft:value:${at}`, own, styleOf("draft"), sourceRuns(own)));
@@ -18081,8 +18185,12 @@ function historyPage(
 
 function historyControl(item: HistoryItem, claim?: string): Described {
   return item.action
-    ? row(item.key, item.label, item.action, item.style, { claim })
-    : line(item.key, "  " + item.label, item.style);
+    ? row(item.key, item.label, item.action, item.style, {
+        claim,
+        inline: true,
+        kind: item.key.startsWith("rail:round:") ? "number" : "button",
+      })
+    : line(item.key, controlText(item.label, "both"), controlStyle(item.style, "number"));
 }
 
 /** The cells the timeline keeps free at its right end while a Round is at work. */
@@ -18397,19 +18505,54 @@ const WORKSPACE_HEADERS: readonly {
  * Whether a control is a filled button whose cells are its characters: one cell
  * of fill in front of the label, and one after it that this row states.
  */
-function statedButton(key: string, text: string): boolean {
+function statedButton(key: string): boolean {
   return (
     key === DETAILS_BUTTON ||
     key === USAGE_CONTROL ||
     key === "footer:asked" ||
-    key === "sidekick:answer" ||
-    key === "sessions:heading" ||
-    key === "entries:heading" ||
-    key === "surface:sidekick" ||
-    key.startsWith("conversation:tab:") ||
-    key.startsWith("tab:") ||
-    (key.startsWith(SIDEKICK_TAB_HEADER) && /^[ -~]+$/.test(text))
+    key === "sidekick:answer"
   );
+}
+
+/** Whether every character of this text is one cell wide. */
+function singleCells(text: string): boolean {
+  return /^[ -~]*$/.test(text);
+}
+
+/** The cells in front of the Round pane's `Source` tab. */
+const ROUND_TAB_INSET = BODY_GUTTER - 1;
+
+/** The keys of the Round pane's own buttons, below its reading. */
+const ROUND_BUTTONS: ReadonlySet<string> = new Set(["draft:new", "draft:pause", "draft:stop"]);
+
+/**
+ * The line under the open one of a row of tabs, `room` cells into that row.
+ *
+ * It takes the row below the tabs, so the label above it is free to show focus.
+ */
+function openTabLine(
+  id: string,
+  region: ReplRegion | undefined,
+  tabs: readonly { readonly text: string; readonly style: ReplRowStyle | undefined }[],
+  gap: (at: number) => number,
+  inset: number,
+): ReplBox {
+  let before = inset;
+  let text = "";
+  for (const [at, tab] of tabs.entries()) {
+    if (tab.style?.selected === true) {
+      text = " ".repeat(before + 1) + "━".repeat(tab.text.trim().length);
+      break;
+    }
+    before += tab.text.length + gap(at);
+  }
+  return box({
+    id,
+    ...(region === undefined ? {} : { region }),
+    props: statedPartProps(text.length),
+    text,
+    style: styleOf("tab-line"),
+  });
 }
 
 export const SELECTOR_MARK = " \u25be";
@@ -18518,10 +18661,7 @@ export function workspaceHeaderLines(
     screen.rows.map((one) => {
       const read = readDescription(one.description);
       const text = measurementTextOf(read.component, read.input);
-      return [
-        one.key,
-        one.key === "work:follow" || statedButton(one.key, text) ? text + " " : text,
-      ];
+      return [one.key, one.key === "work:follow" || statedButton(one.key) ? text + " " : text];
     }),
   );
   const present = (keys: readonly string[]): readonly string[] =>
@@ -18665,13 +18805,15 @@ function workspacePresentation(input: {
       region,
       // Fixed panel labels contain only single-cell glyphs; fit can leave fractional widths.
       props:
-        candidate.key === "work:follow" || statedButton(candidate.key, candidate.text)
+        candidate.key === "work:follow" || statedButton(candidate.key)
           ? { ...statedPartProps(candidate.text.length + 1), bg: BUTTON_PROPS.bg }
-          : candidate.button === true
-            ? BUTTON_PROPS
-            : candidate.key.startsWith("footer:")
-              ? statedPartProps(candidate.text.length)
-              : fittedPartProps(surface),
+          : candidate.style.control === "tab" && singleCells(candidate.text)
+            ? statedPartProps(candidate.text.length)
+            : candidate.button === true
+              ? BUTTON_PROPS
+              : candidate.key.startsWith("footer:")
+                ? statedPartProps(candidate.text.length)
+                : fittedPartProps(surface),
       text: candidate.text,
       control: candidate.control,
       style: candidate.style,
@@ -18707,7 +18849,10 @@ function workspacePresentation(input: {
               id: `box:${region}:${one.key}`,
               key: one.key,
               region,
-              props: statedPartProps(cells),
+              props: {
+                ...statedPartProps(cells),
+                ...(ROUND_BUTTONS.has(one.key) ? { bg: BUTTON_PROPS.bg } : {}),
+              },
               text: one.text,
               control: one.control,
               style: one.style,
@@ -18726,6 +18871,23 @@ function workspacePresentation(input: {
    * than an overlay.
    */
   const headerRows = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
+    const rows = headerParts(id, region, surface);
+    if (rows.length === 0 || (id !== "transcript" && id !== "conversation")) {
+      return rows;
+    }
+    const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
+    const tabs = headerKeysOf(spec?.left ?? [], candidates).flatMap(byKey);
+    const asking = id === "conversation" && tabs.length > 1 && askingOutOfSight(view);
+    const line = openTabLine(
+      `${rows[0].id}:open`,
+      region,
+      tabs,
+      (at) => (asking && at === 0 ? 0 : (spec?.gap ?? 0)),
+      TAB_INSET,
+    );
+    return [rows[0], line, ...rows.slice(1)];
+  };
+  const headerParts = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
     const spec = WORKSPACE_HEADERS.find((header) => header.id === id);
     if (spec === undefined) {
       return [];
@@ -18901,7 +19063,8 @@ function workspacePresentation(input: {
       box({
         id: `${body}:gutter`,
         region,
-        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 1, inside),
+        // The open tab's line stands in the blank row above the body.
+        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
             id: body,
@@ -18979,29 +19142,46 @@ function workspacePresentation(input: {
       opening.length + controls.length === 0
         ? []
         : [...opening, spacer("box:round-bar:space", region), ...controls];
+    const roundTabs = inside !== undefined && of("round-tabs").length > 0;
     const reading = [
       ...headerRows("work", region, header),
-      ...(inside === undefined || of("round-tabs").length === 0
+      ...(!roundTabs
         ? []
         : [
             box({
               id: "box:round-tabs",
               region,
               props: partsRowProps(1, 0, inside),
-              children: of("round-tabs").map((candidate, index) =>
-                rowBox(
-                  candidate,
+              children: [
+                // A tab keeps one cell in front of its name, so one more puts the
+                // name in the column the reading under it starts in.
+                box({
+                  id: "box:round-tabs:gutter",
                   region,
-                  index === 0 ? Math.floor(inside / 2) : Math.ceil(inside / 2),
-                  candidate.style.selected ? REPL_PALETTE.paneHeaderSurface : undefined,
+                  props: statedPartProps(ROUND_TAB_INSET),
+                }),
+                ...of("round-tabs").map((candidate, index) =>
+                  rowBox(
+                    candidate,
+                    region,
+                    index === 0 ? Math.floor(inside / 2) : Math.ceil(inside / 2) - ROUND_TAB_INSET,
+                  ),
                 ),
-              ),
+              ],
             }),
+            openTabLine(
+              "box:round-tabs:open",
+              region,
+              of("round-tabs"),
+              (at) =>
+                (at === 0 ? Math.floor(inside / 2) : 0) - (of("round-tabs")[at]?.text.length ?? 0),
+              ROUND_TAB_INSET,
+            ),
           ]),
       box({
         id: `${body}:gutter`,
         region,
-        props: workspaceBodyProps(BODY_GUTTER, 1, inside),
+        props: workspaceBodyProps(BODY_GUTTER, roundTabs ? 0 : 1, inside),
         children: [
           box({
             id: body,
@@ -19025,10 +19205,7 @@ function workspacePresentation(input: {
             box({
               id: "box:round-editor:heading",
               region,
-              props: headerRowProps(
-                room,
-                focused ? REPL_PALETTE.highlightSurface : REPL_PALETTE.paneHeaderSurface,
-              ),
+              props: headerRowProps(room, REPL_PALETTE.paneHeaderSurface),
               text: fieldLabel(" New round draft"),
               style: styleOf("waiting"),
               runs: tokenRuns([
@@ -19047,7 +19224,7 @@ function workspacePresentation(input: {
                 box({
                   id: "box:round-editor:outline",
                   region,
-                  props: roundEditorOutlineProps(),
+                  props: roundEditorOutlineProps(focused),
                   children: [
                     box({
                       id: ROUND_EDITOR_BODY,
@@ -19312,7 +19489,7 @@ function workspacePresentation(input: {
                                   id: tabControlProbe(control.name),
                                   region,
                                   props: fittedPartProps(),
-                                  text: controlText(tabText(control.label)),
+                                  text: controlText(tabText(control.label), "both"),
                                 }),
                               ),
                             ],
@@ -19356,7 +19533,8 @@ function workspacePresentation(input: {
       box({
         id: showing ? `${body}:gutter` : "box:inspection:reading:gutter",
         region,
-        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 1, inside),
+        // The open tab's line stands in the blank row above the body.
+        props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
             id: showing ? body : "box:inspection:reading",
@@ -19530,7 +19708,11 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top = 1 + (context.headerRefusal?.length ?? 0) + (waitingAbove ? 1 : 0) + headRows;
+    const top =
+      workspaceTopRows(size) +
+      (context.headerRefusal?.length ?? 0) +
+      (waitingAbove ? 1 : 0) +
+      headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",
@@ -19564,13 +19746,19 @@ function workspacePresentation(input: {
   const [title] = of("drawer-title");
   if (rect !== undefined && title !== undefined) {
     const id = `box:${DRAWER_WINDOW}:viewport`;
-    viewports.push(
-      Object.freeze({ id, region: "drawer", window: DRAWER_WINDOW, owner: "viewport:drawer" }),
-    );
-    regions.push({ region: "drawer", id: "box:drawer:layer" });
     const configuring = presentedConfiguring(view) !== undefined;
     const kind = drawerKind(of("drawer-actions"), configuring);
     const form = kind === "form";
+    viewports.push(
+      Object.freeze({
+        id,
+        region: "drawer",
+        window: DRAWER_WINDOW,
+        owner: "viewport:drawer",
+        ...(form ? { gutter: DRAWER_INSET } : {}),
+      }),
+    );
+    regions.push({ region: "drawer", id: "box:drawer:layer" });
     const spaced = profileFor(size) !== "narrow";
     columns.push(
       box({
@@ -19585,7 +19773,9 @@ function workspacePresentation(input: {
               box({
                 id: `box:drawer:help:${at}`,
                 region: "drawer",
-                props: partsRowProps(1, 0, context.widths?.drawer),
+                props: form
+                  ? formRowProps(context.widths?.drawer)
+                  : partsRowProps(1, 0, context.widths?.drawer),
                 text,
                 style: styleOf("metadata"),
               }),
@@ -19597,7 +19787,7 @@ function workspacePresentation(input: {
               id,
               region: "drawer",
               props: viewportProps(),
-              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors, form),
             }),
             ...(presentedConfiguring(view) === undefined
               ? []
@@ -19670,6 +19860,19 @@ function workspacePresentation(input: {
     });
   }
   regions.push({ region: "footer", id: "box:footer" });
+  const views = ["sessions:heading", "entries:heading", "surface:sidekick"].flatMap(byKey);
+  const viewCells =
+    views.reduce((cells, one) => cells + one.text.length, 0) +
+    TAB_GAP * Math.max(0, views.length - 1) +
+    (askingOutOfSight(view) && !showingSidekick(view) ? 0 : QUESTION_MARK.length) +
+    WORKSPACE_LIST_GUTTER;
+  const viewLine = openTabLine(
+    "box:identity:open",
+    undefined,
+    views,
+    () => TAB_GAP,
+    Math.max(0, size.columns - viewCells),
+  );
   return {
     descriptions,
     ...(inlineFields === undefined ? {} : { inlineFields }),
@@ -19682,7 +19885,7 @@ function workspacePresentation(input: {
         children: [
           box({
             id: "box:identity",
-            props: stackProps(1 + refusalRows.length),
+            props: stackProps(workspaceTopRows(size) + refusalRows.length),
             children: [
               box({
                 id: "box:identity:line",
@@ -19723,6 +19926,7 @@ function workspacePresentation(input: {
                     : []),
                 ],
               }),
+              ...(outlet ? [viewLine] : []),
               ...(refusalRows.length === 0
                 ? []
                 : [

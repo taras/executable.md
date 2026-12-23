@@ -110,12 +110,12 @@
     {/* Nothing is added above either of the other views */}
     <Terminal.WaitForText text="Sidekick" row={0} as="sidekick" />
     <Terminal.Click at={sidekick} />
-    <Terminal.WaitForText text="SIDEKICK" row={1} />
+    <Terminal.WaitForText text="SIDEKICK" row={2} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
     <Terminal.Screenshot name="answer-72x20-sidekick" />
     <Terminal.WaitForText text="Sessions" row={0} as="sessions" />
     <Terminal.Click at={sessions} />
-    <Terminal.WaitForText text="Transcript" row={1} />
+    <Terminal.WaitForText text="Transcript" row={2} />
     <Terminal.WaitForText text="Answer" at={place} endOfLine={true} />
     <Terminal.Screenshot name="answer-72x20-sessions" />
 
@@ -128,7 +128,7 @@
     <Terminal.WaitForText text="Submit to " present={false} />
     <Terminal.WaitForText text="Answer" at={place} focused={true} />
     <Terminal.Click at={sidekick} />
-    <Terminal.WaitForText text="SIDEKICK" row={1} />
+    <Terminal.WaitForText text="SIDEKICK" row={2} />
     <Repl.Focus.History />
     <Terminal.WaitForText text="1 " row={19} focused={true} />
     <Terminal.Key key="Tab" />

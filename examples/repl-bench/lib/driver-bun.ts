@@ -106,7 +106,7 @@ export function useDriver(options: Launch) {
     let step = "launch REPL";
     const chunks: Uint8Array[] = [];
     const eof = withResolvers<void>();
-    const lastFrame = () => viewport(backend, size);
+    const lastFrame = () => viewport(backend, size, options.noColor === true);
     let changed = withResolvers<void>();
     function update(): void {
       const previous = changed;
@@ -191,6 +191,8 @@ export function useDriver(options: Launch) {
           XDG_STATE_HOME: join(home, ".local", "state"),
           XDG_CACHE_HOME: join(home, ".cache"),
           TERM: "xterm-256color",
+          // Stated, so a run draws the same whatever the caller's own says.
+          NO_COLOR: options.noColor === true ? "1" : "",
         },
         terminal: {
           cols: size.columns,

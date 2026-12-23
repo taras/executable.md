@@ -6621,7 +6621,15 @@ export function* commitReplFrame(
   // tree owns focus, and decoration is the one thing that needs to know where it
   // ended up. A row's own `>` cue is the view's and is therefore a frame behind;
   // this is the frame's own answer.
-  const ops = committedOps(root, nodeByKey, mounted, cells, tree.focused(), overlay?.highlights);
+  const ops = committedOps(
+    root,
+    nodeByKey,
+    mounted,
+    cells,
+    tree.focused(),
+    overlay?.highlights,
+    renderer.colour,
+  );
   const follow = prepared.value.followBounds;
   const hover = overlay?.followHover;
   if (
@@ -7927,6 +7935,7 @@ function widthsOf(manifest: ReplLayoutManifest, measured: ReplMeasured): ReplMea
     const found = manifest.contents.find((content) => content.id === id);
     return found === undefined ? paneOf(...names) : widthOf(measured, found.id);
   };
+  const drawer = manifest.viewports.find((slot) => slot.region === "drawer");
   return {
     // Narrow has one routed outlet and no columns, so every row that would land
     // in a column lands there instead.
@@ -7937,7 +7946,7 @@ function widthsOf(manifest: ReplLayoutManifest, measured: ReplMeasured): ReplMea
     surfaceBody: bodyOf(TRANSCRIPT_BODY, "transcript", "content"),
     listBody: bodyOf(SIDEBAR_BODY, "sidebar", "content"),
     body: bodyOf(SIDEKICK_BODY, "inspection", "content"),
-    drawer: widthOf(measured, manifest.viewports.find((slot) => slot.region === "drawer")?.id),
+    drawer: Math.max(0, widthOf(measured, drawer?.id) - (drawer?.gutter ?? 0)),
     queue: widthOf(measured, manifest.contents.find((content) => content.id === QUEUE_TEXT)?.id),
   };
 }

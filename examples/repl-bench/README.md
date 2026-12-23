@@ -672,6 +672,9 @@ to the last size of the resumed launch and otherwise to `160x36`. Each launch
 supplies its own contextual cwd. A bench stopped by teardown has null exit
 fields.
 
+With `noColor={true}`, the child starts with `NO_COLOR=1` in its environment.
+Every other launch starts with it empty, whatever the caller's own says.
+
 With `entryPermissionFixture={true}`, the child loads the permission-wheel
 fixture provider for the entry to select as `wheel-permission-fixture`. The
 fixture answers no live agent requests and presents a synthetic permission

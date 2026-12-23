@@ -39,6 +39,7 @@ import {
   railMark,
   sidekickStopShown,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-focus-regions.test.ts";
 
@@ -269,9 +270,9 @@ describe("REPL focus regions: reading and narrow recovery", () => {
     yield* page.resize(NARROW);
     yield* page.type("\x071");
     yield* page.until("narrow Sidekick", (one) => composerShown(one));
-    expect(page.screen().shows("* Sidekick")).toBe(true);
-    expect(page.screen().shows("* Rounds")).toBe(false);
-    expect(page.screen().shows("* Sessions")).toBe(false);
+    expect(openTab(page.screen().rows, "Sidekick")).toBe(true);
+    expect(openTab(page.screen().rows, "Rounds")).toBe(false);
+    expect(openTab(page.screen().rows, "Sessions")).toBe(false);
     yield* page.type("-narrow");
     yield* page.until("the narrow Message", (one) => one.shows("next-message-narrow"));
     yield* page.resize({ columns: 71, rows: 19 });

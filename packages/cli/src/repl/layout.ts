@@ -42,6 +42,8 @@ import { slicedRuns } from "./fitting.ts";
 import type { ReplPreparedRail } from "./history-rail.ts";
 import type { ReplTokenRun } from "./description.ts";
 import {
+  edgedOnFocus,
+  INVERSE,
   REPL_PALETTE,
   runStyleOf,
   surfaceOf,
@@ -125,6 +127,8 @@ export interface ReplViewportSlot {
   /** The clipped box the engine measures. */
   readonly id: string;
   readonly region: ReplRegion;
+  /** The cells of that box in front of what its rows hold. */
+  readonly gutter?: number;
   /**
    * Which window moves inside this viewport.
    *
@@ -262,7 +266,7 @@ const DRAWER_BACKGROUND = terminalColour(REPL_PALETTE.drawerSurface);
  * that — enough to tell a title from the text it is in front of, and not enough
  * to cost the content a column it needed.
  */
-const DRAWER_INSET = 1;
+export const DRAWER_INSET = 1;
 
 /** Which profile a size gets. */
 export function profileFor(size: ReplTerminalSize): ReplProfile {
@@ -332,14 +336,14 @@ export function drawerRect(
     return undefined;
   }
   const body = staged ? workspaceBodyRows(size) : bodyRows(size);
-  const top = staged ? 1 : 0;
+  const top = staged ? workspaceTopRows(size) : 0;
   const x = Math.floor(size.columns / DRAWER_SHARE);
-  const y = top + Math.floor(body / DRAWER_SHARE);
+  const inset = Math.floor(body / DRAWER_SHARE);
   return Object.freeze({
     x,
-    y,
+    y: top + inset,
     width: size.columns - 2 * x,
-    height: body - 2 * y,
+    height: body - 2 * (staged ? inset + 1 : inset),
   });
 }
 
@@ -386,7 +390,7 @@ export function routeDrawerRect(
     if (body !== undefined) {
       return Object.freeze({
         x: 0,
-        y: 1,
+        y: workspaceTopRows(size),
         width: Math.max(0, size.columns - conversation),
         height: workspaceBodyRows(size),
       });
@@ -434,7 +438,7 @@ export function sidekickDrawerRect(size: ReplTerminalSize, staged = false): Repl
   const width = inspection ?? size.columns;
   return Object.freeze({
     x: size.columns - width,
-    y: staged ? 1 : 0,
+    y: staged ? workspaceTopRows(size) : 0,
     width,
     height: staged ? workspaceBodyRows(size) : bodyRows(size),
   });
@@ -752,7 +756,8 @@ export function paneContentProps(topGap = 0): ReplBoxProps {
   };
 }
 
-export function roundEditorOutlineProps(): ReplBoxProps {
+/** The Round editor's box, whose edge shows focus as the Sidekick composer's does. */
+export function roundEditorOutlineProps(focused: boolean): ReplBoxProps {
   return {
     layout: {
       ...paneContentProps().layout,
@@ -760,7 +765,7 @@ export function roundEditorOutlineProps(): ReplBoxProps {
     },
     bg: terminalColour(REPL_PALETTE.draftSurface),
     border: {
-      color: terminalColour(REPL_PALETTE.chromeEdge),
+      color: terminalColour(focused ? REPL_PALETTE.focus : REPL_PALETTE.chromeEdge),
       top: 1,
       bottom: 1,
       left: 1,
@@ -977,7 +982,9 @@ export function drawerLayerProps(
  * The heading row of an answer form, and the rest of the form below its rule.
  *
  * The inset is on these two rather than on the layer, because the rule between
- * them runs the whole width of the pane.
+ * them runs the whole width of the pane. Below the rule it is only at the right:
+ * the cell in front of each row belongs to the row, which is where a focused
+ * option's fill and edge start.
  */
 export function formHeadingProps(): ReplBoxProps {
   return {
@@ -996,7 +1003,19 @@ export function formBodyProps(): ReplBoxProps {
       width: grow(),
       height: grow(),
       direction: "ttb",
-      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
+      padding: { right: DRAWER_INSET },
+    },
+  };
+}
+
+/** One row of an answer form, `width` cells wide behind the cell in front of it. */
+export function formRowProps(width: number | undefined): ReplBoxProps {
+  return {
+    layout: {
+      width: width === undefined ? grow() : fixed(DRAWER_INSET + Math.max(0, width)),
+      height: fixed(1),
+      direction: "ltr",
+      padding: { left: DRAWER_INSET },
     },
   };
 }
@@ -1052,6 +1071,7 @@ export function skeletonOps(root: ReplBox): Op[] {
     () => undefined,
     undefined,
     undefined,
+    true,
   );
 }
 
@@ -1083,6 +1103,8 @@ export function committedOps(
    */
   focused: string | undefined,
   highlights?: ReadonlyMap<string, { readonly from: number; readonly to: number }>,
+  /** Whether the screen is drawn in colour. */
+  colour = true,
 ): Op[] {
   return opsOf(
     [root],
@@ -1096,6 +1118,7 @@ export function committedOps(
     (id) => cells.get(id),
     focused,
     highlights,
+    colour,
   );
 }
 
@@ -1105,6 +1128,7 @@ function opsOf(
   textOf: (id: string) => string | undefined,
   focused: string | undefined,
   highlights: ReadonlyMap<string, { readonly from: number; readonly to: number }> | undefined,
+  colour: boolean,
 ): Op[] {
   const ops: Op[] = [];
   for (const box of boxes) {
@@ -1117,9 +1141,9 @@ function opsOf(
     const content = textOf(id) ?? box.text;
     if (content !== undefined && content !== "") {
       const highlight = box.key === undefined ? undefined : highlights?.get(box.key);
-      appendWritten(ops, content, box, here, highlight);
+      appendWritten(ops, content, box, here, colour, highlight);
     }
-    ops.push(...opsOf(box.children, idOf, textOf, focused, highlights));
+    ops.push(...opsOf(box.children, idOf, textOf, focused, highlights, colour));
     ops.push(close());
   }
   return ops;
@@ -1132,9 +1156,12 @@ function opsOf(
  * measured width: the engine paints an element's background across every cell it
  * was given, and text only covers the cells it filled — so a selected row whose
  * label got shorter would otherwise be half selected.
+ *
+ * A focused tab is filled behind its own text instead: a tab can be given more
+ * room than its name, and the fill marks the name.
  */
 function decorated(box: ReplBox, focused: boolean): ReplBoxProps {
-  if (box.style === undefined) {
+  if (box.style === undefined || box.style.control === "tab") {
     return box.props;
   }
   const surface = surfaceOf(box.style, focused);
@@ -1166,6 +1193,7 @@ function appendWritten(
   content: string,
   box: ReplBox,
   focused: boolean,
+  coloured: boolean,
   highlight?: { readonly from: number; readonly to: number },
 ): void {
   const style = box.style;
@@ -1182,11 +1210,24 @@ function appendWritten(
     highlight.to > highlight.from &&
     highlight.from < content.length &&
     highlight.to > 0;
-  const baseRuns =
+  const written =
     runs !== undefined && runs.length > 0 && runText(runs) === content ? runs : undefined;
+  // The first cell of a row is always kept free, so the edge moves nothing.
+  const baseRuns =
+    focused && edgedOnFocus(style) && content.startsWith(" ")
+      ? tokenRuns([
+          { text: FOCUS_EDGE, token: "focus-edge" },
+          ...slicedRuns(
+            written ?? [{ text: content, token: style.role }],
+            FOCUS_EDGE.length,
+            content.length,
+          ),
+        ])
+      : written;
+  const fill = focused && style.control === "tab" ? terminalColour(REPL_PALETTE.focus) : undefined;
   if (!highlighted && (baseRuns === undefined || room === "unknown")) {
-    const { colour, attrs } = textStyleOf(style, focused);
-    appendDrawn(ops, content, colour, attrs, padded);
+    const { colour, attrs } = textStyleOf(style, focused, coloured);
+    appendDrawn(ops, content, colour, attrs, padded, fill);
     return;
   }
   const effectiveRuns = highlighted
@@ -1208,6 +1249,7 @@ function appendWritten(
         text(run.text, {
           color: terminalColour(REPL_PALETTE.composerSurface),
           bg: terminalColour(REPL_PALETTE.focus),
+          ...(coloured ? {} : { attrs: INVERSE }),
         }),
       );
       continue;
@@ -1217,11 +1259,12 @@ function appendWritten(
         text(run.text, {
           color: terminalColour(REPL_PALETTE.output),
           bg: terminalColour(REPL_PALETTE.selectionSurface),
+          ...(coloured ? {} : { attrs: INVERSE }),
         }),
       );
       continue;
     }
-    const { colour, attrs } = runStyleOf(run.token, style, focused);
+    const { colour, attrs } = runStyleOf(run.token, style, focused, coloured);
     if (run.token === "configure-agent-value") {
       ops.push(
         text(run.text, {
@@ -1254,9 +1297,12 @@ function appendWritten(
       );
       continue;
     }
-    appendDrawn(ops, run.text, colour, attrs, padded);
+    appendDrawn(ops, run.text, colour, attrs, padded, fill);
   }
 }
+
+/** The edge a focused row starts with, on its first cell. */
+const FOCUS_EDGE = "▎";
 
 function appendDrawn(
   ops: Op[],
@@ -1264,15 +1310,19 @@ function appendDrawn(
   colour: number,
   attrs: number,
   padded: boolean,
+  bg?: number,
 ): void {
   if (padded) {
     const label = piece.replace(/ +$/, "");
     if (label.length > 0 && label.length < piece.length) {
-      ops.push(drawn(label, colour, attrs), drawn(piece.slice(label.length), colour, attrs));
+      ops.push(
+        drawn(label, colour, attrs, bg),
+        drawn(piece.slice(label.length), colour, attrs, bg),
+      );
       return;
     }
   }
-  ops.push(drawn(piece, colour, attrs));
+  ops.push(drawn(piece, colour, attrs, bg));
 }
 
 /**
@@ -1315,8 +1365,12 @@ function bounded(runs: readonly ReplTokenRun[], room: number | "whole"): readonl
   return kept;
 }
 
-function drawn(content: string, colour: number, attrs: number): Op {
-  return text(content, { color: terminalColour(colour), ...(attrs === 0 ? {} : { attrs }) });
+function drawn(content: string, colour: number, attrs: number, bg?: number): Op {
+  return text(content, {
+    color: terminalColour(colour),
+    ...(attrs === 0 ? {} : { attrs }),
+    ...(bg === undefined ? {} : { bg }),
+  });
 }
 
 /** Every box of one tree, outermost first, for a caller that wants the list. */
@@ -1383,17 +1437,21 @@ export function workspaceQueueRows(size: ReplTerminalSize): number {
 }
 
 /**
- * The rows the staged composition keeps around its body.
+ * The rows above the staged body.
  *
- * One identity row above it, and one compact History row and one guidance row
- * below — three, where the ordinary composition's footer is seven. Stated here
- * so the drawer rectangles and the body are measured against the same budget.
+ * The narrow top bar holds the tabs that switch views, so a row under it holds
+ * the open one's line.
  */
-export const WORKSPACE_CHROME_ROWS = 2;
+export function workspaceTopRows(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 2 : 1;
+}
 
-/** How many rows the staged body has between identity and History. */
+/** The rows the staged History takes below the body. */
+const WORKSPACE_HISTORY_ROWS = 1;
+
+/** How many rows the staged body has between what is above it and History. */
 export function workspaceBodyRows(size: ReplTerminalSize): number {
-  return Math.max(0, size.rows - WORKSPACE_CHROME_ROWS);
+  return Math.max(0, size.rows - workspaceTopRows(size) - WORKSPACE_HISTORY_ROWS);
 }
 
 /**

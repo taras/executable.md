@@ -5,8 +5,9 @@
  * The reading supplies role, selection and history. Focus adds a surface and
  * emphasizes the label after reconciliation, leaving the measured width intact.
  *
- * Text remains sufficient without colour: outcomes spell `[ok]` or `[err]`,
- * selection keeps `*`, and the focused control's label is bold and underlined.
+ * Text remains sufficient without colour: outcomes spell `[ok]` or `[err]`, the
+ * open tab has a line under it, and a screen that draws no colour makes the
+ * focused control's label bold and underlined.
  */
 
 import { rgba } from "../../generated/tty/mod.js";
@@ -59,6 +60,12 @@ export type ReplPresentationRole =
   | "control-room"
   /** The title over the draft while it holds focus. */
   | "focused-title"
+  /** The line under the tab whose view is open. */
+  | "tab-line"
+  /** The edge a focused row starts with. */
+  | "focus-edge"
+  /** The button that opens a question nobody has answered yet. */
+  | "answer-title"
   /** What a restore is doing now. */
   | "restore-active"
   | "caret"
@@ -173,6 +180,15 @@ export type ReplPresentationRole =
   | "queued";
 
 /**
+ * What kind of control a row is, which decides how it shows focus.
+ *
+ * A `button`, a `tab` and a round `number` fill with the focus colour. A `row`
+ * keeps the quieter surface a selected row has, because the focus colour across
+ * a whole pane is too loud, and starts with an edge in the focus colour.
+ */
+export type ReplControlKind = "button" | "tab" | "number" | "row";
+
+/**
  * One row's presentation facts, as the reading settles them.
  *
  * `selected` is what the resolved route is pointing at; `inspected` is whether
@@ -183,6 +199,13 @@ export interface ReplRowStyle {
   readonly role: ReplPresentationRole;
   readonly selected: boolean;
   readonly inspected: boolean;
+  /** Which kind of control this is, or none for a row nothing activates. */
+  readonly control?: ReplControlKind;
+}
+
+/** The same facts, for a row that is a control of this kind. */
+export function controlStyle(style: ReplRowStyle, control: ReplControlKind): ReplRowStyle {
+  return Object.freeze({ ...style, control });
 }
 
 export function styleOf(
@@ -243,10 +266,16 @@ export const REPL_PALETTE = Object.freeze({
   /** Where the next keystroke lands. */
   focus: 0x7fd3e8,
   focusHint: 0xffd35a,
+  /** The text of a control filled with the focus colour or the answer colour. */
+  filledInk: 0x0b0d0f,
+  /** The fill of the buttons that open a waiting question, until they hold focus. */
+  answerSurface: 0xd3a347,
+  /** The fill of a text field of an answer form. */
+  formFieldSurface: 0x1c262d,
   /**
-   * Behind a selected row and behind the control holding focus, for the whole
-   * width the frame measured it at. Focus also makes the label bold and
-   * underlined, which is what tells the two apart.
+   * Behind a selected row, a focused row and the current round number, for the
+   * whole width the frame measured it at. A focused row also starts with an edge
+   * in the focus colour, which is what tells it from a selected one.
    */
   highlightSurface: 0x30505e,
   configureSurface: 0x11171b,
@@ -394,6 +423,8 @@ export const REPL_PALETTE = Object.freeze({
 export const BOLD = 1;
 const ITALIC = 4;
 const UNDERLINE = 8;
+/** Swaps the terminal's own two colours, for a caret drawn without any other. */
+export const INVERSE = 32;
 
 /** What one row's text is drawn with. */
 export interface ReplTextStyle {
@@ -402,13 +433,23 @@ export interface ReplTextStyle {
   readonly attrs: number;
 }
 
-/**
- * The foreground one row's text takes, focus included.
- *
- * Focus adds bold and underline to the control's label.
- */
-export function textStyleOf(style: ReplRowStyle, focused: boolean): ReplTextStyle {
-  return runStyleOf(style.role, style, focused);
+/** Whether focus fills this control with the focus colour. */
+export function fillsOnFocus(style: ReplRowStyle): boolean {
+  return style.control === "button" || style.control === "tab" || style.control === "number";
+}
+
+/** Whether focus draws an edge in the first cell of this row. */
+export function edgedOnFocus(style: ReplRowStyle): boolean {
+  return style.control === "row";
+}
+
+/** The foreground one row's text takes, focus included. */
+export function textStyleOf(
+  style: ReplRowStyle,
+  focused: boolean,
+  colour?: boolean,
+): ReplTextStyle {
+  return runStyleOf(style.role, style, focused, colour);
 }
 
 /**
@@ -417,13 +458,29 @@ export function textStyleOf(style: ReplRowStyle, focused: boolean): ReplTextStyl
  * The run's own role decides the colour and the weight; the row it belongs to
  * decides whether a retained reading is being marked, which is a fact about the
  * row rather than about any of its characters.
+ *
+ * Focus makes the label bold. Where the screen draws no colour, nothing else
+ * tells the focused label from the others, so it is underlined as well.
  */
 export function runStyleOf(
   role: ReplPresentationRole,
   row: ReplRowStyle,
   focused: boolean,
+  /** Whether the screen is drawn in colour. */
+  colour = true,
 ): ReplTextStyle {
   const struck = row.role === "subdued-strikethrough";
+  const labelled =
+    focused && role !== "control-room" && role !== "focus-edge" && row.role !== "form-value";
+  if (focused && fillsOnFocus(row)) {
+    return Object.freeze({
+      // The loop toggle has no text that says it is off, so its ink still does.
+      colour: row.role === "loop-off" ? REPL_PALETTE.inactiveAction : REPL_PALETTE.filledInk,
+      attrs: (attrsOf(role) & ~UNDERLINE) | (labelled ? BOLD | (colour ? 0 : UNDERLINE) : 0),
+    });
+  }
+  const current =
+    row.selected && (row.control === "number" || row.control === "tab") && role !== "control-room";
   return Object.freeze({
     colour:
       (focused || row.selected) &&
@@ -433,13 +490,17 @@ export function runStyleOf(
           ? REPL_PALETTE.focus
           : row.role === "configure-model" && row.selected
             ? REPL_PALETTE.output
-            : struck && !focused
-              ? REPL_PALETTE.historical
-              : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
+            : row.control === "tab" && row.selected && role === "pane-heading"
+              ? REPL_PALETTE.output
+              : struck && !focused
+                ? REPL_PALETTE.historical
+                : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
     attrs:
       attrsOf(role) |
+      (role === "focused-title" && !colour ? UNDERLINE : 0) |
       (struck ? 64 | (focused ? 0 : 2) : 0) |
-      (focused && role !== "control-room" && row.role !== "form-value" ? BOLD | UNDERLINE : 0),
+      (current ? BOLD : 0) |
+      (labelled ? BOLD | (colour ? 0 : UNDERLINE) : 0),
   });
 }
 
@@ -454,18 +515,23 @@ const INHERITS_ROW_COLOUR: ReadonlySet<ReplPresentationRole> = new Set([
  * What one row's whole measured width is painted with, or none where the pane it
  * sits in supplies it.
  *
- * Selection is a surface rather than a foreground so that it survives focus: the
- * row a reader chose and the row their next keystroke reaches are two different
- * facts, and a screen that drew them with one property could only ever show one
- * of them.
+ * The row a reader chose and the control their next keystroke reaches are two
+ * different facts. The focus colour as a fill means focus and nothing else, so a
+ * selected row or number has a quieter surface and an open tab has none.
  */
 export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undefined {
   // The edge and the caret say this row holds focus. Its fill says it is a
   // place to type, and stays.
   if (style.role === "form-value") {
-    return REPL_PALETTE.buttonSurface;
+    return REPL_PALETTE.formFieldSurface;
   }
-  if (focused || style.selected) {
+  if (focused && fillsOnFocus(style)) {
+    return REPL_PALETTE.focus;
+  }
+  if (style.role === "answer-title") {
+    return REPL_PALETTE.answerSurface;
+  }
+  if (focused || (style.selected && style.control !== "tab")) {
     return REPL_PALETTE.highlightSurface;
   }
   if (style.role === "configure-agent") {
@@ -539,12 +605,16 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "xmd-delimiter":
       return REPL_PALETTE.delimiter;
     case "xmd-tag":
+    case "tab-line":
+    case "focus-edge":
     case "caret":
     case "configure-effort-active":
     case "option-chosen":
     case "submit-title":
     case "restore-active":
       return REPL_PALETTE.focus;
+    case "answer-title":
+      return REPL_PALETTE.filledInk;
     case "xmd-attribute":
       return REPL_PALETTE.attribute;
     case "xmd-value":
@@ -667,7 +737,7 @@ function attrsOf(role: ReplPresentationRole): number {
     case "subdued-strikethrough":
       return 64 | 2;
     case "focused-title":
-      return BOLD | UNDERLINE;
+    case "answer-title":
     case "pane-heading":
     case "drawer-title":
     case "question-title":

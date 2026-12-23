@@ -73,7 +73,7 @@
       <Terminal.Screenshot name="narrow-feedback" />
       <Terminal.WaitForText text="Round 1 ›" as="linked" />
       <Terminal.Click at={linked} />
-      <Terminal.WaitForText text="* Rounds" row={0} />
+      <Terminal.WaitForText text="Rounds" bold={true} row={0} />
       <Terminal.WaitForText text="Checkout output witness." />
       <Terminal.Resize columns={160} rows={36} />
       <Terminal.WaitForText text="XMD REPL" row={0} as="details" />

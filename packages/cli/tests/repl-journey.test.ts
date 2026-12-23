@@ -67,6 +67,7 @@ import {
   tab,
   typed,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-journey.test.ts";
 
@@ -2753,7 +2754,7 @@ describe("REPL original surface and entry selection marks", () => {
         const before = page.screen().rows;
         if (size.columns === 72) {
           yield* page.press("Sessions");
-          yield* page.until("the selected Sessions outlet", (one) => one.shows("* Sessions"));
+          yield* page.until("the selected Sessions outlet", (one) => openTab(one.rows, "Sessions"));
         } else {
           yield* intoDraft(page);
           for (let press = 0; press < 4; press += 1) {

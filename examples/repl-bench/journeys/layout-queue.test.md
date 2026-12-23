@@ -19,13 +19,13 @@
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="Send sidekick a message" as="composer" />
       </Terminal.Region>
       <AssertEquals actual={composer.row < 19} expected={true} />
       <Terminal.WaitForText text="No Round yet" present={false} />
-      <Terminal.WaitForText text="Transcript" row={1} present={false} />
+      <Terminal.WaitForText text="Transcript" row={2} present={false} />
       <Terminal.Screenshot name="layout-narrow" />
     </XMD.Repl>
   </Terminal>

@@ -124,14 +124,15 @@ for (const size of [
       );
       const focused = page.screen().locate("done code");
       const taskStyle = page.repl.terminal.screen?.styleAt(focused.column, focused.row);
+      // A focused row keeps the blue surface; only its edge has the focus colour.
       expect(taskStyle?.background).toBe(REPL_PALETTE.highlightSurface);
-      expect(taskStyle?.attrs).toContain(4);
+      expect(taskStyle?.attrs).toEqual([1, 9]);
       for (const icon of ["↑", "↓", "x"]) {
         const at = page.screen().locate(icon, { onRow: "done code" });
         expect(at.row).toBe(focused.row);
         const iconStyle = page.repl.terminal.screen?.styleAt(at.column, at.row);
         expect(iconStyle?.background).toBe(checklistSurface);
-        expect(iconStyle?.attrs).not.toContain(4);
+        expect(iconStyle?.attrs).not.toContain(1);
       }
       capture(page, "completed-task-focused");
       yield* page.key("ArrowRight");
@@ -143,11 +144,11 @@ for (const size of [
       const action = page.screen().locate("↑", { onRow: "done code" });
       const label = page.screen().locate("done code");
       const actionStyle = page.repl.terminal.screen?.styleAt(action.column, action.row);
-      expect(actionStyle?.background).toBe(REPL_PALETTE.highlightSurface);
-      expect(actionStyle?.attrs).toContain(4);
+      expect(actionStyle?.background).toBe(REPL_PALETTE.focus);
+      expect(actionStyle?.foreground).toBe(REPL_PALETTE.filledInk);
       const labelStyle = page.repl.terminal.screen?.styleAt(label.column, label.row);
       expect(labelStyle?.background).toBe(checklistSurface);
-      expect(labelStyle?.attrs).not.toContain(4);
+      expect(labelStyle?.attrs).not.toContain(1);
       for (const icon of ["↓", "x"]) {
         const at = page.screen().locate(icon, { onRow: "done code" });
         expect(page.repl.terminal.screen?.styleAt(at.column, at.row).background).toBe(

@@ -68,7 +68,7 @@ Run this acceptance document with the REPL Bench plugin. The expected screens ar
       <Terminal.WaitForText text="opens Rounds" />
       <Terminal.Screenshot name="narrow-hints" />
       <Terminal.Key key="2" />
-      <Terminal.WaitForText text="* Sessions" row={0} />
+      <Terminal.WaitForText text="Sessions" bold={true} row={0} />
       <Terminal.WaitForText text="opens Sessions" present={false} />
       <Terminal.Screenshot name="narrow-sessions" />
 

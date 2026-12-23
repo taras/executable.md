@@ -17,6 +17,7 @@ import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 import { expect } from "@executablemd/test-support/expect";
 import { useTempFileCompiler } from "@executablemd/core";
+import { API } from "@executablemd/runtime";
 import {
   ensure,
   Err,
@@ -421,9 +422,9 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(frame.committed.manifest.profile).toBe("narrow");
     expect(frame.regionOf("box:content")).toEqual({
       x: 0,
-      y: 1,
+      y: 2,
       width: 72,
-      height: 18,
+      height: 17,
     });
     for (const column of ["box:sidebar", "box:transcript", "box:inspection"]) {
       expect([column, frame.regionOf(column)]).toEqual([column, undefined]);
@@ -751,6 +752,58 @@ function controllableClock(): TestClock {
   };
   return clock;
 }
+
+describe("REPL terminal: a screen without colour", () => {
+  /** One frame with the first tab stop focused, drawn while `NO_COLOR` has this value. */
+  function* drawn(model: ReplModel, size: ReplTerminalSize, value: string | undefined) {
+    return yield* scoped(function* () {
+      yield* API.Env.around({
+        *env([name], next) {
+          return name === "NO_COLOR" ? value : yield* next(name);
+        },
+      });
+      const presenter = yield* usePresenter(size);
+      yield* presenter.commit(viewOf(model, size));
+      yield* presenter.tree.dispatch({ kind: "key", key: "Tab" });
+      const node = presenter.tree.focused();
+      const focused = node === undefined ? undefined : presenter.tree.keyOf(node);
+      const observed = yield* presenter.commit(viewOf(model, size, { focused }));
+      // The screen as a new terminal receives it, rather than what changed since.
+      presenter.renderer.invalidate();
+      yield* presenter.commit(viewOf(model, size, { focused }));
+      const output = new TextDecoder().decode(presenter.renderer.last()?.output);
+      return {
+        output,
+        focused,
+        rows: presenter.grid.rows(),
+        bounds: observed.keys.map((key) => [key, observed.boundsOf(key)]),
+      };
+    });
+  }
+
+  it("writes no colour and moves nothing while NO_COLOR is set to anything but nothing", function* () {
+    const model = yield* referenceModel();
+    // Every SGR parameter that sets a foreground or a background.
+    // deno-lint-ignore no-control-regex
+    const colour = /\x1b\[(?:\d+;)*(?:[34][0-8]|9[0-7]|10[0-7])(?:;\d+)*m/;
+    // deno-lint-ignore no-control-regex
+    const underline = /\x1b\[(?:\d+;)*4m/;
+    for (const size of [WIDE, MEDIUM, NARROW]) {
+      const coloured = yield* drawn(model, size, undefined);
+      expect(coloured.output).toMatch(colour);
+      expect(coloured.output).not.toMatch(underline);
+      expect((yield* drawn(model, size, "")).output).toBe(coloured.output);
+      for (const value of ["1", "0", "false"]) {
+        const plain = yield* drawn(model, size, value);
+        expect(plain.focused).toBe(coloured.focused);
+        expect(plain.output).not.toMatch(colour);
+        expect(plain.output).toMatch(underline);
+        expect(plain.bounds).toEqual(coloured.bounds);
+        expect(plain.rows).toEqual(coloured.rows);
+      }
+    }
+  });
+});
 
 describe("REPL terminal: frame and renderer ownership", () => {
   it("H1: a frame advances only once every subscriber has applied the last one", function* () {
@@ -2892,6 +2945,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
     let holdingNow = true;
     return {
       renderer: {
+        colour: true,
         *measure(ops, size) {
           asked += 1;
           if (holdingNow) {
@@ -2968,6 +3022,7 @@ describe("REPL terminal: a measurement that does not commit", () => {
 
     /** A renderer whose measurement refuses for a reason no retry fixes. */
     const refusing: ReplRenderer = {
+      colour: true,
       // deno-lint-ignore require-yield
       *measure(): Operation<Result<ReplMeasured>> {
         return Err(new ReplRenderError("this measurement cannot be taken"));

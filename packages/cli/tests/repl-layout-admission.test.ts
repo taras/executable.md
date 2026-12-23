@@ -479,18 +479,19 @@ describe("REPL layout: the profiles this product supports", () => {
       const observed = yield* presenter.commit(viewOf(model, size));
       expect(observed.committed.manifest.profile).toBe(profile);
       const bounds = (id: string): ReplBounds | undefined => observed.regionOf(id);
-      // The identity and footer keep the body the same height at every size.
+      // The narrow top bar has a second row, for the line under the open view.
+      const top = profile === "narrow" ? 2 : 1;
       expect(bounds("box:identity")).toEqual({
         x: 0,
         y: 0,
         width: size.columns,
-        height: 1,
+        height: top,
       });
       expect(bounds("box:body")).toEqual({
         x: 0,
-        y: 1,
+        y: top,
         width: size.columns,
-        height: size.rows - 2,
+        height: size.rows - 1 - top,
       });
       expect(bounds("box:guidance")).toBeUndefined();
       expect(bounds("box:history")).toEqual({
@@ -1313,15 +1314,15 @@ describe("Owned footer, History and single-field inventory", () => {
     const refusal = yield* page.until("document refused", (one) =>
       one.shows("Cannot resolve component:"),
     );
-    expect(refusal.rows[0]).toMatch(/^\s+XMD REPL\s+Sessions\s+\* Rounds\s+Sidekick\s*$/);
+    expect(refusal.rows[0]).toMatch(/^\s+XMD REPL\s+Sessions\s+Rounds\s+Sidekick\s*$/);
     expect(refusal.shows(recovery)).toBe(false);
-    expect(refusal.rows[5]).toContain(`${scroll} · 1–4 of `);
+    expect(refusal.rows[6]).toContain(`${scroll} · 1–4 of `);
     expect(refusal.focuses("Submit")).toBe(true);
 
     yield* page.wheel("down", refusal.locate("Cannot resolve component:"));
     const tail = yield* page.until("the tail of the diagnostic", (one) => one.shows(recovery));
-    const from = Number(/· (\d+)–/.exec(tail.rows[5])?.[1]);
-    expect(tail.rows[6 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
+    const from = Number(/· (\d+)–/.exec(tail.rows[6])?.[1]);
+    expect(tail.rows[7 - from]?.trimEnd()).toBe(`/${"b".repeat(70)}${cutoff}`);
     expect(tail.focuses("Submit")).toBe(true);
     yield* page.wheel("up", tail.locate(scroll));
     yield* page.until("the start of the refusal again", (one) =>

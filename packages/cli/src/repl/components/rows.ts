@@ -39,11 +39,30 @@ export function textOf(input: ReplViewData, name: string): string {
 
 /** A control's label behind the cells its kind of row keeps in front of it. */
 function indented(input: ReplViewData, label: string): string {
-  const named = fields(input);
-  return named?.["flush"] === true
-    ? label
-    : controlText(label, named?.["button"] === true, named?.["personRule"] === true);
+  return controlText(label, controlRoomOf(fields(input)));
 }
+
+/** Which cells a row's description asks to be kept around its label. */
+export function controlRoomOf(
+  named: Readonly<Record<string, ReplViewData>> | undefined,
+): ReplControlRoom {
+  if (named?.["inline"] === true) {
+    return "both";
+  }
+  if (named?.["button"] === true || named?.["near"] === true) {
+    return "one";
+  }
+  return named?.["personRule"] === true ? "rule" : "two";
+}
+
+/**
+ * The cells a control keeps around its label.
+ *
+ * `both` keeps one on each side, for a control as wide as its label. `one` keeps
+ * one in front, where something else supplies the cell after it. `two` keeps the
+ * two that align a pane's rows, and `rule` draws a person's rule in the second.
+ */
+export type ReplControlRoom = "both" | "one" | "two" | "rule";
 
 /**
  * One selectable row's text, with the cells in front of its label.
@@ -54,13 +73,20 @@ function indented(input: ReplViewData, label: string): string {
  * control comes to be admitted to a row that cannot hold it.
  *
  * They align every label in a column, and they are the same whether or not the
- * control holds focus: focus is drawn as a surface and as the label's weight and
- * underline, so nothing moves when it arrives. A filled button keeps one cell of
- * its fill instead of two. A control of an answer form keeps none, because its
- * label starts in the column its help and its error start in.
+ * control holds focus: focus fills them or draws its edge in the first, so
+ * nothing moves when it arrives.
  */
-export function controlText(label: string, button = false, personRule = false): string {
-  return `${button ? " " : personRule ? " │" : "  "}${label}`;
+export function controlText(label: string, room: ReplControlRoom = "two"): string {
+  switch (room) {
+    case "both":
+      return ` ${label} `;
+    case "one":
+      return ` ${label}`;
+    case "rule":
+      return ` │${label}`;
+    case "two":
+      return `  ${label}`;
+  }
 }
 
 /** The coloured edge an answer form's text field starts with, and the cell after it. */

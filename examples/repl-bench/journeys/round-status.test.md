@@ -26,7 +26,7 @@
         <Terminal.WaitForText text="Stop" row={actions} as="stop" />
         <AssertEquals actual={stop.column - pause.column} expected={8} msg="Pause sits beside Stop" />
         <Terminal.WaitForText text="1s" row={status} />
-        <Terminal.WaitForText text={size[0] === 72 ? "XMD REPL                         Sessions    * Rounds      Sidekick" : "XMD REPL"} row={0} endOfLine={true} />
+        <Terminal.WaitForText text={size[0] === 72 ? "XMD REPL                           Sessions    Rounds    Sidekick" : "XMD REPL"} row={0} endOfLine={true} />
         <Terminal.Screenshot name={"running-" + size.join("x")} />
 
         {/* Reading an older Round leaves the running one on its row */}

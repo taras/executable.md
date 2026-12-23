@@ -2144,6 +2144,7 @@ describe("F3 — the drawers that show a retained reading (#875 R1)", () => {
     const seen: { bounds: ReplBounds | undefined; drawer: string[] }[] = [];
     const delegate = yield* useReplRenderer(NARROW);
     const watching: ReplRenderer = {
+      colour: delegate.colour,
       *measure(ops, measured) {
         const result = yield* delegate.measure(ops, measured);
         const ids = ops.flatMap((op) => ("id" in op && typeof op.id === "string" ? [op.id] : []));
@@ -2427,6 +2428,7 @@ describe("F3 — one committed frame, in the one order this product allows", () 
     let open = true;
     return {
       renderer: {
+        colour: true,
         *measure(ops, size) {
           asked += 1;
           if (open) {
@@ -2535,6 +2537,7 @@ describe("F3 — one committed frame, in the one order this product allows", () 
     const view = reading(initialState("frames"), asking(undefined), EMPTY_MODEL, NARROW);
 
     const refusing: ReplRenderer = {
+      colour: true,
       // deno-lint-ignore require-yield
       *measure(): Operation<Result<ReplMeasured>> {
         return Err(new ReplRenderError("this measurement cannot be taken"));

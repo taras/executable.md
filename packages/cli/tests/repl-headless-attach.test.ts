@@ -26,7 +26,7 @@ import { withResolvers } from "effection";
 import { XmdResponse } from "@executablemd/acp";
 import { childAddressPath } from "../src/headless/host.ts";
 import { pairedLocation, readSidekickRecords } from "../src/repl/sidekick/history.ts";
-import { focusedOn } from "./support/focused-control.ts";
+import { focusedOn, openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-headless-attach.test.ts";
 
@@ -114,7 +114,7 @@ describe("987 — fresh child recovery reference", () => {
       yield* visible(terminal.terminal, "[Start new chat]", frames);
       terminal.terminal.resized({ columns: 72, rows: 20 });
       yield* visible(terminal.terminal, "Rounds", frames);
-      if (terminal.terminal.screen?.rows().some((row) => row.includes("* Rounds"))) {
+      if (openTab(terminal.terminal.screen?.rows() ?? [], "Rounds")) {
         yield* click(terminal.terminal, "Sidekick");
       }
       yield* visible(terminal.terminal, "[Start new chat]", frames);
@@ -141,11 +141,7 @@ describe("987 — fresh child recovery reference", () => {
         { columns: 72, rows: 20 },
       ]) {
         terminal.terminal.resized(size);
-        yield* visible(
-          terminal.terminal,
-          size.columns === 160 ? "Transcript" : "* Sidekick",
-          frames,
-        );
+        yield* visible(terminal.terminal, size.columns === 160 ? "Transcript" : "━━━━━━━━", frames);
         const marker = yield* locate(terminal.terminal, "[S] Saved instruction:", frames);
         for (const label of [
           "A saved recovery decision needs your confirmation.",

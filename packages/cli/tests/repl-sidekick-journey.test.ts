@@ -147,6 +147,7 @@ import {
   unwrapped,
   newestNumber,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-journey.test.ts";
 
@@ -6121,7 +6122,7 @@ describe("1342 — written Markdown in the chat and in entry Output", () => {
       );
       expect(page.screen().shows("Entryend marker.")).toBe(false);
       yield* page.press("Round 1 · ✓ completed ›");
-      yield* page.until("the narrow Round pane", (one) => one.shows("* Rounds"));
+      yield* page.until("the narrow Round pane", (one) => openTab(one.rows, "Rounds"));
       // The reading scrolls below the selected entry's trail.
       const output = (one: ScreenReading) => ({
         column: 4,

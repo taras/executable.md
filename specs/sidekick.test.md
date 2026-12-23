@@ -147,25 +147,26 @@
 
         <Terminal.Resize columns={72} rows={20} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="* Sidekick" row={0} />
+        <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
         <Terminal.WaitForText text="[R] Round 1 · ● running" as="link" />
         <Terminal.Screenshot name="round-narrow-conversation" />
         <Terminal.Click at={link} />
         <Terminal.WaitForText text="Rounds" row={0} />
-        <Terminal.WaitForText text="› Round 1" row={1} />
+        <Terminal.WaitForText text="› Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-pointer" />
 
         <Repl.Focus.RightReading />
-        <Terminal.WaitForText text="* Sidekick" row={0} />
-        <Terminal.Key key="Alt+ArrowDown" />
+        <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
+        <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text="│[U] Review checkout." focused={true} />
+        <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.WaitForText text="[R] Round 1 · ● running" focused={true} />
         <Terminal.Screenshot name="round-reading-focus" />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Rounds" row={0} />
-        <Terminal.WaitForText text="› Round 1" row={1} />
+        <Terminal.WaitForText text="› Round 1" row={2} />
         <Terminal.WaitForText text='name="coder"' />
         <Terminal.Screenshot name="round-selected-by-keyboard" />
 
@@ -556,7 +557,7 @@
       <Repl.Sidekick.ReadComposer as="narrow" />
       <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B", ""]} />
       <AssertEquals actual={narrow.caret?.row} expected={narrow.top + 1} />
-      <Terminal.WaitForText text="* Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
       <Terminal.Key key="!" />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Resize witness B!" as="second" />
@@ -1277,7 +1278,7 @@ before allowing their replies to stream.
 
         <Terminal.Resize columns={72} rows={30} />
         <Repl.Focus.Message />
-        <Terminal.WaitForText text="* Sidekick" row={0} />
+        <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
         <Terminal.WaitForText text="Round › Shell · 3s" endOfLine={true} as="narrowShell" />
         <Terminal.WaitForText text="COMMAND_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={narrowShell.row} present={false} />
@@ -2131,7 +2132,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
 
 ## A completed Round’s Source and Output
 
-<Test name="Read the parcel manifest one blank row below the Round tabs" timeout="90s">
+<Test name="Read the parcel manifest one row below the Round tabs" timeout="90s">
   <Let as="parcel" select="code">
     ````xmd
     <If condition={false}>
@@ -2166,7 +2167,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
     <TempDir>
       <Terminal columns={size.columns} rows={size.rows}>
         <XMD.Repl waitTimeout="10s" expectExit={true} as="saved">
-          Submit the unindented packing instructions. The recorded manifest starts two rows below the tabs, with one more blank row between its heading and body.
+          Submit the unindented packing instructions. The recorded manifest starts two rows below the tabs, under the open tab's line, with one blank row between its heading and body.
 
           <Repl.Focus.Draft />
           <Terminal.Key key="Enter" />
@@ -2176,7 +2177,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.WaitForText text="1 ✓" />
           <Terminal.WaitForText text="Source" as="tab" />
           <Terminal.WaitForText text="Output" at={{row:tab.row,column:size.left+Math.floor((size.width+4)/2)}} />
-          <Terminal.WaitForText text={" ".repeat(size.width+4)} at={{row:tab.row+1,column:size.left-2}} />
+          <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
           <Terminal.WaitForText text="Parcel manifest" at={{row:tab.row+2,column:size.left}} bold={true} />
           <Terminal.WaitForText text="A17 ready for pickup." at={{row:tab.row+4,column:size.left}} />
           <Terminal.WaitForText text="Keep the blue ribbon." />
@@ -2190,7 +2191,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           Inspect the nested instructions. Return to the parcel manifest with the keyboard.
 
           <Terminal.Click at={tab} />
-          <Terminal.WaitForText text={" ".repeat(size.width+4)} at={{row:tab.row+1,column:size.left-2}} />
+          <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
           <Terminal.WaitForText text={"<If condition="} at={{row:tab.row+2,column:size.left}} />
           <Terminal.WaitForText text={'  <Agent name="codex">'} at={{row:tab.row+3,column:size.left}} />
           <Terminal.WaitForText text={'    <Session'} at={{row:tab.row+4,column:size.left}} />
@@ -2302,7 +2303,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Sessions" row={0} />
-        <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
+        <Terminal.WaitForText text="Source" row={3} as="sourceTab" />
         <Terminal.Click at={sourceTab} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
         <Terminal.Screenshot name="round-source-narrow" />
@@ -2360,7 +2361,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             </If>
             <Terminal.WaitForText text={"Receipt · turn "+({first:3,second:4,duplicate:5}[label])} />
             <Terminal.WaitForText text="Source" as="tabs" />
-            <Terminal.WaitForText text={" ".repeat(53)} at={{row:tabs.row+1,column:37}} />
+            <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
             <Terminal.WaitForText text={label === "first" ? "labels/first.md" : "labels/second.md"} at={{row:tabs.row+2,column:39}} />
             <Terminal.WaitForText text={label === "first" ? "First parcel: blue ribbon." : "Second parcel: green ribbon."} at={{row:tabs.row+3,column:39}} />
             <Terminal.WaitForText text="Round submission declined" at={{row:tabs.row+5,column:39}} />
@@ -2370,7 +2371,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
             <Terminal.Click at={raw} />
             <Terminal.WaitForText text="## REPL.File.Read" at={{row:tabs.row+2,column:39}} />
             <Terminal.Click at={tabs} />
-            <Terminal.WaitForText text={" ".repeat(53)} at={{row:tabs.row+1,column:37}} />
+            <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
             The saved response begins with its own empty line.
 
             <Terminal.WaitForText text={" ".repeat(53)} at={{row:tabs.row+2,column:37}} />
@@ -2406,14 +2407,14 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <XMD.Repl resume={chosen.resume}>
           <Terminal.WaitForText text="Receipt · turn 5" />
           <Terminal.WaitForText text="Source" as="tabs" />
-          <Terminal.WaitForText text={" ".repeat(72)} at={{row:tabs.row+1,column:0}} />
+          <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
           <Terminal.WaitForText text="<Output>I’ll check the duplicate label." at={{row:tabs.row+3,column:2}} />
           <Terminal.WaitForText text="labels/second.md" />
           <Terminal.WaitForText text="<REPL.Submit />" />
           <Terminal.Screenshot name="duplicate-source-72" />
           <Terminal.WaitForText text="Output" row={tabs.row} as="out" />
           <Terminal.Click at={out} />
-          <Terminal.WaitForText text={" ".repeat(72)} at={{row:tabs.row+1,column:0}} />
+          <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
           <Terminal.WaitForText text="labels/second.md" at={{row:tabs.row+2,column:2}} />
           <Terminal.WaitForText text="Second parcel: green ribbon." at={{row:tabs.row+3,column:2}} />
           <Terminal.Screenshot name="duplicate-output-72" />
@@ -2510,12 +2511,11 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Receipt · turn 3" />
         <Terminal.WaitForText text="Source" as="source" />
         <Let as="left" value={size[0] === 160 ? 39 : 2} />
-        <Let as="blank" value={" ".repeat(size[0] === 160 ? 53 : 72)} />
-        <Terminal.WaitForText text={blank} at={{row:source.row+1,column:left-2}} />
+        <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
         <Terminal.WaitForText text="Entry entry-1 completed." />
         <Terminal.Screenshot name={"round-output-"+size[0]} />
         <Terminal.Click at={source} />
-        <Terminal.WaitForText text={blank} at={{row:source.row+1,column:left-2}} />
+        <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
         <Terminal.WaitForText text="<Output>Inspecting parcel lines." at={{row:source.row+2,column:left}} />
         <Terminal.WaitForText text="<REPL.Submit />" />
         <Terminal.WaitForText text="Next link (1/7)" as="next" />
@@ -2526,7 +2526,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Another parcel." />
         <Terminal.Click at={back} />
         <Terminal.WaitForText text="Round 2 ›" focused={true} row={linked.row} />
-        <Terminal.WaitForText text={blank} at={{row:source.row+1,column:left-2}} />
+        <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
         <Terminal.WaitForText text="<Output>Inspecting parcel lines." at={{row:source.row+2,column:left}} />
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Back to receipt" as="keyboardBack" />
@@ -2541,7 +2541,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.WaitForText text="Another parcel." />
         <Terminal.Click at={outputBack} />
         <Terminal.WaitForText text="Round 2 ›" focused={true} row={again.row} />
-        <Terminal.WaitForText text={blank} at={{row:source.row+1,column:left-2}} />
+        <Terminal.WaitForText text="━━━━━━" row={source.row+1} />
         <Terminal.WaitForText text="Entry entry-1 completed." />
       </Each>
       <Terminal.Key key="Ctrl+C" />
@@ -2587,7 +2587,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
               <Else><Terminal.Click at={link} /></Else>
             </If>
             <Terminal.WaitForText text="Source" as="tabs" />
-            <Terminal.WaitForText text={" ".repeat(size[3]+4)} at={{row:tabs.row+1,column:size[2]-2}} />
+            <Terminal.WaitForText text="━━━━━━" row={tabs.row+1} />
             <Terminal.WaitForText text="barcode.txt" at={{row:tabs.row+2,column:size[2]}} />
             <Terminal.WaitForText text={barcode.slice(0,size[3])+"  "} at={{row:tabs.row+3,column:size[2]}} />
             <Terminal.WaitForText text={barcode.slice(size[3])} at={{row:tabs.row+4,column:size[2]}} />
@@ -2646,7 +2646,7 @@ waiting in Submit.
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
         <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
       </Each>
-      <ReplBench.WaitForText text="* Sessions" />
+      <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
       <ReplBench.WaitForText text="Allow once" as="button" />
       <ReplBench.Key key="Enter" />
       <File path="permission-peer.log" as="enter" />
@@ -2702,7 +2702,7 @@ waiting in Submit.
       <ReplBench.Key key="ArrowRight" />
       <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
       <ReplBench.Resize columns={72} rows={20} />
-      <ReplBench.WaitForText text="* Sessions" />
+      <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
       <ReplBench.WaitForText text=" Allow once   Deny once   Let Sidekick decide " />
       <ReplBench.WaitForText text="Let Sidekick decide" focused={true} />
       <ReplBench.Key key="Enter" />

@@ -30,7 +30,7 @@
     <Repl.Focus.Draft />
     <Repl.Sidekick.Activate />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="Rounds    * Sidekick" row={0} />
+    <ReplBench.WaitForText text="Sidekick" bold={true} row={0} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="Send sidekick a message" />
     </ReplBench.Region>
@@ -44,7 +44,7 @@
   <AssertEquals actual={closed.exitCode} expected={0} />
   <AssertStringIncludes actual={closed.location} expected="view=sidekick" />
   <ReplBench resume={closed.resume}>
-    <ReplBench.WaitForText text="Rounds    * Sidekick" row={0} />
+    <ReplBench.WaitForText text="Sidekick" bold={true} row={0} />
     <ReplBench.Region name="sidekick-composer">
       <ReplBench.WaitForText text="Send sidekick a message" />
     </ReplBench.Region>
@@ -111,7 +111,7 @@
     <ReplBench.WaitForText text="New round draft" focused={true} />
     <ReplBench.WaitForText text="│ draft survives" />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="* Rounds" row={0} />
+    <ReplBench.WaitForText text="Rounds" bold={true} row={0} />
     <ReplBench.WaitForText text="Discard" row={18} />
     <ReplBench.WaitForText text="New round draft" as="narrowDraft" />
     <ReplBench.WaitForText text="│ draft survives" as="narrowValue" />
@@ -210,7 +210,7 @@
     <AssertEquals actual={Math.sign(mediumValue.row - medium.row)} expected={1} />
 
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="* Rounds" />
+    <ReplBench.WaitForText text="Rounds" bold={true} />
     <ReplBench.WaitForText text="New round draft" focused={true} as="narrow" />
     <ReplBench.WaitForText text="│ Draft kept through resize" as="narrowValue" />
     <AssertEquals actual={Math.sign(narrowValue.row - narrow.row)} expected={1} />

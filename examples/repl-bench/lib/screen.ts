@@ -6,7 +6,8 @@ import type { Point, Region, Size } from "./protocol.ts";
 
 type Box = { left: number; right: number; top: number; bottom: number };
 
-export function viewport(backend: TerminalBackend, size: Size) {
+/** One screen as it is drawn now. With `noColor` the program under test was told to use none. */
+export function viewport(backend: TerminalBackend, size: Size, noColor = false) {
   const { totalRows, screenRows } = backend.getScrollback();
   const bufferStart = totalRows - screenRows;
   const styled = Array.from({ length: size.rows }, (_, row) => backend.getRow(bufferStart + row));
@@ -25,6 +26,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
     const underline = styled[row]?.[column]?.underline;
     return {
       surface: background(row, column),
+      ink: foreground({ row, column }),
       underlined: underline !== undefined && underline !== false && underline !== "none",
     };
   });
@@ -50,7 +52,12 @@ export function viewport(backend: TerminalBackend, size: Size) {
   function detailsButton(): boolean {
     const at = matches("XMD REPL", { ...full, bottom: 1 }).next().value;
     const surface = at === undefined ? undefined : background(at.row, at.column);
-    return surface === REPL_PALETTE.buttonSurface || surface === REPL_PALETTE.highlightSurface;
+    return (
+      surface === REPL_PALETTE.buttonSurface ||
+      surface === REPL_PALETTE.highlightSurface ||
+      surface === REPL_PALETTE.focus ||
+      (noColor && at !== undefined)
+    );
   }
 
   const history = rows.findIndex((row) => /^ HISTORY\s/.test(row));
@@ -128,10 +135,14 @@ export function viewport(backend: TerminalBackend, size: Size) {
     composerCell: input && { row: input.top, column: input.left },
     composerFocused: input?.focused === true,
     readRoundPane() {
+      // One pane at a time: the open view is the tab with the line on the row below it.
       const surfaces = rows.findIndex(
-        (line, index) => index < 4 && /Sessions\s+\* Rounds\s+Sidekick/.test(line),
+        (line, index) =>
+          index < 4 &&
+          /Sessions\s+Rounds\s+Sidekick/.test(line) &&
+          rows[index + 1]?.[line.indexOf("Rounds")] === "━",
       );
-      const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 1) : transcriptTitle;
+      const title = transcriptDivider < 0 ? (surfaces < 0 ? -1 : surfaces + 2) : transcriptTitle;
       const right =
         transcriptDivider < 0 ? size.columns : cells[title]?.indexOf("│", transcriptDivider + 1);
       if (title < 0 || right === undefined || right < 0) {
@@ -236,7 +247,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     focusHints(): string[] | undefined {
       for (const { row, column } of matches(" move focus · Esc closes")) {
-        if (row !== 0 && background(row, column + 1) !== REPL_PALETTE.drawerSurface) {
+        const surface = background(row, column + 1);
+        if (row !== 0 && !noColor && surface !== REPL_PALETTE.drawerSurface) {
           continue;
         }
         const before = cells[row].slice(0, column).join("");
@@ -244,7 +256,7 @@ export function viewport(backend: TerminalBackend, size: Size) {
         if (
           offered !== undefined &&
           [...matches(`[${offered[0]}]`)].some(
-            ({ row, column }) => background(row, column) === REPL_PALETTE.focusHint,
+            ({ row, column }) => noColor || background(row, column) === REPL_PALETTE.focusHint,
           )
         ) {
           return offered;
@@ -271,12 +283,12 @@ export function viewport(backend: TerminalBackend, size: Size) {
       }
     },
     sidekickControl(): Point | undefined {
-      const header = { ...full, bottom: Math.min(size.rows, 3) };
-      // The identity and notice rows share the chrome surface and can name the Sidekick in prose.
-      const tab = (point: Point) =>
-        background(point.row, point.column) !== REPL_PALETTE.chromeSurface;
+      const header = { ...full, bottom: Math.min(size.rows, 4) };
+      // A notice can name the Sidekick in prose, so the narrow tab is read with its neighbours.
+      const views = /Sessions\s+Rounds\s+Sidekick/;
       return (
-        [...matches("SIDEKICK", header)].find(tab) ?? [...matches("Sidekick", header)].find(tab)
+        matches("SIDEKICK", header).next().value ??
+        [...matches("Sidekick", header)].find(({ row }) => views.test(rows[row] ?? ""))
       );
     },
   };

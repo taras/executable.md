@@ -68,12 +68,12 @@
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.Resize columns={72} rows={20} />
-      <Terminal.WaitForText text="* Sidekick" row={0} />
+      <Terminal.WaitForText text="Sidekick" bold={true} row={0} />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Send sidekick a message" />
       </Terminal.Region>
       <Terminal.WaitForText text="Sidekick reply failed" as="narrow" />
-      <AssertEquals actual={narrow.row < 5 && narrow.column < 10} expected={true} />
+      <AssertEquals actual={narrow.row < 6 && narrow.column < 10} expected={true} />
       <Terminal.Screenshot name="failure-notification-narrow" />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Sidekick reply failed" present={false} />

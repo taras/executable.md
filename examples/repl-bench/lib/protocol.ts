@@ -85,6 +85,7 @@ export const launch = z.object({
   home: z.string(),
   scenario: z.string().optional(),
   attachment: z.string().optional(),
+  noColor: z.boolean().optional(),
   entry: z.string().optional(),
   worktree: z.string().optional(),
   command: z.array(z.string()).min(1),

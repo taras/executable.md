@@ -37,7 +37,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Choice 00" focused={true} row={first.row} />
     <ReplBench.WaitForText text="1 ✓" present={false} />
     <ReplBench.Resize columns={72} rows={20} />
-    <ReplBench.WaitForText text="* Sessions" />
+    <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
     <ReplBench.WaitForText text="Choice 00" focused={true} as="compact" />
     <ReplBench.WaitForText text="Choice 03" row={compact.row} />
     <ReplBench.WaitForText text="Choice 04" row={compact.row} present={false} />

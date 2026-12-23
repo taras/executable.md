@@ -45,6 +45,7 @@ import {
   type SizingAxis,
   type Term,
 } from "../../generated/tty/mod.js";
+import { env } from "@executablemd/runtime";
 import type { ReplInputEvent } from "./description.ts";
 import type { ReplBounds } from "./layout.ts";
 import type { ReplTerminalSize } from "./terminal.ts";
@@ -166,6 +167,13 @@ export interface ReplEngineCount {
 /** The renderer, for as long as its scope lives. */
 export interface ReplRenderer {
   /**
+   * Whether frames are drawn in colour.
+   *
+   * Off while `NO_COLOR` is set to anything but nothing. A terminal that ignores
+   * colour without that variable cannot be told from one that shows it.
+   */
+  readonly colour: boolean;
+  /**
    * Ask the engine for geometry.
    *
    * Draws nothing a caller can present, publishes no target, advances no
@@ -200,6 +208,7 @@ export interface ReplRenderer {
  */
 export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer> {
   return resource(function* (provide) {
+    const colour = ((yield* env("NO_COLOR")) ?? "") === "";
     let current: ReplTerminalSize = { columns: size.columns, rows: size.rows };
     let drawing = yield* until(createTerm({ width: current.columns, height: current.rows }));
     let measuring = yield* until(createTerm({ width: current.columns, height: current.rows }));
@@ -207,6 +216,7 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
     let committed: ReplRendered | undefined;
 
     yield* provide({
+      colour,
       *measure(ops, size) {
         const ids = idsOf(ops);
         const bounds = new Map<string, ReplBounds>();
@@ -281,7 +291,9 @@ export function useReplRenderer(size: ReplTerminalSize): Operation<ReplRenderer>
           tree: input.tree,
           // Copied now: this view points into the engine's memory and the next
           // render invalidates it.
-          output: new Uint8Array(attempt.result.output),
+          output: colour
+            ? new Uint8Array(attempt.result.output)
+            : withoutColour(attempt.result.output),
           map: map.value,
           pointers: Object.freeze([...attempt.result.events]),
           animating: attempt.result.animating,
@@ -351,6 +363,20 @@ function publishedGeometry(input: ReplDrawRequest): PublishedGeometry | undefine
     published.set(scroll.id, undefined);
   }
   return published;
+}
+
+/** The sequences that set a colour, as the engine writes them. */
+// deno-lint-ignore no-control-regex
+const COLOUR_SEQUENCE = /\x1b\[[34]8;2;\d+;\d+;\d+m/g;
+
+/**
+ * One frame's bytes with every colour taken out.
+ *
+ * Taken out of the bytes because the engine draws a border in a colour whether
+ * or not it is given one.
+ */
+function withoutColour(output: Uint8Array): Uint8Array {
+  return new TextEncoder().encode(new TextDecoder().decode(output).replace(COLOUR_SEQUENCE, ""));
 }
 
 /** One pass at an engine, classifying whatever came back. */

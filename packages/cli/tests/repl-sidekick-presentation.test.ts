@@ -116,6 +116,7 @@ import {
   trayFound,
   typed,
 } from "./support/screen-journeys.ts";
+import { openTab } from "./support/focused-control.ts";
 
 const OWNER = "packages/cli/tests/repl-sidekick-presentation.test.ts";
 
@@ -697,7 +698,7 @@ describe("Flow 1 composer presentation", () => {
     expect(ink(ready.column - 1, ready.row).background).toBe(SPEC.buttonFill);
     expect(ink(ready.column - 2, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on Send, the nearest control above the box: the focus surface
+    // Keyboard focus on Send, the nearest control above the box: the focus colour
     // replaces the fill, with the title and the row unmoved and the cell before
     // the title still blank.
     yield* page.key("Alt+ArrowUp");
@@ -706,14 +707,11 @@ describe("Flow 1 composer presentation", () => {
     expect(focused.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
     expect(focused.rows[ready.row]?.charAt(ready.column - 1)).toBe(" ");
     for (let column = fill.from; column <= fill.to; column += 1) {
-      expect([column, ink(column, ready.row).background]).toEqual([
-        column,
-        REPL_PALETTE.highlightSurface,
-      ]);
+      expect([column, ink(column, ready.row).background]).toEqual([column, REPL_PALETTE.focus]);
     }
     expect(ink(fill.from - 1, ready.row).background).toBe(SPEC.pane);
 
-    // Keyboard focus on the toggle, one step left of Send: the focus surface
+    // Keyboard focus on the toggle, one step left of Send: the focus colour
     // fills its three cells, with the glyph unmoved. Space and Enter each toggle it in place.
     yield* page.key("Alt+ArrowUp");
     const onToggle = yield* page.until("keyboard focus on the loop toggle", (one) =>
@@ -723,10 +721,7 @@ describe("Flow 1 composer presentation", () => {
     expect(onToggle.locate(SEND, TRAY_CONTROLS)).toEqual(ready);
     expect(onToggle.loop).toBe("pressed");
     for (const column of [loop.column - 1, loop.column, loop.column + 1]) {
-      expect([column, ink(column, loop.row).background]).toEqual([
-        column,
-        REPL_PALETTE.highlightSurface,
-      ]);
+      expect([column, ink(column, loop.row).background]).toEqual([column, REPL_PALETTE.focus]);
     }
     yield* page.type(" ");
     const released = yield* page.until(
@@ -734,11 +729,11 @@ describe("Flow 1 composer presentation", () => {
       (one) => one.loop === "released",
     );
     expect(released.focuses(LOOP)).toBe(true);
-    expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOff);
+    expect(ink(loop.column, loop.row).foreground).toBe(REPL_PALETTE.inactiveAction);
     expect(released.locate(LOOP, TRAY_CONTROLS)).toEqual(loop);
     yield* page.key("Enter");
     yield* page.until("Enter pressing the toggle again", (one) => one.loop === "pressed");
-    expect(ink(loop.column, loop.row).foreground).toBe(SPEC.loopOn);
+    expect(ink(loop.column, loop.row).foreground).toBe(REPL_PALETTE.filledInk);
     expect(page.screen().focuses(LOOP)).toBe(true);
     // Neither key sent the draft.
     expect(composerHolds(page.screen(), "Hello World!")).toBe(true);
@@ -1142,13 +1137,13 @@ describe("Sidekick texts and reading across every profile", () => {
     expect(composerShown(page.screen())).toBe(true);
     yield* tab(page);
     const narrow = yield* page.resize(NARROW);
-    expect(narrow.shows("* Rounds")).toBe(true);
+    expect(openTab(narrow.rows, "Rounds")).toBe(true);
     yield* page.resize(WIDE);
     yield* compose(page, "kept");
     yield* tab(page);
     expect(composerFocused(page.screen())).toBe(false);
     const kept = yield* page.resize(NARROW);
-    expect(kept.shows("* Sidekick")).toBe(true);
+    expect(openTab(kept.rows, "Sidekick")).toBe(true);
     expect(composerShown(kept)).toBe(true);
     expect(composerHolds(kept, "kept")).toBe(true);
     const expanded = yield* page.resize(WIDE);
