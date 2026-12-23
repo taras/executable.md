@@ -40,7 +40,9 @@ export function textOf(input: ReplViewData, name: string): string {
 /** A control's label behind the cells its kind of row keeps in front of it. */
 function indented(input: ReplViewData, label: string): string {
   const named = fields(input);
-  return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
+  return named?.["flush"] === true
+    ? label
+    : controlText(label, named?.["button"] === true, named?.["personRule"] === true);
 }
 
 /**
@@ -54,11 +56,15 @@ function indented(input: ReplViewData, label: string): string {
  * They align every label in a column, and they are the same whether or not the
  * control holds focus: focus is drawn as a surface and as the label's weight and
  * underline, so nothing moves when it arrives. A filled button keeps one cell of
- * its fill instead of two.
+ * its fill instead of two. A control of an answer form keeps none, because its
+ * label starts in the column its help and its error start in.
  */
 export function controlText(label: string, button = false, personRule = false): string {
   return `${button ? " " : personRule ? " │" : "  "}${label}`;
 }
+
+/** The coloured edge an answer form's text field starts with, and the cell after it. */
+export const FIELD_EDGE = "▎ ";
 
 /**
  * One editable line, as the four stretches it is drawn in.
@@ -85,7 +91,7 @@ export function fieldParts(
   const lines = text.split("\n");
   const earlier = lines.length - 1;
   return Object.freeze({
-    room: " ",
+    room: prompt === FIELD_EDGE ? "" : " ",
     prompt,
     earlier: earlier === 0 ? "" : `[${earlier} line${earlier === 1 ? "" : "s"}] `,
     value: lines[lines.length - 1],

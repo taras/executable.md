@@ -80,6 +80,8 @@ import {
   CONTROL_PROPS,
   detailsProps,
   drawerLayerProps,
+  formBodyProps,
+  formHeadingProps,
   sidekickNoticeProps,
   sidekickNoticeWidth,
   routeDrawerRect,
@@ -262,6 +264,7 @@ import {
   FIELD,
   fieldParts,
   fieldLabel,
+  FIELD_EDGE,
   fieldText,
   controlText,
   LINE,
@@ -6954,12 +6957,15 @@ function row(
     /** Whether this control is drawn as a filled button, with a one-cell marker. */
     readonly button?: true;
     readonly personRule?: boolean;
+    /** Whether its label starts at the row's own first cell. */
+    readonly flush?: true;
   } = {},
 ): Described {
   const claims = options.focus === true || options.claim === key;
   // The cells in front of the label are their own stretch, so focus underlines
   // the label alone.
-  const prefix = controlText("", options.button === true, options.personRule);
+  const prefix =
+    options.flush === true ? "" : controlText("", options.button === true, options.personRule);
   const runs = tokenRuns([
     { text: options.personRule === true ? prefix[0]! : prefix, token: "control-room" },
     ...(options.personRule === true ? [{ text: "│", token: "person-rule" as const }] : []),
@@ -6977,6 +6983,7 @@ function row(
         ...select,
         ...(options.button === true ? { button: true } : {}),
         ...(options.personRule === true ? { personRule: true } : {}),
+        ...(options.flush === true ? { flush: true } : {}),
       },
       ...(claims ? { focus: true } : {}),
     }),
@@ -7893,6 +7900,10 @@ function drawerLine(
   return line(key, text, style, padded(runs, text.length, style.role));
 }
 
+function edgeToken(invalid: boolean | undefined): ReplPresentationRole {
+  return invalid === true ? "form-edge-invalid" : "form-edge";
+}
+
 function field(
   key: string,
   prompt: string,
@@ -7917,13 +7928,18 @@ function field(
      * and the rows below it are read rather than reached.
      */
     readonly block?: true;
+    /** Whether the last submission refused what this field holds. */
+    readonly invalid?: boolean;
     readonly tab?: Readonly<Record<string, ReplViewData>>;
   } = {},
 ): Described {
   const parts = fieldParts(prompt, options.block === true ? "" : text);
   const runs = tokenRuns([
     { text: parts.room, token: "control-room" },
-    { text: parts.prompt, token: style.role },
+    {
+      text: parts.prompt,
+      token: prompt === FIELD_EDGE ? edgeToken(options.invalid) : style.role,
+    },
     ...(options.block === true
       ? []
       : [
@@ -7948,6 +7964,7 @@ function field(
         caret: caretFor(text, options.caret).offset,
         ...(options.caret?.backward === true ? { backward: true } : {}),
         ...(options.caret?.column === undefined ? {} : { column: options.caret.column }),
+        ...(options.invalid === true ? { invalid: true } : {}),
         ...(options.block === undefined ? {} : { block: options.block }),
         ...(options.field === undefined ? {} : { field: options.field }),
         ...(options.question === undefined ? {} : { question: options.question }),
@@ -10555,6 +10572,27 @@ function presentedInspection(view: ReplView): ReplInspection | undefined {
     : view.state.inspection;
 }
 
+/** The answer form this view presents and what it holds, whoever asked. */
+function presentedForm(
+  view: ReplView,
+): { readonly form: ReplQuestionForm; readonly held: ReplFormState } | undefined {
+  if (entryQuestionOpen(view)) {
+    const question = view.live.question;
+    return question === undefined ? undefined : { form: question.form, held: view.state.form };
+  }
+  const asking = presentedAsking(view);
+  return asking === undefined ? undefined : { form: asking.question.form, held: asking.held.form };
+}
+
+/** Who is asking the question this view presents, as its heading and its button name them. */
+function askerOf(view: ReplView): string | undefined {
+  if (!entryQuestionOpen(view)) {
+    return "Sidekick";
+  }
+  const round = view.model.entries.at(-1);
+  return round === undefined ? undefined : `Round ${round.order}`;
+}
+
 /** Whether the running Round's own question is what this view has open. */
 function entryQuestionOpen(view: ReplView): boolean {
   return view.selection.drawers.at(-1)?.kind === "live-elicit";
@@ -10788,6 +10826,7 @@ function drawerFor(
           ...part,
           key: drawerFocusKey(part),
           at,
+          until: lastErrorRow(content, at),
         })),
       ),
       from,
@@ -10882,6 +10921,12 @@ function drawerFor(
   ) {
     rows.push(wayOut);
   }
+  // At the start of the buttons' row, so it is described before all of them.
+  const answered = answering ? presentedForm(view) : undefined;
+  const problems = answered === undefined ? 0 : formProblems(answered.form, answered.held);
+  if (problems > 0) {
+    rows.push(line("drawer:form:count", `× ${problems} to fix`, styleOf("failed-outcome")));
+  }
   if (stop !== undefined && !configuring) {
     rows.push(stop);
   }
@@ -10905,14 +10950,15 @@ function drawerFor(
     );
   }
   if (answering) {
+    const asker = askerOf(view);
     rows.push(
       row(
         "drawer:form:submit",
-        "Submit",
+        asker === undefined ? "Submit" : `Submit to ${asker}`,
         asking === undefined
           ? { select: "form-submit" }
           : { select: "sidekick-form-submit", question: asking },
-        styleOf("button-title"),
+        styleOf("submit-title"),
         { button: true },
       ),
     );
@@ -10942,7 +10988,8 @@ function drawerFor(
     description: describeNode<ReplAction>({
       key: "drawer:open",
       component: DRAWER,
-      input: { label: width < 1 ? title : title.padEnd(width, " ") },
+      // A form's title shares its row with Close, so it is as wide as it is.
+      input: { label: width < 1 || answering ? title : title.padEnd(width, " ") },
       children: viewportChildren,
       ...(inline ? {} : { modal: true }),
     }),
@@ -11315,7 +11362,7 @@ function drawerContent(
     }
     const asking = presentedAsking(view);
     if (asking !== undefined) {
-      return askingContent(view, asking, width, preview);
+      return askingContent(view, asking, width, preview, notices);
     }
     const inspection = presentedInspection(view);
     return inspection === undefined
@@ -11414,6 +11461,7 @@ function drawerContent(
       preview,
       view.focused,
       undefined,
+      askerOf(view),
       notices,
     );
     title = built.title;
@@ -11464,6 +11512,8 @@ function formContent(
   focused: string | undefined,
   /** The Sidekick's question this form answers, or none for the entry's. */
   asking: string | undefined,
+  /** Who asks: the Round by its number, or the Sidekick. */
+  asker: string | undefined,
   /** The form's sentences, fitted, where this frame fitted them. */
   notices?: ReplPreparedNotices,
 ): {
@@ -11474,6 +11524,11 @@ function formContent(
 } {
   const form = question.form;
   const content: DrawerRow[] = [];
+  if (form.title !== undefined && form.title !== question.message) {
+    content.push({
+      described: drawerLine("drawer:form:title", form.title, width, styleOf("form-label")),
+    });
+  }
   for (const [offset, part] of messageRows(question, preview).entries()) {
     content.push({
       described: drawerLine(
@@ -11498,47 +11553,39 @@ function formContent(
       focused !== "footer:exit" &&
       focused !== DETAILS_BUTTON &&
       focused !== DETAILS_EXIT);
+  const errors = held.messages.map((message, offset) => ({ message, offset }));
   for (const one of form.fields) {
     const value = one.secret
       ? (held.values[one.name] ?? "").length > 0
         ? "********"
         : ""
       : (held.values[one.name] ?? "");
-    const marked = requiredNow(form, held.values, one) ? "*" : " ";
-    const label = one.title ?? one.name;
-    if (one.choices !== undefined) {
-      content.push(
-        ...choiceRows(one, one.choices, `${marked}${label}:`, held, width, asking, notices),
-      );
-      continue;
+    const required = requiredNow(form, held.values, one);
+    // A protected choice marks no option, so its own row says it is answered.
+    const masked = one.choices !== undefined && one.secret === true ? value : "";
+    const own = errors.filter(({ message }) => message.field === one.name);
+    if (content.length > 0) {
+      content.push(blankRow(`drawer:field:${one.name}:above`, width));
     }
-    // What the field is called and what is in it, on one row and told apart: a
-    // reader scanning a form reads down the labels, and a label that looked like
-    // its own value would make them read every row to find the one they have
-    // not filled in yet.
-    const named = padded(
-      tokenRuns([
-        { text: `${marked}${label}:`, token: "field-label" },
-        { text: " ", token: "field-label" },
-        { text: value, token: "field-value" },
-      ]),
-      width - LABEL_ROOM,
-      "field-label",
-    );
+    const named = fieldNameRuns(one, required, masked, width);
+    const naming = `drawer:field:${one.name}`;
     content.push({
-      described: row(
-        `drawer:field:${one.name}`,
-        runText(named),
-        asking === undefined
-          ? { select: "form-field", field: one.name }
-          : { select: "sidekick-form-field", field: one.name, question: asking },
-        styleOf("field-label"),
-        { runs: named },
-      ),
+      described:
+        one.choices === undefined
+          ? row(
+              naming,
+              runText(named),
+              asking === undefined
+                ? { select: "form-field", field: one.name }
+                : { select: "sidekick-form-field", field: one.name, question: asking },
+              styleOf("form-label"),
+              { runs: named, flush: true },
+            )
+          : line(naming, runText(named), styleOf("form-label"), named),
     });
     if (one.description !== undefined) {
       content.push(
-        ...noticeRows(
+        ...flushRows(
           fieldAboutKey(one.name),
           one.description,
           width,
@@ -11547,40 +11594,117 @@ function formContent(
         ),
       );
     }
-    // The one editable line for this field, which is where text and Backspace
-    // land while it has focus.
-    content.push({
-      described: field(
-        `drawer:value:${one.name}`,
-        "  = ",
-        value,
-        asking === undefined ? "answer" : "sidekick-answer",
-        styleOf("field-value"),
-        asking === undefined
-          ? { here: focused, field: one.name, caret: held.carets?.[one.name] }
-          : { here: focused, field: one.name, question: asking, caret: held.carets?.[one.name] },
-      ),
-      field: { name: one.name, value },
-    });
+    if (one.choices !== undefined) {
+      content.push(...choiceRows(one, one.choices, held, width, asking));
+    } else {
+      // The one editable line for this field, which is where text and Backspace
+      // land while it has focus.
+      content.push({
+        described: field(
+          `drawer:value:${one.name}`,
+          FIELD_EDGE,
+          value,
+          asking === undefined ? "answer" : "sidekick-answer",
+          styleOf("form-value"),
+          {
+            here: focused,
+            field: one.name,
+            caret: held.carets?.[one.name],
+            ...(own.length === 0 ? {} : { invalid: true }),
+            ...(asking === undefined ? {} : { question: asking }),
+          },
+        ),
+        field: { name: one.name, value },
+      });
+    }
+    for (const { message, offset } of own) {
+      content.push(...errorRows(offset, message.message, width, notices));
+    }
   }
-  // What the last submission was told, under the form it is about.
-  for (const [offset, message] of held.messages.entries()) {
-    content.push(
-      ...flushRows(
-        `drawer:invalid:${offset}`,
-        invalidText(message),
-        width,
-        styleOf("failed-outcome"),
-        notices,
-      ),
-    );
+  // What no field of this form holds is about the answer as a whole.
+  const rest = errors.filter(({ message }) => !namesField(form, message));
+  if (rest.length > 0) {
+    content.push(blankRow("drawer:form:rest", width));
+  }
+  for (const { message, offset } of rest) {
+    content.push(...errorRows(offset, invalidText(message), width, notices));
   }
   return {
-    title: form.title ?? "Answer",
-    titleStyle: styleOf("question-title"),
+    title: asker === undefined ? "Round asks" : `${asker} asks`,
+    titleStyle: styleOf("form-label"),
     entering,
     content,
   };
+}
+
+/** Whether a message is about a field this form shows. */
+function namesField(form: ReplQuestionForm, message: ReplFormMessage): boolean {
+  return form.fields.some((one) => one.name === message.field);
+}
+
+/**
+ * How many things the last submission left to fix.
+ *
+ * One for each field that was refused and one for each message about the answer
+ * as a whole. It stands beside the buttons, because the errors move with the
+ * fields and can be outside the window.
+ */
+function formProblems(form: ReplQuestionForm, held: ReplFormState): number {
+  const fields = new Set(
+    held.messages.filter((one) => namesField(form, one)).map((one) => one.field),
+  );
+  return fields.size + held.messages.filter((one) => !namesField(form, one)).length;
+}
+
+/** The last of the error rows right under this row, or the row itself. */
+function lastErrorRow(rows: readonly (DrawerRow | ReplSessionRow)[], at: number): number {
+  const below = rows
+    .slice(at + 1)
+    .findIndex((one) => !("described" in one && one.described.key.startsWith("drawer:invalid:")));
+  return below < 0 ? rows.length - 1 : at + below;
+}
+
+function blankRow(key: string, width: number): DrawerRow {
+  return { described: drawerLine(key, " ", width, styleOf("metadata")) };
+}
+
+/** A field's name, whether it has to be answered and any masked answer, padded to the whole row. */
+function fieldNameRuns(
+  one: ReplFormField,
+  required: boolean,
+  masked: string,
+  width: number,
+): readonly ReplTokenRun[] {
+  return padded(
+    tokenRuns([
+      { text: one.title ?? one.name, token: "form-label" },
+      { text: required ? "  " : "", token: "control-room" },
+      { text: required ? "Required" : "", token: "field-hint" },
+      { text: masked === "" ? "" : "  ", token: "control-room" },
+      { text: masked, token: "field-value" },
+    ]),
+    width,
+    "control-room",
+  );
+}
+
+/** One error, marked once, with every later row under the first one's text. */
+function errorRows(
+  offset: number,
+  text: string,
+  width: number,
+  notices: ReplPreparedNotices | undefined,
+): readonly DrawerRow[] {
+  const key = `drawer:invalid:${offset}`;
+  const prepared = notices?.get(key)?.lines ?? [`${NOTICE_INDENT}${text}`];
+  return prepared.map((one, at) => ({
+    described: drawerLine(
+      at === 0 ? key : `${key}:${at}`,
+      at === 0 ? `× ${one.slice(NOTICE_INDENT.length)}` : one,
+      width,
+      styleOf("failed-outcome"),
+    ),
+  }));
 }
 
 /** What stands before an option, chosen and not. */
@@ -11588,7 +11712,7 @@ const CHOSEN = "◉";
 const OFFERED = "○";
 
 /**
- * One choice field: its name, what it means, and every option as its own control.
+ * Every option of one choice field, each as its own control.
  *
  * The options are the whole of it. They say what the field accepts and which of
  * them is chosen, so nothing beside them repeats either, and there is no line to
@@ -11598,68 +11722,41 @@ const OFFERED = "○";
 function choiceRows(
   one: ReplFormField,
   choices: readonly string[],
-  named: string,
   held: ReplFormState,
   width: number,
   asking: string | undefined,
-  notices: ReplPreparedNotices | undefined,
 ): readonly DrawerRow[] {
   const value = held.values[one.name];
   // A protected answer is not said on the screen, and a mark beside the option
   // would say it.
-  const secret = one.secret === true;
-  const chosen = secret ? undefined : value;
-  const masked = secret && value !== undefined ? "********" : "";
+  const chosen = one.secret === true ? undefined : value;
   const enters = chosen !== undefined && choices.includes(chosen) ? chosen : choices[0];
-  return [
-    {
-      described: drawerLine(
-        `drawer:field:${one.name}`,
-        controlText(`${named} ${masked}`),
-        width,
-        styleOf("field-label"),
-        tokenRuns([
-          { text: controlText(`${named} `), token: "field-label" },
-          { text: masked, token: "field-value" },
-        ]),
+  return choices.map((option) => {
+    const mark = option === chosen ? CHOSEN : OFFERED;
+    const runs = padded(
+      tokenRuns([
+        { text: mark, token: option === chosen ? "option-chosen" : "field-hint" },
+        { text: ` ${option}`, token: "form-option" },
+      ]),
+      width,
+      "control-room",
+    );
+    return {
+      described: row(
+        `drawer:choice:${one.name}:${option}`,
+        runText(runs),
+        {
+          ...(asking === undefined
+            ? { select: "form-choice", field: one.name, option }
+            : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
+          ...(option === enters ? { enters: true } : {}),
+        },
+        styleOf("form-option"),
+        { runs, flush: true },
       ),
-    },
-    ...(one.description === undefined
-      ? []
-      : noticeRows(
-          fieldAboutKey(one.name),
-          one.description,
-          width,
-          styleOf("field-hint"),
-          notices,
-        )),
-    ...choices.map((option) => {
-      const mark = option === chosen ? CHOSEN : OFFERED;
-      const label = padControl(`  ${mark} ${option}`, width);
-      return {
-        described: row(
-          `drawer:choice:${one.name}:${option}`,
-          label,
-          {
-            ...(asking === undefined
-              ? { select: "form-choice", field: one.name, option }
-              : { select: "sidekick-form-choice", field: one.name, option, question: asking }),
-            ...(option === enters ? { enters: true } : {}),
-          },
-          styleOf("action"),
-          {
-            runs: [
-              { text: "  ", token: "control-room" },
-              { text: mark, token: option === chosen ? "option-chosen" : "action" },
-              { text: ` ${option}`, token: "action" },
-              { text: label.slice(3 + mark.length + option.length), token: "control-room" },
-            ],
-          },
-        ),
-        ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
-      };
-    }),
-  ];
+      ...(option === enters ? { field: { name: one.name, value: value ?? "" } } : {}),
+    };
+  });
 }
 
 /** One setting, said as a reader reads it: a model and an effort, or neither. */
@@ -11717,10 +11814,9 @@ export function drawerNoticesOf(view: ReplView): readonly ReplDrawerNotice[] {
     labels.push({ key: DELEGATE_BUTTON, text: DELEGATE_LABEL });
     return labels;
   }
-  if (entryQuestionOpen(view)) {
-    return view.live.question === undefined
-      ? []
-      : formNotices(view.live.question.form, view.state.form);
+  const answered = presentedForm(view);
+  if (answered !== undefined) {
+    return formNotices(answered.form, answered.held);
   }
   const held = presentedConfiguring(view);
   return held === undefined ? [] : noticesOf(view, held);
@@ -11749,7 +11845,7 @@ function formNotices(form: ReplQuestionForm, held: ReplFormState): readonly Repl
     ),
     ...held.messages.map((message, offset) => ({
       key: `drawer:invalid:${offset}`,
-      text: invalidText(message),
+      text: namesField(form, message) ? message.message : invalidText(message),
     })),
   ];
 }
@@ -12034,6 +12130,7 @@ function askingContent(
   asking: { readonly held: ReplAsking; readonly question: ReplSidekickQuestion },
   width: number,
   preview: readonly ReplFittedLine[] | undefined,
+  notices: ReplPreparedNotices | undefined,
 ): DrawerContent {
   const built = formContent(
     asking.question,
@@ -12042,6 +12139,8 @@ function askingContent(
     preview,
     view.focused,
     asking.question.key,
+    askerOf(view),
+    notices,
   );
   return {
     title: built.title,
@@ -12156,12 +12255,16 @@ function revealing(described: Described, reveal: Readonly<Record<string, string>
 }
 
 function flatReveals(
-  rows: readonly (Described & { readonly at?: number })[],
+  rows: readonly (Described & {
+    readonly at?: number;
+    /** The last row that is read with this one, where that is a later row. */
+    readonly until?: number;
+  })[],
   from: number,
   count: number,
 ): ReadonlyMap<string, Readonly<Record<string, string>>> {
   const controls = rows
-    .map((one, at) => ({ one, at: one.at ?? at }))
+    .map((one, at) => ({ one, at: one.at ?? at, until: one.until ?? one.at ?? at }))
     .filter(({ one }) => {
       const read = readDescription(one.description);
       return isControl(read.component, read.input) && fields(read.input)?.["pointerOnly"] !== true;
@@ -12180,7 +12283,7 @@ function flatReveals(
       if (other !== undefined && permissionButton(row.one.key) && permissionButton(other.one.key)) {
         targets[step < 0 ? "ArrowLeft" : "ArrowRight"] = other.one.key;
       }
-      if (other !== undefined && (other.at < from || other.at >= from + count)) {
+      if (other !== undefined && (other.at < from || other.until >= from + count)) {
         targets[arrow] = other.one.key;
         targets[alt] = other.one.key;
       }
@@ -12706,7 +12809,7 @@ export const LABEL_ROOM = 2;
  * field holds the value it tests for. Presentation only — what actually decides
  * is the compiled schema, which judges the assembled object.
  */
-function requiredNow(
+export function requiredNow(
   form: ReplQuestionForm,
   values: Readonly<Record<string, string>>,
   field: ReplFormField,
@@ -13538,6 +13641,7 @@ function slotOf(key: string): ReplSlot | undefined {
     key === "drawer:configure:refresh" ||
     key === "drawer:sidekick:stop" ||
     key === "drawer:form:submit" ||
+    key === "drawer:form:count" ||
     key === "drawer:permission:requested"
   ) {
     return "drawer-actions";
@@ -13778,6 +13882,9 @@ function measurementTextOf(component: ReplComponent<ReplAction>, input: ReplView
     return fieldText(prompt, text);
   }
   const label = typeof named?.["label"] === "string" ? named["label"] : "";
+  if (component === SELECT_ROW && named?.["flush"] === true) {
+    return label;
+  }
   if (component === SELECT_ROW) {
     return controlText(label, named?.["button"] === true, named?.["personRule"] === true);
   }
@@ -13808,11 +13915,70 @@ function isControl(component: ReplComponent<ReplAction>, input: ReplViewData): b
 }
 
 /** A question's own buttons, in the order they end the drawer's last row. */
-const FORM_ACTIONS: ReadonlySet<string> = new Set([
-  "drawer:sidekick:stop",
-  "drawer:close",
-  "drawer:form:submit",
-]);
+const FORM_ACTIONS: ReadonlySet<string> = new Set(["drawer:sidekick:stop", "drawer:form:submit"]);
+
+/** The least cells a text field of an answer form is wide, its edge included. */
+const FIELD_CELLS = 29;
+
+/**
+ * The heading, the rule under it and everything below, for whichever drawer is open.
+ *
+ * An answer form names who asks beside the way out and closes that row with a
+ * rule in the panes' own edge colour. Every other drawer keeps its title under
+ * the rule its layer draws and its way out among its actions.
+ */
+function drawerFrame(
+  title: ReplCandidate | undefined,
+  actions: readonly ReplCandidate[],
+  body: readonly ReplBox[],
+  width: number | undefined,
+  /** Whether the pane has rows to spare around the form. */
+  spaced: boolean,
+): readonly ReplBox[] {
+  if (title === undefined) {
+    return [...body, ...drawerActions(actions)];
+  }
+  if (!actions.some((one) => one.key === "drawer:form:submit")) {
+    return [rowBox(title, "drawer", width), ...body, ...drawerActions(actions)];
+  }
+  const gap = (at: string) =>
+    box({ id: `box:drawer:form:${at}`, region: "drawer", props: rowProps(undefined) });
+  return [
+    box({
+      id: "box:drawer:heading",
+      region: "drawer",
+      props: formHeadingProps(),
+      children: [
+        actionBox(title),
+        box({ id: "box:drawer:heading:space", region: "drawer", props: SPACER_PROPS }),
+        ...actions.filter((one) => one.key === "drawer:close").map(actionBox),
+      ],
+    }),
+    box({ id: "box:drawer:rule", region: "drawer", props: dividerRowProps() }),
+    box({
+      id: "box:drawer:body",
+      region: "drawer",
+      props: formBodyProps(),
+      children: [
+        ...(spaced ? [gap("above")] : []),
+        ...body,
+        gap("below"),
+        ...drawerActions(actions.filter((one) => one.key !== "drawer:close")),
+      ],
+    }),
+  ];
+}
+
+/** Which of its three surfaces and edges the open drawer is drawn on. */
+function drawerKind(
+  actions: readonly ReplCandidate[],
+  configuring = false,
+): "drawer" | "configure" | "form" {
+  if (configuring) {
+    return "configure";
+  }
+  return actions.some((one) => one.key === "drawer:form:submit") ? "form" : "drawer";
+}
 
 /**
  * One stacked row box, keyed by the description whose node draws it.
@@ -13830,12 +13996,10 @@ const FORM_ACTIONS: ReadonlySet<string> = new Set([
  */
 function drawerActions(candidates: readonly ReplCandidate[]): ReplBox[] {
   const requested = candidates.find((one) => one.key === "drawer:permission:requested");
-  // The narrowest Sidekick pane holds a question's three buttons or the waiting
-  // request on one row, not both.
+  // A narrow pane holds a form's count and buttons or the waiting request on one
+  // row, not both.
   const above =
-    requested !== undefined &&
-    candidates.some((one) => one.key === "drawer:form:submit") &&
-    candidates.some((one) => one.key === "drawer:sidekick:stop");
+    requested !== undefined && candidates.some((one) => one.key === "drawer:form:submit");
   return above
     ? [
         actionRow("box:drawer:actions:requested", [requested]),
@@ -13863,26 +14027,55 @@ function actionRow(id: string, candidates: readonly ReplCandidate[]): ReplBox {
       ...(candidate.key === formActions
         ? [box({ id: "box:drawer:actions:space", region: "drawer", props: SPACER_PROPS })]
         : []),
-      box({
-        id: `box:drawer:${candidate.key}`,
-        key: candidate.key,
-        region: "drawer",
-        props:
-          candidate.button === true ||
-          candidate.key === "drawer:configure:apply" ||
-          candidate.key === "drawer:configure:close"
-            ? BUTTON_PROPS
-            : CONTROL_PROPS,
-        text: candidate.text,
-        control: candidate.control,
-        style: candidate.style,
-        runs: candidate.runs,
-      }),
+      actionBox(candidate),
     ]),
   });
 }
 
-function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undefined): ReplBox[] {
+/** One part of a row that is as wide as its own label. */
+function actionBox(candidate: ReplCandidate): ReplBox {
+  return box({
+    id: `box:drawer:${candidate.key}`,
+    key: candidate.key,
+    region: "drawer",
+    props:
+      candidate.button === true ||
+      candidate.key === "drawer:configure:apply" ||
+      candidate.key === "drawer:configure:close"
+        ? BUTTON_PROPS
+        : CONTROL_PROPS,
+    text: candidate.text,
+    control: candidate.control,
+    style: candidate.style,
+    runs: candidate.runs,
+  });
+}
+
+/**
+ * How wide a form's text field is drawn.
+ *
+ * Compact, and wider for an answer that needs it, so no part of an answer is
+ * hidden while the pane has cells left.
+ */
+function fieldWidth(
+  key: string,
+  width: number | undefined,
+  editors: ReplPresentationContext["editors"],
+): number | undefined {
+  if (width === undefined || width < 1) {
+    return width;
+  }
+  const editor = editors?.get(key);
+  const cells = Math.max(0, ...(editor?.rows ?? []).map((one) => one.stops.at(-1)?.column ?? 0));
+  // The edge, the cell after it, and the caret after the last character.
+  return Math.min(width, Math.max(FIELD_CELLS, FIELD_EDGE.length + cells + 1));
+}
+
+function drawerBoxes(
+  candidates: readonly ReplCandidate[],
+  width: number | undefined,
+  editors: ReplPresentationContext["editors"],
+): ReplBox[] {
   const boxes: ReplBox[] = [];
   const drawerGroups = new Map<string, ReplCandidate[]>();
   for (const candidate of candidates) {
@@ -13902,7 +14095,13 @@ function drawerBoxes(candidates: readonly ReplCandidate[], width: number | undef
         group.push(candidate);
       }
     } else {
-      boxes.push(rowBox(candidate, "drawer", width));
+      boxes.push(
+        rowBox(
+          candidate,
+          "drawer",
+          candidate.style.role === "form-value" ? fieldWidth(candidate.key, width, editors) : width,
+        ),
+      );
     }
   }
   return boxes.map((one) => {
@@ -14016,9 +14215,15 @@ function editorRuns(
       : input?.["purpose"] === "draft"
         ? "draft"
         : "field-value";
+    const lead: readonly ReplTokenRun[] =
+      prompt === FIELD_EDGE
+        ? [{ text: prompt, token: edgeToken(input?.["invalid"] === true) }]
+        : [
+            { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
+            { text: fieldLabel(prompt).slice(1), token: role },
+          ];
     return tokenRuns([
-      { text: fieldLabel(prompt).slice(0, 1), token: "control-room" },
-      { text: fieldLabel(prompt).slice(1), token: role },
+      ...lead,
       ...own.runs.map<ReplTokenRun>((run) =>
         agent && run.token !== "caret" ? { ...run, token: "configure-agent-value" } : run,
       ),
@@ -14896,17 +15101,21 @@ export function presentationFor(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture),
-        children: [
-          rowBox(title, "drawer", context.widths?.drawer),
-          box({
-            id,
-            region: "drawer",
-            props: viewportProps(),
-            children: drawerBoxes(of("drawer"), context.widths?.drawer),
-          }),
-          ...drawerActions(of("drawer-actions")),
-        ],
+        props: drawerLayerProps(rect, context.capture, drawerKind(of("drawer-actions"))),
+        children: drawerFrame(
+          title,
+          of("drawer-actions"),
+          [
+            box({
+              id,
+              region: "drawer",
+              props: viewportProps(),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors),
+            }),
+          ],
+          context.widths?.drawer,
+          profileFor(view.size) !== "narrow",
+        ),
       }),
     );
   }
@@ -15342,7 +15551,8 @@ function offsetFor(
       ) {
         return at;
       }
-      return Math.min(Math.max(held, at - capacity + 1), at);
+      // A form's control brings the error under it into the window as well.
+      return Math.min(Math.max(held, lastErrorRow(rows, at) - capacity + 1), at);
     }
   }
   if (window === DRAWER_WINDOW && capacity > 0) {
@@ -19359,33 +19569,43 @@ function workspacePresentation(input: {
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
     const configuring = presentedConfiguring(view) !== undefined;
+    const kind = drawerKind(of("drawer-actions"), configuring);
+    const form = kind === "form";
+    const spaced = profileFor(size) !== "narrow";
     columns.push(
       box({
         id: "box:drawer:layer",
         region: "drawer",
-        props: drawerLayerProps(rect, context.capture, !configuring),
-        children: [
-          ...(configuring ? [] : [rowBox(title, "drawer", context.widths?.drawer)]),
-          ...(context.drawerHelp ?? []).map((text, at) =>
+        props: drawerLayerProps(rect, context.capture, kind),
+        children: drawerFrame(
+          configuring ? undefined : title,
+          of("drawer-actions"),
+          [
+            ...(context.drawerHelp ?? []).map((text, at) =>
+              box({
+                id: `box:drawer:help:${at}`,
+                region: "drawer",
+                props: partsRowProps(1, 0, context.widths?.drawer),
+                text,
+                style: styleOf("metadata"),
+              }),
+            ),
+            ...(form && spaced && (context.drawerHelp ?? []).length > 0
+              ? [box({ id: "box:drawer:help:space", region: "drawer", props: rowProps(undefined) })]
+              : []),
             box({
-              id: `box:drawer:help:${at}`,
+              id,
               region: "drawer",
-              props: partsRowProps(1, 0, context.widths?.drawer),
-              text,
-              style: styleOf("metadata"),
+              props: viewportProps(),
+              children: drawerBoxes(of("drawer"), context.widths?.drawer, context.editors),
             }),
-          ),
-          box({
-            id,
-            region: "drawer",
-            props: viewportProps(),
-            children: drawerBoxes(of("drawer"), context.widths?.drawer),
-          }),
-          ...(presentedConfiguring(view) === undefined
-            ? []
-            : [box({ id: "box:configure:action-gap", props: partsRowProps(1, 0) })]),
-          ...drawerActions(of("drawer-actions")),
-        ],
+            ...(presentedConfiguring(view) === undefined
+              ? []
+              : [box({ id: "box:configure:action-gap", props: partsRowProps(1, 0) })]),
+          ],
+          context.widths?.drawer,
+          spaced,
+        ),
       }),
     );
   }

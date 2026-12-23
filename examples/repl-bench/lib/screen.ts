@@ -254,8 +254,8 @@ export function viewport(backend: TerminalBackend, size: Size) {
     },
     get sidekickAnswerFocused(): boolean {
       return (
-        focused.some((label) => /^\s*[=◉○]/.test(label.text)) &&
-        matches("Close   Submit").next().value !== undefined
+        focused.some((label) => /^\s*[▎◉○]/.test(label.text)) &&
+        matches("Submit to Sidekick").next().value !== undefined
       );
     },
     box(region?: Region): Box | undefined {

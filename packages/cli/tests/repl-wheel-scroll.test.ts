@@ -1,6 +1,7 @@
 import {
   drawerOpen,
-  FORM_BUTTONS,
+  formHeading,
+  FORM_SUBMIT,
   formOpen,
   numberFocused,
   submitTranscriptTurns,
@@ -207,7 +208,7 @@ describe("wheel real consumers", () => {
     yield* page.until("Sidekick form", (one) => formOpen(one));
     yield* typed(page, "held-value");
     yield* key(page, "Tab");
-    const cell = page.screen().locate("= held-value");
+    const cell = page.screen().locate("▎ held-value");
     yield* wheel(page, "up", cell);
     expect(page.screen().shows("held-value")).toBe(false);
     yield* wheel(page, "down", cell);
@@ -466,12 +467,12 @@ describe("wheel real consumers", () => {
       yield* page.until("entry waiting", (one) => one.shows("Answer"));
       yield* page.press("Answer");
       yield* page.until("question opened", (one) => formOpen(one) && one.focuses("○ pick-0"));
-      const title = page.screen().locate("Answer");
+      const title = formHeading(page.screen());
       const form = {
         within: {
-          top: title.row,
-          bottom: page.screen().locate(FORM_BUTTONS).row + 1,
-          left: title.column,
+          top: title.top,
+          bottom: page.screen().locate(FORM_SUBMIT).row + 1,
+          left: title.left,
           right: size.columns,
         },
       };

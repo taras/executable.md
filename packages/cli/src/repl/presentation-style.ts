@@ -95,6 +95,17 @@ export type ReplPresentationRole =
   | "inactive"
   /** The mark before the option a choice field holds. */
   | "option-chosen"
+  /** The button that sends an answer form. */
+  | "submit-title"
+  /** What a field of an answer form is called. */
+  | "form-label"
+  /** One option of a choice field, on the drawer's own surface. */
+  | "form-option"
+  /** The filled row a text field of an answer form is typed into. */
+  | "form-value"
+  /** The edge that row starts with, and the same edge on an answer that was refused. */
+  | "form-edge"
+  | "form-edge-invalid"
   /** Something activating does. */
   | "action"
   | "action-label"
@@ -418,15 +429,17 @@ export function runStyleOf(
       (focused || row.selected) &&
       (role === "field-label" || role === "metadata" || role === "field-hint")
         ? REPL_PALETTE.heading
-        : row.role === "configure-model" && row.selected
-          ? REPL_PALETTE.output
-          : struck && !focused
-            ? REPL_PALETTE.historical
-            : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
+        : focused && role === "form-edge"
+          ? REPL_PALETTE.focus
+          : row.role === "configure-model" && row.selected
+            ? REPL_PALETTE.output
+            : struck && !focused
+              ? REPL_PALETTE.historical
+              : colourOf(INHERITS_ROW_COLOUR.has(role) ? row.role : role, row.inspected),
     attrs:
       attrsOf(role) |
       (struck ? 64 | (focused ? 0 : 2) : 0) |
-      (focused && role !== "control-room" ? BOLD | UNDERLINE : 0),
+      (focused && role !== "control-room" && row.role !== "form-value" ? BOLD | UNDERLINE : 0),
   });
 }
 
@@ -447,6 +460,11 @@ const INHERITS_ROW_COLOUR: ReadonlySet<ReplPresentationRole> = new Set([
  * of them.
  */
 export function surfaceOf(style: ReplRowStyle, focused: boolean): number | undefined {
+  // The edge and the caret say this row holds focus. Its fill says it is a
+  // place to type, and stays.
+  if (style.role === "form-value") {
+    return REPL_PALETTE.buttonSurface;
+  }
   if (focused || style.selected) {
     return REPL_PALETTE.highlightSurface;
   }
@@ -500,6 +518,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "output":
     case "selection":
     case "field-value":
+    case "form-label":
+    case "form-value":
     case "configure-agent-value":
       return REPL_PALETTE.output;
     case "pane-heading":
@@ -522,6 +542,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "caret":
     case "configure-effort-active":
     case "option-chosen":
+    case "submit-title":
     case "restore-active":
       return REPL_PALETTE.focus;
     case "xmd-attribute":
@@ -543,6 +564,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.waiting;
     case "metadata":
     case "field-hint":
+    case "form-edge":
       return REPL_PALETTE.muted;
     case "loop-on":
       return REPL_PALETTE.loopOn;
@@ -557,6 +579,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "successful-outcome":
       return REPL_PALETTE.success;
     case "failed-outcome":
+    case "form-edge-invalid":
       return REPL_PALETTE.failure;
     case "interrupted-outcome":
       return REPL_PALETTE.muted;
@@ -628,6 +651,7 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
     case "source":
     case "status":
     case "draft":
+    case "form-option":
       return REPL_PALETTE.source;
   }
 }
@@ -648,6 +672,7 @@ function attrsOf(role: ReplPresentationRole): number {
     case "drawer-title":
     case "question-title":
     case "field-label":
+    case "form-label":
     case "source-heading":
     case "markdown-strong":
       return BOLD;

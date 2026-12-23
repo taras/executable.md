@@ -630,7 +630,7 @@ describe("F2 — invalid stays open; valid is exact", () => {
     ]);
     expect(state.form.values).toEqual({ gate: "west" });
     const labels = (yield* framed(state, live)).map((one) => one.label);
-    expect(labels.some((label) => label.includes("gate: ********"))).toBe(true);
+    expect(labels.some((label) => label.includes("gate  ********"))).toBe(true);
     expect(labels.some((label) => label.includes("○ west"))).toBe(true);
     expect(labels.some((label) => label.includes("◉"))).toBe(false);
   });

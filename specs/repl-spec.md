@@ -565,21 +565,46 @@ A field that offers values is answered only by choosing one of them. Each value
 has its own row, `◉` before the chosen one and `○` before the others, and there
 is no line to type a value into. Enter or a click on a value chooses it and sends
 nothing. The highlight marks the focused row and the filled circle marks the
-choice, on one row or on two. Choosing the chosen value again lets an optional
+choice, on one row or on two. A value without focus has the drawer's own
+surface. Choosing the chosen value again lets an optional
 field go, which leaves it unanswered; a field that is required, always or by what
-another field now holds, keeps its choice. A protected field shows `********`
-beside its name once it has a value, and marks none of its values. Any other
-field has a line for its text. Enter on such a line, or activating **Submit**,
-offers the whole object.
+another field now holds, keeps its choice. A protected field that offers values
+shows `********` after its name once it has one, and marks none of them. Any other
+field has a line for its text, and a protected one shows `********` there. Enter
+on such a line, or activating the button that submits, offers the whole object.
 
-The question's buttons are filled, as the Round editor's are, and end the last
-row of its drawer: **Close**, then **Submit**.
+The drawer's first row names who asks, **Round 12 asks**, in bold bright text with
+a filled **Close** at its end, and a rule in the panes' edge colour runs under it
+across the pane. The schema's own title, when it has one that is not the message,
+is the first line of the form in bold. Every field then has the same order, with a
+blank row before it and one left edge for all of it:
+
+- its name in bold, followed by **Required** in grey while it has to be answered;
+- its description in grey, on as many rows as it needs;
+- its values, or its line;
+- what the last attempt was told is wrong with it.
+
+A line for text is one filled row, 29 cells wide, that starts with a coloured edge:
+grey, cyan while it has focus, and red once its answer was refused, with focus or
+without. A longer answer makes the row wider, up to the pane's width. Focus on it
+is that edge and the caret, and its fill stays.
+
+An error is `×` and its sentence in red, and a sentence that needs more rows
+continues under its own first word. One about no field of the form comes after the
+last field. While any are shown, the row of the buttons starts with how many there
+are to fix, as in `× 2 to fix`, because the fields scroll and that row does not.
+An arrow that moves to a line or a value brings the error right under it into view
+as well.
+
+The button that submits is filled, names who asks, **Submit to Round 12**, and is
+cyan at the end of the drawer's last row, with a blank row above that one.
 
 The answer is recorded, and what the document renders after it changes because
 of the recorded answer rather than because of anything this process remembered.
 An answer the schema
 rejects keeps the question open and says what is wrong with it, under the field
-it belongs to. Escape closes the drawer without answering and discards what was
+it belongs to; a required field that was left out has its message under it too.
+Escape closes the drawer without answering and discards what was
 typed into it — an *entry's* drawer, whose own close works this way unless the
 [Sidekick is waiting too](#the-sidekicks-question) and whose
 rule the Sidekick's form does not share; the question stays open, so **Answer**
@@ -1713,15 +1738,17 @@ behind it stops, and its title and its rows start one cell in from each side, so
 title cannot be read as one more line of what the drawer is covering. Both belong
 to the rectangle and both are measured: the window is measured at what is left
 after them, so a reading one row longer than that window is reached with
-wheel or keyboard scrolling rather than drawn over the rule. A drawer holding a question nobody has
-answered yet — the question itself, or a pending permission request — is named in
-the accent this screen uses for waiting, so the drawer you have to act on says so
-before you have read a word of it.
+wheel or keyboard scrolling rather than drawn over the rule. A pending permission
+request is named in the accent this screen uses for waiting, so the drawer you
+have to act on says so before you have read a word of it. An answer form has its
+rule [under its heading](#one-live-journey) instead, and names
+who asks.
 
 The title and Close stay outside the moving content.
-A question's Submit is fixed beside Close and any available **Stop Sidekick**,
-even when its fields are below the content window. A waiting permission request
-is offered on the same row, or on the row above when Stop Sidekick is there too.
+A question's Close is fixed at the end of its heading and its Submit on the last
+row, after any available **Stop Sidekick**, even when its fields are below the
+content window. The two stay one group for the keyboard. A waiting permission
+request is offered on the row above Submit.
 Tab cycles Content -> Actions -> Exit; Shift+Tab reverses it. Content enters the
 first admitted field of a question (its text line, its chosen value, or its first
 value when none is chosen), Agent for Configure, the first offered permission
@@ -2693,15 +2720,17 @@ fewer of its reading than a column without one — and the timeline keeps its ro
 at every supported size, because that edge is the header's and not the timeline's. None of this is needed to operate the screen. Where
 focus is stays legible as a bold, underlined label, and what the execution is
 doing and which of the two inputs you are typing into are said in text as well,
-so a terminal that ignores colour loses nothing you need. The two pane tabs are the one exception: which of them is
+so a terminal that ignores colour loses nothing you need. A text line of an answer
+form says it has focus with its edge and its caret, as the message box does with
+its border. The two pane tabs are the one exception: which of them is
 selected is their styling, because the heading of the reading you are looking at
 should not also spell out that you are looking at it. Which reading is showing is
 legible without colour from the pane itself — the Sidekick's body is the box its
 messages are typed into, and Bindings has none.
 
 Active tabs, selected links and focused controls share one blue highlight. The
-focused control has it across its measured width under a bold, underlined label,
-and nothing is written in front of that label. A selected control has the
+focused control has it across its measured width under a bold, underlined label —
+a text line of an answer form keeps its own fill instead — and nothing is written in front of that label. A selected control has the
 highlight without the underline, so focus on it is still visible, and it returns
 to that appearance as focus moves. The focus cue is the same after Tab, Shift+Tab
 and a direct shortcut.
@@ -4764,10 +4793,11 @@ and only that act opens it.
 
 The form is the same bounded form an entry's question is asked through — the
 complete message, the fields in their declared order, the values they offer,
-the conditional required markers, what the last attempt was told was wrong, and
-the control that submits — shown through one window inside the pane that owns it,
+the conditional **Required**, what the last attempt was told was wrong, and
+the control that submits — headed **Sidekick asks**, ending in **Submit to
+Sidekick**, and shown through one window inside the pane that owns it,
 above the unchanged rows below the body. It covers that pane while it is open, so
-**Stop Sidekick** comes with it, before Close and Submit: a question a reply is
+**Stop Sidekick** comes with it, before the button that submits: a question a reply is
 waiting on can be stopped from in front of it. The way out of the form is its own
 close, exactly as an entry's drawer is left before anything behind it can be
 reached.

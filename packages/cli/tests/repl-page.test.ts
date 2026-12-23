@@ -24,6 +24,7 @@ import { awaited } from "./support/mounted-repl.ts";
 import {
   chooseOption,
   draftShows,
+  fieldShows,
   formOpen,
   intoDraft,
   intoSecondField,
@@ -421,8 +422,8 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     yield* intoSecondField(page);
     yield* typed(page, "okay");
     const answered = page.screen();
-    expect(answered.rows.some((row) => row.includes("*message: okay"))).toBe(true);
-    expect(answered.rows.some((row) => row.includes("*decision: okay"))).toBe(false);
+    expect(fieldShows(answered, "message", "okay")).toBe(true);
+    expect(answered.occurrences("okay")).toBe(1);
 
     // Submitted with the required choice still unmade, the form keeps what was
     // typed and says what is missing rather than answering.
@@ -430,7 +431,7 @@ describe("REPL page — reaching a field the claim names, by keyboard", () => {
     const refused = yield* page.until("the form saying what is missing", (one) =>
       one.shows("must have required property"),
     );
-    expect(refused.rows.some((row) => row.includes("*message: okay"))).toBe(true);
+    expect(fieldShows(refused, "message", "okay")).toBe(true);
 
     // Making the choice the refusal named completes the answer: the form goes
     // and the Sidekick carries on with what it was given.

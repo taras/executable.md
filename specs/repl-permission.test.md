@@ -184,7 +184,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.Key key="Enter" />
       <ReplBench.WaitForText text="Answer" endOfLine={true} as="question" />
       <ReplBench.Click at={question} />
-      <ReplBench.WaitForText text="Close   Submit" />
+      <ReplBench.WaitForText text="Submit to " />
       <ReplBench.Type text="half typed" />
       <ReplBench.WaitForText text="half typed" />
       <File path="ask-B">go</File>

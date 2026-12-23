@@ -15,7 +15,7 @@ import { useReplScreen } from "../src/repl/screen.ts";
 import { Reply, SidekickTransport } from "../src/sidekick-acp/protocol.ts";
 import { applied, physical, presentation } from "../src/headless/ui-schema.ts";
 import { attachmentDescriptor, requestAttachment } from "../src/sidekick-acp/client.ts";
-import { FORM_BUTTONS } from "./support/screen-journeys.ts";
+import { FORM_SUBMIT } from "./support/screen-journeys.ts";
 import { useHeadlessFixture, START_CHILD, promptChild } from "./support/headless-repl.ts";
 import { awaited, recordingTerminal } from "./support/mounted-repl.ts";
 import type { Terminal } from "./support/mounted-repl.ts";
@@ -967,7 +967,7 @@ describe("headless live UI", () => {
       held.descriptor.conversation,
     );
     yield* click("Answer Sidekick");
-    yield* visible(terminal.terminal, FORM_BUTTONS);
+    yield* visible(terminal.terminal, FORM_SUBMIT);
     yield* visible(terminal.terminal, "Shared conditional question.");
     yield* visible(terminal.terminal, "Enter chooses");
     yield* click("○ approve");
@@ -1009,7 +1009,7 @@ describe("headless live UI", () => {
     pressAt(terminal.terminal, retainedSubmit);
     yield* terminal.terminal.after(afterStaleTarget);
     yield* visible(terminal.terminal, "Shared question completed.");
-    expect(terminal.terminal.screen?.rows().join("\n")).not.toContain(FORM_BUTTONS);
+    expect(terminal.terminal.screen?.rows().join("\n")).not.toContain(FORM_SUBMIT);
     expect(held.root.session.elicitation.pending).toBeUndefined();
     const stale = XmdResponse.parse(
       yield* requestAttachment(held.path, {

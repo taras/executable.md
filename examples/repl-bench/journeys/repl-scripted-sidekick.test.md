@@ -60,7 +60,7 @@
     <ReplBench.WaitForText text="held-value" />
 
     <ReplBench.Key key="Escape" />
-    <ReplBench.WaitForText text="Close   Submit" present={false} />
+    <ReplBench.WaitForText text="Submit to " present={false} />
     <ReplBench.WaitForText text=" 1 ✓" row={29} as="olderRound" />
     <ReplBench.Click at={{row:olderRound.row,column:olderRound.column+1}} />
     <ReplBench.WaitForText text="1 " focused={true} row={29} />
@@ -73,6 +73,6 @@
     <ReplBench.Click at={live} />
     <ReplBench.WaitForText text="12 " focused={true} row={29} />
     <Repl.Sidekick.OpenAnswer />
-    <ReplBench.WaitForText text="= held-value" focused={true} />
+    <ReplBench.WaitForText text="▎ held-value" focused={true} />
   </ReplBench>
 </Test>

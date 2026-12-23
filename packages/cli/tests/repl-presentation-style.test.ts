@@ -2398,9 +2398,9 @@ function inkOfSpan(grid: TerminalGrid, bounds: ReplBounds, span: string, from = 
 function messageRows(observed: Observed): readonly ReplBounds[] {
   const found: ReplBounds[] = [];
   for (let offset = 0; ; offset += 1) {
-    const bounds = observed.boundsOf(
-      offset === 0 ? "drawer:reading:anchor" : `drawer:message:${offset}`,
-    );
+    const own = observed.boundsOf(`drawer:message:${offset}`);
+    // The first row of a form is where its reading is held, whatever that row says.
+    const bounds = own ?? (offset === 0 ? observed.boundsOf("drawer:reading:anchor") : undefined);
     if (bounds === undefined) {
       return found;
     }
@@ -2419,9 +2419,12 @@ describe("REPL presentation: what the characters of a reading are", () => {
     const observed = yield* presenter.commit(reading(state, model, asking(question), WIDE));
     const { grid } = presenter;
 
-    // The whole example, preserved exactly: three rows, each holding the line
-    // it was given and nothing the screen added to it.
+    // The whole example, preserved exactly under the form's own title: three
+    // rows, each holding the line it was given and nothing the screen added to it.
     const rows = messageRows(observed);
+    expect(textOf(grid, placed(observed, "drawer:reading:anchor")).trimEnd()).toBe(
+      "Project details",
+    );
     expect(rows.length).toBe(SOURCE_EXAMPLE.length);
     expect(rows.map((bounds) => textOf(grid, bounds).trimEnd())).toEqual([...SOURCE_EXAMPLE]);
 
@@ -2905,63 +2908,73 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
     if (rect === undefined) {
       throw new Error("this frame published no drawer region");
     }
-    // One cell of rule along the top of the rectangle, inside it, across it.
+    // The heading names who asks, bright rather than in the waiting colour, on
+    // the rectangle's first row with the way out at that row's end.
+    const title = placed(observed, "drawer:open");
+    expect(title.y).toBe(rect.y);
+    expect(title.x).toBe(rect.x + 1);
+    expect(textOf(grid, title)).toMatch(/^Round \d+ asks$/);
+    expect(inkOfSpan(grid, title, "asks").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, title, "asks").attrs).toContain(REFERENCE_BOLD);
+    const wayOut = placed(observed, "drawer:close");
+    expect(wayOut.y).toBe(title.y);
+    expect(wayOut.x + wayOut.width).toBe(rect.x + rect.width - 1);
+    // One rule under it, across the whole rectangle, in the panes' edge colour.
     for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-      const style = grid.styleAt(x, rect.y);
-      expect([x, style.foreground, style.background]).toEqual([x, SEMANTIC.hold, SURFACE.drawer]);
+      const style = grid.styleAt(x, rect.y + 1);
+      expect([x, style.foreground, style.background]).toEqual([
+        x,
+        REPL_PALETTE.chromeEdge,
+        SURFACE.drawer,
+      ]);
     }
 
-    // The title is inside the rectangle, below the rule, inset from its side —
-    // so it cannot be read as one more line of what the drawer is covering.
-    const title = placed(observed, "drawer:open");
-    expect(title.y).toBe(rect.y + 1);
-    expect(title.x).toBe(rect.x + 1);
-    expect(title.x + title.width).toBe(rect.x + rect.width - 1);
-    expect(textOf(grid, title).trimEnd()).toBe("Project details");
-    // A question nobody has answered yet says so before a word of it is read.
-    expect(inkOfSpan(grid, title, "Project details").foreground).toBe(SEMANTIC.hold);
-    expect(inkOfSpan(grid, title, "Project details").attrs).toContain(REFERENCE_BOLD);
-
-    // A field's name, what it means and what is in it are three readings.
+    // A field's name, what it means and what is in it are three rows, and each
+    // starts in the same column.
     const named = placed(observed, "drawer:field:project");
-    expect(inkOfSpan(grid, named, "*Project name:").foreground).toBe(SEMANTIC.label);
-    expect(inkOfSpan(grid, named, "Northstar").foreground).toBe(SEMANTIC.out);
+    expect(textOf(grid, named).trimEnd()).toBe("Project name  Required");
+    expect(inkOfSpan(grid, named, "Project name").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, named, "Project name").attrs).toContain(REFERENCE_BOLD);
+    expect(inkOfSpan(grid, named, "Required").foreground).toBe(SEMANTIC.dim);
     const hint = placed(observed, "drawer:field:project:about");
+    expect(textOf(grid, hint).trimEnd()).toBe("Name your project.");
     expect(inkOfSpan(grid, hint, "Name your project.").foreground).toBe(SEMANTIC.dim);
     const edited = placed(observed, "drawer:value:project");
+    expect([named.x, hint.x, edited.x]).toEqual([title.x, title.x, title.x]);
+    expect([hint.y, edited.y]).toEqual([named.y + 1, named.y + 2]);
     expect(inkOfSpan(grid, edited, "Northstar").foreground).toBe(SEMANTIC.out);
-    // The row text goes into sits on the surface that says so, whole width.
-    for (let x = edited.x; x < edited.x + edited.width; x += 1) {
-      expect(grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.highlightSurface);
-    }
-    // The second field's group reads the same way, with its own words.
+    // The field is compact and keeps its fill while it holds focus.
+    expect(edited.width).toBe(29);
+    const fill = Array.from({ length: edited.width }, (_, at) => edited.x + at).filter(
+      (x) => grid.styleAt(x, edited.y).background === REPL_PALETTE.buttonSurface,
+    );
+    expect(fill).toHaveLength(edited.width);
+    // The answer it holds was refused, so its edge says so.
+    expect(textOf(grid, edited).startsWith("▎ Northstar")).toBe(true);
+    expect(grid.styleAt(edited.x, edited.y).foreground).toBe(SEMANTIC.exit);
+    // The second field reads the same way.
     const second = placed(observed, "drawer:field:description");
-    expect(inkOfSpan(grid, second, "*One-sentence description:").foreground).toBe(SEMANTIC.label);
-    expect(
-      inkOfSpan(grid, second, "A lightweight workspace for coordinating coding agents.").foreground,
-    ).toBe(SEMANTIC.out);
+    expect(textOf(grid, second).trimEnd()).toBe("One-sentence description  Required");
     expect(
       inkOfSpan(grid, placed(observed, "drawer:field:description:about"), "Describe its purpose.")
         .foreground,
     ).toBe(SEMANTIC.dim);
 
-    // What the last submission was told, in the accent a refusal has.
+    // What the last submission was told, right under the field it is about, and
+    // how many of them there are beside the button.
     const invalid = placed(observed, "drawer:invalid:0");
-    expect(textOf(grid, invalid)).toContain("project is required");
+    expect(invalid.y).toBe(edited.y + 1);
+    expect(textOf(grid, invalid).trimEnd()).toBe("× project is required");
+    expect(textOf(grid, placed(observed, "drawer:form:count"))).toBe("× 1 to fix");
     expect(inkOfSpan(grid, invalid, "project is required").foreground).toBe(SEMANTIC.exit);
     // And the way to answer is still there, on a control's own surface.
     const submit = placed(observed, "drawer:form:submit");
-    expect(textOf(grid, submit)).toContain("Submit");
+    expect(textOf(grid, submit)).toMatch(/Submit to Round \d+/);
+    expect(inkOfSpan(grid, submit, "Submit").foreground).toBe(REPL_PALETTE.focus);
     expect(grid.styleAt(submit.x, submit.y).background).toBe(REPL_PALETTE.buttonSurface);
 
     // Every cell of the rectangle is the drawer's, the unused ones included.
-    const own: readonly number[] = [
-      REPL_PALETTE.buttonSurface,
-      SURFACE.drawer,
-      RETAINED.selectedSurface,
-      SURFACE.field,
-      SURFACE.input,
-    ];
+    const own: readonly number[] = [REPL_PALETTE.buttonSurface, SURFACE.drawer, REPL_PALETTE.focus];
     for (let y = rect.y; y < rect.y + rect.height; y += 1) {
       for (let x = rect.x; x < rect.x + rect.width; x += 1) {
         const background = grid.styleAt(x, y).background;
@@ -2991,10 +3004,10 @@ describe("REPL presentation: the surfaces a reading is drawn on", () => {
       // The cells the longer value reached and the shorter one does not: still
       // the row's own surface, with nothing of the longer value left in them.
       const edited = placed(after, "drawer:value:description");
-      // Its unfocused marker, its name and the one character left in it.
-      expect(textOf(presenter.grid, edited).trimEnd()).toBe("   = x");
+      // Its edge and the one character left in it.
+      expect(textOf(presenter.grid, edited).trimEnd()).toBe("▎ x");
       for (let x = edited.x; x < edited.x + edited.width; x += 1) {
-        expect(presenter.grid.styleAt(x, edited.y).background).toBe(SURFACE.field);
+        expect(presenter.grid.styleAt(x, edited.y).background).toBe(REPL_PALETTE.buttonSurface);
       }
       const closed = yield* presenter.commit(
         reading(stateWith({ restore: { kind: "reveal", key: "footer:input" } }), model, live, WIDE),
@@ -3151,7 +3164,7 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     );
     const { grid } = presenter;
 
-    const row = placed(observed, "drawer:reading:anchor");
+    const row = placed(observed, "drawer:message:0");
     const written = textOf(grid, row).replace(/\s+$/, "");
     // Whatever the row shows is a prefix of the line it was given, with no gap
     // where a stretch wrapped away: every written cell is the next character of
@@ -3207,9 +3220,8 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const model = yield* settledAndFailed();
     const question = yield* askingWith(DETAILS_SCHEMA, SOURCE_EXAMPLE.join("\n"));
     const presenter = yield* usePresenter(NARROW);
-    // The frozen values. At this size the second field's row is wider than the
-    // drawer, which is exactly where a single-colour fallback painted the
-    // visible value as though it were the field's name.
+    // The frozen values. At this size the second field's answer is wider than the
+    // compact field, so the field is drawn wide enough to hold more of it.
     let filled = answering(stateWith({}), {
       project: "Northstar",
       description: "A lightweight workspace for coordinating coding agents.",
@@ -3220,7 +3232,7 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     // the drawer's own window action, against the admission each frame
     // measured, so the row asserted below is one a reader would be looking at.
     for (let press = 0; press < 40; press += 1) {
-      if (observed.boundsOf("drawer:field:description") !== undefined) {
+      if (observed.boundsOf("drawer:value:description") !== undefined) {
         break;
       }
       const view = reading(filled, model, live, NARROW);
@@ -3236,11 +3248,14 @@ describe("REPL presentation: a row the frame cannot hold whole", () => {
     const { grid } = presenter;
 
     const named = placed(observed, "drawer:field:description");
-    expect(textOf(grid, named)).toContain("*One-sentence description:");
-    expect(textOf(grid, named)).toContain("A lightweight");
-    expect(inkOfSpan(grid, named, "*One-sentence description:").foreground).toBe(SEMANTIC.label);
-    expect(inkOfSpan(grid, named, "A lightweight").foreground).toBe(SEMANTIC.out);
-    expect(inkOfSpan(grid, named, "A lightweight").foreground).not.toBe(SEMANTIC.label);
+    expect(textOf(grid, named).trimEnd()).toBe("One-sentence description  Required");
+    expect(inkOfSpan(grid, named, "One-sentence description").attrs).toContain(REFERENCE_BOLD);
+    const held = placed(observed, "drawer:value:description");
+    expect(held.width).toBeGreaterThan(29);
+    expect(textOf(grid, held)).toContain("agents.");
+    expect(inkOfSpan(grid, held, "agents.").foreground).toBe(SEMANTIC.out);
+    expect(inkOfSpan(grid, held, "agents.").attrs).not.toContain(REFERENCE_BOLD);
+    expect(grid.styleAt(held.x, held.y).foreground).toBe(SEMANTIC.dim);
   });
 
   it("P1-T1: a row the drawer does hold is read the same way", function* () {

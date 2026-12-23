@@ -1180,15 +1180,15 @@ describe("Owned narrow guidance and pane navigation routes", () => {
       expect(window.more).toBe(!end);
       const forward = yield* ring(presenter, "Tab");
       const backward = yield* ring(presenter, "Backtab");
-      const anchor = `drawer:choice:decision:${choices[Math.max(0, window.from - 2)]}`;
+      const anchor = `drawer:choice:decision:${choices[Math.max(0, window.from - 3)]}`;
       expect(forward).toEqual([anchor, "drawer:form:submit", "identity:repl"]);
       expect(backward).toEqual([anchor, "identity:repl", "drawer:form:submit"]);
       expect(frame.keys.some((key) => key.startsWith("drawer:value:"))).toBe(false);
       const drawn = targetKeys(presenter, frame);
-      // The prompt and the field's name precede the options.
+      // The prompt, a blank row and the field's name precede the options.
       for (const [index, choice] of choices.entries()) {
         const id = `drawer:choice:decision:${choice}`;
-        const position = index + 2;
+        const position = index + 3;
         expect(frame.keys.includes(id)).toBe(
           position >= window.from && position < window.from + window.count,
         );
@@ -1513,7 +1513,7 @@ describe("Owned footer, History and single-field inventory", () => {
       const presenter = yield* usePresenter(size);
       yield* presenter.commit(withWorkspace(resolved.value, workspaceOf(model)));
       const rows = presenter.grid.rows();
-      const buttons = rows.findIndex((row) => row.includes("Stop Sidekick   Close   Submit"));
+      const buttons = rows.findIndex((row) => row.includes("Stop Sidekick   Submit to Sidekick"));
       expect(buttons).toBeGreaterThan(0);
       expect(rows[buttons - 1]).toContain("[Permission requested]");
     }

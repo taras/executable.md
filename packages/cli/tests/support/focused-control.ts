@@ -17,6 +17,9 @@ export interface FocusedLabel {
  * without the underline, and a written link shares the underline without the
  * surface, so neither is mistaken for focus. An author marker keeps its own
  * surface inside a focused row, so the label runs through it.
+ *
+ * A form's text field keeps its fill and says it holds focus with its caret
+ * instead, so it is read from its edge once a caret is drawn after one.
  */
 export function focusedLabels(
   cells: readonly (readonly string[])[],
@@ -49,6 +52,13 @@ export function focusedLabels(
       label.highlighted ||= surface === REPL_PALETTE.highlightSurface;
     }
     close();
+    const edge = line.indexOf("▎");
+    if (
+      edge >= 0 &&
+      line.some((_, at) => at > edge && drawn(row, at).surface === REPL_PALETTE.focus)
+    ) {
+      found.push({ row, column: edge, text: line.slice(edge).join("").trimEnd() });
+    }
   }
   return found;
 }

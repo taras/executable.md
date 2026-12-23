@@ -127,6 +127,7 @@ import {
   CONFIGURE_LABEL_WIDTH,
   configureLabelOf,
   drawerNoticesOf,
+  requiredNow,
   configurePanelHeight,
   configureRoomOf,
   roundEditorVisible,
@@ -166,7 +167,7 @@ import type { Json, NormalizedIssue } from "@executablemd/core";
 import type { AgentOptions, SessionConfiguration } from "@executablemd/agent/api";
 import { previewGeneratedXmdRoot } from "@executablemd/core/host";
 import { parseDelegationReply } from "./sidekick/permission-delegation.ts";
-import type { ReplQuestion } from "./elicitation.ts";
+import type { ReplQuestion, ReplQuestionForm } from "./elicitation.ts";
 import type {
   ReplAction,
   ReplFormMessage,
@@ -5688,23 +5689,32 @@ function* watch(
  * One normalized issue as a form message.
  *
  * The field is read from the issue's own instance path, so a message sits under
- * the field it is about. An issue about the object as a whole — a missing
- * required name — carries no field and is shown against the form.
+ * the field it is about. A missing required name has no such path and its
+ * parameters are withheld, so its field is one the form requires and the answer
+ * left out: the one the sentence names, or, where the sentence is withheld too,
+ * the next one in the form's order. An issue that fits none of them carries no
+ * field and is shown against the form.
  */
-function reported(outcome: { readonly issues: readonly NormalizedIssue[] }): ReplFormMessage[] {
+function reported(
+  outcome: { readonly issues: readonly NormalizedIssue[] },
+  form: ReplQuestionForm,
+  values: Readonly<Record<string, string>>,
+): ReplFormMessage[] {
+  const missing = form.fields
+    .filter((one) => values[one.name] === undefined && requiredNow(form, values, one))
+    .map((one) => one.name);
   return outcome.issues.map((issue) => {
     const named = /^\/([^/]+)/.exec(issue.instancePath)?.[1];
-    const missing =
-      issue.keyword === "required" && isObject(issue.params)
-        ? issue.params["missingProperty"]
-        : undefined;
-    const field = named ?? (typeof missing === "string" ? missing : undefined);
+    const absent =
+      issue.keyword !== "required" || named !== undefined
+        ? undefined
+        : (missing.find((name) => issue.message.includes(`'${name}'`)) ?? missing[0]);
+    if (absent !== undefined) {
+      missing.splice(missing.indexOf(absent), 1);
+    }
+    const field = named ?? absent;
     return { ...(field === undefined ? { field: undefined } : { field }), message: issue.message };
   });
-}
-
-function isObject(value: Json): value is { [key: string]: Json } {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** What performing one intent produced. */
@@ -6036,14 +6046,15 @@ function* perform(
       //
       // The schema decides, through the same compiled validator the request
       // carries. Nothing here reads the form or judges a value.
-      const outcome = session.overlay.question?.submit(intent.values);
+      const question = session.overlay.question;
+      const outcome = question?.submit(intent.values);
       wakes.send({ kind: "session" });
-      if (outcome === undefined) {
+      if (question === undefined || outcome === undefined) {
         return {};
       }
       return outcome.kind === "answered"
         ? { answered: outcome.answer }
-        : { messages: reported(outcome) };
+        : { messages: reported(outcome, question.form, intent.values) };
     }
     case "answer-sidekick": {
       // The one question this key names, checked here and nowhere else. A key
@@ -6062,7 +6073,7 @@ function* perform(
       const outcome = asked.submit(intent.values);
       return outcome.kind === "answered"
         ? { askingAnswered: true }
-        : { askingMessages: reported(outcome) };
+        : { askingMessages: reported(outcome, asked.form, intent.values) };
     }
     case "inspect-configuration": {
       const asked = intent.model;

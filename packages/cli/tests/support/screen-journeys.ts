@@ -22,7 +22,14 @@ import { controlsTop } from "./composer-input.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
 import { frameOpened, roundStatusRow } from "./repl-frame.ts";
 import type { Terminal } from "./mounted-repl.ts";
-import type { PageKey, ReplPage, ScreenCell, ScreenReading, ScreenScope } from "./repl-page.ts";
+import type {
+  PageKey,
+  ReplPage,
+  ScreenBounds,
+  ScreenCell,
+  ScreenReading,
+  ScreenScope,
+} from "./repl-page.ts";
 
 /** The suffix in the Round editor heading. */
 export const DRAFT = "New round draft";
@@ -178,8 +185,29 @@ export function trayFound(reading: ScreenReading, title: string): number {
   return reading.composer === undefined ? 0 : reading.found(title, TRAY_CONTROLS);
 }
 
-/** The two buttons an open question's form ends its last row with. */
-export const FORM_BUTTONS = "Close   Submit";
+/** What the button that sends an open question's form starts with, before who asked. */
+export const FORM_SUBMIT = "Submit to ";
+
+/** The heading of an open question's form, whose row also ends with its Close. */
+const FORM_HEADING = /(?:Round \d+|Sidekick) asks +Close/;
+
+/** The cells of the open form's heading row, from its first letter through its Close. */
+export function formHeading(reading: ScreenReading): ScreenBounds {
+  const top = reading.rows.findIndex((row) => FORM_HEADING.test(row));
+  const heading = FORM_HEADING.exec(reading.rows[top] ?? "");
+  if (heading === null) {
+    throw new Error("this screen draws no form heading");
+  }
+  return {
+    top,
+    bottom: top + 1,
+    left: heading.index,
+    right: heading.index + heading[0].length,
+  };
+}
+
+/** A form's text field, by the edge it starts with. */
+export const FIELD_EDGE = "▎";
 
 /** The Sidekick's Stop as its own question's form offers it. */
 const FORM_STOP = "Stop Sidekick";
@@ -189,7 +217,7 @@ export function sidekickStopShown(reading: ScreenReading): boolean {
   return (
     trayFound(reading, STOP) > 0 ||
     reading.shows("[stop]") ||
-    (formOpen(reading) && reading.found(FORM_STOP, { onRow: FORM_BUTTONS }) > 0)
+    (formOpen(reading) && reading.found(FORM_STOP, { onRow: FORM_SUBMIT }) > 0)
   );
 }
 
@@ -355,7 +383,7 @@ export function stopSidekick(page: ReplPage): Operation<void> {
     return page.press(STOP, TRAY_CONTROLS);
   }
   if (formOpen(reading)) {
-    return page.press(FORM_STOP, { onRow: FORM_BUTTONS });
+    return page.press(FORM_STOP, { onRow: FORM_SUBMIT });
   }
   if (reading.occurrences("[stop]") === 1) {
     return page.press("[stop]");
@@ -587,7 +615,7 @@ export function* chooseInlineRound(page: ReplPage, order: number): Operation<voi
 /** Press the open drawer's own way out, a form's button or a drawer's. Waits for nothing. */
 export function pressClose(page: ReplPage): Operation<void> {
   return formOpen(page.screen())
-    ? page.press("Close", { onRow: FORM_BUTTONS })
+    ? page.press("Close", { within: formHeading(page.screen()) })
     : page.press("[close]");
 }
 
@@ -696,9 +724,9 @@ export function composerHolds(reading: ScreenReading, text: string): boolean {
   return reading.found(text, COMPOSER_VALUE) > 0;
 }
 
-/** Whether a question's form is open: its own buttons say so. */
+/** Whether a question's form is open: its own button says so. */
 export function formOpen(reading: ScreenReading): boolean {
-  return reading.shows(FORM_BUTTONS);
+  return reading.shows(FORM_SUBMIT);
 }
 
 /** Open the Sidekick's own question and wait for the form it draws. */
@@ -718,7 +746,7 @@ export function* openQuestion(page: ReplPage): Operation<void> {
  * is typed into.
  */
 export function* intoSecondField(page: ReplPage): Operation<void> {
-  while (!page.screen().focuses("=")) {
+  while (!page.screen().focuses(FIELD_EDGE)) {
     const before = page.screen().index;
     yield* page.key("Alt+ArrowDown");
     yield* page.until("the next stop in the form", (one) => one.index > before);
@@ -730,7 +758,19 @@ export function* answerField(page: ReplPage, name: string, text: string): Operat
   yield* intoSecondField(page);
   yield* page.type(text);
   yield* page.until(`${name} holding ${JSON.stringify(text)}`, (one) =>
-    one.shows(`*${name}: ${text}`),
+    fieldShows(one, name, text),
+  );
+}
+
+/** Whether the open form shows this text in the first text field under this name. */
+export function fieldShows(reading: ScreenReading, name: string, text: string): boolean {
+  return reading.rows.some(
+    (row, at) =>
+      row.includes(name) &&
+      reading.rows
+        .slice(at + 1)
+        .find((one) => one.includes(`${FIELD_EDGE} `))
+        ?.includes(text) === true,
   );
 }
 
@@ -742,11 +782,7 @@ export function* chooseOption(page: ReplPage, label: string): Operation<void> {
 
 /** Submit the open form with its own control. */
 export function submitForm(page: ReplPage): Operation<void> {
-  // The Round editor beside a Sidekick question ends the same row with a Submit.
-  const { row, column } = page.screen().locate(FORM_BUTTONS);
-  return page.press("Submit", {
-    within: { top: row, bottom: row + 1, left: column, right: column + FORM_BUTTONS.length },
-  });
+  return page.press(FORM_SUBMIT);
 }
 
 /** Open Configure from the Sidekick composer and wait for what it draws. */
@@ -922,9 +958,12 @@ function drawerEdge(reading: ScreenReading): number {
   if (reading.shows("[refresh]")) {
     return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
   }
-  const wayOut = formOpen(reading) ? FORM_BUTTONS : "[close]";
+  if (formOpen(reading)) {
+    return formHeading(reading).left;
+  }
+  const wayOut = "[close]";
   return Math.min(
-    ...[FORM_STOP, "[stop]", wayOut]
+    ...["[stop]", wayOut]
       .filter((label) => reading.found(label, { onRow: wayOut }) === 1)
       .map((label) => reading.locate(label, { onRow: wayOut }).column),
   );

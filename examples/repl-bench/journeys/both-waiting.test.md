@@ -16,7 +16,7 @@
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Type text="kept-message" />
       <Terminal.WaitForText text="Gate log 45." as="log" />
       <Terminal.Screenshot name={"both-waiting-" + size.slice(0,2).join("x")} />
@@ -30,7 +30,7 @@
 
       {/* The Sidekick first, by pointer: one question, no button, and the chat as it was */}
       <Terminal.Click at={sidekick} />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="Which gate opens first?" />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
@@ -38,9 +38,10 @@
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="◉ east" focused={true} />
       <Terminal.Screenshot name={"sidekick-open-" + size.slice(0,2).join("x")} />
-      <Terminal.WaitForText text="Close   Submit" as="close" />
+      <Terminal.WaitForText text="Sidekick asks" as="heading" />
+      <Terminal.WaitForText text="Close" row={heading.row} as="close" />
       <Terminal.Click at={close} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
@@ -48,7 +49,7 @@
 
       {/* Then the Round, by pointer. The conversation keeps its row while the button is away */}
       <Terminal.Click at={answer} />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="○ go" focused={true} />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
@@ -57,7 +58,7 @@
       <Terminal.WaitForText text="◉ go" focused={true} />
       <Terminal.Screenshot name={"round-open-" + size.slice(0,2).join("x")} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Gate log 01." at={top} />
@@ -71,7 +72,7 @@
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Repl.Focus.Message />
@@ -87,7 +88,7 @@
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
 
@@ -98,7 +99,7 @@
       <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="1 ✓" row={answer.row} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.Screenshot name={"sidekick-still-waiting-" + size.slice(0,2).join("x")} />
@@ -108,11 +109,11 @@
       <Terminal.Key key="Tab" />
       <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="jump to latest" row={sidekick.row} as="jump" />
       <Terminal.Click at={jump} />
       <Terminal.WaitForText text="Gate noted." />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="kept-message" />
       <Terminal.Screenshot name={"both-answered-" + size.slice(0,2).join("x")} />
@@ -136,18 +137,18 @@
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
 
       {/* The Round holds an unfinished answer while the Sidekick is answered */}
       <Terminal.Click at={answer} />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="◉ go" focused={true} />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Screenshot name={"round-first-" + size.slice(0,2).join("x")} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
@@ -158,7 +159,7 @@
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.Key key="Enter" />
@@ -167,7 +168,7 @@
       <Terminal.WaitForText text="Submit" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Gate noted." />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.Screenshot name={"round-still-waiting-" + size.slice(0,2).join("x")} />
@@ -177,16 +178,16 @@
       <Terminal.Type text="Plan them again." />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Click at={sidekick} />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="◉" present={false} />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="◉ east" focused={true} />
-      <Terminal.WaitForText text="Stop Sidekick   Close   Submit" as="stop" />
+      <Terminal.WaitForText text="Stop Sidekick   Submit to Sidekick" as="stop" />
       <Terminal.Click at={stop} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.Screenshot name={"sidekick-stopped-" + size.slice(0,2).join("x")} />
@@ -217,23 +218,23 @@
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
 
       <Terminal.Click at={sidekick} />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="○ east" focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.Key key="Enter" />
       <Terminal.WaitForText text="◉ west" focused={true} />
       <Terminal.Key key="Escape" />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Repl.Focus.Draft />
       <Terminal.WaitForText text="Pause   Stop" row={size[1] - 2} as="actions" />
       <Terminal.Click at={{row:actions.row,column:actions.column+9}} />
       <Terminal.WaitForText text="Answer" at={answer} present={false} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.Screenshot name={"round-stopped-" + size.slice(0,2).join("x")} />
@@ -269,7 +270,7 @@
       </Each>
       <Terminal.WaitForText text="Queued parcel" as="queued" row={sidekick.row - 1} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"queued-" + size.slice(0,2).join("x")} />
       <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-"]} let="control">
         <Terminal.Key key="Alt+ArrowUp" />
@@ -278,7 +279,7 @@
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Key key="Enter" />
-      <Terminal.WaitForText text="Close   Submit" />
+      <Terminal.WaitForText text="Submit to " />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
@@ -307,7 +308,7 @@
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
     <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
     <Terminal.WaitForText text="* Sidekick" at={{row:0,column:58}} endOfLine={true} />
     <Terminal.WaitForText text="?" row={0} present={false} />
     <Terminal.Screenshot name="both-waiting-72x20" />
@@ -319,12 +320,12 @@
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} endOfLine={true} />
     <Terminal.WaitForText text="Answer Sidekick" present={false} />
     <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
     <Terminal.Screenshot name="mark-rounds-72x20" />
     <Terminal.Click at={{row:0,column:69}} />
     <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
     <Terminal.WaitForText text="?" row={0} present={false} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
 
     {/* From Sessions, by keyboard */}
     <Terminal.Click at={{row:0,column:34}} />
@@ -340,7 +341,7 @@
     <Terminal.WaitForText text="Sidekick" row={0} focused={true} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
 
     {/* The tab above the pane, with Todo and then Bindings in front, at every size */}
     <Each in={[[72,20,2,12],[120,30,67,21],[160,36,93,28]]} let="size">
@@ -351,13 +352,13 @@
       <Terminal.WaitForText text="SIDEKICK ?" row={1} />
       <Terminal.WaitForText text="TODO" at={todo} />
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"mark-todo-" + size.slice(0,2).join("x")} />
       <Terminal.WaitForText text="?" row={1} as="mark" />
       <Terminal.Click at={mark} />
       <Terminal.WaitForText text="Answer Sidekick" at={{row:size[3],column:size[2]}} />
       <Terminal.WaitForText text="?" row={1} present={false} />
-      <Terminal.WaitForText text="Close   Submit" present={false} />
+      <Terminal.WaitForText text="Submit to " present={false} />
     </Each>
     <Terminal.WaitForText text="BINDINGS" row={1} as="bindings" />
     <Terminal.Click at={bindings} />
@@ -377,16 +378,16 @@
     <Terminal.Resize columns={160} rows={36} />
     <Terminal.WaitForText text="Answer Sidekick" at={{row:28,column:93}} as="wide" />
     <Terminal.Click at={wide} />
-    <Terminal.WaitForText text="Close   Submit" />
+    <Terminal.WaitForText text="Submit to " />
     <Terminal.WaitForText text="○ east" focused={true} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="◉ east" focused={true} />
     <Terminal.Resize columns={72} rows={20} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
     <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
     <Terminal.Click at={answer} />
-    <Terminal.WaitForText text="Close   Submit" />
+    <Terminal.WaitForText text="Submit to " />
     <Terminal.WaitForText text="Answer" row={19} present={false} />
     <Terminal.WaitForText text="Sidekick ?" at={{row:0,column:60}} />
     <Terminal.Screenshot name="round-open-mark-72x20" />
@@ -395,7 +396,7 @@
     <Terminal.WaitForText text="Answer Sidekick" present={false} />
     <Terminal.Key key="Escape" />
     <Terminal.WaitForText text="Answer Sidekick" at={wide} />
-    <Terminal.WaitForText text="Close   Submit" present={false} />
+    <Terminal.WaitForText text="Submit to " present={false} />
     <Terminal.WaitForText text="Answer" at={{row:35,column:152}} endOfLine={true} />
     <Terminal.Click at={wide} />
     <Terminal.WaitForText text="◉ east" focused={true} />

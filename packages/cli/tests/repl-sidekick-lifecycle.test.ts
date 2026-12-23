@@ -82,6 +82,7 @@ import {
   draftShows,
   draftText,
   drawerOpen,
+  fieldShows,
   formOpen,
   intoComposer,
   intoSecondField,
@@ -1689,7 +1690,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     // and not the Sidekick's own composer, which still holds what was typed
     // into it.
     yield* answerField(page, "message", "ok");
-    expect(page.screen().shows("message: ok")).toBe(true);
+    expect(fieldShows(page.screen(), "message", "ok")).toBe(true);
 
     if (interrupted) {
       // Away, and back. Closing hides the form and keeps the question; the pane
@@ -1705,7 +1706,7 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
       // Exactly what was in it: the choice, the partial reason and what the
       // schema said about it.
       expect(page.screen().shows("◉ approve")).toBe(true);
-      expect(page.screen().shows("message: ok")).toBe(true);
+      expect(fieldShows(page.screen(), "message", "ok")).toBe(true);
     }
 
     // Long enough now, submitted through its own control. A reopened form has
@@ -1716,9 +1717,9 @@ describe("Tier MQ — a Sidekick question, filled in and answered on the screen"
     }
     yield* page.type("ay");
     yield* page.until("the message field holding the complete answer", (one) =>
-      one.shows("message: okay"),
+      fieldShows(one, "message", "okay"),
     );
-    expect(page.screen().shows("message: okay")).toBe(true);
+    expect(fieldShows(page.screen(), "message", "okay")).toBe(true);
     yield* submitForm(page);
 
     yield* page.until("the reply answering once the question was", (one) =>

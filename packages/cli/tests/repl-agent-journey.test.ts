@@ -57,6 +57,7 @@ import {
   draftText,
   drawerOpen,
   entrySettles,
+  fieldShows,
   formOpen,
   groupHeaded,
   intoSecondField,
@@ -1964,10 +1965,10 @@ function* openQuestion(page: ReplPage): Operation<void> {
 function* answerField(page: ReplPage, name: string, value: string): Operation<void> {
   const label =
     name === "project"
-      ? "Project name:"
+      ? "Project name"
       : name === "summary"
-        ? "One-sentence description:"
-        : "feedback:";
+        ? "One-sentence description"
+        : "feedback";
   if (name === "feedback") {
     yield* intoSecondField(page);
   } else if (name === "summary") {
@@ -1977,7 +1978,7 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
     yield* sleep(30);
   }
   yield* page.type(value);
-  yield* page.until(`${name} taking the answer`, (one) => one.shows(`${label} ${value}`));
+  yield* page.until(`${name} taking the answer`, (one) => fieldShows(one, label, value));
 }
 
 /** Choose this option and send the form with it. */
@@ -2073,10 +2074,10 @@ function* closeSelector(page: ReplPage): Operation<void> {
 }
 
 function entryDrawerShows(one: ScreenReading, text: string): boolean {
-  const title = one.rows.findIndex((row) => /(?:^|\s)Answer\s*(?:│|$)/.test(row));
+  const title = one.rows.findIndex((row) => /Round \d+ asks/.test(row));
   if (title < 0 || !drawerOpen(one)) {
     return false;
   }
-  const column = one.rows[title].lastIndexOf("Answer");
+  const column = one.rows[title].search(/Round \d+ asks/);
   return one.rows.slice(title + 1).some((row) => row.slice(column).includes(text));
 }

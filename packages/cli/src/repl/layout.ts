@@ -946,17 +946,19 @@ export function bandProps(): ReplBoxProps {
 export function drawerLayerProps(
   rect: ReplBounds,
   capture: "capture" | "passthrough" = "capture",
-  framed = true,
+  kind: "drawer" | "configure" | "form" = "drawer",
 ): ReplBoxProps {
   return {
     layout: {
       width: fixed(rect.width),
       height: fixed(rect.height),
       direction: "ttb",
-      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
+      ...(kind === "form" ? {} : { padding: { left: DRAWER_INSET, right: DRAWER_INSET } }),
     },
-    bg: framed ? DRAWER_BACKGROUND : terminalColour(REPL_PALETTE.configureSurface),
-    ...(framed ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } } : {}),
+    bg: kind === "configure" ? terminalColour(REPL_PALETTE.configureSurface) : DRAWER_BACKGROUND,
+    ...(kind === "drawer"
+      ? { border: { color: terminalColour(REPL_PALETTE.waiting), top: 1 } }
+      : {}),
     // Vertically only: every row inside clips itself to the layer's width, so
     // nothing paints past the rectangle. Clipping horizontally here would make
     // each of those rows resolve its width against its own text instead.
@@ -967,6 +969,34 @@ export function drawerLayerProps(
       attachTo: "root",
       zIndex: 10,
       pointerCaptureMode: capture,
+    },
+  };
+}
+
+/**
+ * The heading row of an answer form, and the rest of the form below its rule.
+ *
+ * The inset is on these two rather than on the layer, because the rule between
+ * them runs the whole width of the pane.
+ */
+export function formHeadingProps(): ReplBoxProps {
+  return {
+    layout: {
+      width: grow(),
+      height: fixed(1),
+      direction: "ltr",
+      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
+    },
+  };
+}
+
+export function formBodyProps(): ReplBoxProps {
+  return {
+    layout: {
+      width: grow(),
+      height: grow(),
+      direction: "ttb",
+      padding: { left: DRAWER_INSET, right: DRAWER_INSET },
     },
   };
 }

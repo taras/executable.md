@@ -6,8 +6,11 @@
     <ReplBench.WaitForText text="Ask me to save a decision." />
     <ReplBench.Key key="Enter" />
     <Repl.Sidekick.OpenAnswer />
-    <ReplBench.Type text="keep-answer" />
-    <ReplBench.WaitForText text="= keep-answer" />
+    <ReplBench.WaitForText text="○ keep-answer" focused={true} />
+    <ReplBench.Key key="Enter" />
+    <ReplBench.WaitForText text="◉ keep-answer" focused={true} />
+    <ReplBench.Key key="Tab" />
+    <ReplBench.WaitForText text="Submit to Sidekick" focused={true} />
     <ReplBench.Key key="Enter" />
     <ReplBench.WaitForText text="Answer Sidekick" present={false} />
     <ReplBench.WaitForText text="Automatic feedback · generating" />
