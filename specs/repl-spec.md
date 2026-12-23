@@ -1884,10 +1884,16 @@ pane is below it. From top to bottom the pane is the conversation, a line across
 its full width, all of the Sidekick's controls, then the box. The line takes one
 row, with no blank row of its own on either side, and is there at every size
 wherever the box is. No blank row stands between the controls and the box. The controls
-are on the pane's own unshaded surface (`#0a0c0e`):
+are on the pane's own unshaded surface (`#0a0c0e`). This is the pane at 120×30 while
+Sidekick works, with six messages waiting:
 
 ```text
 ───────────────────────────────────────────────────────────────
+   Queue
+   [U] Weigh parcel 1.                                       X
+   [U] Weigh parcel 2.                                       X
+   ↓ 4 more
+
  Answer Sidekick                                jump to latest
  gpt-6.2-sol medium                  Stop Sidekick  ∞  Enqueue
 ┌─────────────────────────────────────────────────────────────┐
@@ -1897,10 +1903,13 @@ are on the pane's own unshaded surface (`#0a0c0e`):
 
 When Sidekick is idle, the controls end in `∞` and **Send**. While Sidekick is
 working, the order is **Stop Sidekick**, `∞`, **Enqueue**. The full label tells
-it from the Round's own **Stop**. Waiting messages are directly under the line.
-**Answer Sidekick** and `jump to latest` share the row under them, which is there
-only while it holds one of them. Controls too wide for one row take further rows
-above the box, with the settings button first. Alt+Up walks from Message through
+it from the Round's own **Stop**. [Waiting messages](#waiting-messages) are directly
+under the line. At the three-column sizes one blank row follows them; at 72×20 none
+does. **Answer Sidekick** and `jump to latest` share the row under that, which is there
+only while it holds one of them. The controls take one row at every size and never
+wrap. When they do not all fit, the name on the settings button is shortened and ends
+in `…`. The panel it opens gives the settings in full, and every other label
+stays whole. Alt+Up walks from Message through
 the controls from right to left, then `jump to latest`, **Answer Sidekick** and
 the waiting messages. Alt+Down walks back to Message.
 The loop toggle is Follow. It draws only `∞`, is named
@@ -1927,7 +1936,8 @@ the placeholder, and clearing the message brings it back without sending
 anything.
 
 The [composer sizing](./sidekick.test.md#composer-sizing) journey defines the default
-editable-row limits for newlines and soft wraps. The visible window follows
+editable-row limits for newlines and soft wraps at 160×36. At 72×20 the box has one
+row for text while it is empty and grows from there, up to the same limit. The visible window follows
 caret movement. Rows outside it remain in the message. Where
 space is limited, the box uses fewer editable rows, down to one, to leave a
 row of chat. Growth takes rows from chat, which keeps following its newest
@@ -2433,8 +2443,7 @@ Bindings is available at the two three-column sizes.
 Follow starts pressed and keeps its live setting across rounds, navigation and
 resizing. A held queue offers **Resume queue** beside the other fixed actions.
 Stop shows `Held · Sidekick stopped` in gold. A reply failure shows
-`Held · Sidekick reply failed` in gold. When the actions cannot fit one row,
-each control stays whole.
+`Held · Sidekick reply failed` in gold.
 
 A new Sidekick reply failure in the active conversation opens a notification
 without moving focus, including when an automatic feedback turn fails. The
@@ -2451,20 +2460,25 @@ diagnostic after dismissal, and the Sidekick header shows the failed status
 until the next turn. Dismissal and retry presentation belong to the current
 process, and reopening a saved failure shows its record without a notification.
 
-While messages wait, a list above the Sidekick's controls shows them in admission
-order.
+<a id="waiting-messages"></a>
+
+While messages wait, a list directly under the line across the Sidekick pane shows
+them in admission order, under the heading **Queue**.
 Each message shows its origin, text and `X`, accessible as *Remove message*.
 X withdraws its exact still-pending message. The list collapses when the final
 message leaves. The queue has no tab or count.
 An attached client receives an ACP `cancelled` result for its withdrawn prompt.
 
-At 160, 120 and 72 columns the queue shows up to five, four and three fitted
-rows respectively, as constrained by the available height. Overflow scrolls
-within the list. A cue above the list shows `↓ more` at the top, `↑↓ more` when
-rows are hidden on both sides, and `↑ more` at the end. There is no cue row
-when all messages fit. When the queue holds two or three more rows than fit,
-a wheel tick moves at most one row fewer than that overflow, so the first
-tick from either end can show both cues.
+At 160×36, 120×30 and 72×20 the queue shows up to five, four and three fitted
+rows respectively, as constrained by the available height, and at the two smaller
+sizes those rows are never part of more than two messages. Overflow scrolls
+within the list. A row below the messages counts the ones out of sight each way:
+`↓ 4 more` at the top, `↑ 2 ↓ 2 more` in between and `↑ 4 more` at the end. An
+arrow without a number means that way holds only more rows of a message already
+in view. There is no such row when all messages fit. A wheel tick moves at most
+as many rows as the list shows, so no message is passed over. When the queue
+holds two or three more rows than fit, a tick moves at most one row fewer than
+that overflow, so the first tick from either end can show both arrows.
 
 Message is the fixed entry of its keyboard region. Follow, the composer action,
 Stop, Resume and the vertical group of pending X controls belong to that same
@@ -4881,7 +4895,8 @@ controls row immediately above the input. The button shows only the saved model
 and effort, or the last confirmed settings when there is no saved request. It uses names
 from the connected agent's offers when known, and IDs otherwise. With neither
 setting, it identifies the agent. The idle loop and Send controls, or Stop
-Sidekick, loop and Enqueue while working, stay grouped at the right.
+Sidekick, loop and Enqueue while working, stay grouped at the right. The button's
+name is [shortened](#message-and-the-sidekick-tray) where they leave it too little room.
 
 Configure opens immediately above its button, aligned with the button's left
 edge where room permits, so the message and the button both stay visible. The

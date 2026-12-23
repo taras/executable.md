@@ -773,9 +773,9 @@ describe("Flow 1 composer beside waiting messages", () => {
       throw new Error("the mounted terminal has no screen");
     }
     const item = queued.locate("[U] waiting message");
-    // The controls touch the waiting row above them and the message box below.
-    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 1);
-    expect(queued.composer?.top).toBe(item.row + 3);
+    // One blank row parts the controls from the waiting row, and they touch the message box.
+    expect(queued.locate(ENQUEUE, TRAY_CONTROLS).row).toBe(item.row + 2);
+    expect(queued.composer?.top).toBe(item.row + 4);
 
     const corner = composerAt(queued);
     const enqueue = queued.locate(ENQUEUE, TRAY_CONTROLS);

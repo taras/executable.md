@@ -1,6 +1,6 @@
 <Cwd as="checkout" />
 
-<Each in={[[160,36,93,27],[120,30,67,20]]} let="size">
+<Each in={[[160,36,93,27],[120,30,67,21]]} let="size">
   <Test name={"A Round and the Sidekick wait side by side, and each is opened and answered by itself, at " + size.slice(0,2).join("x")} timeout="90s">
     <Let as="answer" value={{row:size[1]-1,column:size[0]-8}} />
     <Let as="sidekick" value={{row:size[3],column:size[2]}} />
@@ -121,7 +121,7 @@
   </Test>
 </Each>
 
-<Each in={[[160,36,93,27],[72,20,2,11]]} let="size">
+<Each in={[[160,36,93,27],[72,20,2,13]]} let="size">
   <Test name={"Answering or stopping the Sidekick leaves the Round waiting with its input, at " + size.slice(0,2).join("x")} timeout="90s">
     <Let as="answer" value={{row:size[1]-1,column:size[0]-8}} />
     <Let as="sidekick" value={{row:size[3],column:size[2]}} />
@@ -202,7 +202,7 @@
   </Test>
 </Each>
 
-<Each in={[[120,30,67,20],[72,20,2,11]]} let="size">
+<Each in={[[120,30,67,21],[72,20,2,13]]} let="size">
   <Test name={"Stopping the Round leaves the Sidekick waiting with its input, at " + size.slice(0,2).join("x")} timeout="90s">
     <Let as="answer" value={{row:size[1]-1,column:size[0]-8}} />
     <Let as="sidekick" value={{row:size[3],column:size[2]}} />
@@ -255,7 +255,7 @@
   </Test>
 </Each>
 
-<Each in={[[160,36,93,27],[120,30,67,20],[72,20,2,11]]} let="size">
+<Each in={[[160,36,93,27],[120,30,67,21],[72,20,2,13]]} let="size">
   <Test name={"Queued messages stay above Answer Sidekick at " + size.slice(0,2).join("x")} timeout="90s">
     <Let as="sidekick" value={{row:size[3],column:size[2]}} />
     <XMD.Repl columns={size[0]} rows={size[1]} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
@@ -268,7 +268,8 @@
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Send sidekick a message" />
       </Each>
-      <Terminal.WaitForText text="Queued parcel" as="queued" row={sidekick.row - 1} />
+      <Terminal.WaitForText text={"↓ " + (size[0] === 160 ? 7 : 10) + " more"} row={sidekick.row - (size[0] === 72 ? 1 : 2)} as="count" />
+      <Terminal.WaitForText text="Queued parcel" row={count.row - 1} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="Submit to " present={false} />
       <Terminal.Screenshot name={"queued-" + size.slice(0,2).join("x")} />
@@ -283,7 +284,7 @@
       <Terminal.WaitForText text="Answer Sidekick" present={false} />
       <Terminal.Key key="Escape" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
-      <Terminal.WaitForText text="Queued parcel" row={sidekick.row - 1} />
+      <Terminal.WaitForText text="Queued parcel" row={count.row - 1} />
     </XMD.Repl>
   </Test>
 </Each>
@@ -291,7 +292,7 @@
 <Test name="A hidden conversation marks its tab, and the tab shows the conversation without opening the question" timeout="90s">
   <XMD.Repl columns={72} rows={20} sidekick-agent={checkout + "/examples/repl-bench/fixtures/gate-question.md"} waitTimeout="15s">
     <Let as="answer" value={{row:19,column:64}} />
-    <Let as="sidekick" value={{row:11,column:2}} />
+    <Let as="sidekick" value={{row:13,column:2}} />
     <Terminal.WaitForText text="Sessions" at={{row:0,column:38}} />
     <Terminal.WaitForText text="Rounds" at={{row:0,column:50}} />
     <Terminal.WaitForText text="Sidekick" bold={true} at={{row:0,column:60}} endOfLine={true} />
@@ -344,7 +345,7 @@
     <Terminal.WaitForText text="Submit to " present={false} />
 
     {/* The tab above the pane, with Todo and then Bindings in front, at every size */}
-    <Each in={[[72,20,2,11],[120,30,67,20],[160,36,93,27]]} let="size">
+    <Each in={[[72,20,2,13],[120,30,67,21],[160,36,93,27]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="Answer Sidekick" at={{row:size[3],column:size[2]}} />
       <Terminal.WaitForText text="TODO" row={2} as="todo" />

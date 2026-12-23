@@ -129,7 +129,6 @@ import {
   drawerNoticesOf,
   requiredNow,
   configurePanelHeight,
-  configureRoomOf,
   roundEditorVisible,
   NOTICE_INDENT,
   queueTextWidth,
@@ -245,6 +244,7 @@ import {
   routeDrawerRect,
   sidekickNoticeWidth,
   skeletonOps,
+  workspaceMessageRows,
 } from "./layout.ts";
 import { focusHintOps, focusRouteHint, followTooltipOps } from "./focus-hints.ts";
 import {
@@ -6753,8 +6753,6 @@ export interface ReplPrepared {
   readonly followBounds?: ReplBounds;
 }
 
-const MESSAGE_MIN_ROWS = 3;
-
 /** One measuring context, which describes every scrolling viewport empty. */
 function measuringAt(
   widths: ReplMeasuredWidths | undefined,
@@ -7081,18 +7079,16 @@ export function* prepareFrame(
   // engine gave it, and a header that overflows draws as two rows of its own
   // pane's body.
   const configureLabel = workspace ? configureLabelOf(view) : undefined;
-  const configureRoom = workspace ? configureRoomOf(widths) : undefined;
   let configure: ReplFittedLabel | undefined;
   const headerContext = measuringAt(widths, false, undefined);
   const wrapped = new Set<string>();
   const initialHeaders = workspaceHeaderLines(view, headerContext, widths);
-  const measureConfigure =
-    configureLabel !== undefined &&
-    configureRoom !== undefined &&
-    initialHeaders.some((line) => line.key === "header:tray");
+  const trayLine = initialHeaders.find((line) => line.key === "header:tray");
   const headerBatch = [
     ...initialHeaders.map((line) => line.text),
-    ...(measureConfigure ? [configureLabel] : []),
+    ...(trayLine === undefined || configureLabel === undefined
+      ? []
+      : [trayLine.text.replace(configureLabel, () => "")]),
   ];
   if (headerBatch.length > 0) {
     const measuredHeaders = yield* measureCellWidths(renderer, view.size, headerBatch);
@@ -7100,17 +7096,26 @@ export function* prepareFrame(
       return measuredHeaders;
     }
     for (const [index, line] of initialHeaders.entries()) {
-      if (measuredHeaders.value[index] > line.room) {
+      if (measuredHeaders.value[index] <= line.room) {
+        continue;
+      }
+      if (line !== trayLine) {
         wrapped.add(line.key);
+      } else if (configureLabel !== undefined) {
+        // The settings name is the only part of this row without a fixed length,
+        // and the panel it opens says all of it.
+        const fitted = yield* fitCells(
+          renderer,
+          view.size,
+          configureLabel,
+          "",
+          Math.max(1, line.room - measuredHeaders.value[initialHeaders.length]),
+        );
+        if (!fitted.ok) {
+          return fitted;
+        }
+        configure = fitted.value;
       }
-    }
-    if (measureConfigure && measuredHeaders.value[initialHeaders.length] > configureRoom) {
-      const fitted = yield* fitCells(renderer, view.size, configureLabel, "", configureRoom);
-      if (!fitted.ok) {
-        return fitted;
-      }
-      configure = fitted.value;
-      wrapped.add("header:tray");
     }
   }
   let showJumpToLatest = false;
@@ -7287,7 +7292,7 @@ export function* prepareFrame(
   };
   // A waiting queue can change its own height as the composer grows.
   const initialComposer = yield* measureComposer(
-    (staged?.queued.length ?? 0) > 0 ? 1 : MESSAGE_MIN_ROWS,
+    (staged?.queued.length ?? 0) > 0 ? 1 : workspaceMessageRows(view.size),
   );
   if (!initialComposer.ok) {
     return initialComposer;
@@ -7404,7 +7409,11 @@ export function* prepareFrame(
   const height =
     message.value === undefined
       ? 1
-      : Math.min(Math.max(MESSAGE_MIN_ROWS, fittedRows), MESSAGE_VALUE_ROWS, maxRows);
+      : Math.min(
+          Math.max(workspaceMessageRows(view.size), fittedRows),
+          MESSAGE_VALUE_ROWS,
+          maxRows,
+        );
   // The newest rows, because the end is where somebody is typing.
   const messageSlice = (rows: number): readonly string[] | undefined =>
     message.value === undefined

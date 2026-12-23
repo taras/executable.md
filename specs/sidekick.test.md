@@ -158,7 +158,7 @@
 
         <Repl.Focus.RightReading />
         <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
-        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.WaitForText text="│[U] Review checkout." focused={true} />
         <Terminal.Key key="Alt+ArrowDown" />
         <Terminal.Key key="Alt+ArrowDown" />
@@ -555,7 +555,7 @@
       <Terminal.WaitForText text="Sessions" row={0} />
       <Terminal.Screenshot name="message-resize-narrow-before-input" />
       <Repl.Sidekick.ReadComposer as="narrow" />
-      <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B", ""]} />
+      <AssertEquals actual={narrow.rows.map(row => row.trim())} expected={["Resize witness A.", "Resize witness B"]} />
       <AssertEquals actual={narrow.caret?.row} expected={narrow.top + 1} />
       <Terminal.WaitForText text="Sidekick" row={0} bold={true} />
       <Terminal.Key key="!" />
@@ -837,7 +837,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." count={1} />
         <Terminal.WaitForText text="[U] Check the tax." count={1} />
         <AssertEquals actual={tax.row} expected={receipt.row + 1} />
-        <AssertEquals actual={tax.row + 1} expected={controls.row} msg="The last waiting row touches the controls from above" />
+        <AssertEquals actual={tax.row + 1} expected={controls.row - 1} msg="One blank row parts the last waiting row from the controls" />
         <Terminal.Region name="sidekick-composer">
           <Terminal.WaitForText text="Send sidekick a message" />
         </Terminal.Region>
@@ -847,7 +847,7 @@
         <Terminal.WaitForText text="[U] Check the receipt." present={false} />
         <Terminal.WaitForText text="[U] Check the tax." as="tax" />
         <Terminal.Screenshot name="queue-after-remove-first" />
-        <AssertEquals actual={tax.row + 1} expected={controls.row} msg="The last waiting row touches the controls from above" />
+        <AssertEquals actual={tax.row + 1} expected={controls.row - 1} msg="One blank row parts the last waiting row from the controls" />
 
         <Terminal.WaitForText text="X" row={tax.row} as="removeTax" />
         <Terminal.Click at={removeTax} />
@@ -863,7 +863,7 @@
 </Test>
 
 <Cwd as="checkout" />
-<Each in={[[160, 36, 5, 2], [120, 30, 4, 3], [72, 20, 3, 4]]} let="size">
+<Each in={[[160, 36, 5, 2, 1], [120, 30, 2, 3, 2], [72, 20, 2, 3, 2]]} let="size">
   <Test name={"Seven waiting messages show both queue edges at " + size[0] + " columns"} timeout="90s">
     <TempDir>
       <XMD.Build checkout={checkout}>
@@ -885,45 +885,47 @@
             </Terminal.Region>
           </Each>
 
-          <Terminal.WaitForText text="↓ more" as="cue" />
-          <Terminal.WaitForText text="Queue witness 1" row={cue.row + 1} as="first" />
+          The count of messages out of sight stands under the messages in view, and the queue moves by fewer rows than it shows.
+
+          <Terminal.WaitForText text={"↓ " + (7 - size[2]) + " more"} as="cue" />
+          <Let as="top" value={cue.row - size[2]} />
+          <Terminal.WaitForText text="Queue witness 1" row={top} as="first" />
           <Terminal.WaitForText text="Send sidekick a message" as="composer" />
           <Terminal.WaitForText text="[R] Round 1 · ● running" as="conversation" />
           <AssertEquals actual={conversation.row < cue.row} expected={true} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number <= size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={top + number - 1} />
             </If>
             <If condition={number > size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
           </Each>
           <Terminal.Screenshot name="queue-top" />
-          <Terminal.WaitForText text="↓ more" row={cue.row} />
           <Terminal.WaitForText text="↑" row={cue.row} present={false} />
           <Terminal.Scroll at={first} delta={1} />
           <Terminal.WaitForText text="Queue witness 1" present={false} />
           <Terminal.Screenshot name="queue-first-wheel" />
-          <Terminal.WaitForText text="↑↓ more" row={cue.row} />
+          <Terminal.WaitForText text={"↑ " + (size[3] - 1) + " ↓ " + (8 - size[3] - size[2]) + " more"} row={cue.row} />
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number >= size[3] && number < size[3] + size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number - size[3] + 1} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={top + number - size[3]} />
             </If>
             <If condition={number < size[3] || number >= size[3] + size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
           </Each>
-          <Terminal.Scroll at={first} delta={1} />
-          <Terminal.WaitForText text="Queue witness 7" row={cue.row + size[2]} />
+          <Terminal.Scroll at={first} delta={size[4]} />
+          <Terminal.WaitForText text="Queue witness 7" row={cue.row - 1} />
           <Terminal.Screenshot name="queue-end" />
-          <Terminal.WaitForText text="↑ more" row={cue.row} />
+          <Terminal.WaitForText text={"↑ " + (7 - size[2]) + " more"} row={cue.row} />
 
           <Each in={[1, 2, 3, 4, 5, 6, 7]} let="number">
             <If condition={number <= 7 - size[2]}>
               <Terminal.WaitForText text={"Queue witness " + number} present={false} />
             </If>
             <If condition={number > 7 - size[2]}>
-              <Terminal.WaitForText text={"Queue witness " + number} row={cue.row + number - 7 + size[2]} />
+              <Terminal.WaitForText text={"Queue witness " + number} row={top + number - 8 + size[2]} />
             </If>
           </Each>
           <Terminal.WaitForText text="Send sidekick a message" row={composer.row} />
@@ -1931,7 +1933,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[S] working" />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="Enqueue" row={first.row + 2} />
+            <Terminal.WaitForText text="Enqueue" row={first.row + 3} />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-before-exit"} />
@@ -1958,7 +1960,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
             <Terminal.WaitForText text="X" row={first.row} />
             <Terminal.WaitForText text="X" row={first.row + 1} />
-            <Terminal.WaitForText text="[Resume queue]" row={first.row + 2} as="resume" />
+            <Terminal.WaitForText text="[Resume queue]" row={first.row + 3} as="resume" />
             <Terminal.WaitForText text="Exit saves local waiting messages." present={false} />
             <Terminal.WaitForText text="Held · Saved on Exit" present={false} />
             <Terminal.Screenshot name={"queue-" + choice + "-reopened"} />

@@ -1864,7 +1864,7 @@ describe("shared TODO measured content", () => {
         Array.from({ length: slot.height }, (_, index) => slot.y + index),
       );
       const message = empty.boundsOf("sidekick:message");
-      expect(message?.height).toBe(3);
+      expect(message?.height).toBe(size.rows === NARROW.rows ? 1 : 3);
       expect(short.boundsOf("sidekick:message")).toEqual(message);
       expect(wrapped.boundsOf("sidekick:message")).toEqual(message);
       expect(wrapped.keys).toContain("sidekick:message:placeholder");

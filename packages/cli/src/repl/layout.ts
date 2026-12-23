@@ -1436,6 +1436,16 @@ export function workspaceQueueRows(size: ReplTerminalSize): number {
   return profile === "wide" ? 5 : profile === "medium" ? 4 : 3;
 }
 
+/** The blank rows between the queue and the Sidekick's controls. */
+export function workspaceQueueGap(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 1;
+}
+
+/** The fewest rows the message box holds for text, where the screen has room for them. */
+export function workspaceMessageRows(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 1 : 3;
+}
+
 /**
  * The rows the staged top bar takes.
  *
