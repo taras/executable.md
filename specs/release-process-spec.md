@@ -838,10 +838,11 @@ is separate from `xmd`, which takes the lock for agent sessions alone; Git
 checkouts and `xmd upgrade` still have no Bun lock to select.
 
 `scripts/tests/bun-sidekick-sessions.test.ts` proves the executable's own
-ownership on every row. It moves one retained Sidekick chat from Deno to the
-executable and back in real terminals, holds a turn open while each build asks
-for the session, then kills the owner and recovers it. The packaged Claude
-adapter is real and installs from npm; the Claude CLI it launches is scripted.
+ownership on every row. It moves a retained Claude and a retained Codex Sidekick
+chat from Deno to the executable and back in real terminals. With a Claude turn
+held open, each build asks for the session; the owner is then killed and its
+session recovered. Both packaged adapters are real and install from npm; the
+agent CLIs they launch are scripted.
 
 The generated modules are the same bytes for every target, and
 `standalone-bun-inputs` prepares them once on Linux x64. An Intel Mac cannot: the
