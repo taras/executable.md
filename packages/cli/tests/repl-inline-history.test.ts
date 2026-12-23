@@ -99,8 +99,20 @@ function* pointerAction(
   presenter: Presenter,
   observed: Observed,
   key: string,
-  repeat?: true,
 ): Operation<ReplAction> {
+  const action = yield* pointerPress(presenter, observed, key);
+  if (action === undefined) {
+    throw new Error(`pointer on ${key} produced no action`);
+  }
+  return action;
+}
+
+/** What one press asks for, or nothing. */
+function* pointerPress(
+  presenter: Presenter,
+  observed: Observed,
+  key: string,
+): Operation<ReplAction | undefined> {
   const bounds = observed.boundsOf(key);
   if (bounds === undefined) {
     throw new Error(`expected mounted control ${key}, have ${observed.keys.join(" ")}`);
@@ -109,12 +121,8 @@ function* pointerAction(
     kind: "pointer",
     target: observed.committed.rendered.map.at(bounds.x, bounds.y) ?? "",
     frame: observed.committed.rendered.tree,
-    ...(repeat === undefined ? {} : { repeat }),
   });
-  if (!result.ok || result.value.outcome !== "action") {
-    throw new Error(`pointer on ${key} produced no action`);
-  }
-  return result.value.action;
+  return result.ok && result.value.outcome === "action" ? result.value.action : undefined;
 }
 
 /** What one key does once `key` is revealed and focused, in the frame that draws it. */
@@ -312,198 +320,99 @@ describe("Inline History: one flat paged row of Round numbers", () => {
     }
   });
 
-  it("opens and closes the selected Round's steps from its number, above the numbers, reading nothing", function* () {
-    const model = withSteps(yield* manyEntries(155), 148, 1);
+  it("asks for nothing from the selected Round's number, once or twice, with the draft open or closed", function* () {
+    const model = yield* manyEntries(155);
     for (const size of [NARROW, MEDIUM, WIDE]) {
       const presenter = yield* usePresenter(size);
       const read = reduceRepl(
-        initialState("inline-history-steps"),
+        initialState("inline-history-selected"),
         { kind: "history-round", entry: "entry-148", order: 148 },
         model,
         LIVE_SETTLED,
       ).state;
-      const closed = yield* presenter.commit(viewOf(read, model, size));
-      const body = closed.regionOf("box:body");
-      const open = yield* keyAction(presenter, read, model, size, "rail:round:148", "Enter");
-      expect(open).toEqual({
-        kind: "history-steps",
-        entry: "entry-148",
-        order: 148,
-        open: true,
-      });
-      const opened = reduceRepl(read, open, model, LIVE_SETTLED).state;
-      expect(opened.route).toEqual(read.route);
-      const shown = yield* presenter.commit(viewOf(opened, model, size));
-      const steps = shown.keys.filter((key) => key.startsWith("history:step:"));
-      expect(steps).toEqual([
-        `history:step:${model.entries[147]?.scope.marker}`,
-        "history:step:file-step-1",
-        `history:step:${model.entries[147]?.checkpoints.findLast((one) => one.kind === "terminal")?.marker}`,
-      ]);
-      for (const key of steps) {
-        expect(shown.boundsOf(key)?.y).toBe(size.rows - 2);
+      const drafting = reduceRepl(read, { kind: "open-round-draft" }, model, LIVE_SETTLED).state;
+      for (const state of [read, drafting]) {
+        const observed = yield* presenter.commit(viewOf(state, model, size));
+        const focused = presenter.tree.focused();
+        const rows = presenter.grid.rows();
+        for (const press of ["first", "second"]) {
+          const asked = yield* pointerPress(presenter, observed, "rail:round:148");
+          expect([size.columns, press, asked]).toEqual([size.columns, press, undefined]);
+        }
+        expect(presenter.tree.focused()).toBe(focused);
+        const revealed = reduceRepl(
+          state,
+          { kind: "reveal", key: "rail:round:148" },
+          model,
+          LIVE_SETTLED,
+        ).state;
+        yield* presenter.commit(viewOf(revealed, model, size, LIVE_SETTLED, "rail:round:148"));
+        const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+        expect(entered.ok && entered.value.outcome === "action").toBe(false);
+        // The row is the last one and nothing stands above it.
+        assertOneRow(observed, size);
+        expect(observed.regionOf("box:footer")?.height).toBe(1);
+        expect(rows.at(-1)).toContain("148 ✓");
+        // Another Round is still one press away.
+        const again = yield* presenter.commit(viewOf(state, model, size));
+        expect(yield* pointerPress(presenter, again, "rail:round:149")).toEqual({
+          kind: "history-round",
+          entry: "entry-149",
+          order: 149,
+        });
       }
-      // A real row: the body gives it up, and every number is still drawn.
-      expect(shown.regionOf("box:body")?.height).toBe((body?.height ?? 0) - 1);
-      expect(numbersOf(shown)).toEqual(numbersOf(closed));
-      assertOneRow(shown, size);
+    }
+  });
 
-      // Up from any number reaches the steps, and Down from them returns to the number.
-      expect(yield* keyAction(presenter, opened, model, size, "rail:round:149", "ArrowUp")).toEqual(
-        { kind: "reveal", key: steps[0] },
-      );
-      expect(yield* keyAction(presenter, opened, model, size, steps[0], "ArrowDown")).toEqual({
-        kind: "reveal",
-        key: "rail:round:148",
-      });
-
-      // Activating the number again puts them away.
-      const close = yield* keyAction(presenter, opened, model, size, "rail:round:148", "Enter");
-      expect(close).toEqual({
-        kind: "history-steps",
-        entry: "entry-148",
-        order: 148,
-        open: false,
-      });
-      const put = yield* presenter.commit(
-        viewOf(reduceRepl(opened, close, model, LIVE_SETTLED).state, model, size),
-      );
-      expect(put.keys.some((key) => key.startsWith("history:"))).toBe(false);
-
-      // A step reads its recorded occurrence; another Round closes stale steps.
-      const reshown = yield* presenter.commit(viewOf(opened, model, size));
-      const step = yield* pointerAction(presenter, reshown, "history:step:file-step-1");
-      const occurrence = reduceRepl(opened, step, model, LIVE_SETTLED).state;
-      expect([occurrence.route.step, occurrence.route.tab]).toEqual(["file-step-1", undefined]);
-      const other = reduceRepl(
-        opened,
-        { kind: "history-round", entry: "entry-149", order: 149 },
+  it("opens a saved step on what it names, with no row above the timeline", function* () {
+    const model = withSteps(yield* manyEntries(155), 13, 10);
+    for (const size of [NARROW, MEDIUM, WIDE]) {
+      const read = reduceRepl(
+        initialState("inline-history-step-link"),
+        { kind: "history-round", entry: "entry-13", order: 13 },
         model,
         LIVE_SETTLED,
       ).state;
-      expect(other.historySteps).toBeUndefined();
-
-      // The draft is the next Round: opening it puts the chosen Round's steps
-      // away, and putting the empty draft away does not bring them back.
-      const drafting = reduceRepl(opened, { kind: "open-round-draft" }, model, LIVE_SETTLED).state;
-      expect(drafting.historySteps).toBeUndefined();
-      const drafted = yield* presenter.commit(viewOf(drafting, model, size));
-      expect(drafted.keys.some((key) => key.startsWith("history:step"))).toBe(false);
-      const back = reduceRepl(drafting, { kind: "close-round-draft" }, model, LIVE_SETTLED).state;
-      const after = yield* presenter.commit(viewOf(back, model, size));
-      expect(after.keys.some((key) => key.startsWith("history:step"))).toBe(false);
+      const saved = stateFor(
+        encodeLocation({ ...read.route, tab: undefined, step: "file-step-10" }),
+      );
+      if (!saved.ok) {
+        throw saved.error;
+      }
+      expect(saved.value.route.step).toBe("file-step-10");
+      const cold = yield* usePresenter(size);
+      const observed = yield* cold.commit(viewOf(saved.value, model, size));
+      // The Round pane wraps these lines at its narrower widths.
+      const drawn = cold.grid
+        .rows()
+        .join(" ")
+        .replace(/[│·\s]+/g, " ");
+      expect(drawn).toContain("Step 11 File");
+      expect(drawn).toContain("read part-10.md 10 lines");
+      expect(observed.keys.some((key) => key.startsWith("history:"))).toBe(false);
+      expect(numbersOf(observed)).toContain(13);
+      assertOneRow(observed, size);
+      expect(yield* pointerPress(cold, observed, "rail:round:13")).toBeUndefined();
+      // Another Round, or a tab of this one, leaves the step.
+      const other = reduceRepl(
+        saved.value,
+        { kind: "history-round", entry: "entry-12", order: 12 },
+        model,
+        LIVE_SETTLED,
+      ).state;
+      expect([other.route.scopes, other.route.step]).toEqual([["entry-12"], undefined]);
     }
   });
 
-  it("opens steps on the second of two quick clicks on a number that was not selected", function* () {
-    const model = withSteps(yield* manyEntries(155), 148, 1);
-    const presenter = yield* usePresenter(WIDE);
-    const start: ReplState = { ...initialState("inline-history-double"), historyPage: 148 };
-    const opening = { kind: "history-steps", entry: "entry-148", order: 148, open: true };
-    // The second click reaches the number whether or not the first has been drawn.
-    const frame = yield* presenter.commit(viewOf(start, model, WIDE));
-    const first = yield* pointerAction(presenter, frame, "rail:round:148");
-    expect(first).toEqual({ kind: "history-round", entry: "entry-148", order: 148 });
-    expect(yield* pointerAction(presenter, frame, "rail:round:148", true)).toEqual(opening);
-    const read = reduceRepl(start, first, model, LIVE_SETTLED).state;
-    const drawn = yield* presenter.commit(viewOf(read, model, WIDE));
-    expect(yield* pointerAction(presenter, drawn, "rail:round:148", true)).toEqual(opening);
-  });
-
-  it("pages overflowing steps on their own line", function* () {
-    const model = withSteps(yield* manyEntries(14), 13, 10);
-    const presenter = yield* usePresenter(NARROW);
-    const read = reduceRepl(
-      initialState("inline-history-step-pager"),
-      { kind: "history-round", entry: "entry-13", order: 13 },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const opened = reduceRepl(
-      read,
-      { kind: "history-steps", entry: "entry-13", order: 13, open: true },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const first = yield* presenter.commit(viewOf(opened, model, NARROW));
-    expect(first.keys).toContain("history:steps:newer");
-    expect(first.keys).not.toContain("history:step:file-step-10");
-    const next = yield* pointerAction(presenter, first, "history:steps:newer");
-    const paged = reduceRepl(opened, next, model, LIVE_SETTLED).state;
-    expect(paged.route).toEqual(opened.route);
-    const second = yield* presenter.commit(viewOf(paged, model, NARROW));
-    expect(second.keys).toContain("history:steps:older");
-    expect(second.keys).toContain("history:step:file-step-10");
-    for (const key of second.keys.filter((one) => one.startsWith("history:"))) {
-      const bounds = second.boundsOf(key);
-      expect(bounds?.y).toBe(NARROW.rows - 2);
-      expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(NARROW.columns);
-    }
-  });
-
-  it("reopens a saved step on its own later page, from the record, with the main page unmoved", function* () {
-    const model = withSteps(yield* manyEntries(155), 13, 10);
-    const presenter = yield* usePresenter(NARROW);
-    const read = reduceRepl(
-      initialState("inline-history-step-reopen"),
-      { kind: "history-round", entry: "entry-13", order: 13 },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const opened = reduceRepl(
-      read,
-      { kind: "history-steps", entry: "entry-13", order: 13, open: true },
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const first = yield* presenter.commit(viewOf(opened, model, NARROW));
-    const paged = reduceRepl(
-      opened,
-      yield* pointerAction(presenter, first, "history:steps:newer"),
-      model,
-      LIVE_SETTLED,
-    ).state;
-    const second = yield* presenter.commit(viewOf(paged, model, NARROW));
-    const chosen = reduceRepl(
-      paged,
-      yield* pointerAction(presenter, second, "history:step:file-step-10"),
-      model,
-      LIVE_SETTLED,
-    ).state;
-    expect(chosen.route.step).toBe("file-step-10");
-    const before = yield* presenter.commit(viewOf(chosen, model, NARROW));
-
-    // A cold open of the saved location, in a presenter that has drawn nothing.
-    const saved = stateFor(encodeLocation(chosen.route));
-    if (!saved.ok) {
-      throw saved.error;
-    }
-    expect(saved.value.route).toEqual(chosen.route);
-    const cold = yield* usePresenter(NARROW);
-    const reopened = yield* cold.commit(viewOf(saved.value, model, NARROW));
-    const steps = reopened.keys.filter((key) => key.startsWith("history:step"));
-    expect(steps).toContain("history:step:file-step-10");
-    expect(steps).toContain("history:steps:older");
-    expect(steps).not.toContain("history:step:file-step-1");
-    expect(reopened.boundsOf("history:step:file-step-10")?.y).toBe(NARROW.rows - 2);
-    // The occurrence is the recorded read, and the main row holds the same
-    // page of numbers with nothing remembered about paging it.
-    expect(cold.grid.rows().join("\n")).toContain("read part-10.md · 10 lines");
-    expect(saved.value.historyPage).toBeUndefined();
-    expect(numbersOf(reopened)).toEqual(numbersOf(before));
-    expect(numbersOf(reopened)).toContain(13);
-  });
-
-  it("returns to the newest Round from its number, which then opens and closes its steps", function* () {
+  it("returns to the newest Round from its number, which then asks for nothing", function* () {
     const model = yield* manyEntries(155);
     const presenter = yield* usePresenter(NARROW);
     const newest = "rail:round:155";
     const start = initialState("inline-history-live");
     const head = yield* presenter.commit(viewOf(start, model, NARROW));
     // The head reads the newest Round without anybody choosing it, so its number
-    // is the selected one and toggles steps.
-    const opened = yield* pointerAction(presenter, head, newest);
-    expect(opened).toEqual({ kind: "history-steps", entry: "entry-155", order: 155, open: true });
+    // is the selected one.
+    expect(yield* pointerPress(presenter, head, newest)).toBeUndefined();
 
     const read = reduceRepl(
       start,
@@ -522,15 +431,9 @@ describe("Inline History: one flat paged row of Round numbers", () => {
     const returned = reduceRepl({ ...read, historyPage: 140 }, live, model, LIVE_SETTLED).state;
     expect(returned.route.scopes).toEqual(["entry-155"]);
     expect(returned.restore).toEqual({ kind: "focus", key: newest });
-    expect([returned.historyPage, returned.historySteps]).toEqual([undefined, undefined]);
+    expect(returned.historyPage).toBeUndefined();
     const again = yield* presenter.commit(viewOf(returned, model, NARROW));
-    const steps = yield* pointerAction(presenter, again, newest);
-    expect(steps).toEqual(opened);
-    const shown = yield* presenter.commit(
-      viewOf(reduceRepl(returned, steps, model, LIVE_SETTLED).state, model, NARROW),
-    );
-    expect(shown.keys.some((key) => key.startsWith("history:"))).toBe(true);
-    expect(yield* pointerAction(presenter, shown, newest)).toEqual({ ...opened, open: false });
+    expect(yield* pointerPress(presenter, again, newest)).toBeUndefined();
   });
 
   it("returns through the newest number from a real frozen frame to the head's newest Round", function* () {

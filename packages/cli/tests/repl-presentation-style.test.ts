@@ -146,7 +146,6 @@ import {
   pressNumber,
   ROUND_RUNNING,
   openBindingDrawer,
-  openRoundSteps,
   pressLive,
   retainBinding,
   pasteDraft,
@@ -5648,14 +5647,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     expect(inkIn(observed, grid, "box:tray", "Also say").foreground).not.toBe(askedInk);
   });
 
-  /**
-   * The Round heading opens the selected Round's recorded steps.
-   *
-   * The staged screen has no Entries catalog. The steps are a *presentation*
-   * on the History row: opening them selects nothing, putting them away
-   * changes nothing, and only activating a step moves the reading.
-   */
-  it("A6: the Round heading opens recorded steps on History, and only a step navigates", function* () {
+  it("A6: choosing Rounds keeps both texts, and the heading and number being read ask for nothing", function* () {
     const page = yield* reachWorkspace(WIDE);
     yield* typedInto(page);
     const holding = function* (): Operation<Record<string, unknown>> {
@@ -5685,8 +5677,6 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     for (const size of [WIDE, MEDIUM, SMALL]) {
       const where = `${size.columns}x${size.rows}`;
       if (size !== WIDE) {
-        // The steps are a reading somebody opened, not a property of the frame
-        // that drew them: they are still open when the window changes size.
         const resized = yield* page.resize(size);
         expect([where, newestNumber(resized)]).toEqual([where, 2]);
         yield* pressLive(page);
@@ -5694,53 +5684,30 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
       }
       const kept = yield* holding();
 
-      // There is no catalog on the screen, before or after opening the steps.
-      expect([where, drawerOpen(page.screen())]).toEqual([where, false]);
-      expect([where, page.screen().shows("entry-1")]).toEqual([where, false]);
-
-      // The control a person presses asks for the Round's steps, on History.
-      yield* openRoundSteps(page);
-      const opened = page.screen();
-      expect([where, opened.rows.at(-2)?.includes("Checklist")]).toEqual([where, true]);
-      expect([where, drawerOpen(opened), opened.shows("entry-1")]).toEqual([where, false, false]);
-
-      // A nested occurrence, by its own step. The reading moves to that exact
-      // entry and child, and the steps stay on the History row.
-      yield* page.press("Checklist", { onRow: opened.rows.at(-2) ?? "" });
-      yield* page.until("the nested reading", (one) => trailOf(one).includes("Checklist"));
-      expect([where, trailOf(page.screen()).includes("Round 2")]).toEqual([where, true]);
-      expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, true]);
-      expect([where, yield* holding()]).toEqual([where, kept]);
-
       // An older Round, from inline History.
       yield* leaveEditor();
       yield* chooseInlineRound(page, 1);
       expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
-      expect([where, trailOf(page.screen()).includes("Checklist")]).toEqual([where, false]);
-      // Nothing a person was holding moved, by either route: both texts, the
-      // conversation filter and the history position stand.
-      expect([where, yield* holding()]).toEqual([where, kept]);
 
-      // And putting the steps away chooses nothing. The Round being read is the
-      // one that was being read before they opened.
-      yield* openRoundSteps(page);
+      // Its heading and its number, once or twice, leave it as it is.
+      yield* page.press("› Round 1");
       yield* pressNumber(page, 1);
-      yield* page.until(
-        "the steps hidden",
-        (one) =>
-          !one.rows.at(-2)?.includes("No recorded steps") && !one.rows.at(-2)?.includes("source"),
-      );
-      expect([where, /(?:Entry|Round) 1\b/.test(trailOf(page.screen()))]).toEqual([where, true]);
+      yield* pressNumber(page, 1);
+      yield* sleep(100);
+      expect([where, trailOf(page.screen()).includes("Round 1")]).toEqual([where, true]);
+      expect([where, drawerOpen(page.screen())]).toEqual([where, false]);
+      expect([where, page.screen().rows.at(-2)?.includes("source")]).toEqual([where, false]);
+      // Nothing a person was holding moved: both texts, the conversation
+      // filter and the history position stand.
       expect([where, yield* holding()]).toEqual([where, kept]);
 
       if (size !== SMALL) {
         yield* leaveEditor();
         yield* pressLive(page);
         yield* page.until("the head Round", (one) => trailOf(one).includes("Round 2"));
-        yield* openRoundSteps(page);
       }
     }
-    // Opening is navigation and nothing else: no provider work, no append, no
+    // Choosing is navigation and nothing else: no provider work, no append, no
     // submission, at any size.
     expect(yield* standing()).toEqual(began);
   });

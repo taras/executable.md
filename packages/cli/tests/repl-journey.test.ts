@@ -15,7 +15,7 @@ import { RootMetadata } from "@executablemd/core/api";
 import { readTextFile, readdir, writeTextFile, ensureDir } from "@effectionx/fs";
 import { serializeDurableEvent, parseDurableEvent } from "@executablemd/durable-streams";
 import { frozenJournal, OWNER_DIRECTORY } from "./fixtures/repl/source-ownership.ts";
-import { projectRepl } from "../src/repl/model.ts";
+import { projectRepl, roundSteps } from "../src/repl/model.ts";
 import { PAIRED_DIRECTORY, ENTRIES_FILE } from "../src/repl/sidekick/history.ts";
 import { join } from "node:path";
 import { encodeLocation, decodeLocation, resolveLocation } from "../src/repl/route.ts";
@@ -40,7 +40,6 @@ import {
   chooseInlineRound,
   closeDrawer,
   COMPOSER_VALUE,
-  openRoundSteps,
   composerHolds,
   composerShown,
   DRAFT_VALUE,
@@ -49,12 +48,14 @@ import {
   draftText,
   drawerLines,
   entrySettles,
+  nestedLocation,
   intoComposer,
   intoDraft,
   newestNumber,
   numberFocused,
   pasteDraft,
   pressLive,
+  pressNumber,
   RAIL,
   railMark,
   ROUND_RUNNING,
@@ -124,13 +125,6 @@ function* focusRegion(page: ReplPage, digit: string): Operation<void> {
 function* selectedWork(page: ReplPage): Operation<void> {
   yield* focusRegion(page, "3");
   yield* page.until("the reading in the Round pane", (one) => !one.shows("New round draft"));
-}
-
-/** Read one nested component of the selected Round through its recorded step. */
-function* readStep(page: ReplPage, label: string): Operation<void> {
-  yield* openRoundSteps(page);
-  yield* page.press(label, { onRow: page.screen().rows.at(-2) ?? "" });
-  yield* page.until(`${label} read`, (one) => trail(one).includes(label));
 }
 
 function* focusExit(page: ReplPage): Operation<void> {
@@ -282,14 +276,6 @@ describe("REPL retained readings across every terminal size", () => {
       expect(trail(page.screen())).toMatch(/(?:Entry|Round) 2\b/);
       expect(trail(page.screen())).toContain("Checklist");
       expect(newestNumber(page.screen())).toBeDefined();
-      // The frozen Round's recorded steps, read from the prefix whose Round 2
-      // is still unfinished: its nested component is a step, and choosing it
-      // keeps the reading, the checkpoint and the location.
-      yield* openRoundSteps(page);
-      expect(page.screen().rows.at(-2)).toContain("Checklist");
-      expect(newestNumber(page.screen())).toBeDefined();
-      yield* page.press("Checklist", { onRow: page.screen().rows.at(-2) ?? "" });
-      yield* page.until("the frozen nested reading", (one) => trail(one).includes("Checklist"));
       expect(readsHistoryPosition(page.screen())).toBe(true);
       expect(yield* leaveWithLocation(page)).toBe(standing);
       expect(performed).toEqual({ reads: 0, compiles: 0, asked: 0 });
@@ -830,20 +816,55 @@ describe("REPL original retained readings and navigation", () => {
     expect(yield* readTextFile(path)).toBe(before);
   });
 
+  it("a saved step opens what it names at every size, and its Round's tab leaves it", function* () {
+    const projectCwd = yield* useTemporary("xmd-step-link-");
+    yield* writeTextFile(join(projectCwd, "parts.md"), "hinge\nlatch\n");
+    const host = yield* useMountedHost({ projectCwd });
+    const saved = yield* scoped(function* () {
+      const page = yield* useReplPage({ host, size: WIDE });
+      yield* runSource(page, '<File path="parts.md" as="parts" />\n\nParts: {parts}\n');
+      yield* entrySettles(page, 1, "ok");
+      const entry = (yield* retainedModel(page)).entries[0];
+      const read = entry && roundSteps(entry).find((one) => one.label === "File");
+      if (read === undefined) {
+        throw new Error("the Round recorded no file read");
+      }
+      const base = route(yield* leaveWithLocation(page));
+      return encodeLocation({ ...base, tab: undefined, step: read.marker });
+    });
+    for (const size of [WIDE, { columns: 120, rows: 30 }, NARROW]) {
+      yield* scoped(function* () {
+        const page = yield* useReplPage({ host, size, location: saved });
+        // The Round pane wraps this line at 120 columns.
+        yield* page.until("the recorded read", (one) => one.shows("parts.md ·"));
+        expect(page.screen().shows("Step ")).toBe(true);
+        expect(page.screen().rows.at(-2)).not.toContain("File");
+        const read = page.screen().rows;
+        yield* pressNumber(page, 1);
+        yield* sleep(100);
+        expect(page.screen().rows).toEqual(read);
+        expect(yield* leaveWithLocation(page)).toBe(saved);
+      });
+      yield* scoped(function* () {
+        const page = yield* useReplPage({ host, size, location: saved });
+        yield* page.press("Output");
+        yield* page.until("the Round's Output", (one) => one.shows("Parts: hinge"));
+        expect(page.screen().shows("parts.md ·")).toBe(false);
+        expect(route(yield* leaveWithLocation(page)).step).toBeUndefined();
+      });
+    }
+  });
+
   it("B3: an ancestor in the trail is a control, and it selects its own prefix", function* () {
     const page = yield* referencePage();
     yield* referenceAsking(page);
-    yield* readStep(page, "Checklist");
+    // The running trail names the component at work below its Round.
     const before = trail(page.screen());
-    expect(before).toContain("Round 1");
-    expect(before).toContain("Checklist");
-    expect(before.indexOf("Round 1")).toBeLessThan(before.indexOf("Checklist"));
+    expect(before).toMatch(/› Round 1\s+› \S/);
     yield* page.press("Round 1", { onRow: before });
-    yield* page.until(
-      "the ancestor selecting its prefix",
-      (one) => !trail(one).includes("Checklist"),
+    yield* page.until("the ancestor selecting its prefix", (one) =>
+      /› Round 1(?!\s+›)/.test(trail(one)),
     );
-    expect(trail(page.screen())).toContain("Round 1");
     expect(route(yield* leaveWithLocation(page)).scopes).toEqual(["entry-1"]);
   });
 
@@ -2303,10 +2324,12 @@ describe("REPL original visible guidance and controlled typing", () => {
         expect(directions(page.screen())).toBe("");
         yield* page.key("Backtab");
         yield* page.until("the number focused", (one) => numberFocused(one, 1));
+        // Enter on the number of the Round being read asks for nothing.
+        const read = page.screen().rows;
         yield* page.key("Enter");
-        yield* page.until("Round 1's steps line", (one) =>
-          (one.rows.at(-2) ?? "").includes("No recorded steps"),
-        );
+        yield* sleep(100);
+        expect(page.screen().rows).toEqual(read);
+        expect(numberFocused(page.screen(), 1)).toBe(true);
       });
     }
   });
@@ -2546,18 +2569,27 @@ describe("REPL original retained schema and generated evidence", () => {
   beforeEach(journalBeforeEach(OWNER));
   it("J1: a recorded question reopens its whole schema and answer without work", function* () {
     const dataRoot = yield* useTemporary("xmd-recorded-answer-cold-");
-    const terminal = yield* scoped(function* () {
+    const nested = yield* scoped(function* () {
       const page = yield* useReplPage({ dataRoot, includes: [REFERENCE_DIRECTORY], size: WIDE });
       yield* referenceAsking(page);
       yield* answerReference(page);
+      const model = yield* retainedModel(page);
+      return nestedLocation(yield* leaveWithLocation(page), model, 1, "generated");
+    });
+    const terminal = yield* scoped(function* () {
+      const page = yield* useReplPage({
+        dataRoot,
+        includes: [REFERENCE_DIRECTORY],
+        size: WIDE,
+        location: nested,
+      });
+      expect(trail(page.screen())).toContain("generated");
       const generated = (yield* retainedModel(page)).transcript.find(
         (one) => one.kind === "generated",
       );
       if (generated?.kind !== "generated" || generated.source === undefined) {
         throw new Error("the reference retained no generated source");
       }
-      yield* chooseInlineRound(page, 1);
-      yield* readStep(page, "generated");
       const opening = '<Json value={{"title":"Ship the';
       const closing = 'REPL","steps":2}} />';
       expect(`${opening} ${closing}`).toBe(generated.source);
@@ -2579,7 +2611,6 @@ describe("REPL original retained schema and generated evidence", () => {
       if (page.screen().size.columns !== WIDE.columns) {
         yield* page.resize(WIDE);
       }
-      yield* chooseInlineRound(page, 1);
       const outcome = (yield* retainedModel(page)).checkpoints.at(-1);
       expect(outcome?.kind).toBe("terminal");
       const base = route(yield* leaveWithLocation(page));
@@ -2759,91 +2790,11 @@ describe("REPL original surface and entry selection marks", () => {
   });
 });
 
-function stepRow(one: ScreenReading) {
-  return one.rows.at(-2) ?? "";
-}
-function* openFrozenSteps(page: ReplPage, method: string, nested: boolean) {
-  if (method === "pointer") {
-    yield* openRoundSteps(page);
-  } else {
-    const before = page.screen().index;
-    yield* focusRegion(page, "3");
-    yield* page.until("Round focus", (one) => one.index > before);
-
-    for (
-      let move = 0;
-      move < 5 && !page.screen().focuses(nested ? "› OwnerLeaf" : "› Round");
-      move++
-    ) {
-      yield* intoDraft(page, [page.screen().focuses("›") ? "ArrowRight" : "Alt+ArrowUp"]);
-    }
-
-    yield* intoDraft(page, ["Enter"]);
-  }
-  yield* page.until("first step focused", (one) => one.focusedAt(-2) === "source");
-  expect(page.screen().shows("[close]")).toBe(false);
-}
-
-function* chooseLeaf(page: ReplPage, method: string, label: string) {
-  const row = () => stepRow(page.screen());
-  for (let move = 0; move < 12; move++) {
-    if (method === "pointer") {
-      const target = row().includes(label) ? label : "›";
-      const previous = row();
-      yield* page.press(target, { onRow: row() });
-      if (target === label) {
-        break;
-      }
-      yield* page.until("the next steps", (one) => stepRow(one) !== previous);
-    } else {
-      if (page.screen().focusedAt(-2)?.startsWith(label)) {
-        yield* intoDraft(page, ["Enter"]);
-        break;
-      }
-      yield* intoDraft(page, [
-        page.screen().focusedAt(-2)?.startsWith("›") ? "Enter" : "ArrowRight",
-      ]);
-    }
-  }
-  yield* page.until(
-    label,
-    (one) => trail(one).includes("OwnerLeaf") && one.focusedAt(-2)?.startsWith(label) === true,
-  );
-  expect(page.screen().shows("[close]")).toBe(false);
-}
-
-function* switchFrozenRounds(page: ReplPage, method: string) {
-  for (const order of [1, 2]) {
-    const band = page.screen().rows.at(-1) ?? "";
-    expect(band).toMatch(/1 ✓.*2 ✓/);
-    expect(band).not.toContain("3 ✓");
-    if (method === "pointer") {
-      yield* page.press(order + " ✓", { onRow: band });
-    } else {
-      yield* intoDraft(
-        page,
-        order === 1 ? ["ArrowDown", "ArrowLeft", "Enter"] : ["ArrowRight", "Enter"],
-      );
-    }
-    yield* page.until(
-      "Round " + order + " Source",
-      (one) => trail(one).includes("Round " + order) && one.shows("Source"),
-    );
-    expect(readsHistoryPosition(page.screen())).toBe(true);
-  }
-  if (method === "pointer") {
-    yield* openRoundSteps(page);
-  } else {
-    yield* intoDraft(page, ["Enter", "ArrowUp"]);
-  }
-  yield* page.until("Round 2 steps", (one) => stepRow(one).includes("source"));
-}
-
 describe("Mounted repeated calls at a frozen position", () => {
   beforeEach(journalBeforeEach(OWNER));
   for (const size of [NARROW, WIDE]) {
     for (const method of ["pointer", "keyboard"]) {
-      it(`reads both calls by ${method} at ${size.columns}`, function* () {
+      it(`reopens each call from its saved location and returns to Live by ${method} at ${size.columns}`, function* () {
         const { events, model } = yield* frozenJournal();
         const at = model.entries[1].checkpoints.findLast(
           (point) => point.kind === "terminal",
@@ -2857,60 +2808,69 @@ describe("Mounted repeated calls at a frozen position", () => {
         const original = events.map((event) => serializeDurableEvent(event)).join("");
         yield* writeTextFile(path, original);
         const work = yield* performedWork();
-        const base = route("xmd://repl/calls/entries/entry-2");
         // The second wrapper has entered but its leaf has not.
         const between = model.entries[1].scope.scopes[1].marker;
-        let saved = "";
-        for (const [marker, label, answer] of [
-          [between, "OwnerLeaf", "first"],
-          [at, "OwnerLeaf #1", "first"],
-          [at, "OwnerLeaf #2", "second"],
+        for (const [marker, occurrence, answer] of [
+          [between, 0, "first"],
+          [at, 0, "first"],
+          [at, 1, "second"],
         ] as const) {
-          const nested = label === "OwnerLeaf #2";
-          const location = nested ? saved : encodeLocation({ ...base, at: marker, inspect: true });
-          saved = yield* scoped(function* () {
-            const page = yield* useReplPage({ host, size, location });
+          const prefix = projectRepl(events, marker);
+          if (!prefix.ok) {
+            throw prefix.error;
+          }
+          const frozen = encodeLocation({
+            ...route("xmd://repl/calls/entries/entry-2"),
+            at: marker,
+            inspect: true,
+          });
+          const saved = nestedLocation(frozen, prefix.value, 2, "OwnerLeaf", occurrence);
+          yield* scoped(function* () {
+            const page = yield* useReplPage({ host, size, location: saved });
             expect(readsHistoryPosition(page.screen())).toBe(true);
             expect(newestNumber(page.screen())).toBe(3);
-            if (nested) {
-              expect(trail(page.screen())).toContain("OwnerLeaf");
+            expect(trail(page.screen())).toContain("OwnerLeaf");
+            expect(page.screen().rows.at(-2)).not.toContain("OwnerLeaf");
+            // Only the newest number acts here, so the position stays as saved.
+            const read = page.screen().rows;
+            for (const order of [2, 1]) {
+              yield* pressNumber(page, order);
+              yield* sleep(100);
+              expect(page.screen().rows).toEqual(read);
             }
-            yield* openFrozenSteps(page, method, nested);
-            if (label === "OwnerLeaf #1") {
-              expect(page.screen().shows("first/second")).toBe(true);
-              yield* switchFrozenRounds(page, method);
-            }
-            yield* chooseLeaf(page, method, label);
-            if (marker === between) {
-              expect(stepRow(page.screen())).not.toContain("OwnerLeaf #");
-            }
-            const result = yield* leaveWithLocation(page);
-            const selected = route(result);
-            expect(selected).toMatchObject({ at: marker, inspect: true });
-            const prefix = projectRepl(events, marker);
-            if (!prefix.ok) {
-              throw prefix.error;
-            }
+            const selected = route(yield* leaveWithLocation(page));
+            expect(selected).toMatchObject({
+              at: marker,
+              inspect: true,
+              scopes: route(saved).scopes,
+            });
             const reading = resolveLocation(prefix.value, selected);
             if (!reading.ok) {
               throw reading.error;
             }
             expect(reading.value.scope?.elicitations.map((one) => one.answer)).toEqual([answer]);
-            return result;
           });
+          const reopened = yield* scoped(function* () {
+            const page = yield* useReplPage({ host, size, location: saved });
+            if (method === "pointer") {
+              yield* pressLive(page);
+            } else {
+              yield* focusRegion(page, "8");
+              yield* page.until("the newest number focused", (one) => numberFocused(one, 3));
+              yield* page.key("Enter");
+            }
+            yield* page.until(
+              "Round 3 live",
+              (one) => !readsHistoryPosition(one) && trail(one).includes("Round 3"),
+            );
+            yield* leaveWithLocation(page);
+            return page;
+          });
+          expect(reopened.repl.fake.created).toEqual([]);
+          expect(reopened.repl.fake.ensured).toEqual([]);
+          expect(reopened.repl.fake.prompts).toEqual([]);
         }
-        const reopened = yield* useReplPage({ host, size, location: saved });
-        expect(trail(reopened.screen())).toContain("OwnerLeaf");
-        yield* pressLive(reopened);
-        yield* reopened.until(
-          "Round 3 live",
-          (one) => !readsHistoryPosition(one) && trail(one).includes("Round 3"),
-        );
-        yield* leaveWithLocation(reopened);
         expect(work).toEqual({ reads: [], compiles: 0, asked: 0 });
-        expect(reopened.repl.fake.created).toEqual([]);
-        expect(reopened.repl.fake.ensured).toEqual([]);
-        expect(reopened.repl.fake.prompts).toEqual([]);
         expect(yield* readTextFile(path)).toBe(original);
       });
     }

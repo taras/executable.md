@@ -53,10 +53,10 @@ import {
   composerShown,
   DRAFT as DRAFT_HEADING,
   DRAFT_VALUE,
-  closeDrawer,
   draftText,
   entrySettles,
-  openRoundSteps,
+  nestedLocation,
+  numberFocused,
   pasteDraft,
   pressLive,
   railMark,
@@ -182,7 +182,7 @@ describe("J1 — the Story, from one entry to one README", () => {
     const held = holds([AUTHORSHIP]);
 
     yield* scoped(function* (): Operation<void> {
-      const { page, hostRoot, workspace } = yield* beginJourney({ fake, held, size: WIDE });
+      const { page, host, hostRoot, workspace } = yield* beginJourney({ fake, held, size: WIDE });
 
       yield* submitted(page, STORY, 1);
 
@@ -272,13 +272,11 @@ describe("J1 — the Story, from one entry to one README", () => {
         "agent_prompt",
       ]);
       yield* readPlanTurns(page);
-      yield* openRoundSteps(page);
-      expect(stepsShown(page.screen())).toContain("Plan");
-      expect(stepsShown(page.screen())).toContain("generated");
-      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
+      const plan = yield* reopenedUnder(page, host, "Plan");
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
 
       expect(fake.prompts).toHaveLength(2);
-      yield* leave(page);
+      yield* leave(plan);
     });
   });
 
@@ -764,7 +762,11 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
     const cold = createFakeAcp();
     yield* scoped(function* (): Operation<void> {
-      const { page, workspace: elsewhere } = yield* beginJourney({
+      const {
+        page,
+        host,
+        workspace: elsewhere,
+      } = yield* beginJourney({
         fake: cold,
         hostRoot,
         size: WIDE,
@@ -780,15 +782,10 @@ describe("J3 — durable truth, and a cold process over it", () => {
         yield* page.until(`${line} shown`, (frame) => frame.shows(line));
       }
       yield* readPlanTurns(page);
-      yield* openRoundSteps(page);
-      for (const step of ["Plan", "generated"]) {
-        yield* page.until(`${step} among the recorded steps`, (frame) =>
-          stepsShown(frame).includes(step),
-        );
-      }
-      expect(yield* answeredUnder(page, "Plan", "answered @executablemd/cli/Plan")).toBe(2);
-      yield* chooseStep(page, "generated");
-      const fragment = yield* page.until(
+      const plan = yield* reopenedUnder(page, host, "Plan");
+      expect(yield* answeredHere(plan, "answered @executablemd/cli/Plan")).toBe(2);
+      const generated = yield* reopenedUnder(plan, host, "generated");
+      const fragment = yield* generated.until(
         "the fragment's retained questions",
         (frame) => frame.occurrences("answered 3:1") > 0 && frame.occurrences("answered 11:1") > 0,
       );
@@ -878,8 +875,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
 
       yield* entrySettles(page, 1, "ok");
       yield* entrySettles(page, 2, "ok");
-      yield* openRoundSteps(page);
-      expect(page.screen().focusedAt(-1)).toMatch(/^2 /);
+      expect(page.screen().shows("› Round 2")).toBe(true);
 
       yield* page.until(
         "both replies",
@@ -1221,8 +1217,11 @@ describe("J2 — three conversations at once, through the terminal", () => {
       expect(conversationFilter(page.screen())).toBeDefined();
       const standing = conversationFilter(page.screen());
 
-      yield* openRoundSteps(page);
-      expect(page.screen().focusedAt(-1)).toMatch(/^1 /);
+      yield* page.key("Ctrl+G");
+      yield* page.type("8");
+      yield* page.until("the Round's number focused", (frame) => numberFocused(frame, 1));
+      yield* page.key("Enter");
+      yield* sleep(100);
       expect(conversationFilter(page.screen())).toBe(standing);
 
       held.start(PLAN_IT);
@@ -1548,15 +1547,20 @@ function* takeTheJourney(
   expect(yield* untilResolved(readdir(workspace))).toEqual(["README.md"]);
 }
 
-function* answeredUnder(page: ReplPage, scope: string, text: string): Operation<number> {
-  yield* chooseStep(page, scope);
+/** Leave this command and open its first Round's nested component from a saved location. */
+function* reopenedUnder(page: ReplPage, host: JourneyHost, name: string): Operation<ReplPage> {
+  const { model } = yield* mountedReading(page.repl);
+  const location = nestedLocation(yield* leave(page), model, 1, name);
+  const reopened = yield* useReplPage({ host, size: WIDE, location });
+  yield* reopened.until(`${name} read`, (one) => one.shows(`› ${name}`));
+  return reopened;
+}
+
+function* answeredHere(page: ReplPage, text: string): Operation<number> {
   if (composerShown(page.screen())) {
     yield* selectPane(page, "bindings");
   }
-  const reading = yield* page.until(
-    `a row saying ${text} after selecting ${scope}`,
-    (frame) => frame.occurrences(text) > 0,
-  );
+  const reading = yield* page.until(`a row saying ${text}`, (frame) => frame.occurrences(text) > 0);
   return reading.occurrences(text);
 }
 
@@ -1971,22 +1975,6 @@ function* answerField(page: ReplPage, name: string, value: string): Operation<vo
 
 function chooseOption(page: ReplPage, _field: string, option: string): Operation<void> {
   return page.press("( ) " + option);
-}
-
-/** The separate line above History. */
-function stepsShown(one: ScreenReading): string {
-  return one.rows.at(-2) ?? "";
-}
-
-/** Read one nested component of the selected Round through its recorded step. */
-function* chooseStep(page: ReplPage, name: string): Operation<void> {
-  if (page.screen().shows("[close]")) {
-    yield* closeDrawer(page);
-  }
-  yield* openRoundSteps(page);
-  yield* page.until(`${name} among the recorded steps`, (one) => stepsShown(one).includes(name));
-  yield* page.press(name, { onRow: stepsShown(page.screen()) });
-  yield* page.until(`${name} read`, (one) => one.shows(`› ${name}`));
 }
 
 /** Every retained position this command's Journal holds, by kind and marker. */

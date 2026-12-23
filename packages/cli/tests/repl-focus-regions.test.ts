@@ -132,11 +132,12 @@ describe("REPL focus regions: the normal screen", () => {
     yield* key(page, "ArrowRight");
     expect(page.repl.terminal.ending).toBe(undefined);
     yield* key(page, "ArrowLeft");
+    // Enter on the number of the Round being read asks for nothing.
+    const read = page.screen().rows;
     yield* page.key("Enter");
-    // A plain Markdown Round records no steps, and the line above says so.
-    yield* page.until("the Round's steps line opened above History", (one) =>
-      (one.rows.at(-2) ?? "").includes("No recorded steps"),
-    );
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(read);
+    expect(numberFocused(page.screen(), 1)).toBe(true);
     expect(page.screen().shows("[close]")).toBe(false);
   });
 
@@ -294,9 +295,9 @@ describe("REPL focus regions: reading and narrow recovery", () => {
   });
 });
 
-describe("REPL focus regions: recorded steps at the narrow size", () => {
+describe("REPL focus regions: the Round being read at the narrow size", () => {
   beforeEach(journalBeforeEach(OWNER));
-  it("R5: the heading moves focus onto the Round's steps, and a step opens its nested reading with focus kept on the timeline", function* () {
+  it("R5: Enter on the heading or on its own number changes nothing, and another number still reads", function* () {
     const page = yield* useReplPage({ size: NARROW, includes: [REFERENCE_DIRECTORY] });
     for (let order = 1; order <= 2; order += 1) {
       yield* draftFocus(page);
@@ -305,9 +306,6 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
       yield* page.until(`entry ${order} settled`, (one) => railMark(one, order) === RAIL.ok);
       yield* page.until(`ready for entry ${order + 1}`, (one) => one.readyFor(order + 1));
     }
-    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
-    // The Round focus shortcut reaches the heading; Enter opens the steps on
-    // the History row and moves focus onto the first of them.
     yield* page.key("Ctrl+G");
     yield* page.type("3");
     yield* page.until("the Round region focused", (one) => one.focused.length > 0);
@@ -315,25 +313,23 @@ describe("REPL focus regions: recorded steps at the narrow size", () => {
       yield* key(page, "Alt+ArrowUp");
     }
     expect(page.screen().focuses("› Round 2")).toBe(true);
-    yield* key(page, "Enter");
-    yield* page.until(
-      "the steps holding focus",
-      (one) => /^\s*source\s+Checklist\s+return/.test(band(one)) && one.focusedAt(-2) === "source",
-    );
-    expect(page.screen().shows("[close]")).toBe(false);
-    yield* key(page, "ArrowRight");
-    expect(page.screen().focusedAt(-2)).toBe("Checklist");
-    yield* key(page, "Enter");
-    yield* page.until("the nested reading", (one) => one.shows("› Checklist"));
-    expect(band(page.screen())).toMatch(/^\s*source\s+Checklist\s+return/);
-    expect(page.screen().focusedAt(-2)).toBe("Checklist");
-    expect(page.screen().shows("Plan 2")).toBe(true);
-    yield* key(page, "ArrowDown");
+    const read = page.screen().rows;
+    yield* page.key("Enter");
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(read);
+    expect(page.screen().focuses("› Round 2")).toBe(true);
+    yield* page.key("Ctrl+G");
+    yield* page.type("8");
+    yield* page.until("the read number focused", (one) => numberFocused(one, 2));
+    const onNumber = page.screen().rows;
+    yield* page.key("Enter");
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(onNumber);
     expect(numberFocused(page.screen(), 2)).toBe(true);
-    yield* key(page, "Enter");
-    yield* page.until("steps hidden", (one) => !band(one).includes("Checklist"));
-    expect(page.screen().rows.at(-1)).toContain("1 ✓");
-    expect(page.screen().shows("› Checklist")).toBe(true);
+    yield* key(page, "ArrowLeft");
+    yield* page.key("Enter");
+    yield* page.until("Round 1 read", (one) => one.shows("› Round 1"));
+    expect(numberFocused(page.screen(), 1)).toBe(true);
     expect(page.repl.fake.prompts).toHaveLength(0);
   });
 });
@@ -520,7 +516,7 @@ describe("REPL focus regions: owned composition invariants", () => {
     expect(state.draft).toBe("first\nsecond\nthird\nfourth\nfifth");
   });
 
-  it("R5: a Round without recorded steps keeps focus on its number", function* () {
+  it("R5: Enter on the Round heading keeps its focus and its reading", function* () {
     const model = yield* journalModel(
       Array.from({ length: 12 }, (_, index) => `# Reading ${index + 1}`),
     );
@@ -549,12 +545,12 @@ describe("REPL focus regions: owned composition invariants", () => {
       yield* send("Alt+ArrowUp");
     }
     expect(focused(presenter)).toBe("work:crumbs");
+    const read = [state, presenter.grid.rows()];
     yield* send("Enter");
-    expect(state.historySteps?.entry).toBe(model.entries[11].key);
-    expect(focused(presenter)).toBe("rail:round:12");
+    expect([state, presenter.grid.rows()]).toEqual(read);
+    expect(focused(presenter)).toBe("work:crumbs");
     const shown = yield* commit();
     expect(presenter.grid.rows().at(-1)).toContain("12 ✓");
-    expect(presenter.grid.rows().at(-2)).toContain("No recorded steps");
     expect(
       shown.keys.filter((key) => key.startsWith("drawer:") || key.startsWith("entry:")),
     ).toEqual([]);

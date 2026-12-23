@@ -1,4 +1,4 @@
-<Test name="Round numbers read Source and Output, open steps and return to the newest across 155 Rounds" timeout="900s">
+<Test name="Round numbers read Source and Output, ignore a repeated press and return to the newest across 155 Rounds" timeout="900s">
   <Cwd as="checkout" />
   <XMD.Build checkout={checkout}>
     <TempDir>
@@ -83,12 +83,12 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="149 " focused={true} row={last} />
             <Terminal.WaitForText text="const weight = 40 + 2;" />
-            {/* The chosen number shows its Round's steps on the line above and puts them away. */}
+            {/* Enter on the number of the Round being read asks for nothing. */}
             <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="No recorded steps" row={last - 1} />
+            <Sleep duration="400ms" />
+            <Terminal.WaitForText text="149 " focused={true} row={last} />
             <Terminal.WaitForText text="Round 149 · ✓ completed" />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="No recorded steps" present={false} />
+            <Terminal.WaitForText text="const weight = 40 + 2;" />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
           <AssertStringIncludes actual={chosen.location} expected="/entries/entry-149?view=source" />
@@ -110,7 +110,7 @@
             <Terminal.WaitForText text="Round 149 · ✓ completed" />
             <Terminal.WaitForText text="weighs 42 kg" />
             <Terminal.WaitForText text="const weight = 40 + 2;" present={false} />
-            {/* Two clicks on one number read it and then open its steps above the numbers. */}
+            {/* Two clicks on one number read its Round, and the second asks for nothing. */}
             <Loop max={3}>
               <Try>
                 <Terminal.WaitForText text="148 ✓" row={last} timeout="300ms" />
@@ -125,35 +125,24 @@
             <Terminal.WaitForText text="148 ✓" row={last} as="twice" />
             <Terminal.Click at={twice} />
             <Terminal.Click at={twice} />
-            <Terminal.WaitForText text="File" row={last - 1} />
             <Terminal.WaitForText text="Round 148 · ✓ completed" />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="148 ✓" row={last} />
-            <Terminal.Screenshot name={"steps-148-" + size.cols} />
-            {/* Moving onto File reads nothing; activating it reads that recorded step. */}
-            <Terminal.WaitForText text="148 " focused={true} row={last} />
-            <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="source" focused={true} row={last - 1} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="File" focused={true} row={last - 1} />
-            <Terminal.WaitForText text="Step 2 ·" present={false} />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Step 2 · File" />
-            <Terminal.WaitForText text="read ledger-148.md · 1" />
-            <Terminal.Screenshot name={"file-148-" + size.cols} />
+            <Terminal.WaitForText text="File" row={last - 1} present={false} />
+            <Terminal.Screenshot name={"twice-148-" + size.cols} />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
-          <AssertStringIncludes actual={stepped.location} expected="/entries/entry-148?step=" />
+          <AssertStringIncludes actual={stepped.location} expected="/entries/entry-148?view=source" />
 
           <XMD.Repl resume={stepped.resume} expectExit={true} as="editor">
-            <Terminal.WaitForText text="Step 2 · File" />
+            <Terminal.WaitForText text="Round 148 · ✓ completed" />
             <Repl.Focus.Draft />
             <Terminal.Key key="Enter" />
             <Terminal.Type text="Check the ledger seal." />
             <Terminal.WaitForText text="Check the ledger seal." />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
-          {/* A draft opened from a step's location reopens with its text, beside the steps it left. */}
+          {/* A draft opened beside an older Round reopens with its text. */}
           <AssertEquals actual={new URL(editor.location).searchParams.get("draft")} expected="Check the ledger seal." />
           <XMD.Repl resume={editor.resume} expectExit={true}>
             <Terminal.WaitForText text="New round draft" />
@@ -161,14 +150,13 @@
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
 
-          {/* The file changes; the reopened step still reads what Round 148 recorded. */}
+          {/* The file changes; the reopened Round still reads what it recorded. */}
           <File path="ledger-148.md">MUTATED AFTER RUN</File>
           <XMD.Repl resume={stepped.resume} expectExit={true} as="live">
-            <Terminal.WaitForText text="Step 2 · File" />
-            <Terminal.WaitForText text="read ledger-148.md · 1" />
-            <Terminal.WaitForText text="File" row={last - 1} />
-            <Terminal.WaitForText text="return" row={last - 1} as="returned" />
-            <Terminal.Click at={returned} />
+            <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
+            <Terminal.WaitForText text="Source" as="tabs" />
+            <Terminal.WaitForText text="Output" row={tabs.row} as="outputTab" />
+            <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="QX-148-7731" />
             <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
             {/* The newest number reads its Round and holds focus through a resize and after focus moves. */}
@@ -178,7 +166,6 @@
             <Terminal.WaitForText text="Round 155 · ✓ completed" />
             <Terminal.WaitForText text="Requested changes:" />
             <Terminal.WaitForText text="<Output>Requested" present={false} />
-            <Terminal.WaitForText text="return" row={last - 1} present={false} />
             <Terminal.Screenshot name={"live-155-" + size.cols} />
             <Terminal.Resize columns={120} rows={30} />
             <Terminal.WaitForText text="155 ✓" focused={true} row={29} />
@@ -399,15 +386,15 @@
           <Terminal.WaitForText text="357 ⠋" row={35} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="357 ⠋" row={19} />
-          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL" row={0} />
           <Terminal.Screenshot name="running-newest-narrow" />
           <File path="release-last">release</File>
           <Terminal.WaitForText text="357 ✓" row={19} />
           <Terminal.WaitForText text="357 ✓" />
-          <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
+          <Terminal.WaitForText text="XMD REPL" row={0} />
           <Terminal.Resize columns={160} rows={36} />
-          <Terminal.WaitForText text="357 ✓" row={35} as="tip" />
-          <Terminal.Click at={tip} />
+          <Terminal.WaitForText text="357 ✓" row={35} />
+          <Repl.Focus.History />
           <Terminal.WaitForText text="357 ✓" focused={true} row={35} />
           <Terminal.Key key="Ctrl+C" />
         </XMD.Repl>
@@ -490,30 +477,16 @@
             <Terminal.WaitForText text="1 ✓" row={35} as="roundOne" />
             <Terminal.Click at={roundOne} />
             <Terminal.WaitForText text="1 " focused={true} row={35} />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="File" row={34} />
-            <Terminal.Key key="ArrowUp" />
-            <Terminal.WaitForText text="source" focused={true} row={34} />
-            <Terminal.Key key="ArrowRight" />
-            <Terminal.WaitForText text="File" focused={true} row={34} />
-            <Terminal.Key key="Enter" />
-            <Terminal.WaitForText text="Step 2 · File" />
-            <Terminal.WaitForText text="read cart.md · 3 lines" />
+            <Terminal.WaitForText text="Round 1 · ✓ completed" />
             <Terminal.Key key="Ctrl+C" />
           </XMD.Repl>
           <AssertStringIncludes actual={new URL(closed.location).pathname} expected="/entries/entry-1" />
           <AssertEquals actual={new URL(closed.location).searchParams.get("draft")} expected="keep round draft" />
-          <AssertEquals actual={new URL(closed.location).searchParams.get("step") !== null} expected={true} />
           <File path="effect.log" as="effectBefore" />
           <AssertEquals actual={effectBefore} expected={"ran\n"} />
           <File path="cart.md">MUTATED AFTER RUN</File>
           <XMD.Repl resume={closed.resume} sidekick-agent="bench-session-peer" expectExit={true} as="reopened">
-            <Terminal.WaitForText text="Step 2 · File" />
-            <Terminal.WaitForText text="read cart.md · 3 lines" />
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
-            <Terminal.WaitForText text="File" row={34} />
-            <Terminal.WaitForText text="1 ✓" row={35} as="reopenOne" />
-            <Terminal.Click at={reopenOne} />
             <Terminal.WaitForText text="Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />

@@ -85,7 +85,7 @@ import {
   intoComposer,
   intoDraft,
   newestNumber,
-  pressNumber,
+  numberFocused,
   LOOP,
   openConfigure,
   paneLines,
@@ -1443,13 +1443,12 @@ describe("Sidekick question announcement and modal ownership", () => {
     const page = yield* filledQuestion();
     yield* closeDrawer(page);
     yield* page.until("the question notice", (one) => one.shows("Answer Sidekick"));
-    // The submitted Round is the one selected, so its number opens its steps
-    // on the line above the timeline.
     expect(newestNumber(page.screen())).toBe(1);
-    yield* pressNumber(page, 1);
-    yield* page.until("Round 1's steps line", (one) =>
-      (one.rows.at(-2) ?? "").includes("No recorded steps"),
-    );
+    yield* page.key("Ctrl+G");
+    yield* page.type("8");
+    yield* page.until("Round 1's number focused", (one) => numberFocused(one, 1));
+    yield* page.key("Enter");
+    yield* sleep(100);
     expect(page.repl.outcome()).toBeUndefined();
     expect(page.screen().shows("Answer Sidekick")).toBe(true);
     expect(page.screen().shows("[submit]")).toBe(false);
@@ -4026,7 +4025,7 @@ describe("Sidekick original interrupted identities and native input routes", () 
     expect(yield* finishDraft(page)).toBe("kept entry");
   });
 
-  it("UH5: a Round's steps open from the keyboard and keeps both texts", function* () {
+  it("UH5: Enter on the number of the Round being read keeps both texts", function* () {
     const page = yield* useReplPage();
     yield* admittedRound(page);
     yield* draftText(page, "kept entry");
@@ -4036,10 +4035,10 @@ describe("Sidekick original interrupted identities and native input routes", () 
       "the Round's number focused",
       (one) => one.focusedAt(-1)?.startsWith("1 ") === true,
     );
+    const read = page.screen().rows;
     yield* page.key("Enter");
-    yield* page.until("the keyboard-opened steps line", (one) =>
-      (one.rows.at(-2) ?? "").includes("No recorded steps"),
-    );
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(read);
     expect(page.screen().shows("[close]")).toBe(false);
     expect(composerHolds(page.screen(), "kept question")).toBe(true);
     expect(yield* finishDraft(page)).toBe("kept entry");

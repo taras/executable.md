@@ -9,10 +9,10 @@ import type { Operation } from "effection";
 import { requestAttachment } from "../src/sidekick-acp/client.ts";
 import { usePosixSidekickTransport } from "../src/sidekick-acp/posix.ts";
 import { useReplPage, HISTORY_ROW } from "./support/repl-page.ts";
-import type { PageKey, ReplPage, ScreenCell, ScreenReading } from "./support/repl-page.ts";
+import type { PageKey, ReplPage, ScreenCell } from "./support/repl-page.ts";
 import {
   chooseInlineRound,
-  openRoundSteps,
+  nestedLocation,
   applyConfigure,
   intoDraft,
   openConfigure,
@@ -113,10 +113,9 @@ describe("wheel remaining migration journeys", () => {
   });
 
   it("narrow History reaches the oldest Round and its nested scope, whose reading the wheel scrolls without selecting", function* () {
-    const page = yield* useReplPage({
-      size: { columns: 72, rows: 20 },
-      includes: [REFERENCE_DIRECTORY],
-    });
+    const host = yield* useMountedHost({ includes: [REFERENCE_DIRECTORY] });
+    const size = { columns: 72, rows: 20 };
+    let page = yield* useReplPage({ host, size });
     for (let at = 1; at <= 8; at += 1) {
       yield* intoDraft(page);
       const title =
@@ -144,12 +143,19 @@ describe("wheel remaining migration journeys", () => {
     yield* page.type("3");
     yield* page.until("selected work", (one) => !one.shows("New round draft"));
     // The oldest Round, from inline History, then its first nested call from
-    // the Round's recorded steps.
+    // the location that names it.
     yield* chooseInlineRound(page, 1);
-    yield* openRoundSteps(page);
-    const band = (one: ScreenReading) => one.rows.at(-2) ?? "";
-    expect(band(page.screen())).toContain("Checklist #1");
-    yield* page.press("Checklist #1", { onRow: band(page.screen()) });
+    const { model } = yield* settledReading(page.repl);
+    page.repl.terminal.end();
+    yield* awaited("the command leaving", () => page.repl.outcome() !== undefined);
+    const left = page.repl.outcome();
+    if (!left?.ok) {
+      throw left?.error ?? new Error("the command returned no outcome");
+    }
+    const location = nestedLocation(left.value.location, model, 1, "Checklist");
+    page = yield* useReplPage({ host, size, location });
+    yield* page.key("Ctrl+G");
+    yield* page.type("3");
     yield* page.until("nested selection", (one) => one.shows("› Checklist"));
     yield* page.until("nested output", (one) => one.shows("Nested work 00"));
     const nested = page.screen().locate("Nested work 00");

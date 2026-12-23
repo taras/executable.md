@@ -198,18 +198,6 @@ export const SELECT_ROW: ReplComponent<ReplAction> = component<ReplAction>({
       if (event.kind !== "pointer" && (event.kind !== "key" || event.key !== "Enter")) {
         return undefined;
       }
-      // The second of two pointer activations on the same Round number opens
-      // its steps; the first has already read it, so it is not read again.
-      const input = fields(node.input);
-      if (
-        event.kind === "pointer" &&
-        event.repeat === true &&
-        input?.["select"] === "history-round" &&
-        typeof input["entry"] === "string" &&
-        typeof input["order"] === "number"
-      ) {
-        return { kind: "history-steps", entry: input["entry"], order: input["order"], open: true };
-      }
       return activation(node.input);
     });
   },
@@ -573,40 +561,11 @@ function activation(input: ReplViewData): ReplAction | undefined {
       ? { kind: "history-page", anchor, focus }
       : undefined;
   }
-  if (select === "history-step" && typeof named["marker"] === "string") {
-    return { kind: "history-step", marker: named["marker"] };
-  }
-  if (select === "history-step-page" && typeof named["first"] === "string") {
-    return { kind: "history-step-page", first: named["first"] };
-  }
   if (select === "history-round") {
     const { entry, order } = named;
     return typeof entry === "string" && typeof order === "number"
       ? { kind: "history-round", entry, order }
       : undefined;
-  }
-  if (select === "history-steps") {
-    const { entry, order, open } = named;
-    return typeof entry === "string" && typeof order === "number" && typeof open === "boolean"
-      ? { kind: "history-steps", entry, order, open }
-      : undefined;
-  }
-  if (select === "round-steps" && typeof named["entry"] === "string") {
-    return { kind: "open-round-steps", entry: named["entry"] };
-  }
-  if (select === "history-scope") {
-    const { scopes, marker } = named;
-    if (!Array.isArray(scopes) || scopes.length === 0 || typeof marker !== "string") {
-      return undefined;
-    }
-    const keys: string[] = [];
-    for (const key of scopes) {
-      if (typeof key !== "string") {
-        return undefined;
-      }
-      keys.push(key);
-    }
-    return { kind: "history-scope", scopes: keys, marker };
   }
   if (select === "stop-entry") {
     // The entry this control was drawn against, and only a real one: a row

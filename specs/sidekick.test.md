@@ -1270,12 +1270,8 @@ before allowing their replies to stream.
         <Terminal.Resize columns={160} rows={160} />
         <Terminal.WaitForText text="› Round 1" row={1} as="heading" />
         <Terminal.Click at={heading} />
-        <Terminal.WaitForText text="No recorded steps" row={158} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Round › Shell · 3s" />
-        <Terminal.WaitForText text="1 " focused={true} row={159} />
-        <Terminal.Key key="Enter" />
-        <Terminal.WaitForText text="No recorded steps" present={false} />
 
         In the single-surface Sidekick view, command, arguments and output stay out of the Round shell activity row.
 

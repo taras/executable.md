@@ -160,31 +160,8 @@ export type ReplAction =
    * focus to `focus`. The reading stays as it is.
    */
   | { readonly kind: "history-page"; readonly anchor: number; readonly focus: string }
-  | { readonly kind: "history-step"; readonly marker: string }
-  /** Browse the page of the steps line that begins at the step `first`. */
-  | { readonly kind: "history-step-page"; readonly first: string }
   /** Read this Round's Source from History. */
   | { readonly kind: "history-round"; readonly entry: string; readonly order: number }
-  /** Show or put away the selected Round's recorded steps, without reading anything. */
-  | {
-      readonly kind: "history-steps";
-      readonly entry: string;
-      readonly order: number;
-      readonly open: boolean;
-    }
-  /**
-   * Show one Round's recorded steps on the History row.
-   *
-   * Presentation only: the reading, location, drafts and filter stay as they
-   * are, and nothing is submitted, appended or asked of a provider.
-   */
-  | { readonly kind: "open-round-steps"; readonly entry: string }
-  /** Read one recorded nested occurrence and keep the Round's steps showing. */
-  | {
-      readonly kind: "history-scope";
-      readonly scopes: readonly string[];
-      readonly marker: string;
-    }
   | { readonly kind: "select-surface"; readonly surface: ReplSurface }
   /**
    * Read one of the two right-hand panes.

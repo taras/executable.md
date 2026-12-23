@@ -12,7 +12,6 @@ import {
   draftText,
   newestNumber,
   numberFocused,
-  pressNumber,
   intoComposer,
   intoDraft,
   openConfigure,
@@ -778,10 +777,10 @@ describe("1048 — generated retained output", () => {
     yield* page.until("the middle Draft caret before History", (one) => draftShows(one, "draf!t"));
     yield* page.key("Backspace");
     yield* page.until("the Draft probe erased", (one) => draftShows(one, "draft"));
-    // The timeline takes focus away from the editor without changing the
-    // reading: the selected Round's own number shows its steps and reads nothing.
+    // The timeline takes focus away from the editor without changing the reading.
     expect(newestNumber(page.screen())).toBe(2);
-    yield* pressNumber(page, 2);
+    yield* page.key("Ctrl+G");
+    yield* page.type("8");
     yield* page.until("the selected number focused", (one) => numberFocused(one, 2));
     yield* intoDraft(page);
     yield* page.type("!");

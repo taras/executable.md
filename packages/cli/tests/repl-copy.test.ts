@@ -776,7 +776,8 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
     yield* page.press("Discard", ROUND_BAR);
     yield* page.until("New Round draft closed", (one) => !one.shows("New round draft"));
 
-    // 3) The timeline: the only Round's number
+    // 3) The timeline: another Round's number
+    yield* submitRoundSource(page, "round two body\n", 2);
     yield* pressNumber(page, 1);
     yield* page.until("Round 1's number pressed", (one) => numberFocused(one, 1));
 
@@ -1048,49 +1049,33 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
   });
 });
 
-/** Whether the chosen Round's steps line is drawn above the History row. */
-function stepsShown(reading: ScreenReading): boolean {
-  return /(?:^|\s)(?:source|No recorded steps)\b/.test(reading.rows.at(-2) ?? "");
-}
-
 describe("REPL pointer presses on a Round number", () => {
   beforeEach(journalBeforeEach(OWNER));
 
-  it("selects first, toggles the selected Round's steps after, and a double-click leaves them open", function* () {
-    // Time stands still unless a case moves it, so the repeat window is this
-    // test's to open and close.
-    const clock = createFixtureClock();
-    yield* clock.install();
+  it("reads another Round, and asks for nothing from the one being read, once or twice", function* () {
     const page = yield* useReplPage({ size: WIDE });
     yield* submitRoundSource(page, "round one body\n", 1);
     yield* submitRoundSource(page, "round two body\n", 2);
-    const steps = (what: string, open: boolean) =>
-      page.until(what, (one) => numberFocused(one, 1) && stepsShown(one) === open);
 
     yield* pressNumber(page, 1);
-    const selected = yield* page.until("Round 1 selected", (one) => one.shows("› Round 1"));
-    expect(stepsShown(selected)).toBe(false);
-
-    // Pressing elsewhere leaves Round 1 the selected one.
+    yield* page.until("Round 1 selected", (one) => one.shows("› Round 1"));
     yield* page.press("Send sidekick a message");
-    yield* page.until("the composer pressed", (one) => !numberFocused(one));
-    clock.advance(1);
-    yield* pressNumber(page, 1);
-    yield* steps("its steps shown", true);
-    clock.advance(1);
-    yield* pressNumber(page, 1);
-    yield* steps("its steps hidden", false);
+    const elsewhere = yield* page.until("the composer pressed", (one) => !numberFocused(one));
+    for (const presses of [1, 2]) {
+      for (let press = 0; press < presses; press += 1) {
+        yield* pressNumber(page, 1);
+      }
+      yield* sleep(100);
+      expect(page.screen().rows).toEqual(elsewhere.rows);
+      expect(numberFocused(page.screen())).toBe(false);
+    }
 
-    // The second press of a double-click opens steps whatever the first did.
-    clock.advance(1);
+    // Two quick presses on another number read that Round and nothing more.
     yield* pressNumber(page, 2);
-    yield* page.until("Round 2 selected", (one) => one.shows("› Round 2"));
-    clock.advance(1);
-    yield* pressNumber(page, 1);
-    yield* page.until("Round 1 selected again", (one) => one.shows("› Round 1"));
-    clock.advance(0.2);
-    yield* pressNumber(page, 1);
-    yield* steps("its steps shown by the double-click", true);
+    yield* pressNumber(page, 2);
+    const newest = yield* page.until("Round 2 selected", (one) => one.shows("› Round 2"));
+    yield* sleep(100);
+    expect(page.screen().rows).toEqual(newest.rows);
   });
 });
 

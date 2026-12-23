@@ -272,13 +272,9 @@ describe("History over a long retained history", () => {
       // The same page in the same places, with the newest number after it.
       expect(assertPlaced(reading, NARROW)).toEqual(page);
       expect(reading.keys).toContain(`rail:round:${ROUNDS}`);
-      // And Enter on the number, where focus still is, opens its steps.
-      expect(yield* keyAction(presenter, selected, model, NARROW, target, "Enter")).toEqual({
-        kind: "history-steps",
-        entry: `entry-${order}`,
-        order,
-        open: true,
-      });
+      // And Enter on the number, where focus still is, asks for nothing.
+      const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
+      expect(entered.ok && entered.value.outcome === "action").toBe(false);
     });
   }
 

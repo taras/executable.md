@@ -694,26 +694,19 @@ as they were. New admissions advance the newest page while it is the one shown,
 and a page a person browsed to stays where it is. A number the row cannot hold
 whole is not drawn.
 
-Activating the number of the Round being read shows that Round's recorded steps
-on their own line directly above the timeline, and activating it again hides
-them; neither changes the reading or its tab. The second of two primary clicks on
-one number within half a second shows its steps. Focus stays on the number that
-was activated, so Enter reads a Round and Enter again opens its steps. Up from the
-number being read enters the steps while they are shown. Before any Round is
+Activating the number of the Round being read does nothing, by pointer or
+keyboard, and neither does a second click on a number. The reading, its tab and
+scroll, focus and an open editor's text and caret stay as they are. Activating
+another number reads that Round and keeps focus on the number. Before any Round is
 admitted the timeline is blank and is skipped by the keyboard.
-The steps line lists nested component occurrences in depth-first call order. Repeated
 
-calls are numbered in that order, as in `OwnerLeaf #1` and `OwnerLeaf #2`.
-Activating one opens its saved scope address and keeps focus on that step.
-File reads follow all nested occurrences and show their paths and line counts. Source, File and return steps use
-the Round address with the occurrence marker in `step`. Down from the line
-returns to the number. A Round without steps
-shows “No recorded steps”. Steps that do not fit are paged with their own `‹`
-and `›`. Choosing another Round, opening the draft or submitting a Round hides
-the line. Reopening a
-location that names a step shows the line with that step selected.
+A Round records its nested components, file reads and return, and no control
+lists them. A saved location whose `step` names one of those records opens what
+it names in the Round pane, and one whose scopes name a nested component opens
+that component. Source and Output return from a step to the Round's own reading,
+and another Round's number leaves it too.
 
-Activating a Round's number, by pointer or keyboard, also reveals that Round's
+Activating another Round's number, by pointer or keyboard, also reveals that Round's
 group in the Sessions or Transcript pane when that pane is visible, the newest
 one included. A group is
 its divider and every displayed row up to the next Round's divider. A
@@ -729,7 +722,7 @@ filtered Transcript group with no matching messages is its divider alone.
 
 Focus stays on the number, and the active tab and exact-session filter stay as
 they were. Every number stays on the row when focus moves elsewhere. The Round
-being read is drawn selected, including while one of its steps is read. A number's
+being read is drawn selected, including while a saved step of it is read. A number's
 glyph is its Round's outcome where the reading holds that Round; a frozen prefix
 that ends before it shows the number alone. An open draft has no number and no
 mark there. Only the visible tab moves. A pane that is not visible, the other tab and each tab's remembered row keep what
@@ -753,9 +746,9 @@ meaning it. The first entry's key and every marker spelling it ever had are
 unchanged, so a location written before an execution could hold more than one
 entry still opens on exactly what it always did.
 
-A Round is selected from the timeline or by a location that names it, and its nested
-components from its recorded steps. Selecting one changes what you are reading
-and nothing else. The transcript becomes that entry's own, its scopes and
+A Round is selected from the timeline or by a location that names it, and a
+finished Round's nested components by a location that names them. Selecting one
+changes what you are reading and nothing else. The transcript becomes that entry's own, its scopes and
 published values become the ones to inspect, and the entry you selected is part
 of the location. Live execution, the draft, the history position, the Sessions
 chronology, the Sessions filter and focus outside the timeline all stay where they
@@ -2153,9 +2146,9 @@ question stays unanswered and an unfinished entry stays unfinished.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by the timeline on the last row, with a chosen Round's steps line directly above it while it is open |
+| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by the timeline on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it, with a chosen Round's steps line between them while it is open. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
+| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2295,13 +2288,10 @@ projected reading to follow. Hovering over the button or focusing it with the ke
 and resumes automatic following. The button then leaves, and keyboard focus
 moves to the innermost breadcrumb beside it. On successful completion the button reads
 **Completed**. When a source is pinned, activating **Completed** opens the
-final Output. The selected Round's heading, which is the innermost breadcrumb while the Round
-itself is read, and the innermost breadcrumb of a nested reading open that
-Round's recorded steps above the timeline, with focus on its first step. The
-reading, location and drafts stay as they are. At a frozen position
-the steps are those of the frozen prefix: only the occurrences it admitted,
-numbered by it alone, and choosing one keeps the position and its inspection. There is no
-full-screen Rounds catalog. **+ New Round** replaces that reading with an inset, outlined Executable
+final Output. Once a Round has settled, its heading and the innermost breadcrumb
+of a nested reading only name what is being read. Activating either gives it
+focus and changes nothing else. Every name before the innermost one still returns to its own reading.
+There is no full-screen Rounds catalog. **+ New Round** replaces that reading with an inset, outlined Executable
 Markdown editor headed **New round draft**. Opening it focuses the field. At
 72×20 it opens the Rounds view. An empty editor shows the muted
 `Executable Markdown` placeholder. Enter inserts a line. The Sidekick
@@ -2336,8 +2326,8 @@ immediately below the question. Keep editing or Escape restores editor focus, te
 and caret. Explicit **Discard** clears the draft and restores the prior
 reading. The next draft opens empty. See the [Round editor acceptance scenarios](./round-editor.test.md).
 
-While the editor is open, **+ New Round** is not on the screen. The timeline and
-its steps line keep their rows below the editor at every size, so an earlier
+While the editor is open, **+ New Round** is not on the screen. The timeline keeps
+its row below the editor at every size, so an earlier
 Round is one press away with the draft intact. Reading that Round brings
 **+ New Round** back, and it reopens the same draft with its text and caret.
 Resizing preserves text, focus and caret.
@@ -2494,12 +2484,9 @@ inside the selected prefix shows the outcome it had reached by then, and a later
 one shows its number alone.
 
 The newest number returns from any frozen position to the head. The other numbers
-are inert there until the reader opens steps from the innermost breadcrumb. They
-then offer every earlier Round admitted by the prefix, including those without
-session activity. Choosing one or a step keeps the checkpoint and starts no work.
-An exact retained position is reached through a saved location that names it, or
-through a recorded Sessions turn that selects its own marker. No control lists the
-positions. Under a modal every number is inert.
+are inert there. An exact retained position is reached through a saved location
+that names it, or through a recorded Sessions turn that selects its own marker. No
+control lists the positions. Under a modal every number is inert.
 
 A saved location may name `+history`, the drawer earlier versions opened over a
 frozen position. It still decodes and spells exactly as written, and every
@@ -2576,7 +2563,7 @@ otherwise the innermost component being expanded, such as `Checkout › Totals`.
 command written in the document reads `Shell`: its interpolated text has not been
 through disclosure, and the Round's source shows it. The time belongs to that work,
 so it starts again when the Round moves on. The row stays while an older Round, a
-step or the editor is on the screen, and keeps naming the Round at work. Nothing
+saved step or the editor is on the screen, and keeps naming the Round at work. Nothing
 else in the Round pane repeats that the Round runs.
 
 | the row says | when |

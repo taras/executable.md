@@ -13,7 +13,6 @@ import {
   ENQUEUE,
   newestNumber,
   numberFocused,
-  pressNumber,
   intoComposer,
   intoDraft,
   SEND,
@@ -247,7 +246,8 @@ for (const size of [
         expect(newestNumber(page.screen())).toBeUndefined();
         yield* page.press("Submit", { onRow: "Discard" });
         yield* page.until("the submitted Round on the timeline", (one) => newestNumber(one) === 1);
-        yield* pressNumber(page, 1);
+        yield* page.key("Ctrl+G");
+        yield* page.type("8");
         yield* page.until("its number holds focus over the held queue", (one) =>
           numberFocused(one, 1),
         );

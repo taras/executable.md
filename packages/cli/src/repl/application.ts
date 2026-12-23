@@ -1537,12 +1537,6 @@ export interface ReplState {
    */
   readonly historyPage?: number;
   /**
-   * The Round whose recorded steps are shown above History, and the first step
-   * of the page of them being browsed, as its {@link historyStepKey}. Shown only
-   * while that Round is read.
-   */
-  readonly historySteps?: { readonly entry: string; readonly first?: string };
-  /**
    * Whether the Bindings pane reads the selected entry's Input or its Output.
    *
    * Process-local and absent from the location. It is a way
@@ -2508,16 +2502,6 @@ export function stateFor(location: string): Result<ReplState> {
       // the conversation it names, not somebody else's open chooser.
       filtering: false,
       bindingsView: "input",
-      // A location that names a recorded step reopens with the steps it was
-      // chosen from showing, on the page that holds it.
-      ...(route.step === undefined || route.scopes[0] === undefined
-        ? {}
-        : {
-            historySteps: Object.freeze({
-              entry: route.scopes[0],
-              first: historyStepKey(route.step),
-            }),
-          }),
     }),
   );
 }
@@ -2948,9 +2932,6 @@ export function reduceRepl(
         state: Object.freeze({
           ...routed.state,
           draftOpen: true,
-          // The steps line belongs to a Round chosen for reading; the draft is
-          // the next Round, so its row does not keep them open.
-          historySteps: undefined,
           inspection:
             routed.state.inspection?.kind === "event" ? undefined : routed.state.inspection,
           conversationReturn: undefined,
@@ -3259,7 +3240,6 @@ export function reduceRepl(
                       key: "work:crumbs",
                     }
                   : chosen.state.restore,
-              historySteps: undefined,
               pinnedDocument,
               inspection: undefined,
               conversationReturn: undefined,
@@ -3273,37 +3253,6 @@ export function reduceRepl(
         ...state,
         historyPage: action.anchor,
         restore: { kind: "reveal", key: action.focus },
-      });
-    case "history-step-page":
-      return state.historySteps === undefined
-        ? settled(state)
-        : settled({
-            ...state,
-            historySteps: { ...state.historySteps, first: action.first },
-            restore: { kind: "reveal", key: action.first },
-          });
-    case "history-step":
-      return navigate(
-        state,
-        model,
-        {
-          ...state.route,
-          tab: undefined,
-          step: action.marker,
-          scopes: state.historySteps ? [state.historySteps.entry] : state.route.scopes,
-        },
-        live,
-      );
-    case "history-steps":
-      return settled({
-        ...state,
-        // The newest Round is read before anyone chooses it. Pressing its number
-        // is that choice, so what depends on a chosen Round follows it too.
-        ...(state.route.at === undefined && state.route.scopes.length === 0
-          ? { route: Object.freeze({ ...state.route, scopes: Object.freeze([action.entry]) }) }
-          : {}),
-        historySteps: action.open ? { entry: action.entry } : undefined,
-        restore: { kind: "reveal", key: roundNumberKey(action.order) },
       });
     case "history-round": {
       const chosen = reduceRepl(
@@ -3325,45 +3274,9 @@ export function reduceRepl(
         ...sourced.state,
         // The page stays the one holding this Round, whatever is admitted later.
         historyPage: action.order,
-        historySteps: state.historySteps?.entry === action.entry ? state.historySteps : undefined,
-        // Focus stays on the number, so Enter again opens this Round's steps.
+        // Focus stays on the number, so the arrows walk on from it.
         restore: { kind: "reveal", key: roundNumberKey(action.order) },
         roundReveal: { entry: action.entry },
-      });
-    }
-    case "open-round-steps": {
-      // The selected Round's recorded steps, on the History row. At a frozen
-      // position the model is that prefix, so only what it admitted is listed.
-      const round = model.entries.find((one) => one.key === action.entry);
-      if (round === undefined) {
-        return settled(state);
-      }
-      const step = roundSteps(round)[0];
-      const first = step && historyStepKey(step.marker);
-      return settled({
-        ...state,
-        historySteps: { entry: round.key, first },
-        historyPage: round.order,
-        restore: { kind: "reveal", key: first ?? roundNumberKey(round.order) },
-        draftOpen: false,
-      });
-    }
-    case "history-scope": {
-      // A nested occurrence opens in the Round reading and its steps stay on
-      // the History row, with focus on the step that opened it.
-      const chosen = reduceRepl(
-        state,
-        { kind: "select-scope", scopes: action.scopes, revealEntries: true },
-        model,
-        live,
-      );
-      if (chosen.state.refusal !== undefined) {
-        return chosen;
-      }
-      return settled({
-        ...chosen.state,
-        historySteps: state.historySteps,
-        restore: { kind: "reveal", key: historyStepKey(action.marker) },
       });
     }
     case "open-drawer": {
@@ -4183,8 +4096,6 @@ export function reduceRepl(
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
         route: Object.freeze({ ...state.route, step: undefined, at: action.marker, inspect: true }),
-        // The position's map starts inert, whatever History had open.
-        historySteps: action.marker === state.route.at ? state.historySteps : undefined,
         historyPage: action.marker === state.route.at ? state.historyPage : undefined,
         refusal: undefined,
       });
@@ -4204,7 +4115,6 @@ export function reduceRepl(
           ? {}
           : { restore: { kind: "focus" as const, key: roundNumberKey(round.order) } }),
         historyPage: undefined,
-        historySteps: undefined,
         pinnedDocument: undefined,
         inspection: state.inspection?.kind === "event" ? undefined : state.inspection,
         conversationReturn: undefined,
@@ -8334,8 +8244,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
    */
   const covered = presentedAsking(view) !== undefined;
   // The staged composition draws the Transcript of agent work on the left and
-  // reaches a Round's recorded steps through the Round pane's breadcrumbs, so
-  // the two surface headings and the Entries rows have no region in it.
+  // chooses a Round from the timeline, so the two surface headings and the
+  // Entries rows have no region in it.
   const workspace = staged(view);
 
   const workCovered = inlineInspectionOpen(view);
@@ -8364,8 +8274,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   );
   // The way between surfaces belongs to neither of them. A narrow frame mounts
   // one outlet, so both controls are described there whichever composition is
-  // drawing it; a wider staged frame reaches recorded steps through the
-  // selected work's current breadcrumb instead.
+  // drawing it; a wider staged frame shows every view at once.
   if (workspace === undefined || narrow) {
     items.push(toSessions);
   }
@@ -8653,7 +8562,6 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   }
   items.push(...sidekickNoticeRows(view, context.noticeReason));
   const timeline = workspace === undefined ? undefined : (context.timeline ?? timelineOf(view));
-  const stepItems = historyStepItems(view, view.size.columns);
   // The way out, on every screen and in every state: the button whose details
   // hold it, or the control itself where no identity row is drawn. It is one
   // node: while a drawer is mounted it is reparented into the modal branch, so
@@ -8687,7 +8595,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   // window too small to draw in can offer.
   const drawable = profileFor(view.size) !== "too-small";
   const modal = modalOpen(view);
-  for (const item of [...(modal ? [] : stepItems), ...(timeline?.items ?? [])]) {
+  for (const item of timeline?.items ?? []) {
     items.push(historyControl(item, claim));
   }
   if (!modal && drawable && (workspace !== undefined || offering("footer:exit"))) {
@@ -13467,7 +13375,6 @@ type ReplSlot =
   | "entries-fixed"
   | "entries"
   | "history-items"
-  | "history-steps"
   | "round-tabs"
   | "reading-fixed"
   | "reading"
@@ -13551,9 +13458,6 @@ function slotOf(key: string): ReplSlot | undefined {
   }
   if (key.startsWith("rail:")) {
     return "history-items";
-  }
-  if (key.startsWith("history:")) {
-    return "history-steps";
   }
   if (key.startsWith("round-tab:")) {
     return "round-tabs";
@@ -16619,7 +16523,7 @@ function workspaceHeadings(
       innermost.text,
       last && trail && trail.length > 1 && view.roundDocument?.inspection === undefined
         ? { select: "scope", scopes: last.scopes, occurrence: last.key }
-        : { select: "round-steps", entry: entry.key },
+        : { select: "reveal", key: "work:crumbs" },
       styleOf("metadata"),
       { claim: focusClaim(view), runs: innermost.runs },
     ),
@@ -17724,18 +17628,14 @@ const HISTORY_PAGE_CELLS = historyCells("‹");
 /**
  * Whether the timeline's numbers are controls.
  *
- * A frozen position keeps every number but the newest inert. Opening the selected
- * Round's recorded steps there brings the controls back, and they read only the
- * frozen prefix the model is.
+ * A frozen position keeps every number but the newest inert.
  */
 function inlineHistoryOffered(view: ReplView): boolean {
   return (
     staged(view) !== undefined &&
     !modalOpen(view) &&
     view.model.entries.length > 0 &&
-    (view.state.route.at === undefined ||
-      view.state.historySteps !== undefined ||
-      view.state.historyPage !== undefined)
+    view.state.route.at === undefined
   );
 }
 
@@ -17859,26 +17759,21 @@ export function timelineOf(view: ReplView): ReplTimeline {
   const inline = inlineHistoryOffered(view);
   const modal = modalOpen(view);
   const frozen = view.state.route.at !== undefined;
-  const steps = historyStepItems(view, view.size.columns);
-  const above =
-    steps.length === 0
-      ? undefined
-      : (steps.find((item) => item.action !== undefined)?.key ?? "history:steps:empty");
   const label = (order: number): string => {
     const entry = entries.get(order);
     return entry === undefined ? String(order) : `${order} ${historyGlyph(entry, view)}`;
   };
-  const number = (order: number, edges: Readonly<Record<string, string>>): HistoryItem => {
+  const number = (order: number, reveal: Readonly<Record<string, string>>): HistoryItem => {
     const entry = entries.get(order);
     const selected = order === reading;
     const live = order === newest?.order && (frozen || !selected);
-    const reveal = above === undefined ? edges : { ...edges, ArrowUp: above };
     const target = live
       ? { select: "live", entry: newest.entry, order, settled: newest.settled }
       : entry === undefined || !inline
         ? undefined
         : selected
-          ? { select: "history-steps", entry: entry.key, order, open: above === undefined }
+          ? // Its Round is already read, so it takes focus and asks for nothing.
+            { select: "selected-round" }
           : { select: "history-round", entry: entry.key, order };
     return {
       key: roundNumberKey(order),
@@ -17965,82 +17860,6 @@ function holding(entry: ReplEntry, view: ReplView): boolean {
     entry.terminal === undefined &&
     entry.key === view.model.entries.at(-1)?.key
   );
-}
-
-function historyStepKey(marker: string): string {
-  return "history:step:" + marker;
-}
-
-/**
- * The selected Round's recorded steps, on the line above History: one page of
- * them that fits `width`, with the page controls the others need.
- */
-function historyStepItems(view: ReplView, width: number): HistoryItem[] {
-  const reading = workspaceEntry(view);
-  if (reading === undefined || view.state.historySteps?.entry !== reading.key) {
-    return [];
-  }
-  const steps = roundSteps(reading);
-  if (steps.length === 0) {
-    return [{ key: "history:steps:empty", label: "No recorded steps", style: styleOf("metadata") }];
-  }
-  const items: HistoryItem[] = steps.map((step) => ({
-    key: historyStepKey(step.marker),
-    label: step.label,
-    style: styleOf("history", {
-      selected:
-        step.scopes === undefined
-          ? view.state.route.step === step.marker
-          : view.state.route.step === undefined &&
-            view.state.route.scopes.join("/") === step.scopes.join("/"),
-    }),
-    action: {
-      ...(step.scopes === undefined
-        ? { select: "history-step" }
-        : { select: "history-scope", scopes: step.scopes }),
-      marker: step.marker,
-      reveal: { ArrowDown: roundNumberKey(reading.order) },
-    },
-  }));
-  if (items.reduce((sum, item) => sum + historyCells(item.label), 0) <= width) {
-    return items;
-  }
-  const room = width - 2 * HISTORY_PAGE_CELLS;
-  const pages: HistoryItem[][] = [];
-  let page: HistoryItem[] = [];
-  let used = 0;
-  for (const item of items) {
-    const cells = historyCells(item.label);
-    if (page.length > 0 && used + cells > room) {
-      pages.push(page);
-      page = [];
-      used = 0;
-    }
-    page.push(item);
-    used += cells;
-  }
-  pages.push(page);
-  const first = view.state.historySteps?.first ?? historyStepKey(view.state.route.step ?? "");
-  const focused = focusClaim(view) ?? view.focused;
-  const holding = (key: string | undefined) =>
-    pages.findIndex((group) => group.some((item) => item.key === key));
-  const at = Math.max(0, holding(focused) >= 0 ? holding(focused) : holding(first));
-  const turn = (group: readonly HistoryItem[] | undefined, key: string, label: string) =>
-    group === undefined || group[0] === undefined
-      ? []
-      : [
-          {
-            key,
-            label,
-            style: styleOf("action"),
-            action: { select: "history-step-page", first: group[0].key },
-          },
-        ];
-  return [
-    ...turn(pages[at - 1], "history:steps:older", "‹"),
-    ...(pages[at] ?? []),
-    ...turn(pages[at + 1], "history:steps:newer", "›"),
-  ];
 }
 
 /**
@@ -19432,7 +19251,6 @@ function workspacePresentation(input: {
 
   const button = byKey(DETAILS_BUTTON);
   const timeline = context.timeline ?? timelineOf(view);
-  const steps = of("history-steps");
   const numbers = of("history-items").map((item) => rowBox(item, "footer", item.text.length));
   if (timeline.gap !== undefined && timeline.gap.cells > 0) {
     numbers.splice(
@@ -19548,20 +19366,8 @@ function workspacePresentation(input: {
           box({
             id: "box:footer",
             region: "footer",
-            props: stackProps(steps.length === 0 ? 1 : 2),
+            props: stackProps(1),
             children: [
-              // The selected Round's steps, on a real row of their own above the
-              // numbers, so opening them hides none of the numbers.
-              ...(steps.length === 0
-                ? []
-                : [
-                    box({
-                      id: "box:history:steps",
-                      region: "footer",
-                      props: bandRowProps(REPL_PALETTE.historySurface),
-                      children: steps.map((item) => rowBox(item, "footer", item.text.length)),
-                    }),
-                  ]),
               box({
                 id: "box:history",
                 region: "footer",

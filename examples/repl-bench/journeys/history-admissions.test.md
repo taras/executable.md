@@ -46,17 +46,11 @@
           <Terminal.WaitForText text="› Round 15" row={1} />
           <Terminal.WaitForText text="Output" row={2} />
           <Terminal.WaitForText text="Parcel 15 verified." at={{row: 4, column: source.column}} />
-          <Terminal.WaitForText text="15 ✓" row={35} as="heading15" />
-          <Terminal.Click at={heading15} />
-          <Terminal.WaitForText text="File" row={34} />
 
           <XMD.Repl.SidekickPrompt text="Check parcel 16." />
           <Terminal.WaitForText text="15/16" />
-          <Terminal.WaitForText text="File" row={34} />
           <Terminal.WaitForText text="16 ✓" row={35} />
 
-          <Terminal.Click at={heading15} />
-          <Terminal.WaitForText text="File" row={34} present={false} />
           <Repl.Focus.History />
           <Terminal.WaitForText text="15 ✓" focused={true} row={35} />
           <Each in={[14, 13, 12, 11, 10, 9, 8, 7, 6]} let="order">

@@ -306,9 +306,6 @@ function hasRetainedFailure(error: Error): boolean {
   return error instanceof SidekickOwnerError && error.failedTurn?.turn != null;
 }
 
-/** How soon a second activation of the same target counts as a double click. */
-const POINTER_REPEAT_SECONDS = 0.5;
-
 export interface ChildReferenceChange {
   readonly decision: string;
   readonly previous: string;
@@ -2629,7 +2626,6 @@ function* drive(
               ...(previous.revisions.draft === report.held.revision
                 ? { draftCaret: undefined }
                 : {}),
-              historySteps: undefined,
               route: {
                 ...state.route,
                 at: undefined,
@@ -3656,11 +3652,6 @@ function* drive(
         };
     let activeDrag: ActiveDrag | undefined;
     let followHover: ReplPointerAt | undefined;
-    // The last primary pointer activation, so a second one on the same mounted
-    // target soon after can be told apart from a first. Any other input, any
-    // other press and a new terminal generation spend it; moving or releasing
-    // the pointer does not, since both are part of the press itself.
-    let repeatable: { readonly target: string; readonly at: number } | undefined;
     let copyReceipt: { readonly label: string; readonly expiresAt: number } | undefined;
     let copyGeneration = 0;
     let copyTask: Task<void> | undefined;
@@ -3990,8 +3981,6 @@ function* drive(
         rendered = undefined;
         committedFrame = undefined;
         activeDrag = undefined;
-        // A press on another terminal's frame is not the first of two here.
-        repeatable = undefined;
         presenting = undefined;
         wheelGeometry = undefined;
       }
@@ -4031,13 +4020,6 @@ function* drive(
             // An unsourced disconnect resize must still reach liveScreen cleanup.
             skipFrame = false;
             continue;
-          }
-          if (
-            wake.event.kind !== "pointer" &&
-            wake.event.kind !== "pointer-move" &&
-            wake.event.kind !== "pointer-up"
-          ) {
-            repeatable = undefined;
           }
         }
         if (wake.kind === "screen" && wake.event.kind !== "pointer-move") {
@@ -4096,11 +4078,6 @@ function* drive(
             size.rows === rendered.size.rows;
           const aimed =
             !valid || rendered === undefined ? undefined : resolvePointer(rendered, wake.event.at);
-          // Every press spends the one before it; only a press on an actionable
-          // target below becomes the one a next press can repeat. A press that
-          // starts an editor or readable gesture is between two, not one of them.
-          const previous = repeatable;
-          repeatable = undefined;
           const editorHit =
             !valid || committedFrame === undefined
               ? undefined
@@ -4136,13 +4113,7 @@ function* drive(
           }
           activeDrag = undefined;
           if (aimed !== undefined) {
-            const now = yield* ReplClock.operations.now();
-            const repeat =
-              previous !== undefined &&
-              previous.target === aimed.target &&
-              now - previous.at <= POINTER_REPEAT_SECONDS;
-            repeatable = repeat ? undefined : { target: aimed.target, at: now };
-            if (yield* act(repeat ? { ...aimed, repeat: true } : aimed)) {
+            if (yield* act(aimed)) {
               departing = true;
             }
           }
@@ -4371,7 +4342,6 @@ function* drive(
         rendered = undefined;
         committedFrame = undefined;
         activeDrag = undefined;
-        repeatable = undefined;
         presenting = undefined;
       }
 
