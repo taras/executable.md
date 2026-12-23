@@ -879,23 +879,9 @@ const BUN_MISSING_NODE_SQLITE: RuntimeExclusion[] = [
   },
 ];
 
-const NODE_WITHOUT_ADVISORY_LOCKS: RuntimeExclusion[] = [
-  {
-    path: "scripts/tests/advisory-lock.test.ts",
-    reason:
-      "every case takes a kernel advisory lock and races it against real processes. Deno takes one through `Deno.FsFile` and Bun through `bun:ffi`; Node exposes neither, so there is no lock to exercise",
-    issue: "https://github.com/taras/executable.md/issues/1831",
-  },
-];
-
 export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
   deno: COMPILED_BINARY,
-  node: [
-    ...DENO_ONLY_TOOLING,
-    ...DENO_ONLY_REPOSITORY_PROVIDER,
-    ...COMPILED_BINARY,
-    ...NODE_WITHOUT_ADVISORY_LOCKS,
-  ],
+  node: [...DENO_ONLY_TOOLING, ...DENO_ONLY_REPOSITORY_PROVIDER, ...COMPILED_BINARY],
   bun: [
     ...DENO_ONLY_TOOLING,
     ...DENO_ONLY_REPOSITORY_PROVIDER,
@@ -903,3 +889,11 @@ export const exclusions: Record<Runtime, RuntimeExclusion[]> = {
     ...BUN_MISSING_NODE_SQLITE,
   ],
 };
+
+/** Node alone cannot run this one, so it belongs to no list Node shares with Bun. */
+exclusions.node.push({
+  path: "scripts/tests/advisory-lock.test.ts",
+  reason:
+    "every case takes a kernel advisory lock and races it against real processes. Deno takes one through `Deno.FsFile` and Bun through `bun:ffi`; Node exposes neither, so there is no lock to exercise",
+  issue: "https://github.com/taras/executable.md/issues/1831",
+});
