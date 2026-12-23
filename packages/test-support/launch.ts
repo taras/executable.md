@@ -84,7 +84,12 @@ export function cliShellCommand(args: string[]): string {
   return [cli.command, ...cli.arguments].map(shellQuote).join(" ");
 }
 
-/** One shell word, quoted — a path a composed line names goes through here too. */
+/**
+ * One shell word, quoted — a path a composed line names goes through here too.
+ *
+ * So does a program's path given to `exec`, which splits its first argument as a
+ * POSIX shell would: at a space, and dropping a Windows path's separators.
+ */
 export function shellQuote(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
@@ -111,16 +116,6 @@ const INHERITED = [
   "TEMP",
   "TMP",
 ];
-
-/**
- * One program's path, as the first argument of `exec`.
- *
- * `exec` splits that argument as a POSIX shell would, which reads the separators
- * of a Windows path as escapes and drops them. Windows takes `/` as well.
- */
-export function programPath(path: string): string {
-  return process.platform === "win32" ? `"${path.replaceAll("\\", "/")}"` : path;
-}
 
 const DEFAULT_TIMEOUT = 60_000;
 
@@ -223,7 +218,7 @@ function* bounded(
     if (input !== undefined) {
       return yield* withInput(launch, options, partial, mode, input);
     }
-    const child = yield* exec(launch.shell ? launch.command : programPath(launch.command), {
+    const child = yield* exec(launch.shell ? launch.command : shellQuote(launch.command), {
       arguments: launch.arguments,
       shell: launch.shell,
       cwd: options.cwd,

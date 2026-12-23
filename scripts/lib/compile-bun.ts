@@ -42,6 +42,9 @@ const ENTRYPOINT = join(ROOT, "xmd.ts");
  * out to load it, and nothing but this module can write out the helper, which
  * Windows has to start from a real file. The addon waits for the helper to exit,
  * so one call is as long as that file has to last.
+ *
+ * Windows can refuse to delete a program for a moment after it exits, while a
+ * scanner still has it open. `rmSync` takes `maxRetries` and Bun 1.5 ignores it.
  */
 const WINDOWS_CONSOLE_ADDON = `
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
@@ -65,7 +68,17 @@ exports.ctrlc = (pid) => {
     writeFileSync(helper, readFileSync(embedded));
     native.ctrlc(pid, helper);
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    for (let retries = 5; ; retries -= 1) {
+      try {
+        rmSync(directory, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (retries === 0) {
+          throw error;
+        }
+        Bun.sleepSync(20);
+      }
+    }
   }
 };
 `;

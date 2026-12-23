@@ -13,7 +13,7 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { programPath } from "@executablemd/test-support/launch";
+import { shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exec } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
@@ -64,7 +64,7 @@ function* useMachine(): Operation<Machine> {
   return {
     root: join(home, ".acpx", "xmd-native-sessions", "v1"),
     *run([program, ...args]) {
-      return yield* exec(programPath(program!), {
+      return yield* exec(shellQuote(program!), {
         arguments: args,
         cwd: home,
         env: {
@@ -93,7 +93,7 @@ function* settle(machine: Machine, runtime: Build): Operation<string> {
 function whileHeld<T>(machine: Machine, runtime: Build, body: () => Operation<T>): Operation<T> {
   return scoped(function* () {
     const [program, ...args] = RUNTIMES[runtime];
-    const owner = yield* exec(programPath(program!), {
+    const owner = yield* exec(shellQuote(program!), {
       arguments: [...args, fixture("advisory-session-owner.ts"), machine.root],
     });
     const output = yield* owner.stdout;

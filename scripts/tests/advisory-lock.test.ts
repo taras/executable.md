@@ -20,7 +20,7 @@
  */
 import { beforeEach, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { cliRuntime, programPath } from "@executablemd/test-support/launch";
+import { cliRuntime, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { exec } from "@effectionx/process";
 import type { Process } from "@effectionx/process";
@@ -119,7 +119,7 @@ function firstLine(child: Process): Operation<string> {
 function usePeer(runtime: Launcher, script: string, args: string[]): Operation<Peer> {
   return resource<Peer>(function* (provide) {
     const { command: executable, arguments: argv } = command(runtime, script, args);
-    const child = yield* exec(programPath(executable), { arguments: argv });
+    const child = yield* exec(shellQuote(executable), { arguments: argv });
     let ended = false;
     function* kill(): Operation<void> {
       if (!ended) {
@@ -601,7 +601,7 @@ if (HOST === "bun") {
     it("a standalone lock probe excludes other processes until it is gone", function* () {
       const dir = yield* useTempDirectory("xmd-lock-");
       const probe = join(dir, WINDOWS ? "lock-probe.exe" : "lock-probe");
-      yield* exec(programPath(process.execPath), {
+      yield* exec(shellQuote(process.execPath), {
         arguments: ["build", "--compile", PEER, "--outfile", probe],
       }).expect();
       const path = join(dir, "checkout.lock");

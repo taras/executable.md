@@ -27,7 +27,7 @@
 
 import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { programPath, runCli, shellQuote } from "@executablemd/test-support/launch";
+import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -149,7 +149,7 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
     packages,
     *run(args) {
       const attempt = yield* timebox(TIMEOUT, () =>
-        exec(programPath(binary), {
+        exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
           env: { ...environment(directory), ...packages },
@@ -267,7 +267,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
     );
     const served = yield* timebox(TIMEOUT, function* () {
-      const form = yield* exec(programPath(binary), {
+      const form = yield* exec(shellQuote(binary), {
         arguments: ["run", "form.md"],
         cwd: xmd.directory,
         // No command to open a browser with, so the form only prints its URL.
