@@ -71,7 +71,7 @@
           <Terminal.WaitForText text="Sessions" row={1} as="wideSessions" />
           <Terminal.Click at={wideSessions} />
           <Terminal.WaitForText text="Claude · label proof" />
-          <Terminal.WaitForText text="Round 475" as="group" />
+          <Terminal.WaitForText text="475" column={3} as="group" />
           <Terminal.WaitForText text="Codex · route review" row={group.row+1} />
           <Terminal.WaitForText text="Codex · route review" row={group.row+2} as="south" />
           <Terminal.WaitForText text="Claude · label proof" row={group.row+3} />
@@ -83,18 +83,18 @@
           <Terminal.WaitForText text="north Count" present={false} />
           <Terminal.WaitForText text="Private loading code confirmed." as="privateReply" />
           <AssertEquals actual={privateReply.column > 90} expected={true} />
-          <Terminal.WaitForText text="Round 473" as="emptyRound" />
+          <Terminal.WaitForText text="473" column={3} as="emptyRound" />
           <Terminal.Click at={emptyRound} />
           <Terminal.WaitForText text="Six blue cartons are ready." />
           <Terminal.WaitForText text="Clear" as="clear" />
           <Terminal.Click at={clear} />
-          <Terminal.WaitForText text="── Round 479" />
+          <Terminal.WaitForText text="479" column={3} />
           <Terminal.WaitForText text="north Prepare the final" />
           <Terminal.WaitForText text="north Count" present={false} />
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
           <Terminal.Click at={sessions} />
-          <Terminal.WaitForText text="── Round 479" />
+          <Terminal.WaitForText text="479" column={3} />
           <Terminal.WaitForText text="north Prepare the final" />
           <Terminal.WaitForText text="Private loading code confirmed." present={false} />
           <Terminal.Screenshot name="parcel-compact" />

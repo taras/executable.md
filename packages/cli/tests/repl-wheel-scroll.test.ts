@@ -14,6 +14,7 @@ import {
   intoDraft,
   SIDEKICK_PANE,
   sidekickStopShown,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-wheel-scroll.test.ts";
@@ -80,11 +81,13 @@ function* transcriptThrough(page: ReplPage, last: number): Operation<void> {
   yield* page.until("XMD REPL focused", (one) => one.focuses("XMD REPL"));
   yield* page.key("Tab");
   yield* page.until("Sessions tab focused", (one) => one.focuses("Sessions"));
-  for (let tick = 0; tick < 30 && !page.screen().shows("── Round 1"); tick += 1) {
+  for (let tick = 0; tick < 30 && !groupHeaded(page.screen(), 1); tick += 1) {
     yield* wheel(page, "up", { row: 6, column: 4 });
   }
   yield* page.key("ArrowDown");
-  yield* page.until("Round 1 divider focused", (one) => one.focuses("── Round 1"));
+  yield* page.until("Round 1 divider focused", (one) =>
+    one.focused.some((label) => label.row < one.rows.length - 1 && label.text.trim() === "1"),
+  );
   yield* page.key("ArrowDown");
   yield* page.until("first real turn focused", (one) => one.focuses(`[A] ${turnLabel(0)}`));
   for (let turn = 1; turn <= last; turn += 1) {

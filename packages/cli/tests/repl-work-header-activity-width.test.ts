@@ -4,7 +4,6 @@ import { journalBeforeEach } from "@executablemd/test-support/failure-journal";
 
 import type { ReplTerminalSize } from "../src/repl/terminal.ts";
 import { useReplPage } from "./support/repl-page.ts";
-import type { ScreenReading } from "./support/repl-page.ts";
 import { pasteDraft } from "./support/screen-journeys.ts";
 
 const OWNER = "packages/cli/tests/repl-work-header-activity-width.test.ts";
@@ -17,11 +16,6 @@ const SIZE: ReplTerminalSize = { columns: 159, rows: 70 };
 const COMMAND =
   "Run git -C /private/tmp/xmd-transcript-cell-width log --oneline --decorate --graph " +
   "--max-count=400 -- packages/cli/src/repl/application.ts packages/cli/tests";
-
-/** The row that holds `text`, or nothing when no row does. */
-function rowWith(screen: ScreenReading, text: string): string | undefined {
-  return screen.rows.find((row) => row.includes(text));
-}
 
 describe("Round activity row: a running tool call's label in whole cells", () => {
   beforeEach(journalBeforeEach(OWNER));
@@ -40,7 +34,9 @@ describe("Round activity row: a running tool call's label in whole cells", () =>
 
     const shown = yield* page.until(
       "the running tool call in the Round activity row",
-      (screen) => page.repl.outcome() !== undefined || rowWith(screen, "Run git -C") !== undefined,
+      (screen) =>
+        page.repl.outcome() !== undefined ||
+        screen.rows.some((row) => /● Round 1 {2}Run git -C/.test(row)),
     );
 
     // A frame the engine placed on a fraction of a cell is refused, which ends
@@ -52,13 +48,17 @@ describe("Round activity row: a running tool call's label in whole cells", () =>
     expect(outcome).toBeUndefined();
 
     // The command is cut where its row ends and marked as cut, and the time it
-    // has been running keeps its whole label on the same row. Only that row
-    // names the command: the Round header carries no tool.
-    expect(shown.rows.filter((one) => one.includes("Run git -C")).length).toBe(1);
-    const row = rowWith(shown, "Run git -C") ?? "";
+    // has been running keeps its whole label on the same row. In the Round pane
+    // only that row names the command: the Round header carries no tool.
+    const paned = shown.rows.filter((one) =>
+      one.slice(one.indexOf("│") + 1).includes("Run git -C"),
+    );
+    expect(paned.length).toBe(1);
+    const row = paned[0];
     expect(row.includes(COMMAND)).toBe(false);
     expect(row).toMatch(/● Round 1 {2}Run git -C .*… {2}\d+s /);
-    const cut = row.slice(row.indexOf("Run git -C"), row.indexOf("…"));
+    const from = row.indexOf("● Round 1  ") + "● Round 1  ".length;
+    const cut = row.slice(from, row.indexOf("…", from));
     expect(COMMAND.startsWith(cut)).toBe(true);
     // The row uses every cell the pane leaves it: it starts at the divider and
     // the time ends one cell before the next one.

@@ -61,6 +61,7 @@ import {
   pressLive,
   railMark,
   selectPane,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 
 import { ENTRIES_FILE, PAIRED_DIRECTORY } from "../src/repl/sidekick/history.ts";
@@ -1103,7 +1104,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         (frame) =>
           !readingRetained(frame) &&
           frame.shows("› Round 3") &&
-          frame.shows("── Round 3") &&
+          groupHeaded(frame, 3) &&
           frame.shows(replies[2]),
       );
       expect(head.focusedAt(-1)).toMatch(/^3 /);
@@ -1115,7 +1116,7 @@ describe("J3 — durable truth, and a cold process over it", () => {
         );
         expect(kept.focusedAt(-1)).toMatch(/^3 /);
         expect(kept.shows("› Round 3")).toBe(true);
-        expect(kept.shows("── Round 3")).toBe(true);
+        expect(groupHeaded(kept, 3)).toBe(true);
       }
       yield* leave(page);
     });
@@ -2049,7 +2050,7 @@ function* openSelector(page: ReplPage): Operation<void> {
 function offeredConversations(one: ScreenReading): string[] {
   return one.rows
     .map((row) => (row.split("│", 1)[0] ?? "").trim().replace(/^>\s*/, ""))
-    .filter((row) => /^[A-Za-z0-9_-]+ · /.test(row) && !row.includes("Clear"));
+    .filter((row) => /^[A-Za-z0-9_-]+ · (?![●×■] )/.test(row) && !row.includes("Clear"));
 }
 
 function* chooseConversation(page: ReplPage, name: string): Operation<void> {

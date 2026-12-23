@@ -1086,10 +1086,10 @@ same rule is a separate decision.
 originating Round. Three presentation choices were open, and the maintainer
 settled them.
 
-Round dividers are compact: `── Round n`, followed by the Round's status after
-a middle dot when it failed, was interrupted or is running. The earlier
-`── Round n ──` separator's trailing rule carried nothing, while the status
-makes an exceptional Round findable while scrolling.
+Round dividers are compact: the Round's number, followed by the Round's status
+after a middle dot when it failed, was interrupted or is running. The earlier
+`── Round n ──` separator's rules carried nothing, while the status makes an
+exceptional Round findable while scrolling.
 
 A REPL that starts or reopens a location opens Transcript at its latest Round,
 following new messages. This is the follow rule the reading already has at its

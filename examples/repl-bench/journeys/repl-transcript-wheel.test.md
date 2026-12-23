@@ -59,7 +59,7 @@
       <Terminal.Key key="ArrowRight" />
       <Terminal.WaitForText text="Transcript" focused={true} />
       <Terminal.Key key="ArrowDown" />
-      <Terminal.WaitForText text="── Round 1" focused={true} />
+      <Terminal.WaitForText text="1 " column={3} focused={true} />
       <Terminal.Key key="ArrowDown" />
       <Terminal.WaitForText text="[A] [north] turn-00" focused={true} />
 

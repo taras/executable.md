@@ -159,6 +159,7 @@ import {
   sidekickStopShown,
   trayFound,
   typed,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 import { useReplTree } from "../src/repl/reconcile.ts";
 import { createFitStore, createPlainFitStore, fitPlain } from "../src/repl/fitting.ts";
@@ -5762,7 +5763,7 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     yield* page.press("Sessions", { onRow: "Transcript" });
     yield* page.until(
       "participating session row in Sessions tab",
-      (reading) => reading.shows("── Round 4") && reading.shows("Scribe ·"),
+      (reading) => groupHeaded(reading, 4) && reading.shows("Scribe ·"),
     );
     yield* page.press("Scribe ·", { within: { left: 0, right: 36, top: 1, bottom: 35 } });
     yield* page.until("active filter with Clear", (reading) => reading.shows("Clear"));

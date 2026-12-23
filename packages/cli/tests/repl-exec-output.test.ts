@@ -911,6 +911,13 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         return performed.asks > 1 || performed.starts > 1;
       });
     }
+    function* roundHeading(page: ReplPage, order: number): Operation<void> {
+      const row = page
+        .screen()
+        .rows.findIndex((one) => (one.split("│", 1)[0] ?? "").trim() === String(order));
+      expect(row).toBeGreaterThan(0);
+      yield* page.click({ row, column: 3 });
+    }
     function* transcriptRow(page: ReplPage, label: string): Operation<void> {
       const screen = page.screen();
       const row = screen.rows.findIndex((one) => (one.split("│", 1)[0] ?? "").includes(label));
@@ -929,7 +936,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       yield* held(page, "the reopen");
 
       // A Transcript divider opens that Round's Output at this position.
-      yield* transcriptRow(page, "── Round 1");
+      yield* roundHeading(page, 1);
       yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
       yield* held(page, "a Transcript divider");
 
@@ -956,7 +963,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
       // A Sessions divider is the same action from the other tab.
       yield* page.press("Sessions", { onRow: "Transcript" });
       yield* page.until("the Sessions tab", (one) => !one.shows("[A] second-ask"));
-      yield* transcriptRow(page, "Round 1");
+      yield* roundHeading(page, 1);
       yield* page.until("Round 1's Output from Sessions", (one) => one.shows("› Round 1"));
       yield* held(page, "a Sessions divider");
 
@@ -982,7 +989,7 @@ describe("a frozen cold reopen of an unfinished tail", () => {
         "the frozen second Round",
         (one) => readsHistoryPosition(one) && one.shows("[A] second-ask"),
       );
-      yield* transcriptRow(page, "── Round 1");
+      yield* roundHeading(page, 1);
       yield* page.until("Round 1's Output", (one) => one.shows("› Round 1"));
       yield* transcriptRow(page, "[A] first-ask");
       yield* page.until("the turn inspector", (one) => one.shows("Open Round 1 Output ›"));

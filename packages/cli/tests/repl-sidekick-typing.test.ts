@@ -23,6 +23,7 @@ import {
   sidekickShows,
   sidekickStopShown,
   typed,
+  groupHeaded,
 } from "./support/screen-journeys.ts";
 
 function* completedKey(page: ReplPage, key: PageKey): Operation<void> {
@@ -243,7 +244,11 @@ describe("1048 — selected chat preparation", () => {
     const decision = {
       entry: work.entry,
       request: "audit",
+      turn: "turn-1",
+      toolCallId: "call-1",
       title: "Run audit",
+      command: undefined,
+      denied: true,
       choice: "Deny once",
       by: "sidekick" as const,
     };
@@ -793,7 +798,7 @@ describe("1048 — generated retained output", () => {
       "Transcript stays separate from private Sidekick",
       (one) =>
         one.focuses("Transcript") &&
-        one.shows("── Round 1") &&
+        groupHeaded(one, 1) &&
         one.shows("Round 1 result sent to") &&
         one.shows("Round 2 result sent to"),
     );

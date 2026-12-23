@@ -1103,10 +1103,10 @@ participated. Transcript shows the messages those participants exchanged.
 Both tabs group their rows by the originating Round in admission order. A
 retained turn belongs to the entry whose journal range holds its Prompt. A
 live turn belongs to the entry that started it. Selecting another Round in
-the reader leaves these associations intact. Each inline divider reads
-`── Round n`. A failed, interrupted or running Round adds its status after a
-middle dot: `── Round n · × failed`, `── Round n · ■ interrupted` or
-`── Round n · ● running`. A divider opens that Round's recorded Output in the
+the reader leaves these associations intact. Each group's divider is its Round's
+number alone, as in `498`. A failed, interrupted or running Round adds its status
+after a middle dot: `498 · × failed`, `498 · ■ interrupted` or
+`498 · ● running`. A divider opens that Round's recorded Output in the
 shared Source/Output reader by click or Enter.
 
 Sessions lists each exact participating session once within a Round, in order
@@ -1133,6 +1133,28 @@ state whole at the end of its row. Later lines appear only in the recorded
 event. The first message sits directly below its divider.
 Independent messages have exactly one blank terminal row between them. A
 message's status and diagnostics remain adjacent to it.
+
+Below a message, the Transcript lists the commands its agent ran, one row each in
+the order they were first reported, marked `↳`:
+
+```text
+  500 · ● running
+  [A] Check the parcel totals
+  ↳ git status --short
+  ↳ rm -rf build  × Denied
+  ↳ git push  Allowed by you
+```
+
+While a Round runs the list holds every tool call its agents have made: the
+command where one was reported and the tool's own title otherwise. Once the Round
+settles, only the calls whose permission was decided in this process stay. A call
+still waiting for its answer is the message's **[Permission requested]** row
+instead. A plain row was allowed by the Sidekick, or asked nobody. A request
+that was refused or dismissed adds `× Denied`, and one a person allowed adds
+`Allowed by you`. The command shortens before either. Where every `git -C` in the
+Round names the same directory, and more than one does, the rows leave the
+directory out. The Sidekick conversation keeps the whole command and says who
+decided.
 
 Transcript uses the recorded origin and role. A component-generated Prompt
 carries the agent mark. Actual failure and interruption stay with the message.
@@ -2228,7 +2250,7 @@ including after a failure. A Round the Sidekick started shows the same rows and
 stays linked from its Sidekick turn. Output appears on the same Round as it
 arrives. A refused submission retains the draft. Sidekick
 admission also consumes the submitted draft. Unfiltered Transcript
-shows the round's `── Round n` divider alongside the conversation rows.
+shows the round's numbered divider alongside the conversation rows.
 
 The right column opens on **Sidekick**. Eligible Sidekick tabs appear between
 **Sidekick** and **Bindings** in the current conversation. The narrow Sidekick

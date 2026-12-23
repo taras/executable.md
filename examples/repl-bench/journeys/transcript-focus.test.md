@@ -17,7 +17,7 @@
         <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
-          <Terminal.WaitForText text="── Round 1" as="sessionsR1" />
+          <Terminal.WaitForText text="1 " column={3} as="sessionsR1" />
           <Terminal.WaitForText text="Codex · route review" row={sessionsR1.row + 2} as="southRow" />
         </Terminal.Region>
         <Terminal.Click at={southRow} />
@@ -164,7 +164,7 @@
         <Terminal.Click at={surface} />
         <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
-        <Terminal.WaitForText text="── Round 1" as="r1" />
+        <Terminal.WaitForText text="1 " column={3} as="r1" />
         <Terminal.WaitForText text="Codex · route review" row={r1.row + 1} as="north" />
         <Terminal.Click at={north} />
         <Terminal.WaitForText text="Clear" />
@@ -178,16 +178,16 @@
 
         <Each
           in={[
-            "── Round 7",
-            "── Round 6",
+            "7 ",
+            "6 ",
             "[A] Recount: Count the north",
-            "── Round 5",
-            "── Round 4",
+            "5 ",
+            "4 ",
             "[A] Compare north dispatch",
-            "── Round 3",
-            "── Round 2",
+            "3 ",
+            "2 ",
             "[A] Count the northbound",
-            "── Round 1",
+            "1 ",
           ]}
           let="focused"
         >
@@ -199,14 +199,14 @@
         <Each
           in={[
             "[A] Count the northbound",
-            "── Round 2",
-            "── Round 3",
+            "2 ",
+            "3 ",
             "[A] Compare north dispatch",
-            "── Round 4",
-            "── Round 5",
+            "4 ",
+            "5 ",
             "[A] Recount: Count the north",
-            "── Round 6",
-            "── Round 7",
+            "6 ",
+            "7 ",
             "[A] Final dispatch note.",
           ]}
           let="focused"
@@ -214,7 +214,7 @@
           <Terminal.Key key="ArrowDown" />
           <Terminal.WaitForText text={focused} focused={true} />
         </Each>
-        <Terminal.WaitForText text="── Round 1" present={false} />
+        <Terminal.WaitForText text="1 " column={3} present={false} />
       </XMD.Repl>
     </Terminal>
   </TempDir>

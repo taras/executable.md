@@ -233,11 +233,11 @@
           <Terminal.Region name="transcript">
             <Terminal.WaitForText text="[A] parcel-6" as="entry" />
             <Terminal.WaitForText text="[A] parcel-5" present={false} />
-            <Terminal.WaitForText text="── Round" present={false} />
+            <Terminal.WaitForText text="2 " column={3} present={false} />
             <Terminal.Key key="ArrowDown" />
             <Terminal.WaitForText text="[A] parcel-6" focused={true} row={entry.row} />
             <Terminal.WaitForText text="[A] parcel-6" at={entry} />
-            <Terminal.WaitForText text="── Round" present={false} />
+            <Terminal.WaitForText text="2 " column={3} present={false} />
             <Terminal.Key key="ArrowUp" />
             <Terminal.WaitForText text="[A] parcel-5" focused={true} />
             <Terminal.WaitForText text="[A] parcel-5" as="pin" />

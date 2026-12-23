@@ -392,6 +392,13 @@ export function numberFocused(reading: ScreenReading, order?: number): boolean {
   return new RegExp(`^${order ?? "\\d+"}\\b`).test(reading.focusedAt(-1) ?? "");
 }
 
+/** Whether the Sessions or Transcript pane heads a group with this Round's number. */
+export function groupHeaded(reading: ScreenReading, order: number): boolean {
+  return reading.rows.some((row) =>
+    new RegExp(`^\\s*${order}(?: ·|\\s*$)`).test(row.split("│", 1)[0] ?? ""),
+  );
+}
+
 /** The newest Round's number, as the timeline ends with it. */
 export function newestNumber(reading: ScreenReading): number | undefined {
   const found = /(?:^|\s)(\d+)(?: [^\s✎])?(?:\s+\d+ ✎)?\s*$/.exec(reading.rows.at(-1) ?? "")?.[1];

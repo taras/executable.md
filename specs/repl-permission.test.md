@@ -54,7 +54,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.WaitForText text="Permission prompt completed." />
     <ReplBench.Resize columns={160} rows={36} />
     <ReplBench.WaitForText text="completed" />
-    <ReplBench.WaitForText text="↳ Choice 99 ch… · decided by you" />
+    <ReplBench.WaitForText text="  Allowed by you" />
   </ReplBench>
 </Test>
 
@@ -149,7 +149,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
       <ReplBench.Click at={deny} />
       <ReplBench.WaitForText text="Escape or close denies" present={false} />
-      <ReplBench.WaitForText text="decided by you" as="actor" />
+      <ReplBench.WaitForText text="  × Denied" as="actor" />
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <AssertEquals actual={actor.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit A complete" />
@@ -209,8 +209,8 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="[Permission requested]" present={false} />
       <ReplBench.WaitForText text="[submit]" as="finishQuestion" />
       <ReplBench.Click at={finishQuestion} />
-      <ReplBench.WaitForText text="── Round 2" as="heading" />
-      <ReplBench.WaitForText text="Permission d… · decided by you" row={heading.row + 3} as="dismissal" />
+      <ReplBench.WaitForText text="2 " column={3} as="heading" />
+      <ReplBench.WaitForText text="  × Denied" row={heading.row + 3} as="dismissal" />
       <AssertEquals actual={dismissal.column < pane.column} expected={true} />
       <ReplBench.WaitForText text="audit B complete" />
       <ReplBench.WaitForText text="2 ✓" />

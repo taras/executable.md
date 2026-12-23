@@ -240,6 +240,8 @@ import type {
   ReplLivePermission,
   ReplLiveTurn,
   ReplLiveTurnState,
+  ReplPermissionDecision,
+  ReplToolCall,
 } from "./agent.ts";
 import type { ExpansionState } from "./expansion.ts";
 import type { ReplTree } from "./reconcile.ts";
@@ -9280,11 +9282,16 @@ interface ReplSessionRow {
   readonly key: string;
   readonly label: string;
   /**
-   * One line of message text that the fitted preparation cuts to this one row,
-   * behind the agent's mark when `prompt` holds, and the status after it that
-   * the cut never takes.
+   * One line of text that the fitted preparation cuts to this one row, behind
+   * the agent's mark when `prompt` holds or the command's when `command` does,
+   * and the status after it that the cut never takes.
    */
-  readonly body?: { readonly text: string; readonly prompt: boolean; readonly keep: string };
+  readonly body?: {
+    readonly text: string;
+    readonly prompt: boolean;
+    readonly keep: string;
+    readonly command?: { readonly keepRole: ReplPresentationRole };
+  };
   readonly participantPrefix?: string;
   readonly style: ReplRowStyle;
   readonly action?: Readonly<Record<string, Json>>;
@@ -9298,11 +9305,15 @@ interface ReplSessionSequence {
   readonly positions: ReadonlyMap<string, number>;
 }
 
-/** One Round the staged Transcript draws a divider for, by its owning key. */
-interface ReplSessionRound {
-  readonly key: string;
-  readonly order: number;
-}
+/** One value a prepared list was drawn from, compared to decide whether to draw it again. */
+type ReplConversationFact =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | ReplUsage
+  | readonly ReplToolCall[];
 
 function sessionLine(
   key: string,
@@ -9391,16 +9402,16 @@ interface ReplSessionPreparationStore {
   materialize: typeof materializeSessionRow;
 }
 
-/** One message line and its status, which are measured as one. */
+/** One line and its status, which are measured as one, and in the room its mark leaves. */
 function bodyKey(body: NonNullable<ReplSessionRow["body"]>): string {
-  // A body is one line of spelled-out text, so a newline separates the two.
-  return `${body.keep}\n${body.text}`;
+  // A body is one line of spelled-out text, so a newline separates the parts.
+  return `${body.command === undefined ? "" : "command"}\n${body.keep}\n${body.text}`;
 }
 
 function createSessionPreparationStore(): ReplSessionPreparationStore {
   let held:
     | {
-        readonly facts: readonly (string | number | boolean | null | undefined | ReplUsage)[];
+        readonly facts: readonly ReplConversationFact[];
         readonly sequence: ReplSessionSequence;
       }
     | undefined;
@@ -9468,10 +9479,14 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
           ]),
         });
       }
-      const bodies = new Map<string, ReplCellLine>();
+      const bodies = new Map<string, ReplCellLine & { readonly command: boolean }>();
       for (const row of logical.rows) {
         if (row.body !== undefined) {
-          bodies.set(bodyKey(row.body), { text: row.body.text, keep: row.body.keep });
+          bodies.set(bodyKey(row.body), {
+            text: row.body.text,
+            keep: row.body.keep,
+            command: row.body.command !== undefined,
+          });
         }
       }
       if (bodies.size === 0 && fittedNames.size === 0) {
@@ -9494,17 +9509,20 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       const known = shown.lines;
       const missing = [...bodies].filter(([key]) => !known.has(key));
-      const lineCuts = yield* fitCellsTogether(
-        renderer,
-        view.size,
-        missing.map(([, wanted]) => wanted),
-        room,
-      );
-      if (!lineCuts.ok) {
-        return lineCuts;
-      }
-      for (const [at, [key]] of missing.entries()) {
-        known.set(key, lineCuts.value[at]);
+      for (const command of [false, true]) {
+        const wanted = missing.filter(([, one]) => one.command === command);
+        const lineCuts = yield* fitCellsTogether(
+          renderer,
+          view.size,
+          wanted.map(([, one]) => one),
+          command ? room + MARKER_ROOM.length - COMMAND_MARK.length : room,
+        );
+        if (!lineCuts.ok) {
+          return lineCuts;
+        }
+        for (const [at, [key]] of wanted.entries()) {
+          known.set(key, lineCuts.value[at]);
+        }
       }
       for (const key of known.keys()) {
         if (!bodies.has(key)) {
@@ -9522,13 +9540,24 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         }
         const marked = row.body.prompt;
         const prefix =
-          (row.action === undefined ? CONTROL_ROOM : "") + (marked ? AGENT_MARK.text : MARKER_ROOM);
+          (row.action === undefined ? CONTROL_ROOM : "") +
+          (marked ? AGENT_MARK.text : row.body.command === undefined ? MARKER_ROOM : COMMAND_MARK);
         const label = prefix + body.text;
         const visible = body.visible.trimEnd();
         return {
           ...row,
           label,
-          runs: marked ? markedRuns(AGENT_MARK, label, row.style.role) : undefined,
+          runs: marked
+            ? markedRuns(AGENT_MARK, label, row.style.role)
+            : row.body.command === undefined
+              ? undefined
+              : tokenRuns([
+                  {
+                    text: label.slice(0, label.length - row.body.keep.length),
+                    token: row.style.role,
+                  },
+                  { text: row.body.keep, token: row.body.command.keepRole },
+                ]),
           message:
             visible.length === 0
               ? undefined
@@ -9547,14 +9576,10 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
     },
     prepare(view, width) {
       const turns = chronology(view.model, view.live);
-      const rounds: readonly ReplSessionRound[] = view.model.entries.map((one) => ({
-        key: one.key,
-        order: one.order,
-      }));
       const decisions = view.live.agent.decisions;
       const sidekick = view.live.sidekick;
       const compact = staged(view) !== undefined;
-      const facts: (string | number | boolean | null | undefined | ReplUsage)[] = [
+      const facts: ReplConversationFact[] = [
         width,
         view.size.columns,
         view.size.rows,
@@ -9569,7 +9594,6 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
         view.state.route.surface,
         view.state.filtering,
         turns.length,
-        rounds.length,
         view.model.entries.length,
         ...(compact ? [view.live.running, view.live.lifecycle?.entry] : []),
       ];
@@ -9578,6 +9602,9 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       for (const decision of decisions) {
         facts.push(decision.entry, decision.request, decision.title, decision.choice, decision.by);
+      }
+      for (const slot of view.live.agent.slots) {
+        facts.push(slot.calls);
       }
       if (compact) {
         for (const item of view.workspace?.feedback ?? []) {
@@ -9666,16 +9693,7 @@ function createSessionPreparationStore(): ReplSessionPreparationStore {
       }
       const rows = compact
         ? stagedConversationRows(view, turns, width)
-        : sessionRows(
-            view.state,
-            turns,
-            width,
-            sidekick,
-            compact,
-            view.workspace?.feedback ?? [],
-            rounds,
-            decisions,
-          );
+        : sessionRows(view.state, turns, width, sidekick);
       const sequence = { rows, positions: new Map(rows.map((one, at) => [one.key, at])) };
       held = { facts, sequence };
       return sequence;
@@ -9693,7 +9711,7 @@ function roundDivider(
   width: number | undefined,
   style: ReplRowStyle,
 ): { readonly label: string; readonly runs: readonly ReplTokenRun[] } {
-  const head = `── Round ${entry.order}`;
+  const head = `${entry.order}`;
   const outcome = workState(entry, view.model, view.live);
   const word =
     entry.terminal?.status === "err"
@@ -9732,9 +9750,10 @@ function stagedConversationRows(
       group.push(turn);
     }
   }
+  const commands = transcriptCommands(view);
   // What the unfiltered Transcript records under each Round besides its
-  // messages: delivered feedback and who settled each permission request. A
-  // Round with only these still has its divider there.
+  // messages: delivered feedback, and settled permission requests whose turn is
+  // no longer shown. A Round with only these still has its divider there.
   const receiptsByEntry = new Map<string, ReplRecordedFeedback[]>();
   const decisionsByEntry = new Map<string, ReplAgentReading["decisions"][number][]>();
   if (tab === "transcript" && filter === undefined) {
@@ -9748,7 +9767,11 @@ function stagedConversationRows(
         }
       }
     }
+    const shown = new Set(turns.map((turn) => turn.key));
     for (const decision of view.live.agent.decisions) {
+      if (shown.has(decision.turn)) {
+        continue;
+      }
       const list = decisionsByEntry.get(decision.entry);
       if (list === undefined) {
         decisionsByEntry.set(decision.entry, [decision]);
@@ -9848,7 +9871,12 @@ function stagedConversationRows(
       if (turnIndex > 0) {
         items.push(sessionLine(`sessions:gap:turn:${turn.key}`, "", styleOf("metadata")));
       }
-      const rows = compactTurn(turn, width, view.state.conversationSelected?.transcript);
+      const rows = compactTurn(
+        turn,
+        width,
+        view.state.conversationSelected?.transcript,
+        commands.get(turn.key),
+      );
       items.push(...rows);
       if (view.state.showUsage === true && turn.state === "retained") {
         items.push(
@@ -9890,14 +9918,10 @@ function stagedConversationRows(
       }
       previousWasDivider = false;
     }
-    for (const decision of decisionsByEntry.get(entry.key) ?? []) {
-      items.push(
-        sessionLine(
-          `sessions:decision:${decision.request}`,
-          permissionReceipt(decision, width),
-          styleOf("metadata"),
-        ),
-      );
+    const orphaned = decisionsByEntry.get(entry.key) ?? [];
+    const shorten = withoutSharedDirectory(orphaned.map((decision) => decidedCommand(decision)));
+    for (const decision of orphaned) {
+      items.push(commandRow(entry.key, shorten(decidedCommand(decision)), decision));
       previousWasDivider = false;
     }
   }
@@ -9909,7 +9933,6 @@ function sessionRows(
   turns: readonly ReplSessionTurn[],
   /**
    * How wide the frame measured the region these rows land in.
-   *
    */
   width: number | undefined,
   /**
@@ -9917,32 +9940,12 @@ function sessionRows(
    *
    * Absent is no Sidekick installation at all, and the surface then draws
    * exactly the one entry reading it always did — no section headings, and the
-   * same empty placeholder. Present is both owners' work: two labelled sections
-   * on the Sessions surface, and one combined list in the staged Transcript.
-   * Neither interleaves them — the entry turns keep their order and the chat's
-   * follow in theirs, because an interleaving would have to assert an order
-   * these two files do not share.
+   * same empty placeholder. Present is both owners' work in two labelled
+   * sections. They are not interleaved — the entry turns keep their order and
+   * the chat's follow in theirs, because an interleaving would have to assert an
+   * order these two files do not share.
    */
   sidekick: ReplSidekickReading | undefined,
-  /**
-   * Whether these are the staged composition's compact request and reply rows.
-   *
-   * The same rows, keys and actions, drawn as one list: the Transcript is a
-   * single reading, so neither owner is given a heading of its own. The
-   * conversation choices belong to the column's selector and are drawn here
-   * only while it is open, each request and reply is marked with who it came
-   * from, and a conversation is named once above the run of turns that share
-   * it.
-   */
-  compact = false,
-  feedback: readonly ReplRecordedFeedback[] = [],
-  /**
-   * The Rounds this history holds, in admission order, so the staged Transcript
-   * can draw a divider for each — including Rounds the active filter leaves
-   * empty.
-   */
-  rounds: readonly ReplSessionRound[] = [],
-  decisions: ReplAgentReading["decisions"] = [],
 ): readonly ReplSessionRow[] {
   const items: ReplSessionRow[] = [];
   const filter = state.route.session;
@@ -9956,7 +9959,7 @@ function sessionRows(
     }
   }
   // The original Sessions surface places conversation choices above its list.
-  if (offered.length > 0 && !compact) {
+  if (offered.length > 0) {
     // All is a control rather than the absence of one: clearing a filter is
     // something a person does, and a list that could only be narrowed would
     // leave them holding a view they cannot get out of.
@@ -9989,266 +9992,132 @@ function sessionRows(
   // with one the Sessions surface names two, in a fixed order, each keeping its
   // own history's order rather than being merged into an order neither file
   // establishes.
-  //
-  // The staged Transcript names none of them. It is one list — that is the
-  // reading it was asked for — and each row still says whose work it is and
-  // which conversation it was in, so owner authority is read from the rows
-  // rather than asserted by a heading over a block of them.
-  if (sidekick !== undefined && !compact) {
+  if (sidekick !== undefined) {
     items.push(sessionLine("sessions:section:entries", "  Entry agents", styleOf("pane-heading")));
   }
   const entries: ReplSessionRow[] = [];
-  if (compact) {
-    const groups = new Map<string, ReplSessionTurn[]>();
-    for (const turn of turns) {
-      const group = groups.get(turn.entry);
-      if (group === undefined) {
-        groups.set(turn.entry, [turn]);
-      } else {
-        group.push(turn);
-      }
+  for (const turn of turns) {
+    if (filter !== undefined && turn.sessionKey !== filter) {
+      continue;
     }
-    if (!state.filtering && filter !== undefined) {
-      const selected = turns.find((turn) => turn.sessionKey === filter);
-      items.push(
-        sessionControl(
-          "sessions:all",
-          fitControl(
-            [
-              { text: "Clear · " },
-              { text: selected?.sessionName ?? "Unnamed session", elide: true },
-            ],
-            width,
-          ),
-          { select: "all-sessions" },
-          styleOf("output"),
-        ),
-      );
-    }
-    const receipts = new Map<string, ReplRecordedFeedback[]>();
-    for (const packet of feedback) {
-      for (const entry of packet.entries) {
-        const list = receipts.get(entry.key);
-        if (list === undefined) {
-          receipts.set(entry.key, [packet]);
-        } else {
-          list.push(packet);
-        }
-      }
-    }
-    for (const round of rounds) {
-      const group = groups.get(round.key) ?? [];
-      const ownDecisions = decisions.filter((decision) => decision.entry === round.key);
-      const roundReceipts = receipts.get(round.key) ?? [];
-      if (group.length === 0 && ownDecisions.length === 0 && roundReceipts.length === 0) {
-        continue;
-      }
-      if (state.filtering && entries.length > 0) {
-        entries.push(sessionLine(`sessions:gap:${round.key}`, "", styleOf("metadata")));
-      }
+    const entryPrompt = fittedMessage(
+      [{ text: "  " }],
+      turn.prompt,
+      [{ text: " · " }, { text: stateOf(turn), keep: true }],
+      width,
+      LABEL_ROOM,
+    );
+    entries.push(
+      sessionControl(
+        `sessions:turn:${turn.key}`,
+        // The state comes last and stays: it is why this row is on the screen,
+        // and a prompt nobody bounded must not be what takes it off.
+        entryPrompt.label,
+        // A turn is read at the position its record holds; a live one has none
+        // to go to yet, so it selects the surface it is already on.
+        turn.marker === undefined
+          ? { select: "surface", surface: "sessions" }
+          : { select: "marker", marker: turn.marker },
+        // What was asked and how far it got, which is what this row exists to
+        // say. The provider's session key, the path and the stop reason are the
+        // subordinate rows below it.
+        turnStyle(turn),
+        // A settled permission sends focus back to the turn that was waiting, so
+        // this is the row that may be claimed.
+        { claim: true, message: entryPrompt.message },
+      ),
+    );
+    if (turn.agent !== undefined || turn.sessionKey !== undefined) {
+      const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
       entries.push(
-        sessionControl(
-          `sessions:round:${round.key}`,
-          `── Round ${round.order} ──`,
-          {
-            select: "read-round",
-            entry: round.key,
-            tab: "output",
-            origin: `sessions:round:${round.key}`,
-          },
+        sessionLine(
+          `sessions:turn:${turn.key}:whose`,
+          fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
           styleOf("metadata"),
         ),
       );
-      const seen = new Set<string>();
-      let messages = 0;
-      for (const turn of group) {
-        if (state.filtering) {
-          const key = turn.sessionKey;
-          if (key === undefined || seen.has(key)) {
-            continue;
-          }
-          seen.add(key);
-          const prefix = `${turn.agent ?? "Agent"} · `;
-          const label = prefix + (turn.sessionName ?? "Unnamed session").split("\n")[0];
-          entries.push(
-            sessionControl(
-              `sessions:participant:${round.key}:${key}`,
-              label,
-              { select: "session", session: key },
-              styleOf("output"),
-              {
-                participantPrefix: prefix,
-                runs: tokenRuns([
-                  { text: label.slice(0, prefix.length), token: "metadata" },
-                  { text: label.slice(prefix.length), token: "output" },
-                ]),
-              },
-            ),
-          );
-        } else if (filter === undefined || turn.sessionKey === filter) {
-          if (messages++ > 0) {
-            entries.push(sessionLine(`sessions:gap:${turn.key}`, "", styleOf("metadata")));
-          }
-          entries.push(...compactTurn(turn, width));
-        }
-      }
-      if (!state.filtering && filter === undefined) {
-        for (const packet of roundReceipts) {
-          const label = fitControl(
-            [{ text: FEEDBACK_MARK.text }, { text: packet.label, elide: true }],
-            width,
-          );
-          entries.push(
-            sessionControl(
-              `sessions:feedback:${round.key}:${packet.key}`,
-              label,
-              inspectionAction("feedback", packet.key),
-              styleOf("output"),
-              { runs: markedRuns(FEEDBACK_MARK, label, "output") },
-            ),
-          );
-        }
-        for (const decision of ownDecisions) {
-          entries.push(
-            sessionLine(
-              `sessions:decision:${decision.request}`,
-              permissionReceipt(decision, width),
-              styleOf("metadata"),
-            ),
-          );
-        }
-      }
     }
-    if (entries.length === 0) {
+    entries.push(...inputResultRows(turn, width));
+    if (turn.text.length > 0) {
+      const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
       entries.push(
-        sessionLine("sessions:none", CONTROL_ROOM + "(none retained)", styleOf("metadata")),
-      );
-    }
-    return [...items, ...entries];
-  } else {
-    for (const turn of turns) {
-      if (filter !== undefined && turn.sessionKey !== filter) {
-        continue;
-      }
-      const entryPrompt = fittedMessage(
-        [{ text: "  " }],
-        turn.prompt,
-        [{ text: " · " }, { text: stateOf(turn), keep: true }],
-        width,
-        LABEL_ROOM,
-      );
-      entries.push(
-        sessionControl(
-          `sessions:turn:${turn.key}`,
-          // The state comes last and stays: it is why this row is on the screen,
-          // and a prompt nobody bounded must not be what takes it off.
-          entryPrompt.label,
-          // A turn is read at the position its record holds; a live one has none
-          // to go to yet, so it selects the surface it is already on.
-          turn.marker === undefined
-            ? { select: "surface", surface: "sessions" }
-            : { select: "marker", marker: turn.marker },
-          // What was asked and how far it got, which is what this row exists to
-          // say. The provider's session key, the path and the stop reason are the
-          // subordinate rows below it.
-          turnStyle(turn),
-          // A settled permission sends focus back to the turn that was waiting, so
-          // this is the row that may be claimed.
-          { claim: true, message: entryPrompt.message },
+        sessionLine(
+          `sessions:turn:${turn.key}:text`,
+          entryText.label,
+          styleOf("output"),
+          undefined,
+          entryText.message,
         ),
       );
-      if (turn.agent !== undefined || turn.sessionKey !== undefined) {
-        const said = [turn.agent, turn.sessionKey].filter((fact) => fact !== undefined);
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:whose`,
-            fitLine([{ text: "    " }, { text: said.join(" · "), elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
-      }
-      entries.push(...inputResultRows(turn, width));
-      if (turn.text.length > 0) {
-        const entryText = fittedMessage([{ text: "    " }], turn.text, [], width, 0);
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:text`,
-            entryText.label,
-            styleOf("output"),
-            undefined,
-            entryText.message,
-          ),
-        );
-      }
-      if (turn.stopReason !== undefined) {
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:stop`,
-            fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
-            styleOf("metadata"),
-          ),
-        );
-      }
-      if (turn.failure !== undefined) {
-        entries.push(
-          sessionLine(
-            `sessions:turn:${turn.key}:failed`,
-            fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
-            styleOf("failed-outcome"),
-          ),
-        );
-      }
-      const request = turn.request;
-      if (request !== undefined) {
-        // Inline, on the turn that is waiting. Focusable where it can be answered
-        // and a plain fact where it cannot: the grammar answers a request on the
-        // Sessions surface, and a control that refused when activated would be a
-        // target that does nothing. Either way, arriving here opens nothing —
-        // somebody activates it.
-        const asks: readonly ReplLabelPart[] = [
-          { text: "    asks: " },
-          {
-            text: headline(request.command ?? permissionMessage(request)),
-            elide: true,
-          },
-        ];
-        entries.push(
-          state.route.surface === "sessions"
-            ? sessionControl(
-                `sessions:request:${request.key}`,
-                fitControl(asks, width),
-                { select: "permission", request: request.key },
-                styleOf("waiting"),
-                {},
-              )
-            : sessionLine(
-                `sessions:request:${request.key}`,
-                fitLine(asks, width),
-                styleOf("waiting"),
-              ),
-        );
-      }
-      for (const [at, audit] of turn.audits.entries()) {
-        // Read, never answered: a record is what a turn was granted, and offering
-        // a control here would invite somebody to answer a question nobody asked.
-        entries.push(
-          sessionLine(
-            `sessions:audit:${turn.key}:${at}`,
-            // The outcome comes last and stays, for the same reason a turn's state
-            // does: it is the whole of what a retained audit says.
-            fitLine(
-              [
-                { text: "    granted: " },
-                { text: headline(audit.title ?? audit.toolCallId), elide: true },
-                { text: " — " },
-                { text: outcomeOf(audit), keep: true },
-              ],
-              width,
+    }
+    if (turn.stopReason !== undefined) {
+      entries.push(
+        sessionLine(
+          `sessions:turn:${turn.key}:stop`,
+          fitLine([{ text: "    stopped: " }, { text: turn.stopReason, elide: true }], width),
+          styleOf("metadata"),
+        ),
+      );
+    }
+    if (turn.failure !== undefined) {
+      entries.push(
+        sessionLine(
+          `sessions:turn:${turn.key}:failed`,
+          fitLine([{ text: "    " }, { text: headline(turn.failure), elide: true }], width),
+          styleOf("failed-outcome"),
+        ),
+      );
+    }
+    const request = turn.request;
+    if (request !== undefined) {
+      // Inline, on the turn that is waiting. Focusable where it can be answered
+      // and a plain fact where it cannot: the grammar answers a request on the
+      // Sessions surface, and a control that refused when activated would be a
+      // target that does nothing. Either way, arriving here opens nothing —
+      // somebody activates it.
+      const asks: readonly ReplLabelPart[] = [
+        { text: "    asks: " },
+        {
+          text: headline(request.command ?? permissionMessage(request)),
+          elide: true,
+        },
+      ];
+      entries.push(
+        state.route.surface === "sessions"
+          ? sessionControl(
+              `sessions:request:${request.key}`,
+              fitControl(asks, width),
+              { select: "permission", request: request.key },
+              styleOf("waiting"),
+              {},
+            )
+          : sessionLine(
+              `sessions:request:${request.key}`,
+              fitLine(asks, width),
+              styleOf("waiting"),
             ),
-            styleOf("metadata"),
+      );
+    }
+    for (const [at, audit] of turn.audits.entries()) {
+      // Read, never answered: a record is what a turn was granted, and offering
+      // a control here would invite somebody to answer a question nobody asked.
+      entries.push(
+        sessionLine(
+          `sessions:audit:${turn.key}:${at}`,
+          // The outcome comes last and stays, for the same reason a turn's state
+          // does: it is the whole of what a retained audit says.
+          fitLine(
+            [
+              { text: "    granted: " },
+              { text: headline(audit.title ?? audit.toolCallId), elide: true },
+              { text: " — " },
+              { text: outcomeOf(audit), keep: true },
+            ],
+            width,
           ),
-        );
-      }
+          styleOf("metadata"),
+        ),
+      );
     }
   }
   items.push(...entries);
@@ -10256,15 +10125,13 @@ function sessionRows(
     // One owner, one list, and exactly the surface this has always been.
     return items;
   }
-  if (entries.length === 0 && !compact) {
+  if (entries.length === 0) {
     // Said rather than left blank: a section that drew nothing would read as a
     // gap, and a reader cannot tell a gap from a list that failed to appear.
     // One list has no section to report empty, so it says so once at the end.
     items.push(sessionLine("sessions:entries:none", "    No entry turns.", styleOf("metadata")));
   }
-  if (!compact) {
-    items.push(sessionLine("sessions:section:sidekick", "  Sidekick", styleOf("pane-heading")));
-  }
+  items.push(sessionLine("sessions:section:sidekick", "  Sidekick", styleOf("pane-heading")));
   if (sidekick.refusal !== undefined) {
     // A chat history this version cannot read. Its own reason stands here, and
     // it does not masquerade as a Sidekick that has done no work: showing
@@ -15366,6 +15233,9 @@ function totalOf(
  */
 export const MARKER_ROOM = "    ";
 
+/** What starts a command's row, narrower than a message's mark so the command keeps the cells. */
+const COMMAND_MARK = "↳ ";
+
 /** The blank cells in front of a control's label, which are part of the control. */
 export const CONTROL_ROOM = "  ";
 
@@ -15842,10 +15712,7 @@ function roundPermissions(
   return rows;
 }
 
-function permissionReceipt(
-  decision: ReplAgentReading["decisions"][number],
-  width?: number,
-): string {
+function permissionReceipt(decision: ReplPermissionDecision): string {
   const what = decision.title === undefined ? "" : ` for ${decision.title}`;
   const chose = decision.choice === undefined ? "Permission denied" : `${decision.choice} chosen`;
   return fitLine(
@@ -15853,7 +15720,7 @@ function permissionReceipt(
       { text: `${CONTROL_ROOM}↳ ${chose}${what}`, elide: true },
       { text: ` · decided by ${decision.by === "sidekick" ? "Sidekick" : "you"}`, keep: true },
     ],
-    width,
+    undefined,
   );
 }
 
@@ -16698,10 +16565,127 @@ function inputResultRows(
   });
 }
 
+/** What a decided request asked to run, as the one line the Transcript shows. */
+function decidedCommand(decision: ReplPermissionDecision): string {
+  return inertCommandText(firstTextLine(decision.command ?? decision.title ?? "Tool call"));
+}
+
+/**
+ * Leaves out the directory a Round's `git` commands all name.
+ *
+ * Only while they name one directory between them, more than once: a single
+ * mention, or a second directory, is a fact the row has to keep.
+ */
+function withoutSharedDirectory(commands: readonly string[]): (command: string) => string {
+  const named = /(^|[\s;&|(])git\s+-C\s+("[^"]*"|'[^']*'|[^\s"']+)(?=\s)/g;
+  const directories = commands.flatMap((command) =>
+    [...command.matchAll(named)].map((found) => found[2].replace(/^["']|["']$/g, "")),
+  );
+  return directories.length > 1 && new Set(directories).size === 1
+    ? (command) => command.replace(named, "$1git")
+    : (command) => command;
+}
+
+/** One command in the Transcript, and what its permission request came to where that needs saying. */
+function commandRow(
+  owner: string,
+  text: string,
+  decision: ReplPermissionDecision | undefined,
+  call = decision?.request,
+): ReplSessionRow {
+  const keep =
+    decision === undefined
+      ? ""
+      : decision.denied
+        ? "  × Denied"
+        : decision.by === "person"
+          ? "  Allowed by you"
+          : "";
+  return {
+    ...sessionLine(
+      `sessions:command:${owner}:${call}`,
+      `${CONTROL_ROOM}${COMMAND_MARK}${text}${keep}`,
+      styleOf("metadata"),
+    ),
+    body: {
+      text,
+      prompt: false,
+      keep,
+      command: { keepRole: decision?.denied === true ? "failed-outcome" : "output" },
+    },
+  };
+}
+
+/**
+ * The commands the Transcript lists under each turn, by the turn's key.
+ *
+ * Every tool call while the turn's Round runs. Once it settles, only the ones
+ * somebody was asked about: those are the decisions this process can still
+ * account for, and a finished Round reads as its messages. A call still waiting
+ * for an answer has its own row, which is where it is answered.
+ */
+function transcriptCommands(view: ReplView): ReadonlyMap<string, readonly ReplSessionRow[]> {
+  const { agent } = view.live;
+  const newest = view.model.entries.at(-1);
+  const running = view.live.running && newest?.terminal === undefined ? newest?.key : undefined;
+  const byEntry = new Map<
+    string,
+    { turn: string; id: string; text: string; decision?: ReplPermissionDecision }[]
+  >();
+  // Every command the Round named, listed or not, so a row keeps its text when
+  // the calls beside it leave the list.
+  const named = new Map<string, string[]>();
+  for (const slot of agent.slots) {
+    const decided = new Map(
+      agent.decisions.filter((one) => one.turn === slot.key).map((one) => [one.toolCallId, one]),
+    );
+    const waiting = new Set(
+      agent.requests.filter((one) => one.turn === slot.key).map((one) => one.toolCallId),
+    );
+    const listed = byEntry.get(slot.entry) ?? [];
+    byEntry.set(slot.entry, listed);
+    const commands = named.get(slot.entry) ?? [];
+    named.set(slot.entry, commands);
+    for (const call of slot.calls ?? []) {
+      const decision = decided.get(call.toolCallId);
+      const text = decision === undefined ? call.label : decidedCommand(decision);
+      commands.push(text);
+      if (waiting.has(call.toolCallId) || (decision === undefined && slot.entry !== running)) {
+        continue;
+      }
+      decided.delete(call.toolCallId);
+      listed.push({
+        turn: slot.key,
+        id: call.toolCallId,
+        text,
+        decision,
+      });
+    }
+    for (const decision of decided.values()) {
+      if (!waiting.has(decision.toolCallId)) {
+        const text = decidedCommand(decision);
+        commands.push(text);
+        listed.push({ turn: slot.key, id: decision.toolCallId, text, decision });
+      }
+    }
+  }
+  const rows = new Map<string, ReplSessionRow[]>();
+  for (const [entry, listed] of byEntry) {
+    const shorten = withoutSharedDirectory(named.get(entry) ?? []);
+    for (const one of listed) {
+      const own = rows.get(one.turn) ?? [];
+      rows.set(one.turn, own);
+      own.push(commandRow(one.turn, shorten(one.text), one.decision, one.id));
+    }
+  }
+  return rows;
+}
+
 function compactTurn(
   turn: ReplSessionTurn,
   width: number | undefined,
-  selectedKey?: string,
+  selectedKey: string | undefined,
+  commands: readonly ReplSessionRow[] = [],
 ): readonly ReplSessionRow[] {
   const rows: ReplSessionRow[] = [];
   const rowKey = `sessions:turn:${turn.key}`;
@@ -16760,6 +16744,7 @@ function compactTurn(
       ),
     );
   }
+  rows.push(...commands);
   if (
     turn.stopReason !== undefined &&
     turn.stopReason !== "end_turn" &&

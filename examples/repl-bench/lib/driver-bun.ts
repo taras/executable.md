@@ -296,6 +296,7 @@ export function useDriver(options: Launch) {
         region,
         at,
         row,
+        column,
         count,
         present = true,
         unique = false,
@@ -311,9 +312,8 @@ export function useDriver(options: Launch) {
       const label =
         `${quantity}${JSON.stringify(text)} in ${region ?? "viewport"}` +
         (at === undefined
-          ? row === undefined
-            ? ""
-            : ` at row ${row}`
+          ? (row === undefined ? "" : ` at row ${row}`) +
+            (column === undefined ? "" : ` at column ${column}`)
           : ` at row ${at.row}, column ${at.column}`);
       return wait(
         label,
@@ -325,6 +325,7 @@ export function useDriver(options: Launch) {
           const hits = [...frame.matches(text, box)].filter(
             (hit) =>
               (row === undefined || row === hit.row) &&
+              (column === undefined || column === hit.column) &&
               (at === undefined || (at.row === hit.row && at.column === hit.column)) &&
               (bold === undefined || frame.bold(hit) === bold) &&
               (holdsFocus === undefined || frame.holdsFocus(hit) === holdsFocus) &&

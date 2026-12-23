@@ -25,15 +25,15 @@
             <Terminal.WaitForText text="479 ✓" />
             <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
             <Terminal.WaitForText text="copy reported on copy Read" row={3} />
-            <Terminal.WaitForText text="── Round 478 · ■ interrupted" row={16} />
-            <Terminal.WaitForText text="── Round 479" row={25} />
+            <Terminal.WaitForText text="478 · ■ interrupted" column={3} row={16} />
+            <Terminal.WaitForText text="479" column={3} row={25} />
             <Terminal.Screenshot name="transcript-following" />
 
             {/* Transcript, already visible, by pointer: nothing moves, focus stays on its number */}
             <Terminal.WaitForText text="478 -" row={35} as="chip478" />
             <Terminal.Click at={chip478} />
             <Terminal.WaitForText text="478 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 478 · ■ interrupted" row={16} />
+            <Terminal.WaitForText text="478 · ■ interrupted" column={3} row={16} />
             <Terminal.WaitForText text="copy reported on copy Read" row={3} />
             <Terminal.Screenshot name="transcript-visible" />
 
@@ -41,7 +41,7 @@
             <Terminal.WaitForText text="472 ✓" row={35} as="chip472" />
             <Terminal.Click at={chip472} />
             <Terminal.WaitForText text="472 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 478 · ■ interrupted" row={16} />
+            <Terminal.WaitForText text="478 · ■ interrupted" column={3} row={16} />
             <Terminal.WaitForText text="copy reported on copy Read" row={3} />
             <Terminal.Screenshot name="transcript-absent" />
 
@@ -49,20 +49,20 @@
             <Terminal.WaitForText text="476 ✓" row={35} as="chip476" />
             <Terminal.Click at={chip476} />
             <Terminal.WaitForText text="476 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 476" row={3} />
-            <Terminal.WaitForText text="── Round 479" row={30} />
+            <Terminal.WaitForText text="476" column={3} row={3} />
+            <Terminal.WaitForText text="479" column={3} row={30} />
             <Terminal.Screenshot name="transcript-top-edge" />
 
             {/* Transcript, cut off at the bottom, by keyboard: only as far as the newest rows */}
             {/* The next frame keeps the revealed rows */}
-            <Terminal.WaitForText text="── Round 476" row={3} />
+            <Terminal.WaitForText text="476" column={3} row={3} />
             <Each in={["477","478","479"]} let="order">
               <Terminal.Key key="ArrowRight" />
               <Terminal.WaitForText text={order} focused={true} row={35} />
             </Each>
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="479 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 479" row={25} />
+            <Terminal.WaitForText text="479" column={3} row={25} />
             <Terminal.WaitForText text="copy reported on copy Read" row={3} />
             <Terminal.Screenshot name="transcript-bottom-edge" />
 
@@ -100,35 +100,35 @@
             <Terminal.WaitForText text="481 ✓" row={35} as="chip481" />
             <Terminal.Click at={chip481} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={4} />
             <Terminal.Screenshot name="transcript-oversized" />
             {/* The next frame does not snap back to the newest rows */}
             <Terminal.Key key="ArrowLeft" />
             <Terminal.WaitForText text="480" focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="[A] Load bay 40." present={false} />
 
             {/* Transcript, no group, away from the newest rows: still nothing moves */}
             <Terminal.WaitForText text="472 ✓" row={35} as="chip472b" />
             <Terminal.Click at={chip472b} />
             <Terminal.WaitForText text="472 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.Screenshot name="transcript-absent-held" />
 
             {/* Sessions: the Transcript's reveals left its own place alone */}
             <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
             <Terminal.Click at={sessionsTab} />
-            <Terminal.WaitForText text="── Round 473" row={3} />
+            <Terminal.WaitForText text="473" column={3} row={3} />
             <Terminal.WaitForText text="Codex · route review" row={4} />
 
             {/* Sessions, already visible, by pointer */}
             <Terminal.WaitForText text="477 ×" row={35} as="chip477" />
             <Terminal.Click at={chip477} />
             <Terminal.WaitForText text="477 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 473" row={3} />
-            <Terminal.WaitForText text="── Round 477 · × failed" row={21} />
-            <Terminal.WaitForText text="── Round 480" present={false} />
+            <Terminal.WaitForText text="473" column={3} row={3} />
+            <Terminal.WaitForText text="477 · × failed" column={3} row={21} />
+            <Terminal.WaitForText text="480" column={3} present={false} />
             <Terminal.Screenshot name="sessions-visible" />
 
             {/* Sessions, cut off at the bottom, by keyboard */}
@@ -138,9 +138,9 @@
             </Each>
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="480 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 480" row={27} />
+            <Terminal.WaitForText text="480" column={3} row={27} />
             <Terminal.WaitForText text="Codex · dock 6" row={33} />
-            <Terminal.WaitForText text="── Round 475" row={4} />
+            <Terminal.WaitForText text="475" column={3} row={4} />
             <Terminal.Screenshot name="sessions-bottom-edge" />
 
             {/* Sessions, taller than the pane, by keyboard */}
@@ -148,40 +148,40 @@
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="Codex · route review" row={4} />
             <Terminal.Screenshot name="sessions-oversized" />
             <Terminal.Key key="ArrowLeft" />
             <Terminal.WaitForText text="480" focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
 
             {/* Sessions, cut off at the top, by pointer */}
             <Terminal.Region name="transcript">
               <Terminal.Scroll at={{column:8,row:10}} delta={-1} />
             </Terminal.Region>
-            <Terminal.WaitForText text="── Round 481" row={6} />
+            <Terminal.WaitForText text="481" column={3} row={6} />
             <Terminal.WaitForText text="Codex · dock 5" row={3} />
             <Terminal.WaitForText text="480 ✓" row={35} as="chip480" />
             <Terminal.Click at={chip480} />
             <Terminal.WaitForText text="480 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 480" row={3} />
-            <Terminal.WaitForText text="── Round 481" row={11} />
+            <Terminal.WaitForText text="480" column={3} row={3} />
+            <Terminal.WaitForText text="481" column={3} row={11} />
             <Terminal.Screenshot name="sessions-top-edge" />
 
             {/* Sessions, no group: nothing moves */}
             <Terminal.WaitForText text="472 ✓" row={35} as="chip472s" />
             <Terminal.Click at={chip472s} />
             <Terminal.WaitForText text="472 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 480" row={3} />
-            <Terminal.WaitForText text="── Round 481" row={11} />
+            <Terminal.WaitForText text="480" column={3} row={3} />
+            <Terminal.WaitForText text="481" column={3} row={11} />
 
             {/* Each tab kept its own place */}
             <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
             <Terminal.Click at={transcriptTab} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={4} />
             <Terminal.Click at={sessionsTab} />
-            <Terminal.WaitForText text="── Round 480" row={3} />
+            <Terminal.WaitForText text="480" column={3} row={3} />
 
             {/* Filter the Transcript to Round 481's route review: Rounds 476 and 480 keep only their dividers */}
             <Terminal.WaitForText text="Codex · route review" row={12} as="routeReview481" />
@@ -195,11 +195,11 @@
             <Terminal.WaitForText text="480 ✓" row={35} as="chip480f" />
             <Terminal.Click at={chip480f} />
             <Terminal.WaitForText text="480 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 480" row={4} />
-            <Terminal.WaitForText text="── Round 481" row={5} />
+            <Terminal.WaitForText text="480" column={3} row={4} />
+            <Terminal.WaitForText text="481" column={3} row={5} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Screenshot name="filtered-divider-only" />
-            <Terminal.WaitForText text="── Round 480" row={4} />
+            <Terminal.WaitForText text="480" column={3} row={4} />
 
             {/* Filtered Transcript, a divider-only group, by keyboard */}
             <Each in={["479","478","477","476"]} let="order">
@@ -208,8 +208,8 @@
             </Each>
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="476 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 476" row={4} />
-            <Terminal.WaitForText text="── Round 477 · × failed" row={5} />
+            <Terminal.WaitForText text="476" column={3} row={4} />
+            <Terminal.WaitForText text="477 · × failed" column={3} row={5} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Screenshot name="filtered-divider-only-keyboard" />
 
@@ -222,7 +222,7 @@
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
             <Terminal.WaitForText text="481/481" row={1} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={5} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.WaitForText text="Codex · route review" row={2} />
@@ -231,12 +231,12 @@
             <Terminal.Resize columns={160} rows={37} />
             <Terminal.WaitForText text="481 " focused={true} row={36} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Screenshot name="live-after-frames" />
             {/* Moving focus on leaves the reading where it is */}
@@ -263,15 +263,15 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="Clear" row={2} />
             <Terminal.Screenshot name="live-keyboard" />
             <Terminal.Resize columns={160} rows={37} />
             <Terminal.WaitForText text="481 " focused={true} row={36} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={4} />
+            <Terminal.WaitForText text="481" column={3} row={4} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
             {/* Unfiltered, by keyboard, from Round 479's reading */}
             <Terminal.WaitForText text="Clear" row={2} as="clearFilter" />
@@ -290,16 +290,16 @@
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
             <Terminal.WaitForText text="481/481" row={1} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="[A] Stack pallet 1." row={4} />
             <Terminal.WaitForText text="Clear" present={false} />
             <Terminal.Screenshot name="live-unfiltered-after" />
             <Terminal.Resize columns={160} rows={37} />
             <Terminal.WaitForText text="481 " focused={true} row={36} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.Resize columns={160} rows={36} />
             <Terminal.WaitForText text="481 " focused={true} row={35} />
-            <Terminal.WaitForText text="── Round 481" row={3} />
+            <Terminal.WaitForText text="481" column={3} row={3} />
             <Terminal.WaitForText text="› Round 481 · ✓ completed" row={1} />
           </XMD.Repl>
         </Terminal>
