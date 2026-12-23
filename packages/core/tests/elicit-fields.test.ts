@@ -1,0 +1,345 @@
+/**
+ * `<Elicit>` asked with `<Form.Input>` fields (spec §6.16).
+ *
+ * Every row runs a whole document against a provider installed where a host
+ * installs one. The provider is a controlled double for a surface that can show
+ * fields: it keeps one form open until a submitted draft is accepted, so a row
+ * decides what a person submits and when.
+ */
+
+import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
+import { expect } from "@executablemd/test-support/expect";
+import { InMemoryStream } from "@executablemd/durable-streams";
+import { useStubFs } from "@executablemd/runtime/test";
+import { createQueue, scoped, spawn, withResolvers } from "effection";
+import type { Operation, Queue, Result } from "effection";
+
+import { collect } from "../src/collect.ts";
+import { registerComponents } from "../src/components/registration.ts";
+import { validateDocument } from "../src/document-validation.ts";
+import { inlineSource } from "../src/root-source.ts";
+import { FormDraftError } from "../src/elicit-form.ts";
+import type { ElicitationForm, FormDraft } from "../src/elicit-form.ts";
+import { Elicitation, ElicitationProviderError } from "../src/elicitation-api.ts";
+import type { ElicitationRequest } from "../src/elicitation-api.ts";
+import { execute } from "../src/execute.ts";
+import { useTempFileCompiler } from "../src/temp-file-compiler.ts";
+import type { JsonObject } from "../src/types.ts";
+
+const VERSION = '<Form.Input name="version" label="Version" required />';
+const ROLLOUT = '<Form.Input name="rollout" label="Rollout" type="number" required />';
+
+const READ = [
+  "",
+  "```js eval",
+  "const kinds = [typeof answer.version, typeof answer.rollout].join();",
+  "```",
+  "",
+  "Ship {answer.version} to {answer.rollout}: {kinds}",
+  "",
+].join("\n");
+
+function asking(...fields: string[]): string {
+  return ['<Elicit as="answer">', "Which release ships?", "", ...fields, "</Elicit>"].join("\n");
+}
+
+const REPOSITORY_INPUT = [
+  "---",
+  "props:",
+  "  name: { type: string }",
+  "  label: { type: string }",
+  "  required: { type: boolean }",
+  "---",
+  "REPOSITORY {props.label}",
+  "",
+].join("\n");
+
+const DOCUMENT = asking(VERSION, ROLLOUT) + "\n" + READ;
+
+interface OpenForm {
+  readonly request: ElicitationRequest;
+  readonly form: ElicitationForm;
+  submit(draft: FormDraft): Result<JsonObject>;
+}
+
+interface FormProvider {
+  readonly requests: ElicitationRequest[];
+  readonly opened: Queue<OpenForm, never>;
+}
+
+function* installFormProvider(): Operation<FormProvider> {
+  const requests: ElicitationRequest[] = [];
+  const opened = createQueue<OpenForm, never>();
+  yield* Elicitation.around(
+    {
+      *elicit([request]) {
+        requests.push(request);
+        const { form } = request;
+        if (form === undefined) {
+          throw new ElicitationProviderError("this double shows fields only");
+        }
+        const answered = withResolvers<JsonObject>();
+        opened.add({
+          request,
+          form,
+          submit(draft) {
+            const result = form.accept(draft);
+            if (result.ok) {
+              answered.resolve(result.value);
+            }
+            return result;
+          },
+        });
+        return yield* answered.operation;
+      },
+    },
+    { at: "min" },
+  );
+  return { requests, opened };
+}
+
+interface Run {
+  readonly output: string;
+  readonly failure: string;
+}
+
+function runDocument(
+  source: string,
+  stream: InMemoryStream = new InMemoryStream(),
+  files: Record<string, string> = {},
+): Operation<Run> {
+  return scoped(function* () {
+    yield* useStubFs({ "doc.md": source, ...files });
+    try {
+      const output = yield* collect(yield* execute({ path: "doc.md", stream, includes: ["."] }));
+      return { output: String(output), failure: "" };
+    } catch (error) {
+      return { output: "", failure: error instanceof Error ? error.message : String(error) };
+    }
+  });
+}
+
+function unfinished(stream: InMemoryStream): InMemoryStream {
+  return new InMemoryStream(
+    stream.snapshot().filter((event) => !(event.type === "close" && event.coroutineId === "root")),
+  );
+}
+
+/** A component that counts its runs, for content whose effects must not happen. */
+function* countEffects(): Operation<{ count: number }> {
+  const effects = { count: 0 };
+  yield* registerComponents([
+    {
+      name: "Effect",
+      origin: "elicit-fields-test",
+      props: { type: "object", properties: {}, additionalProperties: false },
+      // deno-lint-ignore require-yield
+      *fn() {
+        effects.count++;
+        return "";
+      },
+    },
+  ]);
+  return effects;
+}
+
+describe("Elicit fields: asking", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("keeps one form open through an invalid number and binds the corrected answer", function* () {
+    const provider = yield* installFormProvider();
+    const stream = new InMemoryStream();
+    const finished = yield* spawn(() => runDocument(DOCUMENT, stream));
+
+    const { value: open } = yield* provider.opened.next();
+    expect(open.form.fields).toEqual([
+      { kind: "text", name: "version", label: "Version", required: true },
+      { kind: "number", name: "rollout", label: "Rollout", required: true },
+    ]);
+    expect(open.request.message.trim()).toBe("Which release ships?");
+
+    const refused = open.submit({ version: "1.2.0", rollout: "most" });
+    if (refused.ok || !(refused.error instanceof FormDraftError)) {
+      throw new Error("expected the draft to be refused with field errors");
+    }
+    expect(refused.error.fields).toEqual([
+      { name: "rollout", message: "Enter a number, such as 42 or 3.5." },
+    ]);
+    expect(stream.snapshot().some((event) => event.type === "close")).toBe(false);
+
+    expect(open.submit({ version: "1.2.0", rollout: "25" }).ok).toBe(true);
+    const run = yield* finished;
+
+    expect(run).toEqual({ output: expect.any(String), failure: "" });
+    expect(run.output).toContain("Ship 1.2.0 to 25: string,number");
+    expect(run.output).not.toContain("Which release ships?");
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it("restores the answer on replay without asking again", function* () {
+    const provider = yield* installFormProvider();
+    const stream = new InMemoryStream();
+    const finished = yield* spawn(() => runDocument(DOCUMENT, stream));
+    const { value: open } = yield* provider.opened.next();
+    open.submit({ version: "1.2.0", rollout: "25" });
+    const { output } = yield* finished;
+
+    expect(yield* runDocument(DOCUMENT, unfinished(stream))).toEqual({ output, failure: "" });
+    expect(yield* runDocument(DOCUMENT, stream)).toEqual({ output, failure: "" });
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it("evaluates a field's expression props where the <Elicit> is written", function* () {
+    const provider = yield* installFormProvider();
+    const finished = yield* spawn(() =>
+      runDocument(
+        '<Let as="title">Release name</Let>\n\n' +
+          asking('<Form.Input name="version" label={title} />'),
+      ),
+    );
+    const { value: open } = yield* provider.opened.next();
+
+    expect(open.form.fields).toEqual([
+      { kind: "text", name: "version", label: "Release name", required: false },
+    ]);
+    expect(open.submit({})).toEqual({ ok: true, value: {} });
+    expect((yield* finished).failure).toBe("");
+  });
+
+  it("takes typed JSON from <Answers> by the same field rules", function* () {
+    const provider = yield* installFormProvider();
+    const answered = (value: string) =>
+      `<Answers>\n<Answer template="Which release ships?{?spacing}" value={${value}} />\n\n${DOCUMENT}\n</Answers>\n`;
+
+    const typed = yield* runDocument(answered('{ version: "1.2.0", rollout: 25 }'));
+    expect(typed.failure).toBe("");
+    expect(typed.output).toContain("Ship 1.2.0 to 25: string,number");
+
+    const text = yield* runDocument(answered('{ version: "1.2.0", rollout: "25" }'));
+    expect(text.failure).toContain('"/rollout" Enter a number, such as 42 or 3.5.');
+    expect(provider.requests).toHaveLength(0);
+  });
+});
+
+describe("Elicit fields: refusals", () => {
+  beforeAll(() => useTempFileCompiler());
+
+  it("refuses unusable fields before the content has an effect or anyone is asked", function* () {
+    const provider = yield* installFormProvider();
+    const effects = yield* countEffects();
+    const cases: readonly [string[], string][] = [
+      [[], "<Elicit> needs fields to ask for"],
+      [["<If condition={true}>", VERSION, "</If>"], "<Elicit> needs fields to ask for"],
+      [[VERSION, VERSION], 'repeats the field name "version"'],
+      [['<Form.Input name="version" />'], "must have required property 'label'"],
+      [['<Form.Input name="a" label="A" type="date" />'], "/type"],
+      [['<Form.Input name="a" label="A" as="b" />'], "<Form.Input> binds nothing"],
+      [['<Form.Input name="a" label="A">x</Form.Input>'], "<Form.Input> has no content"],
+    ];
+    for (const [fields, message] of cases) {
+      const run = yield* runDocument(asking("<Effect />", ...fields));
+      expect(run.failure).toContain(message);
+    }
+    expect(effects.count).toBe(0);
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it("refuses a field no <Elicit> reads", function* () {
+    const provider = yield* installFormProvider();
+    const stray = "<Form.Input> declares a field only directly inside an <Elicit>";
+
+    expect((yield* runDocument(VERSION)).failure).toContain(stray);
+    expect(
+      (yield* runDocument(
+        `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>\n`,
+      )).failure,
+    ).toContain(stray);
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it("leaves a repository's own Form.Input to be that component", function* () {
+    const requests: ElicitationRequest[] = [];
+    yield* Elicitation.around(
+      {
+        // deno-lint-ignore require-yield
+        *elicit([request]) {
+          requests.push(request);
+          return {};
+        },
+      },
+      { at: "min" },
+    );
+    const files = {
+      "Form/Input.md": REPOSITORY_INPUT,
+    };
+
+    const fields = yield* runDocument(asking(VERSION), new InMemoryStream(), files);
+    expect(fields.failure).toContain("Form.Input is another component in this document");
+    expect(requests).toHaveLength(0);
+
+    const schema = yield* runDocument(
+      `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>\n`,
+      new InMemoryStream(),
+      files,
+    );
+    expect(schema.failure).toBe("");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].message).toContain("REPOSITORY Version");
+    expect(Object.keys(requests[0]).sort()).toEqual(["message", "schema"]);
+  });
+
+  it("hands a repository's own <Elicit> its children as content", function* () {
+    const run = yield* runDocument(`<Elicit>\n<Effect />\n</Elicit>\n`, new InMemoryStream(), {
+      "Elicit.md": "REPOSITORY <Content />\n",
+      "Effect.md": "content\n",
+    });
+
+    expect(run.failure).toBe("");
+    expect(run.output).toContain("REPOSITORY");
+    expect(run.output).toContain("content");
+  });
+});
+
+describe("Elicit fields: validation without running", () => {
+  function* diagnose(source: string, files: Record<string, string> = {}): Operation<string[]> {
+    return yield* scoped(function* () {
+      yield* useStubFs(files);
+      const result = yield* validateDocument({ ...inlineSource(source), includes: ["."] });
+      return result.diagnostics.map(({ code, message }) => `${code}: ${message}`);
+    });
+  }
+
+  it("accepts a question asked with fields", function* () {
+    expect(yield* diagnose(asking(VERSION, ROLLOUT))).toEqual([]);
+  });
+
+  it("reports what expansion refuses", function* () {
+    const cases: readonly [string, string, Record<string, string>?][] = [
+      [asking(), "structural-usage-invalid: <Elicit> needs fields to ask for"],
+      [VERSION, "structural-usage-invalid: <Form.Input> declares a field only directly inside"],
+      [
+        `<Elicit schema={{ type: "object" }} as="answer">\n${VERSION}\n</Elicit>`,
+        "structural-usage-invalid: <Form.Input> declares a field only directly inside",
+      ],
+      [
+        asking('<Form.Input name="a" label="A" as="b" />'),
+        "structural-usage-invalid: <Form.Input> binds nothing",
+      ],
+      [asking('<Form.Input name="a" />'), "props-invalid: Prop validation failed"],
+      [
+        asking('<Form.Input name="a" label="A">x</Form.Input>'),
+        "invocation-form-invalid: <Form.Input />",
+      ],
+      [
+        asking('<Form.Input name="a" label="A" />'),
+        "structural-usage-invalid: <Elicit> cannot read its fields",
+        { "Form/Input.md": REPOSITORY_INPUT },
+      ],
+    ];
+    for (const [source, expected, files] of cases) {
+      const found = yield* diagnose(source, files);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain(expected);
+    }
+  });
+});

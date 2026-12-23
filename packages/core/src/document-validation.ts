@@ -82,6 +82,15 @@ import {
   switchStructure,
 } from "./structural-rules.ts";
 import type { StructuralViolation } from "./structural-rules.ts";
+import Elicit from "./components/Elicit.ts";
+import FormInput, {
+  FORM_INPUT,
+  formInputViolation,
+  isFormInput,
+  missingQuestionMessage,
+  replacedFormInputMessage,
+  strayFormInputMessage,
+} from "./components/FormInput.ts";
 import type {
   ComponentDefinition,
   ComponentElement,
@@ -342,6 +351,8 @@ interface LexicalContext {
   readonly insideSpawn: boolean;
   /** Whether the immediate parent is an `<Answers>`. */
   readonly underAnswers: boolean;
+  /** Whether the immediate parent is an `<Elicit>` that asks with fields. */
+  readonly underFields: boolean;
   /**
    * The element this point is written directly inside, when one encloses it.
    *
@@ -529,6 +540,7 @@ class ValidationState {
         insideSwitch: false,
         insideSpawn: false,
         underAnswers: false,
+        underFields: false,
         enclosing: undefined,
       });
     }
@@ -980,6 +992,16 @@ class ValidationState {
 
     if (selected.kind === "registered") {
       draft.origin = selected.origin;
+      const misused = yield* this.#fieldViolation(selected.definition.fn, segment, context);
+      if (misused !== undefined) {
+        draft.tokens.push(
+          this.#draft(context.entry.ordinal, misused.code, {
+            message: misused.message,
+            component: misused.source,
+            ...positionOf(segment),
+          }),
+        );
+      }
       yield* this.#checkContract(
         segment,
         context,
@@ -1123,6 +1145,40 @@ class ValidationState {
       }
       throw error;
     }
+  }
+
+  /**
+   * What core's `<Elicit>` and `<Form.Input>` need of each other, which neither
+   * one's props schema can say. Asked about the selected implementation, so a
+   * document's own component of either name is held to its own contract.
+   */
+  *#fieldViolation(
+    implementation: unknown,
+    segment: ComponentElement,
+    context: LexicalContext,
+  ): Operation<StructuralViolation | undefined> {
+    const refuse = (message: string): StructuralViolation => ({
+      code: "structural-usage-invalid",
+      source: segment.name,
+      message,
+    });
+    if (implementation === FormInput) {
+      return context.underFields ? formInputViolation(segment) : refuse(strayFormInputMessage());
+    }
+    if (implementation !== Elicit || !asksWithFields(segment)) {
+      return undefined;
+    }
+    if (!segment.children.some(isFormInput)) {
+      return refuse(missingQuestionMessage());
+    }
+    const field = yield* selectComponent(FORM_INPUT, {
+      includes: this.#includes,
+      registry: this.#registry,
+      declared: this.#declarations,
+    });
+    return field.kind === "registered" && field.definition.fn === FormInput
+      ? undefined
+      : refuse(replacedFormInputMessage());
   }
 
   /** Everything one structural construct's own source decided. */
@@ -1377,6 +1433,13 @@ function hasDynamicOperand(segment: ComponentElement): boolean {
   return "value" in segment.expressions;
 }
 
+/** Whether this is an `<Elicit>` written without a schema. */
+function asksWithFields(segment: ComponentElement): boolean {
+  return (
+    segment.name === "Elicit" && !("schema" in segment.props) && !("schema" in segment.expressions)
+  );
+}
+
 /** The lexical facts one element's children are written under. */
 function childContext(segment: ComponentElement, context: LexicalContext): LexicalContext {
   const spawned = segment.name === "Spawn";
@@ -1395,6 +1458,7 @@ function childContext(segment: ComponentElement, context: LexicalContext): Lexic
     insideAll: context.insideAll || segment.name === "All",
     insideSpawn: context.insideSpawn || spawned,
     underAnswers: segment.name === "Answers",
+    underFields: asksWithFields(segment),
     enclosing: segment.name,
   };
 }

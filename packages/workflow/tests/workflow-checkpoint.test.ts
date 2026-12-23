@@ -203,6 +203,23 @@ describe("Tier CK — the durable checkpoint", () => {
     });
   });
 
+  it("CK2c: a question asked with fields is refused before anything is published", function* () {
+    yield* withRun(function* (database) {
+      let failure = "";
+      try {
+        yield* runWorkflowDocument(
+          database,
+          '<Elicit as="release">\nWhich version?\n\n<Form.Input name="version" label="Version" />\n</Elicit>\n',
+        );
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+      }
+
+      expect(failure).toContain("<Elicit> in a workflow run needs schema={…}");
+      expect(yield* requests(database)).toHaveLength(0);
+    });
+  });
+
   it("CK6: an <Answers> region answers first, so nothing suspends and the run stays running", function* () {
     yield* withRun(function* (database, root) {
       yield* runWorkflowDocument(database, ANSWERED);

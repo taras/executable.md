@@ -1480,3 +1480,48 @@ time. The match with Deno's encoder is measured for this engine, so any new engi
 generator, Deno, Rust or crate has to be measured again
 ([the producer's provenance](../packages/cli/vendor/tty/PROVENANCE.md)). A Windows
 contributor needs a runtime from a macOS or Linux checkout of the same commit.
+
+## DEC-035: A question's fields are written inside `<Elicit>`
+
+**Status:** Decided
+
+**Date:** 2026-12-23
+
+### Context
+
+A document had to write a JSON Schema to ask for two values, and a terminal had
+to reconstruct a form from that schema. A schema has no place for some of what a
+form needs, such as the difference between an untouched field and an empty one,
+so each surface guessed.
+
+### Decision
+
+Fields are elements written directly inside `<Elicit>`. `name` identifies the
+answer property and `as` on the `<Elicit>` captures the whole answer. The first
+fields are `<Form.Input>` for single-line text and for numbers.
+
+The fields travel on the existing Elicitation request beside the schema derived
+from them. A provider presents the fields and submits a draft; Core decodes it,
+validates it and records the answer. `schema=` keeps its meaning.
+
+`Form.Input` is an ordinary component name that core's `<Elicit>` reads from its
+children, as `<Scenario>` reads its steps.
+
+### Alternatives
+
+- Reserving `Form.Input` as structural syntax would take the name from every
+  repository and offer it to generated XMD, which receives structural names
+  without selecting them.
+- A component that registers its field while the content expands would let the
+  content's effects run before the question is known to be valid.
+- A separate operation for forms would skip a nearer provider that only answers
+  schemas, and `<Answers>` with it.
+- Drawing the form from the derived schema would bring back the reconstruction
+  this replaces.
+
+### Consequences
+
+A provider has to be able to show fields. The browser form, the REPL's form and
+workflow runs refuse them before anyone is asked, so a document that asks with
+fields runs today only where such a provider or an `<Answers>` region answers.
+A label is part of the question: changing one refuses a recorded answer.

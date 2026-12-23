@@ -101,6 +101,10 @@ export {
   runPreparedElicitation,
 } from "./src/elicit.ts";
 export type { PreparedElicitation } from "./src/elicit.ts";
+// What a provider that presents authored fields reads off its request, and the
+// refusal it shows while the form stays open.
+export { FormDraftError } from "./src/elicit-form.ts";
+export type { ElicitationForm, FieldError, FormDraft, FormField } from "./src/elicit-form.ts";
 
 export { canonicalize, canonicalFingerprint, canonicalJson } from "./src/canonical.ts";
 // What "JSON" means here, for a host that has to hand Core a value Core will

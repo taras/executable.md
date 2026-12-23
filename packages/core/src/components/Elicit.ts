@@ -8,6 +8,18 @@
  * </Elicit>
  * ```
  *
+ * A document that needs no schema of its own writes the fields instead, and the
+ * answer is an object with one property per field:
+ *
+ * ```md
+ * <Elicit as="release">
+ * Which version ships, and to how many people?
+ *
+ * <Form.Input name="version" label="Version" required />
+ * <Form.Input name="rollout" label="Rollout" type="number" required />
+ * </Elicit>
+ * ```
+ *
  * The document says what it is asking and what shape the answer must have. It
  * never says how the asking happens, and there is no prop for it: a `mode` prop
  * would make every document that used one a document about its own transport.
@@ -22,9 +34,9 @@
  * inside it, so nobody is asked at all. Writing one says what the answer is, not
  * where the asking would have happened.
  *
- * This function is three steps and the order is the whole of it. The schema
- * compiles first, so a schema that cannot be used fails before the body expands
- * and before anyone is asked. The body expands next, on every execution
+ * Asking is three steps and the order is the whole of it. The schema compiles
+ * first — the author's, or the one the fields derive — so a question that cannot
+ * be used fails before the body expands and before anyone is asked. The body expands next, on every execution
  * including a replay, because the rendered message is half of what identifies
  * the question. The journal wraps only the asking, so a replay restores the
  * unmarked answer without contacting a provider. Marked continuation obtains
@@ -49,7 +61,9 @@ import {
   questionFingerprint,
   refuseChangedQuestion,
 } from "../elicit-journal.ts";
-import { prepareElicitation, runPreparedElicitation } from "../elicit.ts";
+import { prepareElicitation, prepareForm, runPreparedElicitation } from "../elicit.ts";
+import type { PreparedElicitation } from "../elicit.ts";
+import type { FormField } from "../elicit-form.ts";
 import type { Json, PropsSchema, ReturnsSchema } from "../types.ts";
 import type { Expansion } from "../expansion.ts";
 
@@ -57,10 +71,10 @@ export const props = {
   type: "object",
   properties: {
     // Either captured JSON text or an already structured value; both normalize
-    // through the same compiler.
+    // through the same compiler. Absent when the question is asked with fields,
+    // which are children and so nothing this schema can require.
     schema: {},
   },
-  required: ["schema"],
   additionalProperties: false,
 } satisfies PropsSchema;
 
@@ -91,8 +105,20 @@ export const returns = {
 } satisfies ReturnsSchema;
 
 export default function* Elicit(props: Record<string, Json>): Operation<unknown> {
-  const prepared = yield* prepareElicitation(props.schema);
+  return yield* ask(yield* prepareElicitation(props.schema));
+}
 
+/**
+ * The same question asked with fields.
+ *
+ * Expansion calls this instead of the component when the invocation wrote no
+ * schema: fields are elements, and a component is handed only rendered content.
+ */
+export function* elicitFields(fields: readonly FormField[]): Operation<unknown> {
+  return yield* ask(yield* prepareForm(fields));
+}
+
+function* ask(prepared: PreparedElicitation): Operation<unknown> {
   const message = yield* content();
 
   const expansion = yield* getExpansion();

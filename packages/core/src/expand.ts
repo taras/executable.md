@@ -131,6 +131,17 @@ import type { ExecutionEnvironment } from "./execution-environment.ts";
 import { DeclaredMarkdownError } from "./components/declared-markdown.ts";
 import type { PrivateImport } from "./components/declared-markdown.ts";
 import Scenario, { scenarioContent } from "./components/Scenario.ts";
+import Elicit, { elicitFields } from "./components/Elicit.ts";
+import FormInput, {
+  FORM_INPUT,
+  formField,
+  formInputViolation,
+  isFormInput,
+  missingQuestionMessage,
+  props as formInputProps,
+  replacedFormInputMessage,
+} from "./components/FormInput.ts";
+import type { FormField } from "./elicit-form.ts";
 import CoreTest from "./components/Test.ts";
 import { carriesTestActivationDecision } from "./test-activation.ts";
 import { declaredRouting, withRouting } from "./foreground.ts";
@@ -4258,6 +4269,53 @@ function* raiseFrom(segment: ErrorSegment, from: unknown): Operation<ErrorSegmen
 }
 
 /**
+ * The fields one `<Elicit>` was written with, in authored order.
+ *
+ * Read before the invocation starts, so a field that cannot be used stops the
+ * question ahead of anything its content does. `Form.Input` is imported as the
+ * element itself would import it: what the name resolves to is the resolver's
+ * decision, and an element naming any other component is not a field.
+ */
+function* readFormFields(
+  children: readonly Segment[],
+  imports: ComponentImportTerminal | undefined,
+): Operation<Result<readonly FormField[]>> {
+  const elements = children.filter(isFormInput);
+  if (elements.length === 0) {
+    return Err(new Error(missingQuestionMessage()));
+  }
+  try {
+    const { position } = elements[0];
+    const answered: ImportedDefinition =
+      imports === undefined
+        ? yield* importComponent(FORM_INPUT, position)
+        : yield* importThroughTerminal(FORM_INPUT, position, (asked, at) =>
+            imports(asked, at, undefined),
+          );
+    if (answered.kind !== "function" || answered.fn !== FormInput) {
+      return Err(new Error(replacedFormInputMessage()));
+    }
+    const fields: FormField[] = [];
+    for (const element of elements) {
+      if (!element.selfClosing) {
+        const message = "<Form.Input> has no content. Write it self-closing: <Form.Input … />.";
+        return Err(new Error(positioned(message, element)));
+      }
+      const refused = formInputViolation(element);
+      if (refused !== undefined) {
+        return Err(new Error(positioned(refused.message, element)));
+      }
+      const { props, expressions, projectedEnv } = element;
+      const resolved = yield* resolveExpressionProps(props, expressions, FORM_INPUT, projectedEnv);
+      fields.push(formField(yield* validateProps(FORM_INPUT, resolved, formInputProps)));
+    }
+    return Ok(fields);
+  } catch (error) {
+    return Err(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+/**
  * Expand a function component (.ts file).
  *
  * Function components are generator functions that return a rendered
@@ -4416,6 +4474,20 @@ function* expandFunctionComponent(
     return [yield* raise({ type: "error", message: missingCapture.message, source: name })];
   }
 
+  // Core's own `<Elicit>` alone, recognized by the definition being expanded: a
+  // repository or host component of that name receives its children as content.
+  const fields =
+    definition.fn === Elicit && validatedProps.schema === undefined
+      ? yield* readFormFields(children, imports)
+      : undefined;
+  if (fields !== undefined && !fields.ok) {
+    const fatal = fatalCause(fields.error);
+    if (fatal !== undefined) {
+      throw fatal;
+    }
+    return [yield* raise(schemaValidationErrorSegment(fields.error, name))];
+  }
+
   // Read before the invocation exists: the eval scope ambient here is the
   // caller's, and it is what `retain()` creates resources in. The loop is read
   // here for the same reason — see expandComponent.
@@ -4536,7 +4608,9 @@ function* expandFunctionComponent(
             children:
               definition.fn === Scenario
                 ? scenarioContent(validatedProps.title, children, position)
-                : children,
+                : fields === undefined
+                  ? children
+                  : children.filter((child) => !isFormInput(child)),
             narrowedSyntax: undefined,
             caller: {
               sourceOwner,
@@ -4718,7 +4792,10 @@ function* expandFunctionComponent(
                       },
                     });
               return yield* dispatchBody(
-                direct ?? definition.fn(validatedProps, issued.invocation),
+                direct ??
+                  (fields === undefined
+                    ? definition.fn(validatedProps, issued.invocation)
+                    : elicitFields(fields.value)),
               );
             } finally {
               issued.close();

@@ -37,6 +37,8 @@ import { SchemaValidationError } from "./validate.ts";
 import type { NormalizedIssue } from "./validate.ts";
 import type { Json, JsonObject } from "./types.ts";
 import { secretInputFields } from "./secrets/input-schema.ts";
+import { acceptDraft, fieldIssues, formSchema } from "./elicit-form.ts";
+import type { ElicitationForm, FormField } from "./elicit-form.ts";
 
 /** The label a host with no component name of its own reports. */
 const DEFAULT_LABEL = "Elicit";
@@ -56,6 +58,12 @@ export interface PreparedElicitation {
   validate: ValidateFunction;
   label: string;
   readonly secretFields: readonly string[];
+  /** The fields to present, when the question was asked with fields. */
+  readonly form?: ElicitationForm;
+}
+
+interface PreparedForm extends PreparedElicitation {
+  readonly form: ElicitationForm;
 }
 
 /**
@@ -83,12 +91,26 @@ export function* prepareElicitation(
   };
 }
 
+/** Compile a question asked with fields, by the schema those fields derive. */
+export function* prepareForm(fields: readonly FormField[]): Operation<PreparedForm> {
+  const prepared = yield* prepareElicitation(formSchema(fields));
+  return {
+    ...prepared,
+    form: { fields, accept: (draft) => acceptDraft(fields, prepared.validate, draft) },
+  };
+}
+
 /** Ask the configured provider, and judge what it returns. */
 export function* runPreparedElicitation(
   prepared: PreparedElicitation,
   message: string,
 ): Operation<Json> {
-  const request: ElicitationRequest = { message, schema: prepared.schema };
+  const { form } = prepared;
+  const request: ElicitationRequest = {
+    message,
+    schema: prepared.schema,
+    ...(form === undefined ? {} : { form }),
+  };
   const answer = yield* Elicitation.operations.elicit(request);
 
   // Parsed rather than asserted: a provider is host code, and what it hands
@@ -113,7 +135,10 @@ export function* runPreparedElicitation(
 
   const issues = validateParsed(prepared.validate, response);
   if (issues.length > 0) {
-    throw new ElicitValidationError(prepared.label, issues);
+    throw new ElicitValidationError(
+      prepared.label,
+      form === undefined ? issues : fieldIssues(form.fields, issues),
+    );
   }
   return response;
 }

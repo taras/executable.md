@@ -31,7 +31,7 @@
  * happens to be strict.
  */
 
-import { Elicitation } from "@executablemd/core";
+import { Elicitation, ElicitationProviderError } from "@executablemd/core";
 import type { Operation } from "effection";
 
 import { parseDeclaration } from "./declaration.ts";
@@ -50,6 +50,12 @@ export function installWebElicitation(): Operation<void> {
   return Elicitation.around(
     {
       *elicit([request]): Operation<Json> {
+        if (request.form !== undefined) {
+          throw new ElicitationProviderError(
+            "This browser form cannot show <Form.Input> fields, so nobody was asked. " +
+              "Ask with <Elicit schema={…}> here.",
+          );
+        }
         const declaration = parseDeclaration("Elicit", request.schema);
         return yield* liveForm({
           schema: declaration.schema,

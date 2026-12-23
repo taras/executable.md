@@ -9,7 +9,7 @@
 
 import { describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
-import { scoped, until } from "effection";
+import { Err, scoped, until } from "effection";
 import type { Operation } from "effection";
 import { Elicitation } from "@executablemd/core";
 
@@ -153,6 +153,37 @@ describe("the WebForm elicitation provider", () => {
     // elicitation has no way to express one and must not acquire a default.
     expect(served.validator).not.toContain("ui:");
     expect(served.validator).toContain("register(");
+  });
+
+  it("refuses authored fields before opening anything", function* () {
+    let opened = 0;
+    let failure = "";
+
+    yield* scoped(function* () {
+      yield* fixtureAssets();
+      yield* FormOpener.around({
+        // deno-lint-ignore require-yield
+        *open() {
+          opened++;
+        },
+      });
+      yield* installWebElicitation();
+      try {
+        yield* Elicitation.operations.elicit({
+          message: "Which version?",
+          schema: { type: "object", properties: { version: { type: "string" } } },
+          form: {
+            fields: [{ kind: "text", name: "version", label: "Version" }],
+            accept: () => Err(new Error("no draft is submitted here")),
+          },
+        });
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+      }
+    });
+
+    expect(failure).toContain("cannot show <Form.Input> fields, so nobody was asked");
+    expect(opened).toBe(0);
   });
 
   it("refuses a schema it cannot serve, before opening anything", function* () {
