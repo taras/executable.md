@@ -1437,17 +1437,35 @@ export function workspaceQueueRows(size: ReplTerminalSize): number {
 }
 
 /**
- * The rows above the staged body.
+ * The rows the staged top bar takes.
  *
  * The narrow top bar holds the tabs that switch views, so a row under it holds
- * the open one's line.
+ * their divider and the open one's line.
  */
-export function workspaceTopRows(size: ReplTerminalSize): number {
+export function workspaceBarRows(size: ReplTerminalSize): number {
   return profileFor(size) === "narrow" ? 2 : 1;
 }
 
-/** The rows the staged History takes below the body. */
-const WORKSPACE_HISTORY_ROWS = 1;
+/** The blank rows between the top bar and the headings of the staged columns. */
+export function workspaceHeadingGap(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 1;
+}
+
+/** The rows above the staged headings. */
+export function workspaceTopRows(size: ReplTerminalSize): number {
+  return workspaceBarRows(size) + workspaceHeadingGap(size);
+}
+
+/** The rows the staged History takes below the body: its divider, then its numbers. */
+export const WORKSPACE_HISTORY_ROWS = 2;
+
+/**
+ * The rows around the running Round's own row: a divider above it and a blank
+ * row below it, where the frame has rows for them.
+ */
+export function workspaceActivitySpacing(size: ReplTerminalSize): number {
+  return profileFor(size) === "narrow" ? 0 : 2;
+}
 
 /** How many rows the staged body has between what is above it and History. */
 export function workspaceBodyRows(size: ReplTerminalSize): number {
@@ -1533,9 +1551,11 @@ export function workspaceColumnProps(
   width: number | undefined,
   surface: number,
   divided: boolean,
+  /** Blank rows above its heading, which the pane's edge runs beside. */
+  top = 0,
 ): ReplBoxProps {
   return {
-    ...columnProps(width),
+    layout: { ...columnProps(width).layout, padding: { top } },
     bg: terminalColour(surface),
     ...(divided ? { border: { color: terminalColour(REPL_PALETTE.paneDivider), left: 1 } } : {}),
   };

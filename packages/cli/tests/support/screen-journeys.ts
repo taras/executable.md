@@ -121,7 +121,8 @@ export const SIDEKICK_CONTROLS: ScreenScope = {
 };
 
 /**
- * The selected work's Stop sits in the action row below the running activity.
+ * The selected work's Stop sits in the action row below the running activity,
+ * with a blank row between them where three panes are drawn.
  *
  * The Sidekick's controls are drawn on that same row wherever both panes are,
  * so this ends at the composer's edge.
@@ -134,7 +135,7 @@ export const ROUND_RUNNING: ScreenScope = {
       const top = activity < 0 ? 0 : activity + 1;
       return {
         top,
-        bottom: activity < 0 ? 0 : top + 1,
+        bottom: activity < 0 ? 0 : top + 2,
         left: 0,
         right: reading.composer === undefined ? reading.size.columns : reading.composer.left - 1,
       };

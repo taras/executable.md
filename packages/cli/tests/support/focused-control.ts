@@ -17,7 +17,7 @@ export interface FocusCell {
 }
 
 const EDGE = "▎";
-/** The name on the row above the Round editor's box. */
+/** The name above the Round editor's box, with a divider between them. */
 export const ROUND_EDITOR = "New round draft";
 
 /** The surfaces a focused row can hold: its own, and those of what is set into it. */
@@ -61,7 +61,7 @@ export function focusedLabels(
             );
           }),
           ...edged(line, (at) => drawn(row, at)),
-          ...editor(line, cells[row + 1] ?? [], (at) => drawn(row + 1, at)),
+          ...editor(line, cells[row + 2] ?? [], (at) => drawn(row + 2, at)),
         ];
     found.push(...labels.map((label) => ({ row, ...label })));
   }

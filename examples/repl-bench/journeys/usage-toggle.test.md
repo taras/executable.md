@@ -61,7 +61,7 @@
         <Terminal.WaitForText text="1 ✓" row={size[1] - 1} />
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="Session " present={false} />
-        <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 2} as="toggle" />
+        <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 3} as="toggle" />
         <Terminal.WaitForText text="↓" present={false} />
         <Terminal.WaitForText text="Total ·" present={false} />
         <Terminal.Screenshot name={"usage-off-" + size.join("x")} />
@@ -116,7 +116,7 @@
         <Terminal.WaitForText text="[A] Read labels" focused={true} />
 
         {/* The Sessions tab keeps the total and the toggle in the same rows */}
-        <Terminal.WaitForText text="Sessions" row={size[0] === 72 ? 2 : 1} as="sessions" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
         <Terminal.Click at={sessions} />
         <Terminal.WaitForText text="Codex · desk" />
         <Terminal.WaitForText text="☑ Show token usage" at={toggle} />

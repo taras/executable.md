@@ -761,7 +761,7 @@ describe("TODO fills the mounted Sidekick reading slot", () => {
       const rows = first.rows
         .slice(task.row, composer.row)
         .filter((row) => row.slice(task.column).includes("wrapped label"));
-      expect(rows.length).toBeGreaterThan(3);
+      expect(rows.length).toBeGreaterThan(2);
       yield* page.wheel("down", task);
       const stepped = yield* page.until(
         "one notch moves off the first task",

@@ -324,7 +324,8 @@ function assertLowerRightReceipt(reading: ScreenReading, expected: string): void
   expect(reading.occurrences(expected)).toBe(1);
   const pill = ` ${expected} `;
   const located = reading.locate(expected);
-  const footerRow = reading.size.rows - 1;
+  // The timeline's divider, then the timeline.
+  const footerRow = reading.size.rows - 2;
   const composer = reading.composer;
   expect(located.row).toBe(composer === undefined ? footerRow - 1 : composer.bottom);
   if (composer !== undefined) {

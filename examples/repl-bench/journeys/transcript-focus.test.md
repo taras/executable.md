@@ -14,7 +14,7 @@
         <Terminal.WaitForText text="1 ✓" row={35} />
 
         {/* Clear with no remembered unfiltered message focuses the Transcript tab */}
-        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="1 " column={3} as="sessionsR1" />
@@ -26,7 +26,7 @@
         </Terminal.Region>
         <Terminal.Click at={firstClear} />
         <Terminal.WaitForText text="Clear" present={false} />
-        <Terminal.WaitForText text="Transcript" focused={true} row={1} />
+        <Terminal.WaitForText text="Transcript" focused={true} row={2} />
 
         {/* Remember a message in the unfiltered Transcript */}
         <Terminal.Region name="transcript">
@@ -65,7 +65,7 @@
         {/* Switching tabs keeps each tab's own focus */}
         <Terminal.Click at={sessionsTab} />
         <Terminal.WaitForText text="Codex · route review" focused={true} row={southRow.row} />
-        <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+        <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
         <Terminal.WaitForText text="[A] Read the south manifest." focused={true} row={southMsg.row} />
       </XMD.Repl>
@@ -112,10 +112,10 @@
         <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
 
         {/* A tab switch returns to the same message at the same row */}
-        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.WaitForText text="Codex · route review" />
-        <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+        <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
         <Terminal.WaitForText text="[A] Parcel check 11" focused={true} row={held.row} />
         <Terminal.WaitForText text="jump to latest" count={1} />

@@ -62,6 +62,8 @@ export type ReplPresentationRole =
   | "focused-title"
   /** The line under the tab whose view is open. */
   | "tab-line"
+  /** A line across a pane, between its parts. */
+  | "divider"
   /** The edge a focused row starts with. */
   | "focus-edge"
   /** The button that opens a question nobody has answered yet. */
@@ -630,6 +632,8 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.string;
     case "punctuation":
       return REPL_PALETTE.punctuation;
+    case "divider":
+      return REPL_PALETTE.chromeEdge;
     case "question-title":
       return REPL_PALETTE.waiting;
     case "metadata":

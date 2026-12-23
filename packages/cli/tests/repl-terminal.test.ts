@@ -341,22 +341,22 @@ describe("REPL terminal: responsive semantic frames", () => {
       x: 0,
       y: 1,
       width: 36,
-      height: 34,
+      height: 33,
     });
     expect(bounds("box:transcript")).toEqual({
       x: 36,
       y: 1,
       width: 54,
-      height: 34,
+      height: 33,
     });
     expect(bounds("box:inspection")).toEqual({
       x: 90,
       y: 1,
       width: 70,
-      height: 34,
+      height: 33,
     });
     expect(bounds("box:round-editor:body")).toBeUndefined();
-    expect(bounds("box:round-bar")?.y).toBe(34);
+    expect(bounds("box:round-bar")?.y).toBe(33);
     // History spans the full width on the final row.
     expect(bounds("box:history")).toEqual({
       x: 0,
@@ -402,7 +402,7 @@ describe("REPL terminal: responsive semantic frames", () => {
     expect(right.width).toBeLessThan(58);
     for (const column of [left, centre, right]) {
       expect(column.y).toBe(1);
-      expect(column.height).toBe(28);
+      expect(column.height).toBe(27);
     }
     expect(bounds("box:history")).toEqual({
       x: 0,
@@ -424,7 +424,7 @@ describe("REPL terminal: responsive semantic frames", () => {
       x: 0,
       y: 2,
       width: 72,
-      height: 17,
+      height: 16,
     });
     for (const column of ["box:sidebar", "box:transcript", "box:inspection"]) {
       expect([column, frame.regionOf(column)]).toEqual([column, undefined]);
@@ -608,7 +608,7 @@ describe("REPL terminal: responsive semantic frames", () => {
         throw new Error("every drawable frame has a footer");
       }
 
-      // One row, full width, directly below the round bar.
+      // One row, full width, with a divider between it and the round bar.
       expect(history).toEqual({
         x: 0,
         y: size.rows - 1,
@@ -616,7 +616,8 @@ describe("REPL terminal: responsive semantic frames", () => {
         height: 1,
       });
       expect(history.y).toBeGreaterThan(frame.regionOf("box:identity")?.y ?? 0);
-      expect(bar.y + bar.height).toBe(history.y);
+      expect(bar.y + bar.height).toBe(history.y - 1);
+      expect(app.presenter.grid.rows()[history.y - 1]).toBe("─".repeat(size.columns));
       // And what the terminal actually holds on that row is the band's own
       // surface, for the full width of the footer: the controls it carries sit
       // inside it.

@@ -882,7 +882,7 @@ function groundsOf(observed: Observed, grid: TerminalGrid): (number | undefined)
   ];
 }
 
-/** The four rows every size keeps: identity, body, readiness and History. */
+/** The parts every size keeps: identity, body and History. */
 function chromeOf(observed: Observed): Record<string, ReplBounds> {
   return {
     identity: regionOf(observed, "box:identity"),
@@ -892,7 +892,7 @@ function chromeOf(observed: Observed): Record<string, ReplBounds> {
 }
 
 /**
- * What the specification gives every size: three rows of chrome around the body,
+ * What the specification gives every size: rows of chrome around the body,
  * words in each of them, and nothing placed or drawn past the screen.
  */
 function expectChrome(presenter: Presenter, observed: Observed, size: ReplTerminalSize): void {
@@ -903,8 +903,8 @@ function expectChrome(presenter: Presenter, observed: Observed, size: ReplTermin
     where,
     chrome: {
       identity: { x: 0, y: 0, width: size.columns, height: identity },
-      // The narrow top bar holds the view tabs, and their line lies below it.
-      body: { x: 0, y: identity, width: size.columns, height: size.rows - 1 - identity },
+      // The narrow top bar holds the view tabs, and their divider lies below it.
+      body: { x: 0, y: identity, width: size.columns, height: size.rows - 2 - identity },
       history: { x: 0, y: size.rows - 1, width: size.columns, height: 1 },
     },
   });
@@ -978,7 +978,8 @@ function columnsOf(observed: Observed): Record<string, ReplBounds> {
 
 function expectRoundBar(observed: Observed, column: ReplBounds): void {
   const bar = regionOf(observed, "box:round-bar");
-  expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y);
+  // The timeline's divider stands between them.
+  expect(bar.y + bar.height).toBe(regionOf(observed, "box:history").y - 1);
   // New Round sits at the round bar's left edge at every size while the editor is closed.
   expect(within(placed(observed, "draft:new"), bar)).toBe(true);
   expect(placed(observed, "draft:new").x).toBe(bar.x);
@@ -993,7 +994,7 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
  * Bindings/Sidekick pane at the two wide sizes, one routed surface at the
  * narrow one, each under the identity row and above the compact History row. The numbers are the specification's — the
  * first composition at 160x36 gives the columns 36, 54 and 70 cells, dividers
- * included, a body of 34 rows and a final round bar; 120x30 follows it and 72x20
+ * included, a body of 33 rows and a final round bar; 120x30 follows it and 72x20
  * routes one surface. A region comes from the frame the command presented, and
  * a cell comes from the terminal that frame was written to; no row is compared
  * with a stored picture.
@@ -1001,15 +1002,15 @@ function expectRoundBar(observed: Observed, column: ReplBounds): void {
 describe("REPL appearance - the shipping profiles' geometry", () => {
   beforeAll(() => useTempFileCompiler());
 
-  it("160x36: columns of 36, 54 and 70, a body of 34 rows and a final round bar", function* () {
+  it("160x36: columns of 36, 54 and 70, a body of 33 rows and a final round bar", function* () {
     const model = yield* runningReading();
     const presenter = yield* usePresenter(WIDE);
     const observed = yield* presenter.commit(stagedView(model, WIDE));
     expectChrome(presenter, observed, WIDE);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 36, height: 34 },
-      transcript: { x: 36, y: 1, width: 54, height: 34 },
-      inspection: { x: 90, y: 1, width: 70, height: 34 },
+      sidebar: { x: 0, y: 1, width: 36, height: 33 },
+      transcript: { x: 36, y: 1, width: 54, height: 33 },
+      inspection: { x: 90, y: 1, width: 70, height: 33 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
     expect(placement(observed, WIDE)).toEqual({
@@ -1026,9 +1027,9 @@ describe("REPL appearance - the shipping profiles' geometry", () => {
     const observed = yield* presenter.commit(stagedView(model, MEDIUM));
     expectChrome(presenter, observed, MEDIUM);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 24, height: 28 },
-      transcript: { x: 24, y: 1, width: 40, height: 28 },
-      inspection: { x: 64, y: 1, width: 56, height: 28 },
+      sidebar: { x: 0, y: 1, width: 24, height: 27 },
+      transcript: { x: 24, y: 1, width: 40, height: 27 },
+      inspection: { x: 64, y: 1, width: 56, height: 27 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
     expect(placement(observed, MEDIUM)).toEqual({
@@ -1044,7 +1045,7 @@ describe("REPL appearance - the shipping profiles' geometry", () => {
     const presenter = yield* usePresenter(SMALL);
     const observed = yield* presenter.commit(stagedView(model, SMALL));
     expectChrome(presenter, observed, SMALL);
-    expect(regionOf(observed, "box:content")).toEqual({ x: 0, y: 2, width: 72, height: 17 });
+    expect(regionOf(observed, "box:content")).toEqual({ x: 0, y: 2, width: 72, height: 16 });
     expect([observed.regionOf("box:sidebar"), observed.regionOf("box:inspection")]).toEqual([
       undefined,
       undefined,
@@ -5564,9 +5565,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     // C1: the rows above, inside and below the body, and the three columns.
     expectChrome(presenter, observed, WIDE);
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 36, height: 34 },
-      transcript: { x: 36, y: 1, width: 54, height: 34 },
-      inspection: { x: 90, y: 1, width: 70, height: 34 },
+      sidebar: { x: 0, y: 1, width: 36, height: 33 },
+      transcript: { x: 36, y: 1, width: 54, height: 33 },
+      inspection: { x: 90, y: 1, width: 70, height: 33 },
     });
     expectRoundBar(observed, regionOf(observed, "box:transcript"));
 
@@ -6091,8 +6092,8 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
       const where = `${size.columns}x${size.rows}`;
       const presenter = yield* usePresenter(size);
       const observed = yield* presenter.commit(stagedView(model, size));
-      // Three rows of chrome at every size: the identity row above the body,
-      // then the compact History row and the guidance row below it; whole cells,
+      // Chrome at every size: the identity row above the body, then the
+      // timeline under its divider; whole cells,
       // inside the frame, and no two controls over one another.
       expectChrome(presenter, observed, size);
       expect({ where, placed: placement(observed, size) }).toEqual({
@@ -6110,9 +6111,9 @@ describe("Checkpoint #971 A2 — the workspace at the two smaller sizes", () => 
     // takes the remainder because it is the column whose room is spent on a
     // reserved rail and badge column before a reader sees any source.
     expect(columnsOf(observed)).toEqual({
-      sidebar: { x: 0, y: 1, width: 24, height: 28 },
-      transcript: { x: 24, y: 1, width: 40, height: 28 },
-      inspection: { x: 64, y: 1, width: 56, height: 28 },
+      sidebar: { x: 0, y: 1, width: 24, height: 27 },
+      transcript: { x: 24, y: 1, width: 40, height: 27 },
+      inspection: { x: 64, y: 1, width: 56, height: 27 },
     });
 
     // What that buys is source room, measured through the reading's own

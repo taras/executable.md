@@ -570,7 +570,7 @@ test releases its return.
               <Terminal.Key key="Enter" />
             </If>
             <If condition={call !== "DemoTaxRate" && call !== "DemoSalesTax"}>
-              <Terminal.WaitForText text={"› " + call} row={1} as="breadcrumb" />
+              <Terminal.WaitForText text={"› " + call} row={2} as="breadcrumb" />
               <Terminal.Click at={breadcrumb} />
             </If>
             <Repl.Panes.Round text="Markdown definition" as="source" />
@@ -596,10 +596,10 @@ test releases its return.
           <Terminal.Resize columns={72} rows={20} />
           <Terminal.WaitForText text="Rounds" as="roundTab" />
           <Terminal.Click at={roundTab} />
-          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="inner" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="inner" />
           <Terminal.Click at={inner} />
           <Repl.Panes.Round text="Markdown definition" as="salesDefinition" />
-          <Terminal.WaitForText text="› DemoCheckout" row={1} as="outer" />
+          <Terminal.WaitForText text="› DemoCheckout" row={2} as="outer" />
           <Terminal.Click at={outer} />
           <Repl.Panes.Round text="# Checkout receipt" as="checkoutDefinition" />
           <AssertStringIncludes actual={checkoutDefinition.body} expected="<DemoInvoice />" />
@@ -619,13 +619,13 @@ test releases its return.
           <Terminal.WaitForText text="› Sleep" focused={true} />
           <Repl.Panes.Round text={'<Sleep duration="10s" />'} brackets={0x7fd3e8} as="resumedTimer" />
           <AssertEquals actual={resumedTimer.control} expected={undefined} />
-          <Terminal.WaitForText text="› Sleep" row={1} as="leafCrumb" />
+          <Terminal.WaitForText text="› Sleep" row={2} as="leafCrumb" />
           <AssertEquals actual={[resumedTimer.focus.row, resumedTimer.focus.column]} expected={[leafCrumb.row, leafCrumb.column]} />
           <Repl.Focus.SelectedWork />
           <Terminal.Resize columns={160} rows={36} />
           <Repl.Panes.Round text="<Sleep" brackets={0x7fd3e8} as="wide" />
           <Terminal.Screenshot name="taxrate-160x36" />
-          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="wideSales" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="wideSales" />
           <Terminal.Click at={wideSales} />
           <Repl.Panes.Round text="Markdown definition" as="widePinned" />
           <Terminal.Hover at={widePinned.control} />
@@ -658,7 +658,7 @@ test releases its return.
           <Let as="wideLines" value={wide.body.split("\n")} />
           <AssertEquals actual={wideLines.find(line => line.includes('<Sleep duration="10s" />')).indexOf('<Sleep duration="10s" />')} expected={wideLines.find(line => line.includes("Checkout receipt")).indexOf("Checkout receipt")} />
           <Terminal.Screenshot name="taxrate-72x20" />
-          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="narrowSales" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="narrowSales" />
           <Terminal.Click at={narrowSales} />
           <Repl.Panes.Round text="Markdown definition" as="narrowPinned" />
           <Terminal.Hover at={narrowPinned.control} />
@@ -685,7 +685,7 @@ test releases its return.
           <Terminal.Click at={scrolled.control} />
           <Terminal.Resize columns={160} rows={36} />
           <Repl.Panes.Round text="Local tax rate: 8%" as="exit" />
-          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="sales" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={3} as="sales" />
           <Terminal.Click at={sales} />
           <Repl.Panes.Round text="Markdown definition" as="pinned" />
           <File path="release-exit">return to the SalesTax timer</File>
@@ -729,7 +729,7 @@ test releases its return.
           ```
 
           <File path="DemoSalesTax.md">The definition changed after admission.</File>
-          <Terminal.WaitForText text="› DemoSalesTax" row={1} as="sales" />
+          <Terminal.WaitForText text="› DemoSalesTax" row={2} as="sales" />
           <Terminal.Click at={sales} />
           <Repl.Panes.Round text="Markdown definition" as="admitted" />
           <AssertEquals actual={admitted.body.includes("The definition changed")} expected={false} />
@@ -1051,13 +1051,13 @@ test releases its return.
 
 ## Round activity and footer
 
-While a Round runs, one row at the bottom of the Round pane names it, what it is doing and how long that has taken. The row below offers **+ New Round** at the left, and **Pause** beside **Stop** at the right. The time sits directly above **Stop**: both end in the same column, one cell inside the pane's right edge. The row, Pause and Stop leave when the Round settles.
+While a Round runs, one row at the bottom of the Round pane names it, what it is doing and how long that has taken. The action row below it offers **+ New Round** at the left, and **Pause** beside **Stop** at the right. The time sits above **Stop**, which keeps one free cell after its name: that cell ends in the time's last column, one cell inside the pane's right edge. The row, Pause and Stop leave when the Round settles.
 
 <Let as="longTool" value="Read examples/repl-bench/fixtures/round-expansion/saturday-pickup-cart-with-a-long-name.md" />
 
 The cells where the activity row and the action row end, then the pane's last column, as each size draws them.
 
-<Let as="footerEnds" value={{"160x36": [{row: 33, column: 88}, {row: 34, column: 88}, 89], "72x20": [{row: 17, column: 70}, {row: 18, column: 70}, 71]}} />
+<Let as="footerEnds" value={{"160x36": [{row: 31, column: 88}, {row: 33, column: 87}, 89], "72x20": [{row: 16, column: 70}, {row: 17, column: 69}, 71]}} />
 
 <Each in={[[160, 36], [72, 20]]} let="size">
   <Test name={"A long agent tool label shortens beside its time at " + size.join("×")} timeout="60s">
@@ -1104,7 +1104,7 @@ The cells where the activity row and the action row end, then the pane's last co
           <AssertEquals actual={longTool.startsWith(tool.bar.replace("● Round 1  ", "").split("…")[0])} expected={true} />
           <AssertMatch actual={tool.actions} expected={/^(?:>\s*)?\+ New Round\s+Pause\s+Stop$/} />
           <AssertEquals actual={[tool.barEnd, tool.actionsEnd, tool.right]} expected={footerEnds[size.join("x")]} />
-          <AssertEquals actual={[tool.actionsEnd.column - tool.barEnd.column, tool.actionsEnd.row - tool.barEnd.row, tool.right - tool.actionsEnd.column]} expected={[0, 1, 1]} />
+          <AssertEquals actual={[tool.actionsEnd.column - tool.barEnd.column, tool.actionsEnd.row - tool.barEnd.row, tool.right - tool.actionsEnd.column]} expected={[-1, size[0] === 72 ? 1 : 2, 2]} />
           <Terminal.Screenshot name={"long-tool-" + size.join("x")} />
           <File path="release-3">second delta</File>
           <File path="release-4">settle</File>

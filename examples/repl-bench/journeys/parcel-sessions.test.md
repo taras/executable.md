@@ -57,8 +57,8 @@
           <Terminal.WaitForText text="Submit" as="submit6" />
           <Terminal.Click at={submit6} />
           <Terminal.WaitForText text="Pickup check interrupted." />
-          <Terminal.WaitForText text="› Sleep" row={1} />
-          <Terminal.WaitForText text="Stop" row={34} as="stop" />
+          <Terminal.WaitForText text="› Sleep" row={2} />
+          <Terminal.WaitForText text="Stop" row={33} as="stop" />
           <Terminal.Click at={stop} />
           <Terminal.WaitForText text="478 -" row={35} />
           <Repl.Focus.Draft />
@@ -68,7 +68,7 @@
           <Terminal.Click at={submit7} />
           <Terminal.WaitForText text="479 ✓" />
           <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-          <Terminal.WaitForText text="Sessions" row={1} as="wideSessions" />
+          <Terminal.WaitForText text="Sessions" row={2} as="wideSessions" />
           <Terminal.Click at={wideSessions} />
           <Terminal.WaitForText text="Claude · label proof" />
           <Terminal.WaitForText text="475" column={3} as="group" />

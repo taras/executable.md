@@ -56,12 +56,15 @@
         <Terminal.WaitForText text={preview} at={{row:second.row+1,column:second.column+4}} endOfLine={true} />
         <Terminal.WaitForText text="↳ [X] Round 1, Round 2" at={{row:second.row+2,column:second.column+4}} />
         <Terminal.WaitForText text={edge+"[S] Parcel packed."} row={second.row+4} />
+        <Terminal.WaitForText text={blank} at={{row:second.row+3,column:left}} />
+        {/* The narrow chat starts below that row, so one notch brings it in */}
+        <If condition={size[0] === 72}>
+          <Terminal.Scroll at={second} delta={-1} />
+        </If>
         <Terminal.WaitForText text="[R] Round 1" as="first" />
         <Terminal.WaitForText text="Small parcel." at={{row:first.row+1,column:first.column+4}} endOfLine={true} />
-        <AssertEquals actual={second.row-first.row} expected={3} />
-        <Each in={[first.row+2,second.row+3]} let="gap">
-          <Terminal.WaitForText text={blank} at={{row:gap,column:left}} />
-        </Each>
+        <Terminal.WaitForText text={blank} at={{row:first.row+2,column:left}} />
+        <Terminal.WaitForText text="[R] Round 2" at={{row:first.row+3,column:first.column}} as="second" />
         <XMD.Repl.EntryOutput entry={2} as="recorded" />
         <AssertStringIncludes actual={recorded.text} expected={"Parcel contents "+"界".repeat(32)+"。"} />
         <AssertStringIncludes actual={recorded.text} expected="Retain this packing slip." />

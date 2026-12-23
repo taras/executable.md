@@ -40,7 +40,6 @@
             <Terminal.Click at={n148} />
             <Terminal.WaitForText text="148 " focused={true} row={last} />
             <Terminal.WaitForText text="Round 148 · ✓ completed" />
-            <Terminal.WaitForText text="148/155" />
             <Terminal.WaitForText text={'<File path="ledger-148.md"'} />
             <Terminal.WaitForText text="QX-148-7731" present={false} />
             <Terminal.Screenshot name={"source-148-" + size.cols} />
@@ -489,16 +488,17 @@
             <Terminal.WaitForText text="[S] Subtotal acknowledged." count={1} />
             <Terminal.WaitForText text="Round 1 · ✓ completed" />
             <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
+            <Terminal.WaitForText text="› Round" row={2} as="title" />
             <Terminal.WaitForText text="Output" row={2} as="outputTab" />
             <Terminal.Click at={outputTab} />
             <Terminal.WaitForText text="Saved Line 1: alpha" />
             <Terminal.WaitForText text="MUTATED AFTER RUN" present={false} />
-            <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickTab" />
+            <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickTab" />
             <Terminal.Click at={sourceTab} />
             <Terminal.WaitForText text={'<File path="cart.md"'} as="filePathRow" />
             <Terminal.WaitForText text={'as="cart" />'} row={filePathRow.row} as="fileAsRow" />
-            <AssertEquals actual={filePathRow.row > sourceTab.row && filePathRow.column >= sourceTab.column && filePathRow.column < sidekickTab.column} expected={true} />
-            <AssertEquals actual={fileAsRow.column >= sourceTab.column && fileAsRow.column < sidekickTab.column} expected={true} />
+            <AssertEquals actual={filePathRow.row > sourceTab.row && filePathRow.column >= title.column && filePathRow.column < sidekickTab.column} expected={true} />
+            <AssertEquals actual={fileAsRow.column >= title.column && fileAsRow.column < sidekickTab.column} expected={true} />
             <ReplBench.SidekickProvider.Requests includeSetup={true} as="afterReopen" />
             <AssertEquals actual={afterReopen.map((r) => [r.method, r.status ?? null])} expected={[["session/new", null], ["session/prompt", "completed"]]} />
             <Terminal.Key key="Ctrl+C" />

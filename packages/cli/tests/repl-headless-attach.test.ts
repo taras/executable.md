@@ -950,7 +950,7 @@ describe("headless live UI", () => {
     });
     yield* click("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* visible(terminal.terminal, "entry-1 Input");
+    yield* visible(terminal.terminal, "Round 1 input");
     yield* held.input.ready(terminal.terminal);
     const outputTab = locateInBindings(terminal.terminal, "Output");
     yield* held.input.input(terminal.terminal, pointerPress(outputTab));

@@ -4,17 +4,17 @@
 <Test name="#971 layout keeps Sidekick visible at each supported width" timeout="40s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl>
-      <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="Transcript" row={1} />
-      <Terminal.WaitForText text="› No Round yet" row={1} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekickWide" />
-      <Terminal.WaitForText text="BINDINGS" row={1} as="bindingsWide" />
+      <Terminal.WaitForText text="Sessions" row={2} />
+      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="› No Round yet" row={2} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekickWide" />
+      <Terminal.WaitForText text="BINDINGS" row={2} as="bindingsWide" />
       <AssertEquals actual={sidekickWide.column < bindingsWide.column} expected={true} />
       <Terminal.Screenshot name="layout-wide" />
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="Sessions" row={1} />
-      <Terminal.WaitForText text="Transcript" row={1} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} />
+      <Terminal.WaitForText text="Sessions" row={2} />
+      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} />
       <Terminal.Screenshot name="layout-medium" />
       <Repl.Focus.Draft />
       <Repl.Sidekick.Activate />
@@ -34,9 +34,9 @@
 <Test name="#971 Sidekick is the default and the TODO tab counts open items" timeout="45s">
   <Terminal columns={160} rows={36}>
     <XMD.Repl sidekick-agent={fixtureRoot + "/repl-ui-layout.md"}>
-      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
-      <Terminal.WaitForText text="TODO" row={1} />
-      <Terminal.WaitForText text="TODO 0" row={1} present={false} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
+      <Terminal.WaitForText text="TODO" row={2} />
+      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
       <XMD.Repl.SidekickPrompt text="Populate the TODO list." as="turn" />
       <AssertStringIncludes actual={turn.output} expected="Four TODOs saved." />
       <Terminal.WaitForText text="TODO 4" as="todoTab" />
@@ -66,9 +66,9 @@
       <Terminal.Click at={completed} />
       <Terminal.WaitForText text="▾ Completed 4" at={completed} />
       <Terminal.WaitForText text="☑ Review checkout" />
-      <Terminal.WaitForText text="TODO" row={1} />
-      <Terminal.WaitForText text="TODO 0" row={1} present={false} />
-      <Terminal.WaitForText text="TODO 3" row={1} present={false} />
+      <Terminal.WaitForText text="TODO" row={2} />
+      <Terminal.WaitForText text="TODO 0" row={2} present={false} />
+      <Terminal.WaitForText text="TODO 3" row={2} present={false} />
     </XMD.Repl>
   </Terminal>
 </Test>

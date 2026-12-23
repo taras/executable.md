@@ -4,8 +4,10 @@
   <Test name={"A new Round is written above the Round at work at " + size.join("x")} timeout="90s">
     <TempDir>
       <Let as="numbers" value={size[1] - 1} />
-      <Let as="actions" value={size[1] - 2} />
-      <Let as="status" value={size[1] - 3} />
+      <Let as="actions" value={size[1] - 3} />
+      <Let as="status" value={size[1] - (size[0] === 72 ? 4 : 5)} />
+      {/* The editor's own buttons, above the running row and the divider three columns put there */}
+      <Let as="editing" value={status - (size[0] === 72 ? 1 : 2)} />
       <XMD.Repl columns={size[0]} rows={size[1]}>
         <Repl.Focus.Draft />
         <Terminal.Key key="Enter" />
@@ -21,7 +23,7 @@
         <Terminal.WaitForText text="Format" row={actions} as="idleFormat" />
         <Terminal.WaitForText text="Discard" row={actions} />
         <Terminal.WaitForText text="Submit" row={actions} />
-        <Terminal.WaitForText text="└─" row={status} />
+        <Terminal.WaitForText text="└─" row={actions - 1} />
         <Terminal.WaitForText text="+ New Round" present={false} />
         <Terminal.WaitForText text="✎" present={false} />
         <Terminal.Type text={"\x60\x60\x60sh exec\nwhile [ ! -f loaded ]; do sleep 0.05; done\n\x60\x60\x60\n\nVan loaded."} />
@@ -40,9 +42,9 @@
         <Terminal.Type text="Second van" />
         <Terminal.WaitForText text="│ Second van" />
         <Terminal.WaitForText text="+ New Round" present={false} />
-        <Terminal.WaitForText text="Format" at={{row:status-1,column:idleFormat.column}} />
-        <Terminal.WaitForText text="Discard" row={status - 1} />
-        <Terminal.WaitForText text="Submit" row={status - 1} as="send" />
+        <Terminal.WaitForText text="Format" at={{row:editing,column:idleFormat.column}} />
+        <Terminal.WaitForText text="Discard" row={editing} />
+        <Terminal.WaitForText text="Submit" row={editing} as="send" />
         <Terminal.WaitForText text="● Round 2" at={title} />
         <Terminal.WaitForText text="Pause" at={pause} />
         <Terminal.WaitForText text="Stop" at={stop} />
@@ -55,7 +57,7 @@
         <Terminal.Key key="ArrowLeft" />
         <Terminal.Click at={earlier} />
         <Terminal.WaitForText text="New round draft" present={false} />
-        <Terminal.WaitForText text="› Round 1" row={size[0] === 72 ? 2 : 1} />
+        <Terminal.WaitForText text="› Round 1" row={2} />
         <Terminal.WaitForText text="● Round 2" at={title} />
         <Terminal.WaitForText text="+ New Round" at={open} />
         <Terminal.WaitForText text="2 ⠋" at={number} />
@@ -112,7 +114,7 @@
         <Terminal.Type text="Second van" />
         <Terminal.WaitForText text="│ Second van" />
         <Terminal.WaitForText text="Answer" row={size[1] - 1} as="answer" />
-        <Terminal.WaitForText text="Stop" row={size[1] - 2} />
+        <Terminal.WaitForText text="Stop" row={size[1] - 3} />
         <Terminal.Screenshot name={"editing-waiting-" + size.join("x")} />
         <Terminal.Click at={answer} />
         <Terminal.WaitForText text="Load the van?" />
@@ -161,7 +163,7 @@
         <Terminal.Resize columns={size[0]} rows={size[1]} />
         <Terminal.WaitForText text="│ Next van" />
         <Terminal.WaitForText text="480 ⠋" at={{row:size[1]-1,column:size[0]-15}} endOfLine={true} />
-        <Terminal.WaitForText text="Stop" row={size[1] - 2} />
+        <Terminal.WaitForText text="Stop" row={size[1] - 3} />
         <Terminal.Screenshot name={"timeline-running-" + size.join("x")} />
       </Each>
       <File path="loaded">yes</File>

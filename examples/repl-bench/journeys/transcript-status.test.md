@@ -35,7 +35,7 @@
       <Terminal.Screenshot name="running" />
       <Terminal.WaitForText text="Stop" as="stop" />
       <Terminal.Click at={stop} />
-      <Terminal.WaitForText text="- interrupted" row={1} />
+      <Terminal.WaitForText text="- interrupted" row={2} />
       <Terminal.WaitForText text="3 -" row={35} />
       <Terminal.Screenshot name="interrupted" />
     </XMD.Repl>
@@ -53,7 +53,7 @@
       </Terminal.Region>
       <Terminal.WaitForText text="items.reduce" as="indented" />
       <Terminal.WaitForText text="[S] Reading cart.md." row={indented.row - 2} />
-      <Terminal.WaitForText text="› No Round yet" row={1} />
+      <Terminal.WaitForText text="› No Round yet" row={2} />
       <Terminal.WaitForText text="· completed" present={false} />
       <Terminal.Screenshot name="trimmed-output" />
 

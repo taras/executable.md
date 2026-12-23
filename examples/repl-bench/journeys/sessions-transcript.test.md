@@ -5,7 +5,7 @@
   <TempDir>
     <XMD.Repl columns={160} rows={36} waitTimeout="5s">
       <Terminal.Screenshot name="conversation-tabs" />
-      <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+      <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
       <Terminal.Click at={sessions} />
       <Terminal.WaitForText text="Transcript" row={sessions.row} />
       <Terminal.WaitForText text="All sessions" present={false} />
@@ -76,7 +76,7 @@
         <Terminal.WaitForText text="7 ✓" row={35} />
 
         {/* Scenario: List participating sessions under their own Rounds */}
-        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="1 " column={3} as="r1Div" />
@@ -244,7 +244,7 @@
         </Terminal.Region>
         <Terminal.Click at={r7Div} />
         <Terminal.WaitForText text="Dispatch receipt signed." />
-        <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+        <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
         <Terminal.Click at={transcriptTab} />
         <Terminal.Region name="transcript">
           <Terminal.WaitForText text="1 " column={3} as="r1Still" />

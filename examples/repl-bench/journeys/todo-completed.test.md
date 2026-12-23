@@ -72,7 +72,16 @@
 
           <Terminal.Click at={completed} />
           <Terminal.WaitForText text="▾ Completed 9" at={completed} focused={true} />
-          <Terminal.WaitForText text="☑ Read the parcel labels" row={completed.row + 1} />
+          <If condition={size[0] !== 72}>
+            <Terminal.WaitForText text="☑ Read the parcel labels" row={completed.row + 1} />
+          </If>
+          <If condition={size[0] === 72}>
+            {/* The count is on the last row here, so the tasks under it are one notch away */}
+            <Terminal.Scroll at={completed} delta={1} />
+            <Terminal.WaitForText text="☑ Read the parcel labels" as="hidden" />
+            <Terminal.WaitForText text="▾ Completed 9" row={hidden.row - 1} />
+            <Terminal.Scroll at={completed} delta={-1} />
+          </If>
           <Terminal.WaitForText text="☐ Send the dispatch receipt" at={last} />
           <Terminal.Screenshot name={"todo-opened-" + size.join("x")} />
           <Terminal.Key key="Enter" />

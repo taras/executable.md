@@ -4,6 +4,9 @@ import { composerInput } from "../../../packages/cli/tests/support/composer-inpu
 import { focusedLabels } from "../../../packages/cli/tests/support/focused-control.ts";
 import type { Point, Region, Size } from "./protocol.ts";
 
+/** A divider across a pane, with or without an open tab's line on it. */
+const RULE = /^[─━]+$/;
+
 type Box = { left: number; right: number; top: number; bottom: number };
 
 /** One screen as it is drawn now. With `noColor` the program under test was told to use none. */
@@ -161,16 +164,19 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
       const bar = lines.findLastIndex(
         (line, index) => /^\s*[●‖] Round \d+  /.test(line) && (actions < 0 || index < actions),
       );
-      const end = size.rows - 1;
+      // The timeline, and the divider above it.
+      const end = size.rows - 1 - (RULE.test(rows[size.rows - 2] ?? "") ? 1 : 0);
       const channels = lines.findIndex((line) =>
         /^\s*│\s+(?:Output · live|Command (?:stdout|stderr))\s*$/.test(line),
       );
-      const bodyEnd =
+      const below =
         channels >= 0 ? channels : bar >= 0 ? bar : actions >= 0 ? actions : end - title;
+      const bodyEnd = RULE.test(lines[below - 1] ?? "") ? below - 1 : below;
       let headingHeight = 1;
       while (/^\s*(?:› |● running\s*$|[Cc]ompleted\s*$)/.test(lines[headingHeight] ?? "")) {
         headingHeight++;
       }
+      const bodyStart = headingHeight + (RULE.test(lines[headingHeight] ?? "") ? 1 : 0);
       const headerBox = {
         left: transcriptDivider + 1,
         right,
@@ -192,8 +198,9 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
           .slice(0, headingHeight)
           .join(" ")
           .trim()
+          .replace(/\s+Source\s+Output$/, "")
           .replace(/\s+›\s+/g, " › "),
-        body: lines.slice(headingHeight, bodyEnd).join("\n").trimEnd(),
+        body: lines.slice(bodyStart, bodyEnd).join("\n").trimEnd(),
         // Without the running time, which no two frames need to agree on.
         bar: bar < 0 ? "" : lines[bar].replace(/\s+\d+[hms][\d hms]*$/, "").trim(),
         actions: actions < 0 ? "" : lines[actions].trim(),
@@ -207,7 +214,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
           actionsEnd: { row: title + actions, column: transcriptDivider + lines[actions].length },
         }),
         // The colour of each body row's first angle bracket, which shows its call's state.
-        brackets: lines.slice(headingHeight, bodyEnd).flatMap((line, index) => {
+        brackets: lines.slice(bodyStart, bodyEnd).flatMap((line, index) => {
           const column = line.indexOf("<");
           return column < 0
             ? []
@@ -215,7 +222,7 @@ export function viewport(backend: TerminalBackend, size: Size, noColor = false) 
                 {
                   line: line.trim(),
                   foreground: foreground({
-                    row: title + headingHeight + index,
+                    row: title + bodyStart + index,
                     column: transcriptDivider + 1 + column,
                   }),
                 },

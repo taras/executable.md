@@ -93,7 +93,7 @@
             <Terminal.Key key="Enter" />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="First line." />
-            <Terminal.WaitForText text="└─" at={{row:33,column:38}} as="edge" />
+            <Terminal.WaitForText text="└─" at={{row:32,column:38}} as="edge" />
             <Terminal.WaitForText text="Discard" row={edge.row+1} as="discard" />
             <Terminal.WaitForText text="Submit" at={{row:discard.row,column:discard.column+10}} />
             <Terminal.WaitForText text="Format" at={{row:discard.row,column:discard.column-9}} />
@@ -212,7 +212,7 @@
             <Terminal.Key key="Backspace" />
             <Terminal.WaitForText text="│ Second line." />
             <Terminal.Resize columns={120} rows={30} />
-            <Terminal.WaitForText text="Discard" row={28} />
+            <Terminal.WaitForText text="Discard" row={27} />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
@@ -284,7 +284,7 @@
             <Terminal.Resize columns={120} rows={30} />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Resize columns={72} rows={20} />
-            <Terminal.WaitForText text="Discard" row={18} />
+            <Terminal.WaitForText text="Discard" row={17} />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
@@ -355,7 +355,7 @@
             <Terminal.Resize columns={72} rows={20} />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Resize columns={160} rows={36} />
-            <Terminal.WaitForText text="Discard" row={34} />
+            <Terminal.WaitForText text="Discard" row={33} />
             <Terminal.WaitForText text="New round draft" focused={true} />
             <Terminal.Type text="!" />
             <Terminal.WaitForText text="│ Second line!." />
@@ -994,7 +994,7 @@
           <Terminal.WaitForText text={"│     <Prompt>Review parcel A17."} />
           <Terminal.WaitForText text=" Undo format  " row={discard.row} />
           <Terminal.WaitForText text="Submit" row={discard.row} />
-          <Let as="controls" value={discard.row + 2} />
+          <Let as="controls" value={discard.row + (size[0] === 72 ? 2 : 4)} />
           <Terminal.WaitForText text="Stop" row={controls} />
           <Terminal.WaitForText text="Pause" row={controls} />
           <Terminal.Screenshot name={"format-beside-running-" + size[0]} />

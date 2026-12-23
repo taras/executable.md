@@ -73,8 +73,8 @@
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Parcel 40 weighed." />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
-        <Terminal.WaitForText text="∞  Send" row={29} endOfLine={true} />
-        <Terminal.WaitForText text="└" row={34} />
+        <Terminal.WaitForText text="∞  Send" row={28} endOfLine={true} />
+        <Terminal.WaitForText text="└" row={33} />
         <Terminal.Screenshot name="composer-idle-160x36" />
         <Terminal.Type text="Hold the next parcel." />
         <Terminal.Key key="Enter" />
@@ -83,7 +83,7 @@
           <Terminal.Resize columns={size[0]} rows={size[1]} />
           <Repl.Focus.Message />
           <Repl.Sidekick.ReadComposer as="box" />
-          <AssertEquals actual={box.bottom} expected={size[1] - 2} msg="Nothing sits below the box" />
+          <AssertEquals actual={box.bottom} expected={size[1] - 3} msg="Only the timeline and its divider sit below the box" />
           <Let as="controls" value={box.top - 2} />
           <Terminal.WaitForText text="Stop Sidekick  ∞  Enqueue" row={controls} endOfLine={true} as="actions" />
           <Terminal.WaitForText text="┌" row={controls + 1} />

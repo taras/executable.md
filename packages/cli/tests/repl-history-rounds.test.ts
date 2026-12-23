@@ -283,9 +283,9 @@ function* frame(scene: Scene, state: ReplState): Operation<Observed> {
   const walked = yield* focusWalk(scene, state, start);
   expect(walked.toSorted()).toEqual(controls.toSorted());
 
-  // Nothing stands between the timeline and the panes.
+  // Only the timeline's divider stands between it and the panes.
   expect(observed.keys.filter((key) => key.startsWith("history:"))).toEqual([]);
-  expect(observed.regionOf("box:footer")?.height).toBe(1);
+  expect(observed.regionOf("box:footer")?.height).toBe(2);
 
   const again = yield* presenter.commit(viewOf(scene, state));
   expect(again.keys).toEqual(observed.keys);
@@ -616,10 +616,11 @@ describe("History round controls", () => {
     expect(drawnLabel(presenter, observed, "rail:round:2")).toBe("2 ×");
     expect(drawnLabel(presenter, observed, "rail:round:2")).not.toMatch(/failed/i);
     expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.failure);
-    expect(glyphIn(presenter, observed, "rail:round:1", "✓")).toBe(REPL_PALETTE.success);
-    // Focus on the number does not change what its glyph says.
+    // Focus fills the number, and its glyph takes the ink that reads on that fill.
     yield* focusOn(scene, ranges, "rail:round:2");
-    expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.failure);
+    expect(drawnLabel(presenter, observed, "rail:round:2")).toBe("2 ×");
+    expect(glyphIn(presenter, observed, "rail:round:2", "×")).toBe(REPL_PALETTE.filledInk);
+    expect(glyphIn(presenter, observed, "rail:round:1", "✓")).toBe(REPL_PALETTE.success);
   });
 
   it("shows no outcome for an unfinished latest Round awaiting an answer", function* () {

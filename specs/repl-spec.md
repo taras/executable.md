@@ -703,7 +703,9 @@ screen stops asking for frames.
 ## Choosing a Round from the timeline
 
 The timeline is the last row of the screen: the numbers of the admitted Rounds,
-each followed by a glyph for its outcome. It has no heading. Its only other
+each followed by a glyph for its outcome. At every size a divider across the
+screen stands on the row above it, with or without numbers. An empty cell follows
+each glyph, whichever glyph it is. The timeline has no heading. Its only other
 control is **Answer**, while a Round waits for one. It stays on the screen at
 every size while a new Round is being written, with the same numbers in the same places. With no Round at work the
 numbers use the whole row, and the newest Round ends it on every page. While a
@@ -716,7 +718,8 @@ it. Click a number, or focus it and press Enter, to open that Round's Source.
 The newest number instead returns to the present: it opens the newest Round's own
 reading, from an older Round and from a frozen position alike. The reading pane
 names the Round and its status, the Transcript divider identifies the same Round,
-and the position shows its number out of the current total. The Output tab reads
+and its position shows its number out of the current total where the title row has
+[room for it](#source-and-output-on-the-title-row). The Output tab reads
 the same Round, and Source and Output keep their own scroll. A newer Round can
 finish while an older one is selected. The older reading keeps its address,
 scroll and focus.
@@ -1011,13 +1014,13 @@ Select an entry, open the Bindings tab, and the pane shows that entry's
 **Input**: the ordinary root values it was started with. Choose **Output** above
 the rows to see the complete root data its successful result carried — every
 name, including the ones it inherited and never touched, not only the ones it
-changed. The heading names the entry and the view, so `entry-1 Output` and
-`entry-2 Input` are never mistaken for one another, and each row opens its whole
+changed. The heading names the Round and the view, so `Round 1 output` and
+`Round 2 input` are never mistaken for one another, and each row opens its whole
 value in a drawer of its own.
 
 ```text
 Input   Output
-entry-2 Input
+Round 2 input
 count = 1
 config = {"mode":"draft"}
 kept = "same"
@@ -1820,14 +1823,15 @@ An empty box sends nothing.
 Each of the three columns keeps one blank row above its first heading. It is
 layout space rather than a row of content: it holds no text, reaches no pointer
 and is no stop for Tab, and both passes measure it, so what a column has left
-for its reading is the engine's own remainder after it. Where a column has a
-header band — the Transcript's and the right pane's — the band owns that row and
-paints it with the header's own surface, so the space reads as the top of the
-heading rather than as a strip of the reading pushed down. The sidebar has no
-band and keeps its own surface there. The sidebar's lower `Rounds` heading is
-that column's second reading rather than the top of another column, and takes no
-second gap. The narrow profile routes one outlet, heads no shared column and
-takes no gap at all.
+for its reading is the engine's own remainder after it. The lines between the
+columns run through it. The narrow profile routes one outlet, heads no shared
+column and takes no gap at all.
+
+A divider across the pane lies directly under every row of tabs and every pane
+title, the new Round draft's included, and an open tab's line is drawn on it. A
+title that needs several rows has it under the last of them. It is a row of its
+own: what is under it starts on the next one, and an open question's heading and
+divider take the same two rows. It holds no text and is no target.
 
 The Transcript's name is inset by the same two cells its body is, so the column's
 heading lines up with what it names. The band around it keeps the whole inner
@@ -2199,9 +2203,9 @@ question stays unanswered and an unfinished entry stays unfinished.
 
 | terminal | what it shows |
 | --- | --- |
-| `160x36` and larger | an identity row; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, followed immediately by the timeline on the last row |
+| `160x36` and larger | an identity row, and a blank row below it; Transcript (36 columns), Round reading or its Round editor (54 columns at this width), and Sidekick (70 columns); the drawer layer; the round bar at the base of Round reading, then the timeline's divider, then the timeline on the last row |
 | `120x30` and larger | the same three columns, with widths of 24, 40 and 56 at this size |
-| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher and, on its second row, the line under the open view. The timeline is the final row. The Rounds outlet's round bar, when present, is directly above it. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
+| `72x20` and larger | One full-width routed surface below the top bar, which holds the view switcher and, on its second row, their divider with the open view's line on it. The timeline is the final row, below its divider. The Rounds outlet's round bar, when present, is directly above that divider. The timeline marks the selected Round and every outcome in every outlet, and nothing repeats them above it. The newest number marks a running Round across all three outlets. |
 | smaller than `72x20` | a refusal saying the minimum, that growing the window recovers, and that Escape leaves; it shows nothing else, and offers no control to point at |
 
 The [Sessions and Transcript tabs](#sessions-two-owners-and-which-conversation-you-are-reading)
@@ -2584,14 +2588,14 @@ described as though it had somewhere to be.
 
 Execution action refusals use the top bar. Field refusals stay with their
 fields and Sidekick notices stay in the Sidekick pane. The timeline is the last
-row and follows the round bar directly whenever the bar is visible.
+row, and only its divider stands between it and the round bar.
 
 ## What the screen says the execution is doing
 
 At the wide and medium sizes the top bar holds **XMD REPL** alone, in every
 state. At the narrow size it also holds the view switcher at its right end:
-Sessions, Rounds and Sidekick, in that order, with a line under the view on the
-screen, on a second row that belongs to the bar. The two cells after Sidekick stay free for the mark a waiting question puts
+Sessions, Rounds and Sidekick, in that order. A second row that belongs to the bar
+holds the divider under them, with a line under the view on the screen. The two cells after Sidekick stay free for the mark a waiting question puts
 there, an amber `?` (`#c99a3f`), so the switcher keeps its place whichever view
 is showing and whatever is waiting. It is reached first by Tab and by digit 9,
 while **XMD REPL** stays last in the cycle. The top bar says nothing about a
@@ -2604,13 +2608,21 @@ show **[Permission requested]** on a row above their own tabs,
 because the bar that holds it belongs to the Round pane. The row goes when
 nothing waits. A Round's question adds no row to any view: **Answer** is in the timeline.
 
-What a Round is doing is said once, on the row directly above the Round's
-actions. It names the Round, what it is doing now, and how long that has taken:
+What a Round is doing is said once, on the row above the Round's
+actions. It names the Round, what it is doing now, and how long that has taken.
+Where three panes are drawn, a divider across the pane stands above it and a blank
+row below it:
 
 ```text
+─────────────────────────────────────────────────────
 ● Round 2  git status --short                    12s
+
   + New Round                          Pause   Stop
 ```
+
+A question and an opened event leave all of these rows in view. At 72×20 the row
+stands directly above the actions, with neither. With nothing to say, the row, its
+divider and its blank row are all gone, and only the actions are left.
 
 What it is doing is the active agent tool's own label where a tool call is running,
 otherwise the innermost component being expanded, such as `Checkout › Totals`. A
@@ -2726,7 +2738,7 @@ nothing else has that fill. What is open, chosen or current looks different:
 
 | Control | With focus | Current, without focus |
 | --- | --- | --- |
-| Tab, the narrow view switcher included | Cyan fill, dark bold name | Bright bold name, no fill, and a cyan line on the row below it |
+| Tab, the narrow view switcher included | Cyan fill, dark bold name | Bright bold name, no fill, and a cyan line on the divider below it |
 | Button or link, **Answer**, **Stop** and **Submit** included | Cyan fill, dark bold label | |
 | Round number | Cyan fill, dark bold number | Blue fill, bold number |
 | Row, such as a binding, a todo or a checkbox | Blue fill, bold text, a cyan edge in its first cell | Blue fill |
@@ -3126,10 +3138,20 @@ enough for every reading a badge can hold — including a cleanup wait, which sa
 two things at once — so an element settling cannot reflow the document beside
 it.
 
-In a completed Round or a recorded Sidekick receipt, Source and Output leave one row below their
-equal-width tabs, which holds the line under the open one, and two cells of padding on each side. The first document row
-is two rows below the tabs. Text wraps across the pane interior minus four
+In a completed Round or a recorded Sidekick receipt, the document has two cells of
+padding on each side, and its first row is two rows below the Source and Output
+tabs, under the divider. Text wraps across the pane interior minus four
 cells. The pane boundaries enclose the document and the tab labels identify it.
+
+### Source and Output on the title row
+
+Source and Output end the row that names the Round, each as wide as its name with
+three blank cells between them, and only those cells answer a click. A Round's
+title gives way to them. It drops the position first, then says the outcome
+in fewer cells: `Round 12 · ✓ completed`, then `Round 12 ✓ completed`, then
+`Round 12 ✓`. So at 120×30 a failed Round reads `Round 12 × failed` beside them
+and a completed one reads `Round 12 ✓`. A receipt whose own links
+do not fit beside its title puts them, and then the tabs, on rows below it.
 
 Source displays the in-process formatter’s indentation and XMD syntax colors.
 Copying selects the corresponding admitted text, including its original

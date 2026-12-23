@@ -8,7 +8,7 @@
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="kept-message" />
       <Terminal.WaitForText text="  XMD REPL" at={{row:0,column:1}} endOfLine={true} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} />
       <Terminal.WaitForText text="Rounds" present={false} />
       <Terminal.Screenshot name={"top-bar-" + size.join("x")} />
     </Each>
@@ -29,7 +29,7 @@
     <Terminal.WaitForText text="Rounds" bold={true} at={{row:0,column:rounds.column}} />
     <Terminal.WaitForText text="Sidekick" row={0} bold={true} present={false} />
     <Terminal.WaitForText text="› No Round yet" row={2} />
-    <Terminal.WaitForText text="+ New Round" row={18} />
+    <Terminal.WaitForText text="+ New Round" row={17} />
     <Terminal.Screenshot name="top-bar-72x20-rounds" />
     <Terminal.Click at={sessions} />
     <Terminal.WaitForText text="Sessions" bold={true} at={{row:0,column:sessions.column}} />
@@ -60,7 +60,7 @@
     {/* The Draft shortcut goes to Rounds, where the link opens the editor */}
     <Repl.Focus.Draft />
     <Terminal.WaitForText text="Rounds" bold={true} row={0} />
-    <Terminal.WaitForText text="+ New Round" row={18} focused={true} />
+    <Terminal.WaitForText text="+ New Round" row={17} focused={true} />
     <Terminal.Key key="Enter" />
     <Terminal.WaitForText text="New round draft" focused={true} />
     <Terminal.Type text="<Output>Parcels counted</Output>" />
@@ -71,12 +71,12 @@
     <Terminal.Screenshot name="round-created-72x20" />
 
     {/* By pointer, and back without starting a Round */}
-    <Terminal.WaitForText text="+ New Round" row={18} as="link" />
+    <Terminal.WaitForText text="+ New Round" row={17} as="link" />
     <Terminal.Click at={link} />
     <Terminal.WaitForText text="New round draft" focused={true} />
     <Terminal.WaitForText text="Discard" as="discard" />
     <Terminal.Click at={discard} />
-    <Terminal.WaitForText text="+ New Round" row={18} />
+    <Terminal.WaitForText text="+ New Round" row={17} />
     <Terminal.Click at={sidekick} />
     <Terminal.WaitForText text="SIDEKICK" row={2} />
     <Terminal.WaitForText text="+ New Round" present={false} />

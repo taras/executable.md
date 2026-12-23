@@ -3,7 +3,7 @@
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
   <Test name={"Focus looks different from the open tab, the current row and the current Round at " + size.join("x")} timeout="90s">
     <Let as="last" value={size[1] - 1} />
-    <Let as="tabs" value={size[0] === 72 ? 2 : 1} />
+    <Let as="tabs" value={2} />
     <Let as="answer" value={{row:size[1]-1,column:size[0]-8}} />
     <XMD.Repl columns={size[0]} rows={size[1]} waitTimeout="15s">
       <Repl.Focus.Draft />
@@ -81,7 +81,7 @@
 <Each in={[[160,36],[120,30],[72,20]]} let="size">
   <Test name={"With NO_COLOR the focused label is underlined and nothing moves at " + size.join("x")} timeout="90s">
     <Let as="last" value={size[1] - 1} />
-    <Let as="tabs" value={size[0] === 72 ? 2 : 1} />
+    <Let as="tabs" value={2} />
     <Let as="answer" value={{row:size[1]-1,column:size[0]-8}} />
     <XMD.Repl columns={size[0]} rows={size[1]} noColor={true} waitTimeout="15s">
       <Repl.Focus.Draft />

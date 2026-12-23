@@ -278,7 +278,7 @@
         <AssertEquals actual={closed.exitCode} expected={0} />
         <AssertEquals actual={closed.location.split("?").slice(1)} expected={["draft=Round%20draft%20%26%3F%3D"]} />
         <XMD.Repl resume={closed.resume} sidekick-agent={agent} expectExit={branch.clean} as="afterRemoval">
-          <Terminal.WaitForText text="SIDEKICK" row={1} />
+          <Terminal.WaitForText text="SIDEKICK" row={2} />
           <Terminal.WaitForText text={"Round draft &?="} />
           <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
           <Terminal.Click at={details} />
@@ -326,7 +326,7 @@
           <AssertEquals actual={afterRemoval.location} expected={closed.location} />
         </If>
         <XMD.Repl resume={branch.clean ? afterRemoval.resume : closed.resume}>
-          <Terminal.WaitForText text="SIDEKICK" row={1} />
+          <Terminal.WaitForText text="SIDEKICK" row={2} />
           <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
           <Terminal.Click at={details} />
           <Terminal.WaitForText text={closed.location.split("/")[3]} />
@@ -498,9 +498,9 @@
       <Terminal.Key key="Ctrl+J" />
       <Terminal.Type text="TODO draft B" />
       <Terminal.WaitForText text="No messages yet." />
-      <Terminal.WaitForText text="TODO 1" row={1} as="todo" />
+      <Terminal.WaitForText text="TODO 1" row={2} as="todo" />
       <Terminal.Click at={todo} />
-      <Terminal.WaitForText text="TODO 1" row={1} bold={true} />
+      <Terminal.WaitForText text="TODO 1" row={2} bold={true} />
       <Terminal.WaitForText text="☐ Run the checkout tests" />
 
       <Repl.Focus.Todo />
@@ -519,13 +519,13 @@
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="TODO draft B!" at={second} />
       </Terminal.Region>
-      <Terminal.WaitForText text="TODO 1" row={1} bold={true} />
+      <Terminal.WaitForText text="TODO 1" row={2} bold={true} />
       <Terminal.WaitForText text="☐ Run the checkout tests" />
       <Terminal.Screenshot name="todo-composer-edited" />
 
-      <Terminal.WaitForText text="SIDEKICK" row={1} as="sidekick" />
+      <Terminal.WaitForText text="SIDEKICK" row={2} as="sidekick" />
       <Terminal.Click at={sidekick} />
-      <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
       <Terminal.Region name="sidekick-composer">
         <Terminal.WaitForText text="TODO draft A." row={second.row - 1} />
         <Terminal.WaitForText text="TODO draft B!" at={second} />
@@ -566,7 +566,7 @@
       <Terminal.WaitForText text="No messages yet." />
       <Terminal.Screenshot name="message-resize-narrow-continued" />
       <Terminal.Resize columns={160} rows={36} />
-      <Terminal.WaitForText text="Transcript" row={1} />
+      <Terminal.WaitForText text="Transcript" row={2} />
       <Terminal.Region name="sidekick-composer" focused={true}>
         <Terminal.WaitForText text="Resize witness B!" as="second" />
         <Terminal.WaitForText text="Resize witness A." row={second.row - 1} />
@@ -1175,8 +1175,8 @@ before allowing their replies to stream.
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} as="chatTab" />
+        <Terminal.WaitForText text="Activity" row={2} present={false} />
         <Repl.Focus.Message />
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
@@ -1239,8 +1239,8 @@ before allowing their replies to stream.
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} as="chatTab" />
+        <Terminal.WaitForText text="Activity" row={2} present={false} />
         <Repl.Focus.Message />
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
@@ -1269,7 +1269,7 @@ before allowing their replies to stream.
         <File path="shell-enter">release</File>
         <Terminal.WaitForText text="Round › Shell · 0s" at={{row: work.row + 1, column: work.column}} endOfLine={true} />
         <Terminal.Resize columns={160} rows={160} />
-        <Terminal.WaitForText text="› Round 1" row={1} as="heading" />
+        <Terminal.WaitForText text="› Round 1" row={2} as="heading" />
         <Terminal.Click at={heading} />
         <File path="clock-5">advance</File>
         <Terminal.WaitForText text="Round › Shell · 3s" />
@@ -1284,7 +1284,7 @@ before allowing their replies to stream.
         <Terminal.WaitForText text="ARGUMENT_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.WaitForText text="OUTPUT_WITNESS" row={narrowShell.row} present={false} />
         <Terminal.Resize columns={160} rows={36} />
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Round › Shell · 3s"} at={{row: work.row + 1, column: earlierBefore.column}} endOfLine={true} />
@@ -1315,8 +1315,8 @@ before allowing their replies to stream.
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={160} rows={36} scenario={fixtures + "/detailed-activity.md"} plugins={[fixtures + "/detailed-activity.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} as="chatTab" />
-        <Terminal.WaitForText text="Activity" row={1} present={false} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} as="chatTab" />
+        <Terminal.WaitForText text="Activity" row={2} present={false} />
         <Repl.Focus.Message />
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
@@ -1370,7 +1370,7 @@ before allowing their replies to stream.
         <File path="clock-8">advance</File>
         <Terminal.WaitForText text="Agent (codex) › Session (review notes) › Prompt › Shell · 3s" at={{row: work.row + 2, column: work.column}} endOfLine={true} as="line" />
         <Terminal.WaitForText text={"│" + " ".repeat(work.column - earlierBefore.column - 1) + "Agent (codex) › Session (review notes) › Prompt › Shell · 3s"} at={{row: line.row, column: earlierBefore.column}} endOfLine={true} />
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.Screenshot name="activity-provider-shell" />
@@ -1403,7 +1403,7 @@ before allowing their replies to stream.
   <TempDir>
     <XMD.Build checkout={checkout}>
       <XMD.Repl columns={160} rows={36} scenario={fixtures + "/review-hold.md"} plugins={[fixtures + "/review-hold.ts"]}>
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
         <Repl.Focus.Message />
         <Terminal.Type text="First question." />
         <Terminal.Key key="Enter" />
@@ -1440,7 +1440,7 @@ before allowing their replies to stream.
         ```
 
         <Terminal.Screenshot name="activity-response-held-at-3s" />
-        <Terminal.WaitForText text="SIDEKICK" row={1} bold={true} />
+        <Terminal.WaitForText text="SIDEKICK" row={2} bold={true} />
         <Terminal.WaitForText text="│[U] First question." at={questionBefore} endOfLine={true} />
         <Terminal.WaitForText text="│   [S] Earlier reply" at={earlierBefore} endOfLine={true} />
         <Terminal.WaitForText text="(preview): Checking now" as="comment" />
@@ -1952,7 +1952,7 @@ before allowing their replies to stream.
             <Terminal.WaitForText text={closed.location.split("/")[3]} />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="Exit REPL" present={false} />
-            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.WaitForText text="SIDEKICK" row={2} />
             <Terminal.Region name="sidekick-composer"><Terminal.WaitForText text="Draft gamma." /></Terminal.Region>
             <Terminal.WaitForText text="[U] Receipt alpha." as="first" />
             <Terminal.WaitForText text="[U] Tax beta." row={first.row + 1} />
@@ -2008,7 +2008,7 @@ before allowing their replies to stream.
             <ReplBench.SidekickProvider.Requests method="session/prompt" as="afterThirdLaunch" />
             <AssertEquals actual={afterThirdLaunch.map(m => m.payload)} expected={["Hello World!", ...questions]} />
             <AssertEquals actual={retained} expected={["Hello World!", ...questions]} />
-            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.WaitForText text="SIDEKICK" row={2} />
             <Terminal.WaitForText text="[Resume queue]" present={false} />
             <Terminal.WaitForText text="XMD REPL" row={0} as="details" />
             <Terminal.Click at={details} />
@@ -2176,7 +2176,7 @@ the sent draft and show one pending message, with a spinner and elapsed time.
           <Terminal.Click at={submit} />
           <Terminal.WaitForText text="1 ✓" />
           <Terminal.WaitForText text="Source" as="tab" />
-          <Terminal.WaitForText text="Output" at={{row:tab.row,column:size.left+Math.floor((size.width+4)/2)}} />
+          <Terminal.WaitForText text="Output" at={{row:tab.row,column:tab.column+9}} />
           <Terminal.WaitForText text="━━━━━━" row={tab.row+1} />
           <Terminal.WaitForText text="Parcel manifest" at={{row:tab.row+2,column:size.left}} bold={true} />
           <Terminal.WaitForText text="A17 ready for pickup." at={{row:tab.row+4,column:size.left}} />
@@ -2275,14 +2275,14 @@ the sent draft and show one pending message, with a spinner and elapsed time.
         <Terminal.Click at={tab} />
         <Terminal.WaitForText text="BINDINGS" as="bindings" />
         <Terminal.Click at={bindings} />
-        <Terminal.WaitForText text="entry-1 Input" />
+        <Terminal.WaitForText text="Round 1 input" />
         <Terminal.Screenshot name="round-source" />
         <Terminal.WaitForText text="<Output>" />
         <Terminal.Key key="Ctrl+C" />
       </XMD.Repl>
       <AssertStringIncludes actual={source.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=source&right=bindings" />
       <XMD.Repl resume={source.resume} expectExit={true} as="output">
-        <Terminal.WaitForText text="entry-1 Input" />
+        <Terminal.WaitForText text="Round 1 input" />
         <Terminal.WaitForText text="<Output>" />
         <Terminal.WaitForText text="Source" as="sourceTab" />
         <Terminal.WaitForText text="Output" row={sourceTab.row} as="tab" />
@@ -2298,12 +2298,12 @@ the sent draft and show one pending message, with a spinner and elapsed time.
       </XMD.Repl>
       <AssertStringIncludes actual={output.location} expected="/entries/entry-1?draft=Check%20the%20parcel%20count.&view=output&right=bindings" />
       <XMD.Repl resume={output.resume} expectExit={true} as="editor">
-        <Terminal.WaitForText text="entry-1 Input" />
+        <Terminal.WaitForText text="Round 1 input" />
         <Terminal.WaitForText text="Dispatch receipt:" />
         <Terminal.WaitForText text="<Output>" present={false} />
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Sessions" row={0} />
-        <Terminal.WaitForText text="Source" row={3} as="sourceTab" />
+        <Terminal.WaitForText text="Source" row={2} as="sourceTab" />
         <Terminal.Click at={sourceTab} />
         <Terminal.WaitForText text="<Output>Dispatch receipt:" />
         <Terminal.Screenshot name="round-source-narrow" />
@@ -3256,7 +3256,7 @@ waiting in Submit.
             <Terminal.WaitForText text={closed.location.split("/")[3]} />
             <Terminal.Key key="Escape" />
             <Terminal.WaitForText text="Exit REPL" present={false} />
-            <Terminal.WaitForText text="SIDEKICK" row={1} />
+            <Terminal.WaitForText text="SIDEKICK" row={2} />
             <Terminal.Screenshot name={path === "Control-C" ? "restored-client-interrupt" : "restored-client"} as="frame" />
             <File path="frame-path">{frame}</File>
             ```sh exec

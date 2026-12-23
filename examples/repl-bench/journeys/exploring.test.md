@@ -80,6 +80,8 @@
       <Terminal.WaitForText text="[S] Explored" row={reply.row + 2} />
       <Terminal.WaitForText text="↳ Ran REPL.Bindings" row={reply.row + 3} />
       <AssertEquals actual={round.row > reply.row + 3} expected={true} />
+      {/* The first group's heading is one row above the chat */}
+      <Terminal.Scroll at={reply} delta={-1} />
       <Terminal.WaitForText text="[S] Explored" count={3} />
       <Terminal.Screenshot name="explored-boundaries-160x36" />
     </XMD.Repl>

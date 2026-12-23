@@ -479,7 +479,7 @@ describe("REPL layout: the profiles this product supports", () => {
       const observed = yield* presenter.commit(viewOf(model, size));
       expect(observed.committed.manifest.profile).toBe(profile);
       const bounds = (id: string): ReplBounds | undefined => observed.regionOf(id);
-      // The narrow top bar has a second row, for the line under the open view.
+      // The narrow top bar has a second row, for the divider under its tabs.
       const top = profile === "narrow" ? 2 : 1;
       expect(bounds("box:identity")).toEqual({
         x: 0,
@@ -491,7 +491,7 @@ describe("REPL layout: the profiles this product supports", () => {
         x: 0,
         y: top,
         width: size.columns,
-        height: size.rows - 1 - top,
+        height: size.rows - 2 - top,
       });
       expect(bounds("box:guidance")).toBeUndefined();
       expect(bounds("box:history")).toEqual({
@@ -500,7 +500,7 @@ describe("REPL layout: the profiles this product supports", () => {
         width: size.columns,
         height: 1,
       });
-      expect(bounds("box:round-bar")?.y).toBe(size.rows - 2);
+      expect(bounds("box:round-bar")?.y).toBe(size.rows - 3);
       expect(observed.boundsOf("footer:input")).toBeUndefined();
     }
 
@@ -509,17 +509,17 @@ describe("REPL layout: the profiles this product supports", () => {
     expect(wide.regionOf("box:sidebar")).toMatchObject({
       x: 0,
       width: 36,
-      height: 34,
+      height: 33,
     });
     expect(wide.regionOf("box:transcript")).toMatchObject({
       x: 36,
       width: 54,
-      height: 34,
+      height: 33,
     });
     expect(wide.regionOf("box:inspection")).toMatchObject({
       x: 90,
       width: 70,
-      height: 34,
+      height: 33,
     });
     expect(wide.regionOf("box:round-bar")?.height).toBe(1);
   });
@@ -1349,7 +1349,7 @@ describe("Owned footer, History and single-field inventory", () => {
     expect(location.value.draft).toBe(source);
   });
 
-  it("UI1/UI5: the round bar touches the timeline and the header stays quiet", function* () {
+  it("UI1/UI5: a divider parts the round bar from the timeline and the header stays quiet", function* () {
     const model = yield* entriesModel(1);
     const presenter = yield* usePresenter(NARROW);
     const observed = yield* presenter.commit(viewOf(model, NARROW));
@@ -1365,7 +1365,7 @@ describe("Owned footer, History and single-field inventory", () => {
     ) {
       throw new Error("the footer lost one of its surfaces");
     }
-    expect(input.y + input.height).toBe(history.y);
+    expect(input.y + input.height).toBe(history.y - 1);
     expect(guidance.y).toBeLessThan(history.y);
     expect(repl.y).toBe(guidance.y);
     expect(history.y).toBe(NARROW.rows - 1);

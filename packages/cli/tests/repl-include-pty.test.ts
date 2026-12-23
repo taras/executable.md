@@ -140,7 +140,7 @@ function* refused(pty: Pty, history: string, name: string): Operation<void> {
     const bar = screen.findIndex((row) => row.includes("Discard") && row.includes("Submit"));
     if (
       bar >= 0 &&
-      /^\s*(?:\d+ \S\s*)*$/.test(screen[bar + 1] ?? "") &&
+      /^\s*(?:\d+ \S\s*)*$/.test(screen[bar + 2] ?? "") &&
       (yield* pty.focused()).some((one) => one.text.includes("New round draft")) &&
       screen.some((row) => /│ *Executable Markdown *│/.test(row)) &&
       identityQuiet(screen) &&
@@ -378,9 +378,9 @@ describe("REPL sequential source owners through a real terminal (#976)", () => {
     function* inspectRound(pty: Pty): Operation<void> {
       yield* showing(pty, "first/second", ACT_MS);
       // The entry's own result is its Output; the pane opens on its Input.
-      yield* showing(pty, "entry-1 Input", ACT_MS);
+      yield* showing(pty, "Round 1 input", ACT_MS);
       yield* activateInBindings(pty, "Output");
-      yield* showing(pty, "entry-1 Output", ACT_MS);
+      yield* showing(pty, "Round 1 output", ACT_MS);
       for (const name of ["first", "second"]) {
         yield* activateInBindings(pty, name);
         yield* showing(pty, "[close]", ACT_MS);

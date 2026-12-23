@@ -21,7 +21,7 @@
       <Terminal.Type text="message-kept" />
       <Terminal.WaitForText text="message-kept" as="message" />
 
-      <Terminal.WaitForText text="Transcript" row={1} as="transcriptTab" />
+      <Terminal.WaitForText text="Transcript" row={2} as="transcriptTab" />
       <Terminal.Click at={transcriptTab} />
       <Terminal.Region name="transcript">
         <Terminal.WaitForText text="[A] [north] turn-12" as="tail" />

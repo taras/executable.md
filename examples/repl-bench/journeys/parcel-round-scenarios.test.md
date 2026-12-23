@@ -2,7 +2,7 @@
   <TempDir>
     <XMD.Repl columns={160} rows={36} waitTimeout="5s">
       <Terminal.Screenshot name="conversation-tabs" />
-      <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+      <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
       <Terminal.Click at={sessions} />
       <Terminal.WaitForText text="Transcript" row={sessions.row} />
       <Terminal.WaitForText text="All sessions" present={false} />
@@ -18,7 +18,7 @@
     <Let as="captures">
       <XMD.Build checkout={checkout}>
         <TempDir>
-          <Terminal columns={160} rows={36}>
+          <Terminal columns={160} rows={38}>
             <XMD.Repl sidekick-agent={checkout+"/examples/repl-bench/fixtures/parcel-private.md"} expectExit={true} as="seed">
               <XMD.Repl.SidekickPrompt text="Keep the loading code private." />
               <Terminal.WaitForText text="Private loading code confirmed." />
@@ -34,7 +34,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -78,7 +78,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -140,7 +140,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -205,7 +205,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -215,7 +215,7 @@
               <Terminal.WaitForText text="479" column={3} as="last" />
               <Terminal.Click at={last} />
               <Terminal.WaitForText text="Dispatch receipt signed." />
-              <Terminal.WaitForText text="Transcript" row={1} as="feed" />
+              <Terminal.WaitForText text="Transcript" row={2} as="feed" />
               <Terminal.Click at={feed} />
               <Terminal.WaitForText text="[A] north Prepare the final" />
               <Terminal.WaitForText text="479" column={3} as="latest" />
@@ -264,7 +264,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -320,7 +320,7 @@
             <XMD.Repl resume={seed.resume} plugins={[checkout+"/examples/repl-bench/fixtures/parcel-provider.ts"]} waitTimeout="20s">
               <Terminal.WaitForText text="479 ✓" />
               <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="475" column={3} as="group" />
@@ -395,7 +395,7 @@
                 <Terminal.WaitForText text="The dispatch label matches" present={false} />
               </Terminal.Region>
               <Terminal.Screenshot name="message-spacing" as="spacing" />
-              <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
+              <Terminal.WaitForText text="Sessions" row={2} as="sessions" />
               <Terminal.Click at={sessions} />
               <Terminal.WaitForText text="Claude · label proof" />
               <Terminal.WaitForText text="477" column={3} as="failed" />

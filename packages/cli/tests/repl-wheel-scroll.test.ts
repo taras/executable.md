@@ -299,7 +299,7 @@ describe("wheel real consumers", () => {
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* page.until("binding views", (one) => one.shows("entry-1 Input"));
+    yield* page.until("binding views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
     yield* page.until("binding opener", (one) => one.shows("retained ="));
     yield* page.press("retained =");
@@ -342,7 +342,7 @@ describe("wheel real consumers", () => {
     yield* chooseInlineRound(page, 1);
     yield* page.press("BINDINGS");
     // The entry's own result is its Output; the pane opens on its Input.
-    yield* page.until("string views", (one) => one.shows("entry-1 Input"));
+    yield* page.until("string views", (one) => one.shows("Round 1 input"));
     yield* page.press("Output", SIDEKICK_PANE);
     yield* page.until("string opener", (one) => one.shows("retained ="));
     yield* page.press("retained =");

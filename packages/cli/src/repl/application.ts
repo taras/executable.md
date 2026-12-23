@@ -123,7 +123,11 @@ import {
   roundFooterWidth,
   WORKSPACE_LIST_GUTTER,
   workspaceQueueRows,
+  workspaceActivitySpacing,
+  workspaceBarRows,
   workspaceBodyRows,
+  WORKSPACE_HISTORY_ROWS,
+  workspaceHeadingGap,
   workspaceTopRows,
   DRAWER_INSET,
   formRowProps,
@@ -8586,13 +8590,7 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const receipt = selectedReceipt(view);
   if (inspectable && (model.entries.length > 0 || receipt !== undefined)) {
     const entry = workspaceEntry(view);
-    if (
-      workspace !== undefined &&
-      (entry?.terminal !== undefined || receipt !== undefined) &&
-      view.roundDocument?.inspection === undefined &&
-      !state.draftOpen &&
-      state.route.scopes.length <= 1
-    ) {
+    if (roundTabsShown(view)) {
       for (const tab of ["source", "output"] as const) {
         const active = state.route.step === undefined && (state.route.tab ?? "output") === tab;
         items.push(
@@ -9045,8 +9043,8 @@ function entryBindingRows(
       "bindings-view:heading",
       fitControl(
         [
-          { text: entry.key, elide: true },
-          { text: ` ${bindingsViewName(chosen)}`, keep: true },
+          { text: `Round ${entry.order}`, elide: true },
+          { text: ` ${bindingsViewName(chosen).toLowerCase()}`, keep: true },
         ],
         width,
       ),
@@ -10711,20 +10709,25 @@ function inspectionRect(view: ReplView, kind?: ReplInspection["kind"]): ReplBoun
   const width = workspaceWorkWidth(size);
   // An inspection stands over the reading and leaves the Round's status and
   // actions below it in view.
-  const below = 1 + (roundStatusShown(view) ? 1 : 0);
+  const below = 1 + (roundStatusShown(view) ? 1 + workspaceActivitySpacing(size) : 0);
   if (x !== undefined && width !== undefined) {
-    return { x, y: 1, width, height: size.rows - 2 - below };
+    return { x, y: workspaceTopRows(size), width, height: workspaceBodyRows(size) - below };
   }
   if (kind === "event") {
     return {
       x: 0,
-      y: workspaceTopRows(size) + 1,
+      y: workspaceTopRows(size),
       width: size.columns,
-      height: Math.max(4, workspaceBodyRows(size) - 1 - below),
+      height: Math.max(4, workspaceBodyRows(size) - below),
     };
   }
   const height = Math.floor(size.rows * 0.6);
-  return { x: 0, y: size.rows - height - 1, width: size.columns, height };
+  return {
+    x: 0,
+    y: size.rows - height - WORKSPACE_HISTORY_ROWS,
+    width: size.columns,
+    height,
+  };
 }
 
 /**
@@ -16883,10 +16886,14 @@ function workspaceHeadings(
     }
     return items;
   }
+  // The cells the ways back take: a label's blank cells and the gap after it count
+  // with its characters.
+  let returns = 0;
   if (
     view.state.receiptReturn !== undefined &&
     view.state.receiptReturn.entry === view.state.route.scopes[0]
   ) {
+    returns += "‹ Back to receipt".length + 3;
     items.push(
       row("work:receipt:back", "‹ Back to receipt", { select: "receipt-back" }, styleOf("action"), {
         inline: true,
@@ -16894,6 +16901,7 @@ function workspaceHeadings(
     );
   }
   if (view.state.conversationReturn !== undefined && view.state.inspection?.kind !== "event") {
+    returns += "‹ Back".length + 3;
     items.push(
       row("work:back", "‹ Back", { select: "return-from-conversation" }, styleOf("action"), {
         inline: true,
@@ -16937,11 +16945,50 @@ function workspaceHeadings(
     names[0] = `Round ${entry.order} · running`;
   }
   const separator = " › ";
+  // Source and Output share this row, so the title says as much of the Round's
+  // outcome as they leave room for. The timeline says all of it.
+  const beside = roundTabsShown(view) ? shown.width : undefined;
+  // A label has a blank cell on each side, and a separator starts with its own.
+  const fits = (name: string, state = "", leading = separator.length): boolean =>
+    beside === undefined ||
+    returns +
+      leading +
+      name.length +
+      1 +
+      (state === "" ? 0 : state.length + 2) +
+      ROUND_TABS_CELLS <=
+      beside;
+  let first = separator.trimStart();
   if (trail && shown.width !== undefined) {
     const room = Math.max(1, shown.width - LABEL_ROOM - separator.length);
     for (let at = 0; at < names.length; at++) {
       names[at] = elided(names[at], room);
     }
+  }
+  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
+  // The footer says the Round is running. The header offers Follow only to a
+  // reader who has stopped following: one inspecting a definition or holding
+  // an older line by scrolling.
+  const runningControl = head && state.style.role === "lifecycle-active" && !followingLive(view);
+  const completed =
+    head &&
+    entry.terminal?.status === "ok" &&
+    (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
+  let position = readingRound
+    ? `${entry.order}/${view.model.entries.length}`
+    : completed
+      ? "completed"
+      : roundStateWord(state);
+  if (!fits(names[0], position)) {
+    if (!readingRound || !fits(names[0])) {
+      const outcome = state.word.toLowerCase();
+      const title = `Round ${entry.order}`;
+      const said = `${title} ${outcome}`;
+      const alone = !fits(said) && fits(said, "", 1);
+      first = alone ? "" : first;
+      names[0] = alone || fits(said) ? said : `${title} ${outcome.slice(0, 1)}`;
+    }
+    position = "";
   }
   // Each name with the separator that leads to it. The separator is stated once,
   // on the part it leads to, and the single space after it is the one this row
@@ -16949,10 +16996,11 @@ function workspaceHeadings(
   // string this row has always said, and nothing of it is spelled twice.
   const spelled = (at: number): { text: string; runs: readonly ReplTokenRun[] } => {
     const last = at === names.length - 1;
+    const leading = at === 0 ? first : separator.trimStart();
     return {
-      text: `${separator.trimStart()}${names[at]}`,
+      text: `${leading}${names[at]}`,
       runs: tokenRuns([
-        { text: separator.trimStart(), token: "punctuation" },
+        { text: leading, token: "punctuation" },
         { text: names[at], token: last ? "xmd-tag" : "metadata" },
       ]),
     };
@@ -16987,18 +17035,6 @@ function workspaceHeadings(
       { inline: true, claim: focusClaim(view), runs: innermost.runs },
     ),
   );
-  const position = readingRound
-    ? `${entry.order}/${view.model.entries.length}`
-    : roundStateWord(state);
-  const head = view.state.route.at === undefined && entry.key === view.model.entries.at(-1)?.key;
-  // The footer says the Round is running. The header offers Follow only to a
-  // reader who has stopped following: one inspecting a definition or holding
-  // an older line by scrolling.
-  const runningControl = head && state.style.role === "lifecycle-active" && !followingLive(view);
-  const completed =
-    head &&
-    entry.terminal?.status === "ok" &&
-    (view.roundDocument?.inspection !== undefined || entry.key === view.state.humanRound);
   if (runningControl || (completed && view.roundDocument?.inspection !== undefined)) {
     items.push(
       row(
@@ -17011,13 +17047,28 @@ function workspaceHeadings(
         { button: true },
       ),
     );
-  } else if (!(head && state.style.role === "lifecycle-active")) {
-    items.push(
-      line("work:state", completed && !readingRound ? "completed" : position, state.style),
-    );
+  } else if (position !== "" && !(head && state.style.role === "lifecycle-active")) {
+    items.push(line("work:state", position, state.style));
   }
   return items;
 }
+
+/** Whether the Round pane's title row offers the reading's Source and Output. */
+function roundTabsShown(view: ReplView): boolean {
+  return (
+    staged(view) !== undefined &&
+    (workspaceEntry(view)?.terminal !== undefined || selectedReceipt(view) !== undefined) &&
+    view.roundDocument?.inspection === undefined &&
+    !view.state.draftOpen &&
+    view.state.route.scopes.length <= 1
+  );
+}
+
+/** How far apart Source and Output sit. */
+const ROUND_TAB_GAP = 1;
+
+/** The cells Source and Output take, each with a blank cell on both sides. */
+const ROUND_TABS_CELLS = " Source ".length + ROUND_TAB_GAP + " Output ".length;
 
 /**
  * Whether the live Round reading is following its current instruction.
@@ -18481,7 +18532,7 @@ const WORKSPACE_HEADERS: readonly {
     id: "work",
     gap: 1,
     left: Object.freeze(["work:back", "work:crumb:*", "work:crumbs"]),
-    right: Object.freeze(["work:state", "work:follow", "work:receipt:*"]),
+    right: Object.freeze(["work:state", "work:follow", "work:receipt:*", "round-tab:*"]),
   }),
   Object.freeze({
     id: "conversation",
@@ -18519,39 +18570,47 @@ function singleCells(text: string): boolean {
   return /^[ -~]*$/.test(text);
 }
 
-/** The cells in front of the Round pane's `Source` tab. */
-const ROUND_TAB_INSET = BODY_GUTTER - 1;
-
 /** The keys of the Round pane's own buttons, below its reading. */
 const ROUND_BUTTONS: ReadonlySet<string> = new Set(["draft:new", "draft:pause", "draft:stop"]);
 
 /**
- * The line under the open one of a row of tabs, `room` cells into that row.
+ * The divider under a row of tabs or a pane's title, `width` cells across.
  *
- * It takes the row below the tabs, so the label above it is free to show focus.
+ * The open tab's line is drawn on it, starting `inset` cells in for the first
+ * of `tabs`. It takes the row below them, so the label above it is free to show
+ * focus.
  */
-function openTabLine(
+function headingDivider(
   id: string,
   region: ReplRegion | undefined,
-  tabs: readonly { readonly text: string; readonly style: ReplRowStyle | undefined }[],
-  gap: (at: number) => number,
-  inset: number,
+  width: number,
+  tabs: readonly { readonly text: string; readonly style: ReplRowStyle | undefined }[] = [],
+  gap: (at: number) => number = () => 0,
+  inset = 0,
 ): ReplBox {
   let before = inset;
-  let text = "";
+  let open = "";
   for (const [at, tab] of tabs.entries()) {
     if (tab.style?.selected === true) {
-      text = " ".repeat(before + 1) + "━".repeat(tab.text.trim().length);
+      before += 1;
+      open = "━".repeat(tab.text.trim().length);
       break;
     }
     before += tab.text.length + gap(at);
   }
+  const lead = open === "" ? width : Math.min(width, before);
+  const parts = tokenRuns([
+    { text: "─".repeat(lead), token: "divider" },
+    { text: open, token: "tab-line" },
+    { text: "─".repeat(Math.max(0, width - lead - open.length)), token: "divider" },
+  ]);
   return box({
     id,
     ...(region === undefined ? {} : { region }),
-    props: statedPartProps(text.length),
-    text,
-    style: styleOf("tab-line"),
+    props: statedPartProps(width),
+    text: parts.map((one) => one.text).join(""),
+    style: styleOf("divider"),
+    runs: parts,
   });
 }
 
@@ -18722,6 +18781,7 @@ export function workspaceHeaderLines(
     }
     const left = said(leftKeys, header.gap);
     const right = said(rightKeys, header.gap);
+    const roundTabs = rightKeys.some((key) => key.startsWith("round-tab:"));
     if (room < 1) {
       continue;
     }
@@ -18732,7 +18792,8 @@ export function workspaceHeaderLines(
       // both sides of that spacer. A text that counted one of them would say a
       // row fits in the one case where it is exactly one gap too wide, and the
       // engine would then squeeze a fitted label onto a fraction of a cell.
-      text: `${left}${" ".repeat(header.gap * 2)}${right}`,
+      // Source and Output keep blank cells of their own at both ends.
+      text: `${left}${" ".repeat(roundTabs ? 0 : header.gap * 2)}${right}`,
       room,
     });
   }
@@ -18870,17 +18931,41 @@ function workspacePresentation(input: {
    * second row is a row of this pane, which is what makes it measured rather
    * than an overlay.
    */
-  const headerRows = (id: string, region: ReplRegion, surface: number): readonly ReplBox[] => {
+  const headerRows = (
+    id: string,
+    region: ReplRegion,
+    surface: number,
+    inside = 0,
+  ): readonly ReplBox[] => {
     const rows = headerParts(id, region, surface);
-    if (rows.length === 0 || (id !== "transcript" && id !== "conversation")) {
+    if (rows.length === 0) {
+      return rows;
+    }
+    if (id === "work") {
+      // The tabs end the last of its rows, however many the title takes.
+      const tabs = of("round-tabs");
+      return [
+        ...rows,
+        headingDivider(
+          `${rows[0].id}:open`,
+          region,
+          inside,
+          tabs,
+          () => ROUND_TAB_GAP,
+          inside - WORKSPACE_LIST_GUTTER - ROUND_TABS_CELLS,
+        ),
+      ];
+    }
+    if (id !== "transcript" && id !== "conversation") {
       return rows;
     }
     const spec = WORKSPACE_HEADERS.find((one) => one.id === id);
     const tabs = headerKeysOf(spec?.left ?? [], candidates).flatMap(byKey);
     const asking = id === "conversation" && tabs.length > 1 && askingOutOfSight(view);
-    const line = openTabLine(
+    const line = headingDivider(
       `${rows[0].id}:open`,
       region,
+      inside,
       tabs,
       (at) => (asking && at === 0 ? 0 : (spec?.gap ?? 0)),
       TAB_INSET,
@@ -18920,6 +19005,17 @@ function workspacePresentation(input: {
     if (left.length === 0 && right.length === 0) {
       return [];
     }
+    const tabs = right.filter((one) => one.key?.startsWith("round-tab:"));
+    if (tabs.length > 0) {
+      right.splice(
+        right.length - tabs.length,
+        tabs.length,
+        box({ id: "box:round-tabs", region, props: fittedRowProps(ROUND_TAB_GAP), children: tabs }),
+      );
+    }
+    const cellsOf = (one: ReplBox): number =>
+      one.id === "box:round-tabs" ? ROUND_TABS_CELLS : (one.text ?? "").length + 1;
+    const rightCells = right.reduce((sum, one) => sum + cellsOf(one) + spec.gap, 0);
     // The mark takes the cells between this tab and the next, so no tab moves
     // when a question arrives or goes.
     if (id === "conversation" && left.length > 1 && askingOutOfSight(view)) {
@@ -18972,10 +19068,7 @@ function workspacePresentation(input: {
         used += cells;
       }
       if (rows.length > 1) {
-        if (
-          used + right.reduce((sum, item) => sum + (item.text ?? "").length + spec.gap + 1, 0) >
-          room
-        ) {
+        if (used + rightCells > room) {
           rows.push([]);
         }
         return rows.map((crumbs, index) => {
@@ -19002,8 +19095,25 @@ function workspacePresentation(input: {
         box({
           id: first,
           region,
-          props: props(),
-          children: [...left, spacer(`${first}:space`, region), ...right],
+          props: tabs.length > 0 ? workspaceHeaderProps(surface, 0) : props(),
+          children:
+            tabs.length > 0
+              ? [
+                  box({
+                    id: `${first}:title`,
+                    region,
+                    props: fittedRowProps(spec.gap),
+                    children: left,
+                  }),
+                  spacer(`${first}:space`, region),
+                  box({
+                    id: `${first}:right`,
+                    region,
+                    props: fittedRowProps(spec.gap),
+                    children: right,
+                  }),
+                ]
+              : [...left, spacer(`${first}:space`, region), ...right],
         }),
       ];
     }
@@ -19032,6 +19142,25 @@ function workspacePresentation(input: {
         ),
       ];
     }
+    const last = right.at(-1);
+    if (
+      id === "work" &&
+      last?.id === "box:round-tabs" &&
+      right.length > 1 &&
+      context.widths !== undefined &&
+      rightCells > headerRoomOf(id, context.widths)
+    ) {
+      return [left, right.slice(0, -1), [last]].map((group, index) => {
+        const key = index === 0 ? first : `${first}:part:${index}`;
+        const space = spacer(`${key}:space`, region);
+        return box({
+          id: key,
+          region,
+          props: props(),
+          children: index === 0 ? [...group, space] : [space, ...group],
+        });
+      });
+    }
     return [
       box({
         id: first,
@@ -19058,12 +19187,11 @@ function workspacePresentation(input: {
     const jump = byKey("transcript:jump");
     const totals = startingWith("transcript:usage-total:");
     return [
-      ...headerRows("transcript", region, header),
+      ...headerRows("transcript", region, header, inside),
       ...headerRows("transcript-filter", region, REPL_PALETTE.chromeSurface),
       box({
         id: `${body}:gutter`,
         region,
-        // The open tab's line stands in the blank row above the body.
         props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
@@ -19142,46 +19270,13 @@ function workspacePresentation(input: {
       opening.length + controls.length === 0
         ? []
         : [...opening, spacer("box:round-bar:space", region), ...controls];
-    const roundTabs = inside !== undefined && of("round-tabs").length > 0;
+    const spaced = workspaceActivitySpacing(size) > 0;
     const reading = [
-      ...headerRows("work", region, header),
-      ...(!roundTabs
-        ? []
-        : [
-            box({
-              id: "box:round-tabs",
-              region,
-              props: partsRowProps(1, 0, inside),
-              children: [
-                // A tab keeps one cell in front of its name, so one more puts the
-                // name in the column the reading under it starts in.
-                box({
-                  id: "box:round-tabs:gutter",
-                  region,
-                  props: statedPartProps(ROUND_TAB_INSET),
-                }),
-                ...of("round-tabs").map((candidate, index) =>
-                  rowBox(
-                    candidate,
-                    region,
-                    index === 0 ? Math.floor(inside / 2) : Math.ceil(inside / 2) - ROUND_TAB_INSET,
-                  ),
-                ),
-              ],
-            }),
-            openTabLine(
-              "box:round-tabs:open",
-              region,
-              of("round-tabs"),
-              (at) =>
-                (at === 0 ? Math.floor(inside / 2) : 0) - (of("round-tabs")[at]?.text.length ?? 0),
-              ROUND_TAB_INSET,
-            ),
-          ]),
+      ...headerRows("work", region, header, inside),
       box({
         id: `${body}:gutter`,
         region,
-        props: workspaceBodyProps(BODY_GUTTER, roundTabs ? 0 : 1, inside),
+        props: workspaceBodyProps(BODY_GUTTER, 0, inside),
         children: [
           box({
             id: body,
@@ -19216,6 +19311,7 @@ function workspacePresentation(input: {
                 },
               ]),
             }),
+            headingDivider("box:round-editor:rule", region, inside ?? 0),
             box({
               id: "box:round-editor:inset",
               region,
@@ -19272,6 +19368,9 @@ function workspacePresentation(input: {
       ...(byKey("draft:running").length === 0
         ? []
         : [
+            ...(spaced
+              ? [box({ id: "box:round-activity:rule", region, props: dividerRowProps() })]
+              : []),
             box({
               id: "box:round-activity",
               region,
@@ -19281,6 +19380,9 @@ function workspacePresentation(input: {
                 ...waitingControls.map((one) => part(one, region)),
               ],
             }),
+            ...(spaced
+              ? [box({ id: "box:round-activity:gap", region, props: partsRowProps(1, 0) })]
+              : []),
           ]),
       ...(bar.length === 0
         ? []
@@ -19529,11 +19631,10 @@ function workspacePresentation(input: {
             );
           });
     return [
-      ...headerRows("conversation", region, header),
+      ...headerRows("conversation", region, header, inside),
       box({
         id: showing ? `${body}:gutter` : "box:inspection:reading:gutter",
         region,
-        // The open tab's line stands in the blank row above the body.
         props: workspaceBodyProps(WORKSPACE_LIST_GUTTER, 0, inside),
         children: [
           box({
@@ -19644,6 +19745,7 @@ function workspacePresentation(input: {
           workspaceTranscriptWidth(size),
           REPL_PALETTE.transcriptPaneSurface,
           false,
+          workspaceHeadingGap(size),
         ),
         children: transcriptColumn(
           "sidebar",
@@ -19658,6 +19760,7 @@ function workspacePresentation(input: {
           workspaceWorkWidth(size),
           REPL_PALETTE.applicationSurface,
           true,
+          workspaceHeadingGap(size),
         ),
         children: [
           box({
@@ -19681,6 +19784,7 @@ function workspacePresentation(input: {
           workspaceConversationWidth(size),
           REPL_PALETTE.conversationSurface,
           true,
+          workspaceHeadingGap(size),
         ),
         children: [
           box({
@@ -19866,9 +19970,10 @@ function workspacePresentation(input: {
     TAB_GAP * Math.max(0, views.length - 1) +
     (askingOutOfSight(view) && !showingSidekick(view) ? 0 : QUESTION_MARK.length) +
     WORKSPACE_LIST_GUTTER;
-  const viewLine = openTabLine(
+  const viewLine = headingDivider(
     "box:identity:open",
     undefined,
+    size.columns,
     views,
     () => TAB_GAP,
     Math.max(0, size.columns - viewCells),
@@ -19885,7 +19990,7 @@ function workspacePresentation(input: {
         children: [
           box({
             id: "box:identity",
-            props: stackProps(workspaceTopRows(size) + refusalRows.length),
+            props: stackProps(workspaceBarRows(size) + refusalRows.length),
             children: [
               box({
                 id: "box:identity:line",
@@ -19951,8 +20056,9 @@ function workspacePresentation(input: {
           box({
             id: "box:footer",
             region: "footer",
-            props: stackProps(1),
+            props: stackProps(WORKSPACE_HISTORY_ROWS),
             children: [
+              box({ id: "box:history:rule", region: "footer", props: dividerRowProps() }),
               box({
                 id: "box:history",
                 region: "footer",

@@ -143,13 +143,13 @@
     <Each in={[[120,30],[160,36]]} let="size">
       <Terminal.Resize columns={size[0]} rows={size[1]} />
       <Terminal.WaitForText text="Answer" at={{row:size[1]-1,column:size[0]-8}} endOfLine={true} as="wide" />
-      <Terminal.WaitForText text="Stop" row={size[1] - 2} as="stop" />
+      <Terminal.WaitForText text="Stop" row={size[1] - 3} as="stop" />
       <Terminal.Screenshot name={"answer-waiting-" + size.join("x")} />
       <Terminal.Click at={wide} />
       <Terminal.WaitForText text="Submit to " />
-      <Terminal.WaitForText text="SIDEKICK" row={1} />
-      <Terminal.WaitForText text="Transcript" row={1} />
-      <Terminal.WaitForText text="● Round 1" row={size[1] - 3} />
+      <Terminal.WaitForText text="SIDEKICK" row={2} />
+      <Terminal.WaitForText text="Transcript" row={2} />
+      <Terminal.WaitForText text="● Round 1" row={size[1] - (size[0] === 72 ? 4 : 5)} />
       <Terminal.WaitForText text="Stop" at={stop} />
       <Terminal.Screenshot name={"question-beside-" + size.join("x")} />
       <Terminal.Key key="Escape" />

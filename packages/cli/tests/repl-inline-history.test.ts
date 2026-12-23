@@ -205,9 +205,9 @@ describe("Inline History: one flat paged row of Round numbers", () => {
           expect((shown.at(-1) ?? 0) + 1).toBe(older.at(-1)?.[0]);
         }
         older.push(shown);
-        expect(lastRow(presenter)).toMatch(/\s155 ✓$/);
+        expect(lastRow(presenter)).toMatch(/\s155 ✓\s*$/);
         // Numbers and what turns their pages are all the row holds.
-        expect(lastRow(presenter)).toMatch(/^\s*(?:‹\s+)?(?:\d+ ✓\s*)+(?:›\s+155 ✓)?$/);
+        expect(lastRow(presenter)).toMatch(/^\s*(?:‹\s+)?(?:\d+ ✓\s*)+(?:›\s+155 ✓)?\s*$/);
         if (!frame.keys.includes("rail:older")) {
           break;
         }
@@ -349,9 +349,9 @@ describe("Inline History: one flat paged row of Round numbers", () => {
         yield* presenter.commit(viewOf(revealed, model, size, LIVE_SETTLED, "rail:round:148"));
         const entered = yield* presenter.tree.dispatch({ kind: "key", key: "Enter" });
         expect(entered.ok && entered.value.outcome === "action").toBe(false);
-        // The row is the last one and nothing stands above it.
+        // The row is the last one and only its divider stands above it.
         assertOneRow(observed, size);
-        expect(observed.regionOf("box:footer")?.height).toBe(1);
+        expect(observed.regionOf("box:footer")?.height).toBe(2);
         expect(rows.at(-1)).toContain("148 ✓");
         // Another Round is still one press away.
         const again = yield* presenter.commit(viewOf(state, model, size));
@@ -383,8 +383,12 @@ describe("Inline History: one flat paged row of Round numbers", () => {
       const cold = yield* usePresenter(size);
       const observed = yield* cold.commit(viewOf(saved.value, model, size));
       // The Round pane wraps these lines at its narrower widths.
+      const pane = observed.regionOf(size === NARROW ? "box:content" : "box:transcript");
+      if (pane === undefined) {
+        throw new Error("the frame drew no Round pane");
+      }
       const drawn = cold.grid
-        .rows()
+        .textIn(pane)
         .join(" ")
         .replace(/[│·\s]+/g, " ");
       expect(drawn).toContain("Step 11 File");

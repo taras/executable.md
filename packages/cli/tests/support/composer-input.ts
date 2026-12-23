@@ -23,7 +23,7 @@ export interface ComposerInput {
  * placeholder and a typed draft are found the same way: a closed box whose
  * whole edge is drawn in the focus colour or the muted one. A drawer's frame uses
  * neither, and the Round editor's box, in the focus colour while it is typed in,
- * has its name on the row above. The lowest such box ending above
+ * has its name above it, over a divider. The lowest such box ending above
  * `bottom` is the composer, which the layout keeps above the footer.
  */
 export function composerInput(
@@ -74,7 +74,7 @@ function closedBox(
   if (right === left + 1 || !drawn(first, right, "┐")) {
     return undefined;
   }
-  if ((cells[first - 1] ?? []).slice(left, right).join("").includes(ROUND_EDITOR)) {
+  if ((cells[first - 2] ?? []).slice(left, right).join("").includes(ROUND_EDITOR)) {
     return undefined;
   }
   for (let row = first + 1; row < last; row += 1) {

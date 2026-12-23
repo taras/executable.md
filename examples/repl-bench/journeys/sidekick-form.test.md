@@ -27,9 +27,16 @@
       <Terminal.WaitForText text="× 2 to fix" at={{row:submit.row,column:heading.column}} />
       <Terminal.WaitForText text="▎ Ada 7" focused={true} />
       <Terminal.Screenshot name={"sidekick-form-invalid-" + size.join("x")} />
-      <Terminal.Key key="Alt+ArrowDown" />
-      <Terminal.WaitForText text="Door code  Required" focused={true} />
-      <Terminal.Key key="Alt+ArrowDown" />
+      {/* The next field starts below the narrow window, and a page brings it in */}
+      <If condition={size[0] === 72}>
+        <Terminal.Key key="PageDown" />
+        <Terminal.WaitForText text="Door code  Required" />
+        <Else>
+          <Terminal.Key key="Alt+ArrowDown" />
+          <Terminal.WaitForText text="Door code  Required" focused={true} />
+          <Terminal.Key key="Alt+ArrowDown" />
+        </Else>
+      </If>
       <Terminal.WaitForText text="▎" focused={true} as="hidden" />
       <Terminal.WaitForText text="× does not satisfy this field" at={{row:hidden.row + 1,column:heading.column}} />
       <Terminal.Screenshot name={"sidekick-form-error-" + size.join("x")} />

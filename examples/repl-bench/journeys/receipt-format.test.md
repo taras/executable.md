@@ -29,6 +29,9 @@
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
       <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+3,column: round.column+4}} />
       <If condition={size[0] === 160}>
+        <Terminal.Scroll at={round} delta={1} />
+        <Terminal.WaitForText text="[S] Parcel lines recorded." />
+        <Terminal.WaitForText text="[R] Round 7 · ✓ completed" as="round" />
         <Terminal.WaitForText text="[S] Explored" at={{row:round.row+5,column:round.column}} as="automatic" />
         <Terminal.WaitForText text="↳ Ran REPL.Bindings" at={{row:automatic.row+1,column:automatic.column+4}} />
         <Else>
@@ -55,6 +58,10 @@
           <If condition={focused === "[R] Round 4"}>
             <Terminal.Scroll at={selected} delta={4} />
           </If>
+          {/* The rows after this one start below the chat */}
+          <If condition={focused === "↳ [X] Round 1,"}>
+            <Terminal.Scroll at={selected} delta={1} />
+          </If>
         </Each>
         <Terminal.Key key="Alt+ArrowUp" />
         <Terminal.WaitForText text="↳ [X] Round 1," focused={true} />
@@ -68,6 +75,8 @@
       <Terminal.WaitForText text="Show recorded feedback" present={false} />
       <Terminal.Screenshot name={"activated-receipt-"+size[0]} />
       <If condition={size[0] === 160}>
+        <Terminal.WaitForText text="Round 7 result sent to Sidekick" as="ending" />
+        <Terminal.Scroll at={ending} delta={-1} />
         <Terminal.WaitForText text="jump to latest" as="latest" />
         <Terminal.Click at={latest} />
         <Terminal.WaitForText text="jump to latest" present={false} />

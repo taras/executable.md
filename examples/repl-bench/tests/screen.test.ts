@@ -111,6 +111,7 @@ Deno.test("reads a screen drawn without colour from its text and its underline",
 Deno.test("does not take the Round editor's box for the composer", () => {
   const { backend, screen } = screenOf([
     "   New round draft",
+    "─".repeat(42),
     ...boxed(REPL_PALETTE.focus, "<Greeting />", 1, 40),
   ]);
   try {

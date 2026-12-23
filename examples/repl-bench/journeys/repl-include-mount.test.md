@@ -232,7 +232,7 @@
         <ReplBench.Click at={submit} />
         <ReplBench.WaitForText text="2 ✓" />
         <ReplBench.WaitForText text="XMD REPL" row={0} endOfLine={true} />
-        <ReplBench.WaitForText text="› Round 2" row={1} />
+        <ReplBench.WaitForText text="› Round 2" row={2} />
         <ReplBench.WaitForText text={selected==="old"?"fresh is changed":"fresh is current"} />
       </ReplBench>
       <Dir path={selected}>

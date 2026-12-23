@@ -31,7 +31,7 @@
       <Terminal.Screenshot name="exchange-with-output" />
       <Terminal.Click at={wholeLink} />
       <Terminal.WaitForText text="SAVED TURNS" present={false} />
-      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
+      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={2} />
       <Terminal.Click at={reply} />
       <Terminal.WaitForText text="Turn 2" as="savedTurn" />
       <Terminal.Click at={savedTurn} />
@@ -49,7 +49,7 @@
       <Terminal.WaitForText text="visible-draft-witness" />
 
       <Terminal.Resize columns={120} rows={30} />
-      <Terminal.WaitForText text="Discard" row={29} />
+      <Terminal.WaitForText text="Discard" row={27} />
       <Terminal.WaitForText text="visible-draft-witness" />
       <Terminal.WaitForText text="[S] Checkout review complete." as="mediumReply" />
       <Terminal.Click at={mediumReply} />
@@ -62,7 +62,7 @@
       <Terminal.WaitForText text="linked entry Round 1" as="savedLink" />
       <Terminal.Click at={savedLink} />
       <Terminal.WaitForText text="saved turn 2 of 3" present={false} />
-      <Terminal.WaitForText text="› Round 1 · ✓ completed" row={1} />
+      <Terminal.WaitForText text="› Round 1 ✓" row={2} />
 
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="1 ✓" row={19} />
