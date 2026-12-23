@@ -67,6 +67,11 @@
       <Terminal.WaitForText text="Entry entry-1 completed." />
       <Terminal.WaitForText text="Show recorded feedback" present={false} />
       <Terminal.Screenshot name={"activated-receipt-"+size[0]} />
+      <If condition={size[0] === 160}>
+        <Terminal.WaitForText text="jump to latest" as="latest" />
+        <Terminal.Click at={latest} />
+        <Terminal.WaitForText text="jump to latest" present={false} />
+      </If>
     </Each>
   </XMD.Repl>
 </Test>

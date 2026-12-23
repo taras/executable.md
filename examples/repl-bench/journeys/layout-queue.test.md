@@ -95,8 +95,8 @@
         <Terminal.WaitForText text="[U] Send results later." as="secondWaiting" />
         <Terminal.WaitForText text="X" row={firstWaiting.row} />
         <AssertEquals actual={secondWaiting.row} expected={firstWaiting.row + 1} />
-        <Terminal.WaitForText text="┌" at={{row: secondWaiting.row + 1, column: firstWaiting.column - 2}} />
-        <Terminal.WaitForText text="└" at={{row: controls.row - 1, column: firstWaiting.column - 2}} />
+        <Terminal.WaitForText text="Enqueue" row={secondWaiting.row + 1} />
+        <Terminal.WaitForText text="┌" at={{row: controls.row + 1, column: firstWaiting.column - 2}} />
         <Terminal.WaitForText text="QUEUE 2/" present={false} />
         <Terminal.WaitForText text="Queue" at={{row: firstWaiting.row - 1, column: firstWaiting.column}} />
         <Terminal.WaitForText text="[R] Round 1 · ● running" as="running" />
@@ -136,7 +136,10 @@
           <Terminal.Screenshot name={"wrapped-queue-" + size[0]} />
         </Each>
         <Terminal.WaitForText text="[U] Compare the parcel image." as="last" />
-        <Terminal.Key key="Alt+ArrowUp" />
+        <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-","X"]} let="control">
+          <Terminal.Key key="Alt+ArrowUp" />
+          <Terminal.WaitForText text={control} focused={true} />
+        </Each>
         <Terminal.WaitForText text="X" focused={true} row={last.row} />
         <Terminal.Screenshot name="keyboard-queue-removal" />
         <Terminal.Key key="Enter" />

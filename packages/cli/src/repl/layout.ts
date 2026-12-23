@@ -803,6 +803,17 @@ export function trayPartProps(gutter: number, surface?: number): ReplBoxProps {
   };
 }
 
+/** The rows {@link dividerRowProps} takes. */
+export const TRAY_DIVIDER_ROWS = 1;
+
+/** A line across its whole pane, on a row of its own. */
+export function dividerRowProps(): ReplBoxProps {
+  return {
+    layout: { width: grow(), height: fixed(TRAY_DIVIDER_ROWS), direction: "ltr" },
+    border: { color: terminalColour(REPL_PALETTE.chromeEdge), top: 1 },
+  };
+}
+
 /** The rows the composer's edge takes: one above its value rows and one below. */
 export const COMPOSER_EDGES = 2;
 

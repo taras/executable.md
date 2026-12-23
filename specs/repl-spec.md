@@ -1752,12 +1752,12 @@ growing, moves the window far enough to keep the latest rows at the bottom;
 earlier ones move up and stay reachable with the wheel and reading keys. Scrolling up is how you stop following, and that reading stays where you
 left it while messages continue to arrive and be saved — reaching the end again
 resumes following. While newer rows are below the current reading,
-`jump to latest` stands at the right of the row directly on the top edge of the
-message box. A waiting Sidekick question has **Answer Sidekick** at the left of
+`jump to latest` stands at the right of the row directly above the Sidekick's
+controls. A waiting Sidekick question has **Answer Sidekick** at the left of
 that row. The row comes from the chat, which has it back at its newest message
-when no Sidekick question waits, and the wheel over it scrolls the chat.
-Activating `jump to latest`
-shows the latest rows and resumes following. A turn chosen from Sessions takes
+when no Sidekick question waits. The wheel over the row, or over the line that
+ends the chat, scrolls the chat. Activating `jump to latest` shows the latest
+rows and resumes following. A turn chosen from Sessions takes
 precedence over following, and a previous chat stays where it was put while the current one
 works. None of this is in the location: a copied location restores the chat
 somebody selected and promises no scroll position.
@@ -1830,24 +1830,30 @@ its own.
 
 <a id="message-and-the-sidekick-tray"></a>
 
-Message is the input box at the foot of the Sidekick pane. The pane's controls
-are directly below it, with no blank row between, on the pane's own unshaded
-surface (`#0a0c0e`):
+Message is the input box at the foot of the Sidekick pane, and nothing of the
+pane is below it. From top to bottom the pane is the conversation, a line across
+its full width, all of the Sidekick's controls, then the box. The line takes one
+row, with no blank row of its own on either side, and is there at every size
+wherever the box is. No blank row stands between the controls and the box. The controls
+are on the pane's own unshaded surface (`#0a0c0e`):
 
 ```text
+───────────────────────────────────────────────────────────────
  Answer Sidekick                                jump to latest
+ gpt-6.2-sol medium                  Stop Sidekick  ∞  Enqueue
 ┌─────────────────────────────────────────────────────────────┐
 │ Send sidekick a message                                     │
 └─────────────────────────────────────────────────────────────┘
- gpt-6.2-sol medium                  Stop Sidekick  ∞  Enqueue
 ```
 
 When Sidekick is idle, the controls end in `∞` and **Send**. While Sidekick is
 working, the order is **Stop Sidekick**, `∞`, **Enqueue**. The full label tells
-it from the Round's own **Stop** on the same row of the screen. Waiting messages,
-**Answer Sidekick** and `jump to latest` are above the box. Controls too wide for one row take the
-rows below it, with the settings button first. Alt+Down walks from Message
-through them, and Alt+Up through **Answer Sidekick** and the waiting messages.
+it from the Round's own **Stop**. Waiting messages are directly under the line.
+**Answer Sidekick** and `jump to latest` share the row under them, which is there
+only while it holds one of them. Controls too wide for one row take further rows
+above the box, with the settings button first. Alt+Up walks from Message through
+the controls from right to left, then `jump to latest`, **Answer Sidekick** and
+the waiting messages. Alt+Down walks back to Message.
 The loop toggle is Follow. It draws only `∞`, is named
 loop and exposes whether it is pressed, starts pressed in cyan (`#7ed3e8`) and
 is grey (`#7b858d`) when released, focus included. Enter or Space toggles it
@@ -2394,7 +2400,8 @@ diagnostic after dismissal, and the Sidekick header shows the failed status
 until the next turn. Dismissal and retry presentation belong to the current
 process, and reopening a saved failure shows its record without a notification.
 
-While messages wait, a list above the composer shows them in admission order.
+While messages wait, a list above the Sidekick's controls shows them in admission
+order.
 Each message shows its origin, text and `X`, accessible as *Remove message*.
 X withdraws its exact still-pending message. The list collapses when the final
 message leaves. The queue has no tab or count.
@@ -4725,9 +4732,9 @@ their live owner. An unexpected process loss saves no queue.
 <a id="the-sidekicks-question"></a>
 
 A reply may ask a question, and it is answered in the Sidekick's own pane. While
-one waits, **Answer Sidekick** is directly above the message box, with its left
-edge on the box's, and opens the form. While the conversation is hidden, the
-control that shows it has an amber `?` after its name: the top bar's **Sidekick**
+one waits, **Answer Sidekick** is directly above the Sidekick's controls, at the
+left edge of its settings button, and opens the form. While the conversation is
+hidden, the control that shows it has an amber `?` after its name: the top bar's **Sidekick**
 in the other views at the narrow size, and the pane's own **SIDEKICK** tab with
 Todo or Bindings in front. The mark is part of that control and takes cells kept
 free for it, so no tab moves when a question arrives or ends. Activating the
@@ -4765,8 +4772,8 @@ other, and Stop withdraws the Sidekick's question — with no answer and no
 outcome — while the entry's stays waiting and answerable.
 
 When both wait, **Answer** is in the timeline and **Answer Sidekick** above the
-message box, each with the same name and place it has alone. One question is open
-at a time and neither button is drawn while one is, so the other is reached by
+Sidekick's controls, each with the same name and place it has alone. One question
+is open at a time and neither button is drawn while one is, so the other is reached by
 closing or answering the one in front. The row of **Answer Sidekick** stays
 blank meanwhile, and the chat keeps its place. Afterwards the button of whatever
 still waits is back; a question never opens because another one ended. Answering,
@@ -4774,16 +4781,16 @@ closing or stopping either leaves the other waiting with everything typed into
 it. The Round's question also keeps its values through its own close while the
 Sidekick is waiting too, because closing is the way from one to the other.
 
-The current Sidekick composer has one filled Configure button immediately below
-the input at its left edge. The button shows only the saved model and effort,
-or the last confirmed settings when there is no saved request. It uses names
+The current Sidekick composer has one filled Configure button at the left of the
+controls row immediately above the input. The button shows only the saved model
+and effort, or the last confirmed settings when there is no saved request. It uses names
 from the connected agent's offers when known, and IDs otherwise. With neither
 setting, it identifies the agent. The idle loop and Send controls, or Stop
 Sidekick, loop and Enqueue while working, stay grouped at the right.
 
-Configure opens immediately above the message box, aligned with the button's
-left edge where room permits, so the message and the button both stay visible.
-The panel fits its content up to the available height and follows the box when
+Configure opens immediately above its button, aligned with the button's left
+edge where room permits, so the message and the button both stay visible. The
+panel fits its content up to the available height and follows the button when
 the composer grows or the terminal resizes.
 Its fixed bottom row starts with filled Apply and Close, in that keyboard
 order, with one blank row above and one cell between the buttons. Refresh

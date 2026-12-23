@@ -111,6 +111,8 @@ import {
   roundEditorOutlineProps,
   composerOutlineProps,
   COMPOSER_EDGES,
+  dividerRowProps,
+  TRAY_DIVIDER_ROWS,
   composerInputProps,
   trayPartProps,
   SPACER_PROPS,
@@ -12892,7 +12894,12 @@ export const SESSIONS_WINDOW = "sessions";
  */
 export const SIDEKICK_WINDOW = "sidekick";
 
-/** The row between the chat and Message: Answer Sidekick at its left, jump to latest at its right. */
+/** The line between the chat and everything of the Sidekick's below it. */
+export function trayDivider(region: ReplRegion): string {
+  return `box:${region}:sidekick:divider`;
+}
+
+/** The row under that line: Answer Sidekick at its left, jump to latest at its right. */
 export function latestRow(region: ReplRegion): string {
   return `box:${region}:sidekick:latest:row`;
 }
@@ -17348,40 +17355,8 @@ function workspaceControls(
       row("sidekick:latest", "jump to latest", { select: "jump-to-latest" }, styleOf("navigate")),
     );
   }
-  // The field has no label of its own: the box its value is drawn in is what
-  // a person points at, and that box's edge is its focus mark.
-  const claiming = claim === "sidekick:message";
-  items.push(
-    field("sidekick:message", "", state.message, "message", styleOf("draft"), {
-      field: MESSAGE_FIELD,
-      caret: state.messageCaret,
-      here: view.focused,
-      block: true,
-      ...(claiming ? { focus: true } : {}),
-    }),
-  );
-  // The input box reserves blank rows without mounting descriptions for them.
-  const rows = messageValueRows(context);
-  const displayed = context.measuring
-    ? 1
-    : context.editors?.get("sidekick:message")?.display.length;
-  for (const [at, own] of rows.entries()) {
-    if (displayed !== undefined && at >= displayed) {
-      break;
-    }
-    if (at === 0 && state.message.length === 0) {
-      const focused = (claim ?? view.focused) === "sidekick:message";
-      const runs = tokenRuns([
-        ...(focused ? [{ text: " ", token: "caret" } as const] : []),
-        { text: MESSAGE_PLACEHOLDER, token: "metadata" },
-      ]);
-      items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
-    } else {
-      items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
-    }
-  }
   // Described in the order drawn, which is the order the keyboard walks: the
-  // controls follow the box they sit under.
+  // controls come before the box they sit on.
   items.push(
     row(
       "sidekick:configure",
@@ -17435,6 +17410,38 @@ function workspaceControls(
         styleOf("navigate"),
       ),
     );
+  }
+  // The field has no label of its own: the box its value is drawn in is what
+  // a person points at, and that box's edge is its focus mark.
+  const claiming = claim === "sidekick:message";
+  items.push(
+    field("sidekick:message", "", state.message, "message", styleOf("draft"), {
+      field: MESSAGE_FIELD,
+      caret: state.messageCaret,
+      here: view.focused,
+      block: true,
+      ...(claiming ? { focus: true } : {}),
+    }),
+  );
+  // The input box reserves blank rows without mounting descriptions for them.
+  const rows = messageValueRows(context);
+  const displayed = context.measuring
+    ? 1
+    : context.editors?.get("sidekick:message")?.display.length;
+  for (const [at, own] of rows.entries()) {
+    if (displayed !== undefined && at >= displayed) {
+      break;
+    }
+    if (at === 0 && state.message.length === 0) {
+      const focused = (claim ?? view.focused) === "sidekick:message";
+      const runs = tokenRuns([
+        ...(focused ? [{ text: " ", token: "caret" } as const] : []),
+        { text: MESSAGE_PLACEHOLDER, token: "metadata" },
+      ]);
+      items.push(line("sidekick:message:placeholder", runText(runs), styleOf("draft"), runs));
+    } else {
+      items.push(line(`sidekick:message:value:${at}`, own, styleOf("draft")));
+    }
   }
   return items;
 }
@@ -17911,7 +17918,11 @@ function trayAllocation(
         ? 2
         : 1;
   const composer =
-    latest + COMPOSER_EDGES + messageValueRows(context).length + (context.queueStatus?.length ?? 0);
+    TRAY_DIVIDER_ROWS +
+    latest +
+    COMPOSER_EDGES +
+    messageValueRows(context).length +
+    (context.queueStatus?.length ?? 0);
   const held = queueSequence(workspace, context.queue).length;
   const outletRows = profileFor(view.size) === "narrow" ? 2 : 0;
   const column = workspaceBodyRows(view.size) - wrapped("conversation") - 2 - extras - outletRows;
@@ -18902,7 +18913,8 @@ function workspacePresentation(input: {
     const trayRows =
       allocation?.tray ??
       (recovery.length > 0
-        ? trayHeader.length +
+        ? TRAY_DIVIDER_ROWS +
+          trayHeader.length +
           jump.length +
           queueStatus.length +
           queueRows.length +
@@ -19010,6 +19022,7 @@ function workspacePresentation(input: {
               // Waiting messages keep the shaded tray surface; the controls
               // and the input sit on the pane's own.
               children: [
+                box({ id: trayDivider(region), region, props: dividerRowProps() }),
                 ...(!showQueue && queueStatus.length === 0
                   ? []
                   : [
@@ -19039,7 +19052,7 @@ function workspacePresentation(input: {
                   id: "box:tray:input",
                   region,
                   props: trayPartProps(WORKSPACE_LIST_GUTTER),
-                  children: [...jump, ...composer, ...trayHeader],
+                  children: [...jump, ...trayHeader, ...composer],
                 }),
               ],
             }),

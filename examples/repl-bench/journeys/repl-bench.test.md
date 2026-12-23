@@ -169,7 +169,7 @@
     <ReplBench.Region name="sidekick-composer" focused={false}>
       <ReplBench.WaitForText text="Send sidekick a message" as="composer" />
     </ReplBench.Region>
-    <ReplBench.WaitForText text="Send" row={composer.row+4} as="sidekickSend" />
+    <ReplBench.WaitForText text="Send" row={composer.row-2} as="sidekickSend" />
     <ReplBench.WaitForText text="No messages yet." />
     <ReplBench.Type text="Draft Send witness" />
     <ReplBench.WaitForText text="│ Draft Send witness" as="draftValue" />

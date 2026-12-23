@@ -74,6 +74,10 @@
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Repl.Focus.Message />
+      <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-"]} let="control">
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text={control} focused={true} />
+      </Each>
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Screenshot name={"sidekick-focused-" + size.slice(0,2).join("x")} />
@@ -142,6 +146,10 @@
       <Terminal.WaitForText text="Answer" at={answer} endOfLine={true} />
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
+      <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-"]} let="control">
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text={control} focused={true} />
+      </Each>
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Key key="Enter" />
@@ -215,6 +223,10 @@
       <Repl.Focus.Message />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.Screenshot name={"round-stopped-" + size.slice(0,2).join("x")} />
+      <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-"]} let="control">
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text={control} focused={true} />
+      </Each>
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Key key="Enter" />
@@ -243,6 +255,10 @@
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} />
       <Terminal.WaitForText text="[submit]" present={false} />
       <Terminal.Screenshot name={"queued-" + size.slice(0,2).join("x")} />
+      <Each in={["Enqueue","∞","Stop Sidekick","xmd-test-"]} let="control">
+        <Terminal.Key key="Alt+ArrowUp" />
+        <Terminal.WaitForText text={control} focused={true} />
+      </Each>
       <Terminal.Key key="Alt+ArrowUp" />
       <Terminal.WaitForText text="Answer Sidekick" at={sidekick} focused={true} />
       <Terminal.Key key="Enter" />

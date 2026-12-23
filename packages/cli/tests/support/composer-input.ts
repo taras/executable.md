@@ -115,7 +115,29 @@ export function composerOnScreen(screen: ColouredScreen | undefined): ComposerIn
 export type LoopState = "pressed" | "released";
 
 /**
- * The loop toggle's state in the controls directly below the composer's edge,
+ * The first row of the Sidekick's controls, which end directly above the
+ * composer's edge.
+ *
+ * The settings button starts them at the left. Controls too wide for one row put
+ * the others on rows of their own below it, with nothing at the left.
+ */
+export function controlsTop(
+  cells: readonly (readonly string[])[],
+  composer: ComposerInput,
+): number {
+  let row = composer.top - 2;
+  const starts = (at: number) =>
+    (cells[at] ?? [])
+      .slice(composer.left - 1, composer.left + 2)
+      .some((cell) => cell.trim() !== "");
+  while (row > 0 && !starts(row)) {
+    row -= 1;
+  }
+  return row;
+}
+
+/**
+ * The loop toggle's state in the controls directly above the composer's edge,
  * or none where they draw no `∞` in either of the toggle's inks.
  */
 export function loopState(
@@ -126,12 +148,12 @@ export function loopState(
   if (composer === undefined) {
     return undefined;
   }
-  let row = composer.bottom + 1;
-  let column = (cells[row] ?? []).indexOf("∞");
+  let row = controlsTop(cells, composer);
+  let column = (cells[row] ?? []).lastIndexOf("∞");
   // Controls too wide for one row put the toggle on the next.
   if (column < composer.left - 1) {
     row += 1;
-    column = (cells[row] ?? []).indexOf("∞");
+    column = (cells[row] ?? []).lastIndexOf("∞");
   }
   if (column < composer.left - 1) {
     return undefined;

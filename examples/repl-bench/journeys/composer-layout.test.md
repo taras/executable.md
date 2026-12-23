@@ -62,7 +62,7 @@
   ````
 </Let>
 
-<Test name="Controls touch the message box from below and jump to latest touches it from above" timeout="90s">
+<Test name="A divider, then every Sidekick control, then the message box touching them" timeout="90s">
   <TempDir>
     <Cwd as="scratch" />
     <File path="parcels.md">{parcelSidekick}</File>
@@ -73,7 +73,8 @@
         <Terminal.Key key="Enter" />
         <Terminal.WaitForText text="Parcel 40 weighed." />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
-        <Terminal.WaitForText text="∞  Send" row={34} endOfLine={true} />
+        <Terminal.WaitForText text="∞  Send" row={29} endOfLine={true} />
+        <Terminal.WaitForText text="└" row={34} />
         <Terminal.Screenshot name="composer-idle-160x36" />
         <Terminal.Type text="Hold the next parcel." />
         <Terminal.Key key="Enter" />
@@ -81,22 +82,25 @@
         <Each in={[[160,36],[120,30],[72,20]]} let="size">
           <Terminal.Resize columns={size[0]} rows={size[1]} />
           <Repl.Focus.Message />
-          <Let as="controls" value={size[1] - 2} />
-          <Terminal.WaitForText text="Stop Sidekick  ∞  Enqueue" row={controls} endOfLine={true} as="actions" />
           <Repl.Sidekick.ReadComposer as="box" />
-          <AssertEquals actual={box.bottom + 1} expected={controls} msg="The controls touch the box from below" />
+          <AssertEquals actual={box.bottom} expected={size[1] - 2} msg="Nothing sits below the box" />
+          <Let as="controls" value={box.top - 2} />
+          <Terminal.WaitForText text="Stop Sidekick  ∞  Enqueue" row={controls} endOfLine={true} as="actions" />
+          <Terminal.WaitForText text="┌" row={controls + 1} />
           <Terminal.WaitForText text="└" row={box.bottom} />
+          <Terminal.WaitForText text="────────────────" row={controls - 1} endOfLine={true} as="divider" />
           <Terminal.WaitForText text="scripted" row={controls} as="settings" />
           <Terminal.WaitForText text="Send sidekick a message" row={box.top} as="message" />
           <Terminal.WaitForText text="jump to latest" present={false} />
           <Terminal.Screenshot name={"composer-working-" + size.join("x")} />
 
-          {/* One notch up shows the cue on the box's edge, and the same notch back follows again */}
+          {/* One notch up shows the cue between the divider and the controls, and the same notch back follows again */}
           <Terminal.Type text="kept" />
           <Terminal.WaitForText text="kept" at={{row: message.row, column: message.column - 1}} />
-          <Let as="chat" value={{row: message.row - 5, column: message.column}} />
+          <Let as="chat" value={{row: controls - 3, column: message.column}} />
           <Terminal.Scroll at={chat} delta={-1} />
-          <Terminal.WaitForText text="jump to latest" row={box.top - 2} endOfLine={true} as="jump" />
+          <Terminal.WaitForText text="jump to latest" row={controls - 1} endOfLine={true} as="jump" />
+          <Terminal.WaitForText text="────────────────" row={controls - 2} endOfLine={true} as="raised" />
           <Terminal.WaitForText text="kept" at={{row: message.row, column: message.column - 1}} />
           <Terminal.WaitForText text="Stop Sidekick" at={actions} />
           <Terminal.Screenshot name={"composer-jump-" + size.join("x")} />
@@ -105,7 +109,12 @@
           <Terminal.WaitForText text="[S] working" />
           <Terminal.Scroll at={chat} delta={-1} />
           <Terminal.WaitForText text="jump to latest" at={jump} />
-          {/* The wheel over the control's own row still scrolls the chat under it */}
+          {/* The wheel over the divider and over the control's own row still scrolls the chat */}
+          <Terminal.Scroll at={raised} delta={-1} />
+          <Sleep duration="200ms" />
+          <Terminal.Scroll at={raised} delta={1} />
+          <Sleep duration="200ms" />
+          <Terminal.WaitForText text="jump to latest" at={jump} />
           <Terminal.Scroll at={jump} delta={1} />
           <Terminal.WaitForText text="jump to latest" present={false} />
           <Terminal.Scroll at={chat} delta={-1} />
@@ -116,14 +125,22 @@
 
           {/* The keyboard walks the controls in the order they are drawn */}
           <Repl.Focus.Message />
-          <Each in={["scripted","Stop Sidekick","∞","Enqueue"]} let="control">
+          <Each in={["Enqueue","∞","Stop Sidekick","scripted"]} let="control">
+            <Terminal.Key key="Alt+ArrowUp" />
+            <Terminal.WaitForText text={control} row={controls} focused={true} />
+          </Each>
+          <Each in={["Stop Sidekick","∞","Enqueue"]} let="control">
             <Terminal.Key key="Alt+ArrowDown" />
             <Terminal.WaitForText text={control} row={controls} focused={true} />
           </Each>
+          <Terminal.Key key="Alt+ArrowDown" />
+          <Terminal.Region name="sidekick-composer" focused={true}>
+            <Terminal.WaitForText text="kept" />
+          </Terminal.Region>
 
-          {/* The settings open above the box, which stays readable */}
+          {/* The settings open above their button, which stays readable with the box */}
           <Terminal.Click at={settings} />
-          <Terminal.WaitForText text="Apply" row={box.top - 2} />
+          <Terminal.WaitForText text="Apply" row={controls - 1} />
           <Terminal.WaitForText text="kept" at={{row: message.row, column: message.column - 1}} />
           <Terminal.WaitForText text="scripted" at={settings} />
           <Terminal.Screenshot name={"composer-settings-" + size.join("x")} />
@@ -133,9 +150,10 @@
           <Terminal.Key key="Ctrl+C" />
           <Terminal.WaitForText text="Send sidekick a message" at={message} />
         </Each>
-        <Terminal.Click at={{row: 18, column: 50}} />
+        <Terminal.WaitForText text="Stop Sidekick" as="stop" />
+        <Terminal.Click at={stop} />
         <Terminal.WaitForText text="Stop Sidekick" present={false} />
-        <Terminal.WaitForText text="∞  Send" row={18} endOfLine={true} />
+        <Terminal.WaitForText text="∞  Send" row={stop.row} endOfLine={true} />
         <Terminal.Screenshot name="composer-idle-72x20" />
       </XMD.Repl>
     </XMD.Build>

@@ -5566,9 +5566,9 @@ describe("Checkpoint #971 — the workspace screen at 160x36", () => {
     const sidekickStop = placed(observed, "sidekick:stop");
     expect(sidekickStop.y).toBe(placed(observed, "sidekick:send").y);
     expect(textOf(grid, sidekickStop)).toContain("Stop Sidekick");
-    // The controls touch the bottom of the message box.
+    // The controls touch the top of the message box.
     const messageBox = regionOf(observed, "box:inspection:sidekick:message:outline");
-    expect(sidekickStop.y).toBe(messageBox.y + messageBox.height);
+    expect(sidekickStop.y + sidekickStop.height).toBe(messageBox.y);
 
     // Mounted controls are whole, inside the screen, and never overlap.
     expect(placement(observed, WIDE)).toEqual({

@@ -158,6 +158,7 @@ import {
   selectorName,
   selectorRoomOf,
   latestRow,
+  trayDivider,
   withoutAbsentEntry,
   withoutLiveDrawers,
 } from "./application.ts";
@@ -6650,11 +6651,13 @@ export function* commitReplFrame(
       if (node === undefined || !mounted.has(node)) {
         return [];
       }
-      // The jump row takes the chat's last row from under a pointer that is
-      // already scrolling it, so the wheel there keeps moving the chat.
+      // The jump row takes a row from the chat and moves the divider up under a
+      // pointer that is already scrolling, so the wheel on either keeps moving
+      // the chat.
       return slot.window === SIDEKICK_WINDOW
         ? [
             { id: slot.id, node },
+            { id: trayDivider(slot.region), node },
             { id: latestRow(slot.region), node },
           ]
         : [{ id: slot.id, node }];
@@ -7440,11 +7443,9 @@ export function* prepareFrame(
     let drawer: ReplBounds | undefined;
     if (workspace && presentedDrawer(view)?.kind === "configure") {
       const trigger = layout.boundsOf(`box:${inspection}:sidekick:configure`);
-      const message = layout.boundsOf(`box:${inspection}:sidekick:message:outline`);
       const layer = layout.boundsOf("box:drawer:layer");
-      if (trigger !== undefined && message !== undefined && layer !== undefined) {
-        // Above the message box rather than its own button, which is under it.
-        const bottom = Math.floor(message.y);
+      if (trigger !== undefined && layer !== undefined) {
+        const bottom = Math.floor(trigger.y);
         const top = Math.max(
           Math.floor(layer.y),
           bottom - configurePanelHeight(view, widths.drawer, notices.value),
@@ -7611,7 +7612,7 @@ export function* prepareFrame(
       boundsOf: (id: string) => measured.boundsOf(id),
     });
   let admission = admitFrom(placed.manifest, geometry);
-  // `sidekick:latest` takes a row above the composer only after chat admission
+  // `sidekick:latest` takes a row above the controls only after chat admission
   // proves newer rows lie below the viewport. Measure again with that row, so
   // neither the tray nor the chat overflows.
   if (workspace && admission.windows.get(SIDEKICK_WINDOW)?.more === true) {

@@ -318,7 +318,7 @@ function chatPaneScope(reading: ScreenReading): ScreenScope {
 
 /**
  * The receipt is at the right edge: on the message box's bottom edge while the
- * box is open, with its controls readable below, and above the footer otherwise.
+ * box is open, with its controls readable above, and above the footer otherwise.
  */
 function assertLowerRightReceipt(reading: ScreenReading, expected: string): void {
   expect(reading.occurrences(expected)).toBe(1);
@@ -330,8 +330,8 @@ function assertLowerRightReceipt(reading: ScreenReading, expected: string): void
   if (composer !== undefined) {
     const controls = {
       within: {
-        top: composer.bottom + 1,
-        bottom: footerRow,
+        top: composer.top - 2,
+        bottom: composer.top - 1,
         left: composer.left - 1,
         right: reading.size.columns,
       },

@@ -18,6 +18,7 @@ import type { ReplModel, ReplScope } from "../../src/repl/model.ts";
 import { REPL_PALETTE } from "../../src/repl/presentation-style.ts";
 import { decodeLocation, encodeLocation } from "../../src/repl/route.ts";
 import { ReplTerminal } from "../../src/repl/terminal.ts";
+import { controlsTop } from "./composer-input.ts";
 import { MOUNTED_DEADLINE_MS } from "./mounted-repl.ts";
 import { frameOpened, roundStatusRow } from "./repl-frame.ts";
 import type { Terminal } from "./mounted-repl.ts";
@@ -143,8 +144,8 @@ export const SEND = "Send";
 export const STOP = "Stop Sidekick";
 
 /**
- * The Sidekick tray's controls: the rows directly below the composer's edge and
- * above the timeline, at or right of that edge. Send is an ordinary word, so
+ * The Sidekick tray's controls: the rows directly above the composer's edge, from
+ * the settings button's row down, at or right of that edge. Send is an ordinary word, so
  * the rows themselves are the scope — the placeholder and the chat say it
  * elsewhere.
  */
@@ -153,13 +154,24 @@ export const TRAY_CONTROLS: ScreenScope = {
     name: "the Sidekick tray's controls",
     of: (reading) =>
       reading.composer && {
-        top: reading.composer.bottom + 1,
-        bottom: reading.size.rows - 1,
+        top: controlsRow(reading),
+        bottom: reading.composer.top - 1,
         left: reading.composer.left - 1,
         right: reading.size.columns,
       },
   },
 };
+
+/** The row the tray's controls start on, which holds the settings button. */
+export function controlsRow(reading: ScreenReading): number {
+  if (reading.composer === undefined) {
+    throw new Error("this screen draws no Sidekick composer");
+  }
+  return controlsTop(
+    reading.rows.map((row) => [...row]),
+    reading.composer,
+  );
+}
 
 /** How many times the tray's controls row shows this title, or none where no composer is drawn. */
 export function trayFound(reading: ScreenReading, title: string): number {
@@ -718,7 +730,7 @@ export function* openConfigure(page: ReplPage): Operation<void> {
     throw new Error("this screen draws no Sidekick composer");
   }
   yield* page.press(configureLabel(screen), {
-    within: { ...composer, top: composer.bottom + 1, bottom: composer.bottom + 2 },
+    within: { ...composer, top: controlsRow(screen), bottom: controlsRow(screen) + 1 },
   });
   yield* page.until("Configure", (one) => one.shows("[refresh]"));
 }
@@ -735,7 +747,7 @@ export function configureLabel(reading: ScreenReading): string {
   const row =
     composer === undefined
       ? ""
-      : (reading.rows[composer.bottom + 1]?.slice(composer.left - 1, composer.right + 1) ?? "");
+      : (reading.rows[controlsRow(reading)]?.slice(composer.left - 1, composer.right + 1) ?? "");
   return row.trimStart().replace(/^>/, "").split(/ {2,}/)[0].trim();
 }
 
