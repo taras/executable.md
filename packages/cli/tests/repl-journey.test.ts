@@ -1733,10 +1733,7 @@ describe("REPL original first-use paths and question ownership", () => {
     yield* page.until("the long question announcing", (one) => one.shows("[answer]"));
     yield* sessions(page);
     const answer = page.screen().locate("[answer]");
-    const row = page.screen().rows[answer.row] ?? "";
-    for (const label of ["+ New Round", "[answer]"]) {
-      expect(row).toContain(label);
-    }
+    expect(page.screen().rows[answer.row]?.trim()).toBe("[answer]");
     expect(answer.column + "[answer]".length).toBeLessThanOrEqual(NARROW.columns);
     yield* page.press("[answer]");
     yield* page.until(

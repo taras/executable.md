@@ -8,7 +8,7 @@
         {/* One left column */}
         <Repl.Focus.Transcript />
         <Terminal.WaitForText text="XMD REPL" row={0} endOfLine={size[0] !== 72} as="button" />
-        <Terminal.WaitForText text="Sessions" row={size[0] === 72 ? 2 : 1} as="tab" />
+        <Terminal.WaitForText text="Sessions" row={1} as="tab" />
         <Terminal.WaitForText text="☐ Show token usage" row={size[1] - 2} as="usage" />
         <AssertEquals actual={[tab.column, usage.column]} expected={[button.column, button.column]} />
         <Terminal.WaitForText text="Session " present={false} />

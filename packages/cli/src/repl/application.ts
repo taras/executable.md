@@ -8308,7 +8308,8 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
   const workspace = staged(view);
 
   const workCovered = inlineInspectionOpen(view);
-  const showEntry = !workCovered && (!narrow || (routed === "entries" && !showSidekick));
+  const roundPane = !narrow || (routed === "entries" && !showSidekick);
+  const showEntry = !workCovered && roundPane;
 
   // Which surface to be on belongs to neither surface. A narrow frame mounts one
   // outlet, so a control that lives inside the outlet can only take somebody
@@ -8774,11 +8775,10 @@ function described(view: ReplView, context: ReplPresentationContext): DescribedS
     view.focused === undefined &&
     claim === undefined;
   if (workspace !== undefined) {
-    // One place for it on every frame: the Round pane's bar, or the row above a
-    // narrow frame's view where that pane is not drawn. The editor it opens
-    // stands in for it.
+    // It belongs to the Round pane, so a frame that does not draw that pane does
+    // not offer it. The editor it opens stands in for it.
     const editing = roundEditorVisible(view) && !workCovered;
-    if (!editing) {
+    if (roundPane && !editing) {
       items.push(
         row("draft:new", "+ New Round", { select: "open-round-draft" }, styleOf("action")),
       );
@@ -19072,9 +19072,13 @@ function workspacePresentation(input: {
     ];
   };
 
-  // The Round pane holds the Round's actions wherever it is drawn. A narrow
-  // frame showing another view keeps them in a row above that view.
-  const actionsAbove = outlet && (showingSidekick(view) || view.state.route.surface === "sessions");
+  // The Round pane holds what answers a waiting request wherever it is drawn. A
+  // narrow frame showing another view gives it a row above that view, only while
+  // there is one.
+  const waitingAbove =
+    outlet &&
+    waitingControls.length > 0 &&
+    (showingSidekick(view) || view.state.route.surface === "sessions");
   const columns: ReplBox[] = [];
   if (outlet) {
     // One routed surface, and nothing else. The surface this route did not
@@ -19086,21 +19090,18 @@ function workspacePresentation(input: {
       : routed === "sessions"
         ? transcriptColumn("content", SIDEBAR_BODY, size.columns)
         : workColumn("content", TRANSCRIPT_BODY, size.columns);
-    const actions = box({
-      id: "box:content:actions",
+    const waiting = box({
+      id: "box:content:waiting",
       region: "content",
       props: workspaceHeaderProps(header, TAB_GAP, TAB_INSET),
-      children: [
-        ...parts(["draft:new"], "content", header),
-        ...waitingControls.map((one) => part(one, "content")),
-      ],
+      children: waitingControls.map((one) => part(one, "content")),
     });
     columns.push(
       box({
         id: "box:content",
         region: "content",
         props: workspaceColumnProps(size.columns, REPL_PALETTE.applicationSurface, false),
-        children: [...(actionsAbove ? [actions] : []), ...routedRows],
+        children: [...(waitingAbove ? [waiting] : []), ...routedRows],
       }),
     );
   } else {
@@ -19183,7 +19184,7 @@ function workspacePresentation(input: {
     const retry = parts(["notice:retry"], "inspection");
     const width = sidekickNoticeWidth(size) - 4;
     const headRows = headerRows("conversation", "inspection", header).length;
-    const top = 1 + (context.headerRefusal?.length ?? 0) + (actionsAbove ? 1 : 0) + headRows;
+    const top = 1 + (context.headerRefusal?.length ?? 0) + (waitingAbove ? 1 : 0) + headRows;
     columns.push(
       box({
         id: "box:sidekick:notice",

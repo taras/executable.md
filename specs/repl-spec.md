@@ -1535,7 +1535,8 @@ One private grant ledger belongs to each inherited Prompt scope.
 From the Round editor, Tab focuses Discard, then Submit when enabled. Left from
 Discard focuses Format when enabled. Continue
 with Tab to reach the tabs, right reading, Message, timeline, Transcript, Round reading
-and the editor again. When the editor is closed, the Draft region enters **+ New Round**. Shift+Tab reverses the same cycle. Both directions use each
+and the editor again. When the editor is closed, the Draft region enters **+ New Round** where the
+Round pane is drawn. Shift+Tab reverses the same cycle. Both directions use each
 region's fixed entry; an absent region is skipped. Moving focus selects, sends
 and answers nothing.
 
@@ -2524,10 +2525,12 @@ screen. The switcher keeps its place whichever view is showing. It is reached
 first by Tab and by digit 9, while **XMD REPL** stays last in the cycle. The
 top bar says nothing about a Round at any size.
 
-At the narrow size the Round pane starts directly below the top bar. Sessions
-and Sidekick keep one row above their own tabs for **+ New Round** and for a
-waiting **[answer]** or **[Permission requested]**, because the bar that holds
-those belongs to the Round pane.
+**+ New Round** belongs to the Round pane, so at the narrow size only the Rounds
+view shows it. Digit 4 goes there from the other two. Each view starts directly
+below the top bar. While a question or permission waits, Sessions and Sidekick
+show **[answer]** or **[Permission requested]** on a row above their own tabs,
+because the bar that holds it belongs to the Round pane. The row goes when
+nothing waits.
 
 What a Round is doing is said once, on the row directly above the Round's
 actions. It names the Round, what it is doing now, and how long that has taken:

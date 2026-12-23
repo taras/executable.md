@@ -162,7 +162,7 @@
         {/* Filter to the north session, whose Rounds 2, 4 and 6 hold no messages */}
         <Terminal.WaitForText text="Sessions" row={0} as="surface" />
         <Terminal.Click at={surface} />
-        <Terminal.WaitForText text="Sessions" row={2} as="sessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={1} as="sessionsTab" />
         <Terminal.Click at={sessionsTab} />
         <Terminal.WaitForText text="1 " column={3} as="r1" />
         <Terminal.WaitForText text="Codex · route review" row={r1.row + 1} as="north" />

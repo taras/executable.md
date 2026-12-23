@@ -256,7 +256,7 @@
         <Terminal.Resize columns={72} rows={20} />
         <Terminal.WaitForText text="Sessions" row={0} as="narrowSessionsSurface" />
         <Terminal.Click at={narrowSessionsSurface} />
-        <Terminal.WaitForText text="Sessions" row={2} as="narrowSessionsTab" />
+        <Terminal.WaitForText text="Sessions" row={1} as="narrowSessionsTab" />
         <Terminal.Click at={narrowSessionsTab} />
         {/* A Sessions-only row, so the divider below is read from Sessions rather than the Transcript it replaced */}
         <Terminal.WaitForText text="Claude · label proof" />

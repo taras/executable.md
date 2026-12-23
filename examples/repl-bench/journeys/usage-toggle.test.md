@@ -116,7 +116,7 @@
         <Terminal.WaitForText text="[A] Read labels" focused={true} />
 
         {/* The Sessions tab keeps the total and the toggle in the same rows */}
-        <Terminal.WaitForText text="Sessions" row={size[0] === 72 ? 2 : 1} as="sessions" />
+        <Terminal.WaitForText text="Sessions" row={1} as="sessions" />
         <Terminal.Click at={sessions} />
         <Terminal.WaitForText text="Codex · desk" />
         <Terminal.WaitForText text="☑ Show token usage" at={toggle} />

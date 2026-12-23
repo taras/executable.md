@@ -15,7 +15,7 @@
       <Terminal.Resize columns={72} rows={20} />
       <Terminal.WaitForText text="Sessions" row={0} as="surface" />
       <Terminal.Click at={surface} />
-      <Terminal.WaitForText text="Transcript" row={2} as="tab" />
+      <Terminal.WaitForText text="Transcript" row={1} as="tab" />
       <Terminal.Click at={tab} />
       <Terminal.Region name="transcript">
         {/* Past sixty characters and whole: the row's cells, not a character count, bound it */}
