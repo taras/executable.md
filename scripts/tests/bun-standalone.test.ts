@@ -7,14 +7,19 @@
  * from a temporary directory with no `node_modules`, no `HOME` of this
  * machine's, and a `PATH` holding only the system's own commands.
  *
- * It builds what it runs, so it needs the prepared worktree and nothing else.
+ * Bun can also install a package it cannot resolve, which would let a build that
+ * carries too little pass wherever npm answers. Every row therefore has an empty
+ * package cache of its own and a registry nothing listens on.
+ *
+ * The suite builds one executable and every row but the incomplete build's runs
+ * it. The file is only read; what a row writes lands in its own directory.
  */
 
-import { describe, it } from "@executablemd/test-support/bdd";
+import { beforeAll, describe, it } from "@executablemd/test-support/bdd";
 import { expect } from "@executablemd/test-support/expect";
 import { runCli, shellQuote } from "@executablemd/test-support/launch";
 import { useTempDirectory } from "@executablemd/test-support/temp";
-import { cp } from "node:fs/promises";
+import { cp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
@@ -65,27 +70,39 @@ const HOST_MODULES = [
   "",
 ].join("\n");
 
-interface Standalone {
-  readonly binary: string;
-  /** Where every row runs: a directory with no checkout above it. */
+interface Elsewhere {
+  /** Where a row runs: a directory with no checkout above it. */
   readonly directory: string;
+  /** The package cache a row starts with, empty unless something was installed. */
+  readonly cache: string;
+  /** Bun's own settings, for a run that reaches neither npm nor this machine's cache. */
+  readonly packages: Record<string, string>;
   run(args: readonly string[]): Operation<ProcessResult>;
 }
 
-function* useStandalone(assets?: readonly string[]): Operation<Standalone> {
-  const built = yield* useTempDirectory("xmd-bun-standalone-");
-  const directory = yield* useTempDirectory("xmd-bun-elsewhere-");
-  const binary = join(built, "xmd");
+function* build(assets?: readonly string[]): Operation<string> {
+  const binary = join(yield* useTempDirectory("xmd-bun-standalone-"), "xmd");
   yield* compileBun({ output: binary, ...(assets === undefined ? {} : { assets }) });
+  return binary;
+}
+
+function* useElsewhere(binary: string): Operation<Elsewhere> {
+  const directory = yield* useTempDirectory("xmd-bun-elsewhere-");
+  const cache = yield* useTempDirectory("xmd-bun-cache-");
+  const packages = {
+    BUN_INSTALL_CACHE_DIR: cache,
+    BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/",
+  };
   return {
-    binary,
     directory,
+    cache,
+    packages,
     *run(args) {
       const attempt = yield* timebox(TIMEOUT, () =>
         exec(binary, {
           arguments: [...args],
           cwd: directory,
-          env: { PATH: "/usr/bin:/bin", HOME: directory },
+          env: { PATH: "/usr/bin:/bin", HOME: directory, ...packages },
         }).join(),
       );
       if (attempt.timeout) {
@@ -97,9 +114,14 @@ function* useStandalone(assets?: readonly string[]): Operation<Standalone> {
 }
 
 describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false }, () => {
+  let binary: string;
+
+  beforeAll(function* () {
+    binary = yield* build();
+  });
+
   it("renders eval blocks as the source entrypoint does, installing nothing", function* () {
-    const xmd = yield* useStandalone();
-    const cache = yield* useTempDirectory("xmd-bun-cache-");
+    const xmd = yield* useElsewhere(binary);
     for (const [name, source, rendered] of [
       ["example.md", CALCULATED, "The answer is 42"],
       ["issue-490.md", ISSUE_490, "HI"],
@@ -107,11 +129,9 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     ]) {
       yield* writeTextFile(join(xmd.directory, name), source);
       const standalone = yield* xmd.run(["run", name, "--raw"]);
-      // Bun installs a package it cannot resolve. An empty cache and a registry
-      // that answers nothing leave a block only the modules `xmd` gives it.
       const fromSource = yield* runCli(["run", name, "--raw"], {
         cwd: xmd.directory,
-        env: { BUN_INSTALL_CACHE_DIR: cache, BUN_CONFIG_REGISTRY: "http://127.0.0.1:9/" },
+        env: xmd.packages,
       }).join();
 
       expect(standalone.stderr).toBe("");
@@ -120,10 +140,11 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
       expect(fromSource.stderr).toBe("");
       expect(fromSource.stdout).toBe(standalone.stdout);
     }
+    expect(yield* until(readdir(xmd.cache))).toEqual([]);
   });
 
   it("carries the packaged documents and each package's own documentation", function* () {
-    const xmd = yield* useStandalone();
+    const xmd = yield* useElsewhere(binary);
     // One name per `components.md`: bundled modules share a URL, so files that
     // collapsed onto one address would answer for each other.
     for (const [name, prose] of [
@@ -149,9 +170,10 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("names the packaged document a build left out", function* () {
-    const xmd = yield* useStandalone(
+    const incomplete = yield* build(
       EMBEDDED_ASSETS.filter((asset) => !PACKAGED_DOCUMENTS.includes(asset)),
     );
+    const xmd = yield* useElsewhere(incomplete);
     yield* writeTextFile(join(xmd.directory, "example.md"), CALCULATED);
     const run = yield* xmd.run(["run", "example.md", "--raw"]);
     expect(run.code).toBe(1);
@@ -160,7 +182,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("answers help, formats XMD and reads no project configuration", function* () {
-    const xmd = yield* useStandalone();
+    const xmd = yield* useElsewhere(binary);
     const help = yield* xmd.run(["--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("Usage: xmd <COMMAND>");
@@ -180,7 +202,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("loads a Plugin whose packages its own installation resolves", function* () {
-    const xmd = yield* useStandalone();
+    const xmd = yield* useElsewhere(binary);
     const fixture = join(ROOT, "packages/cli/tests/fixtures/plugins/declaring.mjs");
     const described = yield* xmd.run(["syntax", "Stamp", `--plugin=${fixture}`]);
     expect(described.stderr).toBe("");
@@ -189,17 +211,17 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("serves the browser client it embeds", function* () {
-    const xmd = yield* useStandalone();
+    const xmd = yield* useElsewhere(binary);
     yield* writeTextFile(
       join(xmd.directory, "form.md"),
       '<WebForm schema={{ type: "object", properties: {} }} as="answer">Ready?</WebForm>\n',
     );
     const served = yield* timebox(TIMEOUT, function* () {
-      const form = yield* exec(xmd.binary, {
+      const form = yield* exec(binary, {
         arguments: ["run", "form.md"],
         cwd: xmd.directory,
         // No command to open a browser with, so the form only prints its URL.
-        env: { PATH: xmd.directory, HOME: xmd.directory },
+        env: { PATH: xmd.directory, HOME: xmd.directory, ...xmd.packages },
       });
       const output = yield* form.stderr;
       const decoder = new TextDecoder();
@@ -226,7 +248,7 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("relaunches itself as a test-agent worker", function* () {
-    const xmd = yield* useStandalone();
+    const xmd = yield* useElsewhere(binary);
     yield* until(
       cp(join(ROOT, "smoke-test/test-agent"), join(xmd.directory, "test-agent"), {
         recursive: true,
@@ -238,7 +260,6 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
   });
 
   it("reopens a retained REPL session in another process", function* () {
-    const xmd = yield* useStandalone();
-    yield* replMountsJourney((args) => [shellQuote(xmd.binary), ...args].join(" "));
+    yield* replMountsJourney((args) => [shellQuote(binary), ...args].join(" "));
   });
 });

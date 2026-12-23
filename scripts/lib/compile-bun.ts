@@ -20,7 +20,16 @@ import { EMBEDDED_ASSETS } from "./compile.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-const ENTRYPOINT = "packages/cli/src/bun-compiled.ts";
+/**
+ * A module only this build sees, at the repository root.
+ *
+ * Every module's stated path resolves from the entry's URL. Bun 1.4 and later
+ * put any entry at the bundle's root; Bun 1.3 puts it at its repository path, so
+ * an entry named where it lives sends each lookup beneath `packages/cli/src/`.
+ * Naming entries without their directory is no remedy: Bun names the assets by
+ * the same template, and six of them are called `components.md`.
+ */
+const ENTRYPOINT = join(ROOT, "xmd.ts");
 
 /** One module the bundler asks this build to read. */
 interface Module {
@@ -82,12 +91,10 @@ export function* compileBun(request: BunCompileRequest): Operation<void> {
   const scope = yield* useScope();
   const built: { success: boolean; logs: unknown[] } = yield* until(
     bun.build({
-      entrypoints: [
-        join(ROOT, ENTRYPOINT),
-        ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS)),
-      ],
+      entrypoints: [ENTRYPOINT, ...(yield* embeddedFiles(request.assets ?? EMBEDDED_ASSETS))],
+      files: { [ENTRYPOINT]: 'import "./packages/cli/src/bun-compiled.ts";' },
       root: ROOT,
-      naming: { asset: "[dir]/[name].[ext]" },
+      naming: { entry: "[dir]/[name].[ext]", asset: "[dir]/[name].[ext]" },
       loader: { ".md": "file", ".txt": "file" },
       compile: {
         outfile: resolve(ROOT, request.output),

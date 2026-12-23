@@ -797,7 +797,11 @@ It embeds `EMBEDDED_ASSETS`, so both builds carry one list. Bun bundles every
 module into one, which would give each the same `import.meta.url` and send six
 `components.md` lookups to one address. The build states each module's repository
 path in place of that shared URL and embeds each asset at its repository path, so
-the lookup in §9 is unchanged.
+the lookup in §9 is unchanged. Those paths resolve from the entry's URL, so the
+build's entry is a module of its own at the repository root.
+
+It builds with Bun 1.5.0 or later. An executable an earlier Bun compiles runs,
+but an eval block that uses an import fails in it.
 
 The executable reads no `.env` and no `bunfig.toml` from the directory it is run
 in. It does read `package.json`, because a selected Plugin's packages resolve

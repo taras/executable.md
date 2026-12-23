@@ -1723,7 +1723,10 @@ answers a block's imports of `effection`, `@effectionx/converge`,
 `@executablemd/core` and `@executablemd/runtime` with the instances `xmd` itself
 runs on. A block never installs or reaches a second copy of them, and a
 standalone executable needs no `node_modules`. Only a file beneath `.xmd-eval`
-is answered: a Plugin keeps the packages its own installation resolves.
+is answered: a Plugin keeps the packages its own installation resolves. This
+needs Bun 1.5.0 or later. Earlier versions resolve a package name without asking
+the entrypoint, so there a block's imports still depend on the document's
+directory.
 
 Because the entrypoint's compiler is a base provider, ordinary middleware
 wraps it rather than racing it. The behavior-document policy in
