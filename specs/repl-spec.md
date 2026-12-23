@@ -1506,10 +1506,25 @@ without an explanation ask “Allow this tool request?” The provider's named
 choices appear in provider order, followed by **Let Sidekick decide** when available.
 The drawer renders them as one group of filled buttons with plain labels. They
 flow from left to right and wrap when the next button exceeds the available
-width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: a drawer that opened by itself puts focus on
-the request's reading rather than on a choice, so a key already in flight
+width. Resizing keeps the focused button visible. A provider button selects its exact option ID. Opening it answers nothing: however it opened, focus starts on
+**Your decision** rather than on a choice, so a key already in flight
 decides nothing and a person moves to a choice before Enter can select it.
-Escape and `[close]` keep their meaning and deny it. While another modal holds
+
+The drawer has the layout of an [answer form](#one-live-journey): a white
+**Permission requested** heading, a filled **Close** at the right end of that row,
+and the ordinary divider below. Under it come the question, the command, the tool
+kind, the waiting turn, **Your decision**, the choices and `Escape denies this
+request. The session keeps running.` One blank row separates each part, and each
+wrapped row of buttons from the next. The tool kind has no blank row between it
+and the waiting turn. Everything starts at the same left edge, and the command has
+a grey line at its left on every row it takes. At 72×20 the drawer fills the space
+between the top bar and the timeline.
+
+Escape denies the request, as the provider's own deny choice does. **Close** hides
+the drawer and answers nothing. The request keeps waiting, the draft or modal it
+interrupted comes back, and **Answer** or **Answer permission** opens it again. A
+request opens by itself at most once, so one that was closed stays closed until a
+person asks for it. A different request can still open by itself. While another modal holds
 focus, or while a person is typing unfinished text in the Draft or the
 Sidekick's message, that input keeps focus. The request is then offered as
 **Answer** in [the timeline](#choosing-a-round-from-the-timeline), and inside an open
@@ -1572,19 +1587,22 @@ answerable.
 
 When the tool call carries a string `rawInput.command`, the drawer shows that
 command whole, wrapped to the drawer, even where the provider's title is
-generic. While the Sidekick's chat is drawn, the drawer covers only the
-Transcript and selected work, so the chat that submitted the Round stays
-readable beside it. A choice that
+generic. Beside other panes the drawer covers only the
+Transcript and selected work, whichever tab is open on the right, so the chat
+that submitted the Round stays readable beside it. A choice that
 lasts says it lasts *for this Agent session*, because nothing here can make a
 rule that outlives the conversation asking. The drawer is windowed like the list
 behind it, so however many options a provider offers, each one can be reached and
-`[close]` never scrolls away.
+**Close** never scrolls away. A drawer taller than its space opens with **Your
+decision** and the first row of choices in view, and brings each button into view as
+focus reaches it.
 
-Choosing one answers that request; closing the drawer denies it, which is the
+Choosing one answers that request, and Escape denies it, which is the
 same decision the session's own policy would make and is recorded as such. Either
-way the drawer closes only when the request is settled — a screen that closed
+way the drawer goes only when the request is settled — a screen that closed
 first would be claiming an answer nobody gave — and focus returns to the turn
-that was waiting.
+that was waiting. **Close** claims no answer, so it takes effect at once, and focus
+goes to **Answer** where no draft or modal was interrupted.
 
 A retained audit is inert. What the history holds is what was granted, read and
 never answered again — a recorded request offers no control, and a cold process
@@ -1754,11 +1772,9 @@ behind it stops, and its title and its rows start one cell in from each side, so
 title cannot be read as one more line of what the drawer is covering. Both belong
 to the rectangle and both are measured: the window is measured at what is left
 after them, so a reading one row longer than that window is reached with
-wheel or keyboard scrolling rather than drawn over the rule. A pending permission
-request is named in the accent this screen uses for waiting, so the drawer you
-have to act on says so before you have read a word of it. An answer form has its
-rule [under its heading](#one-live-journey) instead, and names
-who asks.
+wheel or keyboard scrolling rather than drawn over the rule. An answer form and a
+permission request have their rule [under their heading](#one-live-journey)
+instead. An answer form's heading names who asks.
 
 The title and Close stay outside the moving content.
 A question's Close is fixed at the end of its heading and its Submit on the last
@@ -1771,10 +1787,11 @@ value when none is chosen), Agent for Configure, the first offered permission
 option, or a reading anchor. Actions enters Submit for a question, Apply for Configure, and Close
 otherwise. In Configure, the next Tab after Apply reaches Close. Local arrows
 and Alt+Up/Down reach the other controls. Opening a question reveals its first
-field. Escape closes the top drawer.
+field, and opening a permission request starts on **Your decision**. Escape closes the top drawer.
 
-Permission close settles its denial before restoring its waiting turn, or the
-modal it interrupted; entry
+Escape on a permission request settles its denial before restoring its waiting
+turn, or the modal it interrupted, and **Close** restores the same modal and leaves the
+request waiting; entry
 question close discards its values unless the Sidekick is waiting too, Sidekick
 question close keeps them, and Configure close discards unapplied choices. Successful answers retain their own
 existing destinations when visible. No background update can issue a late

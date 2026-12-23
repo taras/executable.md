@@ -4,6 +4,7 @@ A Round whose native tool asks for a person's decision presents that request on
 a free screen. The drawer opens without activation, shows the provider's own
 choices and decides nothing until a person chooses one. Focus starts beside
 the choices rather than on one, so a key already in flight decides nothing.
+**Close** hides the drawer and leaves the request waiting, and Escape denies it.
 
 <Test name="A pending Round permission exposes its offered choices without activation" timeout="60s">
   <ReplBench columns={160} rows={36} entryPermissionFixture={true}>
@@ -30,7 +31,7 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Key key="Shift+Tab" />
     <ReplBench.WaitForText text="Choice 00" focused={true} as="first" />
     <ReplBench.WaitForText text="Choice 06" row={first.row} />
-    <ReplBench.WaitForText text="Choice 07" row={first.row + 1} />
+    <ReplBench.WaitForText text="Choice 07" row={first.row} present={false} />
     <ReplBench.Key key="ArrowRight" />
     <ReplBench.WaitForText text="Choice 01" focused={true} row={first.row} />
     <ReplBench.Key key="ArrowLeft" />
@@ -39,15 +40,15 @@ the choices rather than on one, so a key already in flight decides nothing.
     <ReplBench.Resize columns={72} rows={20} />
     <ReplBench.WaitForText text="Sessions" row={0} bold={true} />
     <ReplBench.WaitForText text="Choice 00" focused={true} as="compact" />
-    <ReplBench.WaitForText text="Choice 03" row={compact.row} />
-    <ReplBench.WaitForText text="Choice 04" row={compact.row} present={false} />
+    <ReplBench.WaitForText text="Choice 04" row={compact.row} />
+    <ReplBench.WaitForText text="Choice 05" row={compact.row} present={false} />
     <ReplBench.WaitForText text="times out" present={false} />
     <Each in={[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]} let="page">
       <ReplBench.Key key="PageDown" />
     </Each>
-    <ReplBench.WaitForText text="Escape or close denies" as="dismissal" />
+    <ReplBench.WaitForText text="Escape denies this request" as="dismissal" />
     <ReplBench.WaitForText text="Choice" focused={true} />
-    <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 1} as="last" />
+    <ReplBench.WaitForText text="Choice 99" row={dismissal.row - 2} as="last" />
     <ReplBench.Click at={last} />
     <ReplBench.WaitForText text="1 ✓" />
     <ReplBench.WaitForText text="XMD REPL" row={0} />
@@ -74,7 +75,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="Sidekick is deciding" row={answer.row+1} as="inChat" />
       <AssertEquals actual={inChat.column >= pane.column} expected={true} />
       <ReplBench.WaitForText text="Deny once" as="deny" />
-      <ReplBench.WaitForText text="Sidekick is deciding" row={deny.row+1} as="inDrawer" />
+      <ReplBench.WaitForText text="Sidekick is deciding" row={deny.row+2} as="inDrawer" />
       <AssertEquals actual={inDrawer.column < pane.column} expected={true} />
       <Each in={[{columns:120,rows:30},{columns:160,rows:36},{columns:120,rows:30}]} let="size">
         <ReplBench.Resize columns={size.columns} rows={size.rows} />
@@ -148,7 +149,7 @@ the choices rather than on one, so a key already in flight decides nothing.
       <File path="sidekick-prompts.jsonl" as="before" />
       <AssertEquals actual={before.includes("Permission decision request")} expected={false} />
       <ReplBench.Click at={deny} />
-      <ReplBench.WaitForText text="Escape or close denies" present={false} />
+      <ReplBench.WaitForText text="Escape denies this request" present={false} />
       <ReplBench.WaitForText text="  × Denied" as="actor" />
       <ReplBench.WaitForText text="SIDEKICK" as="pane" />
       <AssertEquals actual={actor.column < pane.column} expected={true} />
@@ -200,9 +201,9 @@ the choices rather than on one, so a key already in flight decides nothing.
       <ReplBench.WaitForText text="times out" present={false} />
       <File path="permission-peer.log" as="pending" />
       <AssertEquals actual={pending} expected={delivered} />
-      <ReplBench.WaitForText text="Escape or close denies" />
+      <ReplBench.WaitForText text="Escape denies this request" />
       <ReplBench.Key key="Escape" />
-      <ReplBench.WaitForText text="Escape or close denies" present={false} />
+      <ReplBench.WaitForText text="Escape denies this request" present={false} />
       <ReplBench.WaitForText text="half typed" />
       <ReplBench.Type text=" release" />
       <ReplBench.WaitForText text="half typed release" />

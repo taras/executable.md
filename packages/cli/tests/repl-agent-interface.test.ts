@@ -2130,7 +2130,8 @@ describe("U3 — what each accepted frame mounts, and nothing else", () => {
           cycle.push(keyed(tree) ?? "");
           yield* tree.dispatch({ kind: "key", key: "Tab" });
         }
-        expect(cycle).toEqual(["drawer:permission:choice:once", "drawer:close", "footer:exit"]);
+        expect(cycle).toEqual(["drawer:permission:anchor", "drawer:close", "footer:exit"]);
+        // Focus opens on the reading, and coming round again enters at the choices.
         expect(keyed(tree)).toBe("drawer:permission:choice:once");
         yield* tree.dispatch({ kind: "key", key: "Backtab" });
         expect(keyed(tree)).toBe("footer:exit");
@@ -2261,7 +2262,7 @@ describe("U4 — the loop wakes for Agent work", () => {
       yield* page.until("the permission drawer", (one) => drawerOpen(one));
       expect(terminal.presented.length).toBeGreaterThan(beforeAsking);
       expect(terminal.fed).toBe(keystrokes);
-      expect(page.screen().shows("Escape or close denies")).toBe(true);
+      expect(page.screen().shows("Escape denies this request")).toBe(true);
       expect(terminal.fed).toBe(keystrokes);
       expect(stub.outcomes.size).toBe(0);
 
@@ -2964,7 +2965,7 @@ describe("U7 — the permission drawer is windowed", () => {
 
         const reached: string[] = [];
         let at = opened;
-        for (let press = 0; press < 20; press += 1) {
+        for (let press = 0; press < 2 * MANY_CHOICES.length; press += 1) {
           const view = reading(at, session, NARROW);
           const frame = yield* drawn(tree, view);
           for (const choice of MANY_CHOICES) {
@@ -3018,9 +3019,12 @@ describe("U7 — the permission drawer is windowed", () => {
       },
     ));
 
-  it("U7: closing a scrolled drawer denies exactly once", () =>
+  it("U7: closing a scrolled drawer answers nothing, and Escape denies exactly once", () =>
     captureReplEntry(
-      { owner: OWNER, name: "U7: closing a scrolled drawer denies exactly once" },
+      {
+        owner: OWNER,
+        name: "U7: closing a scrolled drawer answers nothing, and Escape denies exactly once",
+      },
       "agent-interface",
       INLINE_SOURCE_PATH,
       function* (entry) {
@@ -3059,13 +3063,28 @@ describe("U7 — the permission drawer is windowed", () => {
         const tree = yield* useReplTree<ReplAction>();
         const view = reading(at, session, NARROW);
         const frame = yield* drawn(tree, view);
-        // Still there, whatever the window is showing, and it denies this request
-        // rather than meaning "this changed nothing".
+        // Still there, whatever the window is showing, and it hides this request
+        // without answering it.
         const closing = yield* pointed(tree, frame, "drawer:close");
         expect(closing).toEqual({ kind: "dismiss-permission", request: request.key });
-        const dismissed = reduceRepl(
+        const hidden = reduceRepl(
           at,
           closing,
+          session.model,
+          liveReading(session),
+          yield* admissionOf(at, session, NARROW),
+        );
+        expect(hidden.intent.kind).toBe("none");
+        expect(hidden.state.refusal).toBeUndefined();
+        expect(hidden.state.permission).toBeUndefined();
+        expect(hidden.state.route.drawers).toEqual([]);
+        expect(hidden.state.viewports.permission).toBe(0);
+        expect(session.agent.requests.map((one) => one.key)).toEqual([request.key]);
+        expect(stub.outcomes.size).toBe(0);
+
+        const dismissed = reduceRepl(
+          at,
+          { kind: "close-drawer" },
           session.model,
           liveReading(session),
           yield* admissionOf(at, session, NARROW),
@@ -4011,7 +4030,7 @@ describe("U2 — a pending permission opens itself on a free screen", () => {
     yield* pasteDraft(page, TIMED_REVIEW);
     yield* page.press("Submit", { onRow: "Discard" });
     yield* page.until("the tool request", (one) => one.shows("Allow this tool request?"));
-    yield* page.press("additional confirmation");
+    yield* page.press("confirmation");
     yield* answered(stub, "opaque-id");
     expect(stub.outcomes.get("opaque-id")).toEqual({ outcome: "selected", optionId: "second" });
     yield* leave(page);

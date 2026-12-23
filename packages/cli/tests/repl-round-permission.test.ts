@@ -17,6 +17,8 @@ import {
   draftOpen,
   numberFocused,
   pasteDraft,
+  permissionOpen,
+  pressClose,
   SEND,
   TRAY_CONTROLS,
   typed,
@@ -29,6 +31,7 @@ const SIZES: readonly ReplTerminalSize[] = [
   { columns: 72, rows: 20 },
 ];
 const COMMAND = "git push";
+const LATER = "git tag v2";
 const DRAFT = "The next Round";
 const HANDED_OVER = "[Permission requested]";
 
@@ -54,6 +57,21 @@ function bothAsk(root: string): string {
     "</All>",
     "",
     "All done.",
+  ].join("\n");
+}
+
+/** A Round that asks for permission twice, the second time once `second` exists. */
+function asksTwice(second: string): string {
+  return [
+    "<All>",
+    '<Spawn><Session name="push"><Prompt text="publish" /></Session></Spawn>',
+    "<Spawn>",
+    "",
+    `\`\`\`sh exec\nwhile [ ! -f ${second} ]; do sleep 0.02; done\n\`\`\``,
+    "",
+    '<Session name="tag"><Prompt text="label" /></Session>',
+    "</Spawn>",
+    "</All>",
   ].join("\n");
 }
 
@@ -110,12 +128,20 @@ function* row(page: ReplPage, start: string, end: string): Operation<void> {
   });
 }
 
-function permissionOpen(reading: ScreenReading): boolean {
-  return reading.shows("Escape or close denies this request");
-}
-
 function questionOpen(reading: ScreenReading): boolean {
   return reading.shows("Submit to Round 1");
+}
+
+/** Whether focus is on the form's reading rather than on a choice: its row is filled. */
+function decisionFocused(page: ReplPage): boolean {
+  const reading = page.screen();
+  if (reading.found("Your decision") !== 1) {
+    return false;
+  }
+  const { column, row } = reading.locate("Your decision");
+  return (
+    page.repl.terminal.screen?.styleAt(column, row)?.background === REPL_PALETTE.highlightSurface
+  );
 }
 
 /** From wherever focus is to Answer, and open what it offers. */
@@ -202,6 +228,13 @@ for (const size of SIZES) {
           yield* pressAnswer(page);
           yield* page.until("the permission request", permissionOpen);
           expect(questionOpen(page.screen())).toBe(false);
+          // Close gives the draft back too, and the request still leads.
+          yield* pressClose(page);
+          yield* draftBack(page, DRAFT);
+          yield* page.until("Answer again", answerShown);
+          expect(page.repl.fake.decisions).toEqual([]);
+          yield* pressAnswer(page);
+          yield* page.until("the permission request", permissionOpen);
           yield* page.press("Allow", { onRow: "Reject" });
           yield* page.until("the request gone", (one) => !permissionOpen(one));
         } else {
@@ -303,6 +336,14 @@ for (const size of SIZES) {
       yield* answerByKeyboard(page);
       yield* page.until("the permission request", permissionOpen);
       expect(answerShown(page.screen())).toBe(false);
+
+      // Close hides it, and the conversation's own button opens it again.
+      yield* pressClose(page);
+      yield* page.until("Answer again", (one) => answerShown(one) && !permissionOpen(one));
+      yield* page.press("Answer permission");
+      yield* page.until("the permission request", permissionOpen);
+      expect(decisionFocused(page)).toBe(true);
+      expect(fake.decisions).toEqual([]);
       yield* page.press("Allow", { onRow: "Reject" });
       yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
       yield* page.until("Answer gone", (one) => !answerShown(one));
@@ -355,6 +396,163 @@ for (const size of SIZES) {
       yield* page.key("Escape");
       yield* page.until("the refusal", (one) => timeline(one).includes("1 ✓"));
       expect(answerShown(page.screen())).toBe(false);
+    });
+  });
+
+  describe(`the permission form at ${at}`, () => {
+    beforeEach(journalBeforeEach(OWNER));
+
+    it("lays the request out in order, hides on Close and opens itself once", function* () {
+      const root = yield* useTemporary("xmd-permission-form-");
+      const second = join(root, "second");
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      fake.script({
+        requestsTool: { title: "Publish the branch?", command: `${COMMAND}\ngit status` },
+        reply: "Pushed.",
+      });
+      fake.script({ requestsTool: LATER, reply: "Tagged." });
+      yield* pasteDraft(page, asksTwice(second));
+      yield* page.press("Submit", { onRow: "Discard" });
+      const open = yield* page.until("the request", permissionOpen);
+
+      // One blank row between the parts, everything from the same column.
+      const top = open.rows.findIndex((one) => /Permission requested +Close/.test(one));
+      const left = open.rows[top].indexOf("Permission requested");
+      const right = open.rows[top].indexOf("Close");
+      const body = open.rows.slice(top + 1).map((one) => one.slice(left, right + 5).trimEnd());
+      expect(body[0]).toMatch(/^─+$/);
+      expect(body.slice(1, 6)).toEqual([
+        "",
+        "Publish the branch?",
+        "",
+        `│ ${COMMAND}`,
+        "│ git status",
+      ]);
+      expect(body[6]).toBe("");
+      expect(body[7]).toMatch(/^publish · xmd:v1:/);
+      expect(body.slice(8, 13)).toEqual(["", "Your decision", "", " Allow   Reject", ""]);
+      expect(body[13]).toBe("Escape denies this request. The session keeps running.");
+      if (size.columns === 72) {
+        expect(top).toBe(2);
+        expect(left).toBe(1);
+      }
+      const screen = page.repl.terminal.screen;
+      expect(screen?.styleAt(left, top)?.foreground).toBe(REPL_PALETTE.output);
+      expect(screen?.styleAt(right, top)?.background).toBe(REPL_PALETTE.buttonSurface);
+      expect(screen?.styleAt(left, top + 5)?.foreground).toBe(REPL_PALETTE.muted);
+      expect(decisionFocused(page)).toBe(true);
+      expect(open.focuses("Allow")).toBe(false);
+
+      yield* pressClose(page);
+      const hidden = (one: ScreenReading) =>
+        !permissionOpen(one) && answerShown(one) && one.focuses("Answer");
+      yield* page.until("the request hidden", hidden);
+      expect(timeline(page.screen())).toContain("1 ?");
+      expect(fake.responses).toEqual([]);
+
+      // Moving about on a free screen does not bring it back.
+      yield* page.type("\x078");
+      yield* page.until("focus on the timeline", (one) => numberFocused(one, 1));
+      yield* sleep(300);
+      expect(permissionOpen(page.screen())).toBe(false);
+
+      yield* answerByKeyboard(page);
+      yield* page.until("the request again", (one) => permissionOpen(one) && decisionFocused(page));
+      yield* page.key("Tab");
+      yield* page.until("focus on Close", (one) => one.focuses("Close"));
+      yield* page.key("Enter");
+      yield* page.until("the request hidden again", hidden);
+
+      // Another request is new, so it opens itself while the first still waits.
+      yield* until(writeFile(second, ""));
+      yield* page.until("the later request", (one) => permissionOpen(one) && one.shows(LATER));
+      yield* pressClose(page);
+      yield* page.until("both hidden", hidden);
+      yield* sleep(300);
+      expect(permissionOpen(page.screen())).toBe(false);
+      expect(fake.responses).toEqual([]);
+
+      // The form stands in the same place whichever tab is open beside it.
+      if (size.columns !== 72) {
+        yield* page.press("BINDINGS");
+        yield* page.until("the bindings", (one) => !one.shows("Send sidekick a message"));
+      }
+      yield* pressAnswer(page);
+      const older = yield* page.until("the older request", (one) =>
+        one.shows("Publish the branch?"),
+      );
+      expect(older.rows[top].slice(0, right + 5)).toBe(open.rows[top].slice(0, right + 5));
+      expect(older.shows("BINDINGS")).toBe(size.columns !== 72);
+      yield* page.press("Allow", { onRow: "Reject" });
+      yield* page.until("the older request answered", (one) => !permissionOpen(one));
+      yield* sleep(300);
+      expect(permissionOpen(page.screen())).toBe(false);
+      yield* pressAnswer(page);
+      yield* page.until("the later request", (one) => permissionOpen(one) && one.shows(LATER));
+      yield* page.key("Escape");
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      expect(fake.responses).toEqual([
+        { prompt: "publish", optionId: "allow" },
+        { prompt: "label", optionId: "reject" },
+      ]);
+    });
+
+    it("keeps Close in view and shows each choice as focus reaches it", function* () {
+      const page = yield* useReplPage({ size });
+      const { fake } = page.repl;
+      const names = Array.from(
+        { length: 40 },
+        (_, one) => `Choice ${String(one).padStart(2, "0")}`,
+      );
+      fake.script({
+        requestsTool: Array.from({ length: 24 }, (_, one) => `git show ${one}`).join("\n"),
+        permissionChoices: names.map((name) => ({ optionId: name, name, kind: "allow_once" })),
+        reply: "Shown.",
+      });
+      yield* pasteDraft(page, '<Session><Prompt text="read" /></Session>');
+      yield* page.press("Submit", { onRow: "Discard" });
+      const open = yield* page.until(
+        "the request",
+        (one) => permissionOpen(one) && decisionFocused(page),
+      );
+      const headingAt = (one: ScreenReading) =>
+        one.rows.findIndex((line) => /Permission requested +Close/.test(line));
+      const top = headingAt(open);
+      expect(open.shows(names[0])).toBe(true);
+      for (const name of names) {
+        yield* page.key("ArrowDown");
+        const shown = yield* page.until(`focus on ${name}`, (one) => one.focuses(name));
+        expect(headingAt(shown)).toBe(top);
+      }
+      expect(page.screen().shows("Your decision")).toBe(size.columns !== 72);
+
+      // One blank row between the rows of choices, which holds no stop of its own.
+      const last = page.screen().locate(names.at(-1) ?? "").row;
+      const rows = page.screen().rows;
+      expect(rows[last - 2]).toContain("Choice ");
+      expect(rows[last - 1].slice(0, rows[top].indexOf("Close")).trim()).toBe("");
+      for (const name of names.slice(0, -1).reverse()) {
+        yield* page.key("ArrowUp");
+        yield* page.until(`focus back on ${name}`, (one) => one.focuses(name));
+      }
+      for (const name of names.slice(1)) {
+        yield* page.key("ArrowDown");
+        yield* page.until(`focus again on ${name}`, (one) => one.focuses(name));
+      }
+      yield* pressClose(page);
+      yield* page.until("the request hidden", (one) => !permissionOpen(one) && answerShown(one));
+      expect(fake.responses).toEqual([]);
+      yield* pressAnswer(page);
+      yield* page.until(
+        "the request from its start",
+        (one) => permissionOpen(one) && decisionFocused(page),
+      );
+      yield* page.key("ArrowDown");
+      yield* page.until("the first choice", (one) => one.focuses(names[0]));
+      yield* page.key("Enter");
+      yield* page.until("the Round over", (one) => timeline(one).includes("1 ✓"));
+      expect(fake.responses).toEqual([{ prompt: "read", optionId: names[0] }]);
     });
   });
 }

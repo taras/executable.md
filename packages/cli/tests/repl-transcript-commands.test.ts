@@ -47,7 +47,7 @@ describe("Transcript commands", () => {
       yield* page.press("Submit", { onRow: "Discard" });
 
       // Until it is answered the request has its own row, and no command row.
-      yield* page.until("the request", (screen) => screen.shows("Escape or close denies"));
+      yield* page.until("the request", (screen) => screen.shows("Escape denies this request"));
       expect(commandRows(page.screen())).toEqual([]);
       yield* page.press(answer.choice, { onRow: "Reject" });
 

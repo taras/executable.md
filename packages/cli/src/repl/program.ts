@@ -102,7 +102,7 @@ import {
   permissionWithdrawn,
   delegationOrigin,
   permissionPresentable,
-  permissionBesideConversation,
+  permissionBesidePane,
   presentationFor,
   presentedDrawer,
   previewedMessage,
@@ -4407,7 +4407,8 @@ function* drive(
       // A live request that needs a person opens its drawer on a free screen.
       // Presenting it answers nothing. Under another modal, or over unfinished
       // text, the request is offered instead, and it opens here once the screen
-      // is free again.
+      // is free again. Each request opens itself once, so one somebody closed
+      // stays closed until they ask for it.
       for (const key of [...presentedRequests]) {
         if (!current.agent.requests.some((request) => request.key === key)) {
           presentedRequests.delete(key);
@@ -4425,13 +4426,7 @@ function* drive(
           liveOf(current, preparingOf(admitting), sidekickReading(state)),
         );
         if (presented.state.refusal === undefined) {
-          // Opened by arrival, so focus starts on the request's reading rather
-          // than on a choice: a key already in flight decides nothing, and a
-          // person moves to a choice before Enter can select it.
-          state = Object.freeze({
-            ...presented.state,
-            restore: Object.freeze({ kind: "reveal" as const, key: "drawer:permission:anchor" }),
-          });
+          state = presented.state;
         }
       } else if (
         arriving !== undefined &&
@@ -7228,7 +7223,7 @@ export function* prepareFrame(
     view.size,
     guidanceBottomOf(probed.manifest, fitted.value),
     workspace,
-    permissionBesideConversation(view),
+    permissionBesidePane(view),
   );
   // The structural skeleton, under that envelope: every scrolling viewport
   // empty, with the controls that sit around it already in place. This is the

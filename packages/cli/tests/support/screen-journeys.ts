@@ -131,7 +131,7 @@ export const ROUND_RUNNING: ScreenScope = {
   within: {
     name: "the running Round action row",
     of: (reading) => {
-      const activity = reading.rows.findLastIndex((row) => /[●‖] Round \d+  /.test(row));
+      const activity = reading.rows.findLastIndex((row) => /[●?‖] Round \d+  /.test(row));
       const top = activity < 0 ? 0 : activity + 1;
       return {
         top,
@@ -189,8 +189,8 @@ export function trayFound(reading: ScreenReading, title: string): number {
 /** What the button that sends an open question's form starts with, before who asked. */
 export const FORM_SUBMIT = "Submit to ";
 
-/** The heading of an open question's form, whose row also ends with its Close. */
-const FORM_HEADING = /(?:Round \d+|Sidekick) asks +Close/;
+/** The heading of an open question's or permission request's form, whose row also ends with its Close. */
+const FORM_HEADING = /(?:(?:Round \d+|Sidekick) asks|Permission requested) +Close/;
 
 /** The cells of the open form's heading row, from its first letter through its Close. */
 export function formHeading(reading: ScreenReading): ScreenBounds {
@@ -509,7 +509,12 @@ function* pressOnTimeline(page: ReplPage, pattern: RegExp, what: string): Operat
 
 /** Whether a drawer is open: its own way out is drawn, as a form's button or as a drawer's. */
 export function drawerOpen(reading: ScreenReading): boolean {
-  return reading.shows("[close]") || formOpen(reading);
+  return reading.shows("[close]") || formOpen(reading) || permissionOpen(reading);
+}
+
+/** Whether a permission request's form is open: its heading row says so. */
+export function permissionOpen(reading: ScreenReading): boolean {
+  return reading.rows.some((row) => /Permission requested +Close/.test(row));
 }
 
 /** The value the Round {@link retainBinding} submits keeps under `kept`. */
@@ -615,7 +620,7 @@ export function* chooseInlineRound(page: ReplPage, order: number): Operation<voi
 
 /** Press the open drawer's own way out, a form's button or a drawer's. Waits for nothing. */
 export function pressClose(page: ReplPage): Operation<void> {
-  return formOpen(page.screen())
+  return formOpen(page.screen()) || permissionOpen(page.screen())
     ? page.press("Close", { within: formHeading(page.screen()) })
     : page.press("[close]");
 }
@@ -959,7 +964,7 @@ function drawerEdge(reading: ScreenReading): number {
   if (reading.shows("[refresh]")) {
     return reading.locate("Apply", { onRow: "[refresh]" }).column - 2;
   }
-  if (formOpen(reading)) {
+  if (formOpen(reading) || permissionOpen(reading)) {
     return formHeading(reading).left;
   }
   const wayOut = "[close]";

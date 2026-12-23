@@ -376,11 +376,10 @@ export function routeDrawerRect(
   guidanceBottom: number | undefined,
   staged = false,
   /**
-   * Keep the staged conversation column uncovered.
+   * Keep the staged right-hand column uncovered.
    *
-   * A permission drawer opened while the Sidekick's chat is drawn stays over the
-   * Transcript and selected work, so the chat that submitted the Round remains
-   * readable beside the request.
+   * A permission drawer stays over the Transcript and selected work, so the chat
+   * that submitted the Round remains readable beside the request.
    */
   besideConversation = false,
 ): ReplBounds | undefined {

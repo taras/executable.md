@@ -126,8 +126,6 @@ export type ReplPresentationRole =
   | "navigate"
   /** The name of the reading a drawer is showing. */
   | "drawer-title"
-  /** The name of a drawer holding something nobody has answered yet. */
-  | "question-title"
   /** What a field is called. */
   | "field-label"
   /** What a field means, or where a record came from. */
@@ -634,8 +632,6 @@ function colourOf(role: ReplPresentationRole, inspected: boolean): number {
       return REPL_PALETTE.punctuation;
     case "divider":
       return REPL_PALETTE.chromeEdge;
-    case "question-title":
-      return REPL_PALETTE.waiting;
     case "metadata":
     case "field-hint":
     case "form-edge":
@@ -744,7 +740,6 @@ function attrsOf(role: ReplPresentationRole): number {
     case "answer-title":
     case "pane-heading":
     case "drawer-title":
-    case "question-title":
     case "field-label":
     case "form-label":
     case "source-heading":

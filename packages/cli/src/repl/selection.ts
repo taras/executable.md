@@ -19,6 +19,7 @@ import {
   SESSIONS_WINDOW,
   SIDEKICK_WINDOW,
   inputHeld,
+  permissionEdgeOf,
   stagedWorkspace,
   type ReplPresentationContext,
   type ReplView,
@@ -398,8 +399,8 @@ function rawInspectionRows(frame: ReplCommittedFrame): readonly RawSelectableRow
         (candidate) => `${" ".repeat(candidate.indent)}${candidate.text}` === raw,
       );
     }
-    const prefix = piece === undefined ? 0 : piece.indent;
-    const textSlice = piece === undefined ? raw : piece.text;
+    const prefix = piece === undefined ? permissionEdgeOf(child.key, raw) : piece.indent;
+    const textSlice = piece === undefined ? raw.slice(prefix) : piece.text;
     found.push({
       key: child.key,
       row: Math.floor(bounds.y),

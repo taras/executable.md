@@ -2275,6 +2275,22 @@ export function permissionWithdrawn(state: ReplState): ReplState {
 }
 
 /**
+ * The state after somebody closed the drawer over a request that is still waiting.
+ *
+ * Nothing was answered, so what comes back is the draft or modal the request
+ * interrupted, or else the button that opens it again.
+ */
+function permissionHidden(state: ReplState): ReplState {
+  const hidden = permissionWithdrawn(state);
+  return Object.freeze({
+    ...hidden,
+    restore:
+      state.permissionReturn === undefined ? Object.freeze({ kind: "asked" }) : hidden.restore,
+    refusal: undefined,
+  });
+}
+
+/**
  * The submitting Sidekick reply and Round a pending request may be delegated from.
  *
  * Only while that reply's Submit is still waiting on the Round whose turn asked.
@@ -2294,6 +2310,9 @@ export function delegationOrigin(
   return work === undefined ? undefined : { entry, message: work.message };
 }
 
+/** Where focus starts in the permission form. */
+const PERMISSION_ANCHOR = "drawer:permission:anchor";
+const PERMISSION_SPACE = "drawer:permission:space:";
 const DELEGATE_BUTTON = "drawer:permission:delegate";
 const DELEGATE_LABEL = "Let Sidekick decide";
 
@@ -4031,8 +4050,6 @@ export function reduceRepl(
       // The key is taken first, because a `+permission` candidate resolves only
       // while the request it names is pending — so the state that navigates has
       // to be the one already holding it. A refusal keeps neither.
-      const first = live.agent.requests.find((request) => request.key === action.request)
-        ?.choices[0];
       // Another modal keeps its input underneath: its route is held aside and
       // given back when this request is over. The Sessions surface holds only
       // this drawer, so the interrupted stack cannot stay mounted beside it.
@@ -4053,10 +4070,10 @@ export function reduceRepl(
             ? { permissionReturn: Object.freeze({ route: state.route, draft: true as const }) }
             : {}),
         permission: action.request,
-        restore:
-          first === undefined
-            ? undefined
-            : Object.freeze({ kind: "reveal", key: `drawer:permission:choice:${first.optionId}` }),
+        // On the request's reading rather than on a choice: a key already in
+        // flight decides nothing, and a person moves to a choice before Enter
+        // can select it.
+        restore: Object.freeze({ kind: "reveal", key: PERMISSION_ANCHOR }),
         viewports: Object.freeze({ ...state.viewports, permission: 0 }),
       });
       // Declared, so the drawer this adds is the one the grammar defines rather
@@ -4123,15 +4140,7 @@ export function reduceRepl(
       if (pending === undefined) {
         return refuse(state, "that permission request is not the one being answered.");
       }
-      return {
-        state: Object.freeze({ ...state, refusal: undefined }),
-        intent: {
-          kind: "settle-permission",
-          request: action.request,
-          option: undefined,
-          turn: pending.turn,
-        },
-      };
+      return settled(permissionHidden(state));
     }
     case "select-marker": {
       // Adopted rather than resolved here: a position is a *different reading* of
@@ -8057,7 +8066,7 @@ function guidanceParts(
     return [
       { text: drawerState(view, readiness), required: true },
       { text: primaryAction(view, compact), required: true },
-      { text: "Esc closes", required: true },
+      { text: permissionOpen(view) ? "Esc denies" : "Esc closes", required: true },
       move,
       ...scrolling,
     ];
@@ -9278,7 +9287,11 @@ function anchored(
   reading: "selected" | "chat" | "drawer" | "empty",
   focused: string | undefined,
 ): readonly Described[] {
-  const at = rows.findIndex((one) => readDescription(one.description).component === LINE);
+  // A blank row between a request's buttons would be a stop with nothing in it.
+  const at = rows.findIndex(
+    (one) =>
+      readDescription(one.description).component === LINE && !one.key.startsWith(PERMISSION_SPACE),
+  );
   if (at < 0) {
     if (focused !== key || rows.length === 0) {
       return rows;
@@ -10774,19 +10787,20 @@ function presentedConfiguring(view: ReplView): ReplConfiguring | undefined {
   return held.open && showingSidekick(view) && currentChat(view) ? held : undefined;
 }
 
+/** Whether the innermost open drawer is a permission request's. */
+function permissionOpen(view: ReplView): boolean {
+  return view.selection.drawers.at(-1)?.kind === "live-permission";
+}
+
 /**
- * Whether the open permission drawer stands beside the drawn Sidekick chat.
+ * Whether the open permission drawer stands beside the right-hand pane.
  *
- * One answer for measurement, painting and hit testing, so the chat that
- * submitted a Round stays readable while its request is being answered.
+ * One answer for measurement, painting and hit testing. The form has no edge of
+ * its own, so it fills the panes it covers whichever tab is open beside it, and
+ * the chat that submitted a Round stays readable while its request is answered.
  */
-export function permissionBesideConversation(view: ReplView): boolean {
-  return (
-    view.selection.drawers.at(-1)?.kind === "live-permission" &&
-    staged(view) !== undefined &&
-    profileFor(view.size) !== "narrow" &&
-    showingSidekick(view)
-  );
+export function permissionBesidePane(view: ReplView): boolean {
+  return permissionOpen(view) && staged(view) !== undefined && profileFor(view.size) !== "narrow";
 }
 
 /** Whether this view's Sidekick pane is the one being drawn. */
@@ -10999,11 +11013,12 @@ function presentedRect(view: ReplView, context: ReplPresentationContext): ReplBo
   const configuring = presentedConfiguring(view) !== undefined;
   const sidekick = sidekickDrawerRect(view.size, workspace);
   const rect =
-    workspace && entryQuestionOpen(view)
+    workspace &&
+    (entryQuestionOpen(view) || (permissionOpen(view) && profileFor(view.size) === "narrow"))
       ? questionRect(view)
       : view.selection.drawers.length > 0 || view.state.confirmingDiscard
         ? (context.drawer ??
-          routeDrawerRect(view.size, undefined, workspace, permissionBesideConversation(view)))
+          routeDrawerRect(view.size, undefined, workspace, permissionBesidePane(view)))
         : configuring && workspace && sidekick !== undefined
           ? (context.configureDrawer ?? {
               ...sidekick,
@@ -11062,6 +11077,8 @@ function drawerFor(
   const asking = presentedAsking(view)?.question.key;
   const configuring = presentedConfiguring(view) !== undefined;
   const answering = asking !== undefined || view.selection.drawers.at(-1)?.kind === "live-elicit";
+  // Whether the title shares its row with a filled Close.
+  const form = answering || permissionOpen(view);
   const rows: Described[] = [];
   const reveals = (from: number, count: number) =>
     flatReveals(
@@ -11186,14 +11203,14 @@ function drawerFor(
     rows.push(
       row(
         "drawer:close",
-        answering ? "Close" : "[close]",
+        form ? "Close" : "[close]",
         dismissing !== undefined
           ? { select: "permission-dismiss", request: dismissing }
           : asking === undefined
             ? { select: "close" }
             : { select: "sidekick-question-close" },
-        styleOf(answering ? "button-title" : "action"),
-        answering ? { button: true } : { inline: true },
+        styleOf(form ? "button-title" : "action"),
+        form ? { button: true } : { inline: true },
       ),
     );
   }
@@ -11237,7 +11254,7 @@ function drawerFor(
       key: "drawer:open",
       component: DRAWER,
       // A form's title shares its row with Close, so it is as wide as it is.
-      input: { label: width < 1 || answering ? title : title.padEnd(width, " ") },
+      input: { label: width < 1 || form ? title : title.padEnd(width, " ") },
       children: viewportChildren,
       ...(inline ? {} : { modal: true }),
     }),
@@ -11688,7 +11705,7 @@ function drawerContent(
       return undefined;
     }
     title = "Permission requested";
-    titleStyle = styleOf("question-title");
+    titleStyle = styleOf("form-label");
     // One window over the whole of it. `options` is the provider's, and nothing
     // bounds how many it offers: a drawer that described every choice would have
     // layout clip the last ones, which are exactly the ones a person scrolled
@@ -12657,12 +12674,14 @@ function permissionContent(
   preview?: readonly ReplFittedLine[],
   notices?: ReplPreparedNotices,
 ): readonly DrawerRow[] {
-  const content: Described[] = [];
+  const rows: DrawerRow[] = [];
+  const add = (described: Described) => rows.push({ described });
+  const space = () => rows.push(blankRow(`${PERMISSION_SPACE}${rows.length}`, width));
   for (const [offset, part] of messageRows(
     { message: permissionMessage(request) },
     preview,
   ).entries()) {
-    content.push(
+    add(
       drawerLine(
         `drawer:permission:message:${offset}`,
         part.text,
@@ -12675,47 +12694,61 @@ function permissionContent(
   // The command itself, whole and wrapped, because the title may name the tool
   // generically while the command is what the decision is about.
   if (request.command !== undefined) {
-    for (const [offset, part] of wrappedCommand(request.command, width).entries()) {
-      content.push(
-        drawerLine(`drawer:permission:command:${offset}`, part, width, styleOf("source")),
+    space();
+    const room = Math.max(1, width - COMMAND_EDGE.length);
+    for (const [offset, part] of wrappedCommand(request.command, room).entries()) {
+      add(
+        drawerLine(
+          `${COMMAND_ROW}${offset}`,
+          `${COMMAND_EDGE}${part}`,
+          width,
+          styleOf("source"),
+          tokenRuns([
+            { text: COMMAND_EDGE, token: "form-edge" },
+            { text: part, token: "source" },
+          ]),
+        ),
       );
     }
   }
-  if (request.kind !== undefined) {
-    content.push(
-      drawerLine("drawer:permission:kind", `  ${request.kind}`, width, styleOf("field-label")),
-    );
-  }
   // Whose turn is waiting, so a decision is not made about an anonymous one.
   const waiting = chronology(model, live).find((candidate) => candidate.key === request.turn);
+  if (request.kind !== undefined || waiting !== undefined) {
+    space();
+  }
+  if (request.kind !== undefined) {
+    add(drawerLine("drawer:permission:kind", request.kind, width, styleOf("metadata")));
+  }
   if (waiting !== undefined) {
     const whose =
       waiting.sessionKey === undefined
         ? headline(waiting.prompt)
         : `${headline(waiting.prompt)} · ${waiting.sessionKey}`;
-    content.push(drawerLine("drawer:permission:turn", `  ${whose}`, width, styleOf("metadata")));
+    const shown = width < 1 ? whose : fitLine([{ text: whose, elide: true }], width);
+    add(drawerLine("drawer:permission:turn", shown, width, styleOf("metadata")));
   }
   // Arrival lands here so Enter cannot answer the request.
   const first = request.choices[0];
-  content.push({
-    key: "drawer:permission:anchor",
-    style: styleOf("metadata"),
+  space();
+  add({
+    key: PERMISSION_ANCHOR,
+    style: styleOf("form-label"),
     description: describeNode<ReplAction>({
-      key: "drawer:permission:anchor",
+      key: PERMISSION_ANCHOR,
       component: READING,
       input: {
-        label: pad("  Your decision", width),
+        label: pad("Your decision", width),
         reading: "drawer",
         ...(first ? { reveal: { ArrowDown: `drawer:permission:choice:${first.optionId}` } } : {}),
       },
     }),
   });
-  const rows: DrawerRow[] = content.map((described) => ({ described }));
   let used = 0;
   let buttons: Described[] = [];
   function finishButtons() {
     const [described, ...companions] = buttons;
     if (described !== undefined) {
+      space();
       rows.push({ described, companions });
     }
     buttons = [];
@@ -12780,21 +12813,22 @@ function permissionContent(
     (origin !== undefined || request.delegation.state === "failed")
   ) {
     const status = request.delegation;
+    space();
     rows.push({
       described: drawerLine(
         `${DELEGATE_BUTTON}:status`,
-        status.state === "asking" ? "  Sidekick is deciding…" : `  ${status.reason}`,
+        status.state === "asking" ? "Sidekick is deciding…" : status.reason,
         width,
         styleOf(status.state === "asking" ? "waiting" : "failed-outcome"),
       ),
     });
   }
-  // Said rather than implied: dismissing is a denial of this request, and the
-  // session goes on running either way.
+  // Said rather than implied, because Close beside the title answers nothing.
+  space();
   rows.push({
     described: drawerLine(
       "drawer:permission:dismissal",
-      "  Escape or close denies this request; the session keeps running.",
+      "Escape denies this request. The session keeps running.",
       width,
       styleOf("field-hint"),
     ),
@@ -12802,17 +12836,29 @@ function permissionContent(
   return rows;
 }
 
-/** A command split into rows that fit the drawer, each indented under the title. */
-function wrappedCommand(command: string, width: number): readonly string[] {
-  const room = Math.max(1, width - 4);
+/** The line down the left of a requested command, and the cell after it. */
+const COMMAND_EDGE = "│ ";
+const COMMAND_ROW = "drawer:permission:command:";
+
+/** How many cells of a permission form's row are its edge rather than its text. */
+export function permissionEdgeOf(key: string, text: string): number {
+  // The first row in view holds the reading's own key, whichever row it is.
+  const command =
+    key.startsWith(COMMAND_ROW) ||
+    (key === "drawer:reading:anchor" && text.startsWith(COMMAND_EDGE));
+  return command ? COMMAND_EDGE.length : 0;
+}
+
+/** A command split into rows of at most `room` characters. */
+function wrappedCommand(command: string, room: number): readonly string[] {
   const rows: string[] = [];
   for (const line of command.split("\n")) {
     const points = [...line];
     if (points.length === 0) {
-      rows.push("  ");
+      rows.push("");
     }
     for (let at = 0; at < points.length; at += room) {
-      rows.push(`  ${points.slice(at, at + room).join("")}`);
+      rows.push(points.slice(at, at + room).join(""));
     }
   }
   return rows;
@@ -14185,9 +14231,10 @@ function drawerFrame(
   if (title === undefined) {
     return [...body, ...drawerActions(actions)];
   }
-  if (!actions.some((one) => one.key === "drawer:form:submit")) {
+  if (!closesInHeading(actions)) {
     return [rowBox(title, "drawer", width), ...body, ...drawerActions(actions)];
   }
+  const below = actions.filter((one) => one.key !== "drawer:close");
   const gap = (at: string) =>
     box({ id: `box:drawer:form:${at}`, region: "drawer", props: rowProps(undefined) });
   return [
@@ -14209,18 +14256,27 @@ function drawerFrame(
       children: [
         ...(spaced ? [gap("above")] : []),
         ...body,
-        gap("below"),
-        ...drawerActions(actions.filter((one) => one.key !== "drawer:close")).map((one) =>
-          box({
-            id: `${one.id}:row`,
-            region: "drawer",
-            props: formRowProps(undefined),
-            children: [one],
-          }),
-        ),
+        ...(below.length === 0
+          ? []
+          : [
+              gap("below"),
+              ...drawerActions(below).map((one) =>
+                box({
+                  id: `${one.id}:row`,
+                  region: "drawer",
+                  props: formRowProps(undefined),
+                  children: [one],
+                }),
+              ),
+            ]),
       ],
     }),
   ];
+}
+
+/** Whether the open drawer is a form, whose filled Close shares its title's row. */
+function closesInHeading(actions: readonly ReplCandidate[]): boolean {
+  return actions.some((one) => one.key === "drawer:close" && one.button === true);
 }
 
 /** Which of its three surfaces and edges the open drawer is drawn on. */
@@ -14231,7 +14287,7 @@ function drawerKind(
   if (configuring) {
     return "configure";
   }
-  return actions.some((one) => one.key === "drawer:form:submit") ? "form" : "drawer";
+  return closesInHeading(actions) ? "form" : "drawer";
 }
 
 /**
@@ -14344,7 +14400,11 @@ function drawerBoxes(
           box({
             id,
             region: "drawer",
-            props: partsRowProps(1, candidate.button === true ? 1 : 0, width),
+            props: form
+              ? {
+                  layout: { ...formRowProps(width).layout, gap: candidate.button === true ? 1 : 0 },
+                }
+              : partsRowProps(1, candidate.button === true ? 1 : 0, width),
           }),
         );
       } else {
@@ -15394,7 +15454,7 @@ export function presentationFor(
             }),
           ],
           context.widths?.drawer,
-          profileFor(view.size) !== "narrow",
+          profileFor(view.size) !== "narrow" || permissionOpen(view),
         ),
       }),
     );
@@ -15824,15 +15884,13 @@ function offsetFor(
               ),
           );
     if (at >= 0) {
-      if (
-        window === DRAWER_WINDOW &&
-        view.selection.drawers.at(-1)?.kind === "live-permission" &&
-        !view.focused?.startsWith("drawer:")
-      ) {
-        return at;
-      }
-      // A form's control brings the error under it into the window as well.
-      return Math.min(Math.max(held, lastErrorRow(rows, at) - capacity + 1), at);
+      // A form's control brings the error under it into the window as well, and
+      // the label over a request's choices brings the first row of them.
+      const last =
+        requested.key === PERMISSION_ANCHOR
+          ? Math.min(at + 2, rows.length - 1)
+          : lastErrorRow(rows, at);
+      return Math.min(Math.max(held, last - capacity + 1), at);
     }
   }
   if (window === DRAWER_WINDOW && capacity > 0) {
@@ -20177,7 +20235,7 @@ function workspacePresentation(input: {
       }),
     );
     regions.push({ region: "drawer", id: "box:drawer:layer" });
-    const spaced = profileFor(size) !== "narrow";
+    const spaced = profileFor(size) !== "narrow" || permissionOpen(view);
     columns.push(
       box({
         id: "box:drawer:layer",

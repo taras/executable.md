@@ -58,10 +58,28 @@
         <ReplBench.WaitForText text="12s" row={status} endOfLine={size[0] === 72} />
         <ReplBench.Screenshot name={"permission-twelve-seconds-" + size.join("x")} />
         <ReplBench.Click at={place} />
-        <ReplBench.WaitForText text="Escape or close denies" />
+        <ReplBench.WaitForText text="Escape denies this request" />
         <ReplBench.WaitForText text="Send the van?" present={false} />
         <ReplBench.WaitForText text="1 ?" at={number} />
+        <ReplBench.WaitForText text="Permission requested" as="heading" />
+        <ReplBench.WaitForText text="│ " row={heading.row + 5} />
+        <ReplBench.WaitForText text="Allow once" focused={true} present={false} />
         <ReplBench.Screenshot name={"permission-open-" + size.join("x")} />
+
+        {/* Close gives the draft back and leaves the request waiting */}
+        <ReplBench.WaitForText text="Close" row={heading.row} as="close" />
+        <ReplBench.Click at={close} />
+        <ReplBench.WaitForText text="New round draft" focused={true} />
+        <ReplBench.WaitForText text="The next Round" at={draft} />
+        <ReplBench.WaitForText text="Permission requested" present={false} />
+        <ReplBench.WaitForText text="1 ?" at={number} />
+        <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} />
+        <ReplBench.Screenshot name={"permission-closed-" + size.join("x")} />
+        <ReplBench.Click at={place} />
+        <ReplBench.WaitForText text="Permission requested" at={heading} />
+        <ReplBench.Key key="ArrowDown" />
+        <ReplBench.WaitForText text="Allow once" focused={true} />
+        <ReplBench.Screenshot name={"permission-choice-" + size.join("x")} />
         <ReplBench.WaitForText text="Allow once" as="allow" />
         <ReplBench.Click at={allow} />
 
@@ -144,7 +162,19 @@
         <ReplBench.Key key="Tab" />
         <ReplBench.WaitForText text="Answer" at={place} focused={true} />
         <ReplBench.Key key="Enter" />
-        <ReplBench.WaitForText text="Escape or close denies" />
+        <ReplBench.WaitForText text="Escape denies this request" />
+        <ReplBench.WaitForText text="Permission requested" as="heading" />
+        <ReplBench.WaitForText text="Close" row={heading.row} as="close" />
+        <ReplBench.Click at={close} />
+        <ReplBench.WaitForText text="Permission requested" present={false} />
+        <ReplBench.WaitForText text="Answer" at={place} endOfLine={true} focused={true} />
+        <If condition={size[0] === 72}>
+          <Repl.Focus.Message />
+        </If>
+        <ReplBench.WaitForText text="Answer permission" as="again" />
+        <ReplBench.Click at={again} />
+        <ReplBench.WaitForText text="Permission requested" at={heading} />
+        <ReplBench.WaitForText text="Allow once" focused={true} present={false} />
         <ReplBench.WaitForText text="Allow once" as="allow" />
         <ReplBench.Click at={allow} />
         <ReplBench.WaitForText text="1 ✓" at={number} />
