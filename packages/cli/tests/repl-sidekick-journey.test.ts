@@ -1959,7 +1959,7 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
    * the automatic follow-up carrying its result, which also says nothing. Both
    * turns really happened — the control ran, its literal result reached the
    * next prompt, and both turns are saved — and neither of them told the person
-   * anything, so the chat shows only their usage metadata.
+   * anything, so the chat shows only what they ran and their usage metadata.
    */
   it("ER1: a reply that only runs controls leaves the request and no reply text", function* () {
     const page = yield* useReplPage();
@@ -1982,7 +1982,10 @@ describe("Tier PV — a response in flight, shown as it arrives", () => {
     expect(saidByPerson(page.screen(), "look")).toBe(true);
     expect(page.screen().shows("answered without saying")).toBe(false);
     expect(page.screen().shows("(preview)")).toBe(false);
-    expect(page.screen().shows("REPL.Bindings")).toBe(false);
+    // The commands are named once, by the row that opens their receipt.
+    expect(page.screen().shows("<REPL.Bindings")).toBe(false);
+    expect(page.screen().found("REPL.Bindings", SIDEKICK_PANE)).toBe(1);
+    expect(page.screen().found("[S] Explored", SIDEKICK_PANE)).toBe(1);
     expect(page.screen().shows("Nothing to add.")).toBe(false);
     expect(yield* composedChat(repl)).toEqual([
       "  you: look",

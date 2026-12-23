@@ -29,14 +29,14 @@
       <Terminal.WaitForText text="↳ [X] Round 1," at={{row:round.row+2,column:round.column+4}} />
       <Terminal.WaitForText text="Round 7 result sent to Sidekick" at={{row: round.row+3,column: round.column+4}} />
       <If condition={size[0] === 160}>
-        <Terminal.WaitForText text="[S] Automatic feedback" at={{row:round.row+5,column:round.column}} as="automatic" />
-        <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:automatic.row+1,column:automatic.column+4}} />
+        <Terminal.WaitForText text="[S] Explored" at={{row:round.row+5,column:round.column}} as="automatic" />
+        <Terminal.WaitForText text="↳ Ran REPL.Bindings" at={{row:automatic.row+1,column:automatic.column+4}} />
         <Else>
           <Terminal.Scroll at={round} delta={1} />
           <Terminal.WaitForText text="[S] Parcel lines recorded." />
-          <Terminal.WaitForText text="[S] Automatic feedback" as="scrolled" />
+          <Terminal.WaitForText text="[S] Explored" as="scrolled" />
           <Terminal.WaitForText text="Round 7 result sent to Sidekick" row={scrolled.row-2} />
-          <Terminal.WaitForText text="↳ [X] REPL.Bindings result sent to Sidekick" at={{row:scrolled.row+1,column:scrolled.column+4}} />
+          <Terminal.WaitForText text="↳ Ran REPL.Bindings" at={{row:scrolled.row+1,column:scrolled.column+4}} />
         </Else>
       </If>
       <If condition={size[0] === 72}>
@@ -49,7 +49,7 @@
       <If condition={size[0] === 160}>
         <Terminal.Scroll at={round} delta={-12} />
         <Repl.Focus.RightReading />
-        <Each in={["[S] Parcel fixture ready.","│[U] Review the parcel","[S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "[R] Round " + (i+1)),"↳ [X] Round 1,","↳ [X] REPL.Bindings"]} let="focused">
+        <Each in={["[S] Parcel fixture ready.","│[U] Review the parcel","[S] Inspecting parcel lines.",...Array.from({length:7}, (_, i) => "[R] Round " + (i+1)),"↳ [X] Round 1,","↳ Ran REPL.Bindings"]} let="focused">
           <Terminal.Key key="Alt+ArrowDown" />
           <Terminal.WaitForText text={focused} focused={true} as="selected" />
           <If condition={focused === "[R] Round 4"}>

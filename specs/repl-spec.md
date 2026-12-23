@@ -2141,7 +2141,8 @@ replies preserve indentation, internal spacing and recorded output.
 
 An addressed Sidekick exchange keeps the person's message and the explicit
 Output from its saved replies. A control result or entry result that reached a
-completed receiving turn appears as a separate `[X]` row. The association
+completed receiving turn appears as a separate `[X]` row, or as a row of the
+group described below when it only reads. The association
 comes from the response and request records. A queued person's message keeps
 its own request even when the same prompt delivers earlier feedback.
 When Follow sends a Round result with a waiting message, the Round shows
@@ -2153,6 +2154,54 @@ inspectable after its delivery is recorded. Reopening restores the recorded
 association. Other messages stay in the waiting queue until dispatched, and
 the reply shows the provider's evaluated Output. See the
 [combined Round and message journey](./sidekick.test.md#round-result-with-a-waiting-message).
+
+Consecutive control results share one group in the Sidekick chat when every
+command behind them only read something. The group is always open. Its `[S]`
+heading reads **Exploring** in the active lifecycle color while the results of
+such a response are being answered, and **Explored** in the metadata color
+afterwards. The word carries the state without the color. The heading takes no
+focus. Each result adds one row below it, `↳` and a sentence, once its receiving
+turn completes, and that row is the result's own feedback row under the same
+receipt. It leaves out `[X]` and `result sent to Sidekick`. While the next turn
+runs, its `Automatic feedback · generating` status is the group's last line.
+
+A group begins with the first such result after a person's message, a Sidekick
+reply with Output or a Round, and the next one of those ends it. A reply that
+says something and then reads begins a group below itself. A turn that ran
+nothing and said nothing neither ends a group nor adds a row. A group never
+crosses into another conversation. These responses also end a group and keep
+their own feedback rows outside it:
+
+- one that changes something, waits for a decision or runs a command this build
+  does not know to be a read, even beside reads
+- one whose command has no recorded outcome, or whose packet reports a refusal
+  with no failed command recorded for it
+- one that failed, stopped or was saved without an evaluated reply
+
+The rows are fixed sentences filled in from the recorded commands. They say
+what happened and never why, and no agent writes them.
+
+| command | row | when it failed |
+| --- | --- | --- |
+| `<REPL.Search>` | `Searched files for "Count zero"`; the scope reads `files`, `history`, `files and history` or `earlier chats` | `Couldn't search files for "Count zero"` |
+| `<REPL.File.Read>` | `Read notes.txt` | `Couldn't read notes.txt` |
+| `<REPL.InspectImage>` | `Looked at an image` | `Couldn't look at an image` |
+| `<REPL.ImportAsset>` | `Imported an image`, or `a file` where the path does not name an image | `Couldn't import an image` |
+| `<REPL.Entry.Output>` | `Read Round 4's output` | `Couldn't read Round 4's output` |
+| `<REPL.Entry.Journal>` | `Checked Round 4's history` | `Couldn't check Round 4's history` |
+| `<REPL.Chat>` | `Looked through earlier chats` | `Couldn't look through earlier chats` |
+| any other read, by its name | `Ran REPL.Bindings` | `REPL.Bindings failed` |
+
+A response with several commands lists their sentences on one row, separated by
+semicolons, when they fit on one terminal line. Otherwise the row reads
+`Ran 3 commands`, with `, 1 failed` when some failed.
+
+A query, path, scope or Round number appears in a row only when the row's own
+receipt shows that same value, in its source or its recorded packet. A command
+can record what an expression came to while the receipt shows the expression
+alone. The row then says less: `Searched saved text`, `Read a file` or
+`Read a Round's output`. Terminal control characters in a shown value are drawn
+inert.
 
 Clicking a feedback row or pressing Enter on it opens Output in Selected Work.
 The receipt URL identifies the conversation, originating response and receiving

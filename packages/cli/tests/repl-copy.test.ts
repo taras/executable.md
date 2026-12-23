@@ -675,7 +675,7 @@ describe("REPL copy — pane-local drag-to-copy acceptance scenarios (#1684)", (
       reply: "<Output>Inspecting bindings.</Output>\n<REPL.Bindings />\n",
     });
     page.repl.fake.script({ reply: "<Output>Receipt review complete.</Output>\n" });
-    const receiptLabel = "REPL.Bindings result sent to Sidekick";
+    const receiptLabel = "↳ Ran REPL.Bindings";
     yield* sendMessage(page, "inspect bindings receipt");
     yield* page.until(
       "feedback receipt visible in chat",

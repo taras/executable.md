@@ -18,6 +18,12 @@ import {
   type TabEditorFit,
   type createTabListFit,
 } from "./tab-fitting.ts";
+import {
+  explorationOf,
+  explores,
+  type ReplExploration,
+  type ReplResponseOperation,
+} from "./exploring.ts";
 import { turnUsageInDetails, turnUsageSummary, usageSummary, type ReplUsage } from "./usage.ts";
 /**
  * Own screen state and reduce semantic actions against one resolved model prefix
@@ -448,6 +454,8 @@ export interface ReplSidekickTurnRow {
   readonly response?: string;
   readonly source?: string;
   readonly controls?: readonly string[];
+  /** Every command this turn's response ran, in the order it ran them. */
+  readonly operations?: readonly ReplResponseOperation[];
   readonly key: string;
   /** The chat this turn belongs to, which is what activating it opens. */
   readonly conversation: string;
@@ -1812,6 +1820,8 @@ interface ReplAssociatedWork {
 interface ReplRecordedFeedback extends SidekickFeedback {
   readonly key: string;
   readonly label: string;
+  /** What the response did to find something out, where that is all it did. */
+  readonly exploration?: ReplExploration;
   readonly fileOutput?: string;
   readonly containingSource?: string;
   readonly controls: readonly string[];
@@ -1983,10 +1993,15 @@ function recordedFeedback(
           : controls.length > 0
             ? "Control result sent to Sidekick"
             : "Feedback sent to Sidekick";
+    const containingSource = origin?.turn === packet.source ? origin.source : undefined;
     return Object.freeze({
       ...packet,
       key: receiptKey(packet),
-      containingSource: origin?.turn === packet.source ? origin.source : undefined,
+      containingSource,
+      exploration:
+        linked.length > 0
+          ? undefined
+          : explorationOf(origin?.operations, { source: containingSource, packet: packet.text }),
       fileOutput: controls.includes("REPL.File.Read") ? fileReceiptOutput(packet.text) : undefined,
       label,
       controls,
@@ -5440,6 +5455,8 @@ type ReplChatComposed =
       readonly kind: "text";
       /** Fit this row to one terminal line when present, keeping the suffix visible. */
       readonly tail?: string;
+      /** What the row says instead where `text` takes more than one terminal line. */
+      readonly short?: string;
       readonly key: string;
       readonly text: string;
       readonly style: ReplRowStyle;
@@ -5898,7 +5915,8 @@ function sameSettledChatItem(before: ReplChatComposed, next: ReplChatComposed): 
     before.text !== next.text ||
     before.mark?.text !== next.mark?.text ||
     before.mark?.role !== next.mark?.role ||
-    before.tail !== next.tail
+    before.tail !== next.tail ||
+    before.short !== next.short
   ) {
     return false;
   }
@@ -6133,6 +6151,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
       facts.push(
         packet.key,
         packet.label,
+        packet.exploration?.text,
         packet.roundDelivery?.entry,
         packet.roundDelivery?.message,
       );
@@ -6141,6 +6160,7 @@ function chatFacts(view: ReplView): readonly (string | number | boolean | null |
   const delivery = reading?.liveRoundDelivery;
   facts.push(
     undefined,
+    reading === undefined ? undefined : exploringTurn(reading, staging?.pendingStatus)?.key,
     delivery?.conversation,
     delivery?.response,
     delivery?.entry,
@@ -6296,7 +6316,22 @@ export function createChatPreparationStore(
       const fittedChat: ReplChatComposed[] = [];
       const statusFits = new Map<string, { text: string; tail: string; fitted: string }>();
       for (const one of chat) {
-        if (one.kind === "text" && one.tail !== undefined) {
+        if (one.kind === "text" && one.short !== undefined) {
+          let retained = previous?.statusFits.get(one.key);
+          if (retained?.text !== one.text || retained.tail !== one.short) {
+            const whole = yield* fitCells(renderer, view.size, one.text, "", room);
+            if (!whole.ok) {
+              return whole;
+            }
+            retained = {
+              text: one.text,
+              tail: one.short,
+              fitted: whole.value.text === one.text ? one.text : one.short,
+            };
+          }
+          statusFits.set(one.key, retained);
+          fittedChat.push({ ...one, text: retained.fitted, short: undefined });
+        } else if (one.kind === "text" && one.tail !== undefined) {
           let retained = previous?.statusFits.get(one.key);
           if (retained?.text !== one.text || retained.tail !== one.tail) {
             const fitted = yield* fitCells(renderer, view.size, one.text, one.tail, room);
@@ -15736,6 +15771,38 @@ function permissionReceipt(decision: ReplPermissionDecision): string {
   );
 }
 
+/**
+ * The reply whose results the Sidekick is working on now, where every command
+ * it ran was exploring.
+ *
+ * An attempt still being written is passed over: it answers for the results it
+ * was sent, and has none of its own yet.
+ */
+function exploringTurn(
+  reading: ReplSidekickReading,
+  pendingStatus: string | undefined,
+): ReplSidekickChatRow | undefined {
+  if (
+    pendingStatus === undefined ||
+    reading.pending?.asked !== "automatic" ||
+    reading.conversation !== reading.reading
+  ) {
+    return undefined;
+  }
+  const last = reading.chat.findLast(
+    (item) => item.conversation === reading.reading && item.kind !== "preview",
+  );
+  return last?.kind === "reply" &&
+    last.failure === undefined &&
+    explores(
+      reading.turns.find(
+        (turn) => turn.conversation === last.conversation && turn.turn === last.turn,
+      )?.operations,
+    )
+    ? last
+    : undefined;
+}
+
 function componentActivityRow(key: string, detail: ReplChatComponentActivity): ReplChatComposed {
   return {
     kind: "text",
@@ -15835,8 +15902,49 @@ function workspaceChatComposed(
   const uncertain = new Set(
     reading.uncertainFeedback?.map((response) => `chat:${reading.reading}:${response}`),
   );
+  const exploring = exploringTurn(reading, staging.pendingStatus);
+  // Where the open group's heading is. Only a row a person reads between two
+  // results closes a group, so a turn that said nothing leaves it open.
+  let group: number | undefined;
+  const explored = (item: ReplSidekickChatRow, packets: readonly ReplRecordedFeedback[]): void => {
+    if (group === undefined && (packets.length > 0 || item === exploring)) {
+      group = items.length;
+      items.push(
+        text(`sidekick:explored:${item.key}`, "Explored", styleOf("metadata"), SIDEKICK_MARK),
+      );
+    }
+    for (const packet of packets) {
+      const said = packet.exploration;
+      const lead = `${CONTROL_ROOM}${MARKER_ROOM}↳ `;
+      items.push({
+        kind: "text",
+        key: `sidekick:feedback:${packet.key}`,
+        text: `${lead}${said?.text ?? packet.label}`,
+        ...(said?.short === undefined ? {} : { short: `${lead}${said.short}` }),
+        action: inspectionAction("feedback", packet.key),
+        style: styleOf("feedback-receipt", { selected: staging.receipt === packet.key }),
+      });
+    }
+  };
   for (const item of shownChat) {
     const key = `sidekick:${item.key}`;
+    const packets = feedback.get(item.key) ?? [];
+    const work = workComposed(staging, key, deliveries.get(item.key));
+    const answered = item.kind === "reply" && item.failure === undefined && work.length === 0;
+    const operations = savedTurns.get(`${item.conversation}:${item.turn}`)?.operations;
+    const reads =
+      answered &&
+      explores(operations) &&
+      packets.every((packet) => packet.exploration !== undefined);
+    const silent =
+      answered && !item.hasOutput && packets.length === 0 && (operations ?? []).length === 0;
+    const attempt = item.kind === "preview" && !item.hasOutput && work.length === 0;
+    if (!attempt && !silent && (!reads || item.hasOutput)) {
+      group = undefined;
+    }
+    if (reads && !item.hasOutput) {
+      explored(item, packets);
+    }
     if (item.kind === "person") {
       const round = messageRounds.get(item.key);
       const origin = messageOrigin(item.origin);
@@ -15970,7 +16078,12 @@ function workspaceChatComposed(
           },
         ),
       );
-    } else if (item.kind === "reply" && item.automatic === true && !item.hasOutput) {
+    } else if (
+      item.kind === "reply" &&
+      item.automatic === true &&
+      !item.hasOutput &&
+      group === undefined
+    ) {
       items.push(text(key, "Automatic feedback", styleOf("metadata"), SIDEKICK_MARK));
     }
     if (staging.showUsage && item.usageLine !== undefined) {
@@ -15995,8 +16108,11 @@ function workspaceChatComposed(
     if (activity?.reply === item.key) {
       items.push(componentActivityRow(key, activity));
     }
-    items.push(...workComposed(staging, key, deliveries.get(item.key)));
-    for (const packet of feedback.get(item.key) ?? []) {
+    items.push(...work);
+    if (reads && item.hasOutput) {
+      explored(item, packets);
+    }
+    for (const packet of reads ? [] : packets) {
       items.push({
         kind: "text",
         key: `sidekick:feedback:${packet.key}`,
@@ -16016,6 +16132,10 @@ function workspaceChatComposed(
         style: styleOf("waiting"),
       });
     }
+  }
+  const heading = group === undefined || exploring === undefined ? undefined : items[group];
+  if (group !== undefined && heading !== undefined) {
+    items[group] = text(heading.key, "Exploring", styleOf("lifecycle-active"), SIDEKICK_MARK);
   }
   if (reading.savedRecovery !== undefined) {
     const saved = reading.savedRecovery;
@@ -16039,6 +16159,7 @@ function workspaceChatComposed(
     );
     items.push(
       preview ||
+        heading !== undefined ||
         staging.work.some(
           (one) => one.message === `chat:${reading.conversation}:${response}` && !one.settled,
         )

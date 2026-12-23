@@ -2032,6 +2032,11 @@ describe("Transcript ownership and immutable older chat readings", () => {
     yield* page.until("the empty follow-up announced in the Sidekick pane", (one) =>
       shownChat(one).some((row) => row.includes("Automatic feed") && row.includes("generating")),
     );
+    const heading = (said: string) => {
+      const at = page.screen().locate(`[S] ${said}`);
+      return page.repl.terminal.screen?.styleAt(at.column + 4, at.row).foreground;
+    };
+    expect(heading("Exploring")).toBe(REPL_PALETTE.lifecycleActive);
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("<REPL.Bindings")).toBe(false);
     page.repl.fake.releaseTurn();
@@ -2039,18 +2044,13 @@ describe("Transcript ownership and immutable older chat readings", () => {
       "the empty follow-up saved in the Sidekick pane",
       (one) =>
         sidekickIdle(one) &&
-        shownChat(one).some(
-          (row) =>
-            row.includes("Automatic feedback") &&
-            !row.includes("generating") &&
-            !row.includes("evaluating"),
-        ),
+        shownChat(one).some((row) => row.includes("[S] Explored")) &&
+        shownChat(one).some((row) => row.includes("↳ Ran REPL.Bindings")),
     );
     expect(page.repl.terminal.fed).toBe(fed);
     expect(page.screen().shows("<REPL.Bindings")).toBe(false);
-    expect(shownChat(page.screen()).filter((row) => row.includes("Automatic feed"))).toHaveLength(
-      1,
-    );
+    expect(heading("Explored")).toBe(REPL_PALETTE.muted);
+    expect(shownChat(page.screen()).some((row) => row.includes("Automatic feed"))).toBe(false);
     expect(shownChat(page.screen()).filter((row) => row.includes("read it"))).toHaveLength(1);
     expect(page.repl.fake.prompts).toHaveLength(2);
     const read = yield* settledReading(page.repl);

@@ -229,7 +229,7 @@ import {
   retryable,
   SAVED_WITHOUT_REPLY,
 } from "./sidekick/model.ts";
-import type { SidekickReading, SidekickSavedTurn } from "./sidekick/model.ts";
+import type { SidekickOperation, SidekickReading, SidekickSavedTurn } from "./sidekick/model.ts";
 import type { ReplExecution } from "./journal.ts";
 import { lifecycleRefusal, openReplSession } from "./session.ts";
 import type { ReplReading, ReplSession, ReplSubmission } from "./session.ts";
@@ -5099,8 +5099,15 @@ function savedTurnRows(
     known.answers.map((one) => [`${one.conversation}:${one.turn}`, one.message]),
   );
   const controls = new Map<string, string[]>();
+  const operations = new Map<string, SidekickOperation[]>();
   for (const operation of known.operations) {
     const key = `${operation.conversation}:${operation.response}`;
+    const ran = operations.get(key);
+    if (ran === undefined) {
+      operations.set(key, [operation]);
+    } else {
+      ran.push(operation);
+    }
     const names = controls.get(key);
     if (names === undefined) {
       controls.set(key, [operation.component]);
@@ -5132,6 +5139,10 @@ function savedTurnRows(
         own === undefined
           ? undefined
           : Object.freeze(controls.get(`${turn.conversation}:${own}`) ?? []),
+      operations:
+        own === undefined
+          ? undefined
+          : Object.freeze(operations.get(`${turn.conversation}:${own}`) ?? []),
       title: titleOf(turn.asked, turn.title),
       state: savedState(turn),
       usage: turn.usage,
