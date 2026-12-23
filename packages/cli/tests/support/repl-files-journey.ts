@@ -95,15 +95,24 @@ function* seedCheckout(home: string): Operation<string> {
  *
  * The screen asks for SGR mouse reporting, so a press and a release at the
  * cell the text starts in is what a person's click is. A choice and Submit remain separate actions.
+ *
+ * A terminal can hand one frame over in pieces, so text the frame paints first
+ * does not say its last row is there. This waits for the control itself.
  */
 export function* click(pty: Pty, text: string): Operation<void> {
-  const screen = yield* pty.shows();
-  const row = screen.findIndex((line) => line.includes(text));
-  if (row < 0) {
-    throw new Error(
-      `nothing on this screen holds ${JSON.stringify(text)} to click. screen=` +
-        JSON.stringify(screen.map((one) => one.trimEnd())),
-    );
+  const deadline = Date.now() + ACT_MS;
+  let screen = yield* pty.shows();
+  let row = screen.findIndex((line) => line.includes(text));
+  while (row < 0) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `nothing on this screen holds ${JSON.stringify(text)} to click after ${ACT_MS}ms. screen=` +
+          JSON.stringify(screen.map((one) => one.trimEnd())),
+      );
+    }
+    yield* sleep(150);
+    screen = yield* pty.shows();
+    row = screen.findIndex((line) => line.includes(text));
   }
   const column = (screen[row] ?? "").indexOf(text) + 1;
   yield* pty.type(`\u001b[<0;${column};${row + 1}M`);

@@ -83,9 +83,8 @@ import {
   REACH_MS,
   remoteHolding,
   remoteRef,
-  click,
 } from "./repl-push-journey.ts";
-import { printedLocation } from "./repl-files-journey.ts";
+import { click, printedLocation } from "./repl-files-journey.ts";
 import type { ReplCommand } from "./repl-push-journey.ts";
 import { usePullRequestServer } from "./pull-request-server.ts";
 import type { PullRequestServer } from "./pull-request-server.ts";

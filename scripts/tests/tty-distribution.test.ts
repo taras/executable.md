@@ -35,8 +35,8 @@ import {
   focusing,
   leaveRepl,
 } from "../../packages/cli/tests/support/pty.ts";
-import { click, ended } from "../../packages/cli/tests/support/repl-issues-journey.ts";
-import { printedLocation } from "../../packages/cli/tests/support/repl-files-journey.ts";
+import { ended } from "../../packages/cli/tests/support/repl-issues-journey.ts";
+import { click, printedLocation } from "../../packages/cli/tests/support/repl-files-journey.ts";
 
 const REPO = new URL("../../", import.meta.url);
 const RUNTIME = "packages/cli/generated/tty";
