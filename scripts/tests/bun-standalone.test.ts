@@ -32,16 +32,21 @@ import { useTempDirectory } from "@executablemd/test-support/temp";
 import { cp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { fetch } from "@effectionx/fetch";
 import { readTextFile, writeTextFile } from "@effectionx/fs";
-import { exec } from "@effectionx/process";
+import { exec, Stdio } from "@effectionx/process";
 import type { ProcessResult } from "@effectionx/process";
 import { timebox } from "@effectionx/timebox";
-import { until } from "effection";
+import { until, ensure, scoped } from "effection";
 import type { Operation } from "effection";
 
 import { replMountsJourney } from "../../packages/cli/tests/support/repl-mounts-journey.ts";
+import {
+  instrumentWindowsWorker,
+  WINDOWS_PROCESS_QUERY,
+} from "../lib/windows-worker-diagnostic.ts";
 import { compileBun } from "../lib/compile-bun.ts";
 import { EMBEDDED_ASSETS, PACKAGED_DOCUMENTS } from "../lib/compile.ts";
 
@@ -136,7 +141,7 @@ function* build(assets?: readonly string[]): Operation<string> {
   return binary;
 }
 
-function* useElsewhere(binary: string): Operation<Elsewhere> {
+function* useElsewhere(binary: string, diagnostic = false): Operation<Elsewhere> {
   const directory = yield* useTempDirectory("xmd-bun-elsewhere-");
   const cache = yield* useTempDirectory("xmd-bun-cache-");
   const packages = {
@@ -152,7 +157,11 @@ function* useElsewhere(binary: string): Operation<Elsewhere> {
         exec(shellQuote(binary), {
           arguments: [...args],
           cwd: directory,
-          env: { ...environment(directory), ...packages },
+          env: {
+            ...environment(directory),
+            ...packages,
+            ...(diagnostic ? { XMD_WINDOWS_DIAGNOSTIC: join(directory, "diagnostic.jsonl") } : {}),
+          },
         }).join(),
       );
       if (attempt.timeout) {
@@ -307,6 +316,155 @@ describe("standalone Bun xmd", { sanitizeOps: false, sanitizeResources: false },
     const run = yield* xmd.run(["test", "test-agent/README.md", "--reporter=failures"]);
     expect(run.stderr).toContain("2 passed | 0 failed");
     expect(run.code).toBe(0);
+  });
+
+  const itDiagnostic = WINDOWS || process.env.XMD_WINDOWS_DIAGNOSTIC_TEST === "1" ? it : it.skip;
+  itDiagnostic("records temporary native worker diagnostics for PR #1843", function* () {
+    const diagnosticBinary = join(
+      yield* useTempDirectory("xmd-diagnostic-build-"),
+      WINDOWS ? "xmd.exe" : "xmd",
+    );
+    yield* compileBun({ output: diagnosticBinary, windowsWorkerDiagnostic: true });
+    const xmd = yield* useElsewhere(diagnosticBinary, true);
+    const trace = join(xmd.directory, "diagnostic.jsonl");
+    yield* writeTextFile(trace, "");
+    // Registered after temporary directories, so even timeout evidence prints before removal.
+    yield* ensure(function* () {
+      console.log("PR1843 diagnostic JSONL\n" + (yield* readTextFile(trace)));
+    });
+    yield* until(
+      cp(join(ROOT, "smoke-test/test-agent"), join(xmd.directory, "test-agent"), {
+        recursive: true,
+      }),
+    );
+    yield* scoped(function* () {
+      yield* Stdio.around({ *stdout() {}, *stderr() {} });
+      const run = yield* xmd.run(["test", "test-agent/README.md", "--reporter=failures"]);
+      expect(run.stderr.includes("2 passed | 0 failed")).toBe(true);
+      expect(run.code).toBe(0);
+    });
+    const records = yield* readTextFile(trace);
+    for (const stage of [
+      "availability:exit",
+      "spawn:ready",
+      "rpc:initialize:response",
+      "rpc:session/new:response",
+      "rpc:session/prompt:response",
+      "snapshot:",
+      "shutdown:retired",
+      "worker:close",
+    ]) {
+      expect(records).toContain(stage);
+    }
+    expect(yield* until(readdir(xmd.cache))).toEqual([]);
+  });
+
+  itDiagnostic("retains helper timeout and close evidence without leaking output", function* () {
+    const directory = yield* useTempDirectory("xmd-diagnostic-negative-");
+    const vendor = yield* readTextFile(
+      join(ROOT, "packages/acp/vendor/acpx/generated/agent-registry-a37d3da6.js"),
+    );
+    const helper = vendor.slice(
+      vendor.indexOf("async function runTimedExecFile("),
+      vendor.indexOf("function normalizeAgentCommandInput("),
+    );
+    const source = `
+      import { execFile as nativeExecFile } from "node:child_process";
+      const closes = [];
+      function execFile(...args) {
+        const child = nativeExecFile(...args);
+        closes.push(new Promise(resolve => child.once("close", resolve)));
+        return child;
+      }
+      ${instrumentWindowsWorker("agent-registry-a37d3da6.js", helper)}
+      try {
+        await runTimedExecFile(process.execPath, ["-e", "console.log('PRIVATE_SENTINEL')"]);
+        try {
+          await runTimedExecFile(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { timeoutMs: 50 });
+          process.exitCode = 1;
+        } catch (error) {
+          if (error.code !== "ETIMEDOUT") process.exitCode = 2;
+        }
+      } finally {
+        await Promise.all(closes);
+      }
+    `;
+    const script = join(directory, "helper.mjs");
+    const trace = join(directory, "trace.jsonl");
+    yield* writeTextFile(script, source);
+    yield* scoped(function* () {
+      yield* Stdio.around({ *stdout() {}, *stderr() {} });
+      const result = yield* exec(shellQuote(process.execPath), {
+        arguments: [script],
+        env: { XMD_WINDOWS_DIAGNOSTIC: trace },
+      }).join();
+      expect(result.code).toBe(0);
+      // A failed diagnostic write must leave the helper's result unchanged.
+      const unwritable = yield* exec(shellQuote(process.execPath), {
+        arguments: [script],
+        env: { XMD_WINDOWS_DIAGNOSTIC: directory },
+      }).join();
+      expect(unwritable.code).toBe(0);
+    });
+    const records = yield* readTextFile(trace);
+    expect(records).toContain("helper:answer");
+    expect(records).toContain("helper:timeout");
+    expect(records.match(/helper:close/g)?.length).toBe(2);
+    expect(records).not.toContain("PRIVATE_SENTINEL");
+    console.log("PR1843 negative JSONL\n" + records);
+  });
+
+  itDiagnostic("compares bounded PowerShell startup and ACPX CIM in isolation", function* () {
+    const vendor = yield* readTextFile(
+      join(ROOT, "packages/acp/vendor/acpx/generated/lease-store-ae8fe9bc.js"),
+    );
+    const query = vendor.slice(
+      vendor.indexOf("function windowsProcessQuery("),
+      vendor.indexOf("function posixBirth("),
+    );
+    expect(runInNewContext(`(${query})()`)).toBe(WINDOWS_PROCESS_QUERY);
+    if (!WINDOWS) {
+      return;
+    }
+    const xmd = yield* useElsewhere(binary);
+    yield* Stdio.around({ *stdout() {}, *stderr() {} });
+    for (const [label, command] of [
+      ["trivial", "Write-Output 1"],
+      ["cim", WINDOWS_PROCESS_QUERY],
+      ["timeout-control", "Start-Sleep -Seconds 60"],
+    ]) {
+      const start = performance.now();
+      const outcome = yield* timebox(label === "timeout-control" ? 1000 : 8000, () =>
+        exec(
+          shellQuote(
+            join(
+              process.env.SystemRoot ?? "C:\\Windows",
+              "System32",
+              "WindowsPowerShell",
+              "v1.0",
+              "powershell.exe",
+            ),
+          ),
+          {
+            arguments: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+            cwd: xmd.directory,
+            env: { ...environment(xmd.directory), ...xmd.packages },
+          },
+        ).join(),
+      );
+      console.log(
+        JSON.stringify({
+          probe: label,
+          ms: Math.round(performance.now() - start),
+          outcome: outcome.timeout ? "timeout-joined" : "closed",
+          code: outcome.timeout ? null : outcome.value.code,
+          bytes: outcome.timeout ? null : outcome.value.stdout.length,
+        }),
+      );
+      if (label === "timeout-control") {
+        expect(outcome.timeout).toBe(true);
+      }
+    }
   });
 
   it("stops a command the document gave up on", function* () {
